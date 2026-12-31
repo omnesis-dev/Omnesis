@@ -1029,6 +1029,14 @@ textview.omn-composer-text > text {
 }
 
 .omn-part-5 {
+  background: @palette_teal;
+}
+
+.omn-part-6 {
+  background: @palette_magenta;
+}
+
+.omn-part-7 {
   background: @palette_tertiary;
 }
 

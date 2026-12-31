@@ -18,6 +18,7 @@ import {
 } from "../../api.js";
 import { t } from "../../lib/i18n.js";
 import { Loading } from "../../components/loading.js";
+import { LoadFailure } from "../../components/load-failure.js";
 import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
 import { watchPageHref } from "../../lib/watch-paths.js";
 import { navigate } from "../../lib/router.js";
@@ -298,7 +299,7 @@ export function SubscriptionApprovalRoute({
   usePortalSignal("watches", refresh, { enabled: watching });
   useSignalFallback(refresh, { enabled: watching });
 
-  useEffect(() => {
+  function load() {
     const current = ++generation.current;
     setLoading(true);
     setError(null);
@@ -319,14 +320,16 @@ export function SubscriptionApprovalRoute({
         }
       })
       .catch((err) => {
-        if (generation.current === current) setError(errorMessage(err));
+        if (generation.current === current) setError(err?.serverMessage ?? errorMessage(err));
       })
       .finally(() => {
         if (generation.current === current) setLoading(false);
       });
-    return () => {
-      if (generation.current === current) generation.current += 1;
-    };
+  }
+
+  useEffect(() => {
+    load();
+    return () => { generation.current += 1; };
   }, [approvalId]);
 
   async function resolve(action) {
@@ -382,7 +385,7 @@ export function SubscriptionApprovalRoute({
         />`
       : null}
     ${!loading && !approval && error
-      ? html`<div class="privacy-banner error" role="alert">${t("content.watches.approval.loadFailed", { error })}</div>`
+      ? html`<${LoadFailure} message=${t("content.watches.approval.loadFailed", { error })} onRetry=${load} />`
       : null}
   </div>`;
 }

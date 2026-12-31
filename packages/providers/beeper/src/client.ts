@@ -16,6 +16,7 @@
  * nothing here relies on the token being unable to write.
  */
 
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import {
   accountSchema,
@@ -52,7 +53,26 @@ export const READ_PATHS: readonly RegExp[] = [
   /^\/v1\/chats\/[^/]+\/messages$/,
   /^\/v1\/chats\/[^/]+\/messages\/[^/]+$/,
   /^\/v1\/messages\/search$/,
+  /^\/v1\/assets\/serve$/,
 ];
+
+/**
+ * What asking for one file came to.
+ *
+ * - `gone`      — Beeper has no such file, or cannot make sense of its address.
+ * - `refused`   — this sign-in may not read files.
+ * - `slow-down` — Beeper is rate limiting.
+ * - `timed-out` — the file did not arrive within the time allowed.
+ * - `failed`    — anything else, worth another try.
+ */
+export type FileDownload =
+  | { kind: "data"; data: Uint8Array }
+  | { kind: "gone" }
+  | { kind: "too-large" }
+  | { kind: "refused" }
+  | { kind: "slow-down"; retryAfterMs: number }
+  | { kind: "timed-out" }
+  | { kind: "failed"; error: string };
 
 /** A token and the server it belongs to. */
 export interface BeeperCredential {
@@ -250,6 +270,53 @@ export class BeeperClient {
     );
   }
 
+  /**
+   * One file sent in a chat, at the address Beeper gave for it. Beeper fetches
+   * it from the network first when it has no copy. A failure concerns this
+   * file alone and is returned; only a refused token and a cancelled sync throw.
+   */
+  async downloadFile(
+    fileUrl: string,
+    limits: { maxBytes: number; timeoutMs: number },
+    signal?: AbortSignal,
+  ): Promise<FileDownload> {
+    const deadline = AbortSignal.timeout(limits.timeoutMs);
+    const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    try {
+      const { res, credential } = await this.request(
+        "/v1/assets/serve",
+        { url: fileUrl },
+        combined,
+        { accept: "application/octet-stream", ...(signal ? { callerSignal: signal } : {}) },
+      );
+      if (res.ok) {
+        const data = await readBoundedResponseBytes(res, limits.maxBytes);
+        return data ? { kind: "data", data } : { kind: "too-large" };
+      }
+      if (res.status === 401) throw await this.failure(res, credential);
+      await res.body?.cancel().catch(() => undefined);
+      switch (res.status) {
+        case 400:
+        case 404:
+        case 410:
+        case 422:
+          return { kind: "gone" };
+        case 403:
+          return { kind: "refused" };
+        case 429:
+          return { kind: "slow-down", retryAfterMs: retryAfterMs(res) };
+        default:
+          return { kind: "failed", error: `HTTP ${res.status}` };
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (err instanceof SyncError && err.kind === "auth") throw err;
+      return deadline.aborted
+        ? { kind: "timed-out" }
+        : { kind: "failed", error: "download failed" };
+    }
+  }
+
   private page<T>(body: unknown, parse: (row: unknown) => T | null, what: string): ListPage<T> {
     const envelope = listEnvelopeSchema.safeParse(body);
     if (!envelope.success) {
@@ -270,13 +337,53 @@ export class BeeperClient {
     };
   }
 
-  /** The one request the client can make: a `GET` of an allowed path. */
+  /** A `GET` answered with JSON. */
   private async get(
     path: string,
     query: Record<string, string>,
     signal: AbortSignal | undefined,
     opts: { anonymous?: boolean; missingIsUndefined?: boolean } = {},
   ): Promise<unknown> {
+    const timeout = AbortSignal.timeout(this.requestTimeoutMs);
+    const { res, credential } = await this.request(
+      path,
+      query,
+      signal ? AbortSignal.any([signal, timeout]) : timeout,
+      { ...opts, accept: "application/json", callerSignal: signal },
+    );
+    if (res.status === 404 && opts.missingIsUndefined) {
+      // A chat removed between being listed and being read is not a failure.
+      await res.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    if (!res.ok) throw await this.failure(res, credential);
+    try {
+      return (await res.json()) as unknown;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // The parser's message quotes the start of the body, so it is not repeated here.
+      throw new SyncError("transient", "Beeper sent an answer that is not JSON.", { cause: err });
+    }
+  }
+
+  /** What a failed answer means; a refused token is recorded first. */
+  private async failure(
+    res: Response,
+    credential: BeeperCredential | undefined,
+  ): Promise<SyncError> {
+    if (res.status === 401 && credential) {
+      await this.tokens?.rejected(credential.token).catch(() => undefined);
+    }
+    return httpFailure(res);
+  }
+
+  /** The one request the client can make: a `GET` of an allowed path. */
+  private async request(
+    path: string,
+    query: Record<string, string>,
+    signal: AbortSignal,
+    opts: { accept: string; anonymous?: boolean; callerSignal?: AbortSignal },
+  ): Promise<{ res: Response; credential: BeeperCredential | undefined }> {
     let credential: BeeperCredential | undefined;
     if (!opts.anonymous) {
       if (!this.tokens) throw new Error("This Beeper client holds no token");
@@ -291,42 +398,21 @@ export class BeeperClient {
     }
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const headers: Record<string, string> = { Accept: opts.accept };
     if (credential) headers.Authorization = `Bearer ${credential.token}`;
-    const timeout = AbortSignal.timeout(this.requestTimeoutMs);
-    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
-    let res: Response;
     try {
-      res = await this.fetchImpl(url.toString(), {
+      const res = await this.fetchImpl(url.toString(), {
         method: "GET",
         headers,
         // A redirect would carry the request to a path this client never chose.
         redirect: "error",
-        signal: combined,
+        signal,
       });
+      return { res, credential };
     } catch (err) {
-      if (signal?.aborted) throw err;
+      if (opts.callerSignal?.aborted) throw err;
       throw beeperNotRunningError(baseUrl, err);
-    }
-
-    if (res.status === 404 && opts.missingIsUndefined) {
-      // A chat removed between being listed and being read is not a failure.
-      await res.body?.cancel().catch(() => undefined);
-      return undefined;
-    }
-    if (!res.ok) {
-      if (res.status === 401 && credential) {
-        await this.tokens?.rejected(credential.token).catch(() => undefined);
-      }
-      throw await httpFailure(res);
-    }
-    try {
-      return (await res.json()) as unknown;
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      // The parser's message quotes the start of the body, so it is not repeated here.
-      throw new SyncError("transient", "Beeper sent an answer that is not JSON.", { cause: err });
     }
   }
 }
@@ -346,7 +432,7 @@ async function httpFailure(res: Response): Promise<SyncError> {
   }
   if (res.status === 429) {
     return new SyncError("rate-limit", "Beeper is rate limiting requests (HTTP 429).", {
-      retryAfterMs: parseRetryAfterMs(res.headers.get("retry-after")) ?? 60_000,
+      retryAfterMs: retryAfterMs(res),
       quota: { kind: "account" },
     });
   }
@@ -370,6 +456,10 @@ function errorDetail(body: string): string {
     // not JSON
   }
   return ".";
+}
+
+function retryAfterMs(res: Response): number {
+  return parseRetryAfterMs(res.headers.get("retry-after")) ?? 60_000;
 }
 
 function parseRetryAfterMs(header: string | null): number | undefined {

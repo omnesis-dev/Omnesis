@@ -68,12 +68,15 @@ final class DesktopGalleryPairingTests: XCTestCase {
 
     // MARK: Reconnecting
 
-    private func reconnect(_ name: String, _ device: String, says id: String) async throws {
+    private func reconnect(
+        _ name: String, _ device: String, says id: String, prepare: @escaping (DesktopGalleryPage) async throws -> Void = { _ in }
+    ) async throws {
         var answers = Access.pairing()
         answers[Self.list] = Devices.roster(Devices.desk, device)
         try await Access.photograph("pairing-reconnect-" + name, answers, at: .devices) { page, _ in
             try await page.press(titled: name == "phone" ? "Reconnect Maya’s phone" : "Reconnect Studio")
             try await page.shows(id: id)
+            try await prepare(page)
         }
     }
 
@@ -83,10 +86,36 @@ final class DesktopGalleryPairingTests: XCTestCase {
         )
         try await reconnect(
             "computer", Devices.device("studio", "Studio", "collector", online: false, reconnect: true), says: "pairing-code"
-        )
+        ) { try await $0.hides("On a computer without the app") }
+    }
+
+    func testADeviceThatUsedItsCode() async throws {
+        let laptop = Devices.device("laptop", "Laptop", "cli")
+        try await photograph("cli-connected", "cli") { page, library in
+            try await page.press("connect-device-cli")
+            try await page.shows(id: "pairing-cli-command")
+            library.answer(Self.list, Devices.roster(Devices.desk, laptop))
+            try await page.shows("Laptop is connected")
+            XCTAssertFalse(library.wasAsked("DELETE /admin/devices/pair"), "A code that was used is not withdrawn")
+        }
     }
 
     // MARK: Computers
+
+    /// A command cannot be used without the library's address, so no code starts running out before there is one.
+    func testACommandWaitsForTheAddress() async throws {
+        try await photograph("cli-waiting", "cli", ["GET /admin/cloud-relay": Access.settingUp]) { page, library in
+            try await page.press("connect-device-cli")
+            try await page.shows(id: "computer-address-waiting")
+            XCTAssertFalse(library.wasAsked("POST /admin/devices/pair"))
+        }
+        try await photograph("without-app-no-address", "collector", ["GET /admin/cloud-relay": Access.unreachable]) { page, library in
+            try await page.press("connect-device-collector")
+            try await page.press("pairing-without-app")
+            try await page.shows(id: "computer-address-failure")
+            XCTAssertFalse(library.wasAsked("POST /admin/devices/pair"))
+        }
+    }
 
     func testAComputer() async throws {
         try await photograph("computer", "collector") { page, _ in

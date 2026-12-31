@@ -29,7 +29,7 @@ struct DesktopRestoreBackupView: View {
                     DesktopPageHeader(title: title) { EmptyView() }
                     if let error = flow.error { DesktopStatusCard(kind: .failed, title: error).accessibilityIdentifier("restore-error") }
                     content
-                    if let progress = flow.progress, !showsWork { DesktopActivityIndicator(progress) }
+                    if let progress = flow.progress, !showsWork, signingIn == nil { DesktopActivityIndicator(progress) }
                 }
                 .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
                 .padding(.horizontal, DesktopDesignTokens.Layout.wideMargin)
@@ -88,6 +88,11 @@ struct DesktopRestoreBackupView: View {
         return status
     }
 
+    /// The account sign-in this restore waits for, step by step.
+    private var signingIn: DesktopAccountProgress? {
+        flow.busy ? store.accountProgress : nil
+    }
+
     /// A card says what is being done, so no line under the page repeats it.
     private var showsWork: Bool {
         !flow.cancelling && (needsStart || (interrupted == nil && flow.needsRecoveryAttention))
@@ -105,6 +110,8 @@ struct DesktopRestoreBackupView: View {
                 kind: .off, title: "Your library is kept on \(store.state.homeName ?? "another computer")",
                 message: "Open Omnesis there to restore a backup."
             )
+        } else if let progress = signingIn {
+            DesktopAccountProgressView(progress: progress, offersCancel: false)
         } else if flow.startupVerified {
             DesktopRecordingReviewScope(afterRestore: true) { restoredLibrary(recordingReview: $0) }
         } else if let outcome = flow.outcome {
@@ -183,6 +190,11 @@ struct DesktopRestoreBackupView: View {
                 }.disabled(flow.cancelling).accessibilityIdentifier("restore-close")
             }
             Spacer()
+            if flow.preview != nil, flow.outcome == nil, interrupted == nil, !flow.needsRecoveryAttention, !flow.requiresAccount,
+               store.state.mode != "joined", !flow.busy, !flow.cancelling {
+                Button("Choose Another File") { flow.chooseAnother() }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("restore-another")
+            }
             wayOn.buttonStyle(DesktopButtonStyle(primary: true)).disabled(flow.busy || flow.cancelling)
         }
     }
@@ -212,7 +224,10 @@ struct DesktopRestoreBackupView: View {
         } else if let preview = flow.preview {
             if preview.needsRecoveryCode {
                 Button("Open Backup") { flow.unlockOrReview() }
-                    .disabled(flow.recoveryCode.isEmpty || flow.recoveryCode.count > 512)
+                    .disabled(
+                        flow.recoveryCode.isEmpty || flow.recoveryCode.count > 512 ||
+                            (!preview.hasRecoveryEnvelope && flow.recoveryEnvelope == nil)
+                    )
                     .accessibilityIdentifier("restore-unlock")
             } else {
                 Button("Replace My Library…") { confirmApply = true }.disabled(!flow.canApply)
@@ -360,7 +375,7 @@ struct DesktopRestoreBackupView: View {
                 Picker("Omnesis account", selection: $accountIntent) {
                     Text("I have an account").tag(DesktopAccountIntent.existing)
                     Text("Create an account").tag(DesktopAccountIntent.create)
-                }.pickerStyle(.segmented)
+                }.desktopSegments()
             }
             if accountIntent.needsInvitation(policy: flow.signup?.policy) {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {

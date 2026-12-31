@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import {
+  joined,
   answeringModels,
   credentialsAnswer,
   display,
@@ -131,9 +132,19 @@ describe("getting answers", () => {
     const { ui } = await tests.open("ai");
     expect(ui.find("ai-hero")).toBeUndefined();
     expect(ui.find("ai-offer-chatgpt")).toBeUndefined();
-    expect(ui.get("ai-offer-claude-code").props.subtitle).toBe("Use your Claude plan");
     await ui.act("ai-hero-sign-in");
     expect(ui.get("chatgpt-code").props).toMatchObject({ text: "ABCD-1234", compare: true });
+  });
+
+  it("offers the Claude plan only where the library can run its program", async () => {
+    withModels(modelsAnswer({ codex }));
+    const elsewhere = await tests.open("ai", joined);
+    expect(elsewhere.ui.get("ai-offer-claude-code").props.subtitle).toBe("Use your Claude plan");
+    const here = await tests.open("ai");
+    expect(here.ui.get("ai-hero-sign-in")).toBeDefined();
+    expect(here.ui.find("ai-offer-claude-code")).toBeUndefined();
+    await here.ui.act("ai-provider-more");
+    expect(here.ui.find("ai-provider-claude-code")).toBeUndefined();
   });
 
   it("leaves the other ways to the lists on the page", async () => {
@@ -480,7 +491,7 @@ describe("choosing a model", () => {
       await ui.act("model-capability-privacy-reviewer");
       expect(ui.get("model-current-privacy-reviewer").props).toMatchObject({
         title: "The chosen model can’t do this work",
-        message: "Unknown service: gone",
+        message: "Unknown service: gone. Choose another model below.",
       });
       expect(ui.get("model-choice-privacy-reviewer-none").props.selected).toBe(false);
     });
@@ -856,15 +867,74 @@ describe("connecting a service", () => {
     expect(ui.get("ai-connected-acme").props.title).toBe("Acme AI is connected");
   });
 
-  it("removes a connected service and what used it, after asking", async () => {
+  it("removes a connected service after asking, and sends no change to what used it", async () => {
     withModels(answeringModels());
     const { ui } = await tests.open("ai");
     await ui.act("ai-provider-preset-acme");
     await ui.act("ai-provider-actions-acme", "choose", "remove");
+    expect(ui.get("ai-remove-confirm-acme").props.message).toContain(
+      "Anything that used Acme AI stops until you choose another model.",
+    );
     await ui.act("ai-remove-confirm-acme", "choose", "confirm");
-    expect(patches()).toEqual([
-      { inference: { backends: { acme: null }, assignments: { agent: null } } },
-    ]);
+    // Clearing a choice would hand that work to the model for answers.
+    expect(patches()).toEqual([{ inference: { backends: { acme: null } } }]);
+  });
+
+  it("says that work is unavailable once its service is gone, with a way to choose", async () => {
+    const gone = { kind: "unresolved", available: false, reason: "Unknown service: acme" };
+    withModels({
+      ...modelsAnswer({ assignments: { agent: gone } }),
+      assignmentDisplays: {},
+    });
+    const { ui } = await tests.open("ai");
+    expect(ui.get("ai-hero").props.kind).toBe("attention");
+    expect(ui.get("model-capability-agent").props).toMatchObject({
+      status: { kind: "attention", label: "Unavailable" },
+    });
+    expect(ui.get("model-capability-agent").props.value).toBeUndefined();
+    await ui.act("model-capability-agent");
+    expect(ui.get("model-current-agent").props).toMatchObject({
+      title: "The chosen model can’t do this work",
+      message: "Unknown service: acme. Choose another model below.",
+    });
+    expect(ui.get("model-choice-agent-none").props.title).toBe("Don’t use a model for this");
+  });
+
+  it("says a reason the library names plainly, and what to do", async () => {
+    const gone = {
+      kind: "unresolved",
+      reason: 'Unknown backend "acme" in assignment "acme/acme-large"',
+      reasonCode: "service_removed",
+    };
+    const noKey = {
+      kind: "http",
+      backendKey: "acme",
+      model: "acme-large",
+      available: false,
+      reason: 'Acme needs an API key. Add it to the "acme" backend.',
+      reasonCode: "api_key_missing",
+    };
+    withModels({
+      ...modelsAnswer({ assignments: { agent: gone, embedder: noKey } }),
+      assignmentDisplays: {
+        embedder: { ...display("acme", "Acme AI", "acme-large"), available: false },
+      },
+    });
+    const { app, ui } = await tests.open("ai");
+    expect(ui.get("model-capability-embedder").props.status).toEqual({
+      kind: "attention",
+      label: "Unavailable",
+    });
+    await ui.act("model-capability-embedder");
+    expect(ui.get("model-current-embedder").props).toMatchObject({
+      title: "acme-large · Acme AI can’t be used right now",
+      message: "The key for this service is missing. Add it again, or choose another model.",
+    });
+    app.nav.back();
+    await ui.act("model-capability-agent");
+    expect(ui.get("model-current-agent").props.message).toBe(
+      "The service this used was removed. Choose another model.",
+    );
   });
 
   it("connects a server of the owner’s own, and says which part is wrong", async () => {
@@ -1006,7 +1076,7 @@ describe("signing in to a plan", () => {
   it("shows the command that signs in to the other plan, and says when it isn’t done", async () => {
     withModels(modelsAnswer());
     tests.library.on("POST", "/admin/inference/claude-code/refresh", {});
-    const { ui } = await tests.open("ai");
+    const { ui } = await tests.open("ai", joined);
     await ui.act("ai-provider-more");
     await ui.act("ai-provider-claude-code");
     expect(ui.get("claude-code-sign-in").props.text).toBe("claude auth login");

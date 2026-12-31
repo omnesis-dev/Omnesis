@@ -25,14 +25,23 @@ struct DesktopSetupReadinessView: View {
                 DesktopRowSeparator()
                 DesktopHomeServicePrerequisites(separated: true)
             }
-            DesktopRowSeparator()
-            collection
+            // What it collects is not known until the library answers, which the first row says.
+            if !store.awaitsOtherComputer {
+                DesktopRowSeparator()
+                collection
+            }
         }
         .accessibilityIdentifier("setup-readiness")
     }
 
     @ViewBuilder private var library: some View {
-        if store.state.canOpenLibrary, store.state.encrypted == true, store.installationIdentityReady, store.nativeOwnerReady {
+        if store.awaitsOtherComputer {
+            DesktopChecklistRow(
+                kind: .attention, title: DesktopSetupRepair.outOfReach(store),
+                detail: "Make sure it’s on, awake and online. Omnesis keeps trying."
+            )
+            .accessibilityIdentifier("setup-out-of-reach")
+        } else if store.state.canOpenLibrary, store.state.encrypted == true, store.installationIdentityReady, store.nativeOwnerReady {
             DesktopChecklistRow(kind: .ready, title: "Library connected and protected")
         } else {
             DesktopChecklistRow(kind: .working, title: "Checking your library…")
@@ -43,7 +52,7 @@ struct DesktopSetupReadinessView: View {
         let recovery = block == .ownerMismatch || block == .originRequired
         return DesktopChecklistRow(
             kind: .attention,
-            title: recovery ? store.update?.heldTitle ?? "Omnesis is finishing an update" : "Omnesis can’t run in the background",
+            title: recovery ? store.update?.heldTitle ?? "An update isn’t finished" : "Omnesis can’t run in the background",
             detail: recovery ? store.update?.heldDetail ?? "Review it to resume collecting. Your library is safe."
                 : "Collecting is paused. Your library is safe."
         ) {
@@ -116,7 +125,7 @@ struct DesktopSetupReadinessView: View {
                 DesktopChecklistRow(kind: .ready, title: "Sources connected")
             } else if store.collectionHealth.loaded, store.collectionHealth.failure == nil,
                       store.sourceConnections == .needsAction || !store.localCollectionIdentityReady {
-                DesktopChecklistRow(kind: .attention, title: store.localCollectionIdentityReady ? "A source needs you" :
+                DesktopChecklistRow(kind: .attention, title: store.localCollectionIdentityReady ? store.sourcesNeedingYou :
                     "This Mac needs to reconnect") {
                     if store.localCollectionIdentityReady {
                         Button("Open Sources") { store.destination = .sources }
@@ -135,7 +144,7 @@ struct DesktopSetupReadinessView: View {
     private var connectionFailure: some View {
         DesktopChecklistRow(
             kind: .attention, title: "Couldn’t check your sources",
-            detail: "Check your connection to the library. Omnesis will retry automatically."
+            detail: "Check your connection to the library. Omnesis keeps trying."
         ) {
             Button("Open Sources") { store.destination = .sources }
                 .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .sources))

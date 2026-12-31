@@ -43,21 +43,7 @@ struct OmnesisDesktopApp: App {
                 .omnesisTheme(sceneManaged: true)
         }
             .defaultSize(width: initial.width, height: initial.height)
-            .commands {
-                CommandGroup(replacing: .appSettings) {
-                    Button("Settings…") {
-                        store.openSettings()
-                        openWindow(id: "main")
-                        NSApp.activate()
-                    }.keyboardShortcut(",")
-                }
-                CommandGroup(replacing: .newItem) {
-                    Button("New Conversation") {
-                        DesktopActionRouter.shared.enqueue(question: nil)
-                        openWindow(id: "main")
-                    }.keyboardShortcut("n")
-                }
-            }
+            .commands { DesktopCommands(store: store) }
     }
 }
 
@@ -134,7 +120,12 @@ struct DesktopRootView: View {
     private var showsSetupStrip: Bool {
         store.state.canOpenLibrary && store.destination != .setup &&
             !store.applyingUpdate && store.requiredSetupNeedsAction && !store.requiredSetupReady &&
-            !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power)
+            !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power) && !sourcesPageSaysIt
+    }
+
+    /// Sources itself says at its top which sources need the person.
+    private var sourcesPageSaysIt: Bool {
+        store.destination == .sources && store.sourceMetadataFailure == nil && DesktopSetupRepair.first(in: store) == .sources
     }
 
     /// At most one calm strip above a page, and only when something needs the person. Setup itself

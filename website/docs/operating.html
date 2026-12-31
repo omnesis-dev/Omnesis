@@ -1291,11 +1291,12 @@ omnesis storage cancel JOB_ID --yes</pre>
             By default inference stays on this machine: cloud backends, including Anthropic, Codex
             and Claude Code, and HTTP backends that resolve to remote addresses require your
             permission. In the portal, turn on <strong>Allow cloud inference</strong> under
-            <strong>Settings → Models</strong> and confirm. Choosing a cloud model while this
-            setting is off also asks for confirmation before saving the assignment. The permission
-            applies to all configured remote inference backends on this gateway. Depending on their
-            roles, they receive messages, conversation context, relevant Omnesis data, tool results,
-            document chunks, search queries, images, or recorded audio.
+            <strong>Settings → Models</strong> and confirm: the question names the services that
+            will receive information. Choosing a cloud model while this setting is off also asks for
+            confirmation before saving the assignment. The permission applies to all configured
+            remote inference backends on this gateway. Depending on their roles, they receive
+            messages, conversation context, relevant Omnesis data, tool results, document chunks,
+            search queries, images, or recorded audio.
           </p>
         </div>
         <p>

@@ -226,6 +226,7 @@ export class AskScreen extends Screen {
             {
               name: "chat-transcript",
               conversation: chat.key,
+              atAnswer: chat.opensAtAnswer,
               ...(chat.hasOlder ? { onReachStart: () => void chat.loadOlder() } : {}),
             },
             chat.hasOlder &&
@@ -384,7 +385,7 @@ export class AskScreen extends Screen {
     if (origin.kind === "task" && task) {
       const details = [
         TASK_STATES[task.state] ?? task.state,
-        task.due && `Due ${task.due}`,
+        task.due && `Due ${this.#day(task.due)}`,
         task.sourceCount && documents(task.sourceCount),
       ];
       return this.#originCard("Task", "checklist", task.title, details.filter(Boolean).join(" · "));
@@ -398,6 +399,12 @@ export class AskScreen extends Screen {
         "Reply to ask about anything in it.",
       )
     );
+  }
+
+  /** A day kept as "2026-12-18", as a date is written elsewhere. */
+  #day(day: string): string {
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(day)) return day;
+    return this.#app.formats.date(`${day}T12:00:00Z`, { dateStyle: "medium", timeZone: "UTC" });
   }
 
   #originCard(

@@ -8,6 +8,8 @@
   "violet": { "light": "#6642AA", "dark": "#BFA6F5" },
   "mint": { "light": "#19734B", "dark": "#86D9AB" },
   "rose": { "light": "#AC395D", "dark": "#F49BAD" },
+  "teal": { "light": "#00838F", "dark": "#3CC8D6" },
+  "magenta": { "light": "#A21CAF", "dark": "#EE82EE" },
   "hover": { "light": "#E8EBEF", "dark": "#253143" },
   "selected": { "light": "#E0E5ED", "dark": "#1D3552" },
   "pressed": { "light": "#D7DDE7", "dark": "#253950" },

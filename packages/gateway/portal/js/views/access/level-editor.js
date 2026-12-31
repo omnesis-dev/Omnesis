@@ -80,6 +80,7 @@ export function LevelEditorPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
+  const savedRef = useRef(false);
   const reloadController = useRef(null);
   const { inFlightRef, locked, whenIdle } = useDraftLock(busy);
   const validationError = validateGrantRules(value, sources);
@@ -122,8 +123,10 @@ export function LevelEditorPage({
       reloadController.current?.abort();
     };
   }, []);
+  // The page keeps reading the level while it is open, so a change made
+  // elsewhere is said here before the owner reaches Save.
   useEffect(() => {
-    if (level.revision !== baseline.revision) {
+    if (level.revision !== baseline.revision && !savedRef.current) {
       setStale(true);
       setError(changedElsewhereMessage());
     }
@@ -186,6 +189,7 @@ export function LevelEditorPage({
             }),
       });
       if (!mounted.current) return;
+      savedRef.current = true;
       exit.saved();
       await onSaved();
       if (mounted.current) onClose();

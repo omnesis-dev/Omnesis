@@ -79,8 +79,12 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
         let store = try store(phase: "ready")
         let created = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600))
         let artifacts = try Self.decode([DesktopArtifact].self, """
-        [{"id":"\(String(repeating: "c", count: 64))","kind":"backup","createdAt":"\(created)","bytes":1024,"encrypted":true,"protection":"encrypted-payloads"},
-         {"id":"unreadable","kind":"backup","createdAt":"\(ISO8601DateFormatter().string(from: Date()))","bytes":2048,"encrypted":true,"protection":"encrypted-payloads"}]
+        [{"id":"\(String(
+            repeating: "c",
+            count: 64
+        ))","kind":"backup","createdAt":"\(created)","bytes":1024,"encrypted":true,"protection":"encrypted-payloads"},
+         {"id":"unreadable","kind":"backup","createdAt":"\(ISO8601DateFormatter()
+            .string(from: Date()))","bytes":2048,"encrypted":true,"protection":"encrypted-payloads"}]
         """)
         try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store, name: "backups-unreadable") { view in
             let shown = try self.identifiers(in: view)
@@ -104,7 +108,12 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
             ("battery", .init(status: .onBattery, laptop: true, staysAwakeOnPower: true), "On battery", false),
             ("laptop", .init(status: .sleepEnabled, laptop: true, restart: .waitsForSignIn(fileVault: false)), "Can sleep", false),
             ("desktop-ready", .init(status: .ready, restart: .automatic), "After a restart, Omnesis starts by itself", false),
-            ("desktop-waits", .init(status: .ready, restart: .waitsForSignIn(fileVault: false)), "After a restart, Omnesis waits until you sign in", true),
+            (
+                "desktop-waits",
+                .init(status: .ready, restart: .waitsForSignIn(fileVault: false)),
+                "After a restart, Omnesis waits until you sign in",
+                true
+            ),
         ]
         for (name, observation, shown, offersUsers) in cases {
             let store = DesktopStore(startRuntime: false, serverPower: DesktopMacServerPowerFlow(probe: { observation }))
@@ -136,7 +145,7 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(label, in: hosting), label)
             }
             for size: Int64 in [1_000_000, 2_000_000, 3_000_000] {
-                let text = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+                let text = DesktopStorageSnapshot.size(size)
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: hosting), text)
             }
         }
@@ -154,10 +163,10 @@ final class DesktopSettingsUnavailableActionsTests: XCTestCase {
          "logical":{"sources":[{"sourceId":"notes-1","documents":4,"payloadBytes":3000000,"months":[]}]}}
         """)
         try await render(DesktopStorageView(snapshot: snapshot), store: store, name: "storage-measured") { view in
-            let free = ByteCountFormatter.string(fromByteCount: 120_000_000_000, countStyle: .file)
+            let free = DesktopStorageSnapshot.size(120_000_000_000)
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("The disk has \(free) free", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("95% full", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains(ByteCountFormatter.string(fromByteCount: 3_000_000, countStyle: .file), in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains(DesktopStorageSnapshot.size(3_000_000), in: view))
         }
     }
 }

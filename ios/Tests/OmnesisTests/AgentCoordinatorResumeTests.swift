@@ -393,6 +393,42 @@ final class AgentCoordinatorResumeTests: XCTestCase {
         XCTAssertFalse(coord.conversationsLoadingMore)
     }
 
+    /// The list refreshes on a timer and after every answer. Pages the person scrolled to stay, below what is new.
+    func testConversationRefreshKeepsThePagesAlreadyLoaded() async {
+        func page(_ ids: [String], next: String?) -> ScriptedConversationResponse {
+            let rows = ids.map {
+                #"{"id":"\#($0)","title":"\#($0)","model":"m","backend":"b","createdAt":"t1","updatedAt":"t1","messageCount":1}"#
+            }
+            let cursor = next.map { "\"\($0)\"" } ?? "null"
+            return ScriptedConversationResponse(
+                delay: 0, status: 200, body: Data(#"{"conversations":[\#(rows.joined(separator: ","))],"nextCursor":\#(cursor)}"#.utf8)
+            )
+        }
+        RoutingStubProtocol.reset()
+        RoutingStubProtocol.conversationResponses = [
+            page(["s_a", "s_b"], next: "after-b"),
+            page(["s_c", "s_d"], next: "after-d"),
+            page(["s_new", "s_a"], next: "after-a"),
+            page(["s_match"], next: nil),
+            page(["s_new", "s_a"], next: "after-a"),
+        ]
+        let coord = AgentCoordinator()
+        coord.attachForTesting(client: makeClient(), sessionId: "s_live")
+        defer { coord.stopForTesting() }
+
+        await coord.refreshConversations()
+        await coord.loadMoreConversations()
+        await coord.refreshConversations()
+        XCTAssertEqual(coord.conversations.map(\.sessionId), ["s_new", "s_a", "s_b", "s_c", "s_d"])
+        XCTAssertEqual(coord.conversationsNextCursor, "after-d", "the next page still follows the last one loaded")
+
+        await coord.searchConversations("match")
+        XCTAssertEqual(coord.conversations.map(\.sessionId), ["s_match"])
+        await coord.searchConversations("")
+        XCTAssertEqual(coord.conversations.map(\.sessionId), ["s_new", "s_a"], "matches of a search never stay in the whole list")
+        XCTAssertEqual(coord.conversationsNextCursor, "after-a")
+    }
+
     func testConversationLoadMoreStopsANonAdvancingCursorAsPartial() async {
         RoutingStubProtocol.reset()
         RoutingStubProtocol.conversationResponses = [

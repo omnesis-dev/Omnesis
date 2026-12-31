@@ -142,7 +142,7 @@ final class DesktopUpdateStepTests: XCTestCase {
     func testBeforeItsStatusArrivesAHeldLibraryStillOffersAReview() async throws {
         let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
         try await render(DesktopOnboardingView().environment(store), "update-held-unknown") { view in
-            XCTAssertEqual(try self.title(in: view), "Omnesis is finishing an update")
+            XCTAssertEqual(try self.title(in: view), "An update isn’t finished")
             XCTAssertEqual(try self.buttons(in: view), ["Review Update"])
         }
     }

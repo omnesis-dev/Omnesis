@@ -35,6 +35,18 @@ public struct PhotoAssetRef: Sendable, Equatable {
         self.modificationDate = modificationDate
         self.isScreenshot = isScreenshot
     }
+
+    /// The same photo under the id its document already has on the gateway.
+    func identified(as externalId: String?) -> PhotoAssetRef {
+        guard let externalId, externalId != self.externalId else { return self }
+        return PhotoAssetRef(
+            localIdentifier: localIdentifier,
+            externalId: externalId,
+            creationDate: creationDate,
+            modificationDate: modificationDate,
+            isScreenshot: isScreenshot
+        )
+    }
 }
 
 /// Which analyzer tier to run for an asset. The historical backfill

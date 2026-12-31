@@ -58,5 +58,13 @@ struct TimelineDocumentPicture: View {
         .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
         .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding))
 }
+
+@available(iOS 17.0, *)
+#Preview("A described photo that is also quoted") {
+    CitationsDrawer(trailAnnotations: PreviewMocks.quotedPhotoAnnotations, isOpen: .constant(true))
+        .environment(\.documentPictures, PreviewMocks.quotedPhotoPictures)
+        .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding))
+}
 #endif
 #endif

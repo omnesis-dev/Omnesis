@@ -59,6 +59,15 @@ function buildEnvironment(bin) {
   };
 }
 
+/** A folder that can't be removed says so, and never replaces the outcome of the build. */
+export function removeScratch(scratch, remove = rmSync, warn = console.warn) {
+  try {
+    remove(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  } catch (error) {
+    warn(`Could not remove the build folder ${scratch}: ${error.message}`);
+  }
+}
+
 /**
  * Stage the same locked CLI, collector and gateway on a native build host.
  * Keep the isolated npm tree alive through finalization so Desktop can use it
@@ -259,6 +268,6 @@ export async function assembleRuntime(
     throw error;
   } finally {
     // Windows can keep a program or library that ran from here in use for a while.
-    if (!retain) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    if (!retain) removeScratch(scratch);
   }
 }

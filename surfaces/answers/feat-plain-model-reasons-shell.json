@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "The full-page notice for an assistant with no model is on the phones only. The others say it in Ask and in the AI settings, in their own words.",
+    "macos": "The full-page notice for an assistant with no model is on the phones only. The others say it in Ask and in the AI settings, in their own words.",
+    "linux-windows": "The full-page notice for an assistant with no model is on the phones only. The others say it in Ask and in the AI settings, in their own words."
+  }
+}

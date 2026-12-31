@@ -555,7 +555,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
         let view = DesktopConnectionDetails(
             connection: try XCTUnwrap(model.connection), overview: overview, draft: model.original,
             move: { moving = true }, edit: { editing = $0.id }
-        )
+        ).environment(DesktopStore(startRuntime: false, monitorPrerequisites: false))
         try await DesktopSnapshotRenderer.render(view, name: "assistant-connection", size: CGSize(width: 580, height: 480)) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Jamie", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Who gets this change", in: hosting))
@@ -631,6 +631,27 @@ final class DesktopAssistantAccessTests: XCTestCase {
         }
     }
 
+    func testALongSourceListIsSearched() async throws {
+        let sources = (1 ... 9).map { AccessSourceInstance(id: "notes:\($0)", name: "Notebook \($0)", available: true) }
+        for (name, listed) in [("short", Array(sources.prefix(8))), ("long", sources)] {
+            let picker = DesktopAccessSourcePicker(
+                sources: listed, isAllowed: { _ in true }, setAllowed: { _, _ in }, allowsFuture: false, setFuture: { _ in },
+                allowAll: {}, blockAll: {}
+            )
+            try await DesktopSnapshotRenderer.renderVisibleWindow(
+                picker.padding(24).environment(DesktopStore(startRuntime: false, monitorPrerequisites: false)),
+                name: "assistant-sources-\(name)", size: CGSize(width: 640, height: 560)
+            ) { hosting in
+                XCTAssertEqual((try? DesktopAccessibilityDriver.element("assistant-sources-search", in: hosting)) != nil, name == "long")
+                guard name == "long" else { return }
+                try DesktopAccessibilityDriver.type("book 7", into: "assistant-sources-search", in: hosting)
+                try await Task.sleep(for: .milliseconds(300))
+                XCTAssertNotNil(try? DesktopAccessibilityDriver.element("assistant-sources-notes:7", in: hosting))
+                XCTAssertNil(try? DesktopAccessibilityDriver.element("assistant-sources-notes:3", in: hosting))
+            }
+        }
+    }
+
     func testFreeLevelNamesIgnoreCase() {
         let levels = [Self.level("l1", name: "maya"), Self.level("l2", name: "Maya 2")]
         XCTAssertEqual(DesktopAssistantPermissions.firstFreeLevelName("Maya", levels: levels), "Maya 3")
@@ -642,7 +663,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
             DesktopAPIError.refusal(status: 409, code: "stale-revision", message: "stale-revision"),
             fallback: "x"
         )
-        XCTAssertEqual(stale.errorDescription, "These permissions changed elsewhere. Close and reopen the editor to review the latest permissions.")
+        XCTAssertEqual(stale.errorDescription, "These permissions changed elsewhere, so nothing was saved. Look at them again.")
         let taken = DesktopAssistantPermissions.refusal(
             DesktopAPIError.refusal(status: 409, code: "level-name-taken", message: "level-name-taken"),
             fallback: "x"

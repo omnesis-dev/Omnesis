@@ -147,6 +147,7 @@ export function forwardHttp(
   res: ServerResponse,
   lease: HttpUpstream,
   host: string,
+  failed: (error: Error) => void = () => {},
 ): void {
   const { stream, agent } = lease;
   const headers = forwardedHeaders(req, host);
@@ -178,8 +179,11 @@ export function forwardHttp(
     if (!res.writableFinished) stop();
   };
   res.on("close", closed);
-  upstream.on("error", () => {
-    if (!res.headersSent) res.writeHead(502);
+  upstream.on("error", (error) => {
+    if (!res.headersSent) {
+      failed(error);
+      res.writeHead(502);
+    }
     res.end();
     stop();
   });

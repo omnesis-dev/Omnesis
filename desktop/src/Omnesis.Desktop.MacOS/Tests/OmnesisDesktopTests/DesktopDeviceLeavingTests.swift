@@ -138,7 +138,7 @@ final class DesktopDeviceLeavingTests: XCTestCase {
     func testForgettingADeviceThatCollectedOffersTheChoice() async throws {
         let store = try store()
         try await DesktopSnapshotRenderer.render(
-            DesktopForgetDeviceView(device: device(), impact: impact(Self.sources), finished: {}).environment(store),
+            DesktopLeavingDeviceView(device: device(), farewell: .forget, impact: impact(Self.sources), finished: {}).environment(store),
             name: "device-forget-review", size: Self.size
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your other computers keep collecting it", in: view))
@@ -147,13 +147,37 @@ final class DesktopDeviceLeavingTests: XCTestCase {
             }
         }
         try await DesktopSnapshotRenderer.render(
-            DesktopForgetDeviceView(device: device(), impact: impact(Self.shared), finished: {}).environment(store),
+            DesktopLeavingDeviceView(device: device(), farewell: .forget, impact: impact(Self.shared), finished: {}).environment(store),
             name: "device-forget-stays", size: Self.size
         ) { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("device-remove-data-stays", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("What’s in your library stays", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Choose what happens", in: view), "There is nothing to choose")
         }
+    }
+
+    func testALibraryThatStopsAnsweringKeepsTheListAndSaysSo() async throws {
+        let store = try store()
+        let context = try XCTUnwrap(store.apiContext)
+        let model = DesktopDevicesModel()
+        let listed = #"{"items":[{"id":"collector","name":"This Mac","kind":"collector"}]}"#
+        LeavingFixtureProtocol.use(["GET /admin/devices": (200, listed)])
+        await model.load(context: context)
+        XCTAssertFalse(model.stale)
+        LeavingFixtureProtocol.use(["GET /admin/devices": (500, "{}")])
+        await model.load(context: context)
+        XCTAssertTrue(model.stale)
+        XCTAssertEqual(model.devices.count, 1, "What was read stays")
+        XCTAssertNil(model.failure)
+        try await DesktopSnapshotRenderer.render(
+            DesktopDevicesView(model: model).environment(store), name: "devices-unreachable", size: Self.size
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("devices-unreachable", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac", in: view))
+        }
+        LeavingFixtureProtocol.use(["GET /admin/devices": (200, listed)])
+        await model.load(context: context)
+        XCTAssertFalse(model.stale)
     }
 
     func testAMacItsLibraryNoLongerAcceptsCanReconnectOrStop() async throws {

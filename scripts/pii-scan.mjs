@@ -566,7 +566,7 @@ function runAll() {
   const tracked = execFileSync("git", ["ls-files", "-z"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: 256 * 1024 * 1024,
   })
     .split("\0")
     .filter(Boolean);

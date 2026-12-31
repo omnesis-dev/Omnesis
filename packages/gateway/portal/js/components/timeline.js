@@ -682,7 +682,7 @@ function formatTime(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return formatLocaleTime(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return formatLocaleTime(d);
 }
 
 function truncate(str, max) {

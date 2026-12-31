@@ -216,7 +216,13 @@ export class RestoreScreen extends Screen {
     const flow = this.#flow;
     switch (flow.step) {
       case "chooseHome":
-        return this.#main("restore-prepare", "Continue", () => flow.prepareHome(), !this.#here);
+        return this.#main(
+          "restore-prepare",
+          "Continue",
+          () => flow.prepareHome(),
+          !this.#here,
+          flow.busy && this.#cancelButton(),
+        );
       case "signIn":
         return this.#main("restore-connect-account", "Connect My Account", () => this.#signIn());
       case "checking":
@@ -224,14 +230,14 @@ export class RestoreScreen extends Screen {
           flow.failure !== undefined && this.#main("restore-begin", "Try Again", () => flow.begin())
         );
       case "select":
-        return flow.busy && flow.file && this.#cancel();
+        return flow.busy && flow.file && this.#buttons(this.#cancelButton());
       case "unlock":
         return this.#main(
           "restore-unlock",
           "Open Backup",
           () => this.#submitCode(),
           this.#code === "" || (this.#lacksRecoveryFile && !flow.recoveryFile),
-          this.#anotherFile(),
+          flow.busy ? this.#cancelButton() : this.#anotherFile(),
         );
       case "review": {
         const { preview } = flow;
@@ -347,7 +353,7 @@ export class RestoreScreen extends Screen {
       name: "restore-apply-question",
       title: `Replace the library on ${this.#app.words.thisComputer}?`,
       message:
-        "The backup you reviewed takes its place. Omnesis keeps a protected copy of the current library first, and pauses automatic deletion, sources and watches until you review them.",
+        "The backup you reviewed takes its place. Omnesis keeps a protected copy of the current library first, and pauses automatic deletion, sources and watches until you review them. Omnesis stays stopped until you start it.",
       action: "Replace Library",
       destructive: true,
     });
@@ -563,7 +569,7 @@ export class RestoreScreen extends Screen {
     title: string,
     action: () => unknown,
     disabled = false,
-    before?: UiNode,
+    before?: UiNode | false,
   ): UiNode {
     const busy = this.#flow.busy;
     return this.#buttons(
@@ -582,15 +588,13 @@ export class RestoreScreen extends Screen {
     );
   }
 
-  #cancel(): UiNode {
-    return this.#buttons(
-      ui.button({
-        name: "restore-cancel",
-        title: "Cancel",
-        disabled: this.#flow.cancelling,
-        onActivate: () => void this.#flow.cancel(),
-      }),
-    );
+  #cancelButton(): UiNode {
+    return ui.button({
+      name: "restore-cancel",
+      title: "Cancel",
+      disabled: this.#flow.cancelling,
+      onActivate: () => void this.#flow.stop(),
+    });
   }
 
   #change(change: () => void): void {

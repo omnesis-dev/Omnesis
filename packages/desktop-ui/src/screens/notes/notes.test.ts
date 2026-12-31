@@ -243,7 +243,9 @@ describe("speaking a note", () => {
     await ui.act("notes-dictate");
     await ui.act("notes-recording-save");
     await sent(ui);
-    expect(ui.get("notes-save-failed").props.text).toContain("can’t write down speech right now");
+    expect(ui.get("notes-save-failed").props.text).toBe(
+      "Your library can’t write down speech right now.",
+    );
     expect(existsSync(path)).toBe(true);
     await ui.act("notes-retry-previous");
     await sent(ui, 2);
@@ -392,7 +394,11 @@ describe("notes told before", () => {
     const { ui } = await open();
     await ui.act("notes-note-n1", "menu", "edit");
     expect(ui.get("notes-edit").props.value).toBe("Note n1");
+    await ui.act("notes-edit", "change", "a".repeat(8193));
+    expect(ui.get("notes-edit").props.error).toContain("This one has 8,193.");
+    expect(ui.get("notes-edit-save").props.disabled).toBe(true);
     await ui.act("notes-edit", "change", "Better words");
+    expect(ui.get("notes-edit").props.error).toBeUndefined();
     await ui.act("notes-edit-save");
     expect(ui.get("notes-change-failed").props.text).toBe("Your change was not saved. Try again.");
     expect(ui.find("notes-edit")).toBeDefined();

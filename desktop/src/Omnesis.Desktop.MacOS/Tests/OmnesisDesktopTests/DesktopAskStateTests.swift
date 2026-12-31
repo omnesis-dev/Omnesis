@@ -4,7 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
-import Omnesis
+@testable import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -126,6 +126,16 @@ private final class DesktopChatScrollObservationCapture: @unchecked Sendable {
 
 @MainActor
 final class DesktopAskStateTests: XCTestCase {
+    func testCopyKeepsTheParagraphsOfAnAnswerAndIsNotOfferedWithoutWords() {
+        func answer(_ parts: [AgentPart]) -> AgentAssistantTurn {
+            AgentAssistantTurn(id: "answer", parts: parts, stopReason: "end_turn")
+        }
+        XCTAssertEqual(answer([.text("Two drafts are late.\n"), .thinking("Looking"), .text("Maya has both.")]).copyText,
+                       "Two drafts are late.\n\nMaya has both.")
+        XCTAssertNil(answer([.thinking("Looking"), .text(" \n")]).copyText)
+        XCTAssertNil(answer([]).copyText)
+    }
+
     /// How long a state wait may take before it fails. Every wait returns as soon as its state holds, so this only
     /// bounds a failure; it is generous because hosted Intel runners lay out several times slower.
     private static let stateDeadline: Duration = .seconds(15)
@@ -573,7 +583,7 @@ final class DesktopAskStateTests: XCTestCase {
         XCTAssertEqual(heartbeats, 18, "The mounted main actor must continue processing while scrolling and resizing")
     }
 
-    func testValidatedSettingsUpdateRefreshesMountedAskAndDisablingTheModelBlocksSendAgain() async throws {
+    func testValidatedSettingsUpdateRefreshesMountedAskAndAQuestionWaitsWhileTheModelIsOff() async throws {
         AskModelFixtureProtocol.modelAvailable = false
         AskModelFixtureProtocol.modelStatus = 200
         let configuration = URLSessionConfiguration.ephemeral
@@ -615,7 +625,8 @@ final class DesktopAskStateTests: XCTestCase {
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
         XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: hosting).isAccessibilityEnabled())
         try DesktopAccessibilityDriver.type("A fictional question", into: "chat-input", in: hosting)
-        XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
+        XCTAssertTrue(chat.canHold, "The question can wait for a model")
+        XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
         let before = AskModelFixtureProtocol.modelGets
         // The Settings path publishes this same validated HTTP overview after saving a model choice.
         AskModelFixtureProtocol.modelAvailable = true
@@ -634,11 +645,12 @@ final class DesktopAskStateTests: XCTestCase {
             "Ask must independently refresh current API state after each Settings change"
         )
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
+        XCTAssertTrue(chat.canHold, "The question can wait for a model")
+        XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-send", in: hosting).isAccessibilityEnabled())
         XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: hosting).isAccessibilityEnabled())
     }
 
-    func testObservedUnconfiguredModelBlocksSendingAndOffersNativeSetup() async throws {
+    func testObservedUnconfiguredModelSendsNothingAndOffersNativeSetup() async throws {
         AskModelFixtureProtocol.modelAvailable = false
         AskModelFixtureProtocol.modelStatus = 200
         AskModelFixtureProtocol.posts = 0
@@ -668,7 +680,7 @@ final class DesktopAskStateTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choose an AI model to get answers", in: view))
             XCTAssertEqual(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).accessibilityLabel(), "Choose a Model")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-setup-model", in: view).isAccessibilityEnabled())
-            XCTAssertFalse(try DesktopAccessibilityDriver.element("chat-send", in: view).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("chat-send", in: view).isAccessibilityEnabled())
             for retired in ["Set up answers", "Check model connection", "Check connection", "Check Again"] {
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains(retired, in: view))
             }

@@ -767,7 +767,13 @@ export const nodes = {
   }),
   transcript: node({
     doc: "A conversation that stays at its end while it grows, unless the reader scrolled away.",
-    props: { conversation: required(string, "A new value starts again from the top.") },
+    props: {
+      conversation: required(string, "A new value opens it again, at its end."),
+      atAnswer: optional(
+        boolean,
+        "Opens with the start of its last answer at the top of the view, because that is still to be read.",
+      ),
+    },
     events: { reachStart: null },
     slots: ["children"],
   }),

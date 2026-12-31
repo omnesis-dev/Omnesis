@@ -14,6 +14,8 @@ struct DesktopChatGPTSignInPage: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow: CodexLoginFlow?
     @State private var starting = false
+    /// A sign-in this page started has not ended.
+    @State private var waiting = false
     @State private var startOnArrival: Bool
     @State private var problem: String?
     @State private var replacement: String?
@@ -36,7 +38,13 @@ struct DesktopChatGPTSignInPage: View {
             subtitle: "Use the ChatGPT plan you already have. ChatGPT receives what Omnesis needs to answer each question.",
             icon: AnyView(DesktopProviderMark(brandId: "openai", symbol: "bubble.left.fill", size: 44, context: model.context))
         ) {
-            if let flow, flow.status == "pending" {
+            if model.overview?.inference.codex?.runtime?.supported == false {
+                DesktopStatusCard(
+                    kind: .attention, title: "ChatGPT needs an update on your library’s computer",
+                    message: "Open the web portal in Settings, then update it under Models."
+                )
+                .accessibilityIdentifier("chatgpt-unsupported")
+            } else if let flow, flow.status == "pending" {
                 pending(flow)
             } else if starting || startOnArrival {
                 DesktopStatusCard(kind: .working, title: "Opening ChatGPT…")
@@ -62,6 +70,10 @@ struct DesktopChatGPTSignInPage: View {
             if !signedIn, flow == nil { beginSignIn() }
         }
         .task(id: flow?.id) { await waitForSignIn() }
+        .onDisappear {
+            // Nobody would finish a sign-in whose code is gone from the screen.
+            if waiting { model.context?.run { _ in await model.cancelChatGPTSignIn() } }
+        }
         .confirmationDialog(
             "Switch to ChatGPT for answers?",
             isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
@@ -89,6 +101,7 @@ struct DesktopChatGPTSignInPage: View {
             ) {
                 Button("Cancel") {
                     model.context?.run { _ in
+                        waiting = false
                         await model.cancelChatGPTSignIn()
                         self.flow = nil
                     }
@@ -182,6 +195,7 @@ struct DesktopChatGPTSignInPage: View {
         do {
             let started = try await model.startChatGPTSignIn()
             flow = started
+            waiting = true
             if let link = started.verificationUri, let url = URL(string: link) {
                 store.openBrowser(url)
             }
@@ -190,34 +204,23 @@ struct DesktopChatGPTSignInPage: View {
         }
     }
 
-    /// Checks every few seconds while a sign-in is open; the sign-in itself happens in the browser.
     private func waitForSignIn() async {
-        while !Task.isCancelled, let expected = flow, expected.status == "pending" {
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            do {
-                let current = try await model.chatGPTSignIn()
-                guard !Task.isCancelled, flow?.id == expected.id else { return }
-                if let current, current.id != expected.id {
-                    problem = "Another sign-in started. Start again to connect this Mac."
-                    flow = nil
-                    return
-                }
-                switch current?.status {
-                case "pending": continue
-                case "complete":
-                    try await model.finishChatGPTSignIn()
-                    flow = nil
-                default:
-                    DesktopSettingsError.record(DesktopAPIError.message(current?.reason ?? "no sign-in"), "ChatGPT sign-in ended")
-                    problem = "The sign-in was canceled or took too long. Try again."
-                    flow = nil
-                }
-            } catch is CancellationError { return } catch {
-                problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t finish the ChatGPT sign-in. Try again.")
-                flow = nil
+        guard let expected = flow, expected.status == "pending" else { return }
+        do {
+            let end = try await model.chatGPTSignInEnd(expected.id)
+            guard flow?.id == expected.id else { return }
+            waiting = false
+            switch end {
+            case .signedIn: try await model.finishChatGPTSignIn()
+            case .replaced: problem = "Another sign-in started. Start again to connect this Mac."
+            case .ended(let reason):
+                DesktopSettingsError.record(DesktopAPIError.message(reason ?? "no sign-in"), "ChatGPT sign-in ended")
+                problem = "The sign-in was canceled or took too long. Try again."
             }
+        } catch is CancellationError { return } catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t finish the ChatGPT sign-in. Try again.")
         }
+        flow = nil
     }
 
     /// Signing out removes this app's ChatGPT sign-in from the library and from Keychain; the card
@@ -290,6 +293,9 @@ struct DesktopAILocalModelsPage: View {
                 let total = max(download.progress.totalBytes, 1)
                 ProgressView(value: Double(download.progress.downloadedBytes), total: Double(total)).frame(width: 120)
                     .accessibilityLabel("Downloading")
+                Button("Cancel") { model.context?.run { _ in await cancel(entry) } }
+                    .disabled(busy != nil)
+                    .accessibilityIdentifier("download-cancel-" + entry.id)
             } else if inUse {
                 DesktopStatusBadge(kind: .ready, label: "In use", compact: true)
             } else if installed {
@@ -310,6 +316,14 @@ struct DesktopAILocalModelsPage: View {
         defer { busy = nil }
         do { try await model.download(entry) } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "The download didn’t start. Check the free space on your library’s computer and try again.")
+        }
+    }
+
+    private func cancel(_ entry: CatalogEntry) async {
+        busy = entry.id
+        defer { busy = nil }
+        do { try await model.cancelDownload(entry.id) } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "The download didn’t stop. Try again.")
         }
     }
 
@@ -336,11 +350,15 @@ struct DesktopAIMoreServicesPage: View {
     private var providers: [DesktopAIProvider] {
         guard let overview = model.overview else { return [] }
         let featured = includeFeatured
-            ? DesktopAIProviderCatalog.featured(overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home")
+            ? DesktopAIProviderCatalog.featured(
+                overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home",
+                roleProviders: model.servicesOfOneWork
+            )
                 .filter { $0.kind != .more }
             : []
         let all = featured + DesktopAIProviderCatalog.more(
-            overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
+            overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home",
+            roleProviders: model.servicesOfOneWork
         )
         + [DesktopAIProvider(
             kind: .server(preset: nil), name: "Another server",
@@ -378,8 +396,9 @@ struct DesktopStandingInstructionsPage: View {
     @State private var text = ""
     @State private var saved = ""
     @State private var version: Double?
-    @State private var exists = false
+    @State private var limit: Int?
     @State private var loaded = false
+    @State private var unreadable = false
     @State private var saving = false
     @State private var notice: String?
     @State private var problem: String?
@@ -391,6 +410,17 @@ struct DesktopStandingInstructionsPage: View {
         let exists: Bool
         let content: String
         let updatedAt: Double?
+        /// The most the library keeps; nil from one that does not say.
+        let maxBytes: Int?
+    }
+
+    /// By how much the text is over what the library keeps, if it is.
+    static func excess(_ text: String, limit: Int?) -> Int? {
+        limit.map { text.utf8.count - $0 }.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private var tooLong: Int? {
+        Self.excess(text, limit: limit)
     }
 
     var body: some View {
@@ -398,19 +428,29 @@ struct DesktopStandingInstructionsPage: View {
             title: "Standing instructions",
             subtitle: "Omnesis reads these before every answer. Write in plain sentences, for example “I live in Lisbon” or “Keep answers short”."
         ) {
-            if !loaded, problem == nil {
+            if unreadable {
+                DesktopStatusCard(kind: .attention, title: "Omnesis couldn’t open your standing instructions.") {
+                    Button("Try Again") { context?.run { _ in await load() } }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("instructions-retry")
+                }
+                .accessibilityIdentifier("instructions-unreadable")
+            }
+            if !loaded, !unreadable {
                 DesktopLoadingRows(count: 2)
-            } else {
+            } else if loaded {
                 TextEditor(text: $text)
                     .font(DesktopDesignTokens.Typography.body)
                     .frame(minHeight: 260)
                     .desktopTextArea()
                     .accessibilityLabel("Standing instructions")
                     .accessibilityIdentifier("instructions-editor")
+                if let tooLong {
+                    DesktopInlineNotice(tone: .error, text: "This is too long. Shorten it by about \(tooLong.formatted()) characters.")
+                }
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Button(saving ? "Saving…" : "Save") { context?.run { _ in await save() } }
                         .buttonStyle(DesktopButtonStyle(primary: true))
-                        .disabled(saving || text == saved)
+                        .disabled(saving || text == saved || tooLong != nil)
                         .keyboardShortcut("s", modifiers: .command)
                         .accessibilityIdentifier("instructions-save")
                     if text != saved { Text("Not saved yet").font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary) }
@@ -430,17 +470,19 @@ struct DesktopStandingInstructionsPage: View {
 
     private func load() async {
         guard let context else { return }
+        unreadable = false
         do {
             let value: Instructions = try await context.request("GET", "admin/instructions")
             let unsaved = store.unsentInstructions
             text = unsaved?.text ?? value.content
             saved = value.content
-            version = value.updatedAt
-            exists = value.exists
+            version = value.exists ? value.updatedAt : nil
+            limit = value.maxBytes
             loaded = true
             problem = unsaved.map { $0.saved != value.content && $0.text != value.content } == true ? Self.changedElsewhere : nil
         } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t open your standing instructions.")
+            DesktopSettingsError.record(error, "Reading the standing instructions failed")
+            unreadable = true
         }
     }
 
@@ -451,13 +493,18 @@ struct DesktopStandingInstructionsPage: View {
         problem = nil
         defer { saving = false }
         do {
-            let value: Instructions = try await context.request(
-                "PUT", "admin/instructions",
-                body: ["content": text, "expectedUpdatedAt": exists ? (version.map { $0 as Any } ?? NSNull()) : NSNull()]
-            )
-            saved = value.content
-            version = value.updatedAt
-            exists = value.exists
+            let expected: Any = version.map { $0 as Any } ?? NSNull()
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // Nothing to say is the same as no instructions.
+                try await context.mutate("DELETE", "admin/instructions", body: ["expectedUpdatedAt": expected])
+                (text, saved, version) = ("", "", nil)
+            } else {
+                let value: Instructions = try await context.request(
+                    "PUT", "admin/instructions", body: ["content": text, "expectedUpdatedAt": expected]
+                )
+                saved = value.content
+                version = value.updatedAt
+            }
             keepUnsaved()
             notice = "Saved. Omnesis uses these from the next answer."
         } catch DesktopAPIError.refusal(409, _, _) {

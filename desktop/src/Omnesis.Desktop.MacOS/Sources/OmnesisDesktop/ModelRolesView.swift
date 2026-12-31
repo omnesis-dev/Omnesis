@@ -11,6 +11,10 @@ struct DesktopModelCapabilityPage: View {
     let model: DesktopAISettingsModel
     @Environment(DesktopStore.self) private var store
     @State private var pending: DesktopModelChoice?
+    /// A model that did not pass its test, which the person can still use.
+    @State private var refused: DesktopModelChoice?
+    /// A private model the person is about to delete from the library's computer.
+    @State private var deleting: DesktopModelChoice?
     /// A model waiting for the person to say which pictures it describes.
     @State private var describer: DesktopModelChoice?
     @State private var confirmDefault = false
@@ -43,13 +47,14 @@ struct DesktopModelCapabilityPage: View {
         return capability.followsAgent(in: overview)
     }
 
+    /// A choice saved for this work that the owner can take back, whether or not it still works.
     private var hasOverride: Bool {
-        capability?.defaultsToAgent == true && !followsAgent
+        guard let capability, let overview = model.overview else { return false }
+        return capability.defaultsToAgent ? !followsAgent : capability.brokenModelReason(in: overview) != nil
     }
 
     private var groups: [DesktopModelChoiceGroup] {
-        DesktopModelSelection
-            .groups(model.overview.map { DesktopModelSelection.allChoices(for: role, overview: $0, providers: providers) } ?? [])
+        model.overview.map { DesktopModelSelection.offered(for: role, overview: $0, providers: providers) } ?? []
     }
 
     /// The services offered for this work alone, when it has its own.
@@ -85,7 +90,9 @@ struct DesktopModelCapabilityPage: View {
                 .background(DesktopTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)))
         ) {
             // While no model reads pictures, the image search state below says so and what a model adds.
-            if !(role == DesktopImageSearch.role && model.imageSearch?.status.state == .off) { current }
+            if !(role == DesktopImageSearch.role && model.imageSearch?.status.state == .off) {
+                DesktopModelCurrentCard(role: role, model: model, busy: applying != nil)
+            }
             if role == DesktopImageSearch.role { DesktopImageSearchSection(model: model) }
             if role == DesktopImageDescriptions.role { DesktopImageDescriptionsSection(model: model) }
             if !DesktopImageDescriptions.readsPictures(role), let pending = model.pending.pending(role) {
@@ -162,12 +169,34 @@ struct DesktopModelCapabilityPage: View {
         ) { choice in
             Button(role == DesktopImageSearch.role ? "Send Copies and Use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {
                 pending = nil
-                model.context?.run { _ in await apply(choice) }
+                model.context?.run { _ in await use(choice) }
             }
             .accessibilityIdentifier(choice.onHost ? "model-reindex" : "model-role-confirm-" + role)
         } message: { choice in
             Text(Self.confirmation(choice, role: role, recipient: recipient(choice)))
         }
+        .confirmationDialog(
+            "\(refused.map(name) ?? "") didn’t pass the check",
+            isPresented: Binding(get: { refused != nil }, set: { if !$0 { refused = nil } }), titleVisibility: .visible, presenting: refused
+        ) { choice in
+            Button("Use Anyway") { model.context?.run { _ in await apply(choice) } }
+                .accessibilityIdentifier("model-use-anyway-" + role)
+        } message: { _ in
+            Text("It may not be able to do this work.")
+        }
+        .confirmationDialog(
+            "Delete \(deleting.map(name) ?? "")?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting
+        ) { choice in
+            Button("Delete", role: .destructive) { model.context?.run { _ in await delete(choice) } }
+                .accessibilityIdentifier("model-delete-confirm")
+        } message: { _ in
+            Text("This frees the space it uses. You can download it again.")
+        }
+    }
+
+    private func name(_ choice: DesktopModelChoice) -> String {
+        choice.model.isEmpty ? choice.title : choice.model
     }
 
     /// Who receives it: for the copies of pictures, the computer they go to.
@@ -180,37 +209,6 @@ struct DesktopModelCapabilityPage: View {
         backend.flatMap { model.overview?.inference.backends[$0]?.url }.flatMap(URL.init(string:))?.host
     }
 
-    /// Where the model in use runs, for work whose services can be anywhere.
-    private var location: String? {
-        guard providers != nil, let backend = model.overview?.inference.assignments[role]?.backendKey,
-              let url = model.overview?.inference.backends[backend]?.url else { return nil }
-        return DesktopModelSelection.isOnHost(url) ? "On your library’s computer" : host(backend)
-    }
-
-    /// What the person learns before a model is used: who receives what, and that a new search model
-    /// prepares the whole library again.
-    static func needsConfirmation(_ choice: DesktopModelChoice, role: String) -> Bool {
-        !choice.onHost || role == "embedder"
-    }
-
-    static func confirmationTitle(_ choice: DesktopModelChoice, role: String, recipient: String) -> String {
-        if choice.onHost { return "Use \(choice.model.isEmpty ? choice.title : choice.model)?" }
-        return role == DesktopImageSearch.role ? PictureCopy.sendCopiesQuestion(recipient) : "Send information to \(recipient)?"
-    }
-
-    static func confirmation(_ choice: DesktopModelChoice, role: String, recipient: String) -> String {
-        let again = "Omnesis prepares everything in your library again for this model. Search keeps working while it does."
-        if choice.onHost { return again }
-        let received = switch role {
-        case "embedder": "receives your documents as Omnesis prepares them for search. \(again)"
-        case DesktopImageSearch.role:
-            "will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, "
-                + "and web page screenshots, and the words you search for. Originals are not sent. " + PictureCopy.paidPerPicture
-        default: "receives what Omnesis needs for this work."
-        }
-        return "\(recipient) \(received) Other models you chose outside your library’s computer may also receive information."
-    }
-
     private var nativeRuntimes: [NativeRuntimeStatus] {
         model.overview.map { DesktopModelSelection.nativeRuntimes(for: role, overview: $0) } ?? []
     }
@@ -219,48 +217,6 @@ struct DesktopModelCapabilityPage: View {
         groups.contains { !$0.onHost }
             ? "Models from an AI service receive the information each task needs. Private models keep it on your library’s computer."
             : nil
-    }
-
-    @ViewBuilder
-    private var current: some View {
-        let choice = model.overview.flatMap { capability?.modelChoiceLabel(in: $0) }
-        if let overview = model.overview, let reason = capability?.unresolvedModelReason(in: overview) {
-            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: reason)
-                .accessibilityIdentifier("model-current-" + role)
-        } else if let display = model.overview?.assignmentDisplays[role], display.configured {
-            let name = DesktopAIProviderCatalog.plainModelName(display.modelName)
-            let native = model.overview?.inference.assignments[role]?.nativeRuntime != nil
-            let provider = native ? "Built into macOS" : DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
-            let starting = model.starting(role)
-            DesktopStatusCard(
-                kind: display.available ? .ready : starting ? .working : .attention,
-                title: display.available ? "Using \(name) · \(provider)" : starting ? "Starting \(name) · \(provider)"
-                    : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
-                message: display.available || starting ? choice ?? location : [
-                    choice,
-                    native ? "Choose another model below, or set \(name) up on your library’s computer."
-                        : "Choose another model below, or reconnect \(provider).",
-                ].compactMap(\.self).joined(separator: " · "),
-                icon: AnyView(DesktopProviderMark(brandId: display.providerId, size: 40, context: model.context))
-            )
-            .accessibilityIdentifier("model-current-" + role)
-        } else if let setup = model.setupLine(for: role), setup.setup.settingUp {
-            DesktopStatusCard(
-                kind: .working, title: setup.line,
-                message: "Omnesis is setting up \(setup.setup.name ?? "a private model") on your library’s computer "
-                    + "and uses it once it’s ready. Choose another model below, or turn this off."
-            )
-            .accessibilityIdentifier("model-current-" + role)
-        } else {
-            DesktopStatusCard(
-                kind: .off, title: "Not set up",
-                message: [model.setupLine(for: role)?.line, followsAgent
-                    ? "Choose a model for answers, or select one here for this task."
-                    : "Choose a model below to turn this on."]
-                    .compactMap(\.self).joined(separator: " ")
-            )
-            .accessibilityIdentifier("model-current-" + role)
-        }
     }
 
     /// One service's models under its name. A service just connected from this page offers its
@@ -281,7 +237,7 @@ struct DesktopModelCapabilityPage: View {
                         query = ""
                     }
                 )) {
-                    ForEach(groups) { option in Text(option.provider).tag(option.id) }
+                    ForEach(groups) { option in Text(Self.title(of: option)).tag(option.id) }
                 }
                 .disabled(applying != nil)
                 .accessibilityIdentifier("model-backend-" + role)
@@ -300,7 +256,17 @@ struct DesktopModelCapabilityPage: View {
                         .accessibilityIdentifier("model-use-recommended-" + role)
                 }
             }
-            if filtering, group.choices.isEmpty, group.others.isEmpty {
+            if !service.available {
+                Text("\(service.provider) isn’t responding. Check that the service is available, or choose another.")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("model-group-silent-\(role)-\(service.id)")
+            } else if service.unnamed != nil {
+                DesktopModelNameField(role: role, applying: applying != nil) { name in
+                    if let choice = service.named(name) { choose(choice) }
+                }
+                    .id(service.id)
+            } else if filtering, group.choices.isEmpty, group.others.isEmpty {
                 Text("No matching models in \(service.provider).")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .accessibilityIdentifier("model-search-empty-" + role)
@@ -323,6 +289,18 @@ struct DesktopModelCapabilityPage: View {
         .accessibilityIdentifier("model-group-\(role)-\(group.provider)")
     }
 
+    @ViewBuilder
+    private func row(_ choice: DesktopModelChoice, shortcut: Bool = false) -> some View {
+        if choice.onHost, let id = choice.apply.catalogId, let download = model.overview?.activeDownloads.first(where: { $0.modelId == id }) {
+            DesktopModelDownloadCard(name: name(choice), download: download, awaited: model.awaits(id, for: role), model: model)
+        } else {
+            DesktopModelChoiceRow(
+                choice: choice, role: role, shortcut: shortcut, selected: isCurrent(choice), applying: applying, model: model,
+                choose: { choose(choice) }, delete: { deleting = choice }
+            )
+        }
+    }
+
     private func serviceRow(_ service: DesktopAIProvider) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopProviderMark(brandId: service.brandId, symbol: service.symbol, size: 28, context: model.context)
@@ -331,6 +309,7 @@ struct DesktopModelCapabilityPage: View {
                 Text(service.detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
+            if service.confidential { DesktopPrivateMark() }
             Button("Connect…") {
                 opened = service
                 before = Set(groups.map(\.id))
@@ -376,48 +355,9 @@ struct DesktopModelCapabilityPage: View {
         name == display.modelName || display.modelName.hasPrefix(name)
     }
 
-    private func row(_ choice: DesktopModelChoice, shortcut: Bool = false) -> some View {
-        let selected = isCurrent(choice)
-        return Button { if !selected { choose(choice) } } label: {
-            HStack(spacing: DesktopDesignTokens.Space.medium) {
-                if shortcut {
-                    DesktopProviderMark(brandId: choice.brandId, symbol: choice.onHost ? "desktopcomputer" : "sparkles", size: 22, context: model.context)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(choice.model.isEmpty ? choice.title : choice.model)
-                        .font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                    if shortcut {
-                        Text(choice.provider).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                    }
-                    if !choice.typical {
-                        Text("Not typically used for this").font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                    }
-                }
-                Spacer(minLength: DesktopDesignTokens.Space.medium)
-                if !shortcut, choice.recommended {
-                    Text("Recommended").font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.accent)
-                }
-                if applying == choice.id { DesktopActivityIndicator().controlSize(.small) }
-                else if selected {
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(DesktopTheme.accent)
-                        .accessibilityLabel("In use")
-                } else {
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(applying != nil)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier((shortcut ? "model-recent-" : "model-choice-") + role + "-" + choice.id)
-    }
-
     private var defaultRow: some View {
         let usesAgent = capability?.defaultsToAgent == true
-        let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
+        let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp && !hasOverride
         let detail = switch role {
         case "agent": "Search keeps working; Omnesis won’t write answers."
         case DesktopImageDescriptions.role: "If you turn this off, new pictures get no description. Descriptions already written stay."
@@ -442,25 +382,103 @@ struct DesktopModelCapabilityPage: View {
         if role == DesktopImageDescriptions.role, !choice.onHost || (model.imageDescriptions?.images ?? 0) > 0 {
             describer = choice
         } else if Self.needsConfirmation(choice, role: role) { pending = choice } else {
-            model.context?.run { _ in await apply(choice) }
+            model.context?.run { _ in await use(choice) }
         }
     }
 
-    private func apply(_ choice: DesktopModelChoice?, describeExisting: Bool? = nil) async {
-        applying = choice?.id ?? "none"
+    /// Uses a model the person agreed to: a private one is downloaded first, and one the library can try is tried.
+    private func use(_ choice: DesktopModelChoice) async {
+        guard choice.download == nil else { return await download(choice) }
+        guard model.canCheck(role, backend: choice.backend) else { return await apply(choice) }
+        applying = choice.id
         notice = nil
         problem = nil
         defer { applying = nil }
         do {
-            try await model.apply(choice, for: role, describeExisting: describeExisting)
+            guard try await model.tryOut(choice, for: role).refused else { return await apply(choice) }
+            if role == "transcriber" {
+                problem = "\(name(choice)) can’t transcribe voice. Choose another model."
+            } else {
+                refused = choice
+            }
+        } catch let failure as DesktopAISettingsModel.CheckFailure {
+            problem = DesktopSettingsError.sentence(
+                failure.underlying, "\(name(choice)) didn’t answer. Try again, or choose another model."
+            )
+        } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t change this model. Try again.")
+        }
+    }
+
+    private func download(_ choice: DesktopModelChoice) async {
+        await change(choice.id, failure: "The download didn’t start. Check the free space on your library’s computer and try again.") {
+            try await model.download(choice, for: role)
+            selectedBackend = choice.backend
+        }
+    }
+
+    private func delete(_ choice: DesktopModelChoice) async {
+        guard let id = choice.apply.catalogId else { return }
+        await change(choice.id, failure: "The model wasn’t deleted. Try again.") { try await model.deleteDownload(id) }
+    }
+
+    private func change(_ id: String, failure: String, _ action: () async throws -> Void) async {
+        applying = id
+        notice = nil
+        problem = nil
+        defer { applying = nil }
+        do { try await action() } catch is CancellationError {} catch {
+            problem = DesktopSettingsError.sentence(error, failure)
+        }
+    }
+
+    private func apply(_ choice: DesktopModelChoice?, describeExisting: Bool? = nil) async {
+        await change(choice?.id ?? "none", failure: "Omnesis couldn’t change this model. Try again.") {
+            do {
+                try await model.apply(choice, for: role, describeExisting: describeExisting)
+            } catch let DesktopAPIError.refusal(status, _, _) where describeExisting != nil && [400, 422].contains(status) {
+                problem = "\(choice.map(name) ?? "This model") can’t describe pictures. Choose another model."
+                return
+            }
             if let choice {
                 selectedBackend = choice.backend
                 query = ""
             }
-            notice = choice.map { "Now using \($0.model.isEmpty ? $0.title : $0.model)." }
-                ?? (capability?.defaultsToAgent == true ? "Restored the default." : "Turned off.")
-        } catch is CancellationError {} catch {
-            problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t change this model. Try again.")
+            notice = choice.map { "Now using \(name($0))." } ?? (capability?.defaultsToAgent == true ? "Restored the default." : "Turned off.")
         }
+    }
+}
+
+// MARK: - Words
+
+extension DesktopModelCapabilityPage {
+    /// What the person learns before a model is used: who receives what, and that a new search model
+    /// prepares the whole library again.
+    static func needsConfirmation(_ choice: DesktopModelChoice, role: String) -> Bool {
+        !choice.onHost || role == "embedder"
+    }
+
+    static func confirmationTitle(_ choice: DesktopModelChoice, role: String, recipient: String) -> String {
+        if choice.onHost { return "Use \(choice.model.isEmpty ? choice.title : choice.model)?" }
+        return role == DesktopImageSearch.role ? PictureCopy.sendCopiesQuestion(recipient) : "Send information to \(recipient)?"
+    }
+
+    static func confirmation(_ choice: DesktopModelChoice, role: String, recipient: String) -> String {
+        let again = "Omnesis prepares everything in your library again for this model. Search keeps working while it does."
+        if choice.onHost { return again }
+        let received = switch role {
+        case "embedder": "receives your documents as Omnesis prepares them for search. \(again)"
+        case DesktopImageSearch.role:
+            "will receive the small copy of every picture Omnesis keeps, including phone photos, pictures from messages, email and files, "
+                + "and web page screenshots, and the words you search for. Originals are not sent. " + PictureCopy.paidPerPicture
+        default: "receives what Omnesis needs for this work."
+        }
+        return "\(recipient) \(received) Other models you chose outside your library’s computer may also receive information."
+    }
+
+    /// A service in the picker, with what sets it apart.
+    static func title(of service: DesktopModelChoiceGroup) -> String {
+        if !service.available { return "\(service.provider) · Not responding" }
+        return service.confidential ? "\(service.provider) · Private" : service.provider
     }
 }

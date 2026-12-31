@@ -61,6 +61,10 @@ class DocumentInspectorParityScreenshotTest {
     /** Document timestamps are shown in local time; every render draws them in UTC so they read the same on any host. */
     @org.junit.Before fun utc() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")) }
 
+    private val hostZone = java.util.TimeZone.getDefault()
+
+    @org.junit.After fun restoreZone() { java.util.TimeZone.setDefault(hostZone) }
+
     private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
         captureRoboImage(filePath = "src/test/roborazzi/$name.png") {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -402,6 +406,22 @@ class DocumentInspectorParityScreenshotTest {
                 trailOverride = Loadable.Loading,
             )
         }
+    }
+
+    @Test
+    fun inspector_timeline_failed_dark() = capture("inspector_timeline_failed_dark", dark = true) { TimelineFailedSample() }
+
+    @Test
+    fun inspector_timeline_failed_light() = capture("inspector_timeline_failed_light", dark = false) { TimelineFailedSample() }
+
+    @Composable
+    private fun TimelineFailedSample() = Sheet {
+        InspectorContent(
+            bundle = fullBundle(emailDoc(bodyText)),
+            onDone = {},
+            initialTab = InspectorTab.Timeline,
+            trailOverride = Loadable.Error(IllegalStateException("The gateway took too long to answer.")),
+        )
     }
 
     @Test

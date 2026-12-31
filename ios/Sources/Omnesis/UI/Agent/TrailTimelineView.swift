@@ -1271,9 +1271,9 @@ enum TrailTimelineFormat {
     }
 
     /// "10:08" time label for the per-event time column.
-    static func timeLabel(_ iso: String?) -> String {
+    static func timeLabel(_ iso: String?, timeZone: TimeZone = .current, locale: Locale = .autoupdatingCurrent) -> String {
         guard let iso, let date = isoDate(iso) else { return "" }
-        return timeFormatter.string(from: date)
+        return timeFormatter(timeZone, locale).string(from: date)
     }
 
     /// Verb phrase for a related-edge `linkType`. Mirrors the portal's
@@ -1359,12 +1359,12 @@ enum TrailTimelineFormat {
         return f
     }()
 
-    private static let timeFormatter: DateFormatter = {
+    private static func timeFormatter(_ timeZone: TimeZone, _ locale: Locale) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "HH:mm"
+        (f.timeZone, f.locale) = (timeZone, locale)
+        f.timeStyle = .short
         return f
-    }()
+    }
 
     private static func isoDate(_ s: String) -> Date? {
         if let d = isoParser.date(from: s) { return d }

@@ -34,9 +34,10 @@ struct DesktopWatchView: View {
             title: current.title, subtitle: current.keeper.map { "Kept by \($0.name)" } ?? "Keeps an eye out for you",
             icon: AnyView(DesktopIdentityIcon(art: current.art, size: 34)), width: DesktopDesignTokens.Layout.readingWidth
         ) {
-            actions(current)
+            // One that cannot be opened may be gone, so there is nothing to change.
+            if model.page != nil || model.failure == nil { actions(current) }
         } content: {
-            if let failure = model.changeFailure {
+            if let failure = model.changeFailure, failure != model.failure {
                 DesktopInlineFailure(message: failure).accessibilityIdentifier("watch-change-problem")
             }
             if let failure = model.failure {
@@ -135,9 +136,7 @@ struct DesktopWatchView: View {
     }
 
     private func openWebPage() {
-        guard let connection = store.apiContext?.api.connection,
-              let page = watchPortalURL(baseURL: connection.capture?.url ?? connection.url, watchId: watch.id) else { return }
-        store.openBrowser(page)
+        store.openWatchInBrowser(watch.id)
     }
 
     // MARK: What it is
@@ -179,7 +178,7 @@ struct DesktopWatchView: View {
                 DesktopRowGroup {
                     DesktopSettingsRow(title: "Notify me") {
                         Toggle("Notify me", isOn: Binding(get: { model.notifies }, set: { notify($0) }))
-                            .toggleStyle(.switch).labelsHidden().disabled(model.working != nil)
+                            .desktopSwitch().labelsHidden().disabled(model.working != nil)
                             .accessibilityIdentifier("watch-notify")
                     }
                 }
@@ -318,5 +317,14 @@ private struct DesktopWatchMatches: View {
 
     private func open(_ document: WatchFiringDocument) {
         navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: title(document), originalURL: nil)))
+    }
+}
+
+extension DesktopStore {
+    /// Opens a watch's own page in the library's portal.
+    func openWatchInBrowser(_ id: String) {
+        guard let connection = apiContext?.api.connection,
+              let page = watchPortalURL(baseURL: connection.capture?.url ?? connection.url, watchId: id) else { return }
+        openBrowser(page)
     }
 }

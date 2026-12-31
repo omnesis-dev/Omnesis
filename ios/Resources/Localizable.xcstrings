@@ -7773,6 +7773,122 @@
         }
       }
     },
+    "%@ will receive what its work needs from your library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erhält aus Ihrer Bibliothek, was für die Arbeit nötig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recibirá de tu biblioteca lo que necesita para su trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recevra de votre bibliothèque ce dont il a besoin pour son travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ riceverà dalla tua libreria ciò che serve al suo lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は、作業に必要な情報をライブラリから受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ receberá da sua biblioteca o que precisa para o trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ будет получать из вашей библиотеки то, что нужно для работы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会从你的资料库中收到其工作所需的信息。"
+          }
+        }
+      }
+    },
+    "%@ will receive what their work needs from your library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recibirán de tu biblioteca lo que necesitan para su trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recevront de votre bibliothèque ce dont ils ont besoin pour leur travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ riceveranno dalla tua libreria ciò che serve al loro lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は、作業に必要な情報をライブラリから受け取ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ receberão da sua biblioteca o que precisam para o trabalho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ будут получать из вашей библиотеки то, что нужно для их работы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会从你的资料库中收到其工作所需的信息。"
+          }
+        }
+      }
+    },
     "%@ · not yet indexed": {
       "localizations": {
         "de": {
@@ -13685,6 +13801,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "一个 Watch 请求"
+          }
+        }
+      }
+    },
+    "Answer being written": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwort wird geschrieben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribiendo la respuesta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponse en cours de rédaction"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risposta in corso di scrittura"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答を作成中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답변 작성 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resposta sendo escrita"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пишется ответ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在撰写回答"
           }
         }
       }
@@ -60321,6 +60495,64 @@
         }
       }
     },
+    "It last reached your library %@. This confirms a connection, not an answer or that the assistant is online.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er hat Ihre Bibliothek zuletzt am %@ erreicht. Das bestätigt eine Verbindung, nicht eine Antwort oder dass der Assistent online ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedió a tu biblioteca por última vez el %@. Esto confirma una conexión, no una respuesta ni que el asistente esté en línea."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il a accédé à votre bibliothèque pour la dernière fois le %@. Cela confirme une connexion, pas une réponse ni que l’assistant est en ligne."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha raggiunto la tua libreria l'ultima volta il %@. Questo conferma una connessione, non una risposta né che l'assistente sia online."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後にライブラリへアクセスしたのは%@です。これは接続を確認するもので、回答やアシスタントがオンラインであることを示すものではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막으로 라이브러리에 접근한 시각은 %@입니다. 이는 연결을 확인할 뿐, 답변을 받았거나 어시스턴트가 온라인이라는 뜻은 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele acessou sua biblioteca pela última vez em %@. Isso confirma uma conexão, não uma resposta nem que o assistente esteja on-line."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последнее обращение к вашей библиотеке: %@. Это подтверждает подключение, но не ответ и не то, что ассистент сейчас в сети."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它上次访问您的资料库的时间是 %@。这只能确认连接，不代表已收到回答或助手在线。"
+          }
+        }
+      }
+    },
     "It needs a server running a model that understands both pictures and words, such as Qwen3-VL-Embedding.": {
       "localizations": {
         "de": {
@@ -80331,6 +80563,64 @@
         }
       }
     },
+    "Omnesis could not confirm whether the assistant signed in. Finish in its sign-in window if it is still open.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis konnte nicht feststellen, ob sich der Assistent angemeldet hat. Schließen Sie die Anmeldung in seinem Anmeldefenster ab, falls es noch offen ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no pudo confirmar si el asistente inició sesión. Termina en su ventana de inicio de sesión si sigue abierta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis n’a pas pu confirmer que l’assistant s’est connecté. Terminez dans sa fenêtre de connexion si elle est encore ouverte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non ha potuto confermare se l'assistente ha effettuato l'accesso. Completa nella sua finestra di accesso, se è ancora aperta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントがサインインしたかどうかを確認できませんでした。サインイン画面がまだ開いている場合は、そこで完了してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트가 로그인했는지 확인하지 못했습니다. 로그인 창이 아직 열려 있으면 그곳에서 완료하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não conseguiu confirmar se o assistente entrou. Termine na janela de login dele, se ela ainda estiver aberta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis не удалось подтвердить, что ассистент вошёл. Завершите вход в его окне, если оно ещё открыто."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法确认助手是否已登录。如果登录窗口仍然打开，请在那里完成。"
+          }
+        }
+      }
+    },
     "OMNESIS.md instructions": {
       "localizations": {
         "de": {
@@ -90477,6 +90767,180 @@
           "stringUnit": {
             "state": "translated",
             "value": "性能"
+          }
+        }
+      }
+    },
+    "Permission saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berechtigung gespeichert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso guardado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisation enregistrée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizzazione salvata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可を保存しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한을 저장했습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissão salva"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение сохранено"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限已保存"
+          }
+        }
+      }
+    },
+    "Permission saved. Finish signing in from your assistant.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berechtigung gespeichert. Schließen Sie die Anmeldung in Ihrem Assistenten ab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso guardado. Termina de iniciar sesión desde tu asistente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisation enregistrée. Terminez la connexion depuis votre assistant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizzazione salvata. Completa l'accesso dal tuo assistente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可を保存しました。アシスタント側でサインインを完了してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한을 저장했습니다. 어시스턴트에서 로그인을 완료하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissão salva. Termine de entrar pelo seu assistente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение сохранено. Завершите вход в своём ассистенте."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限已保存。请在您的助手中完成登录。"
+          }
+        }
+      }
+    },
+    "Permission saved for %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berechtigung für %@ gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso guardado para %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisation enregistrée pour %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizzazione salvata per %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@への許可を保存しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에 대한 권한이 저장되었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissão salva para %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение для %@ сохранено."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存对 %@ 的授权。"
           }
         }
       }
@@ -101555,6 +102019,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回访问级别列表"
+          }
+        }
+      }
+    },
+    "Return to its sign-in window. Start a new conversation there and ask it to use Omnesis.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehren Sie zu seinem Anmeldefenster zurück. Starten Sie dort eine neue Unterhaltung und bitten Sie ihn, Omnesis zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a su ventana de inicio de sesión. Empieza allí una conversación nueva y pídele que use Omnesis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez à sa fenêtre de connexion. Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna alla sua finestra di accesso. Inizia lì una nuova conversazione e chiedigli di usare Omnesis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントのサインイン画面に戻り、新しい会話を始めてOmnesisを使うよう頼んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트의 로그인 창으로 돌아가 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte à janela de login dele. Comece uma nova conversa lá e peça que use o Omnesis."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь в его окно входа. Начните там новый разговор и попросите его использовать Omnesis."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回助手的登录窗口，在那里开始新对话，并让它使用 Omnesis。"
+          }
+        }
+      }
+    },
+    "Return to its sign-in window to finish signing in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehre zu seinem Anmeldefenster zurück, um die Anmeldung abzuschließen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a su ventana de inicio de sesión para terminar de iniciar sesión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez à sa fenêtre de connexion pour terminer la connexion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna alla sua finestra di accesso per completare l’accesso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェントのサインイン画面に戻って、サインインを完了してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트의 로그인 창으로 돌아가 로그인을 완료하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte à janela de login dele para concluir o login."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь в окно входа агента, чтобы завершить вход."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回其登录窗口以完成登录。"
           }
         }
       }
@@ -113507,6 +114087,64 @@
         }
       }
     },
+    "Start a new conversation there and ask it to use Omnesis.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starten Sie dort eine neue Unterhaltung und bitten Sie den Assistenten, Omnesis zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza allí una conversación nueva y pídele que use Omnesis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inizia lì una nuova conversazione e chiedigli di usare Omnesis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントで新しい会話を始め、Omnesisを使うよう頼んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트에서 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece uma nova conversa lá e peça que use o Omnesis."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начните там новый разговор и попросите ассистента использовать Omnesis."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在助手中开始新对话，并让它使用 Omnesis。"
+          }
+        }
+      }
+    },
     "Start one with vLLM, or get a key from Jina or Voyage.": {
       "localizations": {
         "de": {
@@ -113677,6 +114315,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "从几个词、一个人或一个日期开始。"
+          }
+        }
+      }
+    },
+    "Starting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciándose"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvio in corso"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciando"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускается"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动"
           }
         }
       }
@@ -119481,64 +120177,6 @@
         }
       }
     },
-    "The AI services you chose will receive what their work needs from your library.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los servicios de IA que elegiste recibirán de tu biblioteca lo que necesitan para su trabajo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I servizi di IA che hai scelto riceveranno dalla tua libreria ciò che serve al loro lavoro."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택한 AI 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os serviços de IA que você escolheu receberão da sua biblioteca o que precisam para o trabalho."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Выбранные вами сервисы ИИ будут получать из вашей библиотеки то, что нужно для их работы."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你选择的 AI 服务会从你的资料库中收到其工作所需的信息。"
-          }
-        }
-      }
-    },
     "The Agent model is unavailable for this capability.": {
       "localizations": {
         "de": {
@@ -119651,6 +120289,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "决策模型正在使用此后端，因此会被关闭。"
+          }
+        }
+      }
+    },
+    "The key for this service is missing. Add it again, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Schlüssel für diesen Dienst fehlt. Fügen Sie ihn erneut hinzu oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta la clave de este servicio. Vuelve a añadirla o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé de ce service est manquante. Ajoutez-la de nouveau ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manca la chiave di questo servizio. Aggiungila di nuovo o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサービスのキーがありません。もう一度追加するか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 서비스의 키가 없습니다. 키를 다시 추가하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave deste serviço está faltando. Adicione-a novamente ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ для этого сервиса отсутствует. Добавьте его снова или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少此服务的密钥。请重新添加，或选择其他模型。"
           }
         }
       }
@@ -126441,6 +127137,64 @@
         }
       }
     },
+    "The service this used was removed. Choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der dafür verwendete Dienst wurde entfernt. Wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio que se usaba para esto se eliminó. Elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le service utilisé pour cela a été supprimé. Choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il servizio usato per questo è stato rimosso. Scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここで使っていたサービスは削除されました。別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기에 사용하던 서비스가 제거되었습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O serviço usado para isso foi removido. Escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервис, который здесь использовался, удалён. Выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此功能使用的服务已被移除。请选择其他模型。"
+          }
+        }
+      }
+    },
     "The service's public key": {
       "localizations": {
         "de": {
@@ -128061,6 +128815,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法恢复这些 Watch。"
+          }
+        }
+      }
+    },
+    "The watch’s instructions could not be loaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anweisungen der Watch konnten nicht geladen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar las instrucciones del watch."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger les consignes de la watch."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile caricare le istruzioni del monitoraggio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watchの指示を読み込めませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch의 지침을 불러올 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar as instruções do Watch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить инструкции Watch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载此 Watch 的指令。"
           }
         }
       }
@@ -134155,6 +134967,64 @@
         }
       }
     },
+    "This model isn’t downloaded. Download it, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Modell ist nicht heruntergeladen. Laden Sie es herunter oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo no está descargado. Descárgalo o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle n’est pas téléchargé. Téléchargez-le ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello non è stato scaricato. Scaricalo o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルはダウンロードされていません。ダウンロードするか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 모델은 다운로드되지 않았습니다. 다운로드하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo não foi baixado. Baixe-o ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта модель не скачана. Скачайте её или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此模型尚未下载。请下载，或选择其他模型。"
+          }
+        }
+      }
+    },
     "This model no longer offers some of the saved reasoning settings. Choose another value, or the default.": {
       "localizations": {
         "de": {
@@ -134267,6 +135137,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "此模型不再提供部分已保存的推理设置。重置为模型默认值即可清除。"
+          }
+        }
+      }
+    },
+    "This needs an outside AI service, and those are turned off. Turn them on, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür ist ein externer KI-Dienst nötig, und diese sind deaktiviert. Aktivieren Sie sie oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto necesita un servicio de IA externo, y están desactivados. Actívalos o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela nécessite un service d’IA externe, et ces services sont désactivés. Activez-les ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serve un servizio di IA esterno, ma questi servizi sono disattivati. Attivali o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部のAIサービスが必要ですが、オフになっています。オンにするか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외부 AI 서비스가 필요하지만 꺼져 있습니다. 켜거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso precisa de um serviço de IA externo, e eles estão desativados. Ative-os ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого нужен внешний сервис ИИ, а такие сервисы отключены. Включите их или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这需要外部 AI 服务，但外部服务已关闭。请将其打开，或选择其他模型。"
           }
         }
       }
@@ -156259,6 +157187,64 @@
         }
       }
     },
+    "Could not load the answers waiting for you: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Antworten, die auf dich warten, konnten nicht geladen werden: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar las respuestas que te esperan: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger les réponses qui vous attendent : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare le risposte in attesa di una tua decisione: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認待ちの回答を読み込めませんでした: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인을 기다리는 답변을 불러올 수 없습니다: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar as respostas que aguardam você: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить ответы, ожидающие вашего решения: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载等待您处理的回答：%@"
+          }
+        }
+      }
+    },
     "device": {
       "localizations": {
         "de": {
@@ -161540,6 +162526,354 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”在新的访问级别上将保留其当前权限。"
+          }
+        }
+      }
+    },
+    "This person is no longer in your library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Person ist nicht mehr in Ihrer Bibliothek"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta persona ya no está en tu biblioteca"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette personne n’est plus dans votre bibliothèque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa persona non è più nella tua libreria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この人物はライブラリにはもうありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 사람은 라이브러리에 더 이상 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pessoa não está mais na sua biblioteca"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого человека больше нет в вашей библиотеке"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此人已不在你的资料库中"
+          }
+        }
+      }
+    },
+    "They may have been removed or merged. Look for them again in People.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie wurde vielleicht entfernt oder zusammengeführt. Suchen Sie sie erneut unter Personen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que se haya eliminado o fusionado. Vuelve a buscarla en Personas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle a peut-être été supprimée ou fusionnée. Recherchez-la à nouveau dans Personnes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potrebbe essere stata rimossa o unita. Cercala di nuovo in Persone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除または統合された可能性があります。「人物」でもう一度探してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제되었거나 병합되었을 수 있습니다. 사람에서 다시 찾아보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ela pode ter sido removida ou unida. Procure-a de novo em Pessoas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Возможно, запись удалена или объединена. Найдите человека снова в разделе «Люди»."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可能已被移除或合并。请在“人物”中重新查找。"
+          }
+        }
+      }
+    },
+    "This document is no longer in your library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Dokument ist nicht mehr in Ihrer Bibliothek"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este documento ya no está en tu biblioteca"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce document n’est plus dans votre bibliothèque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo documento non è più nella tua libreria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このドキュメントはライブラリにはもうありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 문서는 라이브러리에 더 이상 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este documento não está mais na sua biblioteca"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого документа больше нет в вашей библиотеке"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文档已不在你的资料库中"
+          }
+        }
+      }
+    },
+    "It may have been deleted, or its source removed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde vielleicht gelöscht oder seine Quelle entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que se haya eliminado, o que se haya quitado su fuente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il a peut-être été supprimé, ou sa source retirée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potrebbe essere stato eliminato, oppure la sua fonte è stata rimossa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除されたか、ソースが取り除かれた可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제되었거나 소스가 제거되었을 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele pode ter sido excluído, ou sua fonte removida."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Возможно, он удалён или удалён его источник."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它可能已被删除，或其来源已被移除。"
+          }
+        }
+      }
+    },
+    "Only the library owner can check this": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das kann nur die Person prüfen, der die Bibliothek gehört"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo quien es propietario de la biblioteca puede comprobarlo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul le propriétaire de la bibliothèque peut le vérifier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo chi possiede la libreria può verificarlo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認できるのはライブラリの所有者だけです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "라이브러리 소유자만 확인할 수 있습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só o proprietário da biblioteca pode verificar isto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить это может только владелец библиотеки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有资料库的所有者可以查看此项"
+          }
+        }
+      }
+    },
+    "Open this document on the computer that keeps your library to see who can read it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie dieses Dokument auf dem Computer mit Ihrer Bibliothek, um zu sehen, wer es lesen kann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre este documento en el ordenador que guarda tu biblioteca para ver quién puede leerlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez ce document sur l’ordinateur qui conserve votre bibliothèque pour voir qui peut le lire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri questo documento sul computer che conserva la tua libreria per vedere chi può leggerlo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰が読めるかを確認するには、ライブラリを保管しているコンピュータでこのドキュメントを開いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "누가 읽을 수 있는지 보려면 라이브러리를 보관하는 컴퓨터에서 이 문서를 여세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra este documento no computador que guarda sua biblioteca para ver quem pode lê-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы увидеть, кто может его читать, откройте документ на компьютере, где хранится ваша библиотека."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在保存资料库的电脑上打开此文档，查看谁可以读取它。"
           }
         }
       }

@@ -171,6 +171,8 @@ final class PortalFixture: @unchecked Sendable {
         case events(String)
         /// An answer that does not come.
         case held
+        /// No answer, because the library's computer can't be reached.
+        case unreachable
     }
 
     let api: DesktopAPI
@@ -254,6 +256,9 @@ private final class PortalFixtureProtocol: URLProtocol {
         let (status, body, headers): (Int, Data, [String: String])
         switch reply {
         case .held: return
+        case .unreachable:
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
         case .events(let text):
             (status, body, headers) = (200, Data(text.utf8), ["Content-Type": "text/event-stream"])
             open = true

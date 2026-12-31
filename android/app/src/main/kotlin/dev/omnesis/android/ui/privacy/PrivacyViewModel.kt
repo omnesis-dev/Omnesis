@@ -11,6 +11,7 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.PrivacyApprovalDetail
+import dev.omnesis.android.transport.dto.PrivacyApprovalsPage
 import dev.omnesis.android.transport.dto.PrivacyAuditEventSummary
 import dev.omnesis.android.transport.dto.PrivacyConversationDetail
 import dev.omnesis.android.transport.dto.PrivacyExchangeApproval
@@ -95,6 +96,8 @@ data class PrivacyUiState(
     // ── Activity: the flat exchange feed, newest first ──
     val exchanges: List<PrivacyExchangePresentation> = emptyList(),
     val exchangesPaging: CursorPagingState = CursorPagingState(),
+    /** The answers waiting for the owner that [exchanges] do not reach. */
+    val held: HeldAnswers = HeldAnswers(),
     /** `"<approvalId>:<approve|deny>"` while one decision is in flight. */
     val resolving: String? = null,
     val approvalErrors: Map<String, String> = emptyMap(),
@@ -130,9 +133,16 @@ data class PrivacyUiState(
     val reviewerHealth: PrivacyReviewerHealth? = null,
     val error: Throwable? = null,
 ) {
-    /** Pending exchanges, pinned at the top of Activity as full review cards. */
+    /**
+     * Pending exchanges, pinned at the top of Activity as full review cards: first those older
+     * than the loaded feed, which have no row anywhere, then the loaded ones.
+     */
     val pendingReviews: List<PrivacyExchangePresentation>
-        get() = exchanges.filter(::isPendingPrivacyReview).take(MAX_PINNED_REVIEWS)
+        get() {
+            val loaded = exchanges.mapNotNullTo(hashSetOf()) { it.approval?.id }
+            return held.answers.filterNot { it.approval?.id in loaded } +
+                exchanges.filter(::isPendingPrivacyReview).take(MAX_PINNED_REVIEWS)
+        }
 
     /** Watch requests waiting for a decision, pinned above the timeline. */
     val pendingWatchRequests: List<PrivacySubscriptionApprovalSummary>
@@ -149,16 +159,75 @@ data class PrivacyUiState(
     }
 }
 
+/**
+ * The held answers beyond the loaded feed, the soonest to lapse first. [total] counts every answer
+ * that waits, which can be more than are pinned.
+ */
+data class HeldAnswers(
+    val answers: List<PrivacyExchangePresentation> = emptyList(),
+    val total: Int = 0,
+    val error: Throwable? = null,
+)
+
+/**
+ * Read the held answers the loaded feed does not reach. Newer answers push a held one off the
+ * first page while it still waits, so the gateway's list of what waits says which are missing.
+ * What a held answer says never changes under its id, so one in [previous] is not read again.
+ * A gateway without that list, or with one this app cannot read, pins the loaded ones alone.
+ */
+internal suspend fun readHeldAnswers(
+    loaded: List<PrivacyExchangePresentation>,
+    previous: HeldAnswers,
+    waiting: suspend () -> PrivacyApprovalsPage,
+    detail: suspend (String) -> PrivacyApprovalDetail,
+): HeldAnswers {
+    val page = try {
+        waiting()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (error: Throwable) {
+        val unsupported = error is GatewayException.NotFound || error is GatewayException.Decoding
+        return if (unsupported) HeldAnswers() else previous.copy(error = error)
+    }
+    val inFeed = loaded.mapNotNullTo(hashSetOf()) { it.approval?.id }
+    val known = previous.answers.associateBy { it.approval?.id }
+    var failure: Throwable? = null
+    val answers = page.approvals
+        .filter { it.status == "pending" && it.id !in inFeed }
+        .sortedBy { it.expiresAt }
+        .take(PrivacyUiState.MAX_PINNED_REVIEWS)
+        .mapNotNull { approval ->
+            known[approval.id] ?: try {
+                detail(approval.id).takeIf { it.status == "pending" }?.let(::approvalAsExchange)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: GatewayException.NotFound) {
+                // Decided or lapsed since the list was read.
+                null
+            } catch (error: Throwable) {
+                failure = error
+                null
+            }
+        }
+    return HeldAnswers(answers, page.totalCount, failure)
+}
+
 internal fun isPendingPrivacyReview(exchange: PrivacyExchangePresentation): Boolean =
     exchange.outcome == "needs_review" && exchange.approval?.status == "pending"
 
 /** The conversation a decision belongs to, so the screens showing it can reload. */
 internal fun conversationIdForApproval(state: PrivacyUiState, approvalId: String): String? =
-    state.exchanges.firstOrNull { it.approval?.id == approvalId }?.conversationId
+    exchangeForApproval(state, approvalId)?.conversationId
+
+private fun exchangeForApproval(state: PrivacyUiState, approvalId: String): PrivacyExchangePresentation? =
+    (state.exchanges + state.held.answers).firstOrNull { it.approval?.id == approvalId }
 
 /** A deleted audit conversation takes its exchanges out of the feed immediately. */
 internal fun removeDeletedConversation(state: PrivacyUiState, conversationId: String): PrivacyUiState =
-    state.copy(exchanges = state.exchanges.filterNot { it.conversationId == conversationId })
+    state.copy(
+        exchanges = state.exchanges.filterNot { it.conversationId == conversationId },
+        held = state.held.copy(answers = state.held.answers.filterNot { it.conversationId == conversationId }),
+    )
 
 internal fun shouldRefreshConversation(openConversationId: String, resolvedConversationId: String): Boolean =
     openConversationId == resolvedConversationId
@@ -290,6 +359,7 @@ class PrivacyViewModel @Inject constructor(
     private val requestGate = PrivacyRequestGate()
     private var subscriptionsGeneration = 0L
     private var activityGeneration = 0L
+    private var heldGeneration = 0L
     private var instructionChangesGeneration = 0L
 
     /** Agent logos fetched from the paired gateway, by [AgentLogo.key]. */
@@ -410,6 +480,7 @@ class PrivacyViewModel @Inject constructor(
                             feed.nextCursor,
                         ),
                     )
+                    refreshHeldAnswers()
                 },
                 onFailure = { error ->
                     if (requestGate.ownsActivity(requestGeneration)) {
@@ -424,6 +495,24 @@ class PrivacyViewModel @Inject constructor(
                     }
                 },
             )
+        }
+    }
+
+    /** Read the held answers older than the loaded feed. A timeline of one watch pins only its own. */
+    fun refreshHeldAnswers() {
+        if (auditWatch != null) return
+        val generation = ++heldGeneration
+        viewModelScope.launch {
+            val before = _state.value
+            val held = try {
+                val admin = session.requireSession().admin
+                readHeldAnswers(before.exchanges, before.held, { admin.privacyApprovals() }, admin::privacyApproval)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                before.held.copy(error = error)
+            }
+            if (generation == heldGeneration) _state.value = _state.value.copy(held = held)
         }
     }
 
@@ -489,9 +578,7 @@ class PrivacyViewModel @Inject constructor(
                 if (approve) admin.approvePrivacyApproval(approvalId) else admin.denyPrivacyApproval(approvalId)
             }.fold(
                 onSuccess = { resolution ->
-                    val externalAgent = current.exchanges
-                        .firstOrNull { it.approval?.id == approvalId }
-                        ?.externalAgent
+                    val externalAgent = exchangeForApproval(current, approvalId)?.externalAgent
                     _state.value = _state.value.copy(
                         resolving = null,
                         resolution = privacyResolutionCopy(
@@ -857,7 +944,7 @@ class PrivacyExchangeDetailViewModel @Inject constructor(
             backgroundLoadInFlight,
             _state.value.exchangePaging,
         )
-        if (!refreshAllowed) return
+        if (!refreshAllowed || _state.value.resolving != null) return
         backgroundLoadInFlight = true
         try {
             launchLoad(background = true).join()
@@ -870,7 +957,7 @@ class PrivacyExchangeDetailViewModel @Inject constructor(
         val generation = requestGate.beginLoad()
         val runningTaskIds = if (background) {
             shownExchanges(_state.value.exchanges)
-                .filter(::privacyExchangeNeedsPolling)
+                .filter { privacyExchangeNeedsPolling(it) || privacyExchangeIsHeld(it) }
                 .mapTo(hashSetOf()) { it.taskId }
         } else {
             emptySet()
@@ -1131,6 +1218,18 @@ class PrivacyApprovalViewModel @Inject constructor(
                     _state.value = PrivacyApprovalUiState(loading = false, detail = updated)
                 }
             }
+        }
+    }
+
+    /** Notices a decision made elsewhere. The answer on screen stays as it is while it is still waiting. */
+    internal suspend fun reread() {
+        val shown = _state.value
+        if (shown.loading || shown.resolving != null || shown.resolution != null || shown.detail?.status != "pending") return
+        val generation = requestGate.begin()
+        val latest = runCatching { session.requireSession().admin.privacyApproval(approvalId) }.getOrNull() ?: return
+        if (requestGate.owns(generation) && latest != shown.detail) {
+            _state.value = PrivacyApprovalUiState(loading = false, detail = latest)
+            if (privacyApprovalIsTerminal(latest.status)) resolutionBus.notifyResolved(latest.conversationId)
         }
     }
 

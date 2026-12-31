@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installParentShutdownHandler } from "../../packages/core/src/parent-shutdown.ts";
-import { completeNodeHeaders, hasCleanupFailure, npmJavaScriptEntry } from "./npm-ci.mjs";
+import { hasCleanupFailure, npmJavaScriptEntry } from "./npm-ci.mjs";
+import { completeNodeHeaders } from "./node-headers.mjs";
 import {
   prepareWindowsNodeBuild,
   removeScratch,

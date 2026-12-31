@@ -125,17 +125,22 @@ data class PrivacyTonePalette(
     val quoteBorder: Color,
 )
 
+/** An answer the owner has not decided, which another of their apps can decide while it is read here. */
+internal fun privacyExchangeIsHeld(exchange: PrivacyExchangePresentation): Boolean = exchange.approval?.status == "pending"
+
 internal fun privacyExchangeNeedsPolling(exchange: PrivacyExchangePresentation?): Boolean =
     exchange?.status == "running"
+
+private fun isDrafting(exchange: PrivacyExchangePresentation): Boolean =
+    privacyExchangeNeedsPolling(exchange) &&
+        exchange.draftAnswer.isNullOrBlank() &&
+        exchange.pendingCandidate.isNullOrBlank() &&
+        exchange.sharedAnswer.isNullOrBlank()
 
 internal fun privacyDraftActorLabel(exchange: PrivacyExchangePresentation): String =
     if (privacyAnswerGenerationFailed(exchange)) {
         "Omnesis could not draft an answer"
-    } else if (privacyExchangeNeedsPolling(exchange) &&
-        exchange.draftAnswer.isNullOrBlank() &&
-        exchange.pendingCandidate.isNullOrBlank() &&
-        exchange.sharedAnswer.isNullOrBlank()
-    ) {
+    } else if (isDrafting(exchange)) {
         "Omnesis is drafting an answer"
     } else {
         "Omnesis drafted an answer"
@@ -738,8 +743,11 @@ internal fun exchangeDecisionCopy(exchange: PrivacyExchangePresentation): String
             "Omnesis approved this answer, but $recipient has not received it yet."
         exchange.outcome == "needs_review" ->
             "Omnesis is holding this answer until you decide. Nothing has been shared."
-        exchange.outcome == "checking" ->
+        exchange.outcome == "checking" -> if (isDrafting(exchange)) {
+            "The privacy check starts once the answer is written. Nothing has been shared."
+        } else {
             "Omnesis is still checking this answer. Nothing has been shared."
+        }
         exchange.outcome == "failed" && exchange.review?.fallbackCause in AUTOMATIC_CHECK_FALLBACKS ->
             "Omnesis could not verify this automatically. Nothing was shared."
         exchange.outcome == "failed" && privacyAnswerGenerationFailed(exchange) ->

@@ -171,6 +171,11 @@
           data or manage the gateway.
         </p>
         <p>
+          Approving saves the permission; the agent still has to finish signing in. The page you
+          approved it on follows that: it says when the agent has signed in, and then when it last
+          reached your library.
+        </p>
+        <p>
           Every connection uses one <strong>access level</strong>, a named set of permissions that
           one connection or many can share. An access level turns on any combination of three
           permissions:
@@ -1215,6 +1220,12 @@
           starting another answer.
         </p>
         <p>
+          An answer can take longer than the access token it was asked with. Omnesis then releases
+          nothing to the lapsed token and keeps the result: refresh the sign-in and call
+          <code>ask_omnesis</code> again with the same <code>requestId</code> to collect it, without
+          running the question twice.
+        </p>
+        <p>
           A model-provider outage is reported as an Answer failure, separately from a full Answer
           queue. No answer content is released on either error. Reading a failed task reports that
           failure and does not run the model again. If you choose to try again, submit the identical
@@ -1354,7 +1365,8 @@
           On a phone, each address, prompt and command has <strong>Copy</strong> and
           <strong>Share</strong>, to send it to the computer the agent runs on. The guide keeps
           watching while it is open: a sign-in that starts shows at the top with
-          <strong>Review request</strong>, and an agent you approve shows as connected.
+          <strong>Review request</strong>, and an agent you approve shows as connected once it has
+          finished signing in.
         </p>
 
         <h3 id="mcp-address">Choose the address</h3>

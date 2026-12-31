@@ -20,6 +20,7 @@ import dev.omnesis.android.feature.recording.RecordingUploadScheduler
 import dev.omnesis.android.feature.recording.heldForOwner
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.RecordingSummaryDto
+import dev.omnesis.android.transport.phoneTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -264,10 +265,13 @@ class RecordingViewModel @Inject constructor(
     companion object {
         private const val START_TIMEOUT_MS = 5_000L
         private const val GATEWAY_RECENT_LIMIT = 100
-        private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.getDefault())
+        private fun moment(at: Instant, zone: ZoneId): String {
+            val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()).format(at.atZone(zone))
+            return "$day, ${phoneTime(at, zone)}"
+        }
 
         fun RecordingSummaryDto.toGatewayRecording(zone: ZoneId = ZoneId.systemDefault()): GatewayRecording {
-            val time = runCatching { WHEN.withZone(zone).format(Instant.parse(startedAt)) }.getOrDefault(startedAt)
+            val time = runCatching { moment(Instant.parse(startedAt), zone) }.getOrDefault(startedAt)
             return GatewayRecording(
                 id,
                 title.ifBlank { "Conversation" },
@@ -282,7 +286,7 @@ class RecordingViewModel @Inject constructor(
         }
 
         fun OutboxSession.toRecent(partsLeft: Int, zone: ZoneId = ZoneId.systemDefault(), ownerKey: String? = this.ownerKey): RecentRecording {
-            val time = WHEN.withZone(zone).format(Instant.parse(startedAt))
+            val time = moment(Instant.parse(startedAt), zone)
             val held = if (finished) null else heldForOwner(ownerKey)
             val status = when {
                 held != null -> RecentRecording.Status.Refused(held)

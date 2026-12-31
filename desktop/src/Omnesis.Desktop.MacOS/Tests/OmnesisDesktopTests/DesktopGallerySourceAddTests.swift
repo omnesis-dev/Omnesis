@@ -107,6 +107,32 @@ final class DesktopGallerySourceAddTests: XCTestCase {
         }
     }
 
+    func testChoosingSettingsBeforeTheFirstItem() async throws {
+        let notes = Gallery.folderNotes([
+            "settings": DesktopSourceAddTimeSettingsTests.settings, "frameworkSettings": [Gallery.syncEvery, Gallery.keepItems],
+        ])
+        for (state, wrong) in [("connect-settings", false), ("connect-settings-wrong", true)] {
+            try await Gallery.photograph(state) {
+                try await Gallery.library(kinds: [notes], devices: [
+                    Gallery.device("local", online: true, ["capabilities": ["sourceSettings": true]]),
+                ])
+            } prepare: { page, library in
+                try await Gallery.connect("notes", in: library, page) { $0.params["folder"] = "/Users/maya/Notes" }
+                if wrong {
+                    try await page.press("source-setup-settings")
+                    try await page.type("12", into: "source-param-syncInterval")
+                    try await page.press("source-setup-continue")
+                    try await page.shows("Use a duration with a unit")
+                    try await page.reveal("source-param-syncInterval")
+                } else {
+                    try await page.press("source-setup-settings")
+                    try await page.shows("How deep to look")
+                    try await page.reveal("source-param-maxAge")
+                }
+            }
+        }
+    }
+
     func testTypingAFolderOfAnotherComputer() async throws {
         try await Gallery.photograph("connect-other-computer") {
             try await Gallery.library(kinds: [Gallery.folderNotes(on: ["local", "studio"])], devices: Self.both)
@@ -207,7 +233,8 @@ final class DesktopGallerySourceAddTests: XCTestCase {
         }
         try await photographMove("moved-paused", enabled: false) { page, library in
             try await self.move(page, library, enabled: false)
-            try await page.shows("Moved and still paused")
+            try await page.shows("Still paused")
+            try await page.shows("Notes moved")
         }
     }
 

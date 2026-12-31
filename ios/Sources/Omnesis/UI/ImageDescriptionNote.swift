@@ -9,11 +9,18 @@ import SwiftUI
 @available(iOS 17.0, *)
 struct ImageDescriptionNote: View {
     let caption: DocumentCaption
-    var compact = false
+    let compact: Bool
 
-    @State private var expanded = false
+    @State private var expanded: Bool
     /// Whether the text is longer than the lines a compact note shows.
-    @State private var cut = false
+    @State private var cut: Bool
+
+    init(caption: DocumentCaption, compact: Bool = false, expanded: Bool = false) {
+        self.caption = caption
+        self.compact = compact
+        _expanded = State(initialValue: expanded)
+        _cut = State(initialValue: expanded)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 2 : Theme.Spacing.sm) {
@@ -48,6 +55,9 @@ struct ImageDescriptionNote: View {
                 .scaledFont(size: 12)
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(expanded ? nil : 4)
+                // Beside something that takes any height, such as the bar of a
+                // quote, the text would give up its lines.
+                .fixedSize(horizontal: false, vertical: true)
                 .background { if !expanded { cutCheck } }
             if cut {
                 Button(expanded ? String(localized: "Show less") : String(localized: "Show more")) { expanded.toggle() }
@@ -73,6 +83,7 @@ struct ImageDescriptionNote: View {
     VStack(alignment: .leading, spacing: 24) {
         FlatSection(PictureCopy.descriptionTitle) { ImageDescriptionNote(caption: PreviewMocks.bicycleCaption) }
         ImageDescriptionNote(caption: PreviewMocks.bicycleCaption, compact: true)
+        ImageDescriptionNote(caption: PreviewMocks.longCaption, compact: true, expanded: true)
     }
     .padding()
     .background(Theme.bgPrimary)

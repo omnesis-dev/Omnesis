@@ -33,6 +33,9 @@ extension PreviewSnapshotTests {
         agentAccess("guide-arrived", height: 1100) {
             AgentConnectView(previewModel: PreviewMocks.agentConnectModel(at: .machine, arrival: true))
         }
+        agentAccess("guide-allowed", height: 1100) {
+            AgentConnectView(previewModel: PreviewMocks.agentConnectModel(at: .machine, allowed: true))
+        }
         agentAccess("guide-no-address") {
             AgentConnectView(previewModel: PreviewMocks.agentConnectModel(at: .away, oauth: false))
         }
@@ -52,6 +55,18 @@ extension PreviewSnapshotTests {
                 agentId: "openclaw",
                 previewPairing: PreviewMocks.agentPairing
             ) { _ in }
+        }
+    }
+
+    /// What an approval says until the assistant is connected.
+    func testAgentAccessApprovedProgress() {
+        let states: [(String, AccessApprovedAgent.Progress)] = [
+            ("waiting", .waiting), ("connected", .signedIn), ("reached", .reached(1_772_400_000_000)), ("unconfirmed", .unconfirmed),
+        ]
+        for (name, progress) in states {
+            agentAccess("approved-" + name, height: 420) {
+                AccessAuthorizationOutcomeContent(outcome: .approved, clientName: "ChatGPT", signIn: progress) {}
+            }
         }
     }
 

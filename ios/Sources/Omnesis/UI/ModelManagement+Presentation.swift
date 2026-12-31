@@ -12,9 +12,12 @@ extension ModelManagement {
         let confidential: Bool
         /// Why it needs attention, as the gateway says it.
         let reason: String?
+        /// Just chosen, and still loading.
+        var starting = false
 
         var word: String {
-            switch state {
+            if starting { return String(localized: "Starting") }
+            return switch state {
             case .on: String(localized: "On")
             case .warn: String(localized: "Needs attention")
             case .off: String(localized: "Not configured")
@@ -23,18 +26,27 @@ extension ModelManagement {
     }
 
     /// A model that keeps failing, or a default that cannot do this, needs attention even while it is assigned.
-    static func capabilityStatus(_ cap: CapabilityMeta, overview: ModelsOverview) -> CapabilityStatus {
+    static func capabilityStatus(_ cap: CapabilityMeta, overview: ModelsOverview, starting: Bool = false) -> CapabilityStatus {
         let assignment = overview.inference.assignments[cap.role]
         let failing = overview.inference.health?.warnings.contains { $0.role == cap.role } == true
-        let state = failing || cap.unresolvedModelReason(in: overview) != nil ? CapabilityState.warn : state(assignment)
+        let broken = failing || cap.unresolvedModelReason(in: overview) != nil
+        let state = broken ? CapabilityState.warn : state(assignment)
+        let starts = starting && !broken && state == .warn
         let display = state == .off ? nil : overview.assignmentDisplays[cap.role].flatMap { $0.configured ? $0 : nil }
         let model = display.map { [$0.providerLabel, $0.modelName].filter { !$0.isEmpty }.joined(separator: " · ") }
         return CapabilityStatus(
             state: state,
             model: model?.isEmpty == false ? model : nil,
             confidential: display?.confidential == true,
-            reason: state == .warn && assignment?.reason?.isEmpty == false ? assignment?.reason : nil
+            reason: state == .warn && !starts ? assignment?.plainReason : nil,
+            starting: starts
         )
+    }
+
+    /// What the model in use says about itself on its page.
+    static func availabilityWord(unavailable: Bool, starting: Bool) -> String {
+        guard unavailable else { return String(localized: "Available") }
+        return starting ? String(localized: "Starting") : String(localized: "Unavailable")
     }
 
     /// The assignment the gateway records once `option` is applied.

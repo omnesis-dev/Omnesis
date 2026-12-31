@@ -14,6 +14,9 @@ const MODEL_UNUSABLE = new Set([
   "agent_unconfigured",
 ]);
 
+/** How the gateway starts its refusal when the assistant's chosen model cannot be found. */
+const UNRESOLVED = /^Agent unresolved:/;
+
 /** Codes that say more than the HTTP status they came with. */
 const LIMITED = /^(?:anthropic|codex|claude_code)_usage_limited$/;
 const SIGNED_OUT = /^(?:codex|claude_code)_not_authenticated$/;
@@ -68,7 +71,7 @@ function statusOf({ code, message, provider }) {
 export function agentFailureCause(failure) {
   const code = failure?.code;
   if (!code) return null;
-  const cause = MODEL_UNUSABLE.has(code)
+  const cause = MODEL_UNUSABLE.has(code) || UNRESOLVED.test(failure.message ?? "")
     ? "modelUnusable"
     : LIMITED.test(code)
       ? "usageLimit"

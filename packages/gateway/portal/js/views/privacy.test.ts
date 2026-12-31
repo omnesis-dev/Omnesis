@@ -30,6 +30,7 @@ vi.mock("../api.js", () => ({
   getPrivacyConversation: vi.fn(),
   getPrivacyReviewerHealth: vi.fn(),
   listPrivacyAuditEvents: vi.fn(),
+  listPrivacyApprovals: vi.fn(async () => ({ approvals: [], nextCursor: null, totalCount: 0 })),
   listPrivacyExchangeFeed: vi.fn(),
   listDirectAuditSessions: vi.fn(async () => ({ sessions: [] })),
   listSubscriptionApprovals: vi.fn(async () => ({ approvals: [] })),
@@ -460,6 +461,16 @@ describe("privacy status vocabulary", () => {
     expect(copy).toContain("cannot read");
     // The outcome that genuinely means nothing left still says so plainly.
     expect(exchangeDecisionCopy({ outcome: "not_shared" })).toBe("Nothing was shared.");
+  });
+
+  test("an answer still being written is not said to be checked", () => {
+    const running = { status: "running", outcome: "checking" };
+    expect(exchangeDecisionCopy(running)).toBe(
+      "The privacy check starts once the answer is written. Nothing has been shared.",
+    );
+    expect(exchangeDecisionCopy({ ...running, draftAnswer: "An invented local draft." })).toBe(
+      "Omnesis is still checking this answer. Nothing has been shared.",
+    );
   });
 
   test("an audit status renders only from the gateway's closed code set", () => {

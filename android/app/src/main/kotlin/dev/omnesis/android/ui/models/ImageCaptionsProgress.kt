@@ -101,7 +101,7 @@ internal fun ImageCaptionsProgress(
                         color = c.textPrimary,
                     )
                 }
-                status.reason?.takeIf { it.isNotBlank() }?.let { Detail(it) }
+                modelReason(status.reason, status.reasonCode)?.let { Detail(it) }
             }
             if (status.again > 0) Detail(stringResource(R.string.image_captions_again_keeps))
             if (newOnly) Detail(stringResource(R.string.image_captions_new_only))

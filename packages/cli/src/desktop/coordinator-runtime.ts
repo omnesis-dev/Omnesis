@@ -46,7 +46,7 @@ import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
 import { desktopRestoreBlocked } from "./restore-intent.js";
-import { askProtection } from "./remote-protection.js";
+import { askProtection, UNREACHED } from "./remote-protection.js";
 import { adoptDesktopAppDevice, type DesktopAppDeviceOutcome } from "./app-device.js";
 import { declareDesktopManagedDevices } from "./managed-installation.js";
 import { type DesktopRestoreActivation } from "./restore-start-arguments.js";
@@ -262,15 +262,27 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       base.password
     )
       throw new Error("Invalid paired connection");
-    const response = await fetch(new URL("/whoami", base), {
-      headers: { authorization: `Bearer ${pairing.token}` },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-      redirect: "error",
-    });
+    const ask = () =>
+      fetch(new URL("/whoami", base), {
+        headers: { authorization: `Bearer ${pairing.token}` },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        redirect: "error",
+      });
+    let response = await ask();
+    // The transport answers so when its route went away under this request, and takes another route
+    // for the next. Giving the transport up instead makes the app open every page anew.
+    if (UNREACHED.has(response.status)) {
+      await response.body?.cancel();
+      response = await ask();
+    }
     if (!response.ok) {
       await response.body?.cancel();
       if (response.status === 401) throw new GatewayRequestRefused(401);
-      throw new Error("The paired device is no longer authorized");
+      throw new Error(
+        UNREACHED.has(response.status)
+          ? `The library did not answer (${response.status})`
+          : `The library refused the paired device (${response.status})`,
+      );
     }
     const chunks: Uint8Array[] = [];
     let bytes = 0;

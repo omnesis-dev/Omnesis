@@ -177,7 +177,7 @@ struct PairingView: View {
             Text("On the gateway host, run:")
                 .font(.footnote)
             Text("omnesis devices pair --kind ios")
-                .font(.footnote.bold().monospaced())
+                .font(.footnote.monospaced())
             Text("Then scan the QR code shown in the terminal.")
                 .font(.footnote)
         }
@@ -456,7 +456,7 @@ struct PairingConfirmationSheet: View {
                     .tracking(0.6)
                     .foregroundStyle(Theme.textMuted)
                 Text(hostAndPort)
-                    .scaledFont(size: 15, weight: .semibold, design: .monospaced)
+                    .scaledFont(size: 15, design: .monospaced)
                     .foregroundStyle(Theme.textPrimary)
                     .textSelection(.enabled)
                 Text(versionLabel)

@@ -1177,7 +1177,9 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
     }
 
     const snapshot = await buildOntologySnapshot(deps.ontology);
-    const result = validateWatch(body.data.dsl, Ontology.parse(snapshot));
+    // Through a recorder, so what the watch reads is on record from the start.
+    const reading = watchSurfaceReading(body.data.dsl, Ontology.parse(snapshot));
+    const result = validateWatch(body.data.dsl, reading);
     if (!result.valid) {
       return c.json(
         {
@@ -1209,15 +1211,19 @@ export function mountWatchV2Routes(app: RouteApp, deps: WatchV2RoutesDeps): void
       // Nor is there an asker's key: this is an operator handing over a
       // document, which is one act rather than a request that can be retried.
       requestKey: null,
-      // Recorded by the first evaluation that passes, not here: the surface a
-      // watch is measured against is the one it was last known to run against.
-      referenceDigest: null,
+      // The surface this request was just validated against, which is the
+      // one the operator approved. Recorded here rather than by the first
+      // evaluation: the install's shape can grow before that pass, and a
+      // watch with nothing on record would then be held as unproven instead
+      // of re-stamped, though nothing it reads had moved.
+      referenceDigest: reading.digest(),
     };
+    const surface = { digest: stored.referenceDigest, entries: reading.surfaceEntries() };
     // Through the lease, like every other write to this file. A definition
     // store sharing the runtime's connection would otherwise join whatever
     // transaction the engine has open and be rolled back with it — after this
     // handler had answered 201.
-    await deps.writes.run(() => Promise.resolve(deps.definitions.put(stored)));
+    await deps.writes.run(() => Promise.resolve(deps.definitions.put(stored, surface)));
     log.info(`watch ${stored.name} added, watching from seq ${fromSeq}`);
     return c.json({ watch: stored }, 201);
   });

@@ -341,10 +341,14 @@
     <string name="access_auth_policy_sheet_untitled">개인정보 정책</string>
     <string name="access_auth_policy_sheet_note">이 에이전트에 보내는 답변은 공개 전에 이 정책에 따라 검토됩니다.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">접근이 허용됨</string>
+    <string name="access_sign_in_waiting_title">권한을 저장했습니다. 어시스턴트에서 로그인을 완료하세요.</string>
+    <string name="access_sign_in_waiting_body">어시스턴트의 로그인 창으로 돌아가 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요.</string>
+    <string name="access_sign_in_connected_title">연결됨</string>
+    <string name="access_sign_in_signed_in_body">어시스턴트에서 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요.</string>
+    <string name="access_sign_in_reached_body">마지막으로 라이브러리에 접근한 시각은 %1$s입니다. 이는 연결을 확인할 뿐, 답변을 받았거나 어시스턴트가 온라인이라는 뜻은 아닙니다.</string>
+    <string name="access_sign_in_unconfirmed_title">권한을 저장했습니다</string>
+    <string name="access_sign_in_unconfirmed_body">어시스턴트가 로그인했는지 확인하지 못했습니다. 로그인 창이 아직 열려 있으면 그곳에서 완료하세요.</string>
     <string name="access_auth_completion_denied_title">요청이 거부됨</string>
-    <string name="access_auth_completion_approved_named">이제 %1$s에서 연결을 마칠 수 있습니다.</string>
-    <string name="access_auth_completion_approved_unnamed">이제 요청한 앱에서 연결을 마칠 수 있습니다.</string>
     <string name="access_auth_completion_denied_named">%1$s에 접근 권한이 부여되지 않았습니다.</string>
     <string name="access_auth_completion_denied_unnamed">요청한 앱에 접근 권한이 부여되지 않았습니다.</string>
 
@@ -382,6 +386,12 @@
     <string name="document_access_cannot_read">읽기 불가</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">이 사람은 라이브러리에 더 이상 없습니다</string>
+    <string name="page_unavailable_person_detail">삭제되었거나 병합되었을 수 있습니다. 사람에서 다시 찾아보세요.</string>
+    <string name="page_unavailable_document_title">이 문서는 라이브러리에 더 이상 없습니다</string>
+    <string name="page_unavailable_document_detail">삭제되었거나 소스가 제거되었을 수 있습니다.</string>
+    <string name="page_unavailable_owner_title">라이브러리 소유자만 확인할 수 있습니다</string>
+    <string name="page_unavailable_owner_detail">누가 읽을 수 있는지 보려면 라이브러리를 보관하는 컴퓨터에서 이 문서를 여세요.</string>
     <string name="document_filter_details_title">필터 세부 정보</string>
     <string name="document_filter_none">없음</string>
     <string name="document_filter_not_recorded">기록되지 않음</string>
@@ -405,8 +415,10 @@
     <string name="watch_instruction_change_already_decided">이미 결정된 변경입니다.</string>
     <string name="watch_instruction_change_superseded">이후 에이전트가 다른 변경을 요청했습니다. 지금 대기 중인 내용은 다음과 같습니다.</string>
     <string name="watch_instruction_change_not_saved">결정을 저장할 수 없습니다. 새로고침한 후 다시 시도하세요.</string>
+    <string name="watch_instruction_change_unread">Watch의 지침을 불러올 수 없습니다.</string>
     <string name="privacy_watch_instruction_change_title">%1$s에서 Watch 실행 시 동작을 변경하려고 합니다</string>
     <string name="privacy_watch_waiting_for_you">확인 대기</string>
+    <string name="privacy_answers_waiting_error">확인을 기다리는 답변을 불러올 수 없습니다: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="other">Watch %d개가 확인을 기다리고 있습니다</item>
     </plurals>
@@ -779,7 +791,9 @@
     <string name="access_guide_another">다른 컴퓨터 연결</string>
     <string name="access_guide_another_detail">아직 연결되지 않은 컴퓨터를 위한 별도의 에이전트 기기입니다.</string>
     <string name="access_guide_antigravity_note">그런 다음 Antigravity CLI에서 /mcp를 실행하고 omnesis를 선택한 뒤 Authenticate를 선택하세요. 브라우저에서 승인한 후 표시된 코드를 복사해 Antigravity에 붙여넣으세요.</string>
+    <string name="access_guide_arrival_allowed">%1$s에 대한 권한이 저장되었습니다.</string>
     <string name="access_guide_arrival_connected">%1$s이(가) 연결되었습니다.</string>
+    <string name="access_guide_arrival_finish">에이전트의 로그인 창으로 돌아가 로그인을 완료하세요.</string>
     <string name="access_guide_arrival_request">%1$s이(가) 연결을 요청합니다.</string>
     <string name="access_guide_block_home">%1$s은(는) 홈 네트워크를 통해 연결할 수 없습니다.</string>
     <string name="access_guide_block_home_remedy">대신 인증서가 필요 없는 gateway 컴퓨터에서 실행하거나 외부 주소로 이 gateway에 접속하세요.</string>
@@ -1553,6 +1567,7 @@
     <string name="document_date_after">이후</string>
     <string name="document_date_since">부터</string>
     <string name="document_date_until">까지</string>
+    <string name="conversations_answering">답변 작성 중</string>
     <string name="conversations_search">대화 검색</string>
     <string name="conversations_search_clear">검색 지우기</string>
     <string name="conversations_searching">검색 중…</string>
@@ -2414,6 +2429,7 @@
     <string name="models_health_footer">요청이 성공하거나 모델이 바뀌면 이 경고가 사라집니다.</string>
     <string name="models_in_use">사용 중</string>
     <string name="models_unavailable">사용할 수 없음</string>
+    <string name="models_starting">시작 중</string>
     <string name="models_recently_used">최근 사용</string>
     <string name="models_providers">제공업체</string>
     <string name="models_no_providers">아직 이 작업을 할 수 있는 모델이 없습니다. 백엔드를 추가하거나 로컬 모델을 설치하세요.</string>
@@ -2598,13 +2614,19 @@
     <string name="agent_failure_timeout">AI 모델이 답변하는 데 너무 오래 걸렸습니다. 다시 시도하거나 다른 모델을 선택하세요.</string>
     <string name="agent_failure_connection_cut">AI 모델과의 연결이 끊겼습니다. 다시 질문해 보세요.</string>
     <string name="agent_failure_other">Omnesis가 이 답변을 완료하지 못했습니다. 다시 질문해 보세요.</string>
+    <string name="model_reason_service_removed">여기에 사용하던 서비스가 제거되었습니다. 다른 모델을 선택하세요.</string>
+    <string name="model_reason_key_missing">이 서비스의 키가 없습니다. 키를 다시 추가하거나 다른 모델을 선택하세요.</string>
+    <string name="model_reason_not_downloaded">이 모델은 다운로드되지 않았습니다. 다운로드하거나 다른 모델을 선택하세요.</string>
+    <string name="model_reason_outside_off">외부 AI 서비스가 필요하지만 꺼져 있습니다. 켜거나 다른 모델을 선택하세요.</string>
     <string name="outside_ai_title">라이브러리 컴퓨터 외부의 AI 서비스 사용</string>
     <string name="outside_ai_on">선택한 서비스가 작업에 필요한 정보를 받습니다.</string>
     <string name="outside_ai_off">AI 서비스로 아무것도 전송하지 않습니다. AI 서비스가 필요한 작업은 건너뜁니다.</string>
     <string name="outside_ai_section">외부 AI 서비스</string>
     <string name="outside_ai_footer">검색은 AI 서비스 없이도 작동합니다.</string>
     <string name="outside_ai_confirm_title">AI 서비스로 정보를 보낼까요?</string>
-    <string name="outside_ai_confirm_message">선택한 AI 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다.</string>
+    <string name="outside_ai_confirm_one">다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %1$s.</string>
+    <string name="outside_ai_confirm_many">다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %1$s.</string>
     <string name="outside_ai_allow">허용</string>
     <string name="outside_ai_save_failed">Omnesis가 이 선택을 저장하지 못했습니다. 다시 시도하세요.</string>
+    <string name="document_timeline_failed">타임라인을 불러오지 못했습니다</string>
 </resources>

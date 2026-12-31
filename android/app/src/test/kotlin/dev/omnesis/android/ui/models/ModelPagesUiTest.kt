@@ -10,8 +10,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +24,7 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.CodexBackendStatus
 import dev.omnesis.android.transport.dto.CodexLoginFlow
 import dev.omnesis.android.transport.dto.ModelBehaviorSettings
+import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.common.Loadable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,7 +40,63 @@ import org.robolectric.annotation.Config
 class ModelPagesUiTest {
     @get:Rule val compose = createComposeRule()
 
+    private val connected = ConnectionState.Connected("d1", "Studio Northstar", listOf("read", "admin"))
+
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { OmnesisTheme { content() } }
+
+    // A chosen model whose backend was removed
+
+    @Test fun every_job_whose_backend_is_gone_needs_attention_and_keeps_opening() {
+        val roles = sampleModelsOverview().capabilities.map { it.role }.toTypedArray()
+        show {
+            ModelsContent(Loadable.Content(sampleModelsOverview().withRemovedBackend(*roles)), connected, onBack = {}, onRetry = {})
+        }
+        compose.onAllNodesWithText(REMOVED_BACKEND_WORDS, substring = true).assertCountEquals(roles.size)
+        compose.onAllNodesWithText("Not configured", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun an_older_gateway_s_own_sentence_is_shown_as_it_came() {
+        val overview = sampleModelsOverview().withRemovedBackend("ocr", reasonCode = null)
+        show { ModelsContent(Loadable.Content(overview), connected, onBack = {}, onRetry = {}) }
+        compose.onAllNodesWithText(REMOVED_BACKEND_REASON, substring = true).assertCountEquals(1)
+    }
+
+    @Test fun every_reason_the_gateway_names_has_words() {
+        for (code in listOf("service_removed", "api_key_missing", "model_not_downloaded", "remote_inference_disabled")) {
+            assertTrue(code, modelReasonRes(code) != null)
+        }
+        assertEquals(null, modelReasonRes("something_newer"))
+        assertEquals(null, modelReasonRes(null))
+    }
+
+    @Test fun the_picker_names_the_choice_that_is_gone_and_can_clear_it() {
+        var cleared = 0
+        val overview = sampleModelsOverview().withRemovedBackend("ocr")
+        show {
+            ModelPickerContent(
+                cap = overview.capabilities.first { it.role == "ocr" },
+                overview = overview,
+                currentlyConfigured = ModelManagement.isConfigured(overview.inference.assignments["ocr"]),
+                onClear = { cleared++ },
+            )
+        }
+        compose.onNodeWithText("studio/small").assertExists()
+        compose.onNodeWithText("Unavailable").assertExists()
+        compose.onNodeWithText(REMOVED_BACKEND_WORDS).assertExists()
+        compose.onNodeWithText("Clear assignment").performScrollTo().performClick()
+        assertEquals(1, cleared)
+    }
+
+    @Test fun the_decision_page_names_the_choice_that_is_gone_and_offers_another() {
+        val overview = sampleDecisionOverview().withRemovedBackend("decision")
+        show { DecisionSetupContent(overview.capabilities.first { it.role == "decision" }, overview, DecisionUiState()) }
+        compose.onNodeWithText("studio/small").assertExists()
+        compose.onNodeWithText("Unavailable").assertExists()
+        compose.onNodeWithText(REMOVED_BACKEND_WORDS).assertExists()
+        compose.onNodeWithText("Clear assignment").assertExists()
+        compose.onNodeWithText("Change provider").performClick()
+        compose.onNodeWithText("Choose a provider").assertExists()
+    }
 
     // The backends
 

@@ -353,11 +353,45 @@ final class AccessDecisionsTests: XCTestCase {
 
     func testTheInspectorShowsTimesAsDatesAndKeepsAnythingElse() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
-        XCTAssertEqual(inspectorTimestamp("2026-03-14T09:12:00", timeZone: zone), "14 March 2026, 09:12")
-        XCTAssertEqual(inspectorTimestamp("2026-03-14T08:12:00Z", timeZone: zone), "14 March 2026, 09:12")
-        XCTAssertEqual(inspectorTimestamp("2026-03-14T08:12:00.250Z", timeZone: zone), "14 March 2026, 09:12")
+        let british = Locale(identifier: "en_GB")
+        for raw in ["2026-03-14T09:12:00", "2026-03-14T08:12:00Z", "2026-03-14T08:12:00.250Z"] {
+            let shown = inspectorTimestamp(raw, timeZone: zone, locale: british)
+            XCTAssertTrue(shown.hasPrefix("14 March 2026"), shown)
+            XCTAssertTrue(shown.hasSuffix("09:12"), shown)
+        }
+        let american = inspectorTimestamp("2026-03-14T08:12:00Z", timeZone: zone, locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(american.hasPrefix("March 14, 2026"), american)
+        XCTAssertTrue(american.hasSuffix("AM"), american)
         XCTAssertEqual(inspectorTimestamp("yesterday", timeZone: zone), "yesterday")
     }
+
+    func testTimesFollowTheClockAndTheZoneOfThePhone() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let raw = "2026-03-14T18:05:00Z"
+        var clock = Locale.Components(identifier: "en_US")
+        for (cycle, expected) in [(Locale.HourCycle.oneToTwelve, "2:05 PM"), (.zeroToTwentyThree, "14:05")] {
+            clock.hourCycle = cycle
+            let locale = Locale(components: clock)
+            var times = [inspectorTimestamp(raw, timeZone: zone, locale: locale)]
+            #if canImport(UIKit)
+            times.append(TrailTimelineFormat.timeLabel(raw, timeZone: zone, locale: locale))
+            #endif
+            for shown in times {
+                XCTAssertTrue(shown.replacingOccurrences(of: "\u{202F}", with: " ").hasSuffix(expected), shown)
+            }
+        }
+    }
+
+    #if canImport(UIKit)
+    func testAnswersThatAnotherTryWouldNotChange() {
+        XCTAssertEqual(PageUnavailable(readingPerson: GatewayClient.Error.notFound), .personGone)
+        XCTAssertNil(PageUnavailable(readingPerson: GatewayClient.Error.forbidden))
+        XCTAssertNil(PageUnavailable(readingPerson: URLError(.timedOut)))
+        XCTAssertEqual(PageUnavailable(readingDocumentAccess: GatewayClient.Error.notFound), .documentGone)
+        XCTAssertEqual(PageUnavailable(readingDocumentAccess: GatewayClient.Error.forbidden), .ownerOnly)
+        XCTAssertNil(PageUnavailable(readingDocumentAccess: GatewayClient.Error.serverError(status: 500, body: "")))
+    }
+    #endif
 
     func testAPickerSearchNamesEveryLevelOfATreeWithNamedLevels() {
         let repositories = FilterEditorField(

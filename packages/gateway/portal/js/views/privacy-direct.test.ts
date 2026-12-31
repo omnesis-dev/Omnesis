@@ -19,6 +19,7 @@ vi.mock("../api.js", () => ({
   getDirectAuditEvent: vi.fn(),
   listDirectAuditSessions: vi.fn(),
   listDirectSessionEvents: vi.fn(),
+  listPrivacyApprovals: vi.fn(async () => ({ approvals: [], nextCursor: null, totalCount: 0 })),
   listPrivacyExchangeFeed: vi.fn(async () => ({ exchanges: [], nextCursor: null })),
   listSubscriptionApprovals: vi.fn(async () => ({ approvals: [] })),
   listWatchAgentActivity: vi.fn(async () => ({ items: [] })),

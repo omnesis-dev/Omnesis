@@ -61,6 +61,7 @@ import {
 } from "./lib/conversation-search.js";
 import { useVisiblePoll } from "./lib/use-visible-poll.js";
 import { canDeleteConversation, deleteSidebarConversation } from "./lib/sidebar-conversations.js";
+import { useWorkingConversations } from "./lib/working-conversations.js";
 import { releaseUpdateFromStatus } from "./lib/release-update.js";
 import { FleetHostUpdate } from "./components/fleet-host-update.js";
 import { WarningTriangle } from "./components/model-health.js";
@@ -350,6 +351,11 @@ function App() {
   // doesn't. The agent view dispatches `omnesis:agent-active-convo`
   // every time it loads a conversation so we always know what's open.
   const [activeConvoId, setActiveConvoId] = useState(route.convoId ?? null);
+  const workingIds = useWorkingConversations({
+    read: apiFetch,
+    openId: activeConvoId,
+    onEnded: conversationPage.refresh,
+  });
   // Which sidebar convo row currently has its action menu open. null when
   // no menu is open. Mirrors ChatGPT's per-row "…" overflow menu.
   const [menuOpenId, setMenuOpenId] = useState(null);
@@ -827,6 +833,7 @@ function App() {
                 // it drops its dot immediately rather than waiting for the
                 // next list refetch to say what the gateway already knows.
                 const isUnread = c.unread === true && !isActive;
+                const isWorking = workingIds.has(c.id);
                 return html`
                   <div
                     key=${c.id}
@@ -839,7 +846,10 @@ function App() {
                       onClick=${(e) => { if (isPlainNavigation(e)) { e.preventDefault(); navigate(`/portal/agent/${encodeURIComponent(c.id)}`); } }}
                       title=${c.title || t("shell.convos.untitled")}
                     >
-                      ${isUnread
+                      ${isWorking
+                        ? html`<span class="sidebar-convo-working" aria-hidden="true"></span
+                            ><span class="sr-only">${t("shell.convos.workingSr")}</span>`
+                        : isUnread
                         ? html`<span class="sidebar-convo-unread" aria-hidden="true"></span
                             ><span class="sr-only">${t("shell.convos.unreadSr")}</span>`
                         : null}

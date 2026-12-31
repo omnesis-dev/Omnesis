@@ -46,6 +46,7 @@ export const shell = {
   "shell.convos.empty": "아직 대화가 없습니다.",
   "shell.convos.untitled": "(제목 없음)",
   "shell.convos.unreadSr": "읽지 않음. ",
+  "shell.convos.workingSr": "답변 작성 중. ",
   "shell.convos.pinned": "고정됨",
   "shell.convos.options": "대화 옵션",
   "shell.convos.pin": "고정",

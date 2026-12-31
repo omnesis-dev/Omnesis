@@ -20,6 +20,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import dev.omnesis.android.transport.background.OnlineSync
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 
@@ -69,6 +70,8 @@ class PhotosMediaObserverJobService : android.app.job.JobService() {
                         Log.w(TAG, "Could not queue Photos media-change sync: $error")
                         jobFinished(params, true)
                     } else {
+                        // This job ends here, and with it the network the drain needs.
+                        OnlineSync.holdWhileRunning(applicationContext, TRIGGERED_WORK_NAME)
                         synchronized(observerLock) {
                             if (!photosEnabled(applicationContext)) {
                                 jobFinished(params, false)

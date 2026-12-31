@@ -31,6 +31,15 @@ final class StoragePresentationTests: XCTestCase {
         XCTAssertEqual(DesktopStorageSnapshot.cutoff(Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00.000Z")
     }
 
+    func testRemovingHistoryStopsAtTheStartOfTheDayPickedWhateverTimeThePickerHolds() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        for hour in [0, 9, 23] {
+            let picked = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: hour, minute: 30)))
+            XCTAssertEqual(DesktopStorageSnapshot.cleanupCutoff(picked, calendar: calendar), "2026-03-09T23:00:00.000Z")
+        }
+    }
+
     func testCancelledAndPendingDeletionNeverClaimCompletion() throws {
         let decoder = JSONDecoder()
         let cancelled = try decoder.decode(
@@ -41,7 +50,9 @@ final class StoragePresentationTests: XCTestCase {
             )
         )
         XCTAssertFalse(cancelled.active)
-        XCTAssertTrue(cancelled.outcome.contains("cannot be restored"))
+        XCTAssertFalse(cancelled.finished)
+        XCTAssertEqual(cancelled.title, "Backups")
+        XCTAssertEqual(cancelled.counts, "2 removed, 1 kept for safety")
         let pending = try decoder.decode(
             DesktopStorageSnapshot.CleanupJob.self,
             from: Data(
@@ -49,8 +60,24 @@ final class StoragePresentationTests: XCTestCase {
                     .utf8
             )
         )
-        XCTAssertTrue(pending.outcome.contains("work remains"))
-        XCTAssertFalse(pending.outcome.contains("complete"))
+        XCTAssertFalse(pending.finished)
+        XCTAssertEqual(pending.counts, "2 removed, 1 kept for safety. Some items still have to go.")
+    }
+
+    func testHistoryBeingTrimmedIsReportedAndAnOlderLibraryThatDoesNotSayIsAtRest() throws {
+        func snapshot(_ more: String) throws -> DesktopStorageSnapshot {
+            try JSONDecoder().decode(DesktopStorageSnapshot.self, from: Data(#"""
+            {"pressure":{"state":"normal","usageBytes":1},"policy":{"maxBytes":null},"cleanupJobs":[],"retention":[],
+             "logical":{"sources":[]}\#(more)}
+            """#.utf8))
+        }
+        let older = try snapshot("")
+        XCTAssertFalse(older.trims(sourceId: "mail:maya"))
+        XCTAssertFalse(older.moving)
+        let trimming = try snapshot(#","trimJobs":[{"sourceId":"mail:maya","state":"running"},{"sourceId":"notes:local","state":"completed"}]"#)
+        XCTAssertTrue(trimming.trims(sourceId: "mail:maya"))
+        XCTAssertFalse(trimming.trims(sourceId: "notes:local"))
+        XCTAssertTrue(trimming.moving)
     }
 
     func testStorageAdviceDistinguishesDiskPressureFromQuota() throws {

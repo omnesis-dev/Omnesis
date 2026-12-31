@@ -422,7 +422,9 @@ export function RequestReview({
           ? { decision: "deny" }
           : { decision: "approve", selection: buildAuthorizationSelection(approval) };
       await decideAccessAuthorization(request.approvalId, body);
-      if (mounted.current) onDone(decision);
+      if (mounted.current) {
+        onDone(decision, { replaces: approval.kind === "replace" ? approval.connection.id : null });
+      }
     } catch (error) {
       if (!mounted.current) return;
       const refusal = error?.serverMessage;

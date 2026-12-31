@@ -172,7 +172,7 @@ struct PrivacyLiveAnswerFollowKey: Equatable {
 }
 
 /// How following a live answer ended without an error.
-enum PrivacyLiveAnswerFollowEnd: Equatable {
+public enum PrivacyLiveAnswerFollowEnd: Equatable {
     /// The turn ended: its trace is stored, and the exchange can be re-read.
     case finished
     /// The gateway holds no live transcript for the task, or is not taking
@@ -183,6 +183,21 @@ enum PrivacyLiveAnswerFollowEnd: Equatable {
 }
 
 extension PrivacyClient {
+    /// Follows an answer's running attempt until the turn ends, handing over
+    /// the transcript as each event leaves it.
+    @MainActor
+    public func followLiveTranscript(
+        taskId: String,
+        onChange: (PrivacyLiveAnswerTranscript) -> Void
+    ) async throws
+        -> PrivacyLiveAnswerFollowEnd {
+        var transcript: PrivacyLiveAnswerTranscript?
+        return try await followLiveAnswer(taskId: taskId) { event in
+            transcript = privacyLiveAnswerApplying(event, to: transcript)
+            if let transcript { onChange(transcript) }
+        }
+    }
+
     /// Follows an answer's running attempt until the turn ends. Throws when
     /// the stream cannot be opened or drops.
     @MainActor

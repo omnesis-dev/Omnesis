@@ -124,7 +124,7 @@ struct AskAnswerView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Answer from Omnesis")
             .contextMenu {
-                Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(AskAnswerFooter.text(of: answer)) }
+                if let text = answer.copyText { Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) } }
             }
     }
 }
@@ -161,8 +161,8 @@ private struct AskPartView: View {
             EmptyView()
         } else if agentAutomationCardHandles(call.tool) {
             AskWatchCard(call: call)
-        } else if agentEphemeralTools.contains(call.tool) {
-            // Activity leaves once shown; a finished answer reads clean.
+        } else if agentEphemeralTools.contains(call.tool) || AgentToolCards.card(for: call.tool) == nil {
+            // Activity leaves once shown; a finished answer reads clean. So does a step only a newer library knows.
             if frozen || (!call.tailDismissed && !answerComplete) {
                 if agentBatchTools.contains(call.tool) { AskBatchActivity(call: call) } else { AskActivityCard(call: call) }
             }
@@ -357,6 +357,18 @@ struct AskSourceStack: View {
     }
 }
 
+extension AgentAssistantTurn {
+    /// What Copy puts on the clipboard, a paragraph for each part the answer was written in; nil when it holds no words.
+    var copyText: String? {
+        let texts = parts.compactMap { part -> String? in
+            guard case .text(let text) = part else { return nil }
+            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return words.isEmpty ? nil : words
+        }
+        return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
+    }
+}
+
 /// Under a finished answer: how many citations it made, which opens them on the timeline beside the
 /// conversation, and Copy.
 private struct AskAnswerFooter: View {
@@ -364,13 +376,6 @@ private struct AskAnswerFooter: View {
     @Environment(AskNavigation.self) private var navigation
     let answer: AgentAssistantTurn
     @State private var copied = false
-
-    static func text(of answer: AgentAssistantTurn) -> String {
-        answer.parts.compactMap { part -> String? in
-            if case .text(let text) = part { return text }
-            return nil
-        }.joined()
-    }
 
     private var cited: [AgentDocRef] {
         var refs: [AgentDocRef] = []
@@ -412,18 +417,20 @@ private struct AskAnswerFooter: View {
                 .help("Show the cited documents").accessibilityLabel(label)
                 .accessibilityIdentifier("chat-citations")
             }
-            Button {
-                copyToPasteboard(Self.text(of: answer))
-                copied = true
-            } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 12))
-            }
-            .buttonStyle(.borderless).foregroundStyle(DesktopTheme.tertiary)
-            .accessibilityLabel(copied ? "Copied" : "Copy answer").help("Copy answer")
-            .task(id: copied) {
-                guard copied else { return }
-                try? await Task.sleep(for: .seconds(1.5))
-                copied = false
+            if let text = answer.copyText {
+                Button {
+                    copyToPasteboard(text)
+                    copied = true
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 12))
+                }
+                .buttonStyle(.borderless).foregroundStyle(DesktopTheme.tertiary)
+                .accessibilityLabel(copied ? "Copied" : "Copy answer").help("Copy answer")
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
             }
         }
     }

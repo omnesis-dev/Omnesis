@@ -31,17 +31,24 @@ public final class AuditTimelineModel {
         public var direct: @Sendable (_ limit: Int) async throws -> [DirectAuditSessionSummary]
         public var reviews: (@Sendable (_ cursor: String?) async throws -> Page<PrivacySubscriptionApprovalSummary>)?
         public var activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)?
+        /// Every answer that waits for the owner, and one of them in full. Nil where nothing is pinned.
+        public var waiting: (@Sendable () async throws -> PrivacyApprovalPage)?
+        public var held: (@Sendable (_ approvalId: String) async throws -> PrivacyApprovalDetail)?
 
         public init(
             answers: @escaping @Sendable (_ cursor: String?) async throws -> Page<PrivacyExchangePresentation>,
             direct: @escaping @Sendable (_ limit: Int) async throws -> [DirectAuditSessionSummary],
             reviews: (@Sendable (_ cursor: String?) async throws -> Page<PrivacySubscriptionApprovalSummary>)? = nil,
-            activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)? = nil
+            activity: (@Sendable (_ cursor: String?) async throws -> Page<WatchAgentActivity>)? = nil,
+            waiting: (@Sendable () async throws -> PrivacyApprovalPage)? = nil,
+            held: (@Sendable (_ approvalId: String) async throws -> PrivacyApprovalDetail)? = nil
         ) {
             self.answers = answers
             self.direct = direct
             self.reviews = reviews
             self.activity = activity
+            self.waiting = waiting
+            self.held = held
         }
     }
 
@@ -74,12 +81,25 @@ public final class AuditTimelineModel {
     public static let directLimit = 100
     public static let pageSize = 50
 
+    /// How many held answers are pinned from the loaded answers, and again from beyond them.
+    /// They are few by construction — they expire — but the cap keeps one runaway integration
+    /// from turning the page into an unreadable stack.
+    public static let pinnedLimit = 5
+
     private let loaders: Loaders
+    private let heldLimit: Int
+    private var heldRead: [PrivacyExchangePresentation] = []
+    private var heldGeneration = 0
+    /// How many answers wait altogether, which can be more than are pinned.
+    public private(set) var waitingCount = 0
+    /// Why the answers waiting beyond the loaded ones could not be read, until the next read.
+    public private(set) var heldError: Error?
     let scope: WatchAuditScope?
     private(set) var streams: [AuditTimelineSource: Stream] = [:]
 
-    public init(loaders: Loaders, scope: WatchAuditScope? = nil) {
+    public init(loaders: Loaders, scope: WatchAuditScope? = nil, heldLimit: Int = AuditTimelineModel.pinnedLimit) {
         self.scope = scope
+        self.heldLimit = heldLimit
         self.loaders = loaders
     }
 
@@ -87,6 +107,7 @@ public final class AuditTimelineModel {
     /// A model already holding what each ledger returned, for previews.
     init(preview streams: [AuditTimelineSource: Stream], loaders: Loaders = .unavailable, scope: WatchAuditScope? = nil) {
         self.scope = scope
+        self.heldLimit = Self.pinnedLimit
         self.loaders = loaders
         self.streams = streams
     }
@@ -118,6 +139,17 @@ public final class AuditTimelineModel {
         stream(.answer).entries.compactMap {
             if case .answer(let exchange) = $0.value { exchange } else { nil }
         }
+    }
+
+    /// The held answers the loaded answers do not reach, the ones that lapse soonest first.
+    public var heldBeyondLoaded: [PrivacyExchangePresentation] {
+        let loaded = Set(exchanges.compactMap(\.approval?.id))
+        return heldRead.filter { $0.approval.map { !loaded.contains($0.id) } ?? false }
+    }
+
+    /// The held answers pinned above the timeline. A loaded one past the limit stays a timeline row.
+    var pinnedAnswers: [PrivacyExchangePresentation] {
+        heldBeyondLoaded + exchanges.filter(privacyExchangeIsPendingReview).prefix(Self.pinnedLimit)
     }
 
     public func activeSources(for kind: AuditTimelineKind) -> [AuditTimelineSource] {
@@ -175,6 +207,7 @@ public final class AuditTimelineModel {
             state.unavailable = false
             state.loaded = true
             streams[source] = state
+            if source == .answer { await refreshHeld() }
         } catch {
             state = stream(source)
             guard state.paging.owns(request) else { return }
@@ -187,6 +220,62 @@ public final class AuditTimelineModel {
             }
             streams[source] = state
         }
+    }
+
+    /// Reads the held answers the loaded answers do not reach. Newer answers push a held one off
+    /// the first page while it still waits, so the gateway's list of what waits says which are
+    /// missing. A gateway without that list, or with one this app cannot read, pins the loaded ones.
+    public func refreshHeld() async {
+        guard scope == nil, let waiting = loaders.waiting, let held = loaders.held else { return }
+        heldGeneration += 1
+        let generation = heldGeneration
+        do {
+            let page = try await waiting()
+            guard generation == heldGeneration else { return }
+            let loaded = Set(exchanges.compactMap(\.approval?.id))
+            let missing = page.approvals
+                .filter { $0.status == .pending && !loaded.contains($0.id) }
+                .sorted { $0.expiresAt < $1.expiresAt }
+                .prefix(heldLimit)
+            // What a held answer says never changes under its id, so one already read is kept.
+            let known = Dictionary(heldRead.compactMap { answer in answer.approval.map { ($0.id, answer) } }) { first, _ in first }
+            var read: [PrivacyExchangePresentation] = []
+            var failure: Error?
+            for approval in missing {
+                if let answer = known[approval.id] {
+                    read.append(answer)
+                    continue
+                }
+                do {
+                    let detail = try await held(approval.id)
+                    if detail.status == .pending { read.append(PrivacyExchangePresentation(held: detail)) }
+                } catch {
+                    // One decided or lapsed since the list was read is no longer there to decide.
+                    if (error as? GatewayClient.Error) != .notFound {
+                        failure = privacyRefreshFailure(previous: heldError, caught: error)
+                    }
+                }
+                guard generation == heldGeneration else { return }
+            }
+            heldRead = read
+            waitingCount = page.totalCount
+            heldError = failure
+        } catch {
+            guard generation == heldGeneration else { return }
+            if (error as? GatewayClient.Error) == .notFound || Self.isUnreadable(error) {
+                heldRead = []
+                waitingCount = 0
+                heldError = nil
+            } else {
+                heldError = privacyRefreshFailure(previous: heldError, caught: error)
+            }
+        }
+    }
+
+    private static func isUnreadable(_ error: Error) -> Bool {
+        if error is DecodingError { return true }
+        if case .decoding? = error as? GatewayClient.Error { return true }
+        return false
     }
 
     /// Reads the next page of every ledger the window is waiting on.
@@ -302,7 +391,9 @@ extension AuditTimelineModel.Loaders {
             },
             direct: { limit in try await privacy.listDirectSessions(limit: limit) },
             reviews: nil,
-            activity: nil
+            activity: nil,
+            waiting: { try await privacy.listApprovals(limit: pageSize) },
+            held: { try await privacy.getApproval(id: $0) }
         )
         guard watchesEnabled else { return loaders }
         loaders.reviews = { cursor in

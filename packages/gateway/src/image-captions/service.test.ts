@@ -774,6 +774,19 @@ describe("a backend that fails", () => {
     expect(model.calls).toHaveLength(0);
   });
 
+  test("a model whose service was removed says so with the code clients put in words", () => {
+    assigned = {
+      role: "image-captioner",
+      kind: "unresolved",
+      reason: 'Unknown backend "acme" in assignment "acme/acme-large"',
+      reasonCode: "service_removed",
+    };
+    begin();
+    const why = { state: "unavailable", reason: assigned.reason, reasonCode: "service_removed" };
+    expect(service.status()).toMatchObject(why);
+    expect(service.details()).toMatchObject(why);
+  });
+
   test("a model found not to see is asked again later, and used once it does", async () => {
     model.blind = true;
     const id = picture("one", 1);

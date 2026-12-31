@@ -343,6 +343,8 @@ export class SearchScreen extends Screen {
         tooltip: "Show how the search was read and why each result ranks where it does",
         onActivate: () => {
           this.#diagnostics = !this.#diagnostics;
+          // Results found without them carry no explanation.
+          if (this.#diagnostics && this.#shown) void this.#search(this.#shown.imagesOnly);
           this.changed();
         },
       }),
@@ -499,7 +501,11 @@ export class SearchScreen extends Screen {
           {
             key: "nothing",
             name: "search-nothing",
-            title: shown.query ? `No results for “${shown.query}”` : "Nothing in these sources yet",
+            title: !shown.query
+              ? "Nothing in these sources yet"
+              : this.#onlyPictures(shown)
+                ? `Only pictures match “${shown.query}”`
+                : `No results for “${shown.query}”`,
             message: this.#nothingAdvice(shown, filtered),
             symbol: "search",
           },
@@ -543,6 +549,11 @@ export class SearchScreen extends Screen {
           again: () => void this.#loadMore(),
         }),
     ];
+  }
+
+  /** Whether pictures match where no words do. */
+  #onlyPictures({ answer, imagesOnly }: Shown): boolean {
+    return this.#app.library.imageUnderstanding && !imagesOnly && (answer.imageMatches ?? 0) > 0;
   }
 
   /** Pictures the top of the list leaves out, and the way to see only those. */

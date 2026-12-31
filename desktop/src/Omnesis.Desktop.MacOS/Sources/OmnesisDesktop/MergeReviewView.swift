@@ -34,7 +34,7 @@ struct DesktopMergeCandidatesView: View {
                 Picker("Show", selection: $status) {
                     ForEach(DesktopMergeStatus.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).controlSize(.large).labelsHidden().fixedSize()
+                .desktopSegments().controlSize(.large).labelsHidden().fixedSize()
                 .frame(height: DesktopDesignTokens.Control.height)
                 .accessibilityIdentifier("merge-candidates-status")
                 Spacer()
@@ -55,6 +55,8 @@ struct DesktopMergeCandidatesView: View {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
                     context?.run { scope in await model.load(status: status, query: query, context: scope) }
                 }
+            } else if model.clusters.isEmpty, model.hasMore {
+                DesktopLoadingRows(count: 3, style: .people)
             } else if model.clusters.isEmpty {
                 empty
             } else {
@@ -204,7 +206,7 @@ struct DesktopMergeCandidatesView: View {
 
     private func decide(_ cluster: DesktopMergeCluster, same: Bool) {
         guard let context else { return }
-        actions.run(cluster.id) { try await model.decide(cluster, same: same, context: context) }
+        actions.run(cluster.id) { try await model.decide(cluster, same: same, status: status, query: query, context: context) }
     }
 }
 

@@ -88,7 +88,8 @@ struct DesktopModelsView: View {
             if let overview = model.overview {
                 let ready = model.readiness?.state == .ready
                 let featured = DesktopAIProviderCatalog.featured(
-                    overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
+                    overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home",
+                    roleProviders: model.servicesOfOneWork
                 )
                 if DesktopChatGPTInvitation.available(overview, restored: store.reviewModelsAfterRestore) {
                     DesktopChatGPTInvitation(context: model.context, signIn: { route = .signInWithChatGPT })
@@ -252,6 +253,7 @@ struct DesktopAIProviderPage: View {
         case .claudeCode: DesktopClaudeCodePage(model: model)
         case .credential(let fileKey): DesktopAIKeyPage(provider: provider, target: .credential(fileKey), model: model)
         case .preset(let id): DesktopAIKeyPage(provider: provider, target: .preset(id), model: model)
+        case .backend(let key): DesktopAIKeyPage(provider: provider, target: .backend(key), model: model)
         case .local: DesktopAILocalModelsPage(model: model, title: provider.name)
         case .server(let preset): DesktopAIServerPage(provider: provider, preset: preset, model: model)
         case .more: DesktopAIMoreServicesPage(model: model)
@@ -270,7 +272,9 @@ struct DesktopAIProviderRow: View {
             title: provider.name,
             detail: provider.connected ? nil : provider.detail,
             mark: DesktopProviderMark(brandId: provider.brandId, symbol: provider.symbol, size: 28, context: context),
-            value: provider.connected ? "Connected" : nil,
+            value: provider.connected && !provider.silent ? "Connected" : nil,
+            status: provider.silent ? (.attention, "Not responding") : nil,
+            confidential: provider.confidential,
             identifier: "ai-provider-" + provider.id,
             open: action
         )
@@ -296,18 +300,26 @@ struct DesktopAICapabilityRow: View {
         overview.assignmentDisplays[capability.role].flatMap { $0.configured ? $0 : nil }
     }
 
+    private var broken: Bool { capability.brokenModelReason(in: overview) != nil }
+
     private var value: String? {
         if let assigned {
             let model = DesktopAIProviderCatalog.plainModelName(assigned.modelName)
             return model + " · " + DesktopAIProviderCatalog.plainProviderName(assigned.providerLabel)
         }
-        return setup?.setup.settingUp == true ? nil : "Not set up"
+        return broken || setup?.setup.settingUp == true ? nil : "Not set up"
     }
 
     private var status: (DesktopStatusKind, String)? {
-        if capability.unresolvedModelReason(in: overview) != nil { return (.attention, "Unavailable") }
+        if broken { return (.attention, "Unavailable") }
         if starting { return (.working, "Starting") }
-        if let assigned { return assigned.available && !failing ? nil : (.attention, "Not responding") }
+        if let assigned {
+            if assigned.available, !failing { return nil }
+            let assignment = overview.inference.assignments[capability.role]
+            if !assigned.available, assignment?.saysWhatToDo == true { return (.attention, "Unavailable") }
+            let builtIn = assignment?.nativeRuntime != nil
+            return (.attention, builtIn && !assigned.available ? "Can’t run yet" : "Not responding")
+        }
         return setup?.setup.settingUp == true ? (.working, "Setting up") : nil
     }
 
@@ -319,6 +331,7 @@ struct DesktopAICapabilityRow: View {
             symbol: presentation.symbol,
             value: value,
             status: status,
+            confidential: assigned?.confidential == true,
             identifier: "model-capability-" + capability.role,
             open: action
         )

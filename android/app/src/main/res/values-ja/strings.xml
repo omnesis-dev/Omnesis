@@ -341,10 +341,14 @@
     <string name="access_auth_policy_sheet_untitled">プライバシーポリシー</string>
     <string name="access_auth_policy_sheet_note">このエージェントへの回答は、公開前にこのポリシーに照らしてレビューされます。</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">アクセスを許可しました</string>
+    <string name="access_sign_in_waiting_title">許可を保存しました。アシスタント側でサインインを完了してください。</string>
+    <string name="access_sign_in_waiting_body">アシスタントのサインイン画面に戻り、新しい会話を始めてOmnesisを使うよう頼んでください。</string>
+    <string name="access_sign_in_connected_title">接続済み</string>
+    <string name="access_sign_in_signed_in_body">アシスタントで新しい会話を始め、Omnesisを使うよう頼んでください。</string>
+    <string name="access_sign_in_reached_body">最後にライブラリへアクセスしたのは%1$sです。これは接続を確認するもので、回答やアシスタントがオンラインであることを示すものではありません。</string>
+    <string name="access_sign_in_unconfirmed_title">許可を保存しました</string>
+    <string name="access_sign_in_unconfirmed_body">アシスタントがサインインしたかどうかを確認できませんでした。サインイン画面がまだ開いている場合は、そこで完了してください。</string>
     <string name="access_auth_completion_denied_title">リクエストを拒否しました</string>
-    <string name="access_auth_completion_approved_named">%1$sは接続を完了できます。</string>
-    <string name="access_auth_completion_approved_unnamed">リクエスト元のアプリは接続を完了できます。</string>
     <string name="access_auth_completion_denied_named">%1$sにはアクセスを許可していません。</string>
     <string name="access_auth_completion_denied_unnamed">リクエスト元のアプリにはアクセスを許可していません。</string>
 
@@ -382,6 +386,12 @@
     <string name="document_access_cannot_read">閲覧不可</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s。%3$s</string>
+    <string name="page_unavailable_person_title">この人物はライブラリにはもうありません</string>
+    <string name="page_unavailable_person_detail">削除または統合された可能性があります。「人物」でもう一度探してください。</string>
+    <string name="page_unavailable_document_title">このドキュメントはライブラリにはもうありません</string>
+    <string name="page_unavailable_document_detail">削除されたか、ソースが取り除かれた可能性があります。</string>
+    <string name="page_unavailable_owner_title">確認できるのはライブラリの所有者だけです</string>
+    <string name="page_unavailable_owner_detail">誰が読めるかを確認するには、ライブラリを保管しているコンピュータでこのドキュメントを開いてください。</string>
     <string name="document_filter_details_title">フィルターの詳細</string>
     <string name="document_filter_none">なし</string>
     <string name="document_filter_not_recorded">記録なし</string>
@@ -405,8 +415,10 @@
     <string name="watch_instruction_change_already_decided">この変更はすでに決定済みです。</string>
     <string name="watch_instruction_change_superseded">エージェントがその後、別の変更を依頼しました。現在待っているのはこちらです。</string>
     <string name="watch_instruction_change_not_saved">決定を保存できませんでした。更新して、もう一度お試しください。</string>
+    <string name="watch_instruction_change_unread">Watchの指示を読み込めませんでした。</string>
     <string name="privacy_watch_instruction_change_title">%1$sがWatchの発火時の動作を変更しようとしています</string>
     <string name="privacy_watch_waiting_for_you">あなたの対応待ち</string>
+    <string name="privacy_answers_waiting_error">確認待ちの回答を読み込めませんでした: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="other">%d件のWatchがあなたを待っています</item>
     </plurals>
@@ -779,7 +791,9 @@
     <string name="access_guide_another">別のマシンを接続</string>
     <string name="access_guide_another_detail">まだ接続していないマシン用の、別のエージェントデバイスです。</string>
     <string name="access_guide_antigravity_note">次に、Antigravity CLIで/mcpを実行し、omnesisを選んで「Authenticate」を選択します。ブラウザで承認したら、表示されたコードをコピーしてAntigravityに貼り付けてください。</string>
+    <string name="access_guide_arrival_allowed">%1$sへの許可を保存しました。</string>
     <string name="access_guide_arrival_connected">%1$sが接続されました。</string>
+    <string name="access_guide_arrival_finish">エージェントのサインイン画面に戻って、サインインを完了してください。</string>
     <string name="access_guide_arrival_request">%1$sが接続を求めています。</string>
     <string name="access_guide_block_home">%1$sはホームネットワーク経由で接続できません。</string>
     <string name="access_guide_block_home_remedy">代わりに、証明書が不要なgatewayのコンピュータで実行するか、外出先用のアドレスから接続してください。</string>
@@ -1553,6 +1567,7 @@
     <string name="document_date_after">以後</string>
     <string name="document_date_since">以降</string>
     <string name="document_date_until">まで</string>
+    <string name="conversations_answering">回答を作成中</string>
     <string name="conversations_search">会話を検索</string>
     <string name="conversations_search_clear">検索をクリア</string>
     <string name="conversations_searching">検索中…</string>
@@ -2414,6 +2429,7 @@
     <string name="models_health_footer">この警告は、リクエストが成功するか、モデルが変更されると消えます。</string>
     <string name="models_in_use">使用中</string>
     <string name="models_unavailable">利用不可</string>
+    <string name="models_starting">起動中</string>
     <string name="models_recently_used">最近使用したモデル</string>
     <string name="models_providers">プロバイダー</string>
     <string name="models_no_providers">まだ利用できるものがありません。バックエンドを追加するか、ローカルモデルをインストールしてください。</string>
@@ -2598,13 +2614,19 @@
     <string name="agent_failure_timeout">AIモデルの回答に時間がかかりすぎました。もう一度試すか、別のモデルを選んでください。</string>
     <string name="agent_failure_connection_cut">AIモデルとの接続が切れました。もう一度質問してください。</string>
     <string name="agent_failure_other">Omnesisはこの回答を完了できませんでした。もう一度質問してください。</string>
+    <string name="model_reason_service_removed">ここで使っていたサービスは削除されました。別のモデルを選んでください。</string>
+    <string name="model_reason_key_missing">このサービスのキーがありません。もう一度追加するか、別のモデルを選んでください。</string>
+    <string name="model_reason_not_downloaded">このモデルはダウンロードされていません。ダウンロードするか、別のモデルを選んでください。</string>
+    <string name="model_reason_outside_off">外部のAIサービスが必要ですが、オフになっています。オンにするか、別のモデルを選んでください。</string>
     <string name="outside_ai_title">ライブラリのコンピュータ以外のAIサービスを使う</string>
     <string name="outside_ai_on">選んだサービスは、作業に必要な情報を受け取ります。</string>
     <string name="outside_ai_off">AIサービスには何も送信されません。必要とする作業は行われません。</string>
     <string name="outside_ai_section">外部のAIサービス</string>
     <string name="outside_ai_footer">検索はAIサービスなしで使えます。</string>
     <string name="outside_ai_confirm_title">AIサービスに情報を送信しますか？</string>
-    <string name="outside_ai_confirm_message">選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_one">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_many">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
     <string name="outside_ai_allow">許可</string>
     <string name="outside_ai_save_failed">この選択を保存できませんでした。もう一度お試しください。</string>
+    <string name="document_timeline_failed">タイムラインを読み込めませんでした</string>
 </resources>

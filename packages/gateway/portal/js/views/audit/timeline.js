@@ -6,8 +6,10 @@ import { html } from "htm/preact";
 import { t } from "../../lib/i18n.js";
 import { useEffect, useState } from "preact/hooks";
 import {
+  getPrivacyApproval,
   getWatchV2Watch,
   listDirectAuditSessions,
+  listPrivacyApprovals,
   listPrivacyExchangeFeed,
   listSubscriptionApprovals,
   listWatchAgentActivity,
@@ -26,7 +28,7 @@ import {
   privacyCollection,
   privacyDayKey,
 } from "../shared/privacy-vocabulary.js";
-import { PrivacyFeedRow, PrivacyPendingReviews, isPendingReview } from "./activity.js";
+import { PrivacyFeedRow, PrivacyPendingReviews, isPendingReview, pinnedApprovalRecord } from "./activity.js";
 import { DirectSessionRow } from "./direct.js";
 import {
   CallerMark,
@@ -35,6 +37,7 @@ import {
   externalAgentDeviceKind,
   externalAgentNarrativeName,
   PRIVACY_FEED_FILTERS,
+  privacyApprovalDocument,
   privacyFeedFilterMatches,
 } from "./shared.js";
 import { ActivityRow, watchActivityWatchId } from "./watches.js";
@@ -42,6 +45,8 @@ import { installedWatchDocument, installedWatchSummary, watchDisclosure } from "
 import { WatchReviewRow, watchReviewAgentName, watchReviewCaller } from "./watch-review.js";
 
 const DIRECT_LIMIT = 100;
+/** How many held answers are pinned from the loaded answers, and again from beyond them. */
+const PINNED_LIMIT = 5;
 const KINDS = [
   { value: "all", labelKey: "audit.timeline.all" },
   { value: "answer", labelKey: "audit.timeline.answers" },
@@ -227,6 +232,53 @@ function useTimelinePages(watchesAvailable, watchId = null) {
   return { answers, reviews, pages };
 }
 
+/**
+ * The held answers the loaded answers do not reach. Newer answers push a held one off the first
+ * page while it still waits, so the gateway's own list of what waits says which are missing, and
+ * each is read by id. The ones that lapse soonest come first.
+ */
+function useHeldBeyondFeed(answers, enabled) {
+  const waiting = useCursorPage({
+    resetKey: "audit-timeline-waiting", enabled, pageSize: 50,
+    loadPage: ({ limit, cursor }) => listPrivacyApprovals({ status: "pending", limit, cursor }),
+    selectItems: (payload) => payload?.approvals ?? [],
+    selectMeta: (payload) => payload?.totalCount ?? 0,
+  });
+  usePortalSignal("answers", waiting.refresh);
+  const inFeed = new Set(answers.items.map((exchange) => exchange.approval?.id));
+  const missing = enabled && answers.loaded
+    ? waiting.items.filter(({ id }) => !inFeed.has(id))
+      .sort((left, right) => left.expiresAt - right.expiresAt)
+      .slice(0, PINNED_LIMIT)
+      .map(({ id }) => id)
+    : [];
+  const wanted = missing.join(" ");
+  const [read, setRead] = useState({ approvals: [], error: null });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (!wanted) {
+      setRead({ approvals: [], error: null });
+      return undefined;
+    }
+    Promise.allSettled(wanted.split(" ").map((id) => getPrivacyApproval(id))).then((results) => {
+      if (!live) return;
+      setRead({
+        approvals: results.map((result) => privacyApprovalDocument(result.value))
+          .filter((approval) => approval?.status === "pending"),
+        error: results.find((result) => result.status === "rejected")?.reason ?? null,
+      });
+    });
+    return () => { live = false; };
+  }, [wanted, attempt]);
+  return {
+    approvals: read.approvals.filter(({ id }) => missing.includes(id)),
+    total: waiting.meta ?? 0,
+    error: waiting.error ?? read.error,
+    reload: () => { waiting.reload(); setAttempt((count) => count + 1); },
+  };
+}
+
 /** Single-choice filters use the portal's menu shell and explicit checked state. */
 export function AuditFilterMenu({ label, value, options, onChange }) {
   const selected = options.find((option) => option.value === value)?.label ?? value;
@@ -251,12 +303,14 @@ export function AuditTimeline({ initialKind = "all", watchesAvailable = false, w
   const [outcome, setOutcome] = useState("all");
   const [resolution, setResolution] = useState(null);
   const { answers, reviews, pages } = useTimelinePages(watchesAvailable, watchId);
+  // An approval does not name a watch, so a timeline narrowed to one pins only what it loaded.
+  const heldBeyond = useHeldBeyondFeed(answers, !watchId);
   const effectiveKind = kind === "watches" && !watchesAvailable ? "all" : kind;
   const activePages = pages.filter(({ source }) => effectiveKind === "all" || (effectiveKind === "watches" ? source === "reviews" || source === "watches" : source === effectiveKind));
   const errors = activePages.filter(({ page }) => page.error);
   const loaded = activePages.every(({ page }) => page.loaded);
   const pendingAnswers = answers.items.filter(isPendingReview)
-    .filter((value) => aboutWatch({ source: "answer", value })).slice(0, 5);
+    .filter((value) => aboutWatch({ source: "answer", value })).slice(0, PINNED_LIMIT);
   const pendingTasks = new Set(pendingAnswers.map((exchange) => exchange.taskId));
   const pendingWatches = watchesAvailable
     ? reviews.items.filter((review) => review.status === "pending" && aboutWatch({ source: "reviews", value: review }))
@@ -282,7 +336,12 @@ export function AuditTimeline({ initialKind = "all", watchesAvailable = false, w
 
   return html`<div class="privacy-activity audit-timeline">
     ${resolution ? html`<div class="privacy-banner success" role="status"><strong>${resolution.title}</strong> ${resolution.message}</div>` : null}
-    <${PrivacyPendingReviews} exchanges=${pendingAnswers} onResolved=${(copy) => { setResolution(copy); answers.reload(); }} />
+    ${heldBeyond.error ? html`<div class="privacy-banner error" role="alert">${t("audit.timeline.waitingError", { error: errorMessage(heldBeyond.error) })} <button class="btn-secondary" onClick=${heldBeyond.reload}>${t("audit.timeline.retry")}</button></div>` : null}
+    <${PrivacyPendingReviews}
+      approvals=${[...heldBeyond.approvals, ...pendingAnswers.map(pinnedApprovalRecord)]}
+      total=${heldBeyond.total}
+      onResolved=${(copy) => { setResolution(copy); answers.reload(); heldBeyond.reload(); }}
+    />
     ${pendingWatches.length ? html`<section class="privacy-pending" aria-label=${t("audit.timeline.pendingLabel")}>
       <header class="privacy-section-head"><h2>${pendingWatches.length === 1 ? t("audit.timeline.pendingOne") : t("audit.timeline.pendingMany", { count: pendingWatches.length })}</h2></header>
       ${pendingWatches.map((approval) => html`<${WatchReviewRow} key=${approval.id} approval=${approval} />`)}

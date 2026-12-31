@@ -3,6 +3,7 @@
 
 import { plainName, providerName } from "../../library/model-names.js";
 import { BUILT_IN, nativeRuntimes } from "./ai-native.js";
+import { modelReason } from "./ai-reason.js";
 import type { SymbolName } from "../../protocol/shapes.js";
 import type {
   Apply,
@@ -157,15 +158,13 @@ export const defaultsToAgent = ({ role, fallbackRole }: Capability): boolean =>
 export const followsAgent = (capability: Capability, overview: ModelsOverview): boolean =>
   defaultsToAgent(capability) && overview.modelSettings?.[capability.role]?.assignment === null;
 
-/** Why the model meant for this work can't do it, when the library knows. */
+/** Why the model meant for this work can't do it, such as a service that was removed. */
 export function unresolvedReason(
   capability: Capability,
   overview: ModelsOverview,
 ): string | undefined {
   const assignment = overview.inference.assignments[capability.role];
-  return defaultsToAgent(capability) && assignment?.kind === "unresolved"
-    ? (assignment.reason ?? undefined)
-    : undefined;
+  return assignment?.kind === "unresolved" ? modelReason(assignment) : undefined;
 }
 
 /** The kinds of work the owner can choose a model for, answers first. */
@@ -529,9 +528,11 @@ export function serviceOf(id: string, overview: ModelsOverview): AiService | und
   return preset && presetService(preset, overview);
 }
 
+/** `libraryHere`: this application keeps the library itself, and it never runs Claude Code there. */
 export function aiServices(
   overview: ModelsOverview,
   credentials: readonly ModelCredential[],
+  libraryHere: boolean,
 ): AiService[] {
   const { inference } = overview;
   // A service for one kind of work is offered there, and listed here once it is connected.
@@ -554,7 +555,7 @@ export function aiServices(
       works: answers,
     });
   }
-  if (inference.claudeCode) {
+  if (inference.claudeCode && !libraryHere) {
     const connected = inference.claudeCode.loggedIn === true;
     services.push({
       id: "claude-code",

@@ -57,7 +57,7 @@ import {
 import { CredentialsWizard } from "./credentials-wizard.js";
 import { ConfidentialShield } from "../components/confidential-shield.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
-import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-inference.js";
+import { inferenceAssignmentPatch, outsideServices, remoteAssignmentConsent } from "../lib/cloud-inference.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
@@ -70,6 +70,8 @@ import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
+import { modelReasonText } from "../lib/model-reason.js";
+import { isModelStarting, modelChosen, modelCleared } from "../lib/model-starting.js";
 import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole, isImageRole, offersImageModels, httpModelSource } from "../lib/backend-options.js";
 import {
   ModelConfigModal,
@@ -160,12 +162,13 @@ function modelSourceLabel(cap, settings, assignment) {
   return t("settings.models.cap.agentUnavailable");
 }
 
-function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary, warning, setupText, progress, providerName, onOpen }) {
-  // "on" → green tick; "warn" → configured but unavailable (needs attention);
+function CapabilityCard({ cap, assignment, starting, display, sourceLabel, behaviorSummary, warning, setupText, progress, providerName, onOpen }) {
+  // "on" → green tick; "warn" → configured but unavailable (needs attention),
+  // except while a model that was just chosen is still loading;
   // "off" → not configured.
   const state = capabilityCardState(assignment);
   const enabled = state === "on" && !warning;
-  const warn = state === "warn" || !!warning;
+  const warn = (state === "warn" && !starting) || !!warning;
 
   return html`
     <button class="cap-card ${enabled ? "cap-card--on" : ""}" onClick=${onOpen}>
@@ -176,7 +179,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
           : enabled
           ? html`<span class="cap-card-tick" title=${t("settings.models.enabled")} aria-label=${t("settings.models.enabled")}>✓</span>`
           : warn
-          ? html`<span class="cap-card-warn" title=${assignment.reason ?? t("settings.models.configuredUnavailable")} aria-label=${t("settings.models.needsAttention")}>!</span>`
+          ? html`<span class="cap-card-warn" title=${modelReasonText(assignment) ?? t("settings.models.configuredUnavailable")} aria-label=${t("settings.models.needsAttention")}>!</span>`
           : null}
       </div>
       <div class="cap-card-title">
@@ -184,7 +187,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
       </div>
       <p class="cap-card-desc">${cap.description}</p>
       <div class="cap-card-foot">
-        ${enabled && display
+        ${(enabled || (starting && !warning)) && display
           ? html`<span class="cap-card-model">
               ${assignment.kind === "decision"
                 ? html`<${ProviderLogo} providerId=${display.providerId} fallback=${html`<${Monogram} name=${display.providerLabel} />`} />`
@@ -192,7 +195,8 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
               ${display.modelName}
               ${display.confidential ? html`<${ConfidentialShield} focusable />` : null}
               <span class="cap-card-provider">${providerName ?? display.providerLabel}</span>
-            </span>`
+            </span>
+            ${enabled ? null : html`<span class="cap-card-state cap-card-setup" role="status">${t("settings.models.starting")}</span>`}`
           : warn
           ? html`<span class="cap-card-state warn">${t("settings.models.needsAttention")}</span>`
           : setupText
@@ -224,6 +228,7 @@ export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = n
     key=${cap.role}
     cap=${cap}
     assignment=${assignments[cap.role]}
+    starting=${isModelStarting(cap.role, assignments[cap.role])}
     display=${displays[cap.role]}
     warning=${overview.inference.health?.warnings?.find((warning) => warning.role === cap.role)}
     sourceLabel=${modelSourceLabel(cap, settings[cap.role], assignments[cap.role])}
@@ -356,7 +361,7 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
         <code>${status.url ?? decision?.url ?? "—"}</code>
         ${status.url ? html`<span style="color: ${backendStatusColor(status.status)}">${backendStatusLabel(status.status)}</span>` : null}
         ${status.url && status.status === "reachable" ? html`<span title=${status.reason ?? ""}>${t("settings.models.reachableManual")}${status.reason ? html` (${status.reason})` : null}</span>` : null}
-        ${!status.url && status.status === "unreachable" && status.reason && !keyError ? html`<span class="decision-note-danger">${status.reason}</span>` : null}
+        ${!status.url && status.status === "unreachable" && status.reason && !keyError ? html`<span class="decision-note-danger">${modelReasonText(status)}</span>` : null}
         ${status.hasApiKey || decision?.hasApiKey ? html`<span class="backend-pill">${t("settings.models.keySet")}</span>` : null}
         ${status.models && status.models.length > 0 ? html`<span>${pluralModels(status.models.length)}</span>` : null}
         ${decisionModel ? html`<span>${t("settings.models.decisionModel", { model: decisionModel })}</span>` : null}
@@ -683,6 +688,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
   const runtimeWarning = overview.inference.health?.warnings?.some((warning) => warning.role === role);
   const enabled = isEnabled(assignment);
   const configured = isConfigured(assignment);
+  const unusable = modelReasonText(assignment);
   const settings = overview.modelSettings?.[role];
   const sourceLabel = modelSourceLabel(cap, settings, assignment);
   const canClear = defaultsToAgent(cap) && settings ? Boolean(settings.assignment) : configured;
@@ -728,10 +734,14 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
               ${behaviorEditor}
               ${decisionStatus}
             </div>`
+          : isModelStarting(role, assignment) && display
+          ? html`<div class="cap-detail-starting" role="status">
+              <strong>${t("settings.models.startingModel", { using: [display.modelName, httpSource?.name ?? display.providerLabel].filter(Boolean).join(" · ") })}</strong>
+            </div>`
           : configured
           ? html`<div class="cap-detail-warn">
               <strong>${t("settings.models.cap.configuredUnavailable")}</strong>
-              ${assignment.reason ? html` ${assignment.reason}` : t("settings.models.cap.unreachableFallback")}
+              ${unusable ? html` ${unusable}` : t("settings.models.cap.unreachableFallback")}
             </div>`
           : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}${suggested ? html` ${t("settings.models.cap.nativeSuggestion", { name: suggested.name })}` : null}</div>`}
         ${!enabled && sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
@@ -755,14 +765,14 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
         ? html`<${ImageSearchSection}
             imageSearch=${imageSearch}
             pending=${pending?.[role]}
-            assignmentReason=${assignment?.reason}
+            assignmentReason=${unusable}
             keepsDescriptions=${capabilityFor(overview, CAPTION_ROLE) !== undefined}
             imageCaptions=${imageCaptions}
             describes=${isConfigured(overview.inference.assignments[CAPTION_ROLE])}
           />`
         : null}
       ${role === CAPTION_ROLE && imageCaptions
-        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} pending=${pending?.[role]} assignmentReason=${assignment?.reason} />`
+        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} pending=${pending?.[role]} assignmentReason=${unusable} />`
         : null}
       ${role === "embedder"
         ? html`<div class="cap-detail-hint">${t("settings.models.cap.embedderHint")}</div>`
@@ -874,7 +884,7 @@ export function GatewayDictationSetting() {
       </p>
       ${dictation.enabled && !dictation.modelAssigned
         ? html`<div class="cap-detail-hint">
-            <strong>${t("settings.models.notInUseYet")}</strong> ${t("settings.models.dictation.fallback", { reason: dictation.reason ?? t("settings.models.dictation.noModel") })}
+            <strong>${t("settings.models.notInUseYet")}</strong> ${t("settings.models.dictation.fallback", { reason: modelReasonText(dictation) ?? t("settings.models.dictation.noModel") })}
           </div>`
         : null}
       ${error ? html`<div class="cap-detail-warn" role="alert">${error}</div>` : null}
@@ -1078,6 +1088,8 @@ export function ModelsView({ section, onModelsRefresh }) {
   useVisiblePoll(refresh, 1000, { enabled: hasProbingCodex });
   const hasProbingClaudeCode = overview?.inference?.claudeCode?.status === "probing";
   useVisiblePoll(refresh, 1000, { enabled: hasProbingClaudeCode });
+  const hasStartingModel = validRoles.some((r) => isModelStarting(r, overview?.inference?.assignments?.[r]));
+  useVisiblePoll(refresh, 1000, { enabled: hasStartingModel });
   const codexUpdateActive = codexRuntimeUpdatePresentation(codexRuntimeUpdate).active;
   useVisiblePoll(async () => {
     try {
@@ -1405,6 +1417,7 @@ export function ModelsView({ section, onModelsRefresh }) {
     }
     try {
       const res = await activateModel(entry.id, catalogRole, role);
+      modelChosen(role);
       flashOk(t(res.willReindex ? "settings.models.activatedReindex" : "settings.models.activated", { name: entry.name }));
       await refresh();
     } catch (e) {
@@ -1432,6 +1445,12 @@ export function ModelsView({ section, onModelsRefresh }) {
     pending?.resolve(approved);
   };
 
+  const writeAssignment = async (targetRole, patch) => {
+    const res = await patchAdminConfig(patch);
+    if (res.ok) modelChosen(targetRole);
+    return res;
+  };
+
   const saveAssignment = async (targetRole, backendKey, model) => {
     const consent = remoteAssignmentConsent(overview, backendKey, model, targetRole);
     if (targetRole === IMAGE_ROLE) {
@@ -1449,13 +1468,13 @@ export function ModelsView({ section, onModelsRefresh }) {
       // The gateway shows the model a test picture before it answers.
       setFlash({ kind: "success", message: t("settings.models.caption.checking", { model }) });
       const patch = inferenceAssignmentPatch(targetRole, `${backendKey}/${model}`, !!consent);
-      return patchAdminConfig({ inference: { ...patch.inference, ...configPatch() } });
+      return writeAssignment(targetRole, { inference: { ...patch.inference, ...configPatch() } });
     } else if (consent && !await requestCloudConsent(consent)) return null;
-    return patchAdminConfig(inferenceAssignmentPatch(targetRole, `${backendKey}/${model}`, !!consent));
+    return writeAssignment(targetRole, inferenceAssignmentPatch(targetRole, `${backendKey}/${model}`, !!consent));
   };
 
   const setCloudPermission = async (enabled) => {
-    if (enabled && !await requestCloudConsent({})) return;
+    if (enabled && !await requestCloudConsent({ services: outsideServices(overview) })) return;
     setCloudBusy(true);
     try {
       const res = await patchAdminConfig({ inference: { allowRemoteInference: enabled } });
@@ -1576,7 +1595,10 @@ export function ModelsView({ section, onModelsRefresh }) {
     try {
       const res = await assignCapability(role, runtime.id);
       if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? t("settings.models.updateConfigError"));
-      else flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: runtime.name }));
+      else {
+        modelChosen(role);
+        flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: runtime.name }));
+      }
       await refresh();
     } catch (e) {
       flashErr(e?.message ?? String(e));
@@ -1714,6 +1736,7 @@ export function ModelsView({ section, onModelsRefresh }) {
           if (!res.ok) {
             flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
           } else {
+            modelChosen(role);
             flashOk(`Switched ${role} to ${decision.value}.`);
           }
           await refresh();
@@ -1741,6 +1764,7 @@ export function ModelsView({ section, onModelsRefresh }) {
       onConfirm: async () => {
         try {
           const res = await assignCapability(role, null);
+          if (res.ok) modelCleared(role);
           if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
           else if (pictures) flashOk(t(`${pictures}.disabled`));
           else flashOk(reset ? t("settings.models.cap.resetSuccess") : `Disabled ${role}.`);
@@ -1802,6 +1826,7 @@ export function ModelsView({ section, onModelsRefresh }) {
         open=${!!cloudConsent}
         modelName=${cloudConsent?.modelName}
         providerLabel=${cloudConsent?.providerLabel}
+        services=${cloudConsent?.services}
         onConfirm=${() => finishCloudConsent(true)}
         onCancel=${() => finishCloudConsent(false)}
       />
@@ -1962,6 +1987,7 @@ export function ModelsView({ section, onModelsRefresh }) {
                     : await activateModel(entry.id, catalogRole, capability);
                   if (!res) return;
                   if (res.ok === false) throw new Error(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
+                  modelChosen(capability);
                   flashOk(res.willReindex ? `Activated ${entry.name} — reindex started.` : `Activated ${entry.name}.`);
                   await refresh();
                 } catch (e) {

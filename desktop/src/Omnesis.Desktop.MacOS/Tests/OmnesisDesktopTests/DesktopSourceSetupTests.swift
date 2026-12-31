@@ -221,7 +221,7 @@ final class DesktopSourceSetupTests: XCTestCase {
         flow.answer = ["port": "abc", "region": "west"]
         await flow.submitAnswer()
         XCTAssertEqual(flow.fieldProblems, [
-            "host": "Enter server.", "port": "Digits only.", "region": "Choose one of the options for region.",
+            "host": "Enter the server.", "port": "Digits only.", "region": "Choose one of the options for region.",
         ])
         XCTAssertNil(flow.error)
         XCTAssertNil(flow.answerFailure)
@@ -345,6 +345,15 @@ final class DesktopSourceSetupTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(reads.count, 3, "Nothing is read after the flow ended")
         await flow.cancel()
+    }
+
+    func testWordsInsideASentence() {
+        XCTAssertEqual(
+            ["User name", "API key", "iCloud address"].map(DesktopSourceText.fieldInSentence), ["user name", "API key", "iCloud address"]
+        )
+        XCTAssertEqual(DesktopFriendlyDate.plainDay("someday"), "someday")
+        XCTAssertTrue(DesktopFriendlyDate.plainDay("2026-12-18").contains("18"))
+        XCTAssertFalse(DesktopFriendlyDate.plainDay("2026-12").contains("15"))
     }
 
     func testBackoffGrowsAndIsCapped() {
@@ -659,16 +668,29 @@ final class DesktopSourceSetupTests: XCTestCase {
                 }
                 XCTAssertFalse(elements.contains { $0.accessibilityIdentifier() == "source-advanced-setup" })
                 var previous: NSRect?
-                for identifier in repairs + ["source-cancel-sign-in"] {
+                for identifier in repairs {
                     let control = try DesktopAccessibilityDriver.element(identifier, in: root)
                     XCTAssertEqual(control.accessibilityRole(), .button)
                     XCTAssertTrue(control.isAccessibilityEnabled())
                     let frame = visibleFrame(control)
                     XCTAssertGreaterThanOrEqual(reasonFrame.minY, frame.maxY, "The reason reads before the actions")
                     if let previous {
-                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX, "The fix comes first, cancellation last")
+                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX, "The fix comes first")
                     }
                     previous = frame
+                }
+                XCTAssertEqual(
+                    elements.contains { $0.accessibilityIdentifier() == "source-setup-form" }, !pinned,
+                    "Signing in again to an account has no form to go back to"
+                )
+                for identifier in ["source-setup-cancel"] + (pinned ? [] : ["source-setup-form"]) {
+                    let control = try DesktopAccessibilityDriver.element(identifier, in: root)
+                    XCTAssertTrue(control.isAccessibilityEnabled())
+                    XCTAssertGreaterThanOrEqual(
+                        (previous ?? reasonFrame).minY,
+                        visibleFrame(control).maxY,
+                        "Leaving stands below the fixes"
+                    )
                 }
             }
         }
@@ -1271,6 +1293,61 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertTrue(flow.keptPausedAfterMove)
     }
 
+    func testSigningInAgainAsksForNothingTheSourceAlreadyHas() async throws {
+        let fixture = try fixture { request in
+            switch request.url?.path {
+            case "/admin/sources":
+                return #"{"items":[{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local","members":["local"]}]}"#
+            case "/admin/auth-flows": return #"{"flowId":"flow-1"}"#
+            case "/admin/auth-flows/flow-1": return #"{"state":"completed"}"#
+            default: return "{}"
+            }
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceFlow(
+            descriptor: basicDescriptor(extra: #","params":[{"name":"server","label":"Server","type":"string","required":true}]"#),
+            api: fixture.api, accountId: "example-account", hostId: "local", repairSourceId: "fixture-source"
+        )
+        XCTAssertTrue(flow.askedParams.isEmpty)
+        await flow.begin()
+        XCTAssertEqual(flow.fieldProblems, [:])
+        XCTAssertTrue(fixture.script.requests.contains { $0.httpMethod == "POST" && $0.url?.path == "/admin/auth-flows" })
+        await flow.cancel()
+    }
+
+    func testAMoveAsksOnlyForWhatTheNewComputerKeepsAndLeavesTheOtherSettingsAlone() async throws {
+        let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"other","multiDeviceMode":"exclusive","config":{"params":{"depth":"4"}}}"#
+        let revision = String(repeating: "a", count: 64)
+        let sent = Locked<[String: Any]?>(nil)
+        let fixture = try fixture { request in
+            if request.httpMethod == "PATCH" {
+                let body = try Self.body(request)
+                sent.withLock { $0 = body }
+                return "{}"
+            }
+            return request.url?.path == "/admin/sources" ? #"{"items":[\#(source)]}"# : #"{"source":\#(source),"revision":"\#(revision)"}"#
+        }
+        defer { fixture.close() }
+        let descriptor = try basicDescriptor(
+            extra: #","params":[{"name":"depth","label":"Depth","type":"string","required":true},{"name":"folder","label":"Folder","type":"string","scope":"member"}]"#
+        )
+        let flow = try DesktopSourceFlow(
+            descriptor: descriptor, api: fixture.api, movingSource: decode(DesktopSource.self, source)
+        )
+        XCTAssertEqual(flow.askedParams.map(\.name), ["folder"])
+        flow.accounts = ["example-account"]
+        flow.selectedAccounts = ["example-account"]
+        flow.params = ["folder": "/fictional/library"]
+        await flow.add()
+        XCTAssertNotNil(flow.pendingMove)
+        await flow.confirmMove()
+        XCTAssertNil(flow.error)
+        let body = try XCTUnwrap(sent.withLock { $0 })
+        XCTAssertEqual(body["deviceId"] as? String, "local")
+        XCTAssertNil(body["config"], "What the source has for every computer is not sent, so it cannot be emptied")
+        XCTAssertEqual((body["memberConfig"] as? [String: Any])?["params"] as? [String: String], ["folder": "/fictional/library"])
+    }
+
     func testSettingsWithoutARevisionNeverEnableUnsafeWrites() async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local","config":{}}"#
         let fixture = try fixture { request in
@@ -1558,10 +1635,31 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertNotNil(flow.error)
         XCTAssertEqual(flow.selectedDeviceId, "local")
         XCTAssertNil(flow.memberSnapshot)
+        XCTAssertFalse(flow.awaitsReconnection, "A computer that left the source has nothing to reconnect")
         XCTAssertFalse(
             fixture.script.requests.contains { $0.url?.path.contains("/members/") == true },
             "An access-recovery route must never open a sibling’s folder settings"
         )
+    }
+
+    func testFocusedSettingsWaitForAComputerThatMustReconnect() async throws {
+        let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local","members":["local"],"config":{}}"#
+        let fixture = try fixture(
+            roster: #"{"items":[{"id":"local","name":"Studio","kind":"collector","online":false,"needsPairing":true}]}"#
+        ) { request in
+            if request.url?.path == "/admin/sources" { return #"{"items":[\#(source)]}"# }
+            return #"{"source":\#(source),"revision":"\#(String(repeating: "a", count: 64))"}"#
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceSettingsFlow(
+            source: decode(DesktopSource.self, source),
+            descriptor: basicDescriptor(),
+            api: fixture.api,
+            focusDeviceId: "local"
+        )
+        await flow.load()
+        XCTAssertTrue(flow.awaitsReconnection)
+        XCTAssertNil(flow.snapshot)
     }
 
     func testMixedHistoricalSettingsSelectOnlyActualHealthyMember() async throws {

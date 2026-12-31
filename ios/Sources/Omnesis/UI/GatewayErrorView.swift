@@ -263,8 +263,8 @@ struct GatewayErrorView: View {
         }
 
         /// Whether a 503 body text indicates the agent harness is not
-        /// configured (no model assigned, disabled, missing API key, or
-        /// missing fixture). The gateway phrases the "no model assigned
+        /// configured (no model assigned, disabled, its service removed,
+        /// missing API key, or missing fixture). The gateway phrases the "no model assigned
         /// to the agent capability" case as
         /// `Agent disabled. Set inference.assignments.agent …` — the
         /// common first-run state before any agent model is picked.
@@ -272,6 +272,7 @@ struct GatewayErrorView: View {
             let lower = body.lowercased()
             return lower.contains("agent harness disabled")
                 || lower.contains("agent disabled")
+                || lower.contains("agent unresolved")
                 || lower.contains("anthropic api key not configured")
                 || lower.contains("replay backend selected but no fixture")
         }

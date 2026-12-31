@@ -23,6 +23,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     private readonly EdgeWatcher start;
     private bool follows = true;
     private bool opening;
+    private bool atAnswer;
     private bool moving;
     private bool resized;
     private bool grewAbove;
@@ -113,6 +114,7 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     {
         if (!changes.Has(nameof(TranscriptProps.Conversation))) return;
         opening = true;
+        atAnswer = props.AtAnswer == true;
         follows = false;
         jump.SetVisible(false);
     }
@@ -120,12 +122,13 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
     /// <summary>
-    /// A conversation opens at its last question, where reading continues, or at its last answer when
-    /// Omnesis wrote first, and at its end while an answer is still being written. It stays invisible for the frame it takes to find that place.
+    /// A conversation opens at the start of an answer that is still to be read, and otherwise at its
+    /// end. It stays invisible for the frame it takes to find that place.
     /// </summary>
     private void Settle()
     {
-        if (!opening || (messages.Children.LastOrDefault(child => child is UserMessageView) ?? messages.Children.LastOrDefault(child => child is AnswerView)) is not { } question) return;
+        if (!opening || !messages.Children.Any(child => child is UserMessageView or AnswerView)) return;
+        AnswerView? answer = atAnswer ? messages.Children.OfType<AnswerView>().LastOrDefault(child => !child.Busy) : null;
         messages.Box.SetOpacity(0);
         int frames = 0;
         messages.Box.AddTickCallback((_, _) =>
@@ -133,10 +136,15 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
             if (++frames < 2) return true;
             opening = false;
             messages.Box.SetOpacity(1);
-            bool busy = messages.Children[^1] is AnswerView { Busy: true };
-            question.Widget.ComputeBounds(viewport.GetChild()!, out Graphene.Rect bounds);
-            follows = busy;
-            MoveTo(busy ? adjustment.GetUpper() : bounds.GetY() - Slack);
+            follows = answer is null;
+            double place = adjustment.GetUpper();
+            if (answer is not null)
+            {
+                answer.Widget.ComputeBounds(viewport.GetChild()!, out Graphene.Rect bounds);
+                place = bounds.GetY() - Slack;
+            }
+
+            MoveTo(place);
             Scrolled();
             start.Check();
             return false;

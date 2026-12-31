@@ -1077,7 +1077,10 @@ export class DesktopCoordinator {
       if (desktopInteractiveGrantRejected(error)) return desktopInteractiveRepairState;
       return this.unreached(pairing, collecting, nearby);
     }
-    const protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
+    let protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
+    // One request lost on the way must not close a library that is open.
+    if (protection === "silent")
+      protection = await this.deps.remoteProtection(this.transport!, pairing, signal);
     if (protection === "silent") {
       // No answer says nothing about how the library is stored. Without proof it stays closed until
       // the next check; its collector asks for proof of its own.

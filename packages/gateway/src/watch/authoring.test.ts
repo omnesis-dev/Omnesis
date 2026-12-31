@@ -19,6 +19,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
+import { Ontology } from "@omnesis/watch";
 import { InFlightRequests } from "./in-flight-requests.js";
 
 import {
@@ -28,8 +29,7 @@ import {
   retireAuthoredWatch,
   type AuthorWatchDeps,
 } from "./authoring.js";
-import type { StoredWatch } from "./definitions.js";
-import type { Ontology } from "@omnesis/watch";
+import type { StoredWatch, ValidatedSurface } from "./definitions.js";
 
 const WATCH_DSL = {
   watch: {
@@ -54,24 +54,40 @@ const WATCH_DSL = {
   },
 };
 
-/** Enough of an ontology for the DSL parse; the compiler is stubbed out. */
-const ontology = { fingerprint: "an-install-fingerprint" } as unknown as Ontology;
+/** The one source the fixture watch reads; the compiler itself is stubbed out. */
+const ontology = Ontology.parse({
+  fingerprint: "an-install-fingerprint",
+  sources: [
+    {
+      sourceId: "mailbox:someone@example.com",
+      providerId: "mailbox",
+      semanticallyIndexed: true,
+      profile: { documentTypes: [], personRoles: [], metadataFields: [] },
+    },
+  ],
+  analyticsTables: [],
+  people: [],
+});
 
 function deps(overrides: Partial<AuthorWatchDeps> = {}): {
   deps: AuthorWatchDeps;
   order: string[];
   stored: StoredWatch[];
+  surfaces: Map<string, ValidatedSurface | null>;
 } {
   const order: string[] = [];
   const stored: StoredWatch[] = [];
+  const surfaces = new Map<string, ValidatedSurface | null>();
   return {
     order,
     stored,
+    surfaces,
     deps: {
       definitions: {
-        put: (watch: StoredWatch) => {
+        put: (watch: StoredWatch, surface?: ValidatedSurface) => {
           order.push("definition");
           stored.push(watch);
+          surfaces.set(watch.id, surface ?? null);
         },
         remove: (id: string) => {
           order.push(`remove:${id}`);
@@ -146,6 +162,41 @@ describe("a sentence becomes a running watch", () => {
     });
 
     expect(d.order).toEqual(["definition", "anchor"]);
+  });
+
+  it("stores the watch with the surface it was compiled against", async () => {
+    // Recorded at install rather than by the first pass, so a source that
+    // declares itself before that pass is told apart from a change under the
+    // watch instead of holding it as unproven.
+    const d = deps();
+
+    await authorWatch(d.deps, { request: "tell me when a parcel ships", authoredBy: "operator" });
+
+    const id = d.stored[0]!.id;
+    const surface = d.surfaces.get(id);
+    expect(surface?.digest, "the compiled watch was stored with nothing on record").toBeTruthy();
+    expect(surface?.entries.length).toBeGreaterThan(0);
+    expect(d.stored[0]?.referenceDigest).toBe(surface?.digest);
+  });
+
+  it("stores nothing on record for a document that does not validate here", async () => {
+    const d = deps({
+      compile: () =>
+        Promise.resolve({
+          status: "compiled" as const,
+          document: {
+            watch: { ...WATCH_DSL.watch, ontology_fingerprint: "another-install-fingerprint" },
+          },
+          diagnostics: [],
+          backtest: null,
+          compileRunId: "run_the_compile",
+        }),
+    });
+
+    await authorWatch(d.deps, { request: "tell me when a parcel ships", authoredBy: "operator" });
+
+    expect(d.surfaces.get(d.stored[0]!.id)).toBeNull();
+    expect(d.stored[0]?.referenceDigest).toBeNull();
   });
 
   it("starts the watch at the journal's head, not at the beginning", async () => {

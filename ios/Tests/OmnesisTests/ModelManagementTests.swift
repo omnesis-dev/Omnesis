@@ -21,9 +21,28 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertTrue(ModelManagement.isConfigured(assignment))
     }
 
-    func testStateOffWhenDisabledOrUnresolved() {
+    func testAChoiceWhoseBackendIsGoneNeedsAttentionForEveryCapability() {
+        let reason = "Unknown backend \"studio\" in assignment \"studio/small\""
+        let gone = ResolvedAssignment(kind: "unresolved", reason: reason)
+        XCTAssertEqual(ModelManagement.state(gone), .warn)
+        XCTAssertTrue(ModelManagement.isConfigured(gone))
+        for role in ["embedder", "agent", "privacy-reviewer", "transcriber", "ocr", "image-embedder", "image-captioner", "decision"] {
+            let cap = CapabilityMeta(role: role, title: role, description: "", icon: "bot")
+            // An older gateway gives its sentence alone, which is shown as it came.
+            for (code, said) in [("service_removed", "The service this used was removed. Choose another model."), (nil, reason)] {
+                let overview = ModelsPreviewData.withRemovedBackend(roles: [role], reason: reason, reasonCode: code)
+                XCTAssertEqual(cap.unresolvedModelReason(in: overview), said, role)
+                let status = ModelManagement.capabilityStatus(cap, overview: overview)
+                XCTAssertEqual(status.state, .warn, role)
+                XCTAssertEqual(status.reason, said, role)
+                XCTAssertNil(status.model, role)
+            }
+        }
+    }
+
+    func testStateOffWhenNothingIsChosen() {
         XCTAssertEqual(ModelManagement.state(ResolvedAssignment(kind: "disabled")), .off)
-        XCTAssertEqual(ModelManagement.state(ResolvedAssignment(kind: "unresolved", reason: "x")), .off)
+        XCTAssertEqual(ModelManagement.state(ResolvedAssignment(kind: "unresolved")), .off)
         XCTAssertEqual(ModelManagement.state(nil), .off)
         XCTAssertFalse(ModelManagement.isConfigured(ResolvedAssignment(kind: "disabled")))
     }

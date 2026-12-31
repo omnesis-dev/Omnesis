@@ -86,6 +86,8 @@ fun ModelPickerContent(
     pictureActions: PictureModelActions = PictureModelActions(),
     /** What waits for this capability's model; null when the gateway does not say. */
     pending: ModelPending? = null,
+    /** Its model was just chosen and is still loading. */
+    starting: Boolean = false,
     previewSelectedBackend: String? = null,
     previewSearch: String = "",
 ) {
@@ -134,6 +136,7 @@ fun ModelPickerContent(
                 ModelInUse(
                     cap,
                     overview,
+                    starting,
                     busy,
                     behaviorError,
                     behaviorStatus,
@@ -253,11 +256,19 @@ class PictureModelActions(
     val deleteCopies: (sourceId: String) -> Unit = {},
 )
 
+/** Whether a model answers, or was just chosen and is still loading. */
+internal fun modelStatus(starting: Boolean, unavailable: Boolean): Int = when {
+    starting -> R.string.models_starting
+    unavailable -> R.string.models_unavailable
+    else -> R.string.gateway_settings_available
+}
+
 /** The model that does this now, whether it answers, and what can be set about it. */
 @Composable
 private fun ModelInUse(
     cap: CapabilityMeta,
     overview: ModelsOverview,
+    starting: Boolean,
     busy: Boolean,
     error: String?,
     status: String?,
@@ -269,28 +280,28 @@ private fun ModelInUse(
     val saved = settings?.assignment?.takeIf { it.isNotBlank() }
     val display = overview.assignmentDisplays[cap.role]?.takeIf { it.configured }
     val assignment = overview.inference.assignments[cap.role]
-    val reason = assignment?.reason?.takeIf { it.isNotBlank() }
+    val reason = modelReason(assignment?.reason, assignment?.reasonCode)
     val editable = saved != null && ModelBehaviorPresentation.supportsAssignment(cap.role, assignment?.kind)
     val info = saved?.let { overview.modelControls[it] }
     if (display == null && saved == null) {
-        // What it falls back to cannot be used.
-        if (cap.defaultModelRole != null && reason != null) GroupedSection { NoteRow(reason, Tone.WARNING) }
+        // What was chosen for it, or what it falls back to, cannot be used.
+        if (reason != null && assignment?.kind == "unresolved") GroupedSection { NoteRow(reason, Tone.WARNING) }
         if (error != null) GroupedSection { NoteRow(error, Tone.DANGER) }
         return
     }
     GroupedSection(header = stringResource(R.string.models_in_use)) {
-        val unavailable = (assignment?.available ?: display?.available) == false
+        val unavailable = !starting && (assignment?.kind == "unresolved" || (assignment?.available ?: display?.available) == false)
         val brand = info?.providerId?.takeIf { info.source == "models.dev" } ?: display?.providerId ?: "http"
         val name = display?.modelName?.takeIf { it.isNotBlank() } ?: saved.orEmpty()
         val source = modelSourceLabel(cap, overview)
         GroupedRow(
             name,
             caption = display?.providerLabel?.takeIf { it.isNotBlank() } ?: saved?.takeIf { it != name },
-            value = stringResource(if (unavailable) R.string.models_unavailable else R.string.gateway_settings_available),
+            value = stringResource(modelStatus(starting, unavailable)),
             valueColor = if (unavailable) OmTheme.colors.warning else null,
             modifier = Modifier.testTag("model-in-use"),
             titleMark = shieldMark(display?.confidential == true),
-            note = reason,
+            note = reason.takeIf { !starting },
             leading = { RowBrand(brand) },
             extra = source?.let { { Text(it, style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textMuted) } },
         )

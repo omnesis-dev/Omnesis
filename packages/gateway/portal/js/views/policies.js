@@ -14,7 +14,10 @@ import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import { getAccessOverview } from "../api.js";
+import { LoadFailure } from "../components/load-failure.js";
 import { policyFamilyId, policyFamilyName } from "../components/grant-builder-state.js";
+import { t } from "../lib/i18n.js";
+import { usePortalSignal, useSignalFallback } from "../lib/portal-signals.js";
 import { replaceRoute } from "../lib/router.js";
 import { errorMessage, overviewPolicies } from "./access/shared.js";
 import { PolicyEditorPage, PolicyLibrary } from "./policies/policy-library.js";
@@ -30,20 +33,27 @@ export function PoliciesView({ policyId = null } = {}) {
   const editorHeadingRef = useRef(null);
   const previousPolicyRef = useRef(policyId);
 
-  async function refresh() {
+  /** A `background` read keeps what the page shows when it fails. */
+  async function refresh({ background = false } = {}) {
     try {
       setOverview(await getAccessOverview());
       setOverviewReady(true);
       setError("");
     } catch (failure) {
+      if (background) return;
       setOverviewReady(false);
-      setError(errorMessage(failure, "The policies could not be loaded."));
+      setError(errorMessage(failure, t("access.policies.loadError")));
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => { refresh(); }, []);
+  // Policies are changed on a phone or in another tab too. The page of one
+  // policy follows its own text; its name and use come from here.
+  const follow = () => { void refresh({ background: true }); };
+  usePortalSignal("access", follow);
+  useSignalFallback(follow, { failed: Boolean(error) });
   useEffect(() => {
     // The editor saves, forks and creates without telling this page, so
     // coming back from it re-reads what the list shows and lands focus on
@@ -69,7 +79,7 @@ export function PoliciesView({ policyId = null } = {}) {
   }
 
   return html`<div class="access-view">
-    ${error && html`<p class="access-error" role="alert">${error}</p>`}
+    ${error && html`<${LoadFailure} message=${error} onRetry=${refresh} />`}
     <${PolicyLibrary}
       overview=${overview}
       overviewReady=${overviewReady}

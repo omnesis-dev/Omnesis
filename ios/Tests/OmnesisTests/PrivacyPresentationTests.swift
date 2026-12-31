@@ -255,6 +255,13 @@ final class PrivacyPresentationTests: XCTestCase {
             pendingCandidate: nil
         )
         XCTAssertEqual(privacyDraftActorLabel(drafted), "Omnesis drafted an answer")
+        XCTAssertEqual(
+            privacyExchangeDecisionCopy(running),
+            "The privacy check starts once the answer is written. Nothing has been shared."
+        )
+        XCTAssertEqual(
+            privacyExchangeDecisionCopy(drafted), "Omnesis is still checking this answer. Nothing has been shared."
+        )
     }
 
     func testFailureCopyDistinguishesAnUnavailableCheckFromAnInternalFailure() {

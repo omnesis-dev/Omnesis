@@ -282,6 +282,36 @@ extension PreviewSnapshotTests {
         }
     }
 
+    /// The bar of a quote takes any height it is offered, and must not take
+    /// the lines of the description above it.
+    func testADescriptionKeepsItsLinesInATimelineEntryWithAQuote() {
+        func height(expanded: Bool, offered: CGFloat) -> CGFloat {
+            UIHostingController(rootView: ImageDescriptionNote(
+                caption: PreviewMocks.longCaption, compact: true, expanded: expanded
+            ))
+            .sizeThatFits(in: CGSize(width: 320, height: offered)).height
+        }
+        XCTAssertEqual(height(expanded: true, offered: 40), height(expanded: true, offered: 2000), accuracy: 1)
+        XCTAssertGreaterThan(height(expanded: true, offered: 40), height(expanded: false, offered: 40) + 10)
+
+        PreviewMocks.primeDocumentPreviewImages()
+        for (scheme, suffix) in [(ColorScheme.dark, ""), (.light, "-light")] {
+            renderInWindow(
+                CitationsDrawer(trailAnnotations: PreviewMocks.quotedPhotoAnnotations, isOpen: .constant(true))
+                    .environment(\.documentPictures, PreviewMocks.quotedPhotoPictures)
+                    .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+                    .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)),
+                name: "picture-description-with-quote" + suffix,
+                scheme: scheme
+            )
+        }
+        snapshot(
+            ImageDescriptionNote(caption: PreviewMocks.longCaption, compact: true, expanded: true).padding(),
+            name: "picture-description-expanded",
+            size: CGSize(width: 393, height: 260)
+        )
+    }
+
     // MARK: - Models
 
     func testPictureScreens() throws {

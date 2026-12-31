@@ -16,3 +16,13 @@ export const failureCard = (
     title: text,
     actions: retry && ui.button({ name: retry.name, title: "Try Again", onActivate: retry.again }),
   });
+
+/** A page that has nothing to show and that asking again would not change, with the way back. */
+export const unavailableCard = (name: string, text: string, back: () => void): UiNode =>
+  ui.statusCard({
+    key: name,
+    name,
+    kind: "attention",
+    title: text,
+    actions: ui.button({ name: "page-unavailable-back", title: "Go Back", onActivate: back }),
+  });

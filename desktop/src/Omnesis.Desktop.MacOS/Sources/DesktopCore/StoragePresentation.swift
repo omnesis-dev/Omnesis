@@ -9,6 +9,8 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public let physical: Physical?
     public let policy: Policy
     public let cleanupJobs: [CleanupJob]
+    /// Older history being removed because of a source's own limit; an older library does not report it.
+    public let trimJobs: [TrimJob]?
     public let retention: [Retention]
     /// What each source's documents take, once the library has measured them.
     public let logical: Logical?
@@ -95,6 +97,25 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         public let maxBytes: Int64?
     }
 
+    public struct TrimJob: Decodable, Sendable {
+        public let sourceId: String
+        public let state: String
+        public var active: Bool {
+            state == "queued" || state == "running"
+        }
+    }
+
+    /// Whether history of a source is being removed now.
+    public func trims(sourceId: String) -> Bool {
+        trimJobs?.contains { $0.sourceId == sourceId && $0.active } == true
+    }
+
+    /// Whether the next reading is likely to differ.
+    public var moving: Bool {
+        !["normal", "warning", "blocked"].contains(pressure.state) || logical == nil ||
+            cleanupJobs.contains(where: \.active) || trimJobs?.contains(where: \.active) == true
+    }
+
     public struct CleanupJob: Decodable, Sendable, Identifiable {
         public let id: String
         public let target: String
@@ -107,14 +128,24 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
             state == "queued" || state == "running"
         }
 
-        public var outcome: String {
-            if active { return "Removing history… \(removed) removed, \(protected) kept for safety." }
-            if hasPendingRemoval { return "Cleanup needs attention. Some removal work remains. \(removed) removed so far." }
-            switch state {
-            case "completed": return "Cleanup complete. \(removed) removed, \(protected) kept for safety."
-            case "cancelled": return "Cleanup cancelled. \(removed) already removed; these cannot be restored."
-            default: return "Cleanup failed. \(removed) removed before it stopped."
+        public var finished: Bool {
+            state == "completed" && !hasPendingRemoval
+        }
+
+        /// What it removes, in the words of the choice that started it.
+        public var title: String {
+            switch target {
+            case "backups": "Backups"
+            case "conversations": "Conversations"
+            case "brain-transcripts": "Background notes"
+            default: "Older history"
             }
+        }
+
+        /// How far it came, whether or not it goes on.
+        public var counts: String {
+            let counts = "\(removed.formatted()) removed, \(protected.formatted()) kept for safety"
+            return hasPendingRemoval && !active ? counts + ". Some items still have to go." : counts
         }
     }
 
@@ -123,7 +154,9 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public func sourceBytes() -> [String: Int64]? {
         guard let logical else { return nil }
         var bytes: [String: Int64] = [:]
-        for source in logical.sources { bytes[source.sourceId, default: 0] += max(0, source.payloadBytes) }
+        for source in logical.sources {
+            bytes[source.sourceId, default: 0] += max(0, source.payloadBytes)
+        }
         guard let index else { return bytes }
         let indexedText = index.sources.reduce(Int64(0)) { $0 + max(0, $1.textBytes) }
         let shared = index.lexicalBytes.map { max(0, $0) } ?? 0
@@ -139,8 +172,20 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public var diskRule: String? {
         guard let policy = pressure.policy, policy.maxDiskUsedPercent.isFinite, policy.minFreeBytes >= 0 else { return nil }
         let percent = policy.maxDiskUsedPercent.formatted(.number.precision(.fractionLength(0 ... 1)))
-        let free = ByteCountFormatter.string(fromByteCount: policy.minFreeBytes, countStyle: .file)
+        let free = Self.size(policy.minFreeBytes)
         return "Omnesis pauses collection before the disk is \(percent)% full or has less than \(free) free."
+    }
+
+    /// An amount in units of 1024, which the size limit is given in, so what is used and what is allowed compare.
+    public static func size(_ bytes: Int64, locale: Locale = .current) -> String {
+        let units = ["B", "KiB", "MiB", "GiB", "TiB"]
+        var amount = Double(max(0, bytes)), unit = 0
+        while amount >= 1024, unit < units.count - 1 {
+            amount /= 1024
+            unit += 1
+        }
+        let number = amount.formatted(.number.precision(.fractionLength(0 ... (unit == 0 ? 0 : 1))).locale(locale))
+        return "\(number) \(units[unit])"
     }
 
     public static func quotaBytes(gibibytes value: String) -> Int64? {
@@ -152,6 +197,11 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public static func retentionDays(_ value: String) -> Int? {
         guard let days = Int(value), (1 ... 36500).contains(days) else { return nil }
         return days
+    }
+
+    /// Everything before the day picked goes and nothing of that day itself, whatever time the picker holds.
+    public static func cleanupCutoff(_ day: Date, calendar: Calendar = .current) -> String {
+        cutoff(calendar.startOfDay(for: day))
     }
 
     public static func cutoff(_ date: Date) -> String {

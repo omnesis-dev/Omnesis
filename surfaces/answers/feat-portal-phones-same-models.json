@@ -1,0 +1,6 @@
+{
+  "journeys": ["models"],
+  "notNeeded": {
+    "desktop": "The desktop apps already say that a model just chosen is starting; the wording here is theirs."
+  }
+}

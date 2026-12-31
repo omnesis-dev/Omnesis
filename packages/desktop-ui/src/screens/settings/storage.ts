@@ -52,10 +52,6 @@ const targets = [
 ] as const;
 type Target = (typeof targets)[number]["value"];
 
-/** In the unit of the limit from one of it on, so what is used and what is allowed compare. */
-const limitSize = (formats: App["formats"], bytes: number): string =>
-  bytes < 1024 ** 3 ? formats.bytes(bytes) : `${formats.number(Number(gibibytes(bytes)))} GiB`;
-
 /** A new history rule the owner looks at before saving it. */
 interface Draft {
   readonly sourceId: string;
@@ -215,10 +211,10 @@ export class StoragePanel extends Panel {
     return [
       used !== undefined &&
         (policy.maxBytes != null
-          ? `Using ${limitSize(formats, used)} of your ${limitSize(formats, policy.maxBytes)} limit.`
-          : `Using ${formats.bytes(used)}.`),
+          ? `Using ${formats.binaryBytes(used)} of your ${formats.binaryBytes(policy.maxBytes)} limit.`
+          : `Using ${formats.binaryBytes(used)}.`),
       free.length > 0 &&
-        `${formats.bytes(Math.min(...free))} free on the disk of ${libraryComputer(this.#app)}.`,
+        `${formats.binaryBytes(Math.min(...free))} free on the disk of ${libraryComputer(this.#app)}.`,
     ]
       .filter(Boolean)
       .join(" ");
@@ -250,7 +246,7 @@ export class StoragePanel extends Panel {
           name: `storage-disk-${index + 1}`,
           style: "caption",
           tone: "secondary",
-          text: `${volumes.length > 1 ? `${disk}, volume ${index + 1}` : disk}: ${formats.bytes(volume.availableBytes)} free of ${formats.bytes(volume.totalBytes)}`,
+          text: `${volumes.length > 1 ? `${disk}, volume ${index + 1}` : disk}: ${formats.binaryBytes(volume.availableBytes)} free of ${formats.binaryBytes(volume.totalBytes)}`,
         }),
       ),
     );
@@ -266,14 +262,14 @@ export class StoragePanel extends Panel {
       id,
       label,
       value,
-      valueLabel: formats.bytes(value),
+      valueLabel: formats.binaryBytes(value),
     });
     return ui.meter({
       name: "storage-picture",
       label: "What your library uses",
       // Sizes measured at different moments can add up to more than the files take.
       total: Math.max(used, total),
-      totalLabel: formats.bytes(used),
+      totalLabel: formats.binaryBytes(used),
       legend: true,
       segments: [
         ...named.map(([id, bytes]) => segment(id, this.#sourceName(id), bytes)),
@@ -329,7 +325,7 @@ export class StoragePanel extends Panel {
       {
         title: "Size limit",
         description: rule
-          ? `Omnesis always pauses collection before the disk is ${formats.number(rule.maxDiskUsedPercent)}% full or has less than ${formats.bytes(rule.minFreeBytes)} free.`
+          ? `Omnesis always pauses collection before the disk is ${formats.number(rule.maxDiskUsedPercent)}% full or has less than ${formats.binaryBytes(rule.minFreeBytes)} free.`
           : "Omnesis always keeps some free space on the disk.",
       },
       ui.row({
@@ -426,7 +422,7 @@ export class StoragePanel extends Panel {
     const { icon } = sourceIdentity(this.#app, id);
     const removing = snapshot.trimJobs.some((job) => job.sourceId === id && isActive(job));
     const bytes = sizes?.get(id) ?? 0;
-    const size = bytes > 0 ? this.#app.formats.bytes(bytes) : undefined;
+    const size = bytes > 0 ? this.#app.formats.binaryBytes(bytes) : undefined;
     const subtitle = removing ? "Removing older history…" : size;
     const draft = this.#draft?.sourceId === id ? this.#draft : undefined;
     const choices = periods.includes(current) ? periods : [...periods, current];
@@ -523,7 +519,7 @@ export class StoragePanel extends Panel {
         text:
           preview.removable === 0
             ? `Nothing here is known to be from before ${formats.date(preview.cutoff)}. History is removed as it gets that old.`
-            : `This removes history before ${formats.date(preview.cutoff)}, about ${formats.bytes(preview.removable)}.`,
+            : `This removes history before ${formats.date(preview.cutoff)}, about ${formats.binaryBytes(preview.removable)}.`,
       }),
       bars.length > 1 &&
         ui.histogram({
@@ -533,17 +529,17 @@ export class StoragePanel extends Panel {
           bars: bars.map(({ period: key, bytes, removed }, index) => ({
             value: bytes,
             removed,
-            tooltip: `${period(key)}: ${formats.bytes(bytes)}`,
+            tooltip: `${period(key)}: ${formats.binaryBytes(bytes)}`,
             ...(index === 0 || index === bars.length - 1 ? { label: period(key) } : {}),
           })),
         }),
       ui.facts({
         name: "storage-retention-amounts",
         items: [
-          { label: "Keep", value: formats.bytes(preview.kept) },
-          { label: "Estimated removal", value: formats.bytes(preview.removable) },
+          { label: "Keep", value: formats.binaryBytes(preview.kept) },
+          { label: "Estimated removal", value: formats.binaryBytes(preview.removable) },
           ...(preview.uncertain > 0
-            ? [{ label: "Uncertain", value: formats.bytes(preview.uncertain) }]
+            ? [{ label: "Uncertain", value: formats.binaryBytes(preview.uncertain) }]
             : []),
         ],
       }),

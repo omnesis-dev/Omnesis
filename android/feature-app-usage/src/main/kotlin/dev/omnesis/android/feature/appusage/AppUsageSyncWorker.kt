@@ -15,6 +15,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import dev.omnesis.android.transport.PermissionHealthCoordinator
+import dev.omnesis.android.transport.background.OnlineSync
 import java.util.concurrent.TimeUnit
 
 /**
@@ -55,6 +56,7 @@ class AppUsageSyncWorker(
     }
 
     override suspend fun doWork(): Result {
+        OnlineSync.deferIfOffline(applicationContext, this)?.let { return it }
         val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
         val coordinator = deps.appUsageSessionProvider().coordinator()
         deps.appUsagePermissionHealthCoordinator().refreshSource(AppUsageSyncCoordinator.SOURCE_ID)

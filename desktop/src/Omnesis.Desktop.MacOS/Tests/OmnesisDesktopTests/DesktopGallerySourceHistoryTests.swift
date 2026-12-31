@@ -12,7 +12,7 @@ private typealias Gallery = DesktopGallerySources
 @MainActor
 final class DesktopGallerySourceHistoryTests: XCTestCase {
     private static let path = "/admin/sources/notes:local/import-history"
-    private static let notes = Gallery.kind("notes", "Notes", ["historyImport": [
+    static let notes = Gallery.kind("notes", "Notes", ["historyImport": [
         "label": "Import a backup", "description": "Older notes from a backup file.",
         "fields": [
             ["key": "file", "label": "Backup", "type": "file", "required": true],

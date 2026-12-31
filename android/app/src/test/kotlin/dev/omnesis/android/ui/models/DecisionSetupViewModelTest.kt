@@ -90,8 +90,8 @@ class DecisionSetupViewModelTest {
 
     private fun viewModel() = DecisionSetupViewModel(gateway)
 
-    private fun TestScope.changesOf(vm: DecisionSetupViewModel): MutableList<Unit> {
-        val events = mutableListOf<Unit>()
+    private fun TestScope.changesOf(vm: DecisionSetupViewModel): MutableList<DecisionChange> {
+        val events = mutableListOf<DecisionChange>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.changes.toList(events) }
         return events
     }
@@ -108,7 +108,7 @@ class DecisionSetupViewModelTest {
             gateway.calls,
         )
         assertTrue(saved)
-        assertEquals(1, changes.size)
+        assertEquals(listOf(DecisionChange.CHOSEN), changes)
         assertEquals(KeyState.Stored, vm.state.value.typesafeKey)
         assertEquals(VerifyState.Done("typesafe/jev-1.14.0", gateway.verifyResult), vm.state.value.verify)
     }
@@ -127,7 +127,7 @@ class DecisionSetupViewModelTest {
         vm.save(request) { saved = true }
         assertEquals(listOf("save:ollama/d3:4b remote=false", "verify:ollama/d3:4b"), gateway.calls)
         assertTrue(saved)
-        assertEquals(1, changes.size)
+        assertEquals(listOf(DecisionChange.CHOSEN), changes)
         assertFalse(vm.state.value.saving)
         assertNull(vm.state.value.error)
     }
@@ -190,6 +190,7 @@ class DecisionSetupViewModelTest {
 
     @Test fun removing_resets_the_verify_line_only_when_the_assignment_was_cleared() = runTest {
         val vm = viewModel()
+        val changes = changesOf(vm)
         vm.verify("ollaya/kev")
         val verified = vm.state.value.verify
         assertTrue(verified is VerifyState.Done)
@@ -200,6 +201,7 @@ class DecisionSetupViewModelTest {
         vm.remove(DecisionSetup.Removal("ollaya", wholeBackend = true, clearAssignment = true)) { removed += 1 }
         assertEquals(VerifyState.Idle, vm.state.value.verify)
         assertEquals(2, removed)
+        assertEquals(listOf(DecisionChange.KEPT, DecisionChange.CLEARED), changes)
         assertTrue("remove:ollaya clear=true" in gateway.calls)
     }
 

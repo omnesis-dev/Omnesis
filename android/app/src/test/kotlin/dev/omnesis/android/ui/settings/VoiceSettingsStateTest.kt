@@ -45,6 +45,9 @@ class VoiceSettingsStateTest {
             "No transcriber model can run.",
             voiceSettingsState(off.copy(enabled = true), VoiceWrite())?.blockedReason,
         )
+        val gone = off.copy(enabled = true, reason = "Unknown backend \"studio\"", reasonCode = "service_removed")
+        assertEquals("service_removed", voiceSettingsState(gone, VoiceWrite())?.blockedCode)
+        assertNull(voiceSettingsState(gone.copy(enabled = false), VoiceWrite())?.blockedCode)
         // Switched off, nothing is in the way of anything.
         assertNull(voiceSettingsState(off.copy(reason = "No transcriber model is assigned."), VoiceWrite())?.blockedReason)
     }

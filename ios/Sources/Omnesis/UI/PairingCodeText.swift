@@ -24,7 +24,7 @@ struct PairingCodeText: View {
 
     private var text: some View {
         Text(code)
-            .font(.system(.title, design: .monospaced).weight(.semibold))
+            .font(.system(.title, design: .monospaced))
             .foregroundStyle(Theme.textPrimary)
             .textSelection(.enabled)
     }

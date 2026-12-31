@@ -4,15 +4,16 @@
 // Dependency installation must also work before workspace aliases exist.
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bootstrapWindowsPlatform } from "../lib/bootstrap-platform.mjs";
 import { installParentShutdownHandler } from "../../packages/core/src/parent-shutdown.ts";
 import { waitForChild } from "../lib/check-process-runtime.mjs";
+import { completeNodeHeaders, installNodeHeaders } from "./node-headers.mjs";
 
 /** npm's own JavaScript entry, never a Windows batch shim or an npm on PATH. */
 export async function npmJavaScriptEntry(
@@ -49,32 +50,6 @@ export async function npmJavaScriptEntry(
     }
   }
   throw new Error("Cannot locate the JavaScript npm CLI bundled with this Node installation");
-}
-
-/** Reject partial or different-version headers before any native install runs. */
-export async function completeNodeHeaders(
-  root,
-  version,
-  platform = process.platform,
-  arch = process.arch,
-) {
-  try {
-    for (const name of ["node.h", "node_api.h", "common.gypi", "config.gypi"]) {
-      const text = (await readFile(join(root, "include", "node", name), "utf8")).trim();
-      if (!text || (name.endsWith(".gypi") && !text.endsWith("}"))) return false;
-    }
-    const header = await readFile(join(root, "include", "node", "node_version.h"), "utf8");
-    const parts = ["MAJOR", "MINOR", "PATCH"].map(
-      (part) => new RegExp(`^#define\\s+NODE_${part}_VERSION\\s+(\\d+)`, "mu").exec(header)?.[1],
-    );
-    if (parts.join(".") !== version) return false;
-    if (platform === "win32" && (await readFile(join(root, arch, "node.lib"))).length === 0)
-      return false;
-    return true;
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes(error.code)) return false;
-    throw error;
-  }
 }
 
 /** Explicit ownership uncertainty survives wrapping; never infer it from error text. */
@@ -217,7 +192,61 @@ async function installThenBuild({ npm, node, cwd, args, requireOptional }) {
   return { code: 0, dropped, lacking };
 }
 
-/** One isolated header installation precedes all npm retries; it is retained until every child joins. */
+/** The folders `npm ci` installs into: the root's, and each workspace's own. */
+async function installedTrees(cwd) {
+  const trees = new Set(["node_modules"]);
+  try {
+    const { packages } = JSON.parse(await readFile(join(cwd, "package-lock.json"), "utf8"));
+    for (const path of Object.keys(packages ?? {})) {
+      const [workspace, nested] = path.split(/\/?node_modules\//u, 2);
+      if (workspace && nested) trees.add(`${workspace}/node_modules`);
+    }
+  } catch (error) {
+    // npm itself says what is wrong with the lock.
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+  }
+  return [...trees].map((tree) => join(cwd, tree));
+}
+
+const REMOVE_ATTEMPTS = 5;
+
+/**
+ * Clear what a failed `npm ci` left behind. npm removes these folders before it installs, and
+ * gives up at the first one it can't remove, so a folder Windows still holds would fail every
+ * retry. One that stays is moved out of the checkout, or left for npm to report.
+ */
+export async function clearFailedInstall(
+  cwd,
+  { output, signal, retryDelayMs, remove = rm, move = rename },
+) {
+  for (const tree of await installedTrees(cwd)) {
+    let problem;
+    for (let attempt = 1; attempt <= REMOVE_ATTEMPTS; attempt++) {
+      signal?.throwIfAborted();
+      try {
+        await remove(tree, { recursive: true, force: true });
+        problem = undefined;
+        break;
+      } catch (error) {
+        problem = error;
+      }
+      if (attempt < REMOVE_ATTEMPTS) await sleep(attempt * retryDelayMs, undefined, { signal });
+    }
+    if (!problem) continue;
+    const name = relative(cwd, tree);
+    let aside;
+    try {
+      aside = await mkdtemp(join(dirname(cwd), `${basename(cwd)}.leftovers-`));
+      await move(tree, join(aside, "node_modules"));
+      output(`Could not remove ${name} (${problem.message}); moved it to ${aside}\n`);
+    } catch (error) {
+      if (aside) await rm(aside, { recursive: true, force: true });
+      output(`Could not remove ${name} (${problem.message}) or move it (${error.message})\n`);
+    }
+  }
+}
+
+/** One isolated header installation, itself retried, precedes all npm retries; it is retained until every child joins. */
 export async function npmCi(
   args = [],
   {
@@ -260,31 +289,18 @@ export async function npmCi(
     signal?.throwIfAborted();
     const bundled = resolve(dirname(nodePath), "..");
     let headers = bundled;
-    if (platform === "win32" || !(await completeNodeHeaders(bundled, version, platform, arch))) {
-      const devdir = join(scratch, "headers");
-      const code = await run(
-        [nodeGyp, "install", version, `--devdir=${devdir}`, `--arch=${arch}`, "--ensure"],
-        {
-          env: childEnv,
-          cwd,
-          signal,
-          timeoutMs: 180_000,
-          completion: "root",
-        },
-      );
-      headers = join(devdir, version);
-      if (code !== 0 || !(await completeNodeHeaders(headers, version, platform, arch)))
-        throw new Error(
-          "Could not prepare complete headers for the running Node version and architecture",
-        );
-      if (platform === "win32") {
-        // With explicit nodedir, node-gyp links $(Configuration)/node.lib.
-        for (const configuration of ["Release", "Debug"]) {
-          await mkdir(join(headers, configuration), { recursive: true });
-          await copyFile(join(headers, arch, "node.lib"), join(headers, configuration, "node.lib"));
-        }
-      }
-    }
+    if (platform === "win32" || !(await completeNodeHeaders(bundled, version, platform, arch)))
+      headers = await installNodeHeaders({
+        nodeGyp,
+        devdir: join(scratch, "headers"),
+        version,
+        platform,
+        arch,
+        run,
+        options: { env: childEnv, cwd, signal, timeoutMs: 180_000, completion: "root" },
+        retryDelayMs: retrySeconds * 1000,
+        report: (line) => output(`${line}\n`),
+      });
     childEnv.npm_package_config_node_gyp_nodedir = headers;
     const logs = join(scratch, "logs");
     let lacking = [];
@@ -357,6 +373,7 @@ export async function npmCi(
         `${problem} (attempt ${attempt} of ${attempts}); retrying in ${attempt * retrySeconds}s\n`,
       );
       await sleep(attempt * retrySeconds * 1000, undefined, { signal });
+      await clearFailedInstall(cwd, { output, signal, retryDelayMs: retrySeconds * 100 });
     }
     return 1;
   } catch (error) {

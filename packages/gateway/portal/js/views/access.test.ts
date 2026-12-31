@@ -1611,6 +1611,30 @@ describe("AccessView", () => {
     expect(api.getAccessOverview).toHaveBeenCalledTimes(1);
   });
 
+  test("says while a level is open that it changed elsewhere, and keeps the draft", async () => {
+    vi.useFakeTimers();
+    api.getAccessOverview.mockResolvedValue(levelOverview);
+    await mount({ levelId: "level-research" });
+    expect(host.textContent).not.toContain("Reload and discard");
+
+    // A change to another level says nothing here.
+    const changed = (id: string) => ({
+      ...levelOverview,
+      levels: levelOverview.levels.map((level) => level.id === id ? { ...level, revision: level.revision + 1 } : level),
+    });
+    api.getAccessOverview.mockResolvedValue(changed("level-notes"));
+    signals.emit("access");
+    await tick(0);
+    expect(host.querySelector(".guided-conflict-recovery")).toBeNull();
+
+    api.getAccessOverview.mockResolvedValue(changed("level-research"));
+    signals.emit("access");
+    await tick(0);
+    expect(host.querySelector(".guided-conflict-recovery")).not.toBeNull();
+    expect(host.querySelector("[role='alert']")).not.toBeNull();
+    expect(host.querySelector(".access-page-header h2")?.textContent).toBe("Edit fictional research");
+  });
+
   test("keeps the page as it was when a background read fails", async () => {
     vi.useFakeTimers();
     api.getAccessOverview.mockResolvedValueOnce({ ...levelOverview, oauth: OAUTH });
@@ -3421,7 +3445,7 @@ describe("AccessView", () => {
 
       await act(async () => { render(h(AccessView, {}), host); });
       expect(host.querySelector(".access-error")).toBeNull();
-      expect(host.querySelector(".access-notice")?.textContent).toBe("Access approved. The MCP client can finish connecting.");
+      expect(host.querySelector(".access-sign-in strong")?.textContent).toBe("Permission saved. Finish signing in from your assistant.");
     });
 
     test("never shows an error while an in-window approval hands the request back to its client", async () => {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -22,7 +23,11 @@ final class DesktopNotesModel {
     private(set) var loadingMore = false
     private(set) var olderFailure: String?
     var canLoadMore: Bool { nextCursor != nil }
-    var editing: String?
+    var editing: String? {
+        didSet { editFailure = nil }
+    }
+    /// Why the note being edited was not saved.
+    private(set) var editFailure: String?
     var editText = ""
     var draft = "" {
         didSet { if !draft.isEmpty { justSaved = false } }
@@ -246,17 +251,17 @@ final class DesktopNotesModel {
     func edit(_ note: NoteEntry, text: String, context: DesktopAPIContext) async -> Bool {
         guard context.notes === self, context.isCurrent, changing[note.id] == nil else { return false }
         changing[note.id] = .editing
+        editFailure = nil
         defer { changing[note.id] = nil }
         do {
             let updated = try await context.perform { try await Self.client($0).editNote(id: note.id, text: text) }
             guard context.isCurrent else { return false }
             revision += 1
             if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = updated }
-            failure = nil
             return true
         } catch {
             guard context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return false }
-            failure = DesktopPlainFailure.message(error, fallback: "Your change was not saved. Try again.")
+            editFailure = DesktopPlainFailure.message(error, fallback: "Your change was not saved. Try again.")
             return false
         }
     }
@@ -465,6 +470,7 @@ struct DesktopNotesView: View {
                     .frame(minHeight: 60, maxHeight: 160).padding(6)
                     .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
                 if let problem = DesktopNotesModel.tooLong(model.editText) { tooLong(problem) }
+                if let failure = model.editFailure { DesktopInlineFailure(message: failure).accessibilityIdentifier("notes-change-failed") }
                 HStack {
                     Spacer()
                     let saving = model.changing[note.id] == .editing
@@ -531,15 +537,33 @@ struct DesktopNoteRow: View {
         }
     }
 
-    private var origin: String? {
-        if note.surface == DesktopNotesView.surface { return "This Mac" }
-        return note.surface == nil ? nil : note.surfaceLabel
+    /// The Mac app a note was told to is "This Mac" only for the device this one signs in or collects as.
+    static func origin(_ note: NoteEntry, connection: DesktopConnection?) -> String? {
+        guard note.surface != nil else { return nil }
+        let ours = [connection?.deviceId, connection?.collectorDeviceId].compactMap { $0 }
+        if note.surface == DesktopNotesView.surface, let device = note.deviceId, ours.contains(device) { return "This Mac" }
+        return note.surfaceLabel
+    }
+
+    /// A voice note has no words of its own until they are written down.
+    private var transcribing: Bool { note.transcription == "pending" }
+
+    @ViewBuilder private var actions: some View {
+        Button("Edit…", action: edit).disabled(!canEdit || transcribing)
+        Button("Copy") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(note.text, forType: .string)
+        }
+        .disabled(note.annotation?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false || transcribing)
+        Button("Delete…", role: .destructive, action: delete)
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             VStack(alignment: .leading, spacing: 6) {
-                if let text = note.annotation {
+                if transcribing {
+                    Text("Voice note").font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.ink)
+                } else if let text = note.annotation {
                     DesktopNoteText(id: note.id, text: text)
                 }
                 if note.cameFromShareSheet { DesktopSharedItems(noteID: note.id, context: context) }
@@ -548,10 +572,11 @@ struct DesktopNoteRow: View {
                         Image(systemName: "sparkles").foregroundStyle(DesktopTheme.accent).font(.system(size: 11)).padding(.top, 2)
                             .accessibilityHidden(true)
                         Text(receipt.text).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text([DesktopFriendlyDate.parse(note.capturedAt).map { $0.formatted(date: .omitted, time: .shortened) }, origin]
+                Text([DesktopFriendlyDate.parse(note.capturedAt).map { $0.formatted(date: .omitted, time: .shortened) },
+                      Self.origin(note, connection: context?.api.connection)]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
             }
@@ -560,18 +585,12 @@ struct DesktopNoteRow: View {
                 DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Deleting")
             } else {
                 if let status { DesktopStatusBadge(kind: status.0, label: status.1, compact: true) }
-                DesktopRowMenu(label: "Note actions") {
-                    Button("Edit…", action: edit).disabled(!canEdit)
-                    Button("Delete…", role: .destructive, action: delete)
-                }
+                DesktopRowMenu(label: "Note actions") { actions }
             }
         }
         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
         .contextMenu {
-            if !deleting {
-                Button("Edit…", action: edit).disabled(!canEdit)
-                Button("Delete…", role: .destructive, action: delete)
-            }
+            if !deleting { actions }
         }
     }
 }

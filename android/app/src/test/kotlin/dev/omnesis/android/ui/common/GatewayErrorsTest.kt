@@ -21,10 +21,20 @@ import java.security.cert.CertificateException
 class GatewayErrorsTest {
 
     @Test
+    fun `a page that another try would not change names its reason`() {
+        assertEquals(PageUnavailable.PersonGone, PageUnavailable.readingPerson(GatewayException.NotFound()))
+        assertEquals(null, PageUnavailable.readingPerson(GatewayException.Forbidden()))
+        assertEquals(PageUnavailable.DocumentGone, PageUnavailable.readingDocumentAccess(GatewayException.NotFound()))
+        assertEquals(PageUnavailable.OwnerOnly, PageUnavailable.readingDocumentAccess(GatewayException.Forbidden()))
+        assertEquals(null, PageUnavailable.readingDocumentAccess(GatewayException.ServerError(500, "")))
+    }
+
+    @Test
     fun `no model assigned 503 classifies as agent not configured`() {
         val bodies = listOf(
             "Agent disabled. Set inference.assignments.agent in omnesis.json (e.g. \"anthropic/claude-sonnet-4-6\") to enable it.",
             "Agent disabled. Set inference.assignments.agent in omnesis.json to enable it.",
+            "Agent unresolved: Unknown backend \"studio\" in assignment \"studio/small\"",
             "Agent harness disabled. Set agent.backend to \"anthropic\" in omnesis.json.",
             "Anthropic API key not configured. Set it from the portal's Settings → Models tab.",
             "Replay backend selected but no fixture configured.",

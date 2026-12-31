@@ -3,11 +3,42 @@
 
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — portal modules are plain JS.
-import { cloudProviderLabel, endpointConsent, inferenceAssignmentPatch, isLoopbackInferenceUrl, remoteAssignmentConsent } from "./cloud-inference.js";
+import { cloudProviderLabel, endpointConsent, inferenceAssignmentPatch, isLoopbackInferenceUrl, outsideServices, remoteAssignmentConsent } from "./cloud-inference.js";
 
 const overview = { inference: { allowRemoteInference: false, backends: {
   local: { url: "http://127.0.0.1:8000" }, remote: { url: "https://api.example.com" },
 } } };
+
+describe("the services outside this host", () => {
+  const display = (providerId: string, providerLabel: string, configured = true) => ({ providerId, providerLabel, modelName: "m", available: true, configured });
+  const given = (assignments: object, assignmentDisplays: object, extra: object = {}) => ({
+    capabilities: [{ role: "agent" }, { role: "ocr" }],
+    assignmentDisplays,
+    inference: { backends: overview.inference.backends, assignments, ...extra },
+  });
+
+  it("names each once, in the order of the jobs, and an own server by its host", () => {
+    const codex = { kind: "codex", available: false };
+    expect(outsideServices(given(
+      { "watch-judge": codex, ocr: { kind: "http", backendKey: "remote" }, agent: codex, decision: { kind: "decision", onHost: false } },
+      { "watch-judge": display("codex", "Codex"), ocr: display("http", "HTTP"), agent: display("codex", "Codex"), decision: display("openrouter", "OpenRouter") },
+    ))).toEqual(["OpenAI", "api.example.com", "OpenRouter"]);
+  });
+
+  it("leaves out work done on this host, work with no model and a removed backend", () => {
+    expect(outsideServices(given(
+      { agent: { kind: "http", backendKey: "local" }, ocr: { kind: "local" }, decision: { kind: "decision", onHost: true }, embedder: { kind: "unresolved", reason: "Unknown backend" }, transcriber: { kind: "disabled" } },
+      { agent: display("http", "HTTP"), ocr: display("local", "Local"), decision: display("ollaya", "Ollaya"), embedder: display("none", "Not configured", false), transcriber: display("none", "Not configured", false) },
+    ))).toEqual([]);
+    expect(outsideServices({ inference: {} })).toEqual([]);
+  });
+
+  it("names the owner's endpoint when TypeSafe is self-hosted elsewhere", () => {
+    const work = [{ decision: { kind: "typesafe" } }, { decision: display("typesafe", "TypeSafe") }] as const;
+    expect(outsideServices(given(...work))).toEqual(["TypeSafe"]);
+    expect(outsideServices(given(...work, { typesafe: { selfHosted: true, url: "https://decide.example.com/v1/systemone" } }))).toEqual(["decide.example.com"]);
+  });
+});
 
 describe("cloud inference permission", () => {
   it("requires consent for Codex, Claude Code, Anthropic, and remote HTTP selections", () => {

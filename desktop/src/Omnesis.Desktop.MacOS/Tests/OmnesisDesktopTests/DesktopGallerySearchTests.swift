@@ -244,6 +244,18 @@ final class DesktopGallerySearchTests: XCTestCase {
 
     // MARK: Nothing, and failures
 
+    /// Nothing says the words, while pictures show them.
+    func testOnlyPicturesMatch() async throws {
+        try await photograph("nothing-but-pictures", [
+            "GET /status": .json(#"{"lab":{"imageUnderstanding":true}}"#),
+            "POST /search": Answers.results([], extra: #","imageMatches":6"#),
+        ], pictures: true) { page in
+            try await search("boats", on: page)
+            try await page.shows("Only pictures match “boats”")
+            try await page.shows("6 pictures match")
+        }
+    }
+
     func testNothingFound() async throws {
         try await photograph("nothing", ["POST /search": Answers.results([])]) { page in
             try await search("zebra crossing", on: page)
@@ -263,10 +275,25 @@ final class DesktopGallerySearchTests: XCTestCase {
         }
     }
 
+    /// A source chosen without words lists what it holds.
+    func testASourceWithoutWords() async throws {
+        let plans = Answers.hit(
+            "doc-12", "notes:local", "note", "Weekend plans", "Walk the coast path on Saturday. Bring the map and lunch.",
+            day: "2026-11-20", score: 0.4
+        )
+        try await photograph("source-only", ["POST /search": Answers.results([Answers.hits[1], plans])]) { page in
+            try await page.press("library-search-sources")
+            try await page.press("search-source-option-notes")
+            try await page.press(titled: "Done")
+            try await page.shows("2 results")
+        }
+    }
+
     func testAFailedSearch() async throws {
         try await photograph("search-failed", ["POST /search": .status(500, #"{"error":"unavailable"}"#)]) { page in
             try await search("budget", on: page)
             try await page.shows(id: "library-search-error")
+            try await page.shows(id: "search-retry")
         }
     }
 

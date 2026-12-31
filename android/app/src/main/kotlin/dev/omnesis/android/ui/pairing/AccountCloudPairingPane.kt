@@ -152,7 +152,7 @@ internal fun VerificationCode(code: String, modifier: Modifier = Modifier, align
     Text(
         code,
         style = (if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall)
-            .copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+            .copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal),
         color = OmTheme.colors.textPrimary,
         textAlign = align,
         modifier = modifier.semantics { contentDescription = "Verification code $spoken" },

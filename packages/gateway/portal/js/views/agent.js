@@ -46,6 +46,7 @@ import {
 } from "./agent-reducer.js";
 import { navigate, replaceRoute, replaceUrl } from "../lib/router.js";
 import { canDeleteConversation } from "../lib/sidebar-conversations.js";
+import { setConversationWorking } from "../lib/working-conversations.js";
 import { localDay, taskCardFacts } from "../lib/tasks-model.js";
 import {
   conversationAgentTarget,
@@ -347,6 +348,13 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
   }, [state.sessionId]);
   const controlsUnsupported = Boolean(state.sessionId && controls?.sessionId === state.sessionId && controls.unsupported);
   useVisiblePoll(() => refreshControls(state.sessionId), CONTROLS_POLL_MS, { enabled: Boolean(state.sessionId) && !controlsUnsupported });
+
+  // The sidebar marks a conversation whose answer is being written, also after
+  // it is left.
+  const answering = state.busy || (controls?.sessionId === state.sessionId && controls?.busy === true);
+  useEffect(() => {
+    setConversationWorking(state.sessionId, answering);
+  }, [state.sessionId, answering]);
 
   // The model that would answer right now — the current agent assignment,
   // independent of any one conversation's history. Shown in a small header
@@ -1239,7 +1247,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
             key=${`${state.sessionId ?? "pending"}:${cloudRecovery.key}`}
             recovery=${cloudRecovery}
             model=${agentModel}
-            busy=${state.busy || (controls?.sessionId === state.sessionId && controls.busy)}
+            busy=${answering}
             getConfig=${() => clientRef.current.getConfig()}
             onEnabled=${(config) => {
               configPromiseRef.current = Promise.resolve(config);
@@ -1297,7 +1305,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
               />
                   <${Composer}
                     disabled=${agentComposerDisabled(state.sessionId, state.agentConfig, pendingSessionRef.current !== null)}
-                    busy=${state.busy || (controls?.sessionId === state.sessionId && controls.busy)}
+                    busy=${answering}
                     controlsSupported=${!(controls?.sessionId === state.sessionId && controls.unsupported)}
                     key=${editPrompt ? "editing" : "draft"}
                     draftKey=${editPrompt ? `${composerDraftKey}:edit` : composerDraftKey}
@@ -1370,7 +1378,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
                 : html`<${Composer}
                     sendingFirst=${sendingFirst}
                     disabled=${agentComposerDisabled(state.sessionId, state.agentConfig, pendingSessionRef.current !== null)}
-                    busy=${state.busy || (controls?.sessionId === state.sessionId && controls.busy)}
+                    busy=${answering}
                     controlsSupported=${!(controls?.sessionId === state.sessionId && controls.unsupported)}
                     key=${editPrompt ? "editing" : "draft"}
                     draftKey=${editPrompt ? `${composerDraftKey}:edit` : composerDraftKey}

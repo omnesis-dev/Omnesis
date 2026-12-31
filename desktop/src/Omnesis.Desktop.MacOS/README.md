@@ -391,7 +391,7 @@ above is for isolated development QA.
 
 When ChatGPT sign-in is available and answers are unset, Setup and Settings → AI
 offer **Sign In with ChatGPT**. **Other Options** leads to API keys, with
-**Local inference** under **More AI services**. Signing in chooses an available
+**Private models** under **More AI services**. Signing in chooses an available
 answer model only when no other model is assigned. To replace your current
 model, choose **Use for Answers** and confirm the switch. The ChatGPT page
 shows which model answers and tells you when your plan has no available

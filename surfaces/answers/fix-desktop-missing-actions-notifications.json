@@ -1,0 +1,8 @@
+{
+  "journeys": ["notifications"],
+  "notNeeded": {
+    "ios": "Only the Android time format in PushRefusal.kt changed; the other apps already write times as the device is set up.",
+    "macos": "Only the Android time format in PushRefusal.kt changed; the other apps already write times as the device is set up.",
+    "linux-windows": "Only the Android time format in PushRefusal.kt changed; the other apps already write times as the device is set up."
+  }
+}

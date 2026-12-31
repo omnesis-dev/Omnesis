@@ -288,6 +288,8 @@ final class DesktopGalleryDocumentTests: XCTestCase {
         try await Self.photograph("access-owner-only", answers) { page in
             try await page.press("document-access")
             try await page.shows("Only the library owner")
+            try await page.shows("Go Back")
+            try await page.hides("Try Again")
         }
     }
 }

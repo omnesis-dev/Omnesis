@@ -62,6 +62,12 @@ final class DesktopGalleryWatchesTests: XCTestCase {
             try await page.press("approval-watch-request-request-1")
             try await page.shows(id: "watch-request-condition")
         }
+        try await photograph("request-gone", ["GET " + Self.path: Self.detail()]) { page, library in
+            try await page.press("approval-watch-request-request-1")
+            try await page.shows(id: "watch-request-condition")
+            library.store.approvals.apply(watchRequests: [])
+            try await page.shows(id: "request-gone")
+        }
         try await photograph("request-decided", ["GET " + Self.path: Self.detail()]) { page, library in
             try await page.press("approval-watch-request-request-1")
             try await page.shows(id: "watch-request-approve")
@@ -102,6 +108,18 @@ final class DesktopGalleryWatchesTests: XCTestCase {
         try await photograph("change", ["GET /admin/watch/watches/watch-1/instructions": instructions]) { page, _ in
             try await page.press("approval-watch-change-watch-1")
             try await page.shows(id: "watch-change-proposed")
+        }
+        try await photograph("change-replaced", ["GET /admin/watch/watches/watch-1/instructions": instructions]) { page, library in
+            try await page.press("approval-watch-change-watch-1")
+            try await page.shows("Book the next one")
+            library.answer("GET /admin/watch/watches/watch-1/instructions", .json(#"""
+            {"instructions":"Tell the owner","prefer":"same_conversation",
+             "change":{"id":"change-2","instructions":"Write to the port","prefer":"same_conversation","requestedAt":\#(Access.millis(-5)),
+               "stepUpRequired":false}}
+            """#))
+            library.store.approvals.apply(watchChanges: [DesktopWatchChange(watchId: "watch-1", changeId: "change-2", name: "Ferry news")])
+            try await page.shows("Write to the port")
+            try await page.shows("This request changed while you were reading it.")
         }
     }
 }

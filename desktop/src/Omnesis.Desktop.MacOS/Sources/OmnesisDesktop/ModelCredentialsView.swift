@@ -14,11 +14,14 @@ struct DesktopAIKeyPage: View {
         case preset(String)
         /// A service whose key Omnesis keeps in its credential store.
         case credential(String)
+        /// A connected service outside the general list, by the name of its connection.
+        case backend(String)
     }
 
     let provider: DesktopAIProvider
     let target: Target
     let model: DesktopAISettingsModel
+    @Environment(DesktopStore.self) private var store
     @State private var values: [String: String] = [:]
     @State private var selectedModel = ""
     /// Models the service offered after connecting, when it lists none in advance.
@@ -28,6 +31,7 @@ struct DesktopAIKeyPage: View {
     @State private var problem: String?
     @State private var done: String?
     @State private var confirmingRemoval = false
+    @State private var askingToReach = false
     /// The person chose Replace Key…: the key field shows again for a connected service.
     @State private var replacing: Bool
 
@@ -58,6 +62,7 @@ struct DesktopAIKeyPage: View {
     }
 
     private var backendKey: String? {
+        if case .backend(let key) = target { return model.overview?.inference.backends[key] == nil ? nil : key }
         guard let preset, let overview = model.overview else { return nil }
         return DesktopAIProviderCatalog.backendKey(for: preset, in: overview)
     }
@@ -103,20 +108,22 @@ struct DesktopAIKeyPage: View {
     private var identifierKey: String {
         switch target {
         case .preset(let id): id
-        case .credential(let key): key
+        case .credential(let key), .backend(let key): key
         }
     }
 
     var body: some View {
         DesktopSettingsSubpage(
-            title: connected ? provider.name : "Connect \(provider.name)",
+            title: connected || own ? provider.name : "Connect \(provider.name)",
             subtitle: subtitle,
             icon: AnyView(DesktopProviderMark(brandId: provider.brandId, symbol: provider.symbol, size: 44, context: model.context))
         ) {
             if connected && !replacing {
                 connectedCard
+                if provider.confidential { DesktopPrivateExplanation() }
                 if choosesModel { answerModelSection }
-            } else {
+            } else if connected || !own {
+                if provider.confidential { DesktopPrivateExplanation() }
                 keyForm
             }
             if let done { DesktopInlineNotice(tone: .success, text: done) }
@@ -132,9 +139,22 @@ struct DesktopAIKeyPage: View {
         } message: {
             Text("Omnesis forgets the key. Anything that used \(provider.name) stops until you choose another model.")
         }
+        .modifier(DesktopReachServiceQuestion(name: provider.name, isPresented: $askingToReach) {
+            model.context?.run { _ in await connect(allowing: true) }
+        })
+    }
+
+    /// Whether this is a service that is only listed while it is connected.
+    private var own: Bool {
+        if case .backend = target { true } else { false }
+    }
+
+    private var silent: Bool {
+        DesktopAIProviderCatalog.isSilent(backendKey ?? credential?.providerType, model.overview ?? .empty)
     }
 
     private var subtitle: String {
+        if own { return "At \(provider.detail)." }
         if preset?.isLocal == true { return "Use models running on your own computer." }
         return "Answers use your \(provider.name) account. \(provider.name) receives what each answer needs and may charge for use."
     }
@@ -155,7 +175,7 @@ struct DesktopAIKeyPage: View {
                     )
                 }
                 if let fieldProblem { DesktopInlineNotice(tone: .error, text: fieldProblem) }
-                if choosesModel, !connected { modelPicker(selection: $selectedModel) }
+                if choosesModel, !connected, !model.answersWithAModel { modelPicker(selection: $selectedModel) }
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Button(working ? "Connecting…" : connected ? "Save Key" : "Connect") {
                         model.context?.run { _ in await connect() }
@@ -173,6 +193,10 @@ struct DesktopAIKeyPage: View {
                         .buttonStyle(DesktopButtonStyle())
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("model-credential-cancel-" + identifierKey)
+                    }
+                    if let page = credential?.spec.keyPage {
+                        Button("Get a Key", systemImage: "arrow.up.forward.square") { store.openBrowser(page) }
+                            .accessibilityIdentifier("service-get-key")
                     }
                     if working { DesktopActivityIndicator().controlSize(.small) }
                 }
@@ -208,7 +232,11 @@ struct DesktopAIKeyPage: View {
     }
 
     private var connectedCard: some View {
-        DesktopStatusCard(kind: .ready, title: "\(provider.name) is connected", message: inUse) {
+        DesktopStatusCard(
+            kind: silent ? .attention : .ready,
+            title: silent ? "\(provider.name) is connected, but it isn’t responding" : "\(provider.name) is connected",
+            message: silent ? "Check that the service is available." : inUse
+        ) {
             Menu {
                 Button("Replace Key…") {
                     problem = nil
@@ -244,7 +272,7 @@ struct DesktopAIKeyPage: View {
     private func validate() -> String? {
         for field in fields {
             let value = (values[field.name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if value.isEmpty { return field.secret != false ? "Enter your API key." : "Enter \(field.label.lowercased())." }
+            if value.isEmpty { return field.secret != false ? "Enter your API key." : "Enter the \(DesktopSourceText.fieldInSentence(field.label))." }
             if value.utf8.count > 16384 { return "That key is too long. Check that you copied only the key." }
             if let pattern = field.pattern, value.range(of: pattern, options: .regularExpression) == nil {
                 return "That doesn’t look like a \(provider.name) key. Check that you copied all of it."
@@ -253,11 +281,21 @@ struct DesktopAIKeyPage: View {
         return nil
     }
 
-    private func connect() async {
+    /// Where the library reaches this service, when it is asked whether it accepts the key.
+    private var address: String? {
+        backendKey.flatMap { model.overview?.inference.backends[$0]?.url } ?? preset?.defaultUrl
+    }
+
+    private func connect(allowing: Bool = false) async {
         if let invalid = validate() {
             fieldProblem = invalid
             return
         }
+        if credential == nil, !allowing, model.needsPermission(toReach: address) {
+            askingToReach = true
+            return
+        }
+        let answers = !replacing && !model.answersWithAModel
         let typed = values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         working = true
         problem = nil
@@ -267,20 +305,25 @@ struct DesktopAIKeyPage: View {
             if let credential {
                 try await model.saveCredential(credential, fields: typed)
                 values.removeAll()
-                if !replacing, credential.providerType == "anthropic", !selectedModel.isEmpty {
+                if answers, credential.providerType == "anthropic", !selectedModel.isEmpty {
                     try await useForAnswers(selectedModel)
                 }
             } else if let preset {
-                let available = try await model.connect(preset: preset, apiKey: typed["apiKey"] ?? "")
+                let available = try await model.connect(preset: preset, apiKey: typed["apiKey"] ?? "", allowing: allowing)
                 values.removeAll()
                 let chosen = available.contains(selectedModel) ? selectedModel : available[0]
                 if !models.contains(where: { $0.id == chosen }) { offered = available }
-                if !replacing { try await useForAnswers(chosen) }
+                if answers { try await useForAnswers(chosen) }
                 selectedModel = chosen
+            } else if let backendKey {
+                try await model.replaceKey(of: backendKey, with: typed["apiKey"] ?? "", allowing: allowing)
+                values.removeAll()
             }
             replacing = false
         } catch DesktopAISettingsModel.ConnectFailure.keyRefused {
             fieldProblem = "\(provider.name) didn’t accept that key. Check it and try again."
+        } catch DesktopAISettingsModel.ConnectFailure.unreachable {
+            problem = "\(provider.name) didn’t answer. Check that it is available, then try again."
         } catch DesktopAISettingsModel.ConnectFailure.noModels {
             problem = "That key works, but \(provider.name) offers no model for answers on this account."
         } catch is CancellationError {} catch {
@@ -302,8 +345,8 @@ struct DesktopAIKeyPage: View {
     }
 
     private func useForAnswers(_ chosen: String) async throws {
-        if let preset {
-            try await model.useForAnswers(preset: preset, model: chosen)
+        if let backendKey {
+            try await model.useForAnswers(backend: backendKey, model: chosen)
         } else if credential?.providerType == "anthropic" {
             try await model.apply(DesktopModelChoice(
                 id: "anthropic/" + chosen, title: chosen, onHost: false,
@@ -321,6 +364,24 @@ struct DesktopAIKeyPage: View {
             done = "\(provider.name) was removed."
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t remove \(provider.name). Try again.")
+        }
+    }
+}
+
+/// Asks before the library reaches a service outside its own computer, which even checking a key does.
+struct DesktopReachServiceQuestion: ViewModifier {
+    let name: String
+    @Binding var isPresented: Bool
+    let allow: () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Let your library use \(name)?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Allow and Connect", action: allow).accessibilityIdentifier("ai-connect-confirm")
+        } message: {
+            Text(
+                "\(name) is outside your library’s computer. It receives what a task needs once you choose one of its models. "
+                    + "Other models you chose outside your library’s computer may also receive information."
+            )
         }
     }
 }

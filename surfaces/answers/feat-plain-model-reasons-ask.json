@@ -1,0 +1,9 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "ios": "Already say the assistant's model cannot answer without the gateway's sentence: GatewayErrorView.swift and GatewayErrors.kt now know this refusal, and AgentAnswerFailure.swift and ask/failures.ts keep it under Details.",
+    "android": "Already say the assistant's model cannot answer without the gateway's sentence: GatewayErrorView.swift and GatewayErrors.kt now know this refusal, and AgentAnswerFailure.swift and ask/failures.ts keep it under Details.",
+    "macos": "Already say the assistant's model cannot answer without the gateway's sentence: GatewayErrorView.swift and GatewayErrors.kt now know this refusal, and AgentAnswerFailure.swift and ask/failures.ts keep it under Details.",
+    "linux-windows": "Already say the assistant's model cannot answer without the gateway's sentence: GatewayErrorView.swift and GatewayErrors.kt now know this refusal, and AgentAnswerFailure.swift and ask/failures.ts keep it under Details."
+  }
+}

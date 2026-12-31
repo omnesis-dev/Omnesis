@@ -29,18 +29,48 @@ final class ShareJourneyTests: XCTestCase {
         }
     }
 
+    /// The text XCUITest records when a busy simulator answers one accessibility query too slowly.
+    private static let slowQuery = "Failed to get matching snapshots: Timed out while evaluating UI query"
+    private nonisolated(unsafe) var waiting = false
+
+    /// XCUITest records a slow query as a failure of its own even inside a wait that goes on to
+    /// succeed, and after any failure it sends no further taps, so every later step fails on a tap
+    /// that never happened (#2355). Inside `appears` and `disappears` the wait's own result is the
+    /// check, so that notice is logged and dropped there; everywhere else it still fails the test.
+    override nonisolated func record(_ issue: XCTIssue) {
+        if waiting, issue.compactDescription.hasPrefix(Self.slowQuery) {
+            print("ShareJourneyTests: ignored during a wait: \(issue.compactDescription)")
+            return
+        }
+        super.record(issue)
+    }
+
+    private func whileWaiting(_ wait: () -> Bool) -> Bool {
+        waiting = true
+        defer { waiting = false }
+        return wait()
+    }
+
+    private func appears(_ element: XCUIElement, within timeout: TimeInterval) -> Bool {
+        whileWaiting { element.waitForExistence(timeout: timeout) }
+    }
+
+    private func disappears(_ element: XCUIElement, within timeout: TimeInterval) -> Bool {
+        whileWaiting { element.waitForNonExistence(timeout: timeout) }
+    }
+
     private func openComposer(in sender: XCUIApplication, sample: String = "link") throws -> XCUIElement {
         let send = sender.buttons["Share sample " + sample]
-        try require(send.waitForExistence(timeout: 20))
+        try require(appears(send, within: 20))
         send.tap()
         // A busy simulator can take a long time to open the system chooser. Look for the
         // app only once its cells can be there, so a late chooser is not taken for a missing app.
         let chooser = sender.collectionViews["activityCollectionView"]
-        try require(chooser.waitForExistence(timeout: 60), sender)
+        try require(appears(chooser, within: 60), sender)
         let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'NotesQA'")).firstMatch
-        if !choice.waitForExistence(timeout: 4) || !choice.isHittable {
+        if !appears(choice, within: 4) || !choice.isHittable {
             let more = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
-            if more.waitForExistence(timeout: 3) {
+            if appears(more, within: 3) {
                 more.tap()
             } else {
                 for _ in 0 ..< 3 where !choice.isHittable {
@@ -48,16 +78,20 @@ final class ShareJourneyTests: XCTestCase {
                 }
             }
         }
-        try require(choice.waitForExistence(timeout: 15), sender)
+        try require(appears(choice, within: 15), sender)
         let field = sender.descendants(matching: .any)["share.annotation"]
         choice.tap()
         // The system can relayout its activity cells as a preview arrives.
         // Retry only a missed system tap while the chooser is still interactive.
         // Never resubmit a share or retry an action inside the extension.
-        if !field.waitForExistence(timeout: 5), choice.exists, choice.isHittable, !field.exists {
+        if !appears(field, within: 5), choice.exists, choice.isHittable, !field.exists {
             choice.tap()
         }
-        try require(field.waitForExistence(timeout: 20), sender)
+        // On a loaded hosted runner the system has taken half a minute to a minute after a
+        // delivered tap to start the extension and give it its first turn on the main thread,
+        // while the extension's own part stayed under half a second (#2355). Like the chooser
+        // and the save, allow for that.
+        try require(appears(field, within: 90), sender)
         try require(!sender.buttons["Add context"].exists, sender)
         let warning = sender.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Only the items shown'"))
         try require(!warning.firstMatch.exists, sender)
@@ -67,13 +101,30 @@ final class ShareJourneyTests: XCTestCase {
     private func save(in sender: XCUIApplication) throws {
         let composer = sender.navigationBars["Save to Omnesis"]
         let save = composer.buttons["Save"]
-        try require(save.waitForExistence(timeout: 5), sender)
+        try require(appears(save, within: 5), sender)
         save.tap()
         // A missed tap must still fail promptly. Never submit the share twice.
-        try require(save.waitForNonExistence(timeout: 20), sender)
+        try require(disappears(save, within: 20), sender)
         // Like the live sign-in journey, allow a busy simulator and gateway up to two minutes.
         // The annotation also disappears on “Queued”, so require the whole composer to close.
-        try require(composer.waitForNonExistence(timeout: 120), sender)
+        try require(disappears(composer, within: 120), sender)
+    }
+
+    /// Records the slow-query notice inside a wait, as a busy simulator does, then requires the
+    /// next tap to be sent and to open the chooser. Without the tolerance the test fails there.
+    func testASlowQueryDuringAWaitLeavesLaterTapsWorking() throws {
+        continueAfterFailure = false
+        let sender = XCUIApplication()
+        sender.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        sender.launch()
+        let send = sender.buttons["Share sample text"]
+        let shown = whileWaiting {
+            record(XCTIssue(type: .system, compactDescription: Self.slowQuery + "."))
+            return send.waitForExistence(timeout: 20)
+        }
+        try require(shown, sender)
+        send.tap()
+        try require(appears(sender.collectionViews["activityCollectionView"], within: 60), sender)
     }
 
     func testShareFromAnotherApp() async throws {
@@ -111,14 +162,14 @@ final class ShareJourneyTests: XCTestCase {
         first.tap()
         first.typeText("Discarded sketch")
         sender.buttons["Cancel"].firstMatch.tap()
-        try require(first.waitForNonExistence(timeout: 10), sender)
+        try require(disappears(first, within: 10), sender)
         XCTAssertEqual(try history().compactMap { $0["id"] as? String }, before)
 
         let annotation = "Sketchbook exercise"
         let field = try openComposer(in: sender)
         sender.descendants(matching: .any)["share.enrichment"].firstMatch.tap()
         let linkOnly = sender.buttons["Link only"].firstMatch
-        try require(linkOnly.waitForExistence(timeout: 5), sender)
+        try require(appears(linkOnly, within: 5), sender)
         linkOnly.tap()
         field.tap()
         field.typeText(annotation)

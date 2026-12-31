@@ -229,11 +229,17 @@ describe("this repository", () => {
     const { where: debug } = journeys.find(({ id }) => id === "debug");
     const has = Object.keys(debug).filter((surface) => debug[surface].state !== "no");
     expect(has).toEqual(["portal"]);
-    // Only what the Mac offers through its own system differs.
+    // Each of these differs by decision; the journey says why.
     const differ = journeys.filter(
       ({ where }) => where.macos?.state !== where["linux-windows"]?.state,
     );
-    expect(differ.map(({ id }) => id)).toEqual(["notes/quick", "phone-sources/safari"]);
+    expect(differ.map(({ id }) => id)).toEqual([
+      "assistants",
+      "notes",
+      "notes/quick",
+      "phone-sources/safari",
+      "sources/add",
+    ]);
   });
 
   it("explains every command the README names", () => {

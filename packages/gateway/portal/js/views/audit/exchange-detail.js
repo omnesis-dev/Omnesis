@@ -37,10 +37,12 @@ import {
 } from "../../api.js";
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { ThinkingDots } from "../../components/thinking-dots.js";
+import { LoadFailure } from "../../components/load-failure.js";
 import { Loading } from "../../components/loading.js";
 import { renderPart } from "../../components/agent/parts.js";
 import { t } from "../../lib/i18n.js";
 import { navigate } from "../../lib/router.js";
+import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
 import { useVisiblePoll } from "../../lib/use-visible-poll.js";
 import {
   errorMessage,
@@ -786,7 +788,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
     }
   }
 
-  async function refreshRunningExchange() {
+  async function refresh() {
     if (backgroundLoadInFlight.current) return;
     backgroundLoadInFlight.current = true;
     try {
@@ -809,14 +811,18 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
     ? exchanges.filter((exchange) => exchange.taskId === taskId)
     : exchanges;
   const runningTaskId = shown.find((exchange) => exchange.status === "running")?.taskId ?? null;
-  useVisiblePoll(refreshRunningExchange, RUNNING_EXCHANGE_REFRESH_MS, {
+  useVisiblePoll(refresh, RUNNING_EXCHANGE_REFRESH_MS, {
     enabled: runningTaskId !== null,
   });
+  // A held answer can be decided elsewhere while it is read here.
+  const waiting = !busy && shown.some((exchange) => exchange.approval?.status === "pending");
+  usePortalSignal("answers", refresh, { enabled: waiting });
+  useSignalFallback(refresh, { enabled: waiting });
   // The exchange carries the transcript once the turn ends, so it is read then.
   const liveTranscript = useLiveAnswerTranscript(
     runningTaskId,
     runningTaskId !== null,
-    refreshRunningExchange,
+    refresh,
   );
 
   async function resolve(approvalId, action) {
@@ -862,7 +868,7 @@ export function PrivacyExchangeDetailRoute({ conversationId, taskId = null }) {
 
       ${loading ? html`<${Loading} variant="detail" label=${t("access.audit.detail.loadingExchange")} />` : null}
       ${!loading && error
-        ? html`<div class="privacy-banner error" role="alert">${t("access.audit.detail.loadExchangeFailed", { error })}</div>`
+        ? html`<${LoadFailure} message=${t("access.audit.detail.loadExchangeFailed", { error })} onRetry=${load} />`
         : null}
 
       ${!loading && !error && conversation

@@ -193,9 +193,11 @@ final class AccessWireTypesTests: XCTestCase {
             outcome: .approved,
             clientName: "Northstar Assistant"
         )
-        XCTAssertEqual(approved.symbol, "checkmark.circle.fill")
-        XCTAssertEqual(approved.title, "Access granted")
-        XCTAssertTrue(approved.approved)
+        XCTAssertEqual(approved.title, "Permission saved. Finish signing in from your assistant.")
+        XCTAssertFalse(approved.approved)
+        let connected = accessAuthorizationOutcomePresentation(outcome: .approved, clientName: nil, signIn: .signedIn)
+        XCTAssertEqual(connected.symbol, "checkmark.circle.fill")
+        XCTAssertTrue(connected.approved)
 
         let denied = accessAuthorizationOutcomePresentation(
             outcome: .denied,

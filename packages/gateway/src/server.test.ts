@@ -30,6 +30,7 @@ import { computeSnapshotAbsencePlan, getSyncState, getWipeEpoch } from "./db.js"
 import { createFreshTestDatabase } from "./testing/fresh-database.js";
 import { KEYED_MIGRATIONS, LATEST_SCHEMA_VERSION, LEGACY_SCHEMA_HEAD } from "./data/migrations.js";
 import { fixedPublicAddress } from "./public-address.js";
+import { PortalSignals } from "./portal-signals/hub.js";
 import { createServer as createGatewayServer } from "./server.js";
 import { StatusCache } from "./http/services/StatusCache.js";
 import { STATUS_CACHE_READS } from "./http/services/status-cache-reads.js";
@@ -203,6 +204,34 @@ test("the status cache's periodic refresh reads through the server's read ports"
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("open portals hear when what agents may read changes, and not when it is only read", async () => {
+  const portalSignals = new PortalSignals();
+  const heard: string[] = [];
+  portalSignals.subscribe((topic) => heard.push(topic));
+  app = createServer(db, undefined, { portalSignals });
+  const phone = { Authorization: `Bearer ${mintToken([SCOPE_ADMIN], "ios").token}` };
+  const settled = async (response: Response | Promise<Response>) => {
+    const { status } = await response;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return status;
+  };
+  const level = (name: string) => ({
+    method: "POST",
+    headers: phone,
+    body: JSON.stringify({
+      name,
+      rules: [{ capability: "notes", sources: { mode: "all", sourceIds: [] } }],
+    }),
+  });
+  expect(await settled(req("/admin/access"))).toBe(200);
+  expect(
+    await settled(req("/admin/access/levels", { method: "POST", headers: phone, body: "{}" })),
+  ).toBe(400);
+  expect(heard).toEqual([]);
+  expect(await settled(req("/admin/access/levels", level("Fictional notes")))).toBeLessThan(300);
+  expect(heard).toEqual(["access"]);
 });
 
 test("transport admission rejects requests before route services run", async () => {

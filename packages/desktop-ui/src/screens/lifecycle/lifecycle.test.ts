@@ -330,7 +330,7 @@ describe("updates", () => {
 
   it("leads from setup to the page of updates when no step is left to take there", async () => {
     const { ui } = await open({ phase: "waiting", mode: "home", pending: "update" });
-    expect(ui.page.props.title).toBe("Omnesis is finishing an update");
+    expect(ui.page.props.title).toBe("An update isn’t finished");
     await ui.act("pending-update");
     expect(ui.page.props.title).toBe("Updates");
   });
@@ -839,6 +839,7 @@ describe("restoring a backup", () => {
     });
     await ui.act("restore-apply");
     expect(commands()).not.toContain("restoreApply");
+    expect(ui.text()).toContain("Omnesis stays stopped until you start it.");
     await ui.act("restore-apply-question", "choose", "confirm");
     app.session.accept(lifecycle.state);
     await ui.settle();
@@ -1200,6 +1201,58 @@ describe("restoring a backup", () => {
     await ui.act("restore-unlock");
     expect(ui.find("restore-apply")).toBeDefined();
     expect(ui.text()).not.toContain("MAPLE");
+  });
+
+  it("goes back to choosing a backup when opening one is cancelled", async () => {
+    const locked = {
+      kind: "desktopRestorePreview",
+      importId: id,
+      status: "needs-recovery-code",
+      needsRecoveryCode: true,
+      hasRecoveryEnvelope: true,
+    };
+    let stop = () => {};
+    const { archive, answers } = backup({
+      restorePreview: (params) =>
+        params!.recoveryCode === undefined
+          ? locked
+          : new Promise((_, reject) => {
+              stop = () => reject(new LifecycleError("CANCELLED", "Cancelled."));
+            }),
+      cancel: () => stop(),
+    });
+    const { ui } = await open(home, restoreScreen, answers);
+    ui.results.set("pickFiles", [archive]);
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-code")).toBeDefined());
+    expect(ui.find("restore-cancel")).toBeUndefined();
+    await ui.act("restore-code", "change", "MAPLE");
+    await ui.act("restore-unlock");
+    expect(ui.find("restore-another")).toBeUndefined();
+    await ui.act("restore-cancel");
+    await vi.waitFor(() => expect(ui.get("restore-choose").props.disabled).toBeFalsy());
+    expect(ui.find("restore-error")).toBeUndefined();
+    expect(ui.get("restore-file").props.title).toBe("Choose a saved backup");
+  });
+
+  it("can be cancelled while it prepares a computer without a library", async () => {
+    let stop = () => {};
+    const { answers } = backup({
+      prepare: () =>
+        new Promise((_, reject) => {
+          stop = () => reject(new LifecycleError("CANCELLED", "Cancelled."));
+        }),
+      cancel: () => stop(),
+    });
+    const { ui } = await open({ phase: "welcome" }, restoreScreen, answers);
+    await ui.act("restore-home", "change", true);
+    expect(ui.find("restore-cancel")).toBeUndefined();
+    await ui.act("restore-prepare");
+    expect(ui.get("restore-progress")).toBeDefined();
+    await ui.act("restore-cancel");
+    await vi.waitFor(() => expect(ui.get("restore-prepare").props.disabled).toBeFalsy());
+    expect(ui.find("restore-error")).toBeUndefined();
+    expect(ui.find("restore-cancel")).toBeUndefined();
   });
 
   it("refuses a plan that keeps no recovery copy", async () => {

@@ -90,12 +90,15 @@ final class DesktopAPIContext: Identifiable {
         return value
     }
 
-    func request<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
-        try await perform { try await $0.request(method, path, body: body) }
+    func request<T: Decodable>(
+        _ method: String, _ path: String, body: [String: Any]? = nil, timeout: TimeInterval = 70
+    ) async throws
+        -> T {
+        try await perform { try await $0.request(method, path, body: body, timeout: timeout) }
     }
 
-    func mutate(_ method: String, _ path: String, body: [String: Any] = [:]) async throws {
-        let _: DesktopAPI.LooseReply = try await request(method, path, body: body)
+    func mutate(_ method: String, _ path: String, body: [String: Any] = [:], timeout: TimeInterval = 70) async throws {
+        let _: DesktopAPI.LooseReply = try await request(method, path, body: body, timeout: timeout)
     }
 
     @discardableResult func run(_ operation: @escaping @MainActor (DesktopAPIContext) async -> Void) -> Task<Void, Never>? {

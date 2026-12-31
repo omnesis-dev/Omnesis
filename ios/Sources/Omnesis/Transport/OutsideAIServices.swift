@@ -7,17 +7,42 @@ import Foundation
 // chosen, and the one setting that lets them receive anything.
 
 extension ModelsOverview {
-    /// Whether any work is given to a service outside the gateway's computer,
-    /// including work this app has no page for and a service that is unavailable now.
-    var usesOutsideServices: Bool {
-        inference.assignments.contains { role, assignment in
-            guard assignmentDisplays[role]?.configured == true,
-                  !["local", "disabled", "unresolved", "replay"].contains(assignment.kind),
-                  assignment.onHost != true else { return false }
-            guard assignment.onHost == nil, let key = assignment.backendKey,
-                  let url = inference.backends[key]?.url else { return true }
-            return !DecisionModelSetup.isLoopback(url)
+    /// The services outside the gateway's computer that work is given to, each named once, including for work this app has
+    /// no page for and a service that is unavailable now. A server the owner added without a known provider is named by its host.
+    var outsideServices: [String] {
+        let listed = capabilities.map(\.role)
+        let roles = listed + inference.assignments.keys.filter { !listed.contains($0) }.sorted()
+        var names: [String] = []
+        for name in roles.compactMap(outsideService) where !names.contains(name) {
+            names.append(name)
         }
+        return names
+    }
+
+    private func outsideService(_ role: String) -> String? {
+        guard let assignment = inference.assignments[role], let display = assignmentDisplays[role], display.configured,
+              !["local", "disabled", "unresolved", "replay"].contains(assignment.kind) else { return nil }
+        let url = assignment.backendKey.flatMap { inference.backends[$0]?.url }
+        guard !(assignment.onHost ?? url.map(DecisionModelSetup.isLoopback) ?? false) else { return nil }
+        if assignment.kind == "typesafe", let typesafe = inference.typesafe, typesafe.selfHosted == true {
+            return Self.host(typesafe.url) ?? display.providerLabel
+        }
+        if assignment.kind == "http", display.providerId == "http" {
+            return Self.host(url) ?? assignment.backendKey ?? display.providerLabel
+        }
+        return display.providerLabel
+    }
+
+    private static func host(_ url: String?) -> String? {
+        url.flatMap { URL(string: $0)?.host }
+    }
+
+    /// Who receives information once the owner allows it.
+    static func outsideServicesQuestion(_ services: [String]) -> String {
+        let names = services.formatted(.list(type: .and))
+        return services.count == 1
+            ? String(localized: "\(names) will receive what its work needs from your library.")
+            : String(localized: "\(names) will receive what their work needs from your library.")
     }
 }
 

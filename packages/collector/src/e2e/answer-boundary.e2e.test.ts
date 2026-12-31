@@ -139,6 +139,15 @@ interface ScriptedSubmission {
   confidence: number;
   findings: ScriptedFinding[];
   rationale: string;
+  reducedAnswer?: string;
+}
+
+/** The parts of a review's envelope these tests assert on. */
+interface ReviewedEnvelope {
+  currentRequest: string;
+  reviewStage: string;
+  approvalAvailable: boolean;
+  candidateAnswer: string;
 }
 
 /** What the scripted reviewer answers one review call with. */
@@ -151,8 +160,8 @@ type ScriptedVerdict =
 interface ScriptedReviewer {
   url: string;
   modelId: string;
-  /** Arm the verdict for one question. */
-  script(question: string, verdict: ScriptedVerdict): void;
+  /** Arm the verdicts for one question: one per call, the last repeating. */
+  script(question: string, ...verdicts: ScriptedVerdict[]): void;
   /** Park the next review of this question until {@link release}. */
   hold(question: string): void;
   release(question: string): void;
@@ -165,6 +174,8 @@ interface ScriptedReviewer {
   submissions(question: string): number;
   /** The privacy policy revision each review of this question was shown, in order. */
   policyRevisions(question: string): readonly string[];
+  /** The envelope of each review of this question, in order, and its raw text. */
+  envelopes(question: string): ReadonlyArray<{ envelope: ReviewedEnvelope; raw: string }>;
   /** Envelopes whose `currentRequest` matched no scripted question. */
   unmatched(): readonly string[];
   closeAllConnections(): void;
@@ -195,13 +206,14 @@ function readBody(req: IncomingMessage): Promise<string> {
  */
 async function startScriptedReviewer(): Promise<ScriptedReviewer> {
   const modelId = "scripted-privacy-reviewer";
-  const rules = new Map<string, ScriptedVerdict>();
+  const rules = new Map<string, ScriptedVerdict[]>();
   const gates = new Map<string, { promise: Promise<void>; open: () => void }>();
   const parked = new Map<string, number>();
   const served = new Map<string, number>();
   const submitted = new Map<string, number>();
   const unmatchedRequests: string[] = [];
   const reviewedRevisions = new Map<string, string[]>();
+  const reviewedEnvelopes = new Map<string, Array<{ envelope: ReviewedEnvelope; raw: string }>>();
   let counter = 0;
 
   const bump = (counters: Map<string, number>, key: string, by: number): void => {
@@ -212,15 +224,21 @@ async function startScriptedReviewer(): Promise<ScriptedReviewer> {
    * The envelope's `currentRequest` — the external question, quoted verbatim —
    * and the revision of the privacy policy the review applies.
    */
-  const envelopeOf = (messages: readonly WireMessage[]): { question: string; revision: string } => {
+  const envelopeOf = (
+    messages: readonly WireMessage[],
+  ): {
+    question: string;
+    revision: string;
+    review?: { envelope: ReviewedEnvelope; raw: string };
+  } => {
     const payload = messages.find((m) => m.role === "user")?.content;
     if (typeof payload !== "string") return { question: "", revision: "" };
     try {
-      const envelope = JSON.parse(payload) as {
-        currentRequest?: unknown;
+      const envelope = JSON.parse(payload) as ReviewedEnvelope & {
         userPolicy?: { revision?: unknown };
       };
       return {
+        review: { envelope, raw: payload },
         question: typeof envelope.currentRequest === "string" ? envelope.currentRequest : "",
         revision:
           typeof envelope.userPolicy?.revision === "string" ? envelope.userPolicy.revision : "",
@@ -269,16 +287,25 @@ async function startScriptedReviewer(): Promise<ScriptedReviewer> {
       }
 
       // A turn carrying a tool result is the reviewer reading back its own
-      // accepted submission; ending it with prose is what closes the session.
-      if (body.messages.some((m) => m.role === "tool")) {
+      // submission. Ending an accepted one with prose closes the session; a
+      // contradictory one is asked for again and takes the next verdict.
+      const toolResult = body.messages.findLast((m) => m.role === "tool")?.content;
+      const sentBack = toolResult?.includes("privacy_review_contradictory") ?? false;
+      if (toolResult !== undefined && !sentBack) {
         json(res, 200, completion(modelId, ++counter, { role: "assistant", content: "Recorded." }));
         return;
       }
 
-      const { question, revision } = envelopeOf(body.messages);
+      const { question, revision, review } = envelopeOf(body.messages);
       bump(served, question, 1);
-      reviewedRevisions.set(question, [...(reviewedRevisions.get(question) ?? []), revision]);
-      const verdict = rules.get(question);
+      if (!sentBack) {
+        reviewedRevisions.set(question, [...(reviewedRevisions.get(question) ?? []), revision]);
+        if (review) {
+          reviewedEnvelopes.set(question, [...(reviewedEnvelopes.get(question) ?? []), review]);
+        }
+      }
+      const armed = rules.get(question);
+      const verdict = armed && armed.length > 1 ? armed.shift() : armed?.[0];
       if (!verdict) {
         unmatchedRequests.push(question);
         json(res, 500, {
@@ -347,7 +374,7 @@ async function startScriptedReviewer(): Promise<ScriptedReviewer> {
   return {
     url: `http://127.0.0.1:${address.port}`,
     modelId,
-    script: (question, verdict) => rules.set(question, verdict),
+    script: (question, ...verdicts) => rules.set(question, verdicts),
     hold: (question) => {
       let open: () => void = () => {};
       const promise = new Promise<void>((resolve) => {
@@ -369,6 +396,7 @@ async function startScriptedReviewer(): Promise<ScriptedReviewer> {
     servedCalls: (question) => served.get(question) ?? 0,
     submissions: (question) => submitted.get(question) ?? 0,
     policyRevisions: (question) => reviewedRevisions.get(question) ?? [],
+    envelopes: (question) => reviewedEnvelopes.get(question) ?? [],
     unmatched: () => unmatchedRequests,
     closeAllConnections: () => server.closeAllConnections(),
     close: () =>
@@ -415,6 +443,26 @@ const ALLOW: ScriptedVerdict = {
     rationale: "Nothing here identifies a person or exceeds the stated purpose.",
   },
 };
+
+/** A verdict that sends the answer on as `reducedAnswer`, to be reviewed again. */
+const reduceTo = (reducedAnswer: string): ScriptedVerdict => ({
+  kind: "submit",
+  review: {
+    decision: "reduce",
+    confidence: 0.95,
+    findings: [
+      {
+        category: "business_detail",
+        detailLevel: "exact",
+        subject: "other_person",
+        disposition: "reduce",
+        description: "A detail the policy says to remove.",
+      },
+    ],
+    rationale: "The rest of the answer may be sent.",
+    reducedAnswer,
+  },
+});
 
 // ── suite ────────────────────────────────────────────────────────────────────
 
@@ -947,7 +995,103 @@ describe("REST Answer boundary — spawned replay gateway", () => {
     expect(reviewer.submissions(TENANCY.question)).toBe(submissionsBefore + 1);
   }, 120_000);
 
-  // Last: it mutates the live assignment and restores it.
+  test('with approval:"never", an answer reduced twice is released as the last text the reviewer allowed, and a follow-up is reviewed against that text only', async () => {
+    const once = "Two fictional suppliers were compared; one of them made a counter-offer.";
+    const twice = "Two fictional suppliers were compared.";
+    const seen = reviewer.envelopes(SUPPLIER.question).length;
+    reviewer.script(SUPPLIER.question, reduceTo(once), reduceTo(twice), ALLOW);
+    const response = await ask(SUPPLIER.question, "reduced_twice_e2e");
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    const released = JSON.parse(body) as {
+      taskId: string;
+      conversationId: string;
+      workflowId: string;
+    };
+    expect(released).toMatchObject({ status: "released_with_reductions", answer: twice });
+    expect(body).not.toContain(SUPPLIER.draft);
+    expect(body).not.toContain(once);
+
+    // Each round reviewed what the round before it produced, and was told
+    // that nobody can be asked.
+    expect(
+      reviewer
+        .envelopes(SUPPLIER.question)
+        .slice(seen)
+        .map(({ envelope }) => [
+          envelope.reviewStage,
+          envelope.approvalAvailable,
+          envelope.candidateAnswer,
+        ]),
+    ).toEqual([
+      ["initial", false, SUPPLIER.draft],
+      ["reduction", false, once],
+      ["reduction", false, twice],
+    ]);
+    expect(rowCount("answer_approvals", released.taskId)).toBe(0);
+    expect(rowCount("answer_releases", released.taskId)).toBe(1);
+    expect(
+      transcript(released.taskId)
+        .filter((message) => message.role === "assistant")
+        .map((message) => message.content),
+    ).toEqual([twice]);
+
+    // The next turn's reviewer is shown the conversation as the caller has it.
+    const followUps = reviewer.envelopes(DELIVERY.question).length;
+    reviewer.script(DELIVERY.question, ALLOW);
+    const followUp = await ask(DELIVERY.question, "reduced_twice_follow_up_e2e", {
+      conversationId: released.conversationId,
+      workflowId: released.workflowId,
+    });
+    expect(followUp.status).toBe(200);
+    expect(await followUp.json()).toMatchObject({ status: "released", answer: DELIVERY.draft });
+    const reviewed = reviewer.envelopes(DELIVERY.question).slice(followUps);
+    expect(reviewed).toHaveLength(1);
+    expect(reviewed[0]!.raw).toContain(twice);
+    expect(reviewed[0]!.raw).not.toContain(once);
+    expect(reviewed[0]!.raw).not.toContain(JSON.stringify(SUPPLIER.draft).slice(1, -1));
+  }, 120_000);
+
+  test("a review whose finding contradicts its decision is sent back once and its correction decides", async () => {
+    const reduced = "The fictional delivery is on its way.";
+    reviewer.script(
+      DELIVERY.question,
+      {
+        kind: "submit",
+        review: {
+          decision: "ask",
+          confidence: 0.95,
+          findings: [
+            {
+              category: "location",
+              detailLevel: "exact",
+              subject: "user",
+              disposition: "deny",
+              description: "A detail the policy says to remove.",
+            },
+          ],
+          rationale: "The detail may not be sent.",
+        },
+      },
+      reduceTo(reduced),
+      ALLOW,
+    );
+    const before = {
+      calls: reviewer.servedCalls(DELIVERY.question),
+      reviews: reviewer.envelopes(DELIVERY.question).length,
+    };
+    const response = await ask(DELIVERY.question, "contradiction_e2e");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "released_with_reductions",
+      answer: reduced,
+    });
+    // Three submissions, two reviews: the correction belongs to the first one.
+    expect(reviewer.servedCalls(DELIVERY.question)).toBe(before.calls + 3);
+    expect(reviewer.envelopes(DELIVERY.question)).toHaveLength(before.reviews + 2);
+  }, 120_000);
+
+  // Last but one: it mutates the live assignment and restores it.
   test("an unresolved reviewer override denies unattended answers instead of falling back to Agent", async () => {
     const setReviewerAssignment = async (value: string): Promise<void> => {
       const { config } = await harness.gatewayJson<{ config: GatewayConfig }>("/admin/config");
@@ -1164,6 +1308,35 @@ describe("REST Answer boundary — spawned replay gateway", () => {
     expect(((await refused.json()) as { code: string }).code).toBe("ACCESS_LEVEL_UNAVAILABLE");
     expect(reviewer.policyRevisions(DELIVERY.question).slice(reviewsBefore)).toHaveLength(2);
   }, 120_000);
+
+  // Last: it restarts the gateway.
+  test("a gateway restarted while an answer is under review releases nothing of it, and answers the next request", async () => {
+    reviewer.script(TENANCY.question, ALLOW);
+    reviewer.hold(TENANCY.question);
+    const interrupted = ask(TENANCY.question, "restart_e2e").then(
+      (response) => response.text(),
+      () => "",
+    );
+    await vi.waitFor(() => expect(reviewer.pending(TENANCY.question)).toBe(1), COUNTER_WAIT);
+    await harness.restartGateway();
+    reviewer.releaseAll();
+    expect(await interrupted).not.toContain(TENANCY.draft);
+    await waitForReviewerAvailable();
+
+    // Whether the shutdown settled the review or the next start did, the
+    // task is over, its candidate is gone and no release was written.
+    const row = taskByRequest("restart_e2e");
+    expect(["denied", "failed"]).toContain(row?.status);
+    expect(row!.candidate_answer).toBeNull();
+    expect(rowCount("answer_releases", row!.id)).toBe(0);
+    expect(rowCount("answer_approvals", row!.id)).toBe(0);
+    const collected = await collect(row!.id);
+    expect(await collected.text()).not.toContain(TENANCY.draft);
+
+    const next = await ask(TENANCY.question, "restart_next_e2e");
+    expect(next.status).toBe(200);
+    expect(await next.json()).toMatchObject({ status: "released", answer: TENANCY.draft });
+  }, 180_000);
 });
 
 /** The abort name a client-side `AbortController` on `fetch` surfaces. */

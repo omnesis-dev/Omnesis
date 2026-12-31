@@ -80,6 +80,8 @@ final class DesktopSourceSettingsFlow {
     }
 
     private var requiredDeviceId: String?
+    /// The computer these settings were opened for has to connect to the library again before they open.
+    private(set) var awaitsReconnection = false
     private(set) var selectedDeviceId: String
     var sharedValues: [String: String] = [:] {
         didSet { forgetProblems(oldValue, sharedValues) }
@@ -123,8 +125,7 @@ final class DesktopSourceSettingsFlow {
     }
 
     var memberParamNames: Set<String> {
-        Set(selectedDescriptor?.memberScopedParamNames ?? [])
-            .union((selectedDescriptor?.params ?? []).filter { $0.scope == "member" }.map(\.name))
+        selectedDescriptor?.memberParamNames ?? []
     }
 
     var sharedParams: [DesktopDescriptor.Param] {
@@ -178,6 +179,7 @@ final class DesktopSourceSettingsFlow {
         try check(current)
         let policy = DesktopSourceActionPolicy(source: row, devices: roster)
         let members = policy.members
+        awaitsReconnection = requiredDeviceId.map(policy.disconnectedMembers.contains) ?? false
         if let requiredDeviceId, !policy.canRepair(requiredDeviceId) {
             throw DesktopAPIError
                 .message(
@@ -198,6 +200,7 @@ final class DesktopSourceSettingsFlow {
         let collector = roster.contains { $0.id == selected && $0.collects }
         if !policy.canRepair(selected) || descriptor == nil || !collector {
             selectedDescriptor = nil
+            omnesisSettings.askedElsewhere = []
             descriptorDeviceId = nil
             snapshot = global
             selectedDeviceId = selected
@@ -219,14 +222,14 @@ final class DesktopSourceSettingsFlow {
             }
             try await api.requireSourceRepair(sourceId, deviceId: selected)
             try check(current)
-            let names = Set(scoped.memberScopedParamNames ?? [])
-                .union((scoped.params ?? []).filter { $0.scope == "member" }.map(\.name))
+            let names = scoped.memberParamNames
             decodingFields = true
             let shared = try parameterValues(global.source.config, fields: (scoped.params ?? []).filter { !names.contains($0.name) })
             let localValues = try parameterValues(local.source.config, fields: (scoped.params ?? []).filter { names.contains($0.name) })
             snapshot = global
             memberSnapshot = local
             selectedDescriptor = scoped
+            omnesisSettings.askedElsewhere = Set((scoped.params ?? []).map(\.name))
             descriptorDeviceId = selected
             selectedDeviceId = selected
             sharedValues = shared

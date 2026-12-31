@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants"],
+  "notNeeded": {
+    "macos": "Already follows an allowed assistant until it signed in and reached the library, and links a connection to its policy.",
+    "linux-windows": "Already follows an allowed assistant until it signed in and reached the library, and links a connection to its policy."
+  }
+}

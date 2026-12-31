@@ -2894,6 +2894,13 @@ enum PreviewMocks {
         return presentation
     }
 
+    static var watchInstructionChangeUnread: WatchInstructionChangePresentation {
+        var presentation = watchInstructionChange
+        presentation.state = WatchInstructionsState(current: nil, change: nil)
+        presentation.unread = true
+        return presentation
+    }
+
     /// The agent asked for another change while the owner read the first one.
     static var watchInstructionChangeSuperseded: WatchInstructionChangePresentation {
         var presentation = watchInstructionChange

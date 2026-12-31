@@ -1,0 +1,7 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "Both already keep a sign-in that runs out soon apart from one that ended, group sign-ins by account and device (reauth-grouping.js, SourceAttention.kt), and read a source again on one device (api.js resyncSource, SourceDetailViewModel.kt).",
+    "android": "Both already keep a sign-in that runs out soon apart from one that ended, group sign-ins by account and device (reauth-grouping.js, SourceAttention.kt), and read a source again on one device (api.js resyncSource, SourceDetailViewModel.kt)."
+  }
+}

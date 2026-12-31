@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
@@ -83,6 +85,8 @@ import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessCapability
 import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.AccessReconnectProposal
+import dev.omnesis.android.ui.common.RereadWhileShown
+import dev.omnesis.android.ui.common.TimeFormat
 import kotlinx.coroutines.delay
 
 /**
@@ -99,6 +103,7 @@ fun AccessAuthorizationScreen(
     vm: AccessAuthorizationViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    RereadWhileShown(state.signIn?.settled == false, pause = 3_000) { vm.followSignIn() }
     val filterSession = vm.filterSession
     val filterNavigation = remember(filterSession) { SourceFilterNavigation() }
     val filterEdit = state.filterEdit
@@ -186,6 +191,7 @@ internal fun AccessAuthorizationContent(
         if (state.completion != null) {
             AuthorizationCompletion(
                 completion = state.completion,
+                signIn = state.signIn?.progress ?: AccessSignInProgress.Unconfirmed,
                 clientName = state.request?.clientName,
                 onClose = onClose,
                 modifier = Modifier.padding(padding),
@@ -286,11 +292,13 @@ internal fun AccessPolicySheetBody(preview: AccessPolicyPreview, modifier: Modif
 @Composable
 private fun AuthorizationCompletion(
     completion: AccessAuthorizationCompletion,
+    signIn: AccessSignInProgress,
     clientName: String?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val approved = completion == AccessAuthorizationCompletion.APPROVED
+    val connected = signIn == AccessSignInProgress.SignedIn || signIn is AccessSignInProgress.Reached
     Column(
         modifier.fillMaxSize().padding(OmSpacing.xl),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.lg),
@@ -298,24 +306,37 @@ private fun AuthorizationCompletion(
     ) {
         Spacer(Modifier.height(OmSpacing.xl))
         Icon(
-            if (approved) Icons.Outlined.CheckCircle else Icons.Outlined.Cancel,
+            if (!approved) Icons.Outlined.Cancel else if (connected) Icons.Outlined.CheckCircle else Icons.Outlined.HourglassEmpty,
             contentDescription = null,
             tint = if (approved) OmTheme.colors.accent else OmTheme.colors.textSecondary,
             modifier = Modifier.size(48.dp),
         )
         Text(
-            stringResource(if (approved) R.string.access_auth_completion_approved_title else R.string.access_auth_completion_denied_title),
+            stringResource(
+                when {
+                    !approved -> R.string.access_auth_completion_denied_title
+                    connected -> R.string.access_sign_in_connected_title
+                    signIn == AccessSignInProgress.Unconfirmed -> R.string.access_sign_in_unconfirmed_title
+                    else -> R.string.access_sign_in_waiting_title
+                },
+            ),
             style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
         )
         Text(
             when {
-                approved && clientName != null -> stringResource(R.string.access_auth_completion_approved_named, clientName)
-                approved -> stringResource(R.string.access_auth_completion_approved_unnamed)
+                approved -> when (signIn) {
+                    AccessSignInProgress.Waiting -> stringResource(R.string.access_sign_in_waiting_body)
+                    AccessSignInProgress.SignedIn -> stringResource(R.string.access_sign_in_signed_in_body)
+                    is AccessSignInProgress.Reached -> stringResource(R.string.access_sign_in_reached_body, TimeFormat.dateTime(signIn.at))
+                    AccessSignInProgress.Unconfirmed -> stringResource(R.string.access_sign_in_unconfirmed_body)
+                }
                 clientName != null -> stringResource(R.string.access_auth_completion_denied_named, clientName)
                 else -> stringResource(R.string.access_auth_completion_denied_unnamed)
             },
             color = OmTheme.colors.textSecondary,
             style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
         )
         Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Text(stringResource(R.string.access_action_done))

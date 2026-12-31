@@ -38,6 +38,14 @@ final class DesktopSourceFlow {
         }
     }
 
+    /// The values chosen under More settings, by name. One left alone has none.
+    var settings: [String: String] = [:] {
+        didSet { forgetProblems(oldValue, settings) }
+    }
+
+    /// Whether the selected computer applies settings while it adds a source.
+    private var appliesSettings = false
+
     var credentials: [String: String] = [:] {
         didSet { forgetProblems(oldValue, credentials) }
     }
@@ -93,6 +101,11 @@ final class DesktopSourceFlow {
     var notices: [AuthSnapshot.Notice] = []
     var pendingMove: DesktopSourceSettingsSnapshot?
     var keptPausedAfterMove = false
+    /// It finished by moving a source here and added none.
+    var moved: Bool {
+        complete && addedAccounts.isEmpty && (movingSource != nil || !moveAttemptedAccounts.isEmpty)
+    }
+
     /// The accounts this setup brought into the library.
     var addedAccounts: [String] = []
     /// The accounts that were there before and are collected with a new sign-in.
@@ -149,6 +162,14 @@ final class DesktopSourceFlow {
         deviceId.isEmpty && !complete && !descriptor.hasCompanionGuide
     }
 
+    /// What the form asks. Signing in again asks for nothing the source already has, and a move only for
+    /// what the new computer keeps for itself: the rest stays as it is for the source.
+    var askedParams: [DesktopDescriptor.Param] {
+        if isRepair { return [] }
+        let params = descriptor.params ?? []
+        return movingSource == nil ? params : params.filter { descriptor.memberParamNames.contains($0.name) }
+    }
+
     /// This Mac collects for the library, but not this source: only other computers can.
     var onlyOthersCollect: Bool {
         guard let local = api.connection.collectorDeviceId, !deviceId.isEmpty else { return false }
@@ -168,6 +189,24 @@ final class DesktopSourceFlow {
     private func requireRepairTarget(_ current: Int) async throws {
         if let repairSourceId { try await api.requireSourceRepair(repairSourceId, deviceId: deviceId) }
         try check(current)
+    }
+
+    /// The settings a new source can be given before its first item, where the computer supports it.
+    var addTimeSettings: [DesktopAddTimeSetting] {
+        guard appliesSettings, targetHostId == nil, movingSource == nil, !isRepair else { return [] }
+        return DesktopAddTimeSetting.offered(by: descriptor)
+    }
+
+    /// Whether the form holds anything to change after a sign-in that stopped.
+    var asksForDetails: Bool {
+        !askedParams.isEmpty || !addTimeSettings.isEmpty
+    }
+
+    private var chosenSettings: [(setting: DesktopAddTimeSetting, value: String)] {
+        addTimeSettings.compactMap { item in
+            let value = (settings[item.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : (item, value)
+        }
     }
 
     private var selectedParams: [String: String] {
@@ -190,7 +229,8 @@ final class DesktopSourceFlow {
         let selected = deviceId
         let roster = try await api.devices()
         try check(current)
-        guard selected == deviceId, roster.contains(where: { $0.id == selected && $0.revokedAt == nil && $0.needsPairing != true }) else {
+        guard selected == deviceId,
+              let host = roster.first(where: { $0.id == selected && $0.revokedAt == nil && $0.needsPairing != true }) else {
             throw DesktopAPIError
                 .message("The selected computer can’t collect this source right now. Make sure it’s on and connected.")
         }
@@ -199,6 +239,7 @@ final class DesktopSourceFlow {
         guard selected == deviceId else { throw CancellationError() }
         // Only the next setup needs the current guide; a sign-in that is under way goes on without it.
         let same = requireUnchanged ? descriptor.withoutCredentialsGuide == fresh.withoutCredentialsGuide : descriptor == fresh
+        appliesSettings = host.capabilities?.sourceSettings == true
         let changed = !same || (descriptorDeviceId != nil && descriptorDeviceId != selected)
         let wasBound = descriptorDeviceId != nil
         if changed {
@@ -290,8 +331,11 @@ final class DesktopSourceFlow {
             guard !descriptor.hasCompanionGuide else { return }
             try await requireRepairTarget(current)
             fieldProblems = try await api.problems(
-                in: params, for: descriptor.params ?? [], descriptorId: descriptor.id, deviceId: deviceId
+                in: params, for: askedParams, descriptorId: descriptor.id, deviceId: deviceId
             ) { try check(current) }
+            for (item, value) in chosenSettings {
+                fieldProblems[item.id] = item.problem(with: value)
+            }
             guard fieldProblems.isEmpty else { return }
             guard try await checkCollectionAccess(current, account: existingAccountId) else { return }
             if try await collectCredentialsIfNeeded(current) { return }
@@ -411,10 +455,7 @@ final class DesktopSourceFlow {
             }
             guard gatewayOrigin != nil
             else {
-                throw DesktopAPIError
-                    .message(
-                        "This provider needs your library’s public address. Connect your Omnesis account in Settings before continuing."
-                    )
+                throw DesktopAPIError.message(Self.needsOmnesisAccount)
             }
         }
         for field in spec.shownFields where credentials[field.name] == nil {
@@ -429,15 +470,18 @@ final class DesktopSourceFlow {
         guard targetHostId == nil, !busy, flowId == nil, deviceId != id else { return }
         // Never send one computer's chosen folders to another computer for validation.
         // Keep the draft available if the person switches back before connecting.
-        let memberNames = Set(descriptor.memberScopedParamNames ?? [])
+        let memberNames = descriptor.memberParamNames
         var next = params
-        for field in descriptor.params ?? [] where field.scope == "member" || memberNames.contains(field.name) {
+        for field in descriptor.params ?? [] where memberNames.contains(field.name) {
             if field.type == "path" || descriptor.listSetting(for: field)?.of?.kind == "path" {
                 pathDrafts[deviceId, default: [:]][field.name] = next.removeValue(forKey: field.name)
             }
         }
         next.merge(pathDrafts.removeValue(forKey: id) ?? [:]) { _, restored in restored }
         params = next
+        for item in addTimeSettings where item.setting.kind == "path" || item.setting.of?.kind == "path" {
+            settings[item.id] = nil
+        }
         deviceId = id
         credentials = [:]
         credentialsCollected = false
@@ -467,7 +511,7 @@ final class DesktopSourceFlow {
                     throw DesktopAPIError.message("Your library’s public address is not available yet.")
                 }
                 problems[field.name] = if value.isEmpty {
-                    field.required == false ? nil : "Enter \(field.label.lowercased())."
+                    field.required == false ? nil : "Enter the \(DesktopSourceText.fieldInSentence(field.label))."
                 } else {
                     SourceValidation.problem(value, pattern: field.pattern, hint: field.patternHint, label: field.label)
                 }
@@ -603,18 +647,22 @@ final class DesktopSourceFlow {
                     pendingMove = settings
                     return
                 }
-                let localNames = Set(descriptor.memberScopedParamNames ?? [])
-                    .union((descriptor.params ?? []).filter { $0.scope == "member" }.map(\.name))
-                let memberParams = params.filter { localNames.contains($0.key) }
+                let memberParams = params.filter { descriptor.memberParamNames.contains($0.key) }
                 var body: [String: Any] = ["deviceId": deviceId]
                 if !memberParams.isEmpty { body["memberConfig"] = ["params": memberParams] }
                 try await api.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: body)
             } else {
                 if movingSource !=
                     nil { throw DesktopAPIError.message("This source was removed in the meantime. Add it again from Sources.") }
-                try await api.mutate("POST", "admin/sources/add", body: [
-                    "descriptorId": descriptor.id, "deviceId": deviceId, "accountIds": [account], "params": selectedParams,
-                ])
+                var params = selectedParams, kept: [String: Any] = [:]
+                for (item, value) in chosenSettings {
+                    if item.omnesis { kept[item.id] = item.wireValue(value) } else { params[item.id] = value }
+                }
+                var body: [String: Any] = [
+                    "descriptorId": descriptor.id, "deviceId": deviceId, "accountIds": [account], "params": params,
+                ]
+                if !kept.isEmpty { body["settings"] = kept }
+                try await api.mutate("POST", "admin/sources/add", body: body)
                 addedAccounts.append(account)
             }
         }
@@ -644,27 +692,10 @@ final class DesktopSourceFlow {
         do {
             try await bindSelectedDescriptor(current, requireUnchanged: true)
             guard try await checkCollectionAccess(current, account: pendingMove.source.accountId) else { return }
-            let memberNames = Set(descriptor.memberScopedParamNames ?? [])
-                .union((descriptor.params ?? []).filter { $0.scope == "member" }.map(\.name))
-            let sharedFields = (descriptor.params ?? []).filter { !memberNames.contains($0.name) }
             var body: [String: Any] = try [
                 "deviceId": deviceId, "expectedRevision": pendingMove.checkedRevision(),
             ]
-            if !sharedFields.isEmpty {
-                var config = (pendingMove.source.config ?? [:]).mapValues(\.jsonValue)
-                var shared: [String: Any] = [:]
-                if let existing = pendingMove.source.config?["params"] {
-                    guard let object = existing.objectValue
-                    else { throw DesktopAPIError.message("The source settings need repair before moving it.") }
-                    shared = object.mapValues(\.jsonValue)
-                }
-                for field in sharedFields {
-                    shared[field.name] = params[field.name] ?? ""
-                }
-                config["params"] = shared
-                body["config"] = config
-            }
-            let local = params.filter { memberNames.contains($0.key) }
+            let local = params.filter { descriptor.memberParamNames.contains($0.key) }
             if !local.isEmpty { body["memberConfig"] = ["params": local] }
             try check(current)
             moveAttemptedAccounts.insert(pendingMove.source.accountId)
@@ -765,6 +796,11 @@ final class DesktopSourceFlow {
         let parts = [said, remedy.flatMap { said?.contains($0) == true ? nil : $0 }].compactMap { $0 }.filter { !$0.isEmpty }
         guard !parts.isEmpty else { return "The provider didn’t accept the details you entered." }
         return parts.map { ".!?…".contains($0.suffix(1)) ? $0 : "\($0)." }.joined(separator: " ")
+    }
+
+    /// The sign-in is over, whether or not the source could be added with it.
+    var signInEnded: Bool {
+        ["error", "completed"].contains(auth?.state ?? "")
     }
 
     /// The person turned the request down at the provider.
@@ -1079,6 +1115,18 @@ final class DesktopSourceFlow {
         await begin()
     }
 
+    /// Back to the form with what was typed, once a sign-in stopped.
+    func startOver() async {
+        guard isCurrentAPI?() != false else { return }
+        let expected = generation + 1
+        await leave()
+        guard generation == expected else { return }
+        needsCredentials = false
+        accounts = []
+        selectedAccounts = []
+        error = nil
+    }
+
     /// Leaves the page: a sign-in under way ends, and what was typed is there when the page opens again.
     func leave() async {
         credentialsCollected = false
@@ -1107,6 +1155,9 @@ final class DesktopSourceFlow {
         if clearCredentials { credentials = [:]
             for field in descriptor.params ?? [] where field.type == "secret" {
                 params.removeValue(forKey: field.name)
+            }
+            for item in addTimeSettings where item.setting.kind == "secret" {
+                settings[item.id] = nil
             }
             credentialsCollected = false
         }
@@ -1181,6 +1232,9 @@ extension DesktopSourceFlow {
     static let nothingConnected = "Nothing was connected."
     static let notConnected = "The provider ended the sign-in without giving access. Nothing was connected. Try again."
     static let otherAddress = "That isn’t the address this sign-in ended on. Copy it from the last page and paste it again."
+    static let needsOmnesisAccount =
+        "This provider needs an address of your library that works on the internet. "
+            + "Connect your Omnesis account in Settings, then come back."
     static let returnPages = DesktopSignInCatcher.Pages(
         done: DesktopSignInPage(title: "You can close this page", text: "Omnesis has what it needs. Go back to the app to finish."),
         refused: DesktopSignInPage(title: "Access was not given", text: "Nothing was connected. Go back to Omnesis to try again.")

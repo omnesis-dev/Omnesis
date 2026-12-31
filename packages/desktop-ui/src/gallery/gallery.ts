@@ -937,6 +937,7 @@ export class Gallery {
       {
         name: "gallery-transcript",
         conversation: "race",
+        atAnswer: true,
         onReachStart: this.#log("transcript reachStart"),
       },
       ui.userMessage({

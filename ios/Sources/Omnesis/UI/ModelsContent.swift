@@ -19,6 +19,8 @@ struct ModelsContent: View {
     var pictureWork: PictureWork?
     /// The work waiting for each model (empty from a gateway that does not say).
     var pending: [ModelPending] = []
+    /// The capabilities whose model was just chosen and is still loading.
+    var starting: Set<String> = []
     /// Assign a model to a role, and for one that describes pictures say
     /// whether it also describes those already kept; returns the banner text
     /// or throws.
@@ -39,8 +41,8 @@ struct ModelsContent: View {
     var onLoadRecent: (String) async -> [RecentModelEntry] = { _ in [] }
     /// Let AI services outside the library's computer receive information, or stop them.
     var onAllowOutsideServices: (Bool) async throws -> Void = { _ in }
-    /// Reload the overview after the Decision model sheet changed the config.
-    var onReload: () async -> Void = {}
+    /// The Decision model sheet changed the config: reload the overview.
+    var onDecisionChanged: (DecisionModelChange) async -> Void = { _ in }
     /// Optional deep link that opens one capability's picker on arrival.
     /// Unknown/withheld capabilities safely leave the list up.
     var initialPickerRole: String?
@@ -82,7 +84,7 @@ struct ModelsContent: View {
             .groupedRows()
             // A gateway that does not report the setting has no switch.
             if let allowed = overview.inference.allowRemoteInference {
-                OutsideAIServicesSection(allowed: allowed, inUse: overview.usesOutsideServices, onChange: onAllowOutsideServices)
+                OutsideAIServicesSection(allowed: allowed, services: overview.outsideServices, onChange: onAllowOutsideServices)
             }
         }
         .groupedPage()
@@ -100,7 +102,7 @@ struct ModelsContent: View {
     @ViewBuilder
     private func sheet(_ cap: CapabilityMeta) -> some View {
         if cap.backendFamily == DecisionModelSetup.backendFamily {
-            DecisionModelSheet(overview: overview, onChanged: onReload)
+            DecisionModelSheet(overview: overview, starting: starting.contains(cap.role), onChanged: onDecisionChanged)
         } else {
             ModelPickerSheet(
                 cap: cap,
@@ -110,6 +112,7 @@ struct ModelsContent: View {
                 imageDescriptions: imageDescriptions,
                 pictureWork: PictureModelSections.serves(cap.role) ? pictureWork : nil,
                 pending: pending(for: cap),
+                starting: starting.contains(cap.role),
                 currentlyConfigured: cap.defaultsToAgent
                     ? !cap.followsAgent(in: overview)
                     : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
@@ -176,6 +179,7 @@ struct ModelsContent: View {
             cap: cap,
             overview: overview,
             progress: progress(of: cap),
+            starting: starting.contains(cap.role),
             configurable: configurable
         )
         if configurable {
@@ -242,17 +246,18 @@ private struct ModelCapabilityRow: View {
     let overview: ModelsOverview
     /// How far it has got through what it works on, when it says.
     var progress: String?
+    var starting = false
     /// False for a role this app cannot configure.
     let configurable: Bool
 
     var body: some View {
-        let status = ModelManagement.capabilityStatus(cap, overview: overview)
+        let status = ModelManagement.capabilityStatus(cap, overview: overview, starting: starting)
         GroupedRow(
             title: cap.localizedTitle,
             caption: status.model,
             symbol: ModelCapabilityIcon.symbol(cap.icon),
             value: status.word,
-            valueColor: status.state == .warn ? Theme.warning : Theme.textSecondary,
+            valueColor: status.state == .warn && !status.starting ? Theme.warning : Theme.textSecondary,
             shield: status.confidential ? .caption : nil,
             detail: lines([
                 status.state == .off ? nil : ModelManagement.capabilitySummary(cap, overview: overview),

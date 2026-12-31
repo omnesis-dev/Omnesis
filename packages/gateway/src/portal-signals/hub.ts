@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Tells open portals, at once, that something waiting for the owner changed.
+ * Tells open portals, at once, that something the owner decides on changed.
  *
  * A signal names a topic and carries nothing else: the portal re-reads that
  * topic's list through its ordinary authenticated route, so the stream never
@@ -20,11 +20,13 @@ import { createLogger } from "@omnesis/core";
 const log = createLogger("gateway:portal-signals");
 
 /**
- * What can be waiting for the owner, by where the portal shows it.
+ * What the owner decides on, by where the portal shows it.
  *
  * - `devices`: a device asking to join (a sign-in through the cloud relay, or a
  *   collector on the owner's Tailscale network).
- * - `access`: an agent asking for access over MCP.
+ * - `access`: an agent asking for access over MCP, and what agents may read: the
+ *   connections, access levels and privacy policies an open editor compares its
+ *   draft with.
  * - `answers`: an answer held for the owner's approval.
  * - `watches`: a watch an agent asked to set up.
  */

@@ -28,15 +28,21 @@ export function formatDate(value, options = { month: "short", day: "numeric" }) 
   return new Date(value).toLocaleDateString(getLocale(), options);
 }
 
-/** A time of day in the active language, e.g. "14:05" or "2:05 PM". */
-export function formatTime(value, options = { hour: "2-digit", minute: "2-digit" }) {
-  return new Date(value).toLocaleTimeString(getLocale(), options);
+/** The clock of this browser's own region, which the portal's language does not say: English alone would mean 12 hours. */
+export function deviceHourCycle() {
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle;
+}
+
+/** A time of day in the active language, on the browser's clock: "14:05" or "02:05 PM". */
+export function formatTime(value, options = { hour: "2-digit", minute: "2-digit" }, hourCycle = deviceHourCycle()) {
+  return new Date(value).toLocaleTimeString(getLocale(), { hourCycle, ...options });
 }
 
 /** A date and time of day in the active language, with the year when it is not this one. */
-export function formatDateTime(value, now = Date.now()) {
+export function formatDateTime(value, now = Date.now(), hourCycle = deviceHourCycle()) {
   const at = new Date(value);
   return at.toLocaleString(getLocale(), {
+    hourCycle,
     ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
     day: "numeric",
     month: "short",

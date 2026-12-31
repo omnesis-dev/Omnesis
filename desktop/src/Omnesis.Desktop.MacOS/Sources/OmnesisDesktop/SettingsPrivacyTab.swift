@@ -21,9 +21,18 @@ struct DesktopPrivacySettingsView: View {
         _overview = State(initialValue: initialOverview)
     }
 
+    /// Work that a service outside the library's computer does.
+    struct Service {
+        let title: String
+        let provider: String
+        /// What it may receive now.
+        let detail: String
+        let confidential: Bool
+    }
+
     /// Only some assignment kinds carry onHost. Include services for roles that the
     /// Mac cannot edit, too. A configured service may be unavailable or turned off.
-    static func services(_ overview: ModelsOverview) -> [(title: String, detail: String)] {
+    static func services(_ overview: ModelsOverview) -> [Service] {
         let assignments = overview.inference.assignments
         let visible = DesktopAIRolePresentation.visible(overview).map(\.role)
         let roles = visible + assignments.keys.filter { !visible.contains($0) }.sorted()
@@ -39,10 +48,20 @@ struct DesktopPrivacySettingsView: View {
                 DesktopAIRolePresentation.presentation(for: $0).title
             } ?? "Other AI tasks"
             let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
-            if overview.inference.allowRemoteInference == false { return (title, "\(provider) · Remote AI is off") }
-            if assignment.available == false { return (title, "\(provider) · Unavailable") }
-            return (title, "May send information to \(provider)")
+            let detail = if overview.inference.allowRemoteInference == false { "\(provider) · Remote AI is off" }
+                else if assignment.available == false { "\(provider) · Unavailable" }
+                else { "May send information to \(provider)" }
+            return Service(title: title, provider: provider, detail: detail, confidential: display.confidential)
         }
+    }
+
+    /// Who receives information once the owner allows it, each named once.
+    static func question(_ providers: [String]) -> String {
+        var names: [String] = []
+        for provider in providers where !names.contains(provider) {
+            names.append(provider)
+        }
+        return "\(names.formatted(.list(type: .and))) will receive what \(names.count == 1 ? "its" : "their") work needs from your library."
     }
 
     var body: some View {
@@ -64,7 +83,10 @@ struct DesktopPrivacySettingsView: View {
                             ForEach(details, id: \.self) { detail in
                                 if detail != details.first { DesktopRowSeparator() }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(detail).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                                        Text(detail).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                                        if groups[detail, default: []].contains(where: \.confidential) { DesktopPrivateMark() }
+                                    }
                                     Text(groups[detail, default: []].map(\.title).joined(separator: " · "))
                                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                                 }
@@ -88,11 +110,11 @@ struct DesktopPrivacySettingsView: View {
             Button("Allow") { saveRemote(true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The AI services you chose will receive what their work needs from your library.")
+            Text(Self.question(overview.map(Self.services)?.map(\.provider) ?? []))
         }
     }
 
-    private func remoteSwitch(_ allowed: Bool, services: [(title: String, detail: String)]) -> some View {
+    private func remoteSwitch(_ allowed: Bool, services: [Service]) -> some View {
         let shown = choosing ?? allowed
         return DesktopRowGroup {
             DesktopSettingsRow(
@@ -104,7 +126,7 @@ struct DesktopPrivacySettingsView: View {
                 Toggle("Use AI services outside your library’s computer", isOn: Binding(get: { shown }, set: { allow in
                     if allow, !services.isEmpty { confirmingRemote = true } else { saveRemote(allow) }
                 }))
-                .toggleStyle(.switch).labelsHidden()
+                .desktopSwitch().labelsHidden()
                 .disabled(choosing != nil || context == nil)
                 .accessibilityIdentifier("privacy-remote")
             }

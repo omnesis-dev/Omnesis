@@ -31,6 +31,7 @@ import SwiftUI
 struct AgentConversationsList: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     /// Whether the surface holding the list is on screen; the keyboard goes when it is not.
     var isShowing = true
     var onSelect: (ConversationSummary) -> Void
@@ -52,6 +53,13 @@ struct AgentConversationsList: View {
             if !showing { searchFocused = false }
         }
         .task { await store.agent.refreshConversations() }
+        .task(id: followsAnswers) {
+            if followsAnswers { await store.agent.followAnswersElsewhere() }
+        }
+    }
+
+    private var followsAnswers: Bool {
+        isShowing && scenePhase == .active && store.agent.hasAnswersElsewhere
     }
 
     @ViewBuilder
@@ -123,7 +131,7 @@ struct AgentConversationsList: View {
             .contentShape(Rectangle())
             .onTapGesture { select(item) }
             .accessibilityElement(children: .combine)
-            .accessibilityValue(unreadForDisplay(item) ? "Unread" : "")
+            .accessibilityValue(state(of: item))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { select(item) }
             .contextMenu {
@@ -145,6 +153,11 @@ struct AgentConversationsList: View {
                     }
                 }
             }
+    }
+
+    private func state(of item: ConversationSummary) -> String {
+        if store.agent.isAnswering(item.sessionId) { return String(localized: "Answer being written") }
+        return unreadForDisplay(item) ? "Unread" : ""
     }
 
     private var searchText: Binding<String> {
@@ -236,7 +249,9 @@ extension AgentConversationsList {
             // An indicator gutter, present on every row so the titles share one
             // left edge whether or not the row is unread.
             ZStack {
-                if unreadForDisplay(item) {
+                if store.agent.isAnswering(item.sessionId) {
+                    ProgressView().controlSize(.mini).tint(Theme.accent).scaleEffect(0.7)
+                } else if unreadForDisplay(item) {
                     Circle()
                         .fill(Theme.accent)
                         .frame(width: 6, height: 6)

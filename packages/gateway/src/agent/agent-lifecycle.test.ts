@@ -781,6 +781,8 @@ describe("AgentLifecycle", () => {
     expect(lifecycle.routeDeps.agentService).toBeUndefined();
     expect(lifecycle.routeDeps.agentConfig.backend).toBe("unresolved");
     expect(lifecycle.routeDeps.disabledReason).toContain("Agent unresolved");
+    // Clients read this field as the code of a failed turn, which knows only the one value.
+    expect(lifecycle.routeDeps.disabledCode).toBeUndefined();
     // Fail-loud: the disabling line is an error, naming why it's unresolved.
     expect(errorSpy).toHaveBeenCalled();
     const errorMsg = errorSpy.mock.calls.map((c) => String(c[0])).join("\n");

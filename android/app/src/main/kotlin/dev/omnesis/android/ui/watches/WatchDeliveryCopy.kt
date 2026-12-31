@@ -19,14 +19,12 @@ import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.transport.dto.WatchRestampReport
 import dev.omnesis.android.transport.dto.WatchRoute
 import dev.omnesis.android.transport.dto.WatchRouteTest
+import dev.omnesis.android.transport.phoneTime
 import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.privacy.externalAgentNarrativeName
 import dev.omnesis.android.ui.privacy.watchActivityDisplay
 import java.text.NumberFormat
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /*
  * Where a watch's firings go and what became of each, in the words the portal uses. The gateway
@@ -39,10 +37,7 @@ internal enum class WatchCopyTone { GOOD, ATTENTION, BAD, NEUTRAL }
 
 internal data class WatchDeliveryLine(val label: String, val tone: WatchCopyTone, val detail: String? = null)
 
-private val TIME_OF_DAY = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-
-internal fun watchTimeOfDay(epochMillis: Long): String =
-    TIME_OF_DAY.format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()))
+internal fun watchTimeOfDay(epochMillis: Long): String = phoneTime(Instant.ofEpochMilli(epochMillis))
 
 /** The connected app a watch belongs to; null for the owner's own watch. */
 internal fun watchAppName(agent: PrivacyExternalAgentIdentity?, disclosure: WatchDisclosureDto?): String? =

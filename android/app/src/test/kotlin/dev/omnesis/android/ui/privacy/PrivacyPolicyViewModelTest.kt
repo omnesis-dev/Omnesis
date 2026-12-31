@@ -96,6 +96,28 @@ class PrivacyPolicyViewModelTest {
         assertNull(vm.state.value.draft)
     }
 
+    @Test fun aPolicyChangedElsewhereIsNoticedWhileItIsEditedButNotUnderAReview() {
+        val vm = open()
+        vm.edit()
+        vm.write("mine")
+        gateway.saved = gateway.saved.copy(policy = "theirs", revision = "r2")
+        vm.reread()
+        assertTrue(vm.state.value.draftIsStale)
+        assertEquals("mine", vm.state.value.editedText)
+        vm.review()
+        gateway.saved = gateway.saved.copy(policy = "theirs again", revision = "r3")
+        vm.reread()
+        assertEquals("r2", vm.state.value.policy?.revision)
+    }
+
+    @Test fun aRereadThatFailsSaysNothing() {
+        val vm = open()
+        gateway.readFailure = GatewayException.Network(IOException("gone"))
+        vm.reread()
+        assertNull(vm.state.value.error)
+        assertEquals("old", vm.state.value.policy?.policy)
+    }
+
     @Test fun aSaveWhoseAnswerWasLostIsRecognisedOnTheNextTry() {
         val vm = open()
         vm.write("mine")

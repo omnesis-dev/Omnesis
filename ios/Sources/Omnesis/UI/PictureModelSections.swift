@@ -123,7 +123,7 @@ struct ImageDescriptionProgressRows: View {
                 if status.state == .unavailable {
                     // The waiting work already counts what is done.
                     if status.images > 0, pending?.progress == nil { Text(PictureCopy.described(status.described)) }
-                    if let reason = status.reason { Text(reason) }
+                    if let reason = status.plainReason { Text(reason) }
                 }
                 if status.again > 0 { Text(PictureCopy.againKeeps) }
                 if status.nothing > 0 { Text(PictureCopy.nothingToSay(status.nothing)) }

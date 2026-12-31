@@ -347,10 +347,14 @@
     <string name="access_auth_policy_sheet_untitled">Politique de confidentialité</string>
     <string name="access_auth_policy_sheet_note">Les réponses à cet agent sont examinées selon cette politique avant d’être communiquées.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Accès accordé</string>
+    <string name="access_sign_in_waiting_title">Autorisation enregistrée. Terminez la connexion depuis votre assistant.</string>
+    <string name="access_sign_in_waiting_body">Revenez à sa fenêtre de connexion. Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis.</string>
+    <string name="access_sign_in_connected_title">Connecté</string>
+    <string name="access_sign_in_signed_in_body">Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis.</string>
+    <string name="access_sign_in_reached_body">Il a accédé à votre bibliothèque pour la dernière fois le %1$s. Cela confirme une connexion, pas une réponse ni que l’assistant est en ligne.</string>
+    <string name="access_sign_in_unconfirmed_title">Autorisation enregistrée</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis n’a pas pu confirmer que l’assistant s’est connecté. Terminez dans sa fenêtre de connexion si elle est encore ouverte.</string>
     <string name="access_auth_completion_denied_title">Demande refusée</string>
-    <string name="access_auth_completion_approved_named">%1$s peut maintenant terminer la connexion.</string>
-    <string name="access_auth_completion_approved_unnamed">L’app demandeuse peut maintenant terminer la connexion.</string>
     <string name="access_auth_completion_denied_named">Aucun accès n’a été accordé à %1$s.</string>
     <string name="access_auth_completion_denied_unnamed">Aucun accès n’a été accordé à l’app demandeuse.</string>
 
@@ -390,6 +394,12 @@
     <string name="document_access_cannot_read">Ne peut pas lire</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s : %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">Cette personne n’est plus dans votre bibliothèque</string>
+    <string name="page_unavailable_person_detail">Elle a peut-être été supprimée ou fusionnée. Recherchez-la à nouveau dans Personnes.</string>
+    <string name="page_unavailable_document_title">Ce document n’est plus dans votre bibliothèque</string>
+    <string name="page_unavailable_document_detail">Il a peut-être été supprimé, ou sa source retirée.</string>
+    <string name="page_unavailable_owner_title">Seul le propriétaire de la bibliothèque peut le vérifier</string>
+    <string name="page_unavailable_owner_detail">Ouvrez ce document sur l’ordinateur qui conserve votre bibliothèque pour voir qui peut le lire.</string>
     <string name="document_filter_details_title">Détails du filtre</string>
     <string name="document_filter_none">Aucun</string>
     <string name="document_filter_not_recorded">Non enregistré</string>
@@ -413,8 +423,10 @@
     <string name="watch_instruction_change_already_decided">Cette modification a déjà été tranchée.</string>
     <string name="watch_instruction_change_superseded">L’agent a depuis demandé une autre modification. Voici celle qui attend.</string>
     <string name="watch_instruction_change_not_saved">Impossible d’enregistrer votre décision. Actualisez et réessayez.</string>
+    <string name="watch_instruction_change_unread">Impossible de charger les consignes de la watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s veut changer ce que fait une watch quand elle se déclenche</string>
     <string name="privacy_watch_waiting_for_you">Vous attend</string>
+    <string name="privacy_answers_waiting_error">Impossible de charger les réponses qui vous attendent : %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="one">Une watch vous attend</item>
         <item quantity="other">%d watches vous attendent</item>
@@ -791,7 +803,9 @@
     <string name="access_guide_another">Connecter une autre machine</string>
     <string name="access_guide_another_detail">Un appareil agent distinct, pour une machine pas encore connectée.</string>
     <string name="access_guide_antigravity_note">Exécutez ensuite /mcp dans la CLI Antigravity, sélectionnez omnesis et choisissez Authenticate. Après avoir approuvé dans le navigateur, copiez le code affiché et collez-le dans Antigravity.</string>
+    <string name="access_guide_arrival_allowed">Autorisation enregistrée pour %1$s.</string>
     <string name="access_guide_arrival_connected">%1$s est connecté.</string>
+    <string name="access_guide_arrival_finish">Revenez à sa fenêtre de connexion pour terminer la connexion.</string>
     <string name="access_guide_arrival_request">%1$s demande à se connecter.</string>
     <string name="access_guide_block_home">%1$s ne peut pas se connecter via votre réseau domestique.</string>
     <string name="access_guide_block_home_remedy">Exécutez-le plutôt sur l’ordinateur du gateway, où aucun certificat n’est nécessaire, ou atteignez ce gateway depuis l’extérieur.</string>
@@ -1565,6 +1579,7 @@
     <string name="document_date_after">après</string>
     <string name="document_date_since">depuis</string>
     <string name="document_date_until">jusqu’à</string>
+    <string name="conversations_answering">Réponse en cours de rédaction</string>
     <string name="conversations_search">Rechercher des conversations</string>
     <string name="conversations_search_clear">Effacer la recherche</string>
     <string name="conversations_searching">Recherche…</string>
@@ -2451,6 +2466,7 @@
     <string name="models_health_footer">Cet avertissement disparaît après une requête réussie ou lorsque le modèle change.</string>
     <string name="models_in_use">En cours d’utilisation</string>
     <string name="models_unavailable">Indisponible</string>
+    <string name="models_starting">Démarrage</string>
     <string name="models_recently_used">Utilisés récemment</string>
     <string name="models_providers">Fournisseurs</string>
     <string name="models_no_providers">Rien ne peut encore remplir ce rôle. Ajoutez un backend ou installez un modèle local.</string>
@@ -2638,13 +2654,19 @@
     <string name="agent_failure_timeout">Votre modèle d’IA a mis trop de temps à répondre. Réessayez ou choisissez un autre modèle.</string>
     <string name="agent_failure_connection_cut">La connexion à votre modèle d’IA a été coupée. Reposez la question.</string>
     <string name="agent_failure_other">Omnesis n’a pas pu terminer cette réponse. Reposez la question.</string>
+    <string name="model_reason_service_removed">Le service utilisé pour cela a été supprimé. Choisissez un autre modèle.</string>
+    <string name="model_reason_key_missing">La clé de ce service est manquante. Ajoutez-la de nouveau ou choisissez un autre modèle.</string>
+    <string name="model_reason_not_downloaded">Ce modèle n’est pas téléchargé. Téléchargez-le ou choisissez un autre modèle.</string>
+    <string name="model_reason_outside_off">Cela nécessite un service d’IA externe, et ces services sont désactivés. Activez-les ou choisissez un autre modèle.</string>
     <string name="outside_ai_title">Utiliser des services d’IA hors de l’ordinateur de votre bibliothèque</string>
     <string name="outside_ai_on">Les services que vous avez choisis reçoivent ce dont ils ont besoin pour leur travail.</string>
     <string name="outside_ai_off">Rien n’est envoyé à un service d’IA. Le travail qui en a besoin est ignoré.</string>
     <string name="outside_ai_section">Services d’IA externes</string>
     <string name="outside_ai_footer">La recherche fonctionne sans aucun service d’IA.</string>
     <string name="outside_ai_confirm_title">Envoyer des informations à des services d’IA ?</string>
-    <string name="outside_ai_confirm_message">Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
+    <string name="outside_ai_confirm_one">%1$s recevra de votre bibliothèque ce dont il a besoin pour son travail.</string>
+    <string name="outside_ai_confirm_many">%1$s recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
     <string name="outside_ai_allow">Autoriser</string>
     <string name="outside_ai_save_failed">Omnesis n’a pas pu enregistrer ce choix. Réessayez.</string>
+    <string name="document_timeline_failed">Impossible de charger la chronologie</string>
 </resources>

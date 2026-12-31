@@ -23,7 +23,7 @@ import { paramShape, settingShape, sourceField, type FieldShape } from "./fields
 import { spokenError } from "./health.js";
 import { deviceName, thisCollector } from "./identity.js";
 import { prose } from "./prose.js";
-import { matches } from "./settings-editing.js";
+import { fieldInSentence, matches } from "./settings-editing.js";
 import type { ReturnWay } from "@omnesis/core";
 import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
@@ -546,7 +546,13 @@ export class SignIn extends Model {
         name: "source-auth-expired",
         kind: "attention",
         title: "This step expired",
-        message: "Go back and start again to get a new one.",
+        message: "Start again to get a new one.",
+        actions: ui.button({
+          name: "source-auth-start-again",
+          title: "Start Again",
+          style: "suggested",
+          onActivate: () => this.#startOver([]),
+        }),
       });
     }
     switch (asked.kind) {
@@ -925,7 +931,7 @@ export class SignIn extends Model {
     for (const { name, shape, pattern, patternHint } of this.#asked(asked)) {
       const value = (this.#answers.get(name) ?? "").trim();
       if (value !== "" && !matches(pattern, value)) {
-        this.#wrong.set(name, patternHint ?? `Check ${shape.label.toLowerCase()}.`);
+        this.#wrong.set(name, patternHint ?? `Check ${fieldInSentence(shape.label)}.`);
       }
     }
     this.changed();

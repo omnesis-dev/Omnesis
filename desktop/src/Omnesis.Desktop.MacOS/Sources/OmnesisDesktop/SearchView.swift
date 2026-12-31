@@ -55,6 +55,11 @@ struct DesktopSearchView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The person's words with a filter for each chosen source. A source alone lists what it holds.
+    private var request: String {
+        Self.request(query: trimmedQuery, types: selectedTypes)
+    }
+
     /// Source families the library holds, by name.
     private var sourceTypes: [DesktopSourceIdentity] {
         var seen = Set<String>()
@@ -79,24 +84,13 @@ struct DesktopSearchView: View {
         .background(DesktopTheme.canvas)
         .navigationTitle("Search")
         .onAppear { searchFocused = true }
+        .onChange(of: store.deletedDocuments) { results.removeAll { store.deletedDocuments.contains($0.documentId) } }
         .onChange(of: trimmedQuery) {
-            if trimmedQuery.isEmpty {
-                searchAttempt = nil
-                searchTask?.cancel()
-                searching = false
-                results = []
-                completedQuery = nil
-                paging = nil
-                notices = []
-                imageMatches = nil
-                imagesOnly = false
-                diagnostics = nil
-                error = nil
-            }
+            if trimmedQuery.isEmpty { reset() }
         }
         .onChange(of: store.imageUnderstanding) {
             // The library finds pictures, or stops finding them, by what they show.
-            if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
+            if completedQuery != nil || searching, !request.isEmpty { submit() }
         }
         .task(id: context?.id) {
             readiness = nil
@@ -121,7 +115,7 @@ struct DesktopSearchView: View {
                 )
                 Button("Search", action: submit)
                     .buttonStyle(DesktopButtonStyle(primary: true))
-                    .disabled(searching || trimmedQuery.isEmpty)
+                    .disabled(searching || request.isEmpty)
                     .accessibilityIdentifier("library-search-submit")
             }
             HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -216,6 +210,8 @@ struct DesktopSearchView: View {
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 .accessibilityIdentifier("library-search-error")
             Spacer(minLength: 0)
+            Button("Try Again") { submit(imagesOnly: imagesOnly) }
+                .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("search-retry")
         }
         .padding(DesktopDesignTokens.Space.regular)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
@@ -263,13 +259,15 @@ struct DesktopSearchView: View {
         submit()
     }
 
-    private func nothingFound(_ query: String) -> some View {
+    @ViewBuilder private func nothingFound(_ query: String) -> some View {
+        let onlyPictures = store.imageUnderstanding && !imagesOnly && (imageMatches ?? 0) > 0
+        pictureMatches
         DesktopEmptyState(
             symbol: "text.magnifyingglass",
-            title: "No results for “\(query)”",
+            title: query.isEmpty ? "Nothing in these sources yet" : onlyPictures ? "Only pictures match “\(query)”" : "No results for “\(query)”",
             message: Self.nothingAdvice(notices, filtered: !selectedTypes.isEmpty)
         ) {
-            if !selectedTypes.isEmpty {
+            if !selectedTypes.isEmpty, !query.isEmpty {
                 Button("Search Every Source") {
                     select([])
                 }.buttonStyle(DesktopButtonStyle())
@@ -310,8 +308,24 @@ struct DesktopSearchView: View {
 
     private func select(_ types: Set<String>) {
         selectedTypes = types
-        // A search already shown or still running is repeated with the new choice of sources.
-        if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit(imagesOnly: imagesOnly) }
+        // A search already shown or still running is repeated with the new choice of sources. Without words, the
+        // sources are the search.
+        if request.isEmpty { reset() }
+        else if completedQuery != nil || searching || error != nil || trimmedQuery.isEmpty { submit(imagesOnly: imagesOnly) }
+    }
+
+    private func reset() {
+        searchAttempt = nil
+        searchTask?.cancel()
+        searching = false
+        results = []
+        completedQuery = nil
+        paging = nil
+        notices = []
+        imageMatches = nil
+        imagesOnly = false
+        diagnostics = nil
+        error = nil
     }
 
     /// Starts a search, replacing one still running.
@@ -326,20 +340,20 @@ struct DesktopSearchView: View {
 
     /// The query as typed, plus one `source:` token per chosen chip; several tokens OR together.
     static func request(query: String, types: Set<String>) -> String {
-        ([query] + types.sorted().map { "source:\($0)" }).joined(separator: " ")
+        ([query] + types.sorted().map { "source:\($0)" }).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     private func search(imagesOnly: Bool) async {
         guard !Task.isCancelled, let context, context.isCurrent else { return }
         let searched = trimmedQuery
-        guard !searched.isEmpty else { return }
+        let text = request
+        guard !text.isEmpty else { return }
         let attempt = UUID()
         searchAttempt = attempt
         searching = true
         error = nil
         defer { if searchAttempt == attempt { searching = false } }
         do {
-            let text = Self.request(query: searched, types: selectedTypes)
             let detailed = verbose
             let answer = try await ask(text, limit: DesktopSearchPaging.page, imagesOnly: imagesOnly, detailed: detailed, context: context)
             let response = answer.response
@@ -352,11 +366,14 @@ struct DesktopSearchView: View {
             self.imagesOnly = imagesOnly
             completedQuery = searched
             completedTerms = DesktopHighlight.terms(searched)
+            AccessibilityNotification.Announcement(DesktopSearchPaging.title(count: results.count, complete: true)).post()
         } catch {
             guard searchAttempt == attempt, !Task.isCancelled, context.isCurrent else { return }
             results = []
             paging = nil
-            self.error = DesktopPlainFailure.message(error, fallback: "Search could not finish. Try again.")
+            let message = DesktopPlainFailure.message(error, fallback: "Search could not finish. Try again.")
+            self.error = message
+            AccessibilityNotification.Announcement(message).post()
         }
     }
 

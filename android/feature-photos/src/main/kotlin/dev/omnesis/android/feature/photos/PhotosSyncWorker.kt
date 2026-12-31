@@ -19,6 +19,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import dev.omnesis.android.transport.PermissionHealthCoordinator
+import dev.omnesis.android.transport.background.OnlineSync
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
@@ -73,6 +74,7 @@ class PhotosSyncWorker(
     )
 
     private suspend fun runPhotosSync(): Result {
+        OnlineSync.deferIfOffline(applicationContext, this)?.let { return it }
         val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
         val coordinator = deps.photosSessionProvider().coordinator()
         val shouldRun = reportPhotosHealthBeforeBackgroundGate(

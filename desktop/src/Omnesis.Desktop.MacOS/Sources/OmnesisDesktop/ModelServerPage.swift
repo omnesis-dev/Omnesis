@@ -16,6 +16,7 @@ struct DesktopAIServerPage: View {
     @State private var key = ""
     @State private var working = false
     @State private var problem: String?
+    @State private var askingToReach = false
 
     init(provider: DesktopAIProvider, preset: ProviderPreset?, model: DesktopAISettingsModel) {
         self.provider = provider
@@ -62,6 +63,9 @@ struct DesktopAIServerPage: View {
             }
         }
         .onDisappear { key = "" }
+        .modifier(DesktopReachServiceQuestion(name: cloud ? provider.name : trimmed(name), isPresented: $askingToReach) {
+            model.context?.run { _ in await connect(allowing: true) }
+        })
     }
 
     private func trimmed(_ text: String) -> String {
@@ -82,21 +86,25 @@ struct DesktopAIServerPage: View {
         return nil
     }
 
-    private func connect() async {
+    private func connect(allowing: Bool = false) async {
         let name = trimmed(name), address = trimmed(address)
         problem = Self.problem(name: name, address: address, overview: model.overview)
         guard problem == nil else { return }
+        if !allowing, model.needsPermission(toReach: address) {
+            askingToReach = true
+            return
+        }
         working = true
         defer { working = false }
         do {
-            try await model.connectServer(name: name, address: address, apiKey: trimmed(key), preset: preset)
+            try await model.connectServer(name: name, address: address, apiKey: trimmed(key), preset: preset, allowing: allowing)
             dismiss()
         } catch DesktopAISettingsModel.ConnectFailure.keyRefused {
+            problem = "\(cloud ? provider.name : trimmed(name)) didn’t accept that key. Check it and try again."
+        } catch DesktopAISettingsModel.ConnectFailure.unreachable {
             problem = cloud
-                ? "\(provider.name) didn’t accept that key. Check it and try again."
+                ? "\(provider.name) didn’t answer. Check that it is available, then try again."
                 : "Your library’s computer couldn’t use this address. Check it, and that the server is running."
-        } catch DesktopAISettingsModel.ConnectFailure.noModels {
-            problem = "\(provider.name) is connected, but it lists no models."
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t connect \(provider.name). Try again.")
         }

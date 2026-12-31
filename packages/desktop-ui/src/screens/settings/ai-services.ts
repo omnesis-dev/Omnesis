@@ -6,7 +6,6 @@ import { isSecureUrl } from "../../app/lifecycle.js";
 import { plainName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
-  aiServices,
   answeringModel,
   backendOf,
   chatGptModels,
@@ -165,7 +164,7 @@ export class AiServicesScreen extends Screen {
   render(): UiNode {
     const overview = this.ai.overview;
     const query = this.#query.trim().toLowerCase();
-    const all = overview ? aiServices(overview, this.ai.credentials) : [];
+    const all = this.ai.services;
     const services = all.filter(
       ({ name, connected }) => !connected && name.toLowerCase().includes(query),
     );
@@ -304,11 +303,9 @@ class KeyScreen extends Screen {
   }
 
   get #service(): AiService | undefined {
-    const { overview, credentials } = this.#ai;
+    const { overview, services } = this.#ai;
     return (
-      overview &&
-      (aiServices(overview, credentials).find(({ id }) => id === this.#id) ??
-        serviceOf(this.#id, overview))
+      overview && (services.find(({ id }) => id === this.#id) ?? serviceOf(this.#id, overview))
     );
   }
 
@@ -701,9 +698,7 @@ export class ServerScreen extends Screen {
       this.changed();
       return;
     }
-    const service = aiServices(this.#ai.overview!, this.#ai.credentials).find(
-      ({ id }) => id === `custom-${name}`,
-    );
+    const service = this.#ai.services.find(({ id }) => id === `custom-${name}`);
     if (service) this.#done(service);
     this.#app.nav.leave(this);
   }
@@ -936,9 +931,7 @@ class ChatGptScreen extends Screen {
       () => this.#ai.finishChatGptSignIn(),
     );
     if (!finished || !this.#done) return;
-    const service = aiServices(this.#ai.overview!, this.#ai.credentials).find(
-      ({ kind }) => kind === "chatgpt",
-    );
+    const service = this.#ai.services.find(({ kind }) => kind === "chatgpt");
     if (service) this.#done(service);
     this.#app.nav.leave(this);
   }
@@ -1062,9 +1055,7 @@ class ClaudeCodeScreen extends Screen {
       () => this.ai.checkClaudeCode(),
     );
     if (!checked) return;
-    const service = aiServices(this.ai.overview!, this.ai.credentials).find(
-      ({ kind }) => kind === "claude-code",
-    );
+    const service = this.ai.services.find(({ kind }) => kind === "claude-code");
     if (!service?.connected) {
       this.#checked = true;
       this.changed();

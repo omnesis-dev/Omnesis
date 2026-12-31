@@ -17,6 +17,7 @@
 import SqliteDatabase from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Ontology } from "@omnesis/watch";
 import { runSchemaSetup } from "../data/schema.js";
 import { createAccessLevel } from "../access/store-levels.js";
 import { setHostAgentGrant, setHostIdentityBinding } from "../access/store-host-identity.js";
@@ -66,7 +67,6 @@ import { decideWatchInstructionsChange, getWatchInstructions } from "./watch-ins
 import type { WatchOwnerSample } from "../watch/owner-sample.js";
 import type { HostWatchAgent } from "./host-watch-agent.js";
 import type { StoredWatch } from "../watch/definitions.js";
-import type { Ontology } from "@omnesis/watch";
 import type { PrivacyReviewRecord } from "@omnesis/types/privacy";
 import type Database from "better-sqlite3";
 
@@ -328,7 +328,12 @@ function setup(
     inFlight: new InFlightRequests(),
     forget: () => {},
     journal: { head: () => 10 } as unknown as AuthorWatchDeps["journal"],
-    ontology: () => Promise.resolve({ fingerprint: "fp" } as unknown as Ontology),
+    // A real ontology, because installing a compiled watch validates it to
+    // record what it reads. With no sources, nothing here is recorded.
+    ontology: () =>
+      Promise.resolve(
+        Ontology.parse({ fingerprint: "fp", sources: [], analyticsTables: [], people: [] }),
+      ),
     compile: async ({ request, observe, signal }) => {
       harness.compileCalls += 1;
       if (harness.noCompiler) return { status: "no-model" as const };

@@ -65,7 +65,8 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sourceId, deviceId, state, lastSyncAt, progress, notices, members, errorMessage, erroredAt, remediation, unitName, currency
+        case sourceId, deviceId, providerId, state, lastSyncAt, progress, notices, members, errorMessage, erroredAt, remediation, unitName
+        case currency
     }
 
     /// While this device collects: what it said before that, which this attempt has yet to prove or end.
@@ -127,6 +128,8 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     let sourceId: String
     let deviceId: String?
+    /// The account that signs in, which several sources can share. Older gateways do not say.
+    let providerId: String?
     let state: String
     let lastSyncAt: String?
     let progress: Progress?
@@ -300,7 +303,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     var needsSignIn: Bool {
-        if state == "needs-auth" || state == "auth-expiring" { return true }
+        if state == "needs-auth" { return true }
         guard state == "error" else { return false }
         if Self.suggestsSignIn(errorMessage ?? "") { return true }
         if let remediation, Self.suggestsSignIn(remediation.summary) || remediation.steps.contains(where: Self.suggestsSignIn) {
@@ -312,6 +315,12 @@ struct DesktopSourceHealth: Decodable, Identifiable {
         }
     }
 
+    /// The sign-in is about to run out, and collection goes on until it does.
+    var signInExpires: Bool {
+        state == "auth-expiring" || (state == "syncing" && before.first?.state == "auth-expiring")
+    }
+
+    /// Whether the source stopped until its owner does something.
     var needsAttention: Bool {
         if needsSignIn || needsAccessRecovery || state == "stale" { return true }
         return collectionReports.contains { $0.needsSignIn || $0.needsAccessRecovery || $0.failed }

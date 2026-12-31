@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart, query } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
+import { readingAnchor } from "./reading-anchor.js";
 import { Transcript } from "./transcript.js";
 import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
@@ -80,6 +81,7 @@ const RECONNECT_MS = 2_000;
 const MAX_RETRY_MS = 30_000;
 const CONTROLS_MS = 2_000;
 const CONTROLS_UNSUPPORTED_MS = 60_000;
+const LOOKING_MS = 45_000;
 const MAX_QUESTION = 10_000;
 
 /** The last answer about the model of each library, so a new page starts from what is known. */
@@ -110,6 +112,7 @@ export class Chat extends Model {
   #conversation: string | undefined;
   #session: string | undefined;
   #opening: boolean;
+  #opensAtAnswer = false;
   #missing = false;
   #model: ModelInfo | undefined;
   #modelFailed = false;
@@ -133,6 +136,8 @@ export class Chat extends Model {
   #submitting = false;
   #sending = false;
   #stopping = false;
+  /** The conversation the library was last told is being looked at. */
+  #looking: string | undefined;
   /** Restarts the event stream. */
   #stream = new AbortController();
   #openedAt = Infinity;
@@ -170,10 +175,14 @@ export class Chat extends Model {
       this.#stream.abort();
       this.#list.setOpen(undefined);
     });
+    this.own(app.front.subscribe(() => this.#look()));
+    this.own(() => this.#look());
     void this.#watchModel();
     void this.#listen();
     if (conversation !== undefined) void this.#openStored();
     this.every(CONTROLS_MS, () => this.#pollControls());
+    // The library believes that somebody is looking for a while only.
+    this.every(LOOKING_MS, async () => this.#look());
   }
 
   get conversation(): string | undefined {
@@ -183,6 +192,11 @@ export class Chat extends Model {
   /** A stored conversation whose messages have not arrived. */
   get opening(): boolean {
     return this.#opening;
+  }
+
+  /** It opens at the start of its last answer, which the owner has not been shown yet. */
+  get opensAtAnswer(): boolean {
+    return this.#opensAtAnswer;
   }
 
   /** The conversation is not in the library any more. */
@@ -569,6 +583,7 @@ export class Chat extends Model {
     if (!this.disposed) this.#list.setOpen(this.#conversation);
     this.#report();
     this.#attach(session.sessionId, session.eventCursor ?? 0, asked);
+    this.#look();
     this.changed();
   }
 
@@ -633,11 +648,12 @@ export class Chat extends Model {
       this.#session = undefined;
       this.#show(page, false);
     }
-    this.#seen();
+    this.#look();
   }
 
   #show(page: TranscriptPage, busy: boolean): void {
     const from = Math.max(0, (page.messageCount ?? page.messages.length) - page.messages.length);
+    const opens = this.#opening;
     const cursor = page.messagePageInfo?.nextCursor;
     this.#older = cursor ? { cursor, from } : undefined;
     this.#origin = page.origin ?? undefined;
@@ -654,6 +670,19 @@ export class Chat extends Model {
       breaks: new Set(briefs),
       from: Math.max(0, briefs.at(-1) ?? 0),
     });
+    // Read again after a gap in the events, it stays where the reader is.
+    if (!opens) return;
+    const { atAnswer, read } = readingAnchor(
+      {
+        conversation: this.#conversation!,
+        busy,
+        endsWithAnswer: this.transcript.turns.at(-1)?.role === "assistant",
+        messageCount: page.messageCount ?? page.messages.length,
+      },
+      this.#list.lastRead,
+    );
+    this.#opensAtAnswer = atAnswer;
+    this.#list.lastRead = read;
   }
 
   /** Follows the agent's events, joining again wherever the stream was left. */
@@ -723,6 +752,11 @@ export class Chat extends Model {
   #answered(event: AgentEvent): void {
     if (this.busy) return;
     this.#stopping = false;
+    // One that ended while the owner looked elsewhere is still to be read.
+    this.#list.lastRead =
+      this.#app.front.inFront && this.#conversation !== undefined
+        ? { watched: this.#conversation }
+        : undefined;
     if (event.payload.failure?.code === "context_window_exceeded") this.#terminal = "tooLong";
     const { stopReason } = event.payload;
     const text =
@@ -732,15 +766,24 @@ export class Chat extends Model {
           ? "The response was interrupted. Review the conversation before trying again."
           : "Omnesis finished answering.";
     this.#app.run(this.#app.call("announce", { text }));
-    this.#seen();
+    this.#look();
     void this.#pollControls();
     void this.#list.refresh();
   }
 
-  #seen(): void {
-    if (this.#conversation === undefined) return;
+  /**
+   * Tells the library which conversation the owner is looking at. An answer that ends while the window
+   * is behind another one, or hidden, stays unread until they come back.
+   */
+  #look(): void {
+    const id =
+      this.#app.front.inFront && !this.#opening && !this.disposed ? this.#conversation : undefined;
+    const before = this.#looking;
+    this.#looking = id;
     // An unread mark that stays is not worth interrupting for.
-    this.#list.markSeen(this.#conversation).catch(() => undefined);
+    if (before !== undefined && before !== id)
+      this.#list.markSeen(before, false).catch(() => undefined);
+    if (id !== undefined) this.#list.markSeen(id).catch(() => undefined);
   }
 
   async #watchModel(): Promise<void> {

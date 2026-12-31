@@ -74,6 +74,51 @@ final class DesktopGallerySourceSettingsTests: XCTestCase {
         }
     }
 
+    func testWhoseEachSettingIs() async throws {
+        let subfolders: Gallery.Object = [
+            "name": "subfolders", "kind": "boolean", "label": "Look in folders inside it", "owner": "source", "change": "resync",
+            "default": true,
+        ]
+        let cache: Gallery.Object = [
+            "name": "cache", "kind": "path", "label": "Where to keep copies", "owner": "source", "scope": "member", "change": "next-sync",
+        ]
+        let view = Gallery.omnesisSettings([subfolders, Gallery.syncEvery, cache], ["syncInterval": ("12h", "default")]).merging([
+            "members": [
+                ["deviceId": "local", "name": "Maya’s MacBook Pro", "online": true, "values": Gallery.Object()],
+                ["deviceId": "studio", "name": "Studio", "online": false, "values": ["cache": ["value": "/there", "origin": "device"]]],
+            ] as [Gallery.Object],
+        ]) { $1 }
+        try await photograph("settings-each-computer", ["GET " + Self.settings: Gallery.reply(view)]) { page in
+            try await page.shows("More settings")
+            try await page.shows("On this Mac")
+            try await page.shows(id: "source-choose-cache-local")
+            try await page.reveal("source-setting-input-cache-studio")
+        }
+    }
+
+    func testASourceThatDoesNotOpen() async throws {
+        try await Gallery.photograph("page-unavailable") {
+            try await Gallery.library(
+                sources: [Gallery.source("notes:local")], reports: [Gallery.report("notes:local")],
+                ["GET /admin/sources/notes:local": .status(503, #"{"error":"unavailable"}"#)]
+            )
+        } prepare: { page, library in
+            try await Gallery.open("notes:local", in: library, page)
+            try await page.shows("Omnesis couldn’t open these settings")
+        }
+    }
+
+    func testAnOlderOmnesis() async throws {
+        let some = Gallery.usualSettings.merging(["providerSettings": "legacy"]) { $1 }
+        try await photograph("settings-older-computer", ["GET " + Self.settings: Gallery.reply(some)]) { page in
+            try await page.shows("The computer that collects it runs an older Omnesis")
+            try await page.reveal("source-setting-input-maxAge")
+        }
+        try await photograph("settings-older-library", ["GET " + Self.settings: .status(404, #"{"error":"Not found"}"#)]) { page in
+            try await page.reveal("source-settings-outdated")
+        }
+    }
+
     func testSettingsThatCannotBeRead() async throws {
         try await photograph("settings-unreadable", ["GET " + Self.settings: .status(500, #"{"error":"unavailable"}"#)]) { page in
             try await page.reveal("source-settings-omnesis-retry")

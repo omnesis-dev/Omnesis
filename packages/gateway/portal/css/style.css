@@ -366,7 +366,8 @@ a:hover { text-decoration: underline; }
   white-space: nowrap;
 }
 /* Beside the title, not the middle of the two lines. */
-.sidebar-convo-row.has-snippet .sidebar-convo-unread {
+.sidebar-convo-row.has-snippet .sidebar-convo-unread,
+.sidebar-convo-row.has-snippet .sidebar-convo-working {
   top: 12px;
 }
 .sidebar-convo-snippet {
@@ -446,6 +447,24 @@ a:hover { text-decoration: underline; }
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
+}
+/* The answer in this conversation is being written: the same place as the
+   unread dot, which it replaces until the answer ends. */
+.sidebar-convo-working {
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-convo-working { animation-duration: 2.4s; }
 }
 .sidebar-convo-title.unread {
   color: var(--text-primary);
@@ -982,6 +1001,21 @@ a:hover { text-decoration: underline; }
 .access-field-error,
 .access-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .access-notice { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
+/* What an agent whose access was just approved still has to do. */
+.access-sign-in {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.access-sign-in strong { color: var(--text-primary); }
+.access-sign-in p { margin: 4px 0 0; }
+.access-sign-in.is-connected { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.access-sign-in.is-connected strong { color: var(--success); }
 /* Requests waiting on the owner, ahead of the inventory: each is a clock the
    rest of the page does not have, so the strip is framed in the warning
    colour and offers the one action each request wants. */
@@ -1691,7 +1725,6 @@ a:hover { text-decoration: underline; }
   border-radius: 6px;
   color: var(--text-primary);
   font-size: 16px;
-  font-weight: 600;
   letter-spacing: 0.12em;
 }
 .qr-canvas-error { margin: 0; color: var(--danger); font-size: 12px; }
@@ -2916,10 +2949,6 @@ a:hover { text-decoration: underline; }
 }
 .graph-card-tab-body {
   margin-top: 14px;
-}
-.graph-card-timeline-msg {
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 /* The shared timeline column is sized for the graph page's 360px rail;
    inside the narrower doc-detail card it flexes to fill the card width. */
@@ -5002,7 +5031,6 @@ pre.sql-static {
 .devices-pair-code {
   font-family: var(--font-mono);
   font-size: 16px;
-  font-weight: 600;
   color: var(--accent);
   background: var(--bg-primary);
   border: 1px solid var(--border);
@@ -9128,6 +9156,8 @@ p.privacy-diff-note {
 .policy-sections h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
 .policy-sections .privacy-banner { align-items: center; margin-bottom: 0; }
 .privacy-banner p { margin: 0; }
+.portal-load-failure { align-items: center; }
+.portal-load-failure .btn-secondary { flex-shrink: 0; }
 .privacy-banner p + p { margin-top: 6px; }
 .policy-section-note { margin: 0 0 10px; color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; max-width: 75ch; }
 .policy-rules-table { table-layout: fixed; }
@@ -11817,7 +11847,6 @@ div.source-activity-popover-link:hover {
 .add-source-auth-code {
   font-family: var(--font-mono);
   font-size: 18px;
-  font-weight: 700;
   letter-spacing: 2px;
   color: var(--accent);
   background: var(--bg-primary);
@@ -14773,6 +14802,14 @@ div.source-activity-popover-link:hover {
   line-height: 1.5;
 }
 .cap-detail-warn strong { color: var(--warning); }
+.cap-detail-starting {
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  font-size: 13px;
+  color: var(--text-primary);
+}
 .cap-detail-off {
   padding: 12px 16px;
   border-radius: 10px;
@@ -20816,7 +20853,7 @@ a.shared-item-main:hover { color: var(--text-link); text-decoration: none; }
 /* Waiting for sign-in: the button is the main path, the code the fallback. */
 .relay-elsewhere { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border-light); max-width: 520px; font-size: 13px; color: var(--text-secondary); }
 .relay-code-line { display: flex; align-items: center; gap: 8px; margin-top: 10px !important; }
-.relay-code { font-family: var(--font-mono); font-size: 24px; font-weight: 600; letter-spacing: 0.12em; color: var(--text-primary); }
+.relay-code { font-family: var(--font-mono); font-size: 24px; letter-spacing: 0.12em; color: var(--text-primary); }
 .relay-elsewhere .relay-hint { margin-top: 6px !important; }
 .relay-copy { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; background: none; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text-secondary); cursor: pointer; }
 .relay-copy:hover { color: var(--text-primary); border-color: var(--border); }
@@ -20913,7 +20950,7 @@ a.shared-item-main:hover { color: var(--text-link); text-decoration: none; }
 .cloud-pairing-request > :last-child { margin-bottom: 0; }
 .cloud-pairing-request > .devices-banner { margin-top: 14px; }
 /* The code is whatever the gateway sent: shown large, and wrapped if it is long. */
-.cloud-pairing-code { display: block; margin: 16px 0; padding: 0; background: none; border: 0; color: var(--text-primary); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 1.9rem; font-weight: 600; line-height: 1.25; letter-spacing: 0.08em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cloud-pairing-code { display: block; margin: 16px 0; padding: 0; background: none; border: 0; color: var(--text-primary); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 1.9rem; line-height: 1.25; letter-spacing: 0.08em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cloud-pairing-trust { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-primary); cursor: pointer; }
 .cloud-pairing-trust input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
 .cloud-pairing-trust small { display: block; color: var(--text-secondary); font-size: 12px; }

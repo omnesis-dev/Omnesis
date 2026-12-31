@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import * as platformBootstrap from "../lib/bootstrap-platform.mjs";
 import { buildWindowsUsearch, runNode } from "./build-windows-usearch.mjs";
-import { HEADER_INSTALL_ATTEMPTS } from "./windows-native-build.mjs";
+import { HEADER_INSTALL_ATTEMPTS } from "./node-headers.mjs";
 
 function fixture({
   headerCode = 0,

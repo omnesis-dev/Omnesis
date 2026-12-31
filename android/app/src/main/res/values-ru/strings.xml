@@ -359,10 +359,14 @@
     <string name="access_auth_policy_sheet_untitled">Политика конфиденциальности</string>
     <string name="access_auth_policy_sheet_note">Ответы этому агенту проверяются по этой политике перед выдачей.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Доступ предоставлен</string>
+    <string name="access_sign_in_waiting_title">Разрешение сохранено. Завершите вход в своём ассистенте.</string>
+    <string name="access_sign_in_waiting_body">Вернитесь в его окно входа. Начните там новый разговор и попросите его использовать Omnesis.</string>
+    <string name="access_sign_in_connected_title">Подключено</string>
+    <string name="access_sign_in_signed_in_body">Начните там новый разговор и попросите ассистента использовать Omnesis.</string>
+    <string name="access_sign_in_reached_body">Последнее обращение к вашей библиотеке: %1$s. Это подтверждает подключение, но не ответ и не то, что ассистент сейчас в сети.</string>
+    <string name="access_sign_in_unconfirmed_title">Разрешение сохранено</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis не удалось подтвердить, что ассистент вошёл. Завершите вход в его окне, если оно ещё открыто.</string>
     <string name="access_auth_completion_denied_title">Запрос отклонён</string>
-    <string name="access_auth_completion_approved_named">%1$s теперь может завершить подключение.</string>
-    <string name="access_auth_completion_approved_unnamed">Запрашивающее приложение теперь может завершить подключение.</string>
     <string name="access_auth_completion_denied_named">%1$s: доступ не предоставлен.</string>
     <string name="access_auth_completion_denied_unnamed">Запрашивающему приложению доступ не предоставлен.</string>
 
@@ -406,6 +410,12 @@
     <string name="document_access_cannot_read">Не может читать</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">Этого человека больше нет в вашей библиотеке</string>
+    <string name="page_unavailable_person_detail">Возможно, запись удалена или объединена. Найдите человека снова в разделе «Люди».</string>
+    <string name="page_unavailable_document_title">Этого документа больше нет в вашей библиотеке</string>
+    <string name="page_unavailable_document_detail">Возможно, он удалён или удалён его источник.</string>
+    <string name="page_unavailable_owner_title">Проверить это может только владелец библиотеки</string>
+    <string name="page_unavailable_owner_detail">Чтобы увидеть, кто может его читать, откройте документ на компьютере, где хранится ваша библиотека.</string>
     <string name="document_filter_details_title">Сведения о фильтре</string>
     <string name="document_filter_none">Нет</string>
     <string name="document_filter_not_recorded">Не записано</string>
@@ -429,8 +439,10 @@
     <string name="watch_instruction_change_already_decided">Решение по этому изменению уже принято.</string>
     <string name="watch_instruction_change_superseded">С тех пор агент запросил другое изменение. Вот что ждёт сейчас.</string>
     <string name="watch_instruction_change_not_saved">Не удалось сохранить ваше решение. Обновите и попробуйте ещё раз.</string>
+    <string name="watch_instruction_change_unread">Не удалось загрузить инструкции Watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s хочет изменить то, что делает Watch при срабатывании</string>
     <string name="privacy_watch_waiting_for_you">Ждёт вас</string>
+    <string name="privacy_answers_waiting_error">Не удалось загрузить ответы, ожидающие вашего решения: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="one">%d Watch ждёт вас</item>
         <item quantity="few">%d Watch ждут вас</item>
@@ -815,7 +827,9 @@
     <string name="access_guide_another">Подключить другую машину</string>
     <string name="access_guide_another_detail">Отдельное устройство агента для машины, которая ещё не подключена.</string>
     <string name="access_guide_antigravity_note">Затем выполните /mcp в Antigravity CLI, выберите omnesis и нажмите Authenticate. После подтверждения в браузере скопируйте показанный код и вставьте его в Antigravity.</string>
+    <string name="access_guide_arrival_allowed">Разрешение для %1$s сохранено.</string>
     <string name="access_guide_arrival_connected">%1$s: подключено.</string>
+    <string name="access_guide_arrival_finish">Вернитесь в окно входа агента, чтобы завершить вход.</string>
     <string name="access_guide_arrival_request">%1$s запрашивает подключение.</string>
     <string name="access_guide_block_home">%1$s не может подключиться по домашней сети.</string>
     <string name="access_guide_block_home_remedy">Запустите его на компьютере gateway, где сертификат не нужен, или подключайтесь к этому gateway извне.</string>
@@ -1589,6 +1603,7 @@
     <string name="document_date_after">после</string>
     <string name="document_date_since">с</string>
     <string name="document_date_until">по</string>
+    <string name="conversations_answering">Пишется ответ</string>
     <string name="conversations_search">Поиск по беседам</string>
     <string name="conversations_search_clear">Очистить поиск</string>
     <string name="conversations_searching">Поиск…</string>
@@ -2525,6 +2540,7 @@
     <string name="models_health_footer">Предупреждение исчезнет после успешного запроса или смены модели.</string>
     <string name="models_in_use">Используется</string>
     <string name="models_unavailable">Недоступна</string>
+    <string name="models_starting">Запускается</string>
     <string name="models_recently_used">Недавно использованные</string>
     <string name="models_providers">Провайдеры</string>
     <string name="models_no_providers">Пока нечему выполнять эту задачу. Добавьте бэкенд или установите локальную модель.</string>
@@ -2715,13 +2731,19 @@
     <string name="agent_failure_timeout">Ваша модель ИИ слишком долго отвечала. Повторите попытку или выберите другую модель.</string>
     <string name="agent_failure_connection_cut">Соединение с вашей моделью ИИ прервалось. Задайте вопрос снова.</string>
     <string name="agent_failure_other">Omnesis не удалось завершить этот ответ. Задайте вопрос снова.</string>
+    <string name="model_reason_service_removed">Сервис, который здесь использовался, удалён. Выберите другую модель.</string>
+    <string name="model_reason_key_missing">Ключ для этого сервиса отсутствует. Добавьте его снова или выберите другую модель.</string>
+    <string name="model_reason_not_downloaded">Эта модель не скачана. Скачайте её или выберите другую модель.</string>
+    <string name="model_reason_outside_off">Для этого нужен внешний сервис ИИ, а такие сервисы отключены. Включите их или выберите другую модель.</string>
     <string name="outside_ai_title">Использовать сервисы ИИ за пределами компьютера вашей библиотеки</string>
     <string name="outside_ai_on">Выбранные вами сервисы получают то, что нужно для их работы.</string>
     <string name="outside_ai_off">В сервисы ИИ ничего не отправляется. Работа, для которой они нужны, пропускается.</string>
     <string name="outside_ai_section">Внешние сервисы ИИ</string>
     <string name="outside_ai_footer">Поиск работает без сервисов ИИ.</string>
     <string name="outside_ai_confirm_title">Отправлять информацию в сервисы ИИ?</string>
-    <string name="outside_ai_confirm_message">Выбранные вами сервисы ИИ будут получать из вашей библиотеки то, что нужно для их работы.</string>
+    <string name="outside_ai_confirm_one">%1$s будет получать из вашей библиотеки то, что нужно для работы.</string>
+    <string name="outside_ai_confirm_many">%1$s будут получать из вашей библиотеки то, что нужно для их работы.</string>
     <string name="outside_ai_allow">Разрешить</string>
     <string name="outside_ai_save_failed">Не удалось сохранить этот выбор. Повторите попытку.</string>
+    <string name="document_timeline_failed">Не удалось загрузить хронологию</string>
 </resources>

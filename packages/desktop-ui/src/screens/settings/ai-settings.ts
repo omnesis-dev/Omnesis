@@ -16,11 +16,17 @@ import {
   type ModelsOverview,
   type Preset,
 } from "./ai-schema.js";
-import { backendOf, servicesFor, type ModelChoice } from "./ai-choices.js";
+import {
+  aiServices,
+  backendOf,
+  servicesFor,
+  type AiService,
+  type ModelChoice,
+} from "./ai-choices.js";
 import { CAPTION_ROLE, ImageDescriptions } from "./ai-descriptions.js";
 import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
 import { ModelPending } from "./ai-pending.js";
-import { paced } from "./shared.js";
+import { keepsLibraryHere, paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
 
@@ -82,6 +88,12 @@ export class AiSettings extends Model {
 
   get credentials(): readonly ModelCredential[] {
     return this.#credentials;
+  }
+
+  /** The services the library can use, connected or not. */
+  get services(): AiService[] {
+    if (!this.#overview) return [];
+    return aiServices(this.#overview, this.#credentials, keepsLibraryHere(this.#app));
   }
 
   /** The last read failed. What was read before stays. */
@@ -337,14 +349,13 @@ export class AiSettings extends Model {
       : "unreachable";
   }
 
+  /**
+   * Forgets a service. The work its models were chosen for keeps that choice and stops: with no
+   * choice saved it would go to the model for answers, and so its information to a service nobody
+   * chose for it.
+   */
   async removeBackend(key: string): Promise<void> {
-    const assignments = Object.entries(this.#overview?.inference.assignments ?? {})
-      .filter(([, assignment]) => assignment.backendKey === key)
-      .map(([role]) => [role, null] as const);
-    await this.#configure({
-      backends: { [key]: null },
-      ...(assignments.length > 0 ? { assignments: Object.fromEntries(assignments) } : {}),
-    });
+    await this.#configure({ backends: { [key]: null } });
     await this.load();
   }
 

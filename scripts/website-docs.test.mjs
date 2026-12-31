@@ -123,11 +123,10 @@ describe("website docs", () => {
   // Shipped binaries, installers and apps print these URLs, so a docs
   // restructure must keep every one of them landing on a real section.
   it("resolves every docs URL printed by the product", () => {
-    // The complete NUL-separated index already exceeds Node's 1 MiB default.
     const tracked = execFileSync("git", ["ls-files", "-z"], {
       cwd: REPO_ROOT,
       encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: 256 * 1024 * 1024,
     })
       .split("\0")
       .filter((f) => /\.(ts|js|mjs|sh|swift|kt|md)$/.test(f) && !f.startsWith("website/docs/"));

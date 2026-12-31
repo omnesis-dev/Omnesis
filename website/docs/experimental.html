@@ -640,16 +640,16 @@
           when the gateway they are connected to has it on, and apps from before it never do.
         </p>
         <p>
-          With the feature on, sources that come across pictures keep a small copy of each: Gmail,
-          Google Drive, IMAP, Maildir, Outlook mail, OneDrive, Telegram and WhatsApp. A copy is a
-          JPEG of at most 768 pixels on its longer side, without location or camera data, and is
-          deleted with its document. <strong>Keep small image copies</strong> in a source's settings
-          turns this off for that source. <a href="sources#immich">Immich</a> can keep them too, but
-          starts with the setting off, because it would copy a whole photo library, videos as one
-          still; its API key then also needs the <code>asset.view</code> permission. A picture
-          attached to a message or an email gets a document of its own even when it holds no text.
-          The gateway also keeps a small copy of a picture shared from the share sheet of a phone,
-          and still discards the original.
+          With the feature on, sources that come across pictures keep a small copy of each: Beeper,
+          Gmail, Google Drive, IMAP, Maildir, Outlook mail, OneDrive, Telegram and WhatsApp. A copy
+          is a JPEG of at most 768 pixels on its longer side, without location or camera data, and
+          is deleted with its document. <strong>Keep small image copies</strong> in a source's
+          settings turns this off for that source. <a href="sources#immich">Immich</a> can keep them
+          too, but starts with the setting off, because it would copy a whole photo library, videos
+          as one still; its API key then also needs the <code>asset.view</code> permission. A
+          picture attached to a message or an email gets a document of its own even when it holds no
+          text. The gateway also keeps a small copy of a picture shared from the share sheet of a
+          phone, and still discards the original.
         </p>
         <p>
           The copies are kept in <code>previews.db</code>, with the vectors image search makes from

@@ -99,6 +99,7 @@ fun ModelsScreen(
     val notice by vm.notice.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val outside by vm.outside.collectAsStateWithLifecycle()
+    val starting by vm.starting.collectAsStateWithLifecycle()
     val picker by vm.picker.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
     val logos by vm.logos.collectAsStateWithLifecycle()
@@ -128,7 +129,7 @@ fun ModelsScreen(
         )
     }
     val decision by decisionVm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(decisionVm) { decisionVm.changes.collect { vm.refresh() } }
+    LaunchedEffect(decisionVm) { decisionVm.changes.collect(vm::decisionChanged) }
     val decisionActions = remember(decisionVm, vm) {
         DecisionActions(
             onOpened = decisionVm::opened,
@@ -171,6 +172,7 @@ fun ModelsScreen(
         pictures = pictures,
         pictureActions = pictureActions,
         pending = pending,
+        starting = starting,
         outside = outside,
         onAllowOutside = vm::allowOutsideServices,
     ) }
@@ -217,6 +219,8 @@ fun ModelsContent(
     pictureActions: PictureModelActions = PictureModelActions(),
     /** What waits for each model, by role; empty when the gateway does not say. */
     pending: Map<String, ModelPending> = emptyMap(),
+    /** Capabilities whose model was just chosen and is still loading. */
+    starting: Set<String> = emptySet(),
     outside: OutsideServicesChoice = OutsideServicesChoice(),
     onAllowOutside: (Boolean) -> Unit = {},
 ) {
@@ -237,6 +241,7 @@ fun ModelsContent(
                 CapabilityRows(
                     overview = state.value,
                     pending = pending,
+                    starting = starting,
                     enabled = !busy,
                     onOpenPicker = onOpenPicker,
                     onOpenDecision = {
@@ -285,6 +290,7 @@ fun ModelsContent(
                 pictures = pictures,
                 pictureActions = pictureActions,
                 pending = pending[cap.role],
+                starting = cap.role in starting,
             )
         }
     }
@@ -296,6 +302,7 @@ fun ModelsContent(
                 cap = decisionCap,
                 overview = overview,
                 ui = decision,
+                starting = decisionCap.role in starting,
                 actions = decisionActions.copy(
                     onClear = {
                         decisionOpen = false
@@ -344,6 +351,7 @@ private fun HealthWarningDetail(warning: ModelHealthWarning) {
 private fun CapabilityRows(
     overview: ModelsOverview,
     pending: Map<String, ModelPending>,
+    starting: Set<String>,
     enabled: Boolean,
     onOpenPicker: (String) -> Unit,
     onOpenDecision: () -> Unit,
@@ -356,6 +364,7 @@ private fun CapabilityRows(
                 cap,
                 overview,
                 pending[cap.role],
+                cap.role in starting,
                 enabled,
                 // Null for a role this app cannot configure.
                 onTap = when {
@@ -369,14 +378,22 @@ private fun CapabilityRows(
 }
 
 @Composable
-private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, pending: ModelPending?, enabled: Boolean, onTap: (() -> Unit)?) {
+private fun CapabilityRow(
+    cap: CapabilityMeta,
+    overview: ModelsOverview,
+    pending: ModelPending?,
+    starting: Boolean,
+    enabled: Boolean,
+    onTap: (() -> Unit)?,
+) {
     val c = OmTheme.colors
     val assignment = overview.inference.assignments[cap.role]
     val display = overview.assignmentDisplays[cap.role]?.takeIf { it.configured }
     val failing = overview.inference.health.warnings.any { it.role == cap.role }
-    val unresolved = cap.defaultModelRole != null && assignment?.kind == "unresolved" && !assignment.reason.isNullOrBlank()
+    val unresolved = assignment?.kind == "unresolved" && !assignment.reason.isNullOrBlank()
     val state = if (failing || unresolved) ModelManagement.CapabilityState.WARN else ModelManagement.state(assignment)
-    val warns = state == ModelManagement.CapabilityState.WARN
+    val starts = starting && !failing && !unresolved && state == ModelManagement.CapabilityState.WARN
+    val warns = state == ModelManagement.CapabilityState.WARN && !starts
     val behavior = overview.modelSettings[cap.role]
         ?.takeIf { ModelBehaviorPresentation.supportsAssignment(cap.role, assignment?.kind) }
         ?.let { ModelBehaviorPresentation.summary(it, overview.modelControls[it.assignment]) }
@@ -390,17 +407,18 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, pending
         caption = model ?: portalOnly,
         icon = ModelCapabilityIcon.icon(cap.icon),
         value = stringResource(
-            when (state) {
-                ModelManagement.CapabilityState.ON -> R.string.gateway_settings_on
-                ModelManagement.CapabilityState.WARN -> R.string.models_needs_attention
-                ModelManagement.CapabilityState.OFF -> R.string.models_not_configured
+            when {
+                starts -> R.string.models_starting
+                state == ModelManagement.CapabilityState.ON -> R.string.gateway_settings_on
+                state == ModelManagement.CapabilityState.WARN -> R.string.models_needs_attention
+                else -> R.string.models_not_configured
             },
         ),
         valueColor = if (warns) c.warning else null,
         // A role this app cannot configure is read as one thing, like the rows that are tapped.
         modifier = if (onTap == null) Modifier.semantics(mergeDescendants = true) {} else Modifier,
         captionMark = shieldMark(model != null && display.confidential),
-        note = assignment?.reason?.takeIf { warns && it.isNotBlank() },
+        note = modelReason(assignment?.reason, assignment?.reasonCode).takeIf { warns },
         enabled = enabled,
         opensPage = onTap != null,
         extra = {

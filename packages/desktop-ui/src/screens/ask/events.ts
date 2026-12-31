@@ -76,6 +76,7 @@ export interface Payload {
   readonly status?: string;
   readonly summary?: string;
   readonly citations?: readonly DocRef[];
+  readonly added?: readonly DocRef[];
 }
 
 export interface ProviderDetail {

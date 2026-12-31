@@ -471,4 +471,35 @@ extension ModelsPreviewData {
     )
 }
 
+@available(iOS 17.0, *)
+extension ModelsPreviewData {
+    /// Every backend chosen for `roles` was removed: the choice stays, and resolves to nothing.
+    static func withRemovedBackend(
+        roles: [String],
+        reason: String = "Unknown backend \"studio\" in assignment \"studio/small\"",
+        reasonCode: String? = "service_removed"
+    )
+        -> ModelsOverview {
+        let base = overview()
+        var assignments = base.inference.assignments
+        var displays = base.assignmentDisplays
+        var settings = base.modelSettings
+        for role in roles {
+            assignments[role] = ResolvedAssignment(kind: "unresolved", reason: reason, reasonCode: reasonCode)
+            displays[role] = ModelDisplay(providerId: "none", providerLabel: "", modelName: "", available: false, configured: false)
+            settings[role] = ModelSettings(assignment: "studio/small", values: ModelBehaviorValues())
+        }
+        return ModelsOverview(
+            assignmentDisplays: displays,
+            capabilities: base.capabilities,
+            inference: InferenceOverview(backends: base.inference.backends, codex: base.inference.codex, assignments: assignments),
+            catalog: base.catalog,
+            installed: base.installed,
+            presets: base.presets,
+            decisionProviders: base.decisionProviders,
+            modelControls: base.modelControls,
+            modelSettings: settings
+        )
+    }
+}
 #endif

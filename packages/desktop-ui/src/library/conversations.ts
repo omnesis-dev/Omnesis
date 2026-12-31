@@ -24,6 +24,9 @@ const WORKING_CHECK_MS = 3_000;
 const SEARCH_DELAY_MS = 250;
 const PAGE_SIZE = 50;
 
+/** An answer the owner was shown: where a conversation opened, or one they watched to its end. */
+export type LastRead = { readonly answer: string } | { readonly watched: string };
+
 /** What the owner wrote and has not sent. It outlives a connection that was lost. */
 export class Unsent {
   /** By conversation. The one being started is "". */
@@ -41,6 +44,8 @@ export const conversationTitle = (row: ConversationRow): string =>
 export class Conversations extends Model {
   readonly #api: LibraryApi;
   readonly unsent: Unsent;
+  /** The answer the owner was last shown, which decides where the next conversation opens. */
+  lastRead: LastRead | undefined;
   #rows: readonly ConversationRow[] | undefined;
   #matches: readonly ConversationRow[] | undefined;
   #cursor: string | undefined;
@@ -200,11 +205,11 @@ export class Conversations extends Model {
     this.changed();
   }
 
-  /** The conversation is open, so its answers count as read. */
-  async markSeen(id: string): Promise<void> {
-    if (this.#find(id)?.unread) this.#update(id, { unread: false });
+  /** The owner is looking at the conversation, so its answers count as read, or has stopped looking. */
+  async markSeen(id: string, viewing = true): Promise<void> {
+    if (viewing && this.#find(id)?.unread) this.#update(id, { unread: false });
     await this.#api.send("POST", `/agent/conversations/${pathPart(id)}/seen`, {
-      body: { viewing: true },
+      body: { viewing },
     });
   }
 

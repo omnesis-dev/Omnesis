@@ -54,6 +54,13 @@ internal fun AccessManagementState.afterSaveFailure(error: Exception): AccessMan
     return copy(loading = false, error = accessManagementError(error), conflict = stale, errorCode = accessManagementErrorCode(error))
 }
 
+/** What a read of the gateway says about the level [draft] was opened on, while it is still the one being edited. */
+internal fun AccessManagementState.afterDraftCheck(draft: AccessLevelDraft, latest: AccessOverview): AccessManagementState {
+    if (this.draft?.id != draft.id || this.draft.expectedRevision != draft.expectedRevision || loading) return this
+    val level = latest.levels.firstOrNull { it.id == draft.id } ?: return copy(conflict = true, error = ACCESS_LEVEL_GONE_MESSAGE, errorCode = null)
+    return if (level.revision == draft.expectedRevision) this else copy(conflict = true)
+}
+
 /** What a deletion the gateway refused as in use says to do; the gateway does not say which kind of user holds the level. */
 internal const val ACCESS_LEVEL_IN_USE_HINT = "Move its connections and integrations off it first."
 
@@ -111,6 +118,18 @@ class AccessManagementViewModel @Inject constructor(
             catch (error: Exception) { mutable.update { it.copy(refreshing = false, error = accessManagementError(error, reading = true)) } }
             refreshHosts()
         }
+    }
+
+    /**
+     * Says that the level being edited was changed or deleted elsewhere as soon as it was, rather than when it is
+     * saved. The draft stays, and so does the overview it was opened over.
+     */
+    internal suspend fun checkDraft() {
+        val opened = state.value
+        val draft = opened.draft?.takeIf { it.expectedRevision != null } ?: return
+        if (opened.loading || opened.refreshing || opened.conflict) return
+        val latest = try { activeOwner().admin.accessOverview() } catch (error: CancellationException) { throw error } catch (_: Exception) { return }
+        mutable.update { it.afterDraftCheck(draft, latest) }
     }
 
     /** Only which levels agent hosts use: the page stands without it, and an older gateway has no hosts. */

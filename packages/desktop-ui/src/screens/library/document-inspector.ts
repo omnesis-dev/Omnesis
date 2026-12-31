@@ -415,7 +415,10 @@ function fileRow(state: InspectorState, file: DocumentFile, index: number): UiNo
   return ui.row({
     name: `document-file-${index}`,
     title: listed?.name ?? document?.title ?? "Attachment",
-    subtitle: [typeof size === "number" && app.formats.bytes(size), listed && fileState(listed)]
+    subtitle: [
+      typeof size === "number" && app.formats.bytes(size),
+      listed && fileState(listed, document !== undefined),
+    ]
       .filter(Boolean)
       .join(" · "),
     icon: state.pictures.icon(document?.preview, {

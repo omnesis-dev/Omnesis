@@ -36,6 +36,7 @@ import {
 } from "./loader.js";
 import type {
   CapabilityVerdict,
+  ModelReasonCode,
   ResolvedAssignment,
   TranscribeCapability,
   TranscriptionResult,
@@ -162,6 +163,8 @@ export async function verifyTranscriberAssignment(registry: {
 export interface TranscriberReadiness {
   runnable: boolean;
   reason?: string;
+  /** Set beside `reason` when it is one that clients say in their own words. */
+  reasonCode?: ModelReasonCode;
 }
 
 /** The runtime a readiness probe checks; each has its own prerequisites. */
@@ -185,6 +188,18 @@ export function withTranscriberReadiness(
     : assignment;
 }
 
+/** A transcriber that cannot run, for the assignment's own reason if it gives one. */
+function unrunnable(
+  { reason, reasonCode }: { reason?: string; reasonCode?: ModelReasonCode },
+  fallback: string,
+): TranscriberReadiness {
+  return {
+    runnable: false,
+    reason: reason ?? fallback,
+    ...(reasonCode ? { reasonCode } : {}),
+  };
+}
+
 /**
  * Readiness of a resolved assignment by what `loadTranscriberFromResolved`
  * accepts, before the local runtime is considered. An HTTP backend is ready
@@ -196,7 +211,7 @@ export function assignmentReadiness(resolved: ResolvedAssignment): TranscriberRe
     case "local":
       return resolved.available
         ? { runnable: true }
-        : { runnable: false, reason: resolved.reason ?? "The transcriber model is not installed." };
+        : unrunnable(resolved, "The transcriber model is not installed.");
     case "replay":
       return { runnable: true };
     case "http":
@@ -205,10 +220,7 @@ export function assignmentReadiness(resolved: ResolvedAssignment): TranscriberRe
       }
       return resolved.available
         ? { runnable: true }
-        : {
-            runnable: false,
-            reason: resolved.reason ?? "The transcription backend is not reachable.",
-          };
+        : unrunnable(resolved, "The transcription backend is not reachable.");
     case "anthropic":
     case "codex":
     case "claude-code":
@@ -222,7 +234,7 @@ export function assignmentReadiness(resolved: ResolvedAssignment): TranscriberRe
     case "disabled":
       return { runnable: false, reason: "No transcriber model is assigned." };
     case "unresolved":
-      return { runnable: false, reason: resolved.reason };
+      return unrunnable(resolved, resolved.reason);
     default:
       return assertNever(resolved);
   }

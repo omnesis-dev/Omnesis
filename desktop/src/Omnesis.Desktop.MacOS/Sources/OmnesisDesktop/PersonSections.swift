@@ -8,29 +8,20 @@ import SwiftUI
 /// joined them, each of which can be removed to split them again.
 struct DesktopPersonMergedIntoCard: View {
     let person: PersonDetail
-    let rules: [MergeRule]
-    let remove: @MainActor (MergeRule) async throws -> Void
     let open: (String, String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            DesktopStatusCard(
-                kind: .off,
-                title: "Now part of \(person.mergedIntoCanonicalName ?? "another person")",
-                message: "Everything about this identity shows on that person’s page."
-            ) {
-                if let target = person.mergedInto {
-                    Button("Open \(person.mergedIntoCanonicalName ?? "Person")") {
-                        open(target, person.mergedIntoCanonicalName ?? "")
-                    }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
-                    .accessibilityIdentifier("person-merged-into-open")
+        DesktopStatusCard(
+            kind: .off,
+            title: "Now part of \(person.mergedIntoCanonicalName ?? "another person")",
+            message: "Everything about this identity shows on that person’s page."
+        ) {
+            if let target = person.mergedInto {
+                Button("Open \(person.mergedIntoCanonicalName ?? "Person")") {
+                    open(target, person.mergedIntoCanonicalName ?? "")
                 }
-            }
-            if !rules.isEmpty {
-                DesktopSection(title: "Why they were merged") {
-                    DesktopPersonRuleList(rules: rules, remove: remove)
-                }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .accessibilityIdentifier("person-merged-into-open")
             }
         }
         .accessibilityIdentifier("person-merged-into")

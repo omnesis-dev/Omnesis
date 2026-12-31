@@ -316,6 +316,21 @@ describe("search", () => {
     );
   });
 
+  it("asks again with explanations when they are turned on over results", async () => {
+    library.on("POST", "/search", answer([result("a")]));
+    const { ui } = await open();
+    await ui.act("library-search-diagnostics");
+    expect(library.to("POST", "/search")).toHaveLength(0);
+    await ui.act("library-search-diagnostics");
+    await ui.act("library-search-input", "submit", "budget");
+    await ui.act("library-search-diagnostics");
+    await ui.act("library-search-diagnostics");
+    expect(library.to("POST", "/search").map(({ body }) => body)).toMatchObject([
+      { text: "budget", verbose: false },
+      { text: "budget", verbose: true },
+    ]);
+  });
+
   it("says why a stage of a search was left out", async () => {
     library.on(
       "POST",
@@ -374,6 +389,14 @@ describe("search", () => {
     expect(ui.get("search-pictures").props.title).toBe("Showing only pictures");
     await ui.act("search-pictures-toggle");
     expect(library.to("POST", "/search").at(-1)!.body).not.toHaveProperty("imagesOnly");
+  });
+
+  it("says that only pictures match when no words do", async () => {
+    library.imageUnderstanding = true;
+    library.on("POST", "/search", answer([], { imageMatches: 6 }));
+    const ui = await searchFor("boats");
+    expect(ui.get("search-nothing").props.title).toBe("Only pictures match “boats”");
+    expect(ui.get("search-pictures").props.title).toBe("6 pictures match");
   });
 
   it.each([3, undefined])(

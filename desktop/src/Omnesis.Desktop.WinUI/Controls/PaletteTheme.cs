@@ -299,6 +299,8 @@ internal static class PaletteTheme
         ("OmnesisPart2Brush", Palette.Warning, 1),
         ("OmnesisPart3Brush", Palette.Violet, 1),
         ("OmnesisPart4Brush", Palette.Rose, 1),
-        ("OmnesisPart5Brush", Palette.StrongBorder, 1),
+        ("OmnesisPart5Brush", Palette.Teal, 1),
+        ("OmnesisPart6Brush", Palette.Magenta, 1),
+        ("OmnesisPart7Brush", Palette.Tertiary, 1),
     ];
 }

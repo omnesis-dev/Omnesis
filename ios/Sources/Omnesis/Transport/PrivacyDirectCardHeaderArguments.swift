@@ -33,7 +33,8 @@ func directGenericCard(tool: String, args: JSONValue?, decoded: DirectDecodedRes
     )
 }
 
-private func directToolLabel(_ tool: String) -> String {
+/// What a call of an agent with Direct access did, in words.
+func directToolLabel(_ tool: String) -> String {
     switch tool {
     case "search_many", "search_documents": "Search"
     case "fetch_many": "Open documents"
@@ -47,6 +48,8 @@ private func directToolLabel(_ tool: String) -> String {
     case "fetch_loop", "open_loop_fetch": "Open loop"
     case "entity_context": "Entity context"
     case "temporal_query": "Temporal query"
+    case "list_sources": "List sources"
+    case "list_tables": "List tables"
     default: tool
     }
 }

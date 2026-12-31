@@ -5,7 +5,7 @@ import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { hasGuide, listSetting } from "../../library/descriptors.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { openCollecting } from "../links.js";
+import { openCollecting, showSettings } from "../links.js";
 import { companionGuide } from "./guide.js";
 import { paramShape, settingShape, sourceField } from "./fields.js";
 import { spokenError } from "./health.js";
@@ -224,6 +224,7 @@ export class SourceSetupScreen extends Screen {
         kind: "failed",
         title: `Couldn’t connect ${this.#name}`,
         message: flow.formFailure,
+        actions: this.#openSettings(),
       });
     const fields = flow.params.map((param) =>
       sourceField(app, {
@@ -505,16 +506,32 @@ export class SourceSetupScreen extends Screen {
         kind: "failed",
         title,
         message,
-        actions: offers.map((offer, index) =>
-          ui.button({
-            ...recoveries[offer],
-            ...(index === 0 ? { style: "suggested" as const } : {}),
-            onActivate: () => flow.recover(offer),
-          }),
-        ),
+        actions: [
+          this.#openSettings(),
+          offers.map((offer, index) =>
+            ui.button({
+              ...recoveries[offer],
+              ...(index === 0 && !flow.needsAccount ? { style: "suggested" as const } : {}),
+              onActivate: () => flow.recover(offer),
+            }),
+          ),
+        ],
       }),
       this.#leave(this.#target?.purpose === "signIn" ? "Cancel Sign-In" : "Cancel"),
     ];
+  }
+
+  /** Where the owner connects the Omnesis account that the provider asks for. */
+  #openSettings(): UiNode | false {
+    return (
+      this.#flow.needsAccount &&
+      ui.button({
+        name: "source-recovery-settings",
+        title: "Open Settings",
+        style: "suggested",
+        onActivate: () => showSettings(this.#app, "general"),
+      })
+    );
   }
 
   /** Away from a setup that stopped, or back to its form. */

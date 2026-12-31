@@ -30,8 +30,7 @@ struct DesktopSetupChecklist: View {
     }
 
     var body: some View {
-        let libraryCount = store.sources.count
-        let libraryDetail = sourceDetail(libraryCount)
+        let libraryDetail = sourceDetail(store.sources.count)
         let phone = phoneStatus
         DesktopPage(title: "Setup", width: DesktopDesignTokens.Layout.readingWidth) {
             hero
@@ -44,55 +43,8 @@ struct DesktopSetupChecklist: View {
             if loadStatus, let context = store.apiContext {
                 DesktopInstallationReporting(context: context, noticeOnly: true).id(context.id)
             }
-            DesktopSection(title: "Optional steps") {
-                if !store.requiredSetupReady { invitation }
-                DesktopTileGrid(minimum: 150) {
-                    // A Mac that only uses its library has nothing of its own to add.
-                    if !store.state.usesLibraryOnly {
-                        DesktopIconTile(
-                            title: "Add your sources",
-                            detail: libraryDetail,
-                            art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
-                            selected: libraryCount > 0, symbolTint: DesktopTheme.accent
-                        ) { store.destination = .sources }
-                            .accessibilityValue(libraryDetail)
-                            .accessibilityIdentifier("setup-sources")
-                    }
-                    if !offerChatGPT {
-                        DesktopIconTile(
-                            title: "Set up answers",
-                            detail: modelDetail,
-                            art: DesktopIdentityArt(symbol: "sparkles"),
-                            selected: model?.configured == true && model?.available == true,
-                            symbolTint: DesktopTheme.violet, action: openAISettings
-                        )
-                        .accessibilityValue(modelDetail)
-                        .accessibilityIdentifier("setup-models")
-                    }
-                    DesktopIconTile(
-                        title: "Connect your phone",
-                        detail: phone.detail,
-                        art: DesktopIdentityArt(symbol: "iphone"),
-                        selected: phone.paired, symbolTint: DesktopTheme.mint
-                    ) { store.destination = .devices }
-                        .accessibilityValue(phone.detail)
-                        .accessibilityIdentifier("setup-iphone")
-                    DesktopIconTile(
-                        title: "Connect an assistant",
-                        detail: assistantDetail,
-                        art: DesktopIdentityArt(symbol: "link"),
-                        selected: { if case .reached = assistantStatus.progress { return true }
-                            return false
-                        }(), symbolTint: DesktopTheme.rose
-                    ) { store.destination = .assistants }
-                        .accessibilityValue(assistantDetail)
-                        .accessibilityIdentifier("setup-link")
-                    // Optional, like the phone and assistants: never part of "You're all set".
-                    if store.api != nil, store.safariCapture.progress.available {
-                        DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
-                    }
-                }
-            }
+            // Every step needs the library, and which are done is not known without it.
+            if !store.awaitsOtherComputer { optionalSteps(libraryDetail, phone) }
         }
         .task(id: store.apiContext?.id) { if loadStatus { await assistantStatus.observe(store.apiContext) } }
         .task { if loadStatus { await store.safariCapture.observe() } }
@@ -120,6 +72,58 @@ struct DesktopSetupChecklist: View {
         }
     }
 
+    private func optionalSteps(_ libraryDetail: String, _ phone: (detail: String, paired: Bool)) -> some View {
+        DesktopSection(title: "Optional steps") {
+            if !store.requiredSetupReady { invitation }
+            DesktopTileGrid(minimum: 150) {
+                // A Mac that only uses its library has nothing of its own to add.
+                if !store.state.usesLibraryOnly {
+                    DesktopIconTile(
+                        title: "Add your sources",
+                        detail: libraryDetail,
+                        art: DesktopIdentityArt(symbol: "square.stack.3d.up"),
+                        selected: !store.sources.isEmpty, symbolTint: DesktopTheme.accent
+                    ) { store.destination = .sources }
+                        .accessibilityValue(libraryDetail)
+                        .accessibilityIdentifier("setup-sources")
+                }
+                if !offerChatGPT {
+                    DesktopIconTile(
+                        title: "Set up answers",
+                        detail: modelDetail,
+                        art: DesktopIdentityArt(symbol: "sparkles"),
+                        selected: model?.configured == true && model?.available == true,
+                        symbolTint: DesktopTheme.violet, action: openAISettings
+                    )
+                    .accessibilityValue(modelDetail)
+                    .accessibilityIdentifier("setup-models")
+                }
+                DesktopIconTile(
+                    title: "Connect your phone",
+                    detail: phone.detail,
+                    art: DesktopIdentityArt(symbol: "iphone"),
+                    selected: phone.paired, symbolTint: DesktopTheme.mint
+                ) { store.destination = .devices }
+                    .accessibilityValue(phone.detail)
+                    .accessibilityIdentifier("setup-iphone")
+                DesktopIconTile(
+                    title: "Connect an assistant",
+                    detail: assistantDetail,
+                    art: DesktopIdentityArt(symbol: "link"),
+                    selected: { if case .reached = assistantStatus.progress { return true }
+                        return false
+                    }(), symbolTint: DesktopTheme.rose
+                ) { store.destination = .assistants }
+                    .accessibilityValue(assistantDetail)
+                    .accessibilityIdentifier("setup-link")
+                // Optional, like the phone and assistants: never part of "You're all set".
+                if store.api != nil, store.safariCapture.progress.available {
+                    DesktopSafariCaptureTile(capture: store.safariCapture) { showingSafari = true }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var hero: some View {
         if store.requiredSetupReady {
             DesktopStatusCard(
@@ -128,6 +132,12 @@ struct DesktopSetupChecklist: View {
                 message: "Your library is ready to use on this Mac."
             )
                 .accessibilityIdentifier("setup-hero")
+        } else if store.awaitsOtherComputer, DesktopSetupRepair.first(in: store) == .sources {
+            DesktopStatusCard(
+                kind: .attention,
+                title: "Your library can’t be reached",
+                message: "It is kept on another computer. This Mac connects again by itself."
+            ).accessibilityIdentifier("setup-hero")
         } else if store.requiredSetupNeedsAction {
             DesktopStatusCard(
                 kind: .attention,
@@ -171,7 +181,7 @@ struct DesktopSetupChecklist: View {
 
     private var modelDetail: String {
         guard let model else { return "Choose a model for Ask" }
-        if model.configured, model.available { return "\(DesktopAIProviderCatalog.plainProviderName(model.providerLabel)) · \(model.modelName)" }
+        if model.configured, model.available { return AskModelHeader.line(model, next: false) }
         if model.configured { return "Your model needs you" }
         return "Choose a model for Ask"
     }

@@ -11,13 +11,14 @@ import XCTest
 final class DesktopComposerSendTests: XCTestCase {
     private var fixture: ScriptedAgentFixture!
     private var chat: DesktopChat!
+    private var api: DesktopAPI!
     private let question = "Which draft reports need proofreading?"
 
     override func setUp() async throws {
         fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
         try await script()
         let data = try JSONSerialization.data(withJSONObject: ["url": fixture.url.absoluteString, "token": "gui-fixture-token"])
-        let api = try DesktopAPI(connection: JSONDecoder().decode(DesktopConnection.self, from: data))
+        api = try DesktopAPI(connection: JSONDecoder().decode(DesktopConnection.self, from: data))
         chat = DesktopChat()
         chat.attach(api)
         await chat.checkModel(api)
@@ -28,6 +29,7 @@ final class DesktopComposerSendTests: XCTestCase {
     override func tearDown() async throws {
         await chat.stopAndJoin()
         chat = nil
+        api = nil
         fixture.stop()
         fixture = nil
     }
@@ -47,6 +49,41 @@ final class DesktopComposerSendTests: XCTestCase {
         XCTAssertTrue(chat.deepResearchArmed)
         XCTAssertTrue(chat.visibleTurns.isEmpty)
         XCTAssertNotNil(chat.failure)
+    }
+
+    /// A library that answered leaves no doubt about the message, so nothing suggests it may have arrived.
+    func testARefusalSaysWhatTheLibrarySaid() async throws {
+        for (status, sentence) in [(409, DesktopChat.stillAnswering), (500, DesktopChat.notSent)] {
+            try await script(messageStatus: status)
+            chat.input = question
+            await chat.send()
+            XCTAssertEqual(chat.failure, sentence, "\(status)")
+            XCTAssertTrue(chat.canDismissFailure)
+            XCTAssertEqual(chat.input, question)
+        }
+    }
+
+    func testAQuestionWaitsForAModelAndIsSentOnce() async throws {
+        try await script(modelAvailable: false)
+        await chat.checkModel(api)
+        XCTAssertTrue(chat.needsModel)
+        XCTAssertFalse(chat.canHold, "Nothing to keep yet")
+        chat.input = question
+        XCTAssertTrue(chat.canHold)
+        let held = try XCTUnwrap(chat.sendPreparedDraft(in: nil))
+        XCTAssertTrue(chat.waitingToSend)
+        XCTAssertFalse(chat.canHold, "Already waiting")
+        chat.input = question + " Today?"
+        XCTAssertFalse(chat.waitingToSend, "Changed words no longer wait")
+        chat.input = question
+        let before = try await requests(to: "/agent/sessions/first-session/messages")
+        XCTAssertEqual(before, 0)
+        try await script()
+        await chat.checkModel(api)
+        await held.value
+        let sent = try await requests(to: "/agent/sessions/first-session/messages")
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(chat.input, "")
     }
 
     func testAcceptedWordsStayGoneAndWordsTypedMeanwhileStay() async throws {
@@ -140,6 +177,20 @@ final class DesktopComposerSendTests: XCTestCase {
         }
     }
 
+    func testWordsNotSentStayWithTheConversationTheyWereTypedIn() async throws {
+        chat.input = "Set aside for later"
+        chat.beginEditing(question)
+        try await script(session: "second-session")
+        await chat.open("second-session")
+        XCTAssertEqual(chat.sessionId, "second-session")
+        XCTAssertEqual(chat.input, "")
+        XCTAssertNil(chat.editingRestore)
+        chat.input = "Words of the second conversation"
+        try await script()
+        await chat.open("first-session")
+        XCTAssertNotEqual(chat.input, "Words of the second conversation")
+    }
+
     func testDetachingMidSendReturnsTheWords() async throws {
         try await script(messageHeld: true)
         chat.input = question
@@ -163,13 +214,13 @@ final class DesktopComposerSendTests: XCTestCase {
 
     private func script(
         session: String = "first-session", messageHeld: Bool = false, messageStatus: Int = 200,
-        submissionHeld: Bool = false, submissionStatus: Int = 200
+        submissionHeld: Bool = false, submissionStatus: Int = 200, modelAvailable: Bool = true
     ) async throws {
         let path = "/agent/sessions/\(session)"
         let routes: [String: Any] = [
             "GET /agent/model": ["body": [
                 "providerId": "fixture", "providerLabel": "Scripted provider", "modelName": "Fictional model",
-                "configured": true, "available": true,
+                "configured": true, "available": modelAvailable,
             ]],
             "GET /agent/conversations": ["body": ["conversations": [], "nextCursor": NSNull()]],
             "POST /agent/sessions": ["body": [

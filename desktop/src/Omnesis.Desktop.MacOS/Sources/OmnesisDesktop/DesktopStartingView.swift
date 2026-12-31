@@ -102,6 +102,8 @@ struct DesktopStartingView: View {
             delayed = true
         }
         .background(DesktopTheme.canvas)
+        // Settings opened from here names the window; this names it again afterwards.
+        .navigationTitle("Omnesis")
         .omnesisTheme()
     }
 
@@ -111,7 +113,10 @@ struct DesktopStartingView: View {
         } else if store.state.waitingForLocalLibrary {
             DesktopLocalLibraryWait { spinner("Starting your library…") }
         } else {
-            spinner("Checking that your library is protected…")
+            VStack(spacing: DesktopDesignTokens.Space.medium) {
+                spinner("Checking that your library is protected…")
+                DesktopAfterHelpDelay { DesktopSetupSettingsLink() }
+            }
         }
     }
 
