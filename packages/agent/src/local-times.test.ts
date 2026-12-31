@@ -71,6 +71,28 @@ describe("annotateLocalTimes", () => {
     );
   });
 
+  it.each([
+    ["2026-12-31T15:17:00Z", "Asia/Tokyo", "00:17 Fri 1 Jan 2027"],
+    ["2027-01-01T01:18:00+05:30", "UTC", "19:48 Thu 31 Dec 2026"],
+    ["2026-12-31T23:50:00-0200", "UTC", "01:50 Fri 1 Jan 2027"],
+    // The four-digit source year may move outside that range in local time.
+    ["0000-01-01T00:00:00+03:00", "UTC", "21:00 Fri 31 Dec -1"],
+    ["9999-12-31T23:50:00-04:00", "UTC", "03:50 Sat 1 Jan 10000"],
+    // UTC has crossed the boundary, but the written and local years still match.
+    ["2027-01-01T01:18:00+05:30", "Asia/Tokyo", "04:48 Fri 1 Jan"],
+  ])("names the year only when %s rolls into another year in %s", (source, zone, clock) => {
+    const annotated = annotateLocalTimes(source, zone);
+    expect(annotated).toBe(`${source} (${clock}, ${zone})`);
+    expect(annotateLocalTimes(annotated, zone)).toBe(annotated);
+    expect(stripLocalTimeAnnotations(annotated)).toBe(source);
+  });
+
+  it("recognises a copied yearless label from an earlier turn across a year boundary", () => {
+    const text = "2026-12-31T15:17:00Z (00:17 Fri 1 Jan, Asia/Tokyo)";
+    expect(annotateLocalTimes(text, "Asia/Tokyo")).toBe(text);
+    expect(stripLocalTimeAnnotations(text)).toBe("2026-12-31T15:17:00Z");
+  });
+
   it("uses the zone it is given", () => {
     const text = "2026-08-02T18:40:00Z";
     expect(annotateLocalTimes(text, "America/Los_Angeles")).toBe(
@@ -134,7 +156,8 @@ describe("annotateLocalTimes", () => {
   });
 
   it("round-trips in every zone the runtime knows", () => {
-    const stored = "a 2026-01-15T08:05:00Z b 2026-07-04T23:59:59.999+05:30 c 2026-10-25T01:30:00Z";
+    const stored =
+      "a 2026-01-15T08:05:00Z b 2026-07-04T23:59:59.999+05:30 c 2026-10-25T01:30:00Z d 2026-12-31T23:50Z e 2027-01-01T00:10Z";
     for (const zone of Intl.supportedValuesOf("timeZone")) {
       const annotated = annotateLocalTimes(stored, zone);
       expect(annotated).not.toBe(stored);
