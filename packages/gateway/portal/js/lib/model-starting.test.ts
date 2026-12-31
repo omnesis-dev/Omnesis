@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+// @ts-nocheck — exercises a plain-JS portal helper.
 import { afterEach, expect, it } from "vitest";
 import { MODEL_START_MS, isModelStarting, modelChosen, modelCleared } from "./model-starting.js";
 

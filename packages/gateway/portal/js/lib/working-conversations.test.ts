@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+// @ts-nocheck — exercises a plain-JS portal helper.
 import { afterEach, expect, it, vi } from "vitest";
 import {
   checkWorkingConversations,
