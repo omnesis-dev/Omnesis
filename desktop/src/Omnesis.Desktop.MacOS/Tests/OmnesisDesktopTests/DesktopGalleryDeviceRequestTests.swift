@@ -62,7 +62,7 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
         try await photograph("compare-failed") { page, library in
             library.answer("POST /admin/cloud-pairing/decision", .status(500))
             try await page.press("device-request-approve")
-            try await page.shows("Maya’s phone could not be answered. It may have expired.", in: "device-request-failure")
+            try await page.shows("Maya’s phone could not be answered. It may have expired.")
         }
         try await photograph("compare-offline") { page, library in
             library.leaves()

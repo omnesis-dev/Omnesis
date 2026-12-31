@@ -78,7 +78,7 @@ final class DesktopGalleryGrantChoiceTests: XCTestCase {
         try await photograph("new-level-taken", authorization) { page, _ in
             try await page.type("Family", into: "connection-level-name")
             try await page.shows(id: "connection-request-problem")
-            try await page.reveal("connection-level-name")
+            try await page.reveal("assistant-allow")
         }
     }
 
@@ -92,11 +92,12 @@ final class DesktopGalleryGrantChoiceTests: XCTestCase {
             try await page.press("assistant-allow")
             try await page.shows("This request changed while you were reading it.")
             try await page.shows("Every day")
+            try await page.reveal(text: "This request changed while you were reading it.")
         }
         try await photograph("use-level-failed", Access.authorization(proposal: Access.proposal("existing-level"))) { page, library in
             library.answer(Self.decision, .status(500))
             try await page.press("assistant-allow")
-            try await page.shows("This connection could not be saved. Try again.")
+            try await page.reveal(text: "This connection could not be saved. Try again.")
         }
     }
 }

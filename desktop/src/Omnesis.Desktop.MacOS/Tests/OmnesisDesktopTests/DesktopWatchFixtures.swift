@@ -46,10 +46,11 @@ enum DesktopWatchFixtures {
 
     /// A watch of the owner's own, which only notifies.
     static func own(notifies: Bool) -> PortalFixture.Reply {
-        .json(#"""
+        let kind = notifies ? "\"omnesis-notify\"" : "null"
+        return .json(#"""
         {"watch":{"id":"w1","name":"w1-name","status":"active","disclosure":null,"delivery":null,
-          "dsl":{"watch":{"nl_query":"Tell me when the ferry timetable changes","delivery":\#(notifies ? #"{"kind":"omnesis-notify"}"# :
-            "null")}}}}
+          "dsl":{"watch":{"nl_query":"Tell me when the ferry timetable changes",
+            "delivery":{"kind":\#(kind),"label":"Ferry times change"}}}}}
         """#)
     }
 

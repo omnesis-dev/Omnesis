@@ -103,6 +103,9 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
     }
 
     func testWatchesAreOfferedOnlyWhenTheyAreOn() async throws {
+        try await Access.photograph("assistants-with-watches", at: .assistants) { store in
+            store.approvals.features = Fixtures.features
+        } prepare: { page, _ in try await page.shows(id: "assistant-watches") }
         try await Access.photograph("assistants-without-watches", at: .assistants) { page, _ in
             try await page.shows(id: "assistant-connect")
             let content = try XCTUnwrap(page.window.contentView)
@@ -127,10 +130,15 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
     }
 
     func testOneThatOnlyNotifiesYou() async throws {
-        let answers = [Self.page: Fixtures.own(notifies: true), Self.list: Fixtures.list(Fixtures.row(more: ""))]
+        let sent = #"{"kind":"omnesis-notify","delivered":1}"#
+        let match = Fixtures.firing(1, at: Date(timeIntervalSinceNow: -3600), documents: [("d1", "New winter timetable")], delivery: sent)
+        let answers = [
+            Self.page: Fixtures.own(notifies: true), Self.list: Fixtures.list(Fixtures.row(more: "")),
+            Self.page + "/firings": Fixtures.firings(match),
+        ]
         try await photographOne("own", answers) { page, _ in
             try await page.shows(id: "watch-notify")
-            try await page.reveal("watch-notify")
+            try await page.shows("Notified you")
         }
     }
 

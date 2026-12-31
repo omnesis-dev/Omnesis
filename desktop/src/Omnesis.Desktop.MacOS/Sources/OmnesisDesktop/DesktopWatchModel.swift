@@ -212,7 +212,7 @@ enum DesktopWatchWords {
         switch receipt?.state {
         case "sending": return (.working, "Waiting for \(app)")
         case "delivered": return (.ready, "Received by \(app)" + at(receipt?.deliveredAt))
-        case "handled": return (.ready, "\(app) asked Omnesis about it" + at(receipt?.handledAt))
+        case "handled": return (.ready, "\(app.prefix(1).uppercased())\(app.dropFirst()) asked Omnesis about it" + at(receipt?.handledAt))
         case "gave_up": return (.failed, "Gave up" + at(receipt?.gaveUpAt))
         case "no_route": return (.failed, "Nothing received it")
         default: break

@@ -188,6 +188,8 @@ struct DesktopWatchesView: View {
             if let watches = list.watches { rows(watches) } else if list.failure == nil { DesktopLoadingRows(count: 4) }
         }
         .desktopPage(item: $opened) { DesktopWatchView(watch: $0).environment(store) }
+        // The page of a watch may have paused or removed it.
+        .onChange(of: opened) { _, watch in if watch == nil { reload() } }
         .desktopDecidesApprovals(
             answer: $openedAnswer, connection: $openedConnection, watch: $openedWatch, context: store.apiContext
         )
