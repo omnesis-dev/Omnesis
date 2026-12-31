@@ -791,7 +791,9 @@
     <string name="access_guide_another">Weiteren Rechner verbinden</string>
     <string name="access_guide_another_detail">Ein eigenes Agent-Gerät für einen Rechner, der noch nicht verbunden ist.</string>
     <string name="access_guide_antigravity_note">Führen Sie dann /mcp in der Antigravity CLI aus, wählen Sie omnesis und dann „Authenticate“. Kopieren Sie nach der Genehmigung im Browser den angezeigten Code und fügen Sie ihn in Antigravity ein.</string>
+    <string name="access_guide_arrival_allowed">Berechtigung für %1$s gespeichert.</string>
     <string name="access_guide_arrival_connected">%1$s ist verbunden.</string>
+    <string name="access_guide_arrival_finish">Kehre zu seinem Anmeldefenster zurück, um die Anmeldung abzuschließen.</string>
     <string name="access_guide_arrival_request">%1$s möchte sich verbinden.</string>
     <string name="access_guide_block_home">%1$s kann sich nicht über Ihr Heimnetz verbinden.</string>
     <string name="access_guide_block_home_remedy">Führen Sie es stattdessen auf dem Computer des gateway aus, wo es kein Zertifikat braucht, oder erreichen Sie diesen gateway von unterwegs.</string>
