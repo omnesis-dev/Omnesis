@@ -1,9 +1,0 @@
-{
-  "journeys": ["people"],
-  "notNeeded": {
-    "linux-windows": "Only how the Mac app draws its Merges menu; what it offers is unchanged.",
-    "portal": "Only how the Mac app draws its Merges menu; what it offers is unchanged.",
-    "ios": "Only how the Mac app draws its Merges menu; what it offers is unchanged.",
-    "android": "Only how the Mac app draws its Merges menu; what it offers is unchanged."
-  }
-}

@@ -1,8 +1,0 @@
-{
-  "journeys": ["models"],
-  "notNeeded": {
-    "portal": "The portal's Models page already has this switch, named Cloud inference, with its own confirmation.",
-    "macos": "Its place there is Settings › Privacy, not the Models page.",
-    "linux-windows": "The switch is in Settings › Privacy there, with the same words and the same question."
-  }
-}

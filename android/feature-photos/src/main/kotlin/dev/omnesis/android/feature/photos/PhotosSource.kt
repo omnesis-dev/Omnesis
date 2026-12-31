@@ -54,6 +54,13 @@ class PhotosSource(
         const val ACCOUNT_ID_LOCAL = "local"
         const val PROVIDER_ID = "photos"
 
+        /**
+         * Photos analysed and sent at a time. Analysing takes about a second a
+         * photo, and Android may stop the app at any moment to free memory: only
+         * the page under way is then analysed again.
+         */
+        const val PAGE_LIMIT = 10
+
         private val PROJECTION = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DATE_ADDED,
@@ -72,11 +79,11 @@ class PhotosSource(
      * of new arrivals once STEADY. [progress] hears one step, counted per
      * photo analysed: during the backfill against every photo the backfill
      * covers, starting from how many earlier passes went through; once
-     * steady, against the new arrivals in the page.
+     * steady, against every new arrival still to go through.
      */
     suspend fun sync(
         cursor: PhotosCursor,
-        pageLimit: Int = 200,
+        pageLimit: Int = PAGE_LIMIT,
         clock: () -> Instant = Instant::now,
         progress: SyncProgressSink = SyncProgressSink.None,
     ): PhotosSyncResult = withContext(Dispatchers.IO) {
@@ -144,7 +151,10 @@ class PhotosSource(
             sortOrder = "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC",
             limit = pageLimit,
         )
-        if (assets.isNotEmpty()) progress.phase("analysing", "Analysing new photos", assets.size)
+        if (assets.isNotEmpty()) {
+            val waiting = if (assets.size < pageLimit) assets.size else count(afterSelection(after), afterArgs(after))
+            progress.phase("analysing", "Analysing new photos", waiting)
+        }
         val documents = assets.map { asset ->
             PhotosDocumentBuilder.build(
                 asset = asset,
