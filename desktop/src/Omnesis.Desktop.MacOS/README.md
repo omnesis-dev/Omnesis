@@ -243,6 +243,9 @@ application windows and process-local test adapters. Keychain component fixtures
 restore their process-local interaction setting and remove only their own items.
 CI retains application-test evidence after a completed Core-test failure. The
 actual Core outcome still fails the job and blocks unsigned package assembly.
+The `DesktopGallery*Tests` classes, which photograph every window, run in a job of
+their own on Apple silicon. Its pictures are kept for a week as
+`macos-desktop-gallery-arm64`.
 
 The reusable desktop workflow also runs a separate Intel external-accessibility
 diagnostic. Its comparison method queries a test-only AppKit control app,
