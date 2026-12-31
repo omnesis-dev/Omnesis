@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -362,6 +362,116 @@ node() { printf '{}\n'; }
     }
   },
 );
+
+test("the picture gallery has one job of its own, prepared like the full native job", () => {
+  const gallery = workflow.jobs.gallery;
+  expect(job.env).toEqual({ DESKTOP_GALLERY: "skip" });
+  expect(gallery.env).toEqual({ DESKTOP_GALLERY: "only" });
+  expect(gallery.strategy.matrix.include).toEqual([
+    { arch: "arm64", os: "macos-26", ui_tests: false, system_icons: true },
+  ]);
+  const shared = gallery.steps.filter((step) => job.steps.some((other) => other === step));
+  expect(gallery.steps.filter((step) => !shared.includes(step)).map((step) => step.name)).toEqual([
+    "Upload the pictures",
+  ]);
+  expect(shared.map((step) => job.steps.indexOf(step))).toEqual(
+    shared.map((step) => job.steps.indexOf(step)).toSorted((left, right) => left - right),
+  );
+  const names = shared.map((step) => step.name);
+  for (const step of job.steps.filter((step) => step.name?.startsWith("Prepare ")))
+    expect(names).toContain(step.name);
+  expect(names).toEqual(
+    expect.arrayContaining([
+      "Keep tests off production services",
+      "Generate native project",
+      "Build and exercise native application",
+      "Verify production network isolation",
+    ]),
+  );
+  const upload = gallery.steps.find((step) => step.name === "Upload the pictures");
+  expect(upload.if).toBe("always()");
+  expect(upload.with.name).toBe("macos-desktop-gallery-${{ matrix.arch }}");
+});
+
+test.skipIf(process.platform === "win32").each([
+  { gallery: "only", classes: true, status: 0 },
+  { gallery: "skip", classes: true, status: 0 },
+  { gallery: "only", classes: false, status: 1 },
+])(
+  "every gallery class runs in the gallery job and in no other (%j)",
+  async ({ gallery, classes, status }) => {
+    const root = await mkdtemp(join(tmpdir(), "omnesis-gallery-ci-"));
+    try {
+      await mkdir(join(root, "build"));
+      const tests = join(root, "Tests/OmnesisDesktopTests");
+      await mkdir(tests, { recursive: true });
+      await writeFile(join(tests, "DesktopGallery.swift"), "enum DesktopGallery {}\n");
+      if (classes)
+        for (const name of ["DesktopGalleryAskTests", "DesktopGalleryNotesTests"])
+          await writeFile(
+            join(tests, `${name}.swift`),
+            `@MainActor\nfinal class ${name}: XCTestCase {\n}\n`,
+          );
+      const script = job.steps.find(
+        (step) => step.name === "Build and exercise native application",
+      ).run;
+      const result = spawnSync(
+        "/bin/bash",
+        [
+          "--noprofile",
+          "--norc",
+          "-e",
+          "-o",
+          "pipefail",
+          "-c",
+          `
+xcodebuild() { if [ "\${@: -1}" = test-without-building ]; then printf '%s\n' "$*" >> "$RECEIPT"; fi; return 0; }
+python3() { return 0; }
+node() { printf '{}\n'; }
+` + script,
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: "/usr/bin:/bin",
+            RECEIPT: join(root, "test-call"),
+            DESKTOP_GALLERY: gallery,
+          },
+          encoding: "utf8",
+          timeout: 3000,
+        },
+      );
+      expect(result.status).toBe(status);
+      if (status !== 0) {
+        expect(result.stderr).toContain("No picture gallery test was found");
+        return;
+      }
+      const call = await readFile(join(root, "test-call"), "utf8");
+      expect(call.match(/-(?:only|skip)-testing:OmnesisDesktopTests\/\w+/gu)).toEqual(
+        ["DesktopGalleryAskTests", "DesktopGalleryNotesTests"].map(
+          (name) => `-${gallery}-testing:OmnesisDesktopTests/${name}`,
+        ),
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("every gallery test class is written the way the workflow finds it", async () => {
+  const folder = new URL(
+    "../../desktop/src/Omnesis.Desktop.MacOS/Tests/OmnesisDesktopTests/",
+    import.meta.url,
+  );
+  const files = (await readdir(folder)).filter((name) =>
+    /^DesktopGallery\w+Tests\.swift$/u.test(name),
+  );
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of files)
+    expect(await readFile(new URL(file, folder), "utf8"), file).toMatch(
+      /^final class DesktopGallery[A-Za-z]+Tests: XCTestCase/mu,
+    );
+});
 
 test.skipIf(process.platform === "win32").each([
   { build: 0, testExit: 0, expected: 0 },
