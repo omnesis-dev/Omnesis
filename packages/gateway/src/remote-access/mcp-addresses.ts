@@ -205,6 +205,12 @@ function isLoopbackHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/u.test(hostname);
 }
 
+/** Whether Funnel forwards this exact origin, on this computer's name, to the gateway. */
+function onFunnel(host: HostLookup, url: string): boolean {
+  const origin = originOf(url);
+  return host.publicOrigins.some((open) => open === origin);
+}
+
 function originOf(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -520,7 +526,7 @@ export class McpAddresses {
   hostReach(url: string): "private" | "public" | null {
     const host = this.hostLookup;
     if (!this.options.host || !host?.dnsName || addressHostname(url) !== host.dnsName) return null;
-    return this.options.host.mcpReach(this.onFunnel(url)) === "public" ? "public" : "private";
+    return this.options.host.mcpReach(onFunnel(host, url)) === "public" ? "public" : "private";
   }
 
   /**
@@ -535,14 +541,9 @@ export class McpAddresses {
     if (!hostname) return false;
     if (classifyPairingHost(pairingHost(new URL(url))) === "tailnet-address") return true;
     if (hostname === addressHostname(tailscale?.tailnetOrigin())) return true;
-    if (!host || hostname !== this.hostLookup?.dnsName) return false;
-    return !(this.onFunnel(url) && host.apiAnswersInternet());
-  }
-
-  /** Whether Funnel forwards this exact origin to the gateway. */
-  private onFunnel(url: string): boolean {
-    const origin = originOf(url);
-    return origin !== null && (this.hostLookup?.publicOrigins.includes(origin) ?? false);
+    const lookup = this.hostLookup;
+    if (!host || !lookup || hostname !== lookup.dnsName) return false;
+    return !(onFunnel(lookup, url) && host.apiAnswersInternet());
   }
 
   /**

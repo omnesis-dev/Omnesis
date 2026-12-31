@@ -10,7 +10,6 @@
 
 import { isIP } from "node:net";
 import {
-  assertNever,
   classifyPairingHost,
   swapHost,
   type HostNetwork,
@@ -131,24 +130,11 @@ export class GatewayNetwork {
     }
     // Docker forwards the host's addresses to the container's, whichever one that is.
     if (this.options.inContainer) return null;
-    const answers = (): boolean => {
-      switch (kind) {
-        case "local-name":
-          return at === "local-address";
-        case "tailnet-name":
-          return at === "tailnet-address";
-        case "public-name":
-          return true;
-        case "loopback":
-        case "local-address":
-        case "tailnet-address":
-        case "public-address":
-          return false;
-        default:
-          return assertNever(kind);
-      }
-    };
-    return answers()
+    const answers =
+      kind === "public-name" ||
+      (kind === "local-name" && at === "local-address") ||
+      (kind === "tailnet-name" && at === "tailnet-address");
+    return answers
       ? null
       : `The gateway accepts connections only at ${bound} (OMNESIS_BIND), so nothing answers here.`;
   }

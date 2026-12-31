@@ -1849,6 +1849,18 @@ describe("a code a command redeems", () => {
       });
     });
 
+    it("refuses the Omnesis address while MCP is not served there, and still says which it is", async () => {
+      const origin = "https://gw-fictional.relay.example.net";
+      const { addresses } = await service("agent", met, [], {
+        relayAddress: async () => ({ origin, ready: true }),
+      }).pairingAddresses({ ...input, agentOrigins: new Set([loopback]) });
+      expect(addresses.find((a) => a.gatewayUrl === origin)).toMatchObject({
+        kind: "relay",
+        usable: false,
+        reason: "Agents can't sign in to this gateway at this address.",
+      });
+    });
+
     it("refuses this computer's address when the certificate does not name it", async () => {
       const plan = await agent(undefined, { ...met, [loopback]: { ...OWN, namesAddress: false } });
       expect(plan.addresses.find((a) => a.gatewayUrl === loopback)).toMatchObject({

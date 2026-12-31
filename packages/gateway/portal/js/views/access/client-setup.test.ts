@@ -439,6 +439,26 @@ describe("harnessAddresses", () => {
   });
 });
 
+describe("on this computer, at an address standing in for its own", () => {
+  const needsTailscale = (id: string, resource: string, pairsOnTailnetOnly: boolean) =>
+    (
+      agent(id, { resource }, {
+        location: "machine",
+        harnessAddress: { gatewayUrl: "https://study.tail-example.ts.net", servedByGateway: true, direct: true, pairsOnTailnetOnly },
+      }) as { addressNotice?: unknown }
+    ).addressNotice !== undefined;
+  const STAND_IN = "https://study.tail-example.ts.net/mcp";
+  const PLAIN = "http://localhost:7601/mcp";
+
+  test("only an agent that connects there is told to connect Tailscale", () => {
+    expect(needsTailscale("codex", STAND_IN, true)).toBe(true);
+    expect(needsTailscale("codex", PLAIN, true)).toBe(false);
+    // One that pairs dials the stand-in whichever address MCP is given at.
+    expect(needsTailscale("openclaw", PLAIN, true)).toBe(true);
+    expect(needsTailscale("openclaw", STAND_IN, false)).toBe(false);
+  });
+});
+
 describe("usesNonStandardPort", () => {
   test.each([
     ["https://gateway.example.org/mcp", false],
