@@ -5,7 +5,8 @@
  * An in-memory Beeper Client API, shaped after the OpenAPI document the real
  * app serves at `/v1/spec`: server info, the OAuth endpoints, the account
  * list, the chat list ordered by last activity, a chat, a chat's messages
- * in pages from the newest back, one message, and the message search. It is handed to the client as `fetch`, so no
+ * in pages from the newest back, one message, the message search and the files
+ * sent in chats. It is handed to the client as `fetch`, so no
  * port is opened and nothing reaches a real Beeper.
  *
  * Every person, chat and message here is invented.
@@ -163,6 +164,12 @@ export class FakeBeeper {
    * there is more, as Beeper Server does while it loads them, then normally.
    */
   loading: { messages: number; emptyAnswers: number } | undefined;
+  /** The files Beeper can serve, by the address an attachment carries. */
+  readonly files = new Map<string, Uint8Array>();
+  /** Statuses to answer the requests for a file with, by its address. */
+  readonly fileStatus = new Map<string, number>();
+  /** Files whose download never answers. */
+  readonly hanging = new Set<string>();
   /** Where this Beeper answers; a request to any other origin finds nothing. */
   origin = BASE_URL;
   /** When set, every request fails the way a closed Beeper does. */
@@ -197,6 +204,13 @@ export class FakeBeeper {
     }
     if (url.origin !== this.origin)
       return json(404, { code: "not_found", message: "no such host" });
+    if (this.hanging.has(query.url ?? "")) {
+      const signal = init?.signal;
+      await new Promise((_resolve, reject) => {
+        if (signal?.aborted) reject(signal.reason as Error);
+        signal?.addEventListener("abort", () => reject(signal.reason as Error));
+      });
+    }
     return this.route(request, url, query);
   };
 
@@ -346,6 +360,16 @@ export class FakeBeeper {
       );
     }
     if (path === "/v1/chats") return this.listChats(query);
+    if (path === "/v1/assets/serve") {
+      const status = this.fileStatus.get(query.url ?? "");
+      if (status) return json(status, { code: "forced", message: "forced" });
+      const bytes = this.files.get(query.url ?? "");
+      if (!bytes) return json(404, { code: "not_found", message: "no such file" });
+      return new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+    }
     if (path === "/v1/messages/search") return this.searchMessages(query);
     const one = /^\/v1\/chats\/([^/]+)\/messages\/([^/]+)$/.exec(path);
     if (one) return this.getMessage(decodeURIComponent(one[1]), decodeURIComponent(one[2]));
