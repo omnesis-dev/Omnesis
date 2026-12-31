@@ -18,6 +18,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import dev.omnesis.android.transport.PermissionHealthCoordinator
+import dev.omnesis.android.transport.background.OnlineSync
 import dev.omnesis.android.feature.health.di.HealthConnectAvailability
 import java.util.concurrent.TimeUnit
 
@@ -62,6 +63,7 @@ class HealthSyncWorker(
     }
 
     override suspend fun doWork(): Result {
+        OnlineSync.deferIfOffline(applicationContext, this)?.let { return it }
         val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
         val availability = HealthConnectAvailability.detect(applicationContext)
         val coordinator = deps.sessionProvider().coordinator()

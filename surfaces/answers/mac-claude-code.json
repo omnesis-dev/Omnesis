@@ -1,8 +1,0 @@
-{
-  "journeys": ["models", "settings/instructions"],
-  "notNeeded": {
-    "portal": "Already signs in with Claude Code (backend-setup.js) and connects a server at any address. The page of the standing instructions is unchanged; only its file also holds the list of services.",
-    "phones": "Already sign in with Claude Code (ClaudeCodePage.swift, BackendExtras.kt) and connect a server at any address. The page of the standing instructions is unchanged.",
-    "linux-windows": "Already offer Claude Code, a server at any address, and say that a model just chosen is starting. The page of the standing instructions is unchanged."
-  }
-}
