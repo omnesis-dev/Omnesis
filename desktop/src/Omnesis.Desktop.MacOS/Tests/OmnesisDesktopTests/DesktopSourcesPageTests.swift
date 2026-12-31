@@ -646,7 +646,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         try await render("source-sign-in-start") { hosting in
             let open = try DesktopAccessibilityDriver.element("source-auth-open", in: hosting)
             XCTAssertEqual(open.accessibilityRole(), .button)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in with Example Mail", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In with Example Mail", in: hosting))
             XCTAssertNil(
                 try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-auth-answer" },
                 "No link to paste by default"
