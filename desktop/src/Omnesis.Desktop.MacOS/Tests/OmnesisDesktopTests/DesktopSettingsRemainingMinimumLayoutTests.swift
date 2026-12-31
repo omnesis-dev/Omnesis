@@ -237,9 +237,7 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                                 artifactMenus.allSatisfy { (try? DesktopAccessibilityDriver.element($0, in: hosting)) != nil }
                         case "memory":
                             return (try? DesktopAccessibilityDriver.element("memory-library-size", in: hosting).isAccessibilityEnabled()) == true &&
-                                (try? DesktopAccessibilityDriver.contains(
-                                    ByteCountFormatter.string(fromByteCount: 314_572_800, countStyle: .memory), in: hosting
-                                )) == true
+                                (try? DesktopAccessibilityDriver.contains(DesktopStorageSnapshot.size(314_572_800), in: hosting)) == true
                         default:
                             return (try? DesktopAccessibilityDriver.contains("Not finished", in: hosting)) == true &&
                                 (try? DesktopAccessibilityDriver.element("storage-save-limit", in: hosting)) != nil
