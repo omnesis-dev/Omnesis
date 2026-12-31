@@ -131,6 +131,7 @@ export const ko = {
   "audit.timeline.stalled": "이전 활동을 끝까지 불러올 수 없습니다. 새로고침한 후 다시 시도하세요.",
   "audit.timeline.filterLabel": "{label}별 감사 필터: {selected}",
   "audit.timeline.loadError": "{label}을(를) 불러올 수 없습니다: {error}",
+  "audit.timeline.waitingError": "확인을 기다리는 답변을 불러올 수 없습니다: {error}",
   "audit.timeline.directLimit": "Direct 기록은 최근 세션 {limit}개로 제한됩니다. 타임라인에는 {date} 이후 활동이 표시됩니다.",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "Watch 하나",

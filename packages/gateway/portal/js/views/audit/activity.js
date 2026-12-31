@@ -208,7 +208,11 @@ export function pinnedApprovalRecord(exchange) {
   };
 }
 
-export function PrivacyPendingReviews({ exchanges, onResolved }) {
+/**
+ * The held answers waiting for a decision, as review cards. `approvals` are approval-shaped
+ * records; `total` is how many wait altogether, which can be more than are shown.
+ */
+export function PrivacyPendingReviews({ approvals, total = approvals.length, onResolved }) {
   const [busy, setBusy] = useState(null);
   const [errors, setErrors] = useState({});
 
@@ -220,8 +224,7 @@ export function PrivacyPendingReviews({ exchanges, onResolved }) {
       const response = action === "approve"
         ? await approvePrivacyApproval(approvalId)
         : await denyPrivacyApproval(approvalId);
-      const exchange = exchanges.find((item) => item.approval?.id === approvalId);
-      onResolved(privacyResolutionCopy(response, exchange));
+      onResolved(privacyResolutionCopy(response, approvals.find(({ id }) => id === approvalId)));
     } catch (err) {
       setErrors((previous) => ({ ...previous, [approvalId]: errorMessage(err) }));
     } finally {
@@ -229,18 +232,18 @@ export function PrivacyPendingReviews({ exchanges, onResolved }) {
     }
   }
 
-  if (exchanges.length === 0) return null;
+  if (approvals.length === 0) return null;
+  const count = Math.max(total, approvals.length);
 
   return html`<section class="privacy-pending" aria-label=${t("access.audit.activity.pendingAria")}>
     <header class="privacy-section-head">
-      <h2>${exchanges.length === 1 ? t("access.audit.activity.pendingOne") : t("access.audit.activity.pendingMany", { count: exchanges.length })}</h2>
+      <h2>${count === 1 ? t("access.audit.activity.pendingOne") : t("access.audit.activity.pendingMany", { count })}</h2>
     </header>
-    ${exchanges.map((exchange) => {
-      const approvalId = exchange.approval.id;
-      const record = pinnedApprovalRecord(exchange);
+    ${approvals.map((approval) => {
+      const approvalId = approval.id;
       return html`<${PrivacyReviewCard}
         key=${approvalId}
-        approval=${record}
+        approval=${approval}
         busy=${busy?.startsWith(`${approvalId}:`) ? busy.split(":").pop() : null}
         error=${errors[approvalId] ?? null}
         onApprove=${() => resolve(approvalId, "approve")}

@@ -131,6 +131,7 @@ export const es = {
   "audit.timeline.stalled": "No se pudo paginar por completo la actividad anterior. Actualiza para reintentar.",
   "audit.timeline.filterLabel": "Filtrar auditoría por {label}: {selected}",
   "audit.timeline.loadError": "No se pudo cargar {label}: {error}",
+  "audit.timeline.waitingError": "No se pudieron cargar las respuestas que te esperan: {error}",
   "audit.timeline.directLimit": "El historial Direct se limita a sus {limit} sesiones más recientes. La cronología muestra actividad posterior al {date}.",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "Un watch",

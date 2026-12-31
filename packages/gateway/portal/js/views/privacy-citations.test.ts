@@ -30,6 +30,7 @@ vi.mock("../api.js", () => ({
   getPrivacyConversation: vi.fn(),
   getPrivacyReviewerHealth: vi.fn(),
   listPrivacyAuditEvents: vi.fn(),
+  listPrivacyApprovals: vi.fn(async () => ({ approvals: [], nextCursor: null, totalCount: 0 })),
   listPrivacyExchangeFeed: vi.fn(),
   listPrivacyExchanges: vi.fn(),
 }));
