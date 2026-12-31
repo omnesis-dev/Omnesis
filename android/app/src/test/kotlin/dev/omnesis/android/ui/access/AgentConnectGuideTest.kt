@@ -109,15 +109,40 @@ class AgentConnectGuideTest {
         assertEquals("'a'\\''; rm b'", shellQuoted("a'; rm b"))
     }
 
-    @Test fun a_request_or_a_connection_that_is_new_is_an_arrival() {
-        fun overview(principals: List<String>, requests: List<String> = emptyList()) = AccessOverview(
-            principals.map { AccessPrincipalSummary(it, it.replaceFirstChar(Char::uppercase), "interactive", emptyList()) }, emptyList(),
-            pendingRequests = requests.map { AccessPendingRequest(it, "Codex", "FICT-2486", 1, 2) },
-        )
-        val opened = overview(listOf("desk"), listOf("old"))
+    /** The overview with one connection per name, each with its sign-ins by id and status, oldest first. */
+    private fun overview(vararg connections: Pair<String, List<Pair<String, String>>>, requests: List<String> = emptyList()) = AccessOverview(
+        connections.map { (name, signIns) ->
+            val credentials = signIns.mapIndexed { index, (id, status) -> AccessCredentialSummary(id, name, status, createdAt = index + 1L) }
+            AccessPrincipalSummary(name, name, "interactive", listOf(AccessGrantSummary("grant-$name", name, 1, emptyList(), credentials)))
+        },
+        emptyList(),
+        pendingRequests = requests.map { AccessPendingRequest(it, "Codex", "FICT-2486", 1, 2) },
+    )
+
+    private val desk = "Desk" to listOf("d1" to "active")
+
+    @Test fun a_request_that_is_new_is_an_arrival() {
+        val opened = overview(desk, requests = listOf("old"))
         assertEquals(AgentArrival(), AgentArrival.since(opened, opened))
-        assertEquals("new", AgentArrival.since(opened, overview(listOf("desk"), listOf("new", "old"))).request?.id)
-        assertEquals("Aurora", AgentArrival.since(opened, overview(listOf("desk", "aurora"))).connection)
+        assertEquals("new", AgentArrival.since(opened, overview(desk, requests = listOf("new", "old"))).request?.id)
+    }
+
+    @Test fun an_allowed_agent_is_connected_only_once_it_signed_in() {
+        val opened = overview(desk)
+        val allowed = overview(desk, "Aurora" to listOf("a1" to "pending"))
+        assertEquals(AgentArrival(allowed = "Aurora"), AgentArrival.since(opened, allowed))
+        val signedIn = overview(desk, "Aurora" to listOf("a1" to "active"))
+        assertEquals(AgentArrival(connection = "Aurora"), AgentArrival.since(opened, signedIn))
+        // The guide can be opened between the two.
+        assertEquals(AgentArrival(), AgentArrival.since(allowed, allowed))
+        assertEquals(AgentArrival(connection = "Aurora"), AgentArrival.since(allowed, signedIn))
+    }
+
+    @Test fun a_sign_in_to_a_connection_that_was_there_arrives_too() {
+        val opened = overview(desk)
+        fun then(status: String) = overview("Desk" to listOf("d1" to "active", "d2" to status))
+        assertEquals(AgentArrival(allowed = "Desk"), AgentArrival.since(opened, then("pending")))
+        assertEquals(AgentArrival(connection = "Desk"), AgentArrival.since(opened, then("active")))
     }
 
     @Test fun a_gateway_without_addresses_still_takes_a_code() {

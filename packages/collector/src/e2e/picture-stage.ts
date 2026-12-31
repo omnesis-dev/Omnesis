@@ -138,6 +138,28 @@ export async function startPictureStage(gateway: {
     return (await response.json()) as T;
   };
 
+  /**
+   * The gateway offers a source's older pictures shortly after the settings
+   * change that calls for it was answered, and a page reads the list when it
+   * opens and then only every half minute.
+   */
+  const olderPicturesOffered = async (sourceIds: readonly string[]) => {
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const { olderPictures } = await admin<{ olderPictures?: { sourceId: string }[] }>(
+        "/admin/image-search",
+      );
+      const missing = sourceIds.filter(
+        (id) => !olderPictures?.some(({ sourceId }) => sourceId === id),
+      );
+      if (missing.length === 0) return;
+      if (Date.now() > deadline) {
+        throw new Error(`the gateway never offered the older pictures of ${missing.join(", ")}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+
   const answers = turnstile();
   let healed = false;
   let watching = false;
@@ -200,6 +222,7 @@ export async function startPictureStage(gateway: {
     },
   });
   const computer = await startPictureComputer(gateway.url, gateway.token);
+  await olderPicturesOffered([computer.albumSourceId, computer.scansSourceId]);
 
   const describe = (count = Infinity) => answers.set(count);
   const holdEmbedding = (held: boolean) => {

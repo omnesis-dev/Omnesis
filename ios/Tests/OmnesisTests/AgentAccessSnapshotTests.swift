@@ -33,6 +33,9 @@ extension PreviewSnapshotTests {
         agentAccess("guide-arrived", height: 1100) {
             AgentConnectView(previewModel: PreviewMocks.agentConnectModel(at: .machine, arrival: true))
         }
+        agentAccess("guide-allowed", height: 1100) {
+            AgentConnectView(previewModel: PreviewMocks.agentConnectModel(at: .machine, allowed: true))
+        }
         agentAccess("guide-no-address") {
             AgentConnectView(previewModel: PreviewMocks.agentConnectModel(at: .away, oauth: false))
         }
