@@ -100,11 +100,11 @@ struct DesktopAIServerPage: View {
             try await model.connectServer(name: name, address: address, apiKey: trimmed(key), preset: preset, allowing: allowing)
             dismiss()
         } catch DesktopAISettingsModel.ConnectFailure.keyRefused {
+            problem = "\(cloud ? provider.name : trimmed(name)) didn’t accept that key. Check it and try again."
+        } catch DesktopAISettingsModel.ConnectFailure.unreachable {
             problem = cloud
-                ? "\(provider.name) didn’t accept that key. Check it and try again."
+                ? "\(provider.name) didn’t answer. Check that it is available, then try again."
                 : "Your library’s computer couldn’t use this address. Check it, and that the server is running."
-        } catch DesktopAISettingsModel.ConnectFailure.noModels {
-            problem = "\(provider.name) is connected, but it lists no models."
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t connect \(provider.name). Try again.")
         }

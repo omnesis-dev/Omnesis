@@ -11,7 +11,9 @@ struct DesktopStorageUsage: View {
     let name: @MainActor (String) -> String
 
     private static let colors = [
-        DesktopTheme.accent, DesktopTheme.mint, DesktopTheme.warning, DesktopTheme.violet, DesktopTheme.rose, DesktopTheme.tertiary,
+        DesktopTheme.accent, DesktopTheme.mint, DesktopTheme.warning, DesktopTheme.violet, DesktopTheme.rose, DesktopTheme.teal,
+        DesktopTheme.magenta,
+        DesktopTheme.tertiary,
     ]
 
     private struct Segment: Identifiable {
@@ -25,7 +27,7 @@ struct DesktopStorageUsage: View {
     private var segments: [Segment] {
         usage.parts.enumerated().map { index, part in
             Segment(
-                id: index, title: title(part.kind), size: Self.size(part.bytes), bytes: part.bytes,
+                id: index, title: title(part.kind), size: DesktopStorageSnapshot.size(part.bytes), bytes: part.bytes,
                 color: Self.colors[index % Self.colors.count]
             )
         }
@@ -37,7 +39,7 @@ struct DesktopStorageUsage: View {
             HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
                 Text("What your library uses").font(DesktopDesignTokens.Typography.body.weight(.semibold))
                 Spacer(minLength: 0)
-                Text(Self.size(usage.used)).monospacedDigit()
+                Text(DesktopStorageSnapshot.size(usage.used)).monospacedDigit()
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
             GeometryReader { area in
@@ -82,10 +84,6 @@ struct DesktopStorageUsage: View {
         case .everythingElse: "Everything else"
         case .unmeasured: "Not measured by source yet"
         }
-    }
-
-    private static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 

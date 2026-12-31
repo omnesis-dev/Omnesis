@@ -195,6 +195,14 @@ class PeopleActionsScreenshotTest {
     }
 
     @Test
+    fun person_gone() = capture("person_gone") {
+        PersonDetailContent(
+            state = Loadable.Error(GatewayException.NotFound()), presetName = "Maya Reeves",
+            onBack = {}, onRetry = {}, onOpenDocument = {}, onLoadMore = {}, iconFor = iconFor,
+        )
+    }
+
+    @Test
     fun person_merge_applying() = capture("person_merge_applying") {
         Person(maya, PersonMergeState(progress = PersonMergeState.Progress.APPLYING))
     }

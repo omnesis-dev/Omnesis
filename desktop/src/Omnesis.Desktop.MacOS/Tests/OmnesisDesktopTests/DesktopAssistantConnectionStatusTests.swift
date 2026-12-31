@@ -298,39 +298,51 @@ final class DesktopAssistantConnectionStatusTests: XCTestCase {
         await second.value
     }
 
-    func testNativeStatusRendersPermissionUsageAndUnavailableWithoutSuccessClaims() async throws {
+    // MARK: The assistant that was just allowed
+
+    private func library(_ connections: [(id: String, credential: [String: Any])]) throws -> DesktopAssistantAccess {
+        let principals: [[String: Any]] = connections.map { id, credential in
+            ["id": id, "name": "Invented assistant", "kind": "interactive", "revokedAt": NSNull(),
+             "grants": [["revokedAt": NSNull(), "expiresAt": NSNull(), "credentials": [credential]]]]
+        }
+        return try JSONDecoder().decode(DesktopAssistantAccess.self, from: JSONSerialization.data(withJSONObject: ["principals": principals]))
+    }
+
+    func testOnlyTheAssistantThatWasAllowedCompletesItsSignIn() throws {
+        let allowed = DesktopApprovedAssistant(connectionId: nil, known: ["before"], since: now)
+        var busy = credential
+        busy["lastUsedAt"] = now + 5000
+        XCTAssertEqual(try allowed.progress(in: library([("before", busy)])), .waiting, "Another assistant's use says nothing")
+        XCTAssertEqual(try allowed.progress(in: library([("before", busy), ("new", credential)])), .signedIn)
+        XCTAssertEqual(try allowed.progress(in: library([("before", credential), ("new", busy)])), .reached(now + 5000))
+        var unsaid = credential
+        unsaid.removeValue(forKey: "status")
+        XCTAssertEqual(try allowed.progress(in: library([("new", unsaid)])), .unconfirmed)
+    }
+
+    func testATakenOverConnectionWaitsForItsNewSignIn() throws {
+        let allowed = DesktopApprovedAssistant(connectionId: "before", known: ["before"], since: now)
+        var old = credential
+        old["createdAt"] = now - 86_400_000
+        old["lastUsedAt"] = now + 5000
+        XCTAssertEqual(try allowed.progress(in: library([("before", old)])), .waiting)
+        old["createdAt"] = now + 1000
+        XCTAssertEqual(try allowed.progress(in: library([("before", old)])), .reached(now + 5000))
+    }
+
+    func testChecksThatKeepFailingStopImplyingAnAnswer() async throws {
         let fixture = try await AssistantHTTP.start()
         defer { fixture.stop() }
-        let model = DesktopAssistantConnections()
+        try await fixture.configure(body: [:], status: 500)
+        let model = DesktopAssistantSignIn()
+        model.interval = .milliseconds(20)
         let context = DesktopAPIContext(api: fixture.api, id: 1)
-        model.bind(context)
-        let renders: [(String, [String: Any], String)] = [
-            (
-                "permission",
-                ["principals": [[
-                    "name": "Invented assistant",
-                    "kind": "interactive",
-                    "revokedAt": NSNull(),
-                    "grants": [["revokedAt": NSNull(), "expiresAt": NSNull(), "credentials": []]],
-                ]]],
-                "Permission saved"
-            ),
-            ("reached", body(used: Int64(Date().timeIntervalSince1970 * 1000) - 5000), "not an answer"),
-            ("legacy", ["principals": [["name": "Invented assistant", "kind": "interactive", "grants": []]]], "could not be confirmed"),
-        ]
-        for (name, response, expected) in renders {
-            try await fixture.configure(body: response)
-            await model.refresh(context: context)
-            try await DesktopSnapshotRenderer.render(
-                DesktopAssistantStatusView(model: model),
-                name: "assistant-status-" + name,
-                size: CGSize(width: 680, height: 220)
-            ) { view in
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains(expected, in: view))
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("online now", in: view))
-            }
+        let following = Task {
+            await model.observe(DesktopApprovedAssistant(connectionId: nil, known: [], since: now), context: context)
         }
-        await model.stop()
+        try await wait { model.progress == .unconfirmed }
+        following.cancel()
+        await following.value
     }
 
     private func body(used: Int64? = nil) -> [String: Any] {

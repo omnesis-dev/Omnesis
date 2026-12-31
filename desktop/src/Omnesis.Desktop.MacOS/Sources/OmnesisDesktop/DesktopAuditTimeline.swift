@@ -275,7 +275,7 @@ struct DesktopAuditTimelineContent: View {
                 Picker("Show", selection: Binding(get: { kind }, set: { filter.kind = $0 })) {
                     ForEach(timeline.kinds) { option in Text(option.label).tag(option) }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .desktopSegments().labelsHidden().fixedSize()
                 .accessibilityIdentifier("audit-kind")
             }
             if agents.count > 1 || filter.agent != nil {

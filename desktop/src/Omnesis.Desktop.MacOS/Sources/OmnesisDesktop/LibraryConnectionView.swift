@@ -25,11 +25,14 @@ struct DesktopLibraryConnectionView: View {
     var body: some View {
         let context = store.apiContext
         DesktopPage(
-            title: "Connection to your devices",
+            title: "Access away from home",
             subtitle: "Your phone and other computers reach your library on this Mac through this connection.",
             width: DesktopDesignTokens.Layout.formWidth
         ) {
             if store.state.mode == "home" {
+                if let problem = flow.problem {
+                    DesktopStatusCard(kind: .failed, title: problem).accessibilityIdentifier("library-connection-problem")
+                }
                 summary
                 if let status = flow.status {
                     DesktopRowGroup {
@@ -56,7 +59,7 @@ struct DesktopLibraryConnectionView: View {
                             DesktopChecklistRow(kind: .working, title: "Checking your secure address…")
                         }
                     }
-                } else if flow.failure == nil {
+                } else if !flow.unanswered {
                     DesktopLoadingRows(count: 3)
                 }
             } else {
@@ -79,6 +82,8 @@ struct DesktopLibraryConnectionView: View {
         let context = store.apiContext
         switch state {
         case .loading: EmptyView()
+        case .unreadable:
+            DesktopStatusCard(kind: .attention, title: "Omnesis couldn’t check the connection. It keeps trying.")
         case .signIn:
             DesktopStatusCard(kind: .attention, title: "Your Omnesis account needs you", message: "Open Setup to sign in again.") {
                 Button("Open Setup") { Self.openSetup(store: store) { dismiss() } }
@@ -87,15 +92,15 @@ struct DesktopLibraryConnectionView: View {
         case .checking, .reconnecting:
             DesktopStatusCard(
                 kind: .working,
-                title: state == .reconnecting ? "Reconnecting…" : "Checking remote access…",
-                message: "This can take a minute. Omnesis keeps checking automatically."
+                title: state == .reconnecting ? "Reconnecting…" : "Checking your connection…",
+                message: "This can take a minute."
             )
         case .repair:
             DesktopStatusCard(
                 kind: .attention,
-                title: "Check remote access",
+                title: "Other devices can’t reach your library",
                 message: flow.readiness == .certificateFailed
-                    ? "Reconnect to try setting up the secure address again. Your library still works on this Mac."
+                    ? "Its secure address couldn’t be set up. Your library still works here."
                     : "Check that this Mac is online, then reconnect."
             ) {
                 Button("Reconnect") {
@@ -108,7 +113,10 @@ struct DesktopLibraryConnectionView: View {
                     .accessibilityIdentifier("library-connection-reconnect")
             }
         case .ready:
-            DesktopStatusCard(kind: .ready, title: "Remote access is ready")
+            DesktopStatusCard(
+                kind: .ready, title: "Your devices can reach your library",
+                message: "Your phone and other computers can use it away from home."
+            )
         }
     }
 }

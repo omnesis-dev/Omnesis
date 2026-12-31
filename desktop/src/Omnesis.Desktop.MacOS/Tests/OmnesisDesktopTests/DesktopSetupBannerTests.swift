@@ -94,13 +94,13 @@ final class DesktopSetupBannerTests: XCTestCase {
         await powerProbe.set(.ready)
         await power.refresh()
         XCTAssertEqual(DesktopSetupRepair.first(in: store), .storage)
-        try await waitForMessage("This Mac is almost out of space", in: hosting)
+        try await waitForMessage("Collection is paused to protect storage", in: hosting)
         try await DesktopSnapshotRenderer.render(
             DesktopRootView().environment(store),
             name: "setup-first-repair-message",
             size: CGSize(width: 1000, height: 740)
         ) { rendered in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("This Mac is almost out of space", in: rendered))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Collection is paused to protect storage", in: rendered))
             try DesktopAccessibilityDriver.press("required-setup-action", in: rendered)
             XCTAssertEqual(store.destination, .setup)
             store.destination = .sources

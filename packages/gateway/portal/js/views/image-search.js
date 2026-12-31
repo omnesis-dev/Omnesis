@@ -13,6 +13,7 @@ import { sourceAccountLabel, sourceFullLabel, sourceIcon, sourceLabel } from "..
 import { imageSearchProgressText } from "../lib/image-search.js";
 import { t } from "../lib/i18n.js";
 import { formatByteSize, formatNumber } from "../lib/locale-format.js";
+import { modelReasonText } from "../lib/model-reason.js";
 import { isWaiting } from "../lib/model-pending.js";
 import { ModelProgressBar, WaitingWork } from "./model-pending.js";
 import { OlderPictures } from "./older-pictures.js";
@@ -46,7 +47,8 @@ function Status({ status, pending, assignmentReason, busy, onReembed }) {
   const { state } = status;
   if (state === "unavailable") {
     // The card above already gives the assignment's own reason.
-    const reason = status.reason && status.reason !== assignmentReason ? status.reason : null;
+    const text = modelReasonText(status);
+    const reason = text !== assignmentReason ? text : null;
     return html`
       ${reason ? html`<div class="cap-detail-warn" role="status">${reason}</div>` : null}
       ${isWaiting(pending) ? html`<div class="image-search-status"><${WaitingWork} entry=${pending} title=${t("settings.models.image.title")} /></div>` : null}

@@ -128,12 +128,16 @@ export function draftAfter(
   return { kind: "set", value };
 }
 
+/** A field's label as it reads inside a sentence: "User name" is "user name", "API key" stays. */
+export const fieldInSentence = (label: string): string =>
+  /^.\p{Ll}/u.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+
 /** What a declaration says is wrong with a value. Folders are checked where they are, on saving. */
 export function settingProblem(field: SettingField, value: string | boolean): string | undefined {
   if (typeof value === "boolean") return undefined;
   const text = value.trim();
   const { label } = field;
-  if (text === "") return field.required ? `Enter ${label.toLowerCase()}.` : undefined;
+  if (text === "") return field.required ? `Enter the ${fieldInSentence(label)}.` : undefined;
   if (field.kind === "number") {
     const number = Number(text);
     if (!Number.isFinite(number)) return `${label} must be a number.`;
@@ -145,11 +149,11 @@ export function settingProblem(field: SettingField, value: string | boolean): st
     return `${label} must be at most ${field.maxLength} characters.`;
   }
   if (field.kind === "select" && !field.options?.some((option) => option.value === text)) {
-    return `Choose one of the options for ${label.toLowerCase()}.`;
+    return `Choose one of the options for ${fieldInSentence(label)}.`;
   }
   return field.kind === "list" || matches(field.pattern, text)
     ? undefined
-    : (field.patternHint ?? `Check ${label.toLowerCase()}.`);
+    : (field.patternHint ?? `Check ${fieldInSentence(label)}.`);
 }
 
 /** A pattern this runtime cannot read is left to the library, which checks every value too. */

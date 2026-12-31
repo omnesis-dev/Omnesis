@@ -54,7 +54,7 @@ struct DesktopSourceProblem: Equatable {
     /// Never promote a collector's diagnostic dump into the headline.
     func summary(device: String?) -> String {
         guard let device else { return title }
-        return "On \(device): \(title)"
+        return "On \(DesktopSourceText.inSentence(device)): \(title)"
     }
 
     struct Remedy: Hashable {
@@ -90,7 +90,40 @@ struct DesktopSourceReconnectCard: View {
     }
 }
 
-/// Keep per-account actions separate. A shared procedure only needs to appear once on a computer.
+/// Signs in to the account of `name` again: collection stopped without it, or will soon.
+struct DesktopSourceSignInCard: View {
+    /// The sources it stops, as a sentence names them.
+    let name: String
+    /// Whose sources they are, when it is about one.
+    let account: String?
+    /// The computer whose sign-in stopped, as a sentence names it, when others collect them too.
+    let computer: String?
+    let expiring: Bool
+    let icon: AnyView
+    let identifier: String
+    /// Nil when this Mac can't open the sign-in.
+    let signIn: (() -> Void)?
+
+    var body: some View {
+        let who = account ?? name
+        DesktopStatusCard(
+            kind: .attention,
+            title: expiring ? "Sign in to \(name) again soon" : "Sign in to \(name) again",
+            message: expiring
+                ? "Omnesis still collects \(who), and stops when the sign-in runs out."
+                : "Omnesis can’t collect \(who)\(computer.map { " on \($0)" } ?? "") until you do.",
+            icon: icon
+        ) {
+            if let signIn {
+                Button("Sign In Again", action: signIn).buttonStyle(DesktopButtonStyle(primary: !expiring))
+                    .accessibilityIdentifier(identifier)
+            }
+        }
+    }
+}
+
+/// Sources that one remedy brings back share a card: signing in to their account, reconnecting their
+/// device, or the same steps on one computer. Different accounts keep their own.
 struct DesktopSourceProblemGroup: Identifiable {
     let first: DesktopSourceRow
     let problem: DesktopSourceProblem?
@@ -108,7 +141,8 @@ struct DesktopSourceProblemGroup: Identifiable {
         var result: [Self] = []
         var index: [DesktopSourceProblem.Remedy: Int] = [:]
         var disconnected: [String: Int] = [:]
-        for row in rows where row.status?.needsPerson == true {
+        var signIns: [SignIn: Int] = [:]
+        for row in rows where row.status?.problem != nil {
             if case .reconnect(let device) = row.status?.problem {
                 if let match = disconnected[device] {
                     result[match].others.append(row)
@@ -117,6 +151,13 @@ struct DesktopSourceProblemGroup: Identifiable {
                     result.append(Self(first: row, problem: nil))
                 }
                 continue
+            }
+            if let signIn = SignIn(row) {
+                if let match = signIns[signIn] {
+                    result[match].others.append(row)
+                    continue
+                }
+                signIns[signIn] = result.count
             }
             let problem = DesktopSourceProblem.of(row.health, source: row.source)
             if row.status?.problem == .failed, let remedy = problem?.remedy {
@@ -128,7 +169,33 @@ struct DesktopSourceProblemGroup: Identifiable {
             }
             result.append(Self(first: row, problem: problem))
         }
-        return result
+        // What still works can wait below what stopped.
+        return result.filter { !$0.expires } + result.filter(\.expires)
+    }
+
+    private var expires: Bool {
+        if case .expiring = first.status?.problem { return true }
+        return false
+    }
+
+    /// One sign-in to renew: an account on the computer that keeps it. Nil when the library doesn't say which account.
+    private struct SignIn: Hashable {
+        let account: String
+        let device: String
+        let expires: Bool
+
+        init?(_ row: DesktopSourceRow) {
+            let computer: String
+            switch row.status?.problem {
+            case .signIn(let id), .expiring(let id): computer = id
+            default: return nil
+            }
+            let reports = row.health?.collectionReports ?? []
+            guard let account = reports.first(where: { ($0.deviceId ?? computer) == computer })?.providerId else { return nil }
+            self.account = account
+            device = computer
+            expires = row.status?.problem == .expiring(deviceId: computer)
+        }
     }
 }
 
@@ -139,6 +206,9 @@ struct DesktopSourceProblemCard<Actions: View>: View {
     let icon: AnyView
     let attention: Bool
     let overview: Bool
+    /// Collects again now; nil where that can't be asked of the device.
+    var tryNow: (() -> Void)?
+    var trying = false
     @ViewBuilder var actions: () -> Actions
 
     @State private var expanded = false
@@ -169,18 +239,32 @@ struct DesktopSourceProblemCard<Actions: View>: View {
                     if expanded {
                         guidance
                         actions()
+                        if !triesAtOnce { tryButton }
                     }
                 } else {
                     headline
                     guidance
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
+            if triesAtOnce { tryButton }
         }
         .padding(.horizontal, overview ? 12 : DesktopDesignTokens.Space.regular)
         .padding(.vertical, overview ? 8 : DesktopDesignTokens.Space.regular)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(kind.color.opacity(0.45)))
         .accessibilityElement(children: .contain)
+    }
+
+    /// With steps to follow first, trying again waits below them.
+    private var triesAtOnce: Bool {
+        problem?.steps.isEmpty != false
+    }
+
+    @ViewBuilder private var tryButton: some View {
+        if let tryNow {
+            Button(trying ? "Collecting…" : "Try Now", action: tryNow).disabled(trying)
+                .accessibilityIdentifier("source-problem-try")
+        }
     }
 
     private var headline: some View {

@@ -16,11 +16,17 @@ import {
   type ModelsOverview,
   type Preset,
 } from "./ai-schema.js";
-import { backendOf, servicesFor, type ModelChoice } from "./ai-choices.js";
+import {
+  aiServices,
+  backendOf,
+  servicesFor,
+  type AiService,
+  type ModelChoice,
+} from "./ai-choices.js";
 import { CAPTION_ROLE, ImageDescriptions } from "./ai-descriptions.js";
 import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
 import { ModelPending } from "./ai-pending.js";
-import { paced } from "./shared.js";
+import { keepsLibraryHere, paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
 
@@ -82,6 +88,12 @@ export class AiSettings extends Model {
 
   get credentials(): readonly ModelCredential[] {
     return this.#credentials;
+  }
+
+  /** The services the library can use, connected or not. */
+  get services(): AiService[] {
+    if (!this.#overview) return [];
+    return aiServices(this.#overview, this.#credentials, keepsLibraryHere(this.#app));
   }
 
   /** The last read failed. What was read before stays. */

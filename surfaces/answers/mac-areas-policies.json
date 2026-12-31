@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/policies"],
+  "owed": {
+    "portal": "Offer Try again where the policies, a policy, its history or its use did not load, and read an open list or page again: policies.js and policy.js do neither.",
+    "phones": "Read an open policy list or page again while it stays open, as DesktopPrivacyPolicyModel.swift does. Trying again after a failure is already there."
+  }
+}

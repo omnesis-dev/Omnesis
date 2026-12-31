@@ -394,6 +394,12 @@
     <string name="document_access_cannot_read">Não pode ler</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">Esta pessoa não está mais na sua biblioteca</string>
+    <string name="page_unavailable_person_detail">Ela pode ter sido removida ou unida. Procure-a de novo em Pessoas.</string>
+    <string name="page_unavailable_document_title">Este documento não está mais na sua biblioteca</string>
+    <string name="page_unavailable_document_detail">Ele pode ter sido excluído, ou sua fonte removida.</string>
+    <string name="page_unavailable_owner_title">Só o proprietário da biblioteca pode verificar isto</string>
+    <string name="page_unavailable_owner_detail">Abra este documento no computador que guarda sua biblioteca para ver quem pode lê-lo.</string>
     <string name="document_filter_details_title">Detalhes do filtro</string>
     <string name="document_filter_none">Nenhum</string>
     <string name="document_filter_not_recorded">Não registrado</string>
@@ -2648,6 +2654,10 @@
     <string name="agent_failure_timeout">Seu modelo de IA demorou demais para responder. Tente de novo ou escolha outro modelo.</string>
     <string name="agent_failure_connection_cut">A conexão com seu modelo de IA foi interrompida. Pergunte de novo.</string>
     <string name="agent_failure_other">O Omnesis não conseguiu terminar esta resposta. Pergunte de novo.</string>
+    <string name="model_reason_service_removed">O serviço usado para isso foi removido. Escolha outro modelo.</string>
+    <string name="model_reason_key_missing">A chave deste serviço está faltando. Adicione-a novamente ou escolha outro modelo.</string>
+    <string name="model_reason_not_downloaded">Este modelo não foi baixado. Baixe-o ou escolha outro modelo.</string>
+    <string name="model_reason_outside_off">Isso precisa de um serviço de IA externo, e eles estão desativados. Ative-os ou escolha outro modelo.</string>
     <string name="outside_ai_title">Usar serviços de IA fora do computador da sua biblioteca</string>
     <string name="outside_ai_on">Os serviços que você escolheu recebem o que precisam para o trabalho.</string>
     <string name="outside_ai_off">Nada é enviado a um serviço de IA. O trabalho que precisa de um é ignorado.</string>

@@ -10,14 +10,17 @@ import Omnesis
 final class DesktopLibraryConnectionFlow {
     private(set) var status: CloudRelayStatus?
     private(set) var working = false
-    private(set) var failure: String?
+    /// The last question about the connection went unanswered; what an earlier one said is kept.
+    private(set) var unanswered = false
+    /// Why the last Reconnect did not go through.
+    private(set) var problem: String?
     private(set) var recheckRequested = false
     private var context: DesktopAPIContext?
     private var generation = UUID()
     private var request: Task<Void, Never>?
 
     enum Summary: Equatable {
-        case loading, signIn, reconnecting, checking, repair, ready
+        case loading, unreadable, signIn, reconnecting, checking, repair, ready
     }
 
     var readiness: DesktopRelayReadiness? {
@@ -27,7 +30,7 @@ final class DesktopLibraryConnectionFlow {
     /// Only the coordinator verifies the probe age and certificate expiry. Never turn a
     /// tunnel connection or the acknowledgement of a reconnect into a green setup check.
     func summary(route: DesktopHomeServiceReadiness.Status) -> Summary {
-        guard let status, let readiness else { return failure == nil ? .loading : .repair }
+        guard let status, let readiness else { return unanswered ? .unreadable : .loading }
         guard CloudRelayPresentation.accountLinked(status) else { return .signIn }
         if recheckRequested { return .reconnecting }
         switch readiness {
@@ -51,7 +54,8 @@ final class DesktopLibraryConnectionFlow {
         cancel()
         self.context = context
         status = nil
-        failure = nil
+        unanswered = false
+        problem = nil
         recheckRequested = false
     }
 
@@ -83,14 +87,15 @@ final class DesktopLibraryConnectionFlow {
                 else { try await context.perform { try await $0.admin.cloudRelayStatus() } }
                 guard let self, !Task.isCancelled, self.generation == epoch, self.context === context, context.isCurrent else { return }
                 self.status = fresh
-                self.failure = nil
+                self.unanswered = false
+                if reconnect { self.problem = nil }
                 self.recheckRequested = reconnect
                 if reconnect { refresh() }
             } catch {
                 guard let self, !Task.isCancelled, self.generation == epoch, self.context === context, context.isCurrent else { return }
-                self.status = nil
-                self.recheckRequested = false
-                self.failure = "The library’s remote connection could not be confirmed. Check this Mac’s internet connection and try again. Information already available here is kept."
+                if reconnect {
+                    self.problem = "The connection couldn’t be renewed. Check that this Mac is online, then try again."
+                } else { self.unanswered = true }
             }
             guard let self, self.generation == epoch else { return }
             self.working = false

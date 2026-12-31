@@ -556,8 +556,9 @@ private fun directGenericCard(tool: String, args: JsonElement?, decoded: DirectD
 
 internal fun directToolLabel(tool: String): String = when (tool) {
     "" -> "Unknown tool"
-    "search_many" -> "Search"
+    "search_many", "search_documents" -> "Search"
     "fetch_many" -> "Open documents"
+    "fetch_document" -> "Open document"
     "lookup_document_by_url" -> "Look up URL"
     "lookup_people" -> "Look up people"
     "trace_connections" -> "Trace connections"
@@ -567,6 +568,8 @@ internal fun directToolLabel(tool: String): String = when (tool) {
     "fetch_loop", "open_loop_fetch" -> "Open loop"
     "entity_context" -> "Entity context"
     "temporal_query" -> "Temporal query"
+    "list_sources" -> "List sources"
+    "list_tables" -> "List tables"
     else -> tool
 }
 

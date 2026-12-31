@@ -100,9 +100,8 @@ final class DesktopSourceContentPassTests: XCTestCase {
             (try? DesktopAccessibilityDriver.element("source-settings-read-again", in: view)) != nil
                 && (try? DesktopAccessibilityDriver.element("source-settings-reading-pdfs", in: view)) == nil
         }
-        XCTAssertEqual(DesktopSourceAction.resync(.everything(.inPlace)).workingLabel(imageUnderstanding: false), "Starting over…")
-        XCTAssertEqual(DesktopSourceAction.resync(.everything(.inPlace)).workingLabel(imageUnderstanding: true), "Starting…")
-        XCTAssertEqual(DesktopSourceAction.resync(.everything(.fromScratch)).workingLabel(imageUnderstanding: true), "Starting over…")
+        XCTAssertEqual(DesktopSourceAction.resync(.everything(.inPlace)).workingLabel, "Starting…")
+        XCTAssertEqual(DesktopSourceAction.resync(.everything(.fromScratch)).workingLabel, "Starting over…")
     }
 
     // MARK: Fixture

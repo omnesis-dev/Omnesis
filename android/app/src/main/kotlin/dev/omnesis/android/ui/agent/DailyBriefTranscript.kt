@@ -8,6 +8,7 @@ import dev.omnesis.android.transport.dto.DailyBriefItemsDto
 import dev.omnesis.android.transport.dto.DailyBriefMessageRef
 import dev.omnesis.android.transport.dto.DailyBriefReactionDto
 import dev.omnesis.android.transport.dto.DailyBriefReactionKind
+import dev.omnesis.android.transport.phoneTime
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -93,10 +94,10 @@ object DailyBriefCopy {
     fun spokenDayLabel(day: String, now: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): String? =
         label(day, now, zone, DateTimeFormatter.ofPattern("EEEE d MMMM", locale))
 
-    /** The local time a brief was sent ("07:02"), or null when nothing says. */
+    /** The local time a brief was sent ("07:02" or "7:02 AM"), or null when nothing says. */
     fun sentTime(sentAt: String?, zone: ZoneId, locale: Locale = Locale.getDefault()): String? {
         val instant = sentAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
-        return DateTimeFormatter.ofPattern("HH:mm", locale).format(instant.atZone(zone))
+        return phoneTime(instant, zone, locale)
     }
 
     /** "Based on 5 things". */

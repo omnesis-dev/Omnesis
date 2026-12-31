@@ -2,6 +2,7 @@
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
     "device-request-failure": "waiting-devices-failure",
+    "setup-out-of-reach": "setup-requirement-*",
     "memory-library-size": "memory-library",
     "memory-charts-size": "memory-charts",
     "notes-shared-retry": "notes-shared-retry-*",
@@ -17,6 +18,17 @@
     "person-document-filters": "person-document-sources",
     "search-example-week": "search-suggestion-*",
     "chat-stop": "chat-input",
+    "chat-research-document-*": "chat-research",
+    "chat-notice-close": "chat-notice",
+    "document-previous-part*": "document-previous-part",
+    "document-next-part*": "document-next-part",
+    "model-typed-*": "model-typed",
+    "model-typed-use-*": "model-typed-use",
+    "model-actions-*": "model-choice-*",
+    "model-check-problem": "model-current-*",
+    "model-delete-confirm": "model-delete",
+    "person-documents-failure": "person-documents",
+    "model-group-silent-*": "model-backend-*",
     "chat-send": "chat-input",
     "chat-citations": "chat-citations-*",
     "ask-tool-activity": "ask-tool-activity-*",
@@ -46,6 +58,10 @@
     "source-settings-waiting-error-*": "source-settings-action-error",
     "source-access-*": "source-settings-computer-*",
     "source-health-*": "source-settings-computer-*",
+    "source-settings-read-again-here": "source-settings-computer-*",
+    "source-settings-unavailable": "source-settings-omnesis-error",
+    "source-problem-try": "source-fix-*",
+    "source-failure-close": "source-failure-*",
     "source-row-*": "sources-table",
     "source-actions-*": "sources-table",
     "source-move-title": "source-setup",
@@ -141,8 +157,8 @@
       "controls": ["chat-document-title", "document-metadata-line"]
     },
     {
-      "reason": "The inspector is the second side of the page's split, which has no name of its own.",
-      "controls": ["document-inspector"]
+      "reason": "The inspector is the second side of the page's split, which has no name of its own, and neither has what stands in it until it is read.",
+      "controls": ["document-inspector", "document-surroundings-loading"]
     },
     {
       "reason": "The list loads more by itself; the button appears only to try again after a failure, under a name built by listEnd.",
@@ -250,6 +266,10 @@
     {
       "reason": "A login item that has to be repaired before Omnesis can start is a macOS rule.",
       "controls": ["startup-repair-explanation"]
+    },
+    {
+      "reason": "A Reconnect that did not go through is told in a card above what is known about the connection; the shared page tells it in the notice every one of its pages has.",
+      "controls": ["library-connection-problem"]
     }
   ]
 }

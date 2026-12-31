@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.DocumentDetail
+import dev.omnesis.android.transport.phoneTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -202,8 +203,13 @@ private fun parseInstant(iso: String?): Instant? {
         ?: runCatching { ZonedDateTime.parse(iso).toInstant() }.getOrNull()
 }
 
-private val DETAIL_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm")
+private val DETAIL_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy")
 
-/** A document timestamp as its details show it, in local time: "14 March 2026, 09:12". Text that is not an instant is shown as it is. */
+/**
+ * A document timestamp as its details show it, in local time: "14 March 2026, 09:12", or "9:12 AM" on a 12-hour
+ * phone. Text that is not an instant is shown as it is.
+ */
 fun documentDetailTime(iso: String): String =
-    parseInstant(iso)?.let { DETAIL_TIME.withLocale(Locale.getDefault()).withZone(ZoneId.systemDefault()).format(it) } ?: iso
+    parseInstant(iso)?.let {
+        "${DETAIL_DAY.withLocale(Locale.getDefault()).withZone(ZoneId.systemDefault()).format(it)}, ${phoneTime(it)}"
+    } ?: iso

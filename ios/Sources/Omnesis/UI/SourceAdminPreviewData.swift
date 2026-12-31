@@ -79,7 +79,7 @@ enum SourceAdminPreviewData {
           "detail":"It has sent nothing for two weeks. Omnesis still waits for it, so nothing that depends on this source \
     can be sure that everything has arrived.",
           "steps":["Open Omnesis on the device to let it catch up.",
-            "Or choose in Sources to stop waiting for it. Unpairing the device does the same."],
+            "Or stop waiting for it. Unpairing the device does the same."],
           "since":"2026-01-05T09:00:00Z","actions":["keep-waiting","stop-waiting"]}]}]}
     """)
 

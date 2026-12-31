@@ -84,9 +84,10 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
             try await page.shows("Your watches could not be loaded.")
         }
         try await photograph("offline") { page, library in
-            try await page.shows("Ferry times change")
-            library.leaves()
-            try await page.settle()
+            library.answer("POST " + Fixtures.path + "/pause", .unreachable)
+            library.answer(Self.list, .unreachable)
+            try await page.choose("Pause", fromMenu: "Actions for the watch Ferry times change")
+            try await page.shows("Your library can’t be reached right now.")
         }
     }
 
@@ -150,13 +151,17 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
 
     func testOneThatCannotBeRead() async throws {
         let gone = [Self.page: PortalFixture.Reply.status(404), Self.page + "/firings": .status(404)]
-        try await photographOne("one-gone", gone) { page, _ in
+        try await photograph("one-gone", gone) { page, _ in
+            try await page.press(titled: "Ferry times change")
             try await page.shows("This watch could not be loaded. It may have been removed.")
+            try await page.hides("Remove…")
         }
         try await photographOne("one-offline") { page, library in
             try await page.shows("New winter timetable")
-            library.leaves()
-            try await page.settle()
+            library.answer("POST " + Fixtures.path + "/pause", .unreachable)
+            library.answer(Self.page, .unreachable)
+            try await page.press("watch-pause")
+            try await page.shows("Your library can’t be reached right now.")
         }
     }
 

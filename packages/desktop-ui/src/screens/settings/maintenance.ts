@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { recoveryScreen, removalScreen, resetOmnesis, updatesScreen } from "../lifecycle/index.js";
 import { keepsLibraryHere, Panel, Work } from "./shared.js";
@@ -41,6 +42,16 @@ export class Maintenance extends Panel {
     });
   }
 
+  /** What stops with Omnesis, which depends on what this computer does for the library. */
+  #stopping(): string {
+    const { words, session } = this.#app;
+    if (keepsLibraryHere(this.#app))
+      return "Your other devices can’t reach your library until you start it or open Omnesis again.";
+    if (session.state && usesLibraryOnly(session.state))
+      return `Omnesis stops on ${words.thisComputer} until you start it or open Omnesis again.`;
+    return "Nothing is collected until you start it or open Omnesis again. Your information stays.";
+  }
+
   /** The group of them, after what a page adds. */
   render(first?: Children): UiNode {
     const { words, session } = this.#app;
@@ -54,8 +65,7 @@ export class Maintenance extends Panel {
         state.stopped !== true &&
         ui.row({
           title: `Stop Omnesis on ${words.thisComputer}`,
-          subtitle:
-            "Nothing is collected until you start it or open Omnesis again. Your information stays.",
+          subtitle: this.#stopping(),
           icon: { symbol: "stop" },
           trailing: ui.button({
             name: "settings-stop",

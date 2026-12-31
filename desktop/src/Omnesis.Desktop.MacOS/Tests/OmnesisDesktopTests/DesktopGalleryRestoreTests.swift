@@ -32,6 +32,9 @@ final class DesktopGalleryRestoreTests: XCTestCase {
     private static let locked = Service.Answer.result(#"""
     {"kind":"desktopRestorePreview","importId":"\#(id)","status":"needs-recovery-code","needsRecoveryCode":true,"hasRecoveryEnvelope":true}
     """#)
+    private static let lockedWithoutFile = Service.Answer.result(#"""
+    {"kind":"desktopRestorePreview","importId":"\#(id)","status":"needs-recovery-code","needsRecoveryCode":true,"hasRecoveryEnvelope":false}
+    """#)
     private static let holds = Service.Answer.result(#"""
     {"kind":"desktopRestorePreview","importId":"\#(id)","status":"ready","needsRecoveryCode":false,"hasRecoveryEnvelope":true,
      "protection":"encrypted-payloads","createdAt":"2026-05-01T10:00:00.000Z","version":"1.2.0",
@@ -158,6 +161,18 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             try await open.page.shows("In this backup")
             try await open.page.shows("8,120")
         }
+        try await restore("unlock-with-file", ["restorePreview": Self.lockedWithoutFile]) { open in
+            try await self.choose(open)
+            try await open.page.type("MAPLE-RIVER-0042", into: "restore-backup-code")
+            XCTAssertFalse(try open.page.enabled("restore-unlock"), "This backup also needs its recovery file")
+        }
+        try await restore("another") { open in
+            try await self.choose(open)
+            try await open.page.shows("In this backup")
+            try await open.page.press("restore-another")
+            try await open.page.shows("Choose a saved backup")
+            try await open.page.shows(id: "restore-choose")
+        }
         try await restore("question") { try await self.ask($0) }
     }
 
@@ -282,10 +297,10 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             try await restore(starts ? "not-checked" : "earlier", ["restoreStatus": Self.status("pending", back: true)]) { open in
                 try await open.page.shows("An earlier restore isn’t finished")
                 guard starts else { return }
-                let refusal = Service.Answer.fails("The library connected, but restoration has not been verified. Try again.")
+                let refusal = Service.Answer.fails("Your library didn’t finish its startup checks. The recovery copy is still there.")
                 open.service.answers["connect"] = refusal
                 try await open.page.press("restore-start")
-                try await open.page.shows("restoration has not been verified")
+                try await open.page.shows("didn’t finish its startup checks")
             }
         }
     }

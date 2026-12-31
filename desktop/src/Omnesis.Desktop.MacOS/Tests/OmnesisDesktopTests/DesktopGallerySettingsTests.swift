@@ -30,6 +30,25 @@ final class DesktopGallerySettingsTests: XCTestCase {
         try await photograph("general-account") {
             try await DesktopGalleryLibrary(["GET /admin/cloud-relay": .json(relay)]).settings()
         } prepare: { try await $0.shows(id: "settings-manage-account") }
+        try await photograph("general-no-account") {
+            try await DesktopGalleryLibrary([
+                "GET /admin/cloud-relay": .json(#"{"enabled":true,"account":{"linked":false}}"#),
+            ]).settings()
+        } prepare: { try await $0.shows("Your Omnesis account isn’t connected.") }
+    }
+
+    func testGeneralWhileTheLibraryDoesNotAnswer() async throws {
+        try await photograph("general-unanswered") {
+            let library = try await DesktopGalleryLibrary(mode: "joined", collecting: true)
+            library.kept(on: "Studio")
+            library.answer("GET /admin/sources", .unreachable)
+            await library.store.refreshPrerequisiteMetadata()
+            await library.store.refreshPrerequisiteMetadata()
+            return library.settings()
+        } prepare: { page in
+            try await page.shows("Omnesis couldn’t check your library")
+            try await page.shows("Kept on Studio and encrypted. Omnesis keeps trying.")
+        }
     }
 
     func testGeneralOnAJoinedComputer() async throws {
@@ -67,7 +86,21 @@ final class DesktopGallerySettingsTests: XCTestCase {
 
     func testGeneralWithAFullDisk() async throws {
         try await photograph("general-full") { try await DesktopGalleryLibrary(storage: "blocked").settings() } prepare: { page in
-            try await page.shows("Collection paused. Free up space or change limits.")
+            try await page.shows("Collection is paused. Free up space or change your limits.")
+        }
+    }
+
+    /// Not having asked yet is not a fault: only a connection that is known to be down is called offline.
+    func testGeneralWhenTheConnectionIsNotKnown() async throws {
+        for (name, answer, text) in [
+            ("unknown", DesktopGalleryAccess.ready, "Omnesis couldn’t check the connection yet."),
+            ("offline", DesktopGalleryAccess.unreachable, "Other devices can’t reach your library right now."),
+        ] {
+            try await photograph("general-connection-" + name) {
+                try await DesktopGalleryLibrary(["GET /admin/cloud-relay": answer], route: "unavailable").settings()
+            } prepare: { page in
+                try await page.shows(text)
+            }
         }
     }
 
@@ -177,6 +210,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
                 guard asks else { return }
                 try await page.press("privacy-remote")
                 try await page.shows("Send information to AI services?")
+                try await page.shows("Acme AI will receive what its work needs from your library.")
             }
         }
     }
@@ -245,13 +279,13 @@ final class DesktopGallerySettingsTests: XCTestCase {
 
     func testPerformance() async throws {
         try await photograph("memory") { try await DesktopGalleryLibrary(Self.memory(library: 4096)).settings(.memory) } prepare: { page in
-            try await page.shows("Your library is using 2 GB")
+            try await page.shows("Your library is using 2 GiB")
             try await page.shows("4096", in: "memory-library-size")
         }
         try await photograph("memory-invalid") {
             try await DesktopGalleryLibrary(Self.memory(library: 4096)).settings(.memory)
         } prepare: { page in
-            try await page.shows("Your library is using 2 GB")
+            try await page.shows("Your library is using 2 GiB")
             try await page.type("100", into: "memory-library-size")
             try await page.shows("Enter at least 256 MiB, or choose Automatic.")
         }
@@ -262,7 +296,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
             try await photograph(asks ? "memory-restart-question" : "memory-restart") {
                 try await DesktopGalleryLibrary(Self.memory(library: 4096)).settings(.memory)
             } prepare: { page in
-                try await page.shows("Your library is using 2 GB")
+                try await page.shows("Your library is using 2 GiB")
                 try await page.type("1024", into: "memory-library-size")
                 try await page.press("memory-save")
                 try await page.shows("Restart to use the new limits")
@@ -280,6 +314,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
             return library.settings(.memory)
         } prepare: { page in
             try await page.shows("Measured on Studio.")
+            try await page.type("2048", into: "memory-library-size")
             try await page.press("memory-save")
             try await page.shows("Restart Omnesis on Studio")
         }

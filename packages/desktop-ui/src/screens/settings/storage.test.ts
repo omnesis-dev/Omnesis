@@ -161,16 +161,36 @@ describe("the storage section", () => {
     ]);
     expect(ui.get("storage-status").props).toMatchObject({
       kind: "ready",
-      message: "Using 10 kB. 1 TB free on the disk of this computer.",
+      message: "Using 9.8 KiB. 931.3 GiB free on the disk of this computer.",
     });
     expect(ui.find("storage-elsewhere")).toBeUndefined();
+  });
+
+  it("names the largest sources and puts the rest in one part", async () => {
+    const accounts = ["post", "archive", "studio", "club", "school", "travel", "old", "spare"];
+    const largest = accounts.map((id, index) => ({
+      sourceId: `maildir:${id}`,
+      payloadBytes: 1000 - index * 100,
+      months: [],
+    }));
+    withStorage(answer({ logical: { sources: largest } }));
+    tests.library.on("GET", "/admin/sources", {
+      items: accounts.map((id) => ({ ...source, id: `maildir:${id}`, accountId: id })),
+    });
+    const { ui } = await tests.open("storage");
+    const segments = ui.get("storage-picture").props.segments as { id: string; value: number }[];
+    expect(segments.map(({ id, value }) => [id, value])).toEqual([
+      ...largest.slice(0, 6).map(({ sourceId, payloadBytes }) => [sourceId, payloadBytes]),
+      ["other-sources", 700],
+      ["everything-else", 4800],
+    ]);
   });
 
   it("says clearly that the disk is another computer’s", async () => {
     withStorage();
     const { ui } = await tests.open("storage", joined);
     expect(ui.get("storage-elsewhere").props.text).toContain("not the one in this computer");
-    expect(ui.get("storage-disk-1").props.text).toBe("Disk of Studio: 1 TB free of 4 TB");
+    expect(ui.get("storage-disk-1").props.text).toBe("Disk of Studio: 931.3 GiB free of 3.6 TiB");
   });
 
   it("says why collection is paused and what to do", async () => {
@@ -184,7 +204,7 @@ describe("the storage section", () => {
     expect(ui.get("storage-status").props).toMatchObject({
       kind: "failed",
       message:
-        "Search still works. Using 10 kB of your 8 kB limit. Raise the size limit or remove older history below.",
+        "Search still works. Using 9.8 KiB of your 7.8 KiB limit. Raise the size limit or remove older history below.",
     });
   });
 
@@ -276,7 +296,7 @@ describe("the storage section", () => {
     });
     const { ui } = await tests.open("storage");
     await ui.act("storage-retention-maildir:post", "change", "90");
-    expect(ui.get("storage-retention-summary").props.text).toContain("3 kB");
+    expect(ui.get("storage-retention-summary").props.text).toContain("2.9 KiB");
     const bars = ui.get("storage-retention-months").props.bars as { removed: number }[];
     expect(bars[0]!.removed).toBe(3000);
     expect(bars.at(-1)!.removed).toBe(0);

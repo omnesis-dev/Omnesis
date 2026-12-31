@@ -34,6 +34,13 @@ class DirectAuditCardsTest {
         }
 
     @Test
+    fun `every tool a Direct agent calls reads in words`() {
+        listOf("list_sources", "list_tables", "search_documents", "fetch_document").forEach { tool ->
+            assertFalse(tool, directToolLabel(tool).contains('_'))
+        }
+    }
+
+    @Test
     fun search_batch_projects_one_section_per_child() {
         val content = directCardContent(
             "search_many",

@@ -75,7 +75,7 @@ struct DesktopGeneralSettingsView: View {
                             title: "Room for new information",
                             detail: storageDetail,
                             symbol: "internaldrive",
-                            status: badge(store.homeServices.storage, ready: "Ready", blocked: "Full"),
+                            status: badge(store.homeServices.storage, ready: "Ready", blocked: "Paused"),
                             open: store.homeServices.storage == .blocked ? { store.settingsTab = DesktopSettingsTab.storage.rawValue } : nil
                         )
                         .accessibilityIdentifier("settings-storage")
@@ -84,7 +84,9 @@ struct DesktopGeneralSettingsView: View {
                             title: "Access away from home",
                             detail: routeDetail,
                             symbol: "antenna.radiowaves.left.and.right",
-                            status: badge(store.homeServices.route, ready: "Online", blocked: "Offline"),
+                            status: accountMissing ? (.attention, "Needs you")
+                                : closedToOthers && store.homeServices.route == .unavailable ? (.attention, "Offline")
+                                : badge(store.homeServices.route, ready: "Online", blocked: "Offline"),
                             open: { showConnection = true }
                         )
                     }
@@ -126,34 +128,7 @@ struct DesktopGeneralSettingsView: View {
                     }
                 }
             }
-            DesktopSection(title: "Protection") {
-                DesktopRowGroup {
-                    // A Mac that only uses its library reads nothing here, so there is no access to grant.
-                    if !store.state.usesLibraryOnly {
-                        DesktopSettingsRow(
-                            title: "Access on this Mac",
-                            detail: "What Omnesis may read on this Mac, like Mail and Messages.",
-                            symbol: "lock.open.display",
-                            open: {
-                                store.accessFocus = nil
-                                store.presentAccess = true
-                            }
-                        )
-                        DesktopRowSeparator()
-                    }
-                    DesktopSettingsRow(
-                        title: "Recovery key",
-                        detail: "Lets you open your library again if this Mac is lost.",
-                        symbol: "key",
-                        open: store.busy ? nil : {
-                            store.recoveryStatus = nil
-                            store.recoveryDraft = nil
-                            store.recoverySaved = false
-                            store.presentRecovery = true
-                        }
-                    )
-                }
-            }
+            if protects { protection }
             DesktopSection(title: "Maintenance") {
                 DesktopRowGroup {
                     if home || store.state.mode == "joined" {
@@ -210,7 +185,7 @@ struct DesktopGeneralSettingsView: View {
                 store.homeServices.refreshClock()
             }
         }
-        .desktopSettingsKeepsCurrent(every: { .seconds(60) }, id: store.apiContext?.id) {
+        .desktopSettingsKeepsCurrent(every: { accountMissing ? .seconds(5) : .seconds(60) }, id: store.apiContext?.id) {
             // Without the account there is no link to it; the rest of the page does not depend on it.
             guard let context = store.apiContext else { return }
             if let status = try? await context.perform({ try await $0.admin.cloudRelayStatus() }) { relay = status }
@@ -242,15 +217,61 @@ struct DesktopGeneralSettingsView: View {
     private var libraryCard: some View {
         let place = home ? "on this Mac" : "on \(store.state.homeName ?? "your library computer")"
         if store.state.canOpenLibrary {
+            // The library's address stays known when its computer goes away, so the last reading decides.
+            let answers = store.sourceMetadataFailure == nil
             DesktopStatusCard(
-                kind: .ready,
-                title: "Your library is connected",
-                message: "Kept \(place) and encrypted."
+                kind: answers ? .ready : .attention,
+                title: answers ? "Your library is connected" : "Omnesis couldn’t check your library",
+                message: "Kept \(place) and encrypted." + (answers ? "" : " Omnesis keeps trying.")
             )
             .accessibilityIdentifier("settings-library-status")
         } else {
             DesktopStatusCard(kind: store.failure == nil && store.state.startProblem == nil ? .working : .attention, title: store.state.statusLabel)
                 .accessibilityIdentifier("settings-library-status")
+        }
+    }
+
+    // MARK: Protection
+
+    /// The recovery key is kept where the library is, so a Mac that joined one has none to look after.
+    private var keepsRecoveryKey: Bool {
+        store.state.mode != "joined"
+    }
+
+    private var protects: Bool {
+        !store.state.usesLibraryOnly || keepsRecoveryKey
+    }
+
+    private var protection: some View {
+        DesktopSection(title: "Protection") {
+            DesktopRowGroup {
+                // A Mac that only uses its library reads nothing here, so there is no access to grant.
+                if !store.state.usesLibraryOnly {
+                    DesktopSettingsRow(
+                        title: "Access on this Mac",
+                        detail: "What Omnesis may read on this Mac, like Mail and Messages.",
+                        symbol: "lock.open.display",
+                        open: {
+                            store.accessFocus = nil
+                            store.presentAccess = true
+                        }
+                    )
+                    if keepsRecoveryKey { DesktopRowSeparator() }
+                }
+                if keepsRecoveryKey {
+                    DesktopSettingsRow(
+                        title: "Recovery key",
+                        detail: "Lets you open your library again if this Mac is lost.",
+                        symbol: "key",
+                        open: store.busy ? nil : {
+                            store.recoveryStatus = nil
+                            store.recoveryDraft = nil
+                            store.recoverySaved = false
+                            store.presentRecovery = true
+                        }
+                    )
+                }
+            }
         }
     }
 
@@ -354,16 +375,35 @@ struct DesktopGeneralSettingsView: View {
         switch store.homeServices.storage {
         case .ready: "There’s room to keep collecting."
         case .checking: "Checking free space…"
-        case .blocked: "Collection paused. Free up space or change limits."
+        case .blocked: "Collection is paused. Free up space or change your limits."
         case .unavailable: "Omnesis couldn’t check free space yet."
         }
     }
 
+    /// Nothing reaches the library from outside without its account, whatever was last measured.
+    private var accountMissing: Bool {
+        relay.map { !CloudRelayPresentation.accountLinked($0) } ?? false
+    }
+
     private var routeDetail: String {
-        switch store.homeServices.route {
+        if accountMissing { return "Your Omnesis account isn’t connected." }
+        return switch store.homeServices.route {
         case .ready: "Your phone and other computers can reach your library."
         case .checking: "Checking the connection…"
-        case .blocked, .unavailable: "Other devices can’t reach your library right now."
+        case .blocked: Self.unreachable
+        case .unavailable: closedToOthers ? Self.unreachable : "Omnesis couldn’t check the connection yet."
+        }
+    }
+
+    private static let unreachable = "Other devices can’t reach your library right now."
+
+    /// Whether the connection itself says that it is down, rather than nobody having checked the address yet.
+    private var closedToOthers: Bool {
+        guard let relay else { return false }
+        return switch DesktopRelayReadiness(relay) {
+        case .certificateFailed, .unreachable: true
+        case .reconnecting: relay.tunnel?.state != "online"
+        case .ready, .notConnected, .settingUp: false
         }
     }
 

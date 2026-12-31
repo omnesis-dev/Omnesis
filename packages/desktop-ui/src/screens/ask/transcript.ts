@@ -230,6 +230,8 @@ export class Transcript extends Model {
         return this.#researcherRead(payload);
       case "agent.subagent.result":
         return this.#researcherFinished(payload);
+      case "agent.citations.update":
+        return this.#evidence.addReferences(payload.added ?? []);
       case "agent.message.end":
         return this.#ended(payload);
       case "agent.error":

@@ -47,6 +47,7 @@ private struct DesktopRecentItemsKey: Equatable {
     let count: Int?
     let activity: Date?
     let away: Bool
+    let all: Bool
 }
 
 /// One source: what it is, whether it needs the person, what it holds, its settings, the
@@ -62,6 +63,8 @@ struct DesktopSourceSettingsView: View {
     @State private var confirmRemoval = false
     @State private var confirmDetach = false
     @State private var resyncing = false
+    /// The one computer to read it again on; nil for all of them.
+    @State private var resyncingMember: DesktopSourceResyncMember?
     @State private var contentPasses = DesktopContentPassesModel()
     @State private var movingHost: DesktopDescriptor.Host?
     @State private var repairing: DesktopSourceRepair?
@@ -69,7 +72,11 @@ struct DesktopSourceSettingsView: View {
     /// A computer that has something to ask before it can collect this source too.
     @State private var joiningHost: DesktopDescriptor.Host?
     @State private var settingUp = false
+    @State private var importing = false
     @State private var recent: [RecentDocument] = []
+    @State private var allRecent = false
+    /// Why the settings did not open. It stays while they are read again.
+    @State private var openFailure: String?
     /// Confirmed actions (reading again, stopping on a computer, removing) and their phases.
     @StateObject private var confirmed = DesktopActionRunner()
 
@@ -153,21 +160,23 @@ struct DesktopSourceSettingsView: View {
             )
         }
         .asksToReadAgain(
-            Binding(get: { resyncing ? source : nil }, set: { if $0 == nil { resyncing = false } }), name: { _ in name }
+            Binding(get: { resyncing ? source : nil }, set: { if $0 == nil { resyncing = false } }),
+            on: resyncingMember, name: { _ in name }
         ) { source, choice in
+            let member = resyncingMember?.id
             confirmed.run("resync") {
-                try await library { try await $0.perform { try await choice.start(sourceId: source.id, admin: $0.admin) } }
+                try await library { context in
+                    try await context.perform { try await choice.start(sourceId: source.id, on: member, admin: $0.admin) }
+                }
             }
         }
         .confirmationDialog("Stop collecting on \(deviceName(flow.selectedDeviceId))?", isPresented: $confirmDetach) {
-            Button("Disconnect", role: .destructive) {
+            Button("Stop Collecting", role: .destructive) {
                 confirmed.run("detach") { try await flowAction { await flow.detachSelectedDevice() } }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(source?.multiDeviceMode == "partitioned"
-                ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
-                : "What it already collected stays in your library. The other computers keep collecting.")
+            Text(source.map(DesktopSourceText.stopping) ?? "")
         }
         .desktopPage(item: $movingHost, onDismiss: reloadAfterSetup) { host in
             if let source = flow.snapshot?.source, let descriptor = flow.descriptor {
@@ -183,6 +192,11 @@ struct DesktopSourceSettingsView: View {
         .desktopPage(isPresented: $settingUp) {
             if let descriptor = flow.descriptor {
                 SourceSetupView(flow: store.sourceDraft(descriptor, api: flow.api)).environment(store)
+            }
+        }
+        .desktopPage(isPresented: $importing) {
+            if let source, let descriptor = flow.descriptor, let spec = descriptor.historyImport {
+                DesktopHistoryImportPage(source: source, descriptor: descriptor, spec: spec, api: flow.api).environment(store)
             }
         }
         .desktopPage(item: $reconnecting, onDismiss: reloadAfterSetup) { device in
@@ -253,7 +267,14 @@ struct DesktopSourceSettingsView: View {
             }
             if !policy(source).historical { currency(source) }
             if !recent.isEmpty { recentItems }
-            if flow.snapshot == nil {
+            if flow.snapshot == nil, flow.awaitsReconnection {
+                // The card above asks to reconnect the computer, and the settings open once it is back.
+                EmptyView()
+            } else if flow.snapshot == nil, let openFailure {
+                DesktopStatusCard(kind: .failed, title: "Omnesis couldn’t open these settings", message: openFailure) {
+                    DesktopActionButton(title: "Try Again", workingTitle: "Opening…", primary: true) { await load() }
+                }.accessibilityIdentifier("source-settings-unavailable")
+            } else if flow.snapshot == nil {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
             } else {
                 settings(source)
@@ -305,15 +326,9 @@ extension DesktopSourceSettingsView {
                     .accessibilityIdentifier("source-settings-fix")
             }
         case .signIn(let device) where flow.descriptor != nil:
-            DesktopStatusCard(
-                kind: .attention,
-                title: "Sign in to \(name) again",
-                message: "Omnesis can’t collect until you do.",
-                icon: icon
-            ) {
-                Button("Sign In Again") { repairing = DesktopSourceRepair(source: source, deviceId: device) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-settings-fix")
-            }
+            signInCard(source, on: device, expiring: false)
+        case .expiring(let device):
+            signInCard(source, on: device, expiring: true)
         case .some:
             // Omnesis retries a background failure itself; Collect now under Manage stays available. A
             // phone, or a computer the Mac can't reach, fixes it there: the steps say how.
@@ -327,7 +342,8 @@ extension DesktopSourceSettingsView {
                 DesktopStatusCard(
                     kind: .off,
                     title: "History only",
-                    message: "No computer collects \(name) any more. What it collected stays searchable.",
+                    message: "No computer collects \(name) any more. What it collected stays searchable. "
+                        + "To go on collecting, add it again on a computer that has it.",
                     icon: icon
                 )
             } else if !source.enabled {
@@ -336,17 +352,40 @@ extension DesktopSourceSettingsView {
                         DesktopActionButton(title: "Resume", workingTitle: "Resuming…", doneTitle: "Resumed", primary: true) {
                             try await flowAction { await flow.setEnabled(true) }
                         }.disabled(flow.busy).accessibilityIdentifier("source-settings-resume")
+                    } else if let device = policy(source).disconnectedMembers.first {
+                        Button("Reconnect") { store.reconnect(device) { reconnecting = $0 } }
+                            .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-settings-fix")
                     }
                 }
+            } else if report?.state == "unavailable" {
+                let members = policy(source).members
+                let collector = members.count == 1 ? DesktopSourceText.inSentence(deviceName(members[0])) : "the devices collecting it"
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Omnesis can’t reach \(collector)",
+                    message: "Collection resumes by itself, and what it collected stays searchable.",
+                    icon: icon
+                ).accessibilityIdentifier("source-settings-offline")
             }
         }
+    }
+
+    private func signInCard(_ source: DesktopSource, on device: String, expiring: Bool) -> some View {
+        DesktopSourceSignInCard(
+            name: name, account: store.sourceAccount(source),
+            computer: policy(source).members.count > 1 ? DesktopSourceText.inSentence(deviceName(device)) : nil, expiring: expiring,
+            icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 28)), identifier: "source-settings-fix",
+            signIn: flow.descriptor == nil ? nil : { repairing = DesktopSourceRepair(source: source, deviceId: device) }
+        )
     }
 
     private func pausedMessage(_ source: DesktopSource) -> String {
         let kept = "What it collected stays searchable."
         let policy = policy(source)
-        guard !policy.canResume, let device = policy.disconnectedMembers.first else { return kept }
-        return "\(kept) Reconnect \(DesktopSourceText.inSentence(deviceName(device))) to resume it."
+        guard !policy.canResume else { return kept }
+        let device = (policy.disconnectedMembers.first ?? policy.members.first)
+            .map { DesktopSourceText.inSentence(deviceName($0)) } ?? "a computer"
+        return "\(kept) Reconnect \(device) to resume it."
     }
 
     private func stats(_ source: DesktopSource) -> some View {
@@ -354,7 +393,7 @@ extension DesktopSourceSettingsView {
         let last = report?.lastSyncDate ?? live?.counts.latestActivity[source.id]
         let members = policy(source).members
         let computer = members.count > 1 ? "\(members.count) devices"
-            : members.first.map { DesktopSourceText.computer($0, devices: devices, localId: localId, hosts: hosts) } ?? "None"
+            : members.first.map { DesktopSourceText.computer($0, devices: devices, localId: localId, hosts: hosts) } ?? "No computer"
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             stat(Self.capitalized(report?.unitName ?? identity.unitName ?? "items"), count.map { $0.formatted() } ?? "—")
             stat("Last collected", last.map { Self.capitalized(DesktopSourceText.relative($0)) } ?? "—")
@@ -392,7 +431,7 @@ extension DesktopSourceSettingsView {
 
     private var recentItems: some View {
         DesktopSection(title: "Recently collected") {
-            DesktopRowList(items: recent) { document in
+            DesktopRowList(items: allRecent ? recent : Array(recent.prefix(Self.fewRecent))) { document in
                 DesktopListRow(
                     title: document.title.isEmpty ? "Untitled" : document.title,
                     detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt)
@@ -403,6 +442,9 @@ extension DesktopSourceSettingsView {
                 ) {
                     DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
                 }.accessibilityIdentifier("source-recent-\(document.id)")
+            }
+            if !allRecent, recent.count > Self.fewRecent {
+                Button("Show More") { allRecent = true }.desktopTextLink().accessibilityIdentifier("source-recent-more")
             }
         }
     }
@@ -442,8 +484,11 @@ extension DesktopSourceSettingsView {
         let menu = DesktopSourceMenu(source: source, devices: devices, descriptor: flow.descriptor)
         let detachable = menu.detachable
         let joinable = usesLibraryOnly ? [] : menu.joinCandidates
+        let selected = flow.selectedDeviceId
+        let readsAgain = flow.memberIds.count > 1 && menu.canReadAgain && collects(selected)
+            && !DesktopSourceResync.modes(source, on: selected).isEmpty
         let another = nextSetup(menu) == .device
-        let offersActions = !moveTargets.isEmpty || detachable.contains(flow.selectedDeviceId) || !joinable.isEmpty || another
+        let offersActions = readsAgain || !moveTargets.isEmpty || detachable.contains(flow.selectedDeviceId) || !joinable.isEmpty || another
         // One computer with nothing to set, share or move is already named in the stats row.
         if flow.memberIds.count != 1 || !flow.localParams.isEmpty || !moveTargets.isEmpty || !joinable.isEmpty || another {
             DesktopSection(title: flow.memberIds.count > 1 ? "Devices" : "Device") {
@@ -461,6 +506,10 @@ extension DesktopSourceSettingsView {
                     } else {
                         Text("No device is collecting this source.").foregroundStyle(DesktopTheme.secondary)
                             .accessibilityIdentifier("source-settings-no-computers")
+                        if moveTargets.isEmpty, joinable.isEmpty, !policy(source).historical {
+                            Text("Turn on a computer that collects it. This Mac can’t.")
+                                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        }
                     }
                     ForEach(flow.localParams) { param in
                         SourceParameterField(
@@ -478,6 +527,15 @@ extension DesktopSourceSettingsView {
                                 ForEach(moveTargets) { host in
                                     Button("Move to \(host.name ?? "another computer")…") { movingHost = host }.disabled(flow.busy)
                                         .accessibilityIdentifier("source-settings-move-\(host.id)")
+                                }
+                                if readsAgain {
+                                    let place = DesktopSourceText.inSentence(deviceName(selected))
+                                    Button("Read Again on \(deviceName(selected))…", systemImage: "arrow.triangle.2.circlepath") {
+                                        resyncingMember = DesktopSourceResyncMember(id: selected, name: place)
+                                        resyncing = true
+                                    }
+                                    .disabled(flow.busy || confirmed.isWorking("resync"))
+                                    .accessibilityIdentifier("source-settings-read-again-here")
                                 }
                                 if detachable.contains(flow.selectedDeviceId) {
                                     Button(
@@ -559,10 +617,15 @@ extension DesktopSourceSettingsView {
                                 confirmed.isWorking("resync") ? "Starting…" : "Read Everything Again…",
                                 systemImage: "arrow.triangle.2.circlepath"
                             ) {
+                                resyncingMember = nil
                                 resyncing = true
                             }
                             .disabled(confirmed.isWorking("resync"))
                             .accessibilityIdentifier("source-settings-read-again")
+                        }
+                        if let spec = menu.historyImport {
+                            Button("\(spec.label)…", systemImage: "square.and.arrow.down") { importing = true }
+                                .accessibilityIdentifier("source-settings-history")
                         }
                         if nextSetup(menu) == .account {
                             Button(DesktopNextSetup.account.title, systemImage: "plus") { settingUp = true }
@@ -611,10 +674,15 @@ extension DesktopSourceSettingsView {
     /// Loads the source's settings, and keeps trying while they can't be read yet.
     private func keepLoaded() async {
         while !Task.isCancelled, flow.snapshot == nil, !flow.removalRequested {
-            if !flow.busy { await flow.load() }
+            if !flow.busy { await load() }
             if flow.snapshot != nil { return }
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
+    }
+
+    private func load() async {
+        await flow.load()
+        openFailure = flow.error
     }
 
     private var followsContentPasses: Bool {
@@ -628,16 +696,21 @@ extension DesktopSourceSettingsView {
             sourceId: id,
             count: live?.counts.items[id],
             activity: live?.counts.latestActivity[id],
-            away: source?.pushBased == true && scenePhase != .active
+            away: source?.pushBased == true && scenePhase != .active,
+            all: allRecent
         )
     }
+
+    /// Everything the library gives at once, when asked for; until then a few.
+    private static let fewRecent = 5, manyRecent = 50
 
     private func loadRecent() async {
         let api = flow.api
         let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
-        guard let page = try? await client.recentItems(sourceId: flow.sourceId, limit: 5), !Task.isCancelled else { return }
+        guard let page = try? await client.recentItems(sourceId: flow.sourceId, limit: allRecent ? Self.manyRecent : Self.fewRecent + 1),
+              !Task.isCancelled else { return }
         if case .documents(let documents) = page.content {
-            recent = Array(documents.prefix(5))
+            recent = documents
         } else {
             recent = []
         }

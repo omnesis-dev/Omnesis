@@ -1,0 +1,9 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "Only the Android Voice section gives the reason dictation cannot run. The portal gives it under AI models, in the same words; the others show no reason there.",
+    "ios": "Only the Android Voice section gives the reason dictation cannot run. The portal gives it under AI models, in the same words; the others show no reason there.",
+    "macos": "Only the Android Voice section gives the reason dictation cannot run. The portal gives it under AI models, in the same words; the others show no reason there.",
+    "linux-windows": "Only the Android Voice section gives the reason dictation cannot run. The portal gives it under AI models, in the same words; the others show no reason there."
+  }
+}

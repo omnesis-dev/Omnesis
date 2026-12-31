@@ -19,6 +19,7 @@ import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
 import { Formats, interfaceLocale } from "./formats.js";
 import { openAtLoginByDefault, restoreAppearance } from "./desktop-choices.js";
 import { dropHandover, leaveHandover, takeHandover } from "./handover.js";
+import { Front } from "./front.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
 import { Session } from "./session.js";
 import { wordsFor, type Words } from "./words.js";
@@ -84,6 +85,7 @@ export class App {
   /** Kept once made, because it also ends a pause the owner chose there. */
   #tray: Tray | undefined;
   #showsTray = false;
+  readonly front: Front;
   readonly #notices: ApprovalNotices;
   readonly #handoverPath: string | undefined;
   readonly #record: (error: unknown) => void;
@@ -113,6 +115,7 @@ export class App {
     });
     this.preferences = new Preferences(options.preferencesPath, options.onError);
     this.#visible = hello.hidden !== true;
+    this.front = new Front(runtime, hello.hidden === true);
     this.#handoverPath = options.handoverPath;
     this.#record = options.onError ?? (() => {});
     this.#takeOver();
@@ -170,6 +173,7 @@ export class App {
     clearTimeout(this.#held?.expiry);
     this.#notices.dispose();
     this.nav.dispose();
+    this.front.dispose();
     this.#tray?.dispose();
     this.#takeover?.dispose();
     this.updates.dispose();

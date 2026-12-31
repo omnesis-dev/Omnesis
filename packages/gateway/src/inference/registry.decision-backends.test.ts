@@ -403,6 +403,7 @@ describe("InferenceRegistry — decision assignments naming nothing", () => {
       role: "decision",
       kind: "unresolved",
       reason: 'Unknown backend "gone" in assignment "gone/kev"',
+      reasonCode: "service_removed",
     });
   });
 

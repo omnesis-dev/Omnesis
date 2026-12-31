@@ -174,7 +174,7 @@ final class DesktopGalleryModelsTests: XCTestCase {
             try await page.press("model-choice-embedder-local/large-embed")
             try await page.shows("Omnesis prepares everything in your library again")
         }
-        let nothing: Models.Json = ["installed": [Models.Json](), "assignmentDisplays": Models.Json()]
+        let nothing: Models.Json = ["installed": [Models.Json](), "catalog": [Models.claude], "assignmentDisplays": Models.Json()]
         try await work("embedder", "prepare-service-question", Models.models(["assignments": Models.Json()], nothing)) { page, _ in
             try await page.press("model-others-toggle-embedder")
             try await page.press("model-use-anyway-embedder-acme/acme-large")

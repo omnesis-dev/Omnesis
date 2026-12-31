@@ -353,7 +353,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         XCTAssertEqual(others.last?.kind, .local)
         XCTAssertEqual(others.last?.detail, "Run a model on your library computer")
         try await render(DesktopAIMoreServicesPage(model: model), store: store, name: "ai-other-services") { view in
-            XCTAssertTrue(try self.text("Local inference", in: view))
+            XCTAssertTrue(try self.text("Private models", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("ai-provider-local", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("ai-provider-preset-openai", in: view))
         }

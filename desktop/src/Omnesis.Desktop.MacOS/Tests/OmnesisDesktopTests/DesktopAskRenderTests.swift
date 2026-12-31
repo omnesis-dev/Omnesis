@@ -212,14 +212,22 @@ final class DesktopAskRenderTests: XCTestCase {
         }
     }
 
-    /// Day headings and times read the same as on the portal.
-    func testTimelineDatesMatchThePortal() {
+    /// Day headings read the same as on the portal; times as this Mac writes them.
+    func testTimelineDatesMatchThePortal() throws {
         // Midday UTC is the same calendar day in every time zone a test host runs in.
         XCTAssertEqual(AskTimelineFormat.dayLabel("2025-09-13T12:00:00.000Z"), "SAT · SEP 13, 2025")
         XCTAssertEqual(AskTimelineFormat.dayLabel("2025-09-13T12:00:00Z"), "SAT · SEP 13, 2025")
         XCTAssertEqual(AskTimelineFormat.dayKey("2025-09-13T10:10:00.000Z"), "2025-09-13")
         XCTAssertEqual(AskTimelineFormat.dayLabel(nil), "—")
         XCTAssertNil(AskTimelineFormat.time("not a date"))
+        // One moment, in a zone away from UTC, on a 12-hour and a 24-hour clock of the same language.
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        var clock = Locale.Components(identifier: "en_US")
+        for (cycle, expected) in [(Locale.HourCycle.oneToTwelve, "2:05 PM"), (.zeroToTwentyThree, "14:05")] {
+            clock.hourCycle = cycle
+            let shown = AskTimelineFormat.time("2026-03-14T18:05:00Z", timeZone: zone, locale: Locale(components: clock))
+            XCTAssertEqual(shown?.replacingOccurrences(of: "\u{202F}", with: " "), expected)
+        }
     }
 
     func testDeepResearchReport() async throws {

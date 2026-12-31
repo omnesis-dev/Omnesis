@@ -111,6 +111,22 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
+    /// White is what the system writes on a chosen segment; a state's words stand on its own tint.
+    func testWordsOnFilledAndTintedControlsAreReadable() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            XCTAssertGreaterThanOrEqual(try contrast(.white, DesktopTheme.controlFill, appearance: appearance), 4.5, name.rawValue)
+            for kind in [DesktopStatusKind.ready, .working, .attention, .failed, .paused, .off] {
+                for surface in [DesktopTheme.canvas, DesktopTheme.surface, DesktopTheme.elevated] {
+                    let tint = try rgba(kind.tint, appearance: appearance), behind = try rgba(surface, appearance: appearance)
+                    let mixed = (0 ..< 3).map { tint[$0] * tint[3] + behind[$0] * (1 - tint[3]) }
+                    let ground = Color(.sRGB, red: mixed[0], green: mixed[1], blue: mixed[2])
+                    XCTAssertGreaterThanOrEqual(try contrast(kind.words, ground, appearance: appearance), 4.5, "\(kind) \(name.rawValue)")
+                }
+            }
+        }
+    }
+
     func testQuotedAuthorsAreReadableOnLightBubblesAndKeepTheirDarkColors() throws {
         let light = try XCTUnwrap(NSAppearance(named: .aqua))
         let card = try rgba(DesktopTheme.surface, appearance: light)

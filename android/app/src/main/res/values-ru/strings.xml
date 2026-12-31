@@ -410,6 +410,12 @@
     <string name="document_access_cannot_read">Не может читать</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">Этого человека больше нет в вашей библиотеке</string>
+    <string name="page_unavailable_person_detail">Возможно, запись удалена или объединена. Найдите человека снова в разделе «Люди».</string>
+    <string name="page_unavailable_document_title">Этого документа больше нет в вашей библиотеке</string>
+    <string name="page_unavailable_document_detail">Возможно, он удалён или удалён его источник.</string>
+    <string name="page_unavailable_owner_title">Проверить это может только владелец библиотеки</string>
+    <string name="page_unavailable_owner_detail">Чтобы увидеть, кто может его читать, откройте документ на компьютере, где хранится ваша библиотека.</string>
     <string name="document_filter_details_title">Сведения о фильтре</string>
     <string name="document_filter_none">Нет</string>
     <string name="document_filter_not_recorded">Не записано</string>
@@ -2725,6 +2731,10 @@
     <string name="agent_failure_timeout">Ваша модель ИИ слишком долго отвечала. Повторите попытку или выберите другую модель.</string>
     <string name="agent_failure_connection_cut">Соединение с вашей моделью ИИ прервалось. Задайте вопрос снова.</string>
     <string name="agent_failure_other">Omnesis не удалось завершить этот ответ. Задайте вопрос снова.</string>
+    <string name="model_reason_service_removed">Сервис, который здесь использовался, удалён. Выберите другую модель.</string>
+    <string name="model_reason_key_missing">Ключ для этого сервиса отсутствует. Добавьте его снова или выберите другую модель.</string>
+    <string name="model_reason_not_downloaded">Эта модель не скачана. Скачайте её или выберите другую модель.</string>
+    <string name="model_reason_outside_off">Для этого нужен внешний сервис ИИ, а такие сервисы отключены. Включите их или выберите другую модель.</string>
     <string name="outside_ai_title">Использовать сервисы ИИ за пределами компьютера вашей библиотеки</string>
     <string name="outside_ai_on">Выбранные вами сервисы получают то, что нужно для их работы.</string>
     <string name="outside_ai_off">В сервисы ИИ ничего не отправляется. Работа, для которой они нужны, пропускается.</string>

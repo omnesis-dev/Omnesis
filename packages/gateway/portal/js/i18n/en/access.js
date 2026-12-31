@@ -1667,6 +1667,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis approved this answer, but {recipient} has not received it yet.",
   "access.audit.shared.decisionNeedsReview": "Omnesis is holding this answer until you decide. Nothing has been shared.",
   "access.audit.shared.decisionChecking": "Omnesis is still checking this answer. Nothing has been shared.",
+  "access.audit.shared.decisionUnwritten": "The privacy check starts once the answer is written. Nothing has been shared.",
   "access.audit.shared.decisionNoApprovalFlow": "The privacy check recommended approval, but this request has no approval flow. Omnesis did not share the answer.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "The privacy check was not sure enough to decide, and this request has no approval flow. Omnesis did not share the answer.",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis could not verify this automatically. Nothing was shared.",

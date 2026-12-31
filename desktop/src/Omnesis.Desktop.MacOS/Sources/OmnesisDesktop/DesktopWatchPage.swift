@@ -34,9 +34,10 @@ struct DesktopWatchView: View {
             title: current.title, subtitle: current.keeper.map { "Kept by \($0.name)" } ?? "Keeps an eye out for you",
             icon: AnyView(DesktopIdentityIcon(art: current.art, size: 34)), width: DesktopDesignTokens.Layout.readingWidth
         ) {
-            actions(current)
+            // One that cannot be opened may be gone, so there is nothing to change.
+            if model.page != nil || model.failure == nil { actions(current) }
         } content: {
-            if let failure = model.changeFailure {
+            if let failure = model.changeFailure, failure != model.failure {
                 DesktopInlineFailure(message: failure).accessibilityIdentifier("watch-change-problem")
             }
             if let failure = model.failure {
@@ -177,7 +178,7 @@ struct DesktopWatchView: View {
                 DesktopRowGroup {
                     DesktopSettingsRow(title: "Notify me") {
                         Toggle("Notify me", isOn: Binding(get: { model.notifies }, set: { notify($0) }))
-                            .toggleStyle(.switch).labelsHidden().disabled(model.working != nil)
+                            .desktopSwitch().labelsHidden().disabled(model.working != nil)
                             .accessibilityIdentifier("watch-notify")
                     }
                 }

@@ -68,12 +68,15 @@ final class DesktopGalleryPairingTests: XCTestCase {
 
     // MARK: Reconnecting
 
-    private func reconnect(_ name: String, _ device: String, says id: String) async throws {
+    private func reconnect(
+        _ name: String, _ device: String, says id: String, prepare: @escaping (DesktopGalleryPage) async throws -> Void = { _ in }
+    ) async throws {
         var answers = Access.pairing()
         answers[Self.list] = Devices.roster(Devices.desk, device)
         try await Access.photograph("pairing-reconnect-" + name, answers, at: .devices) { page, _ in
             try await page.press(titled: name == "phone" ? "Reconnect Maya’s phone" : "Reconnect Studio")
             try await page.shows(id: id)
+            try await prepare(page)
         }
     }
 
@@ -83,7 +86,18 @@ final class DesktopGalleryPairingTests: XCTestCase {
         )
         try await reconnect(
             "computer", Devices.device("studio", "Studio", "collector", online: false, reconnect: true), says: "pairing-code"
-        )
+        ) { try await $0.hides("On a computer without the app") }
+    }
+
+    func testADeviceThatUsedItsCode() async throws {
+        let laptop = Devices.device("laptop", "Laptop", "cli")
+        try await photograph("cli-connected", "cli") { page, library in
+            try await page.press("connect-device-cli")
+            try await page.shows(id: "pairing-cli-command")
+            library.answer(Self.list, Devices.roster(Devices.desk, laptop))
+            try await page.shows("Laptop is connected")
+            XCTAssertFalse(library.wasAsked("DELETE /admin/devices/pair"), "A code that was used is not withdrawn")
+        }
     }
 
     // MARK: Computers

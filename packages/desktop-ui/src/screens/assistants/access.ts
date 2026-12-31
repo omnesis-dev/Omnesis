@@ -123,36 +123,47 @@ function stateOf(entity: Timed, now: number): ConnectionState {
   return entity.expiresAt != null && entity.expiresAt <= now ? "expired" : "active";
 }
 
+type Revocable = { revokedAt?: number | null | undefined };
+
+const live = <T extends Revocable>(items: readonly T[]): T[] =>
+  items.filter(({ revokedAt }) => revokedAt == null);
+
+/** Whether an assistant can use what it was given, from the best of its sign-ins. */
+export function connectionState(
+  owner: Timed,
+  held: Timed & { credentials: readonly (Timed & Revocable)[] },
+  now: number,
+): ConnectionState {
+  const blocked = [owner, held]
+    .map((entity) => stateOf(entity, now))
+    .find((state) => state !== "active");
+  if (blocked) return blocked;
+  if (held.credentials.length === 0) return "active";
+  const states = live(held.credentials).map((signIn) => stateOf(signIn, now));
+  return (
+    (["active", "pending"] as const).find((state) => states.includes(state)) ??
+    states[0] ??
+    "signed-out"
+  );
+}
+
 function connectionsOf(
   principals: z.infer<typeof overview>["principals"],
   defaultPolicy: string,
   now: number,
 ): Connection[] {
-  const live = <T extends { revokedAt?: number | null | undefined }>(items: readonly T[]): T[] =>
-    items.filter(({ revokedAt }) => revokedAt == null);
   return live(principals)
     .flatMap((owner) =>
       live(owner.grants).map((held): Connection => {
         const signIns = live(held.credentials).sort(
           (left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0),
         );
-        const states = signIns.map((signIn) => stateOf(signIn, now));
-        const blocked = [owner, held]
-          .map((entity) => stateOf(entity, now))
-          .find((state) => state !== "active");
         const lastUsedAt = Math.max(0, ...signIns.map((signIn) => signIn.lastUsedAt ?? 0));
         return {
           id: owner.id,
           name: owner.name,
           app: signIns.map(({ clientName }) => clientName?.trim()).find(Boolean),
-          state:
-            blocked ??
-            (states.length === 0
-              ? held.credentials.length === 0
-                ? "active"
-                : "signed-out"
-              : ((["active", "pending"] as const).find((state) => states.includes(state)) ??
-                states[0]!)),
+          state: connectionState(owner, held, now),
           levelId: held.levelId ?? undefined,
           grantId: held.id,
           grantRevision: held.revision,

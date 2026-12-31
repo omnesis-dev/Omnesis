@@ -1363,6 +1363,16 @@ test("a library that does not answer is out of reach, not unencrypted, and opens
   expect(await f.run("status")).toMatchObject({ phase: "ready", encrypted: true });
 });
 
+test("one unanswered question about protection keeps the open connection", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  f.deps.remoteProtection.mockResolvedValueOnce("silent");
+  expect(await f.run("status")).toMatchObject({ phase: "ready", encrypted: true });
+  expect(f.transport.close).not.toHaveBeenCalled();
+});
+
 test("joined collection begins only after authenticated remote protection evidence", async () => {
   const f = fixture("joined");
   f.save("cli");

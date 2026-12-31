@@ -1,0 +1,7 @@
+{
+  "journeys": ["tasks"],
+  "notNeeded": {
+    "portal": "The time of a change to a task already follows the browser's language in task-history.js and the iPhone's own setting in TaskHistoryView.swift.",
+    "ios": "The time of a change to a task already follows the browser's language in task-history.js and the iPhone's own setting in TaskHistoryView.swift."
+  }
+}

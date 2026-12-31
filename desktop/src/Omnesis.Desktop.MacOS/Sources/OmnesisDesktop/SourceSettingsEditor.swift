@@ -5,13 +5,13 @@ import Foundation
 import Observation
 import Omnesis
 
-/// The Omnesis settings of one source — the ones Omnesis manages for it, such as "Sync every" and the
-/// age limit — read from and saved to the gateway's settings view (`/admin/sources/:id/settings`).
+/// The settings of one source, its own and the ones Omnesis manages for it, such as "Sync every" and the
+/// age limit, read from and saved to the gateway's settings view (`/admin/sources/:id/settings`).
 ///
 /// The gateway offers only the settings that act on the source, and describes an offline collector's
 /// source from that collector's last report, so this editor shows exactly the fields it is given. The
 /// rules — groups, drafts, the checks before a save, the requests a save sends and how their answers
-/// read — are the shared `SourceSettingsEditing` ones the iPhone app uses. The source's own settings
+/// read — are the shared `SourceSettingsEditing` ones the iPhone app uses. The fields its setup asked for
 /// stay with `DesktopSourceSettingsFlow`, which edits them on the computer that collects the source.
 @MainActor @Observable
 final class DesktopSourceSettingsEditor {
@@ -21,7 +21,9 @@ final class DesktopSourceSettingsEditor {
         case error(String)
     }
 
-    /// The gateway's whole settings view; the editor shows its Omnesis settings.
+    /// The fields the page edits beside this editor, which leaves them out.
+    var askedElsewhere: Set<String> = []
+    /// The gateway's whole settings view.
     private(set) var settings: SourceSettings?
     /// The gateway predates the settings view, so there is nothing to show.
     private(set) var unsupported = false
@@ -38,12 +40,17 @@ final class DesktopSourceSettingsEditor {
     @ObservationIgnored private let read: () async throws -> SourceSettings
     @ObservationIgnored private let patch: (SourceSettingsChange) async throws -> SourceSettingsChangeResult
 
+    /// The device this Mac collects as.
+    let localDeviceId: String?
+
     init(
         canResync: Bool,
+        localDeviceId: String? = nil,
         read: @escaping () async throws -> SourceSettings,
         patch: @escaping (SourceSettingsChange) async throws -> SourceSettingsChangeResult
     ) {
         self.canResync = canResync
+        self.localDeviceId = localDeviceId
         self.read = read
         self.patch = patch
     }
@@ -52,6 +59,7 @@ final class DesktopSourceSettingsEditor {
         let admin = api.admin, id = source.id
         self.init(
             canResync: Self.canResync(source),
+            localDeviceId: api.connection.collectorDeviceId,
             read: { try await admin.sourceSettings(sourceId: id) },
             patch: { try await admin.changeSourceSettings(sourceId: id, change: $0) }
         )
@@ -65,12 +73,15 @@ final class DesktopSourceSettingsEditor {
 
     /// The section's hint. A source is offered only the Omnesis settings that act on it, so not every source has each one.
     static let sectionHint = "Settings Omnesis manages for this source. A value set here applies to this source only."
+    static let memberHint = "Each computer that collects this source keeps its own."
+    static let legacyNote =
+        "The computer that collects it runs an older Omnesis, so only some settings show. Update it to see them all."
     static let undescribedNote =
         "No computer has described this source yet. Its settings can be changed once one that collects it connects."
     static let offlineNote =
         "The computer that collects this source is offline. These settings are shown as it last described them, and can be changed now."
 
-    /// The Omnesis settings of the view: its own settings are edited on the computer that collects it.
+    /// The view without what the page edits elsewhere.
     var view: SourceSettings? {
         settings.map { settings in
             SourceSettings(
@@ -79,25 +90,39 @@ final class DesktopSourceSettingsEditor {
                 accountId: settings.accountId,
                 revision: settings.revision,
                 providerSettings: settings.providerSettings,
-                fields: settings.fields.filter { $0.owner == "omnesis" && !$0.isMemberScoped },
+                fields: settings.fields.filter { !askedElsewhere.contains($0.name) },
                 shared: settings.shared,
                 members: settings.members
             )
         }
     }
 
-    /// The group shown and how many advanced settings it leaves out. An unsaved advanced edit keeps them in view.
-    var group: (group: SettingGroup?, hidden: Int) {
-        guard let view else { return (nil, 0) }
+    /// The groups shown and how many advanced settings they leave out. An unsaved advanced edit keeps them in view.
+    var grouped: (groups: [SettingGroup], hidden: Int) {
+        guard let view else { return ([], 0) }
         let advanced = showAdvanced || SourceSettingsEditing.advancedDrafted(drafts, settings: view)
-        let grouped = SourceSettingsEditing.groups(view, showAdvanced: advanced)
-        return (grouped.groups.first, grouped.hidden)
+        return SourceSettingsEditing.groups(view, showAdvanced: advanced)
     }
 
-    /// The note above the settings: none has ever been described, or they are as an offline collector
-    /// last described them.
+    func title(of group: SettingGroup) -> String {
+        if let id = group.scope.deviceId {
+            return id == localDeviceId ? "On this Mac" : group.title
+        }
+        guard group.fields.first?.owner == "source" else { return group.title }
+        return askedElsewhere.isEmpty ? "What to collect" : "More settings"
+    }
+
+    func hint(for group: SettingGroup) -> String? {
+        if group.scope.deviceId != nil { return (settings?.members.count ?? 0) > 1 ? Self.memberHint : nil }
+        return group.fields.first?.owner == "omnesis" ? Self.sectionHint : nil
+    }
+
+    /// The note above the settings: an older collector describes only some, none has ever been described, or
+    /// they are as an offline collector last described them.
     var note: String? {
-        guard let view, view.providerSettings == "unavailable" else { return nil }
+        guard let view else { return nil }
+        if view.providerSettings == "legacy" { return Self.legacyNote }
+        guard view.providerSettings == "unavailable" else { return nil }
         return view.fields.contains { $0.readOnly == "unavailable" } ? Self.undescribedNote : Self.offlineNote
     }
 

@@ -69,11 +69,14 @@ export class HeldAnswerScreen extends RequestScreen<"answer"> {
     const agent = detail?.externalAgent ?? this.item.request.externalAgent;
     const name = nameOf(agent);
     const policy = detail?.review;
+    const over = this.gone || (detail !== undefined && detail.status !== "pending");
     return ui.page(
       {
         name: "held-answer",
-        title: `${name} is waiting`,
-        subtitle: `Approve only if you’re happy for ${name} to see this answer.`,
+        title: over ? `${name} asked a question` : `${name} is waiting`,
+        ...(over
+          ? {}
+          : { subtitle: `Approve only if you’re happy for ${name} to see this answer.` }),
         icon: iconOf(app, agent),
         width: "reading",
       },

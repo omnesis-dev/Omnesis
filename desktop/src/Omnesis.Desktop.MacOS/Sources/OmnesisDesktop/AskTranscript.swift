@@ -161,8 +161,8 @@ private struct AskPartView: View {
             EmptyView()
         } else if agentAutomationCardHandles(call.tool) {
             AskWatchCard(call: call)
-        } else if agentEphemeralTools.contains(call.tool) {
-            // Activity leaves once shown; a finished answer reads clean.
+        } else if agentEphemeralTools.contains(call.tool) || AgentToolCards.card(for: call.tool) == nil {
+            // Activity leaves once shown; a finished answer reads clean. So does a step only a newer library knows.
             if frozen || (!call.tailDismissed && !answerComplete) {
                 if agentBatchTools.contains(call.tool) { AskBatchActivity(call: call) } else { AskActivityCard(call: call) }
             }

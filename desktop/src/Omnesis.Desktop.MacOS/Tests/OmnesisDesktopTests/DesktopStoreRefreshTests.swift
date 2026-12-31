@@ -115,6 +115,14 @@ final class DesktopStoreRefreshTests: XCTestCase {
         let readiness = DesktopHomeServiceReadiness()
         XCTAssertEqual(readiness.route, .unavailable, "A raw relay acknowledgment must not certify the protected installation")
 
+        let refused = Task { await flow.reconnect { refreshes += 1 } }
+        try await waitForRequests(1)
+        try XCTUnwrap(StoreRefreshFixtureProtocol.take().first).reply("{}", status: 500)
+        await refused.value
+        XCTAssertNotNil(flow.problem)
+        XCTAssertNotNil(flow.status, "What the library last said about the connection is kept")
+        XCTAssertEqual(refreshes, 1)
+
         let stale = Task { await flow.reconnect { refreshes += 1 } }
         try await waitForRequests(1)
         let old = try XCTUnwrap(StoreRefreshFixtureProtocol.take().first)
@@ -694,7 +702,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertNotNil(store.sourceMetadataFailure)
         XCTAssertNil(store.failure, "A recurring check must not replace the current screen with a generic error")
         XCTAssertTrue(DesktopLibraryStatus.of(store).needsPerson)
-        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "Check your library connection")
+        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "Couldn’t check your sources")
         try await DesktopSnapshotRenderer.render(
             DesktopSetupReadinessView().environment(store),
             name: "setup-source-connection-failed",

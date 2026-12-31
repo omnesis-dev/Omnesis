@@ -82,6 +82,20 @@ describe("Gateway dictation setting", () => {
     expect(host.textContent).toContain("No transcriber model is assigned.");
   });
 
+  it("says plainly that the transcriber's service was removed", async () => {
+    api.getStatus.mockResolvedValue({
+      dictation: dictation({
+        enabled: true,
+        modelAssigned: false,
+        reason: 'Unknown backend "acme" in assignment "acme/acme-large"',
+        reasonCode: "service_removed",
+      }),
+    });
+    await mount();
+    expect(host.textContent).toContain("The service this used was removed. Choose another model.");
+    expect(host.textContent).not.toContain("Unknown backend");
+  });
+
   it("surfaces a save that could not reach the gateway and re-enables the switch", async () => {
     api.getStatus.mockResolvedValue({ dictation: dictation() });
     api.patchAdminConfig.mockRejectedValue(new Error("network down"));

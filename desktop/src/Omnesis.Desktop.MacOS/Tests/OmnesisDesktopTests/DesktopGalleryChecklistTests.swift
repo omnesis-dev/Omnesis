@@ -53,7 +53,7 @@ final class DesktopGalleryChecklistTests: XCTestCase {
                 power: Self.asleep, storage: "blocked", route: "unavailable"
             )
         } prepare: { page in
-            try await page.shows("This Mac is almost out of space")
+            try await page.shows("Collection is paused to protect storage")
             try await page.shows("Check remote access")
             try await page.shows("A source needs you")
         }
@@ -111,6 +111,20 @@ final class DesktopGalleryChecklistTests: XCTestCase {
             ], mode: "joined", collecting: true)
         } prepare: { page in
             try await page.shows(id: "setup-reconnect-collector")
+        }
+        try await photograph("out-of-reach") {
+            let library = try await Library(mode: "joined", collecting: true)
+            library.kept(on: "Studio")
+            library.answer("GET /admin/sources", .unreachable)
+            await library.store.refreshPrerequisiteMetadata()
+            await library.store.refreshPrerequisiteMetadata()
+            return library
+        } prepare: { page in
+            try await page.shows("Your library can’t be reached")
+            try await page.shows("Can’t reach Studio")
+            try await page.shows(id: "setup-out-of-reach")
+            try await page.hides("Library connected and protected")
+            try await page.hides("Optional steps")
         }
         try await photograph("library-only") { try await Library(mode: "joined", collecting: false) } prepare: { page in
             try await page.shows("This Mac doesn’t collect")

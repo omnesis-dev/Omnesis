@@ -8,7 +8,7 @@ import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { agentIcon } from "../assistants/agents.js";
-import { failureCard } from "./failure-card.js";
+import { failureCard, unavailableCard } from "./failure-card.js";
 import type { App } from "../../app/app.js";
 
 const verdict = z.looseObject({ readable: z.boolean(), text: z.string() });
@@ -53,6 +53,8 @@ type FilterField = z.infer<typeof filterDetails>["fields"][number];
 export class DocumentAccess extends Screen {
   #access: Access | undefined;
   #failure: string | undefined;
+  /** Why there is no answer, where asking again would not change it. */
+  #unavailable: string | undefined;
   #detailsOpen = false;
   #details: readonly FilterField[] | "failed" | undefined;
   readonly #path: string;
@@ -69,6 +71,7 @@ export class DocumentAccess extends Screen {
 
   async #load(): Promise<void> {
     this.#failure = undefined;
+    this.#unavailable = undefined;
     this.changed();
     try {
       const answer = await this.app.library.api.json("GET", `${this.#path}/access`, access);
@@ -76,11 +79,17 @@ export class DocumentAccess extends Screen {
       this.#access = answer;
     } catch (error) {
       if (isAbort(error) || this.disposed) return;
-      this.#failure = isRefusal(error, 403)
-        ? "Only the library owner can check who can read this document."
+      this.#unavailable = isRefusal(error, 403)
+        ? "Only the library owner can check who can read this document. Check it on the computer that keeps your library."
         : isRefusal(error, 404)
           ? "This document or its access information is no longer available."
-          : plainFailure(error, "Access to this document could not be checked. Try again.");
+          : undefined;
+      if (!this.#unavailable) {
+        this.#failure = plainFailure(
+          error,
+          "Access to this document could not be checked. Try again.",
+        );
+      }
     }
     this.changed();
   }
@@ -108,6 +117,11 @@ export class DocumentAccess extends Screen {
   }
 
   #content(): Children {
+    if (this.#unavailable) {
+      return unavailableCard("document-access-unavailable", this.#unavailable, () =>
+        this.app.nav.leave(this),
+      );
+    }
     if (this.#failure) {
       return failureCard("document-access-failed", this.#failure, {
         name: "document-access-retry",

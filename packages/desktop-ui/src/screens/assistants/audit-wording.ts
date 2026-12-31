@@ -168,7 +168,9 @@ export function decisionText(exchange: Exchange): string {
     case "needs_review":
       return "Omnesis is holding this answer until you decide. Nothing has been shared.";
     case "checking":
-      return "Omnesis is still checking this answer. Nothing has been shared.";
+      return draftOf(exchange) === undefined
+        ? "The privacy check starts once the answer is written. Nothing has been shared."
+        : "Omnesis is still checking this answer. Nothing has been shared.";
   }
   if (denialReason === "approval_not_available") {
     if (checkBroke(review))

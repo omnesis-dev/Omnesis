@@ -51,28 +51,52 @@ final class DesktopGalleryAssistantRequestTests: XCTestCase {
     private func allow(_ page: DesktopGalleryPage, _ library: DesktopGalleryLibrary, then assistant: String) async throws {
         try await page.press("assistant-sources-allow-all")
         try await page.waits(for: "Allow") { try page.enabled("assistant-allow") }
-        library.answer("GET /admin/access", Access.overview(assistants: [assistant]))
+        library.answer("GET /admin/access", Access.overview(assistants: [Access.assistant(), assistant]))
         try await page.press("assistant-allow")
-        try await page.shows("Permission saved")
     }
 
     func testWhatFollowsAnApproval() async throws {
         try await photograph("allowed") { page, library in
-            try await self.allow(page, library, then: Access.assistant(.pending))
-            try await page.shows("Assistant sign-in is waiting to finish")
+            try await self.allow(page, library, then: Access.assistant(.pending, id: "c2"))
+            try await page.shows("Permission saved. Finish signing in from your assistant.")
+            try await page.shows("claude-code may use your library")
         }
         try await photograph("allowed-chatgpt", "ChatGPT", origin: "https://chatgpt.com") { page, library in
-            try await self.allow(page, library, then: Access.assistant(.pending, client: "ChatGPT"))
-            try await page.shows("Assistant sign-in is waiting to finish")
+            try await self.allow(page, library, then: Access.assistant(.pending, id: "c2", client: "ChatGPT"))
             try await page.shows("@Omnesis")
+            try await page.shows(id: "assistant-personal-plugins-link")
+        }
+        try await photograph("signed-in") { page, library in
+            try await self.allow(page, library, then: Access.assistant(id: "c2"))
+            try await page.shows("Start a new conversation there and ask it to use Omnesis.")
+            try await page.hides("Return to its sign-in window")
         }
         try await photograph("reached") { page, library in
-            try await self.allow(page, library, then: Access.assistant(used: Access.millis(-5)))
-            try await page.shows("An assistant has reached Omnesis")
+            try await self.allow(page, library, then: Access.assistant(id: "c2", used: Access.millis(30)))
+            try await page.shows("It last reached your library")
+            try await page.hides("Return to its sign-in window")
         }
         try await photograph("allowed-older") { page, library in
-            try await self.allow(page, library, then: Access.assistant(.unknown))
-            try await page.shows("could not be confirmed")
+            try await self.allow(page, library, then: Access.assistant(.unknown, id: "c2"))
+            try await page.shows("could not confirm whether the assistant signed in")
+        }
+    }
+
+    func testARequestAnsweredElsewhere() async throws {
+        try await photograph("request-gone") { page, library in
+            library.store.approvals.apply(connections: [])
+            try await page.shows(id: "request-gone")
+            try await page.hides("Does the assistant’s sign-in page show this code?")
+        }
+    }
+
+    func testAnAssistantThatOnlyAddsNotes() async throws {
+        try await photograph("notes-only") { page, _ in
+            try await page.press("assistant-access-notes")
+            XCTAssertFalse(try page.enabled("assistant-allow"), "It may ask questions, with no source to ask about")
+            try await page.press(titled: "Ask questions")
+            try await page.waits(for: "Allow") { try page.enabled("assistant-allow") }
+            try await page.hides("Which sources")
         }
     }
 

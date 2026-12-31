@@ -88,11 +88,7 @@ struct DesktopLevelChanges {
     }
 
     private static func watches(_ draft: DesktopGrantDraft) -> String {
-        switch draft.answer?.watches ?? .off {
-        case .off: "No watches"
-        case .policy: "Keeps watches your privacy policy allows"
-        case .ask: "Keeps watches you approve"
-        }
+        draft.answer?.watches.term ?? "No watches"
     }
 
     private static func approvals(_ draft: DesktopGrantDraft) -> String {
@@ -150,13 +146,13 @@ struct DesktopLevelReviewView: View {
     let level: AccessLevelSummary
     let name: String
     let context: DesktopAPIContext?
+    /// The access levels and connections as they are now; the editor's own until they are read.
+    @Binding var latest: AccessOverview?
     /// Leaves the editor, and this page with it.
     let finished: () async -> Void
     @Environment(DesktopStore.self) private var store
     @State private var failure: String?
     @State private var saving = false
-    /// The access levels and connections as they are now; the editor's own until they are read.
-    @State private var latest: AccessOverview?
 
     private var overview: AccessOverview? {
         latest ?? model.overview
@@ -183,7 +179,7 @@ struct DesktopLevelReviewView: View {
             } else if moved {
                 DesktopStatusCard(
                     kind: .attention, title: "This access level changed elsewhere",
-                    message: "Close and reopen the editor to see the latest version."
+                    message: "Go back to see the latest version."
                 ).accessibilityIdentifier("access-level-review-moved")
             }
             ForEach([changes.name, changes.permissions].compactMap { $0 }) { pair($0) }
@@ -197,10 +193,15 @@ struct DesktopLevelReviewView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions }
         .task(id: context?.id) {
-            guard let context, let read: DesktopAccessEnvelope = try? await context.request("GET", "admin/access"),
-                  context.isCurrent, !Task.isCancelled else { return }
-            latest = read.overview
+            if let context { latest = await Self.read(context) ?? latest }
         }
+    }
+
+    /// The access levels and connections as they are now, or nil when they could not be read.
+    static func read(_ context: DesktopAPIContext) async -> AccessOverview? {
+        guard let read: DesktopAccessEnvelope = try? await context.request("GET", "admin/access"),
+              context.isCurrent, !Task.isCancelled else { return nil }
+        return read.overview
     }
 
     private func pair(_ change: DesktopLevelChanges.Pair) -> some View {
@@ -290,6 +291,8 @@ struct DesktopLevelReviewView: View {
             try await model.saveLevel(name: name, context: context)
         } catch {
             if !(error is CancellationError) { failure = error.localizedDescription }
+            // The editor behind this page offers the latest version when that is why it was refused.
+            if let context { latest = await Self.read(context) ?? latest }
             throw error
         }
         await finished()

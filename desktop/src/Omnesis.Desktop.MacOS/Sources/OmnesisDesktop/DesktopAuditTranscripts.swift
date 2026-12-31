@@ -7,17 +7,22 @@ import SwiftUI
 struct DesktopAuditTranscripts: View {
     let traces: [PrivacyAgentTrace]
     let omitted: Int
+    var live: PrivacyLiveAnswerTranscript?
 
     var body: some View {
-        if !traces.isEmpty || omitted > 0 {
+        if !traces.isEmpty || omitted > 0 || live != nil {
             VStack(alignment: .leading, spacing: 8) {
-                Text(traces.count == 1 ? "Agent transcript" : "Agent transcripts").fontWeight(.semibold)
+                Text(traces.count + (live == nil ? 0 : 1) == 1 ? "Agent transcript" : "Agent transcripts").fontWeight(.semibold)
                 Text("Local generation activity. Only the final draft, when one exists, enters the privacy check.")
                     .foregroundStyle(DesktopTheme.secondary)
                 if omitted > 0 { Text(agentTraceOmittedAttemptsNote(omitted)) }
                 ForEach(Array(traces.enumerated()), id: \.offset) { index, trace in
-                    DesktopAuditAttempt(trace: trace, open: index == 0)
+                    DesktopAuditAttempt(trace: trace, open: index == 0 && live == nil)
                         .id(trace.sessionId)
+                }
+                if let live {
+                    DesktopAuditAttempt(live: live, number: privacyLiveAnswerAttemptNumber(after: traces, omittedAttempts: omitted))
+                        .id("live-\(live.startedAt)")
                 }
             }
             .font(DesktopDesignTokens.Typography.secondary).padding(12)
@@ -32,10 +37,10 @@ enum DesktopAuditPart {
     case words(String, String)
     case tool(AgentTraceToolCall)
 
-    static func parts(_ trace: PrivacyAgentTrace) -> [DesktopAuditPart] {
-        var calls = Dictionary(uniqueKeysWithValues: agentTraceToolCalls(trace).map { ($0.toolCallId, $0) })
+    static func parts(_ messages: [PrivacyAgentTraceMessage]) -> [DesktopAuditPart] {
+        var calls = Dictionary(uniqueKeysWithValues: agentTraceToolCalls(messages: messages).map { ($0.toolCallId, $0) })
         var output: [DesktopAuditPart] = []
-        for message in trace.messages where message.role == "user" || message.role == "assistant" {
+        for message in messages where message.role == "user" || message.role == "assistant" {
             for part in message.parts {
                 guard case .object(let fields) = part, case .string(let kind) = fields["kind"] else { continue }
                 switch kind {
@@ -57,20 +62,40 @@ enum DesktopAuditPart {
 }
 
 private struct DesktopAuditAttempt: View {
-    let trace: PrivacyAgentTrace
+    private let number: Int
+    private let title: String
+    private let messages: [PrivacyAgentTraceMessage]
+    private let note: String?
+    private let running: Bool
     @State private var open: Bool
 
     init(trace: PrivacyAgentTrace, open: Bool) {
-        self.trace = trace
+        number = trace.attempt
+        title = agentTraceAttemptTitle(trace)
+        messages = trace.messages
+        note = agentTraceTruncatedNote(trace)
+            ?? (trace.messages.contains { $0.type == "trace_truncated" } ? "The stored transcript is incomplete." : nil)
+        running = false
         _open = State(initialValue: open)
     }
 
+    init(live: PrivacyLiveAnswerTranscript, number: Int) {
+        self.number = number
+        title = privacyLiveAnswerAttemptTitle(live, attempt: number)
+        messages = live.messages
+        note = privacyLiveAnswerOmittedNote(live)
+        running = true
+        _open = State(initialValue: true)
+    }
+
     var body: some View {
-        DisclosureGroup(agentTraceAttemptTitle(trace), isExpanded: $open) {
+        DisclosureGroup(isExpanded: $open) {
             if open {
-                let parts = DesktopAuditPart.parts(trace)
+                let parts = DesktopAuditPart.parts(messages)
                 VStack(alignment: .leading, spacing: 10) {
-                    if parts.isEmpty { Text("No transcript messages are available.") }
+                    if parts.isEmpty {
+                        Text(running ? "Waiting for the first step." : "No transcript messages are available.")
+                    }
                     ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                         switch part {
                         case .words(let role, let text):
@@ -79,27 +104,35 @@ private struct DesktopAuditAttempt: View {
                                 Text(verbatim: text).textSelection(.enabled)
                             }
                         case .tool(let call):
-                            DesktopAuditTool(call: call)
+                            DesktopAuditTool(call: call, attemptRuns: running)
                         }
                     }
-                    if let note = agentTraceTruncatedNote(trace) {
-                        Text(note)
-                    } else if trace.messages.contains(where: { $0.type == "trace_truncated" }) {
-                        Text("The stored transcript is incomplete.")
-                    }
+                    if let note { Text(note) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
             }
+        } label: {
+            HStack(spacing: 8) {
+                Text(title)
+                if running { DesktopStatusBadge(kind: .working, label: "Running") }
+            }
         }
-        .accessibilityIdentifier("audit-attempt-\(trace.attempt)")
+        .accessibilityIdentifier("audit-attempt-\(number)")
     }
 }
 
 private struct DesktopAuditTool: View {
     let call: AgentTraceToolCall
+    let attemptRuns: Bool
     @State private var open = false
+
+    /// A call of the running attempt is at work until its result is there.
+    private var works: Bool {
+        guard attemptRuns, case .object(let record) = call.record else { return false }
+        return record["result"] == nil
+    }
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
@@ -111,7 +144,10 @@ private struct DesktopAuditTool: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } label: {
-            Label(call.tool, systemImage: "wrench.and.screwdriver")
+            HStack(spacing: 8) {
+                Label(AskActivityContent.title(call.tool), systemImage: AgentToolCards.symbol(for: call.tool))
+                if works { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Running") }
+            }
         }
     }
 
@@ -124,5 +160,26 @@ private struct DesktopAuditTool: View {
             Text(verbatim: encoded.map { String(decoding: $0, as: UTF8.self) } ?? "Unavailable")
                 .font(DesktopDesignTokens.Typography.metadata.monospaced()).textSelection(.enabled)
         }
+    }
+}
+
+/// The running attempt that is followed, and what makes a new one.
+struct DesktopAuditFollow: Equatable {
+    let taskId: String
+    let stored: Int
+}
+
+/// The attempt that is running, with how many attempts the record had stored when it began.
+struct DesktopAuditLiveAttempt {
+    let transcript: PrivacyLiveAnswerTranscript
+    let stored: Int
+
+    static func stored(in exchange: PrivacyExchangePresentation) -> Int {
+        exchange.agentTraces.count + exchange.agentTraceOmittedAttempts
+    }
+
+    /// The transcript until the record stores the attempt itself, or is no longer running.
+    func shown(in exchange: PrivacyExchangePresentation) -> PrivacyLiveAnswerTranscript? {
+        exchange.status == .running && Self.stored(in: exchange) == stored ? transcript : nil
     }
 }

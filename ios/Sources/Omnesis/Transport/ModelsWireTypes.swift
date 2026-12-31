@@ -573,6 +573,8 @@ public struct ResolvedAssignment: Decodable, Equatable, Sendable {
     public let kind: String
     public let available: Bool?
     public let reason: String?
+    /// Names `reason` when it is one the app says in its own words (`plainReason`).
+    public let reasonCode: String?
     public let model: String?
     public let backendKey: String?
     public let preset: String?
@@ -585,6 +587,7 @@ public struct ResolvedAssignment: Decodable, Equatable, Sendable {
         kind: String,
         available: Bool? = nil,
         reason: String? = nil,
+        reasonCode: String? = nil,
         model: String? = nil,
         backendKey: String? = nil,
         preset: String? = nil,
@@ -595,6 +598,7 @@ public struct ResolvedAssignment: Decodable, Equatable, Sendable {
         self.kind = kind
         self.available = available
         self.reason = reason
+        self.reasonCode = reasonCode
         self.model = model
         self.backendKey = backendKey
         self.preset = preset

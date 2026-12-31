@@ -235,12 +235,12 @@ export function documentTypeLabel(type) {
   return words ? `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}` : "";
 }
 
-/** "March 14, 2026, 09:12" in English: a moment the owner reads exactly, in local time and the active language. */
+/** "March 14, 2026, 09:12 AM" in English: a moment the owner reads exactly, in local time and the active language. */
 export function formatTimestamp(value) {
   const date = new Date(typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value);
   if (Number.isNaN(date.getTime())) return String(value);
   const day = formatDate(date, { day: "numeric", month: "long", year: "numeric" });
-  const time = formatTime(date, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = formatTime(date, { hour: "2-digit", minute: "2-digit" });
   return t("content.metadata.timestamp", { day, time });
 }
 

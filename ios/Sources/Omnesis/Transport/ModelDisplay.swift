@@ -85,9 +85,8 @@ extension CapabilityMeta {
     /// Why the model chosen for this, or the default it follows, cannot be used at all: its backend was removed, say,
     /// or a Responses-only model was picked for the Watch judge. It needs attention though no model can be displayed.
     public func unresolvedModelReason(in overview: ModelsOverview) -> String? {
-        guard let resolved = overview.inference.assignments[role], resolved.kind == "unresolved",
-              let reason = resolved.reason, !reason.isEmpty else { return nil }
-        return reason
+        guard let resolved = overview.inference.assignments[role], resolved.kind == "unresolved" else { return nil }
+        return resolved.plainReason
     }
 
     /// The effective model can match an explicit override, so use the saved assignment.

@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { isAbort } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
+import { connectionState } from "../assistants/access.js";
 import { addedOf, browserChoice } from "./choices.js";
 import type { App } from "../../app/app.js";
 import type { SourceDescriptor } from "../../library/descriptors.js";
@@ -12,11 +13,44 @@ import type { DeviceRow } from "../../library/library.js";
 const REFRESH_MS = 30_000;
 const PHONES = ["ios", "android"];
 
+const ending = {
+  status: z.string().nullish(),
+  expiresAt: z.number().nullish(),
+  revokedAt: z.number().nullish(),
+};
 const access = z.looseObject({
   /** Absent while assistants have no address to connect to. */
   oauth: z.looseObject({}).nullish(),
-  principals: z.array(z.looseObject({ revokedAt: z.number().nullish() })).nullish(),
+  principals: z
+    .array(
+      z.looseObject({
+        ...ending,
+        grants: z
+          .array(
+            z.looseObject({ ...ending, credentials: z.array(z.looseObject(ending)).default([]) }),
+          )
+          .default([]),
+      }),
+    )
+    .nullish(),
 });
+
+type Assistant = NonNullable<z.infer<typeof access>["principals"]>[number];
+
+/** What the assistants that were given access make of it. */
+export type AssistantProgress = "none" | "finishing" | "connected" | "lapsed";
+
+/** One assistant that can use the library counts for more than another that has to sign in. */
+function progressOf(assistants: readonly Assistant[], now: number): AssistantProgress {
+  if (assistants.length === 0) return "none";
+  const states = assistants.flatMap((owner) =>
+    owner.grants
+      .filter(({ revokedAt }) => revokedAt == null)
+      .map((held) => connectionState(owner, held, now)),
+  );
+  if (states.length === 0 || states.includes("active")) return "connected";
+  return states.includes("pending") ? "finishing" : "lapsed";
+}
 
 const paired = (device: DeviceRow): boolean =>
   device.revokedAt == null && device.needsPairing !== true;
@@ -44,7 +78,7 @@ function phoneCollected(app: App): boolean {
 /** What else can be connected to the library, leaving out what already is. */
 export class Connections extends Model {
   readonly #app: App;
-  #assistants: number | undefined;
+  #assistants: AssistantProgress | undefined;
   #takesAssistants = false;
 
   constructor(app: App) {
@@ -53,8 +87,8 @@ export class Connections extends Model {
     this.every(REFRESH_MS, () => this.#read());
   }
 
-  /** How many assistants can use the library, or nothing while that is not known. */
-  get assistants(): number | undefined {
+  /** Where the assistants stand, or nothing while that is not known. */
+  get assistantProgress(): AssistantProgress | undefined {
     return this.#assistants;
   }
 
@@ -66,7 +100,7 @@ export class Connections extends Model {
 
   /** No assistant uses the library yet, and one can be connected. */
   get offersAssistant(): boolean {
-    return this.#takesAssistants && this.#assistants === 0;
+    return this.#takesAssistants && this.#assistants === "none";
   }
 
   /** The kind a browser extension collects, while no browser is connected. */
@@ -87,7 +121,10 @@ export class Connections extends Model {
         access,
       );
       if (this.disposed) return;
-      this.#assistants = (principals ?? []).filter(({ revokedAt }) => revokedAt == null).length;
+      this.#assistants = progressOf(
+        (principals ?? []).filter(({ revokedAt }) => revokedAt == null),
+        Date.now(),
+      );
       this.#takesAssistants = oauth != null;
       this.changed();
     } catch (error) {

@@ -13,6 +13,24 @@ describe("times close to now", () => {
   });
 });
 
+describe("an amount in units of 1024", () => {
+  const formats = new Formats("en-GB", "UTC");
+
+  it.each([
+    [0, "0 B"],
+    [1023, "1,023 B"],
+    [1536, "1.5 KiB"],
+    [36_000_000, "34.3 MiB"],
+    [50 * 1024 ** 3, "50 GiB"],
+    [4e12, "3.6 TiB"],
+    [5000 * 1024 ** 4, "5,000 TiB"],
+  ])("writes %d as %s", (bytes, words) => expect(formats.binaryBytes(bytes)).toBe(words));
+
+  it("follows the numbers of the region", () => {
+    expect(new Formats("en-DE", "UTC").binaryBytes(1536)).toBe("1,5 KiB");
+  });
+});
+
 describe("the time of day", () => {
   const evening = Date.UTC(2026, 2, 2, 20, 55);
 
@@ -21,6 +39,11 @@ describe("the time of day", () => {
     expect(new Formats("en-US", "UTC", true).time(Date.UTC(2026, 2, 2, 0, 5))).toBe("00:05");
     expect(new Formats("en-GB", "UTC", false).time(evening)).toBe("08:55 pm");
     expect(new Formats("en-US", "UTC", true).date(evening)).toBe("Mar 2, 2026");
+  });
+
+  it("is the time in the system's own zone", () => {
+    expect(new Formats("en-US", "America/New_York", true).time(evening)).toBe("15:55");
+    expect(new Formats("en-US", "America/New_York", false).time(evening)).toMatch(/^0?3:55\sPM$/);
   });
 
   it("follows the language on a system that does not say", () => {

@@ -93,6 +93,7 @@ struct DesktopAuditExchangeView: View {
     /// Already recorded events for previews and render tests without a connection.
     var events: [PrivacyAuditEventSummary] = []
     @State private var record: DesktopAuditRecord?
+    @State private var live: DesktopAuditLiveAttempt?
     @State private var reviewing: PrivacyApprovalSummary?
     @State private var openedWatch: DesktopWatchSummary?
     @State private var reload = 0
@@ -108,6 +109,7 @@ struct DesktopAuditExchangeView: View {
         } else {
             page
                 .task(id: reload) { await refresh() }
+                .task(id: following) { await follow() }
                 .onChange(of: phase) { if phase == .active { reload += 1 } }
                 .desktopPage(item: $reviewing, onDismiss: { reload += 1 }) { approval in
                     DesktopHeldAnswerView(approval: approval).environment(store)
@@ -143,7 +145,9 @@ struct DesktopAuditExchangeView: View {
             if context != nil, record == nil, !failed {
                 DesktopLoadingRows(count: 3, style: .cards).accessibilityIdentifier("audit-detail-loading")
             } else {
-                DesktopAuditStory(record: record ?? DesktopAuditRecord(exchange: exchange, events: events)) {
+                DesktopAuditStory(
+                    record: record ?? DesktopAuditRecord(exchange: exchange, events: events), live: live?.shown(in: shown)
+                ) {
                     if DesktopAuditFeed.isWaiting(shown), let id = shown.approval?.id,
                        let approval = store.approvals.answers.first(where: { $0.id == id }) {
                         Button("Review") { reviewing = approval }.buttonStyle(DesktopButtonStyle(primary: true))
@@ -193,6 +197,37 @@ struct DesktopAuditExchangeView: View {
         } catch {
             return DesktopPlainFailure.message(error, fallback: "This conversation could not be deleted. Try again.")
         }
+    }
+
+    /// What is followed: the running answer of the record, and how many attempts it has stored.
+    private var following: DesktopAuditFollow? {
+        guard let current = record?.exchange, current.status == .running else { return nil }
+        return DesktopAuditFollow(taskId: current.taskId, stored: DesktopAuditLiveAttempt.stored(in: current))
+    }
+
+    /// Shows the attempt that is running for as long as the library tells of it. A library that keeps no such transcript
+    /// answers that there is none, and the record then says what it always does.
+    @MainActor private func follow() async {
+        live = nil
+        guard let context, let following else { return }
+        repeat {
+            let end = try? await context.perform { api in
+                try await DesktopApprovalCenter.privacy(api).followLiveTranscript(taskId: following.taskId) { transcript in
+                    live = DesktopAuditLiveAttempt(transcript: transcript, stored: following.stored)
+                }
+            }
+            if Task.isCancelled { return }
+            switch end {
+            case .finished:
+                reload += 1
+                return
+            case .unavailable:
+                live = nil
+                return
+            case .closed, nil:
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        } while context.isCurrent
     }
 
     @MainActor private func refresh() async {

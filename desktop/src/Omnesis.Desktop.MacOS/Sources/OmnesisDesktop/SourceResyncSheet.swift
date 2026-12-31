@@ -11,16 +11,25 @@ enum DesktopSourceResync: Hashable {
     case only(ResyncContent)
 
     /// The ways the gateway lists for `source`, the ones that keep everything first.
-    static func choices(_ source: DesktopSource) -> [Self] {
-        let modes = Self.modes(source)
-        var choices = contents(source).map { Self.only($0.content) }
+    static func choices(_ source: DesktopSource, on device: String? = nil) -> [Self] {
+        let modes = Self.modes(source, on: device)
+        // Computers that share what they collect read one kind of content again together.
+        var choices = device == nil || source.multiDeviceMode == "partitioned" ? contents(source).map { Self.only($0.content) } : []
         if modes.contains(.inPlace) { choices.insert(.everything(.inPlace), at: 0) }
         if modes.contains(.fromScratch) { choices.append(.everything(.fromScratch)) }
         return choices
     }
 
-    static func modes(_ source: DesktopSource) -> [SourceResyncMode] {
-        SourceResyncMode.allCases.filter { (source.resyncModes ?? []).contains($0.rawValue) }
+    /// The ways to read all of it again, or what only `device` collects: one that shares its records has none
+    /// of its own to delete, and one that takes turns has nothing of its own to read.
+    static func modes(_ source: DesktopSource, on device: String? = nil) -> [SourceResyncMode] {
+        let modes = SourceResyncMode.allCases.filter { (source.resyncModes ?? []).contains($0.rawValue) }
+        guard device != nil else { return modes }
+        switch source.multiDeviceMode {
+        case "partitioned": return modes
+        case "replicated": return modes.filter { $0 == .inPlace }
+        default: return []
+        }
     }
 
     private static func contents(_ source: DesktopSource) -> [ResyncContentOffer] {
@@ -56,12 +65,24 @@ enum DesktopSourceResync: Hashable {
         }
     }
 
-    func start(sourceId: String, admin: AdminClient) async throws {
+    func start(sourceId: String, on device: String? = nil, admin: AdminClient) async throws {
         switch self {
-        case .everything(let mode): _ = try await admin.resyncSource(sourceId: sourceId, mode: mode)
-        case .only(let content): _ = try await admin.resyncSource(sourceId: sourceId, content: content)
+        case .everything(let mode):
+            if let device {
+                _ = try await admin.resyncSourceMember(sourceId: sourceId, deviceId: device, mode: mode)
+                return
+            }
+            _ = try await admin.resyncSource(sourceId: sourceId, mode: mode)
+        case .only(let content): _ = try await admin.resyncSource(sourceId: sourceId, content: content, deviceId: device)
         }
     }
+}
+
+/// The one computer to read a source again on.
+struct DesktopSourceResyncMember: Equatable {
+    let id: String
+    /// As a sentence names it.
+    let name: String
 }
 
 /// The question before a source is read again: a native confirmation, or the sheet once Image Understanding adds
@@ -69,31 +90,38 @@ enum DesktopSourceResync: Hashable {
 private struct DesktopSourceResyncQuestion: ViewModifier {
     @Environment(DesktopStore.self) private var store
     @Binding var source: DesktopSource?
+    let member: DesktopSourceResyncMember?
     let name: @MainActor (DesktopSource) -> String
     let start: @MainActor (DesktopSource, DesktopSourceResync) -> Void
 
+    /// What is read again, as a sentence names it.
+    private func whole(_ source: DesktopSource) -> String {
+        name(source) + (member.map { " on \($0.name)" } ?? "")
+    }
+
     func body(content: Content) -> some View {
         let sheet = store.imageUnderstanding
+        let place = member.map { " on \($0.name)" } ?? ""
         return content
             .confirmationDialog(
-                "Read \(source.map { name($0) } ?? "this source") again?",
+                "Read \(source.map { name($0) } ?? "this source") again\(place)?",
                 isPresented: Binding(get: { !sheet && source != nil }, set: { if !$0 { source = nil } }),
                 presenting: source
             ) { source in
-                let modes = DesktopSourceResync.modes(source)
+                let modes = DesktopSourceResync.modes(source, on: member?.id)
                 if modes.contains(.inPlace) { Button("Update What’s Here") { start(source, .everything(.inPlace)) } }
                 if modes.contains(.fromScratch) {
                     Button("Delete and Start Over", role: .destructive) { start(source, .everything(.fromScratch)) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { source in
-                Text(DesktopSourceResync.modes(source).contains(.fromScratch)
+                Text(DesktopSourceResync.modes(source, on: member?.id).contains(.fromScratch)
                     ? "Updating keeps everything and search keeps working. Starting over deletes what Omnesis collected from "
-                    + "\(name(source)), then imports it again."
-                    : "Omnesis reads \(name(source)) again and updates what it already has. Nothing is deleted.")
+                    + "\(whole(source)), then imports it again."
+                    : "Omnesis reads \(whole(source)) again and updates what it already has. Nothing is deleted.")
             }
             .sheet(item: Binding(get: { sheet ? source : nil }, set: { source = $0 })) { source in
-                DesktopSourceResyncSheet(source: source, name: name(source)) { start(source, $0) }
+                DesktopSourceResyncSheet(source: source, name: name(source), member: member) { start(source, $0) }
             }
             // What a source can read again on its own comes and goes with it.
             .onChange(of: sheet) { Task { await store.refresh() } }
@@ -103,10 +131,11 @@ private struct DesktopSourceResyncQuestion: ViewModifier {
 extension View {
     /// Asks how to read `source` again while there is one, and calls `start` with the answer.
     func asksToReadAgain(
-        _ source: Binding<DesktopSource?>, name: @escaping @MainActor (DesktopSource) -> String,
+        _ source: Binding<DesktopSource?>, on member: DesktopSourceResyncMember? = nil,
+        name: @escaping @MainActor (DesktopSource) -> String,
         start: @escaping @MainActor (DesktopSource, DesktopSourceResync) -> Void
     ) -> some View {
-        modifier(DesktopSourceResyncQuestion(source: source, name: name, start: start))
+        modifier(DesktopSourceResyncQuestion(source: source, member: member, name: name, start: start))
     }
 }
 
@@ -115,18 +144,19 @@ extension View {
 struct DesktopSourceResyncSheet: View {
     let source: DesktopSource
     let name: String
+    var member: DesktopSourceResyncMember?
     let start: (DesktopSourceResync) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: DesktopSourceResync?
 
     var body: some View {
-        let choices = DesktopSourceResync.choices(source)
+        let choices = DesktopSourceResync.choices(source, on: member?.id)
         let selected = chosen ?? choices.first
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text("Read \(name) again?").font(DesktopDesignTokens.Typography.section)
+            Text("Read \(name) again\(place)?").font(DesktopDesignTokens.Typography.section)
                 .fixedSize(horizontal: false, vertical: true)
             if choices.count == 1, let only = choices.first {
-                Text(only.detail(source, name: name))
+                Text(only.detail(source, name: name + place))
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -151,8 +181,12 @@ struct DesktopSourceResyncSheet: View {
         .frame(width: 460)
     }
 
+    private var place: String {
+        member.map { " on \($0.name)" } ?? ""
+    }
+
     private func row(_ choice: DesktopSourceResync, selected: Bool) -> some View {
-        let detail = choice.detail(source, name: name)
+        let detail = choice.detail(source, name: name + place)
         return Button { chosen = choice } label: {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                 DesktopRadioMark(selected: selected)

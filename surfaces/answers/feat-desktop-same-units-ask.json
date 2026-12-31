@@ -1,0 +1,9 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "All four already open a finished conversation at the start of an answer that was not read yet and otherwise at its end: reading-anchor.js, TranscriptReadingAnchor.swift, TranscriptReadingAnchor.kt and AskView.swift. The Linux and Windows apps now follow the same rule.",
+    "ios": "All four already open a finished conversation at the start of an answer that was not read yet and otherwise at its end: reading-anchor.js, TranscriptReadingAnchor.swift, TranscriptReadingAnchor.kt and AskView.swift. The Linux and Windows apps now follow the same rule.",
+    "android": "All four already open a finished conversation at the start of an answer that was not read yet and otherwise at its end: reading-anchor.js, TranscriptReadingAnchor.swift, TranscriptReadingAnchor.kt and AskView.swift. The Linux and Windows apps now follow the same rule.",
+    "macos": "All four already open a finished conversation at the start of an answer that was not read yet and otherwise at its end: reading-anchor.js, TranscriptReadingAnchor.swift, TranscriptReadingAnchor.kt and AskView.swift. The Linux and Windows apps now follow the same rule."
+  }
+}

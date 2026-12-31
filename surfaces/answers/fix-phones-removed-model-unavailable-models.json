@@ -1,6 +1,0 @@
-{
-  "journeys": ["models"],
-  "notNeeded": {
-    "portal": "Already reads a job whose service was removed as needing attention, with the reason and Choose model (capability-state.js)."
-  }
-}

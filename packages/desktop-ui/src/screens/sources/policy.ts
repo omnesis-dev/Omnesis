@@ -23,6 +23,10 @@ export interface SourcePolicy {
   /** The library says it can read it again and keep what it has. */
   readonly canReadAgain: boolean;
   readonly startsOver: boolean;
+  /** One of its computers can read what it collects again without the others. */
+  readonly readsAgainAlone: boolean;
+  /** That computer has items of its own, which it can delete or read by kind. */
+  readonly keepsItsOwn: boolean;
 }
 
 const SHARED_MODES = ["replicated", "partitioned", "handoff"];
@@ -39,6 +43,8 @@ export function sourcePolicy(source: SourceRow, devices: readonly DeviceRow[]): 
     : members.filter((id) => !dormant.has(id) && canCollect(device(id)));
   const shared = SHARED_MODES.includes(source.multiDeviceMode ?? "");
   const pulled = source.pushBased !== true && !historical;
+  const canReadAgain = pulled && (source.resyncModes ?? []).includes("in-place");
+  const keepsItsOwn = source.multiDeviceMode === "partitioned";
   return {
     members,
     historical,
@@ -55,7 +61,12 @@ export function sourcePolicy(source: SourceRow, devices: readonly DeviceRow[]): 
           })
         : [],
     detachable: shared && members.length > 1 ? members : [],
-    canReadAgain: pulled && (source.resyncModes ?? []).includes("in-place"),
+    canReadAgain,
     startsOver: (source.resyncModes ?? []).includes("from-scratch"),
+    readsAgainAlone:
+      canReadAgain &&
+      members.length > 1 &&
+      (keepsItsOwn || source.multiDeviceMode === "replicated"),
+    keepsItsOwn,
   };
 }
