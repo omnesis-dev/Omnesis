@@ -57,6 +57,7 @@ function app({
             url: "https://studio.example-net.ts.net",
             servesGateway: true,
             publicGateway: false,
+            publicUrls: [],
           }
         : {
             state: "stopped",

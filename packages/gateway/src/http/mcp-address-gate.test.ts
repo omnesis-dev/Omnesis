@@ -45,6 +45,7 @@ function gateway() {
       url: HOST,
       servesGateway: true,
       publicGateway: true,
+      publicUrls: [HOST],
       taken: [],
     })),
     publish: vi.fn(),
