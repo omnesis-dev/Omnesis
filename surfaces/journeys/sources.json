@@ -61,6 +61,9 @@
   "journeys": {
     "add": {
       "title": "Adding a source and signing in",
+      "where": {
+        "linux-windows": "simpler: A sign-in that needs the provider's own window is finished in the portal, which the page opens."
+      },
       "files": {
         "portal": [
           "views/add-source.js",

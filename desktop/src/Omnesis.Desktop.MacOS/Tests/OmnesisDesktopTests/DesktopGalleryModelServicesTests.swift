@@ -94,9 +94,13 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             XCTAssertFalse(library.wasAsked(Self.sealedCheck))
         }
         try await Gallery.photograph("allowed", Models.models(), works) { page, library in
+            library.answer([Models.overview: Models.models([
+                "allowRemoteInference": true,
+                "backends": ["sealed": Models.server("https://sealed.example.com/v1", ["sealed-1": ["agent"]], preset: "sealed")],
+            ])], onceAsked: Self.sealedCheck)
             try await self.connectSealed(page)
             try await page.press(titled: "Allow and Connect")
-            try await page.waits(for: "the model for answers") { Self.changes(library).count == 3 }
+            try await page.waits(for: "the model for answers") { Self.changes(library).contains { $0["assignments"] != nil } }
             let changes = Self.changes(library)
             XCTAssertEqual(changes[0]["allowRemoteInference"] as? Bool, true, "The permission comes before the key")
             XCTAssertNotNil(changes[1]["backends"])
@@ -253,7 +257,7 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
         ]) { page, library in
             try await page.press("ai-hero-sign-in")
             try await page.shows("ABCD-1234")
-            page.store.settingsTab = "general"
+            page.store.destination = .devices
             try await page.waits(for: "the sign-in to end") { library.wasAsked("DELETE " + login) }
         }
     }

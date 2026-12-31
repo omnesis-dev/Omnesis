@@ -215,13 +215,13 @@ final class DesktopApprovalRenderTests: XCTestCase {
     /// A library that takes this decision only in the browser is opened at the watch, not at its first page.
     func testAWatchChangeDecidedInTheBrowserOpensItsWatch() async throws {
         let store = try waitingStore()
+        let change = try XCTUnwrap(store.approvals.watchChanges.first)
         let fixture = try PortalFixture { _ in .status(404) }
         defer { fixture.cleanup() }
         store.api = fixture.api
         store.approvals.features.capabilities = try JSONDecoder().decode(GatewayCapabilities.self, from: Data("{}".utf8))
         var opened: [URL] = []
         store.openURL = { opened.append($0); return true }
-        let change = store.approvals.watchChanges[0]
         let state = WatchInstructionsState(
             current: nil,
             change: WatchInstructionsChange(
