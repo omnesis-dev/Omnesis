@@ -779,7 +779,9 @@
     <string name="access_guide_another">连接另一台机器</string>
     <string name="access_guide_another_detail">为尚未连接的机器创建一个独立的代理设备。</string>
     <string name="access_guide_antigravity_note">然后在 Antigravity CLI 中运行 /mcp，选择 omnesis，再选择 Authenticate。在浏览器中批准后，复制显示的代码并粘贴到 Antigravity 中。</string>
+    <string name="access_guide_arrival_allowed">已保存对 %1$s 的授权。</string>
     <string name="access_guide_arrival_connected">%1$s 已连接。</string>
+    <string name="access_guide_arrival_finish">返回其登录窗口以完成登录。</string>
     <string name="access_guide_arrival_request">%1$s 请求连接。</string>
     <string name="access_guide_block_home">%1$s 无法通过家庭网络连接。</string>
     <string name="access_guide_block_home_remedy">请改为在 gateway 所在电脑上运行（无需证书），或从外部访问此 gateway。</string>

@@ -143,7 +143,7 @@ struct AgentSetupLogo: View {
     }
 }
 
-/// What happened since the guide opened: an agent asking to connect, or one that now is.
+/// What happened since the guide opened: an agent asking to connect, one that may but has yet to sign in, or one that has.
 @available(iOS 17.0, *)
 struct AgentArrivalCard: View {
     let arrival: AgentArrival
@@ -154,6 +154,16 @@ struct AgentArrivalCard: View {
             Section {
                 said(String(localized: "\(request.clientName) is asking to connect."), symbol: "person.badge.key")
                 Button(String(localized: "Review request")) { review(request.id) }
+            }
+            .groupedRows()
+        } else if let allowed = arrival.allowed {
+            Section {
+                GroupedRow(
+                    title: String(localized: "Permission saved for \(allowed)."),
+                    caption: String(localized: "Return to its sign-in window to finish signing in."),
+                    symbol: "hourglass",
+                    symbolColor: Theme.textSecondary
+                )
             }
             .groupedRows()
         } else if let connection = arrival.connection {
