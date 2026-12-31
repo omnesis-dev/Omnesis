@@ -1169,6 +1169,12 @@
           starting another answer.
         </p>
         <p>
+          An answer can take longer than the access token it was asked with. Omnesis then releases
+          nothing to the lapsed token and keeps the result: refresh the sign-in and call
+          <code>ask_omnesis</code> again with the same <code>requestId</code> to collect it, without
+          running the question twice.
+        </p>
+        <p>
           A model-provider outage is reported as an Answer failure, separately from a full Answer
           queue. No answer content is released on either error. Reading a failed task reports that
           failure and does not run the model again. If you choose to try again, submit the identical
