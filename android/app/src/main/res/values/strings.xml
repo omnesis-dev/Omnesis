@@ -794,6 +794,7 @@
     <string name="access_guide_arrival_connected">%1$s is connected.</string>
     <string name="access_guide_arrival_request">%1$s is asking to connect.</string>
     <string name="access_guide_block_home">%1$s can\'t connect over your home network.</string>
+    <string name="access_guide_block_home_only_away">Reach this gateway from away, through an address set up in %1$s.</string>
     <string name="access_guide_block_home_remedy">Run it on the gateway\'s computer instead, where it needs no certificate, or reach this gateway from away.</string>
     <string name="access_guide_block_not_answering">This address does not answer right now.</string>
     <string name="access_guide_block_pending">This address is still getting its trusted certificate.</string>

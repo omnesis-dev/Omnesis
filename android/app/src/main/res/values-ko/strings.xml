@@ -782,6 +782,7 @@
     <string name="access_guide_arrival_connected">%1$s이(가) 연결되었습니다.</string>
     <string name="access_guide_arrival_request">%1$s이(가) 연결을 요청합니다.</string>
     <string name="access_guide_block_home">%1$s은(는) 홈 네트워크를 통해 연결할 수 없습니다.</string>
+    <string name="access_guide_block_home_only_away">다음에서 설정한 주소로 외부에서 이 gateway에 접속하세요: %1$s.</string>
     <string name="access_guide_block_home_remedy">대신 인증서가 필요 없는 gateway 컴퓨터에서 실행하거나 외부 주소로 이 gateway에 접속하세요.</string>
     <string name="access_guide_block_not_answering">지금은 이 주소가 응답하지 않습니다.</string>
     <string name="access_guide_block_pending">이 주소는 아직 신뢰할 수 있는 인증서를 받는 중입니다.</string>

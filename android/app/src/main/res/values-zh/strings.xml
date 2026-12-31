@@ -782,6 +782,7 @@
     <string name="access_guide_arrival_connected">%1$s 已连接。</string>
     <string name="access_guide_arrival_request">%1$s 请求连接。</string>
     <string name="access_guide_block_home">%1$s 无法通过家庭网络连接。</string>
+    <string name="access_guide_block_home_only_away">请在外访问此 gateway，使用的地址需在此处设置：%1$s。</string>
     <string name="access_guide_block_home_remedy">请改为在 gateway 所在电脑上运行（无需证书），或从外部访问此 gateway。</string>
     <string name="access_guide_block_not_answering">此地址目前没有响应。</string>
     <string name="access_guide_block_pending">此地址仍在获取受信任的证书。</string>

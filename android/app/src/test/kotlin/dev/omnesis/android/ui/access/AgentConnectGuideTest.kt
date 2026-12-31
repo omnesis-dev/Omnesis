@@ -139,6 +139,16 @@ class AgentConnectGuideTest {
         assertEquals(AgentBlock.HomeCertificate(R.string.access_guide_home_self_signed), atHome("self-signed"))
     }
 
+    @Test fun running_on_the_gateways_computer_is_only_suggested_where_it_needs_no_certificate() {
+        fun remedy(machine: AccessOAuthAddresses.ThisComputer?) = setup("codex", AgentConnectGuide(oauth(
+            entry(OWN), thisComputer = machine, home = home(entry(LAN, trusted = false)),
+        )), AgentLocation.HOME).block!!.lines("Codex").last()
+        assertEquals(accessWords(R.string.access_guide_block_home_remedy), remedy(AccessOAuthAddresses.ThisComputer("listening", "http://localhost:7601/mcp")))
+        val away = accessWords(R.string.access_guide_block_home_only_away, accessWords(R.string.gateway_settings_connectivity))
+        assertEquals(away, remedy(AccessOAuthAddresses.ThisComputer("off")))
+        assertEquals(away, remedy(null))
+    }
+
     @Test fun a_certificate_is_only_trusted_where_it_names_the_address() {
         fun claude(location: AgentLocation, names: Boolean?) = setup("claude-code", AgentConnectGuide(oauth(
             entry(OWN, names = names, trusted = false), certificate = AccessOAuthAddresses.Certificate("mkcert", FILE), home = home(entry(LAN, names = names, trusted = false)),
@@ -155,7 +165,7 @@ class AgentConnectGuideTest {
         val alone = AgentConnectGuide(oauth(entry(LAN, names = false, trusted = false)))
         listOf("openclaw", "hermes").forEach { id ->
             val blocked = setup(id, alone, AgentLocation.AWAY)
-            assertEquals(AgentBlock.Unnamed("192.168.1.20:7600", AgentBlock.UnnamedRemedy.CERTIFICATE), blocked.block)
+            assertEquals(AgentBlock.Unnamed("192.168.1.20", AgentBlock.UnnamedRemedy.CERTIFICATE), blocked.block)
             assertTrue(blocked.commands.isEmpty())
         }
         listOf(true, null).forEach { assertNull(setup("hermes", AgentConnectGuide(oauth(entry(LAN, names = it))), AgentLocation.AWAY).block) }
@@ -175,13 +185,13 @@ class AgentConnectGuideTest {
         assertEquals(AgentBlock.UnnamedRemedy.CERTIFICATE, remedy(AgentConnectGuide(oauth(entry(RELAY), home = home(lan)), relay.copy(state = AgentRelayAddress.State.OFF)), AgentLocation.HOME))
         val machine = AccessOAuthAddresses.ThisComputer("listening", "http://localhost:7601/mcp", gatewayUrl = "https://localhost:7600", namesAddress = false)
         val guide = AgentConnectGuide(oauth(entry(OWN), thisComputer = machine))
-        assertEquals(AgentBlock.Unnamed("localhost:7600", AgentBlock.UnnamedRemedy.ELSEWHERE), setup("hermes", guide, AgentLocation.MACHINE).block)
+        assertEquals(AgentBlock.Unnamed("localhost", AgentBlock.UnnamedRemedy.ELSEWHERE), setup("hermes", guide, AgentLocation.MACHINE).block)
         assertNull("The plain address needs no certificate", setup("claude-code", guide, AgentLocation.MACHINE).block)
     }
 
     @Test fun each_remedy_for_an_unnamed_address_is_worded() {
-        fun lines(remedy: AgentBlock.UnnamedRemedy) = AgentBlock.Unnamed("192.168.1.20:7600", remedy).lines("Hermes")
-        val wrong = listOf(accessWords(R.string.access_guide_block_unnamed, "Hermes"), accessWords(R.string.access_guide_block_unnamed_detail, "192.168.1.20:7600"))
+        fun lines(remedy: AgentBlock.UnnamedRemedy) = AgentBlock.Unnamed("192.168.1.20", remedy).lines("Hermes")
+        val wrong = listOf(accessWords(R.string.access_guide_block_unnamed, "Hermes"), accessWords(R.string.access_guide_block_unnamed_detail, "192.168.1.20"))
         assertEquals(wrong + accessWords(R.string.access_guide_pick_another), lines(AgentBlock.UnnamedRemedy.PICK_ANOTHER))
         assertEquals(wrong + accessWords(R.string.access_guide_unnamed_elsewhere, accessWords(R.string.access_guide_location_away)), lines(AgentBlock.UnnamedRemedy.ELSEWHERE))
         assertEquals(wrong, lines(AgentBlock.UnnamedRemedy.CERTIFICATE))

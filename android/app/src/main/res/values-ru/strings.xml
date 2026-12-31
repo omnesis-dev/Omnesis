@@ -818,6 +818,7 @@
     <string name="access_guide_arrival_connected">%1$s: подключено.</string>
     <string name="access_guide_arrival_request">%1$s запрашивает подключение.</string>
     <string name="access_guide_block_home">%1$s не может подключиться по домашней сети.</string>
+    <string name="access_guide_block_home_only_away">Подключайтесь к этому gateway извне, по адресу, настроенному в разделе %1$s.</string>
     <string name="access_guide_block_home_remedy">Запустите его на компьютере gateway, где сертификат не нужен, или подключайтесь к этому gateway извне.</string>
     <string name="access_guide_block_not_answering">Этот адрес сейчас не отвечает.</string>
     <string name="access_guide_block_pending">Этот адрес ещё получает доверенный сертификат.</string>

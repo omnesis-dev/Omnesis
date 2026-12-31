@@ -23,7 +23,8 @@ internal sealed interface AgentBlock {
     data object CertificatePending : AgentBlock
     /** The address presents a certificate the agent will not accept. */
     data class Certificate(val selfSigned: Boolean) : AgentBlock
-    data class HomeCertificate(@StringRes val reason: Int) : AgentBlock
+    /** [machinePlain] says the gateway's own computer has an address that needs no certificate, where the agent could run instead. */
+    data class HomeCertificate(@StringRes val reason: Int, val machinePlain: Boolean = false) : AgentBlock
     /** The gateway's certificate does not name [host], so a managed integration would use up its code and then refuse. */
     data class Unnamed(val host: String, val remedy: UnnamedRemedy) : AgentBlock
 
@@ -41,7 +42,9 @@ internal sealed interface AgentBlock {
             accessWords(if (selfSigned) R.string.access_guide_block_self_signed else R.string.access_guide_block_unknown_authority, name),
             accessWords(R.string.access_guide_block_trusted_remedy),
         )
-        is HomeCertificate -> listOf(accessWords(R.string.access_guide_block_home, name), accessWords(reason), accessWords(R.string.access_guide_block_home_remedy))
+        is HomeCertificate -> listOf(accessWords(R.string.access_guide_block_home, name), accessWords(reason),
+            if (machinePlain) accessWords(R.string.access_guide_block_home_remedy)
+            else accessWords(R.string.access_guide_block_home_only_away, accessWords(R.string.gateway_settings_connectivity)))
         is Unnamed -> listOf(accessWords(R.string.access_guide_block_unnamed, name), accessWords(R.string.access_guide_block_unnamed_detail, host)) + when (remedy) {
             UnnamedRemedy.PICK_ANOTHER -> listOf(accessWords(R.string.access_guide_pick_another))
             UnnamedRemedy.ELSEWHERE -> listOf(accessWords(R.string.access_guide_unnamed_elsewhere, accessWords(AgentLocation.AWAY.title)))
@@ -130,7 +133,7 @@ private fun needsTailscale(pairs: Boolean, location: AgentLocation, address: Age
 
 private fun AgentConnectGuide.unnamedBlock(machine: AgentHarnessAddress, location: AgentLocation, address: AgentAddress): AgentBlock {
     val listed = if (location == AgentLocation.AWAY && !awaySelectable) emptyList() else addresses(location) - address
-    return AgentBlock.Unnamed(authorityOf(machine.gatewayUrl), when {
+    return AgentBlock.Unnamed(hostOf(machine.gatewayUrl).orEmpty(), when {
         listed.any { namesAddress(location, it) } -> AgentBlock.UnnamedRemedy.PICK_ANOTHER
         location != AgentLocation.AWAY && awayNamed -> AgentBlock.UnnamedRemedy.ELSEWHERE
         else -> AgentBlock.UnnamedRemedy.CERTIFICATE
@@ -164,8 +167,10 @@ private fun AgentConnectGuide.certificateAnswer(trust: AgentNeeds.Trust, locatio
     // Trusting a certificate does not make it name the address, which every agent checks too.
     val file = certificate?.trustFile?.takeIf { certificate.kind in trust.kinds && entry.namesAddress != false }
     if (location == AgentLocation.HOME) {
-        if (trust.replacesAuthorities) return AgentBlock.HomeCertificate(R.string.access_guide_home_replaces_authorities)
-        if (file == null) return AgentBlock.HomeCertificate(if (certificate?.kind == "self-signed") R.string.access_guide_home_self_signed else R.string.access_guide_home_unknown_authority)
+        if (trust.replacesAuthorities) return AgentBlock.HomeCertificate(R.string.access_guide_home_replaces_authorities, machineIsPlain)
+        if (file == null) return AgentBlock.HomeCertificate(
+            if (certificate?.kind == "self-signed") R.string.access_guide_home_self_signed else R.string.access_guide_home_unknown_authority, machineIsPlain,
+        )
         val saved = certificateFileName(certificate)
         return AgentTrustStep("export ${trust.variable}=\"\$HOME/$saved\"", trust.variable, saved, certificate.kind == "mkcert")
     }

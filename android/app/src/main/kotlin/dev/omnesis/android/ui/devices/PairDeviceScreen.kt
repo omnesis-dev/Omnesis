@@ -323,7 +323,9 @@ private fun PairAddressed(
             NoteRow(stringResource(none), Tone.DANGER)
         }
         if (plan.refused.isNotEmpty()) GroupedSection(stringResource(R.string.pair_refused)) { RefusedAddresses(plan) }
-        plan.awayFromHome?.let { AwayFromHome(it, plan.platform, pairingNoun(kind)) }
+        // The numbered steps end in scanning a code, which only a phone does.
+        if (phone) plan.awayFromHome?.let { AwayFromHome(it, plan.platform, pairingNoun(kind)) }
+        else GroupedSection { WebLink(stringResource(R.string.pair_away_docs), AWAY_FROM_HOME_DOCS_URL) }
         return
     }
     if (phone) {

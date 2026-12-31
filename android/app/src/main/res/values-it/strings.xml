@@ -784,6 +784,7 @@
     <string name="access_guide_arrival_connected">%1$s è connesso.</string>
     <string name="access_guide_arrival_request">%1$s chiede di connettersi.</string>
     <string name="access_guide_block_home">%1$s non può connettersi sulla tua rete domestica.</string>
+    <string name="access_guide_block_home_only_away">Raggiungi questo gateway da fuori casa, tramite un indirizzo configurato in %1$s.</string>
     <string name="access_guide_block_home_remedy">Eseguilo invece sul computer del gateway, dove non serve un certificato, oppure raggiungi questo gateway da fuori casa.</string>
     <string name="access_guide_block_not_answering">Questo indirizzo non risponde in questo momento.</string>
     <string name="access_guide_block_pending">Questo indirizzo sta ancora ottenendo il suo certificato attendibile.</string>

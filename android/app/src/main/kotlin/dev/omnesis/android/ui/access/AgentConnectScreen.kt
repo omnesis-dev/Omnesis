@@ -226,7 +226,7 @@ private fun BlockedGroup(block: AgentBlock, name: String, onConnectivity: () -> 
     GroupedSection {
         NoteRow(lines.first().text(), Tone.WARNING)
         NoteRow(lines.drop(1).map { it.text() }.joinToString("\n\n"), joined = true)
-        if (lines.last() == accessWords(R.string.access_guide_publish)) ConnectivityRow(onConnectivity)
+        if (lines.last() == accessWords(R.string.access_guide_publish) || (block as? AgentBlock.HomeCertificate)?.machinePlain == false) ConnectivityRow(onConnectivity)
         if ((block as? AgentBlock.Unnamed)?.remedy == AgentBlock.UnnamedRemedy.CERTIFICATE) DocsLinkRow(stringResource(R.string.access_guide_unnamed_fix), CERTIFICATE_DOCS)
     }
 }

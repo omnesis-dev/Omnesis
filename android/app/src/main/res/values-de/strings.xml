@@ -794,6 +794,7 @@
     <string name="access_guide_arrival_connected">%1$s ist verbunden.</string>
     <string name="access_guide_arrival_request">%1$s möchte sich verbinden.</string>
     <string name="access_guide_block_home">%1$s kann sich nicht über Ihr Heimnetz verbinden.</string>
+    <string name="access_guide_block_home_only_away">Erreichen Sie diesen gateway von unterwegs über eine Adresse, die Sie hier einrichten: %1$s.</string>
     <string name="access_guide_block_home_remedy">Führen Sie es stattdessen auf dem Computer des gateway aus, wo es kein Zertifikat braucht, oder erreichen Sie diesen gateway von unterwegs.</string>
     <string name="access_guide_block_not_answering">Diese Adresse antwortet gerade nicht.</string>
     <string name="access_guide_block_pending">Diese Adresse erhält ihr vertrauenswürdiges Zertifikat noch.</string>

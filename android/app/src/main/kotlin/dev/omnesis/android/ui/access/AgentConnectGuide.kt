@@ -289,10 +289,7 @@ private fun uriOf(value: String?): URI? = value?.let { runCatching { URI(it) }.g
 /** The port an address names when it is not the standard one. */
 internal fun customPort(resource: String): Int? = uriOf(resource)?.port?.takeIf { it != -1 && it != 443 }
 
-/** The host an address names, with its port when it is not the standard one. */
-internal fun authorityOf(url: String): String = uriOf(url)?.let { uri -> uri.host.orEmpty() + (customPort(url)?.let { ":$it" } ?: "") }.orEmpty()
-
-private fun hostOf(resource: String): String? = uriOf(resource)?.host?.lowercase()?.removeSurrounding("[", "]")
+internal fun hostOf(resource: String): String? = uriOf(resource)?.host?.lowercase()?.removeSurrounding("[", "]")
 
 internal fun isLoopback(resource: String): Boolean = hostOf(resource) in setOf("localhost", "127.0.0.1", "::1")
 

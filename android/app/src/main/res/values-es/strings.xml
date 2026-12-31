@@ -794,6 +794,7 @@
     <string name="access_guide_arrival_connected">%1$s está conectado.</string>
     <string name="access_guide_arrival_request">%1$s solicita conectarse.</string>
     <string name="access_guide_block_home">%1$s no puede conectarse por tu red doméstica.</string>
+    <string name="access_guide_block_home_only_away">Llega a este gateway desde fuera, por una dirección configurada en %1$s.</string>
     <string name="access_guide_block_home_remedy">Ejecútalo en el equipo del gateway, donde no necesita certificado, o llega a este gateway desde fuera.</string>
     <string name="access_guide_block_not_answering">Esta dirección no responde en este momento.</string>
     <string name="access_guide_block_pending">Esta dirección aún está obteniendo su certificado de confianza.</string>

@@ -782,6 +782,7 @@
     <string name="access_guide_arrival_connected">%1$sが接続されました。</string>
     <string name="access_guide_arrival_request">%1$sが接続を求めています。</string>
     <string name="access_guide_block_home">%1$sはホームネットワーク経由で接続できません。</string>
+    <string name="access_guide_block_home_only_away">次で設定したアドレスを使って外出先から接続してください: %1$s。</string>
     <string name="access_guide_block_home_remedy">代わりに、証明書が不要なgatewayのコンピュータで実行するか、外出先用のアドレスから接続してください。</string>
     <string name="access_guide_block_not_answering">このアドレスは現在応答していません。</string>
     <string name="access_guide_block_pending">このアドレスは信頼された証明書を取得中です。</string>
