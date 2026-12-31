@@ -370,3 +370,41 @@ public func watchReviewSummary(_ approval: PrivacySubscriptionApprovalSummary) -
 public func privacyFeedFiringDetail(_ exchange: PrivacyExchangePresentation) -> String? {
     exchange.watchFiring == nil ? nil : "About a watch firing"
 }
+
+// MARK: - Held answers
+
+extension PrivacyExchangePresentation {
+    /// A held answer read by its approval, in the shape the feed gives it.
+    init(held detail: PrivacyApprovalDetail) {
+        self.init(
+            taskId: detail.taskId,
+            conversationId: detail.conversationId,
+            workflowId: detail.workflowId,
+            externalAgent: detail.externalAgent ?? PrivacyExternalAgent(displayName: "External agent", source: .unknown),
+            workflow: PrivacyExchangeWorkflow(name: detail.workflowName, purpose: detail.workflowPurpose),
+            question: detail.question,
+            status: .approvalRequired,
+            outcome: .needsReview,
+            createdAt: detail.createdAt,
+            resolvedAt: detail.resolvedAt,
+            sharedAnswer: nil,
+            pendingCandidate: detail.candidateAnswer,
+            pendingCitations: detail.candidateCitations,
+            reductions: [],
+            approval: PrivacyExchangeApproval(
+                id: detail.id,
+                status: detail.status,
+                expiresAt: detail.expiresAt,
+                resolvedAt: detail.resolvedAt
+            ),
+            userDecision: nil,
+            review: PrivacyExchangeReview(
+                fallbackCause: detail.review.fallbackCause,
+                findings: detail.review.findings,
+                rationale: detail.review.rationale,
+                policyFamilyId: detail.review.policyFamilyId,
+                policyFamilyName: detail.review.policyFamilyName
+            )
+        )
+    }
+}
