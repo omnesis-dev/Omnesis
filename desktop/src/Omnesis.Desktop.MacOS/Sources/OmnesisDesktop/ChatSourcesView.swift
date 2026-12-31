@@ -337,8 +337,9 @@ private struct AskTimelineCard: View {
                 // The space is kept while the system draws the icon, so the title does not move when it arrives.
                 Group {
                     if let icon = DesktopSystemIcons.shared.image(.fileType(type)) {
-                        // Most file icons are a white sheet: the shadow draws its edge on a light card.
-                        Image(nsImage: icon).resizable().shadow(color: .black.opacity(0.55), radius: 0.6)
+                        // Most file icons are a white sheet: the shadows draw its edge on a light card.
+                        Image(nsImage: icon).resizable()
+                            .shadow(color: .black.opacity(0.8), radius: 0.5).shadow(color: .black.opacity(0.4), radius: 0.5)
                     } else {
                         Color.clear
                     }

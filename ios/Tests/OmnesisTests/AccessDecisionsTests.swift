@@ -367,19 +367,22 @@ final class AccessDecisionsTests: XCTestCase {
 
     func testTimesFollowTheClockAndTheZoneOfThePhone() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let raw = "2026-03-14T18:05:00Z"
         var clock = Locale.Components(identifier: "en_US")
         for (cycle, expected) in [(Locale.HourCycle.oneToTwelve, "2:05 PM"), (.zeroToTwentyThree, "14:05")] {
             clock.hourCycle = cycle
             let locale = Locale(components: clock)
-            for shown in [
-                inspectorTimestamp("2026-03-14T18:05:00Z", timeZone: zone, locale: locale),
-                TrailTimelineFormat.timeLabel("2026-03-14T18:05:00Z", timeZone: zone, locale: locale),
-            ] {
+            var times = [inspectorTimestamp(raw, timeZone: zone, locale: locale)]
+            #if canImport(UIKit)
+            times.append(TrailTimelineFormat.timeLabel(raw, timeZone: zone, locale: locale))
+            #endif
+            for shown in times {
                 XCTAssertTrue(shown.replacingOccurrences(of: "\u{202F}", with: " ").hasSuffix(expected), shown)
             }
         }
     }
 
+    #if canImport(UIKit)
     func testAnswersThatAnotherTryWouldNotChange() {
         XCTAssertEqual(PageUnavailable(readingPerson: GatewayClient.Error.notFound), .personGone)
         XCTAssertNil(PageUnavailable(readingPerson: GatewayClient.Error.forbidden))
@@ -388,6 +391,7 @@ final class AccessDecisionsTests: XCTestCase {
         XCTAssertEqual(PageUnavailable(readingDocumentAccess: GatewayClient.Error.forbidden), .ownerOnly)
         XCTAssertNil(PageUnavailable(readingDocumentAccess: GatewayClient.Error.serverError(status: 500, body: "")))
     }
+    #endif
 
     func testAPickerSearchNamesEveryLevelOfATreeWithNamedLevels() {
         let repositories = FilterEditorField(
