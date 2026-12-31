@@ -20,7 +20,34 @@ import { seasons, almanac, winter, solstice } from "./seasons.mjs";
 
 type Ask = Collection["requests"][number];
 type Shelf = Awaited<ReturnType<typeof openSnapshot>>;
-export function assemble(transfer: boolean) {
+/** Treat dates as sensitivity inputs, never labels. Keep bodies,
+ * commands and the competing library intact. No inference from questions. */
+export const calendars = ["sequence", "reverse", "batch"] as const;
+type Calendar = (typeof calendars)[number];
+
+export function redate(collection: Collection, clock: Calendar) {
+  const rows = new Map(collection.rows);
+  const seen = new Set<string>();
+  const batch = new Date(instant - 40 * 86_400_000).toISOString();
+  for (const page of collection.edition.pages) {
+    const originals = page.claims.map(({ doc }) => {
+      const row = rows.get(doc);
+      if (!row || seen.has(doc)) throw Error("Expected an independent record");
+      seen.add(doc);
+      return row;
+    });
+    const dates = originals.map((r) => r.at).sort();
+    if (clock === "reverse") dates.reverse();
+    for (const [i, row] of originals.entries()) {
+      rows.set(row.id, { ...row, at: clock === "batch" ? batch : dates[i]! });
+    }
+  }
+  if (rows.size !== seen.size) throw Error("Unassigned record");
+  return { ...collection, rows };
+}
+
+export function assemble(transfer: boolean, clock?: Calendar) {
+  if (clock && !transfer) throw Error("Calendar controls require the transfer set");
   const prior = [
     ...seasons(),
     ...almanac(),
@@ -29,7 +56,10 @@ export function assemble(transfer: boolean) {
     ...books.map((b) => ({ collection: collection(b), now: instant })),
   ];
   const target = transfer
-    ? independent.map((b) => ({ collection: openVolume(b), now: instant }))
+    ? independent.map((b) => {
+        const book = openVolume(b);
+        return { collection: clock ? redate(book, clock) : book, now: instant };
+      })
     : prior;
   const volumes = transfer ? [...prior, ...target] : prior;
   const now = Math.max(...volumes.map((v) => v.now));
@@ -87,8 +117,8 @@ export async function lookup(shelf: Shelf, request: Ask, withTopic: boolean) {
   };
 }
 
-export async function compareShelf(transfer: boolean) {
-  const { now, library } = assemble(transfer);
+export async function compareShelf(transfer: boolean, clock?: Calendar) {
+  const { now, library } = assemble(transfer, clock);
   const shelf = await openSnapshot(now, library);
   try {
     const pairs = [];
@@ -117,8 +147,9 @@ export async function compareShelf(transfer: boolean) {
 async function runTrial(mode: string, guard?: string) {
   const restore = isolate();
   try {
-    const pairs = await compareShelf(mode === "transfer");
-    if (mode === "measure" || mode === "transfer") {
+    const clock = calendars.find((v) => v === mode);
+    const pairs = await compareShelf(mode === "transfer" || !!clock, clock);
+    if (mode === "measure" || mode === "transfer" || clock) {
       for (const { request, prior, topic, changed, transfer } of pairs)
         process.stdout.write(
           JSON.stringify({
@@ -127,6 +158,7 @@ async function runTrial(mode: string, guard?: string) {
             required: request.proof.length,
             prior: prior.metrics,
             topic: topic.metrics,
+            clock,
             changed,
             transfer,
           }) + "\n",
@@ -190,8 +222,10 @@ if (import.meta.main) {
     process.env.NODE_ENV === "test" ||
     (mode === "live"
       ? !guard || !isAbsolute(guard)
-      : !["dry", "measure", "transfer"].includes(mode) || guard !== undefined)
+      : !["dry", "measure", "transfer", ...calendars].includes(mode) || guard !== undefined)
   )
-    throw Error("Manual evaluation only. Use measure, transfer, dry or live /absolute/quota-guard");
+    throw Error(
+      "Manual evaluation only. Use measure, transfer, sequence, reverse, batch, dry or live /absolute/quota-guard",
+    );
   await runTrial(mode, guard);
 }

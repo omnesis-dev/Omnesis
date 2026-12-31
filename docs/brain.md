@@ -1313,7 +1313,12 @@ any source of it is installed. Every consumer reads the list live
   observation citing one ships with its claims unchecked rather than going to
   the verifier.
 
-The interactive agent and its own memory tools are unaffected. Existing
+The owner's deliberate searches and memory tools can still read these
+sources. Automatic orientation skips original proof reads from an excluded
+account, including when the life overview depends on that original through
+a wiki page. This applies to the shorter lists and the retained overview
+between turns. The exclusion does not erase saved page text, unchecked
+legacy overviews, page titles or earlier conversation history. Existing
 knowledge derived from an excluded source is kept and stays visible to Brain
 runs as knowledge (annotation evidence quotes, loop document ids, page claims);
 the re-verification sweep skips affected document and person annotations.

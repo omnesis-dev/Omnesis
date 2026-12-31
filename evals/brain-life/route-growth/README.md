@@ -296,6 +296,71 @@ The comparison used Node 24.24.0 and ICU 78.3, data digest
 and harness digest
 `aef3ad92311aa04f6d0651d7a5982237d2a901b7c0e07205d78b7fb7cc2a3d3d`.
 
+## Groves, a test for a second topic
+
+Can a second suggestion earn its place independently? Keep explicit
+names and the first suggestion. Consider removing only the second of
+two optional suggestions on a query with at most 24 uncovered terms.
+Each matching term contributes a vote split evenly among its posting
+list, a simple rarity signal related to [inverse document frequency](https://nlp.stanford.edu/IR-book/html/htmledition/inverse-document-frequency-1.html).
+Require at least two votes for the first and less than one for the
+second, with at least two characters of matching terms in the first
+title. Protect a second lead with its own rare term (up to three
+postings), an exact heading or identifier, or a title hit of two or
+more characters (one for a term matching eight pages or fewer).
+Leave a removed slot empty. No new database queries.
+
+The rule was tuned on earlier libraries. Freeze it before reading
+Groves. Four new lives in Japanese, Portuguese, Chinese and English
+follow the same schedule as Lake. Two authors supplied 160 page
+versions and 192 questions. Two independent editors reviewed every
+question at each wave, changing three pages and 59 questions without
+changing labels. Run `pair-groves`. Allow changes in every language.
+Keep the existing acceptance criteria and both combined probes.
+Also refuse any question with fewer required hits, even when
+the result was already incomplete, over all 960 ordinary and 1,140
+combined reads. Treat these as correlated stress tests.
+
+### Groves result
+
+Reject [the proposed rule](voting.patch). On the final 192
+questions, clean useful suggestions rose from 49 to 51. Questions
+with an unwanted page fell from 126 to 124. Both changes fell short
+of three. Both arms found 187 of 208 targets and issued 11,052
+statements. Note bytes went from 99,271 to 99,100. Warm p95 went
+from 1.41 to 2.50 ms. Over the 960 ordinary turns it gained 12
+clean results and lost none.
+
+The distinction emerged in the combined questions. With one explicit
+name, it gained four clean pairs and preserved 535 hits across 300
+questions. Without an explicit name, it lost two complete pairs,
+falling from 1,129 to 1,127 hits in 840 questions. A rare match
+may anchor one topic without making a weaker second topic redundant.
+
+Reproduce with `git apply --unidiff-zero` in a disposable candidate.
+The comparison used Node 24.24.0 and ICU 78.3, data digest
+`466be3bb640d00b3ca8cde2162ee9f714d740089dace4d77a0d080e35fe16087`
+and harness digest
+`76f045241c3a479e07e4273235fad9a79a332f7fd23f713b958f87ceab71f1e0`.
+
+A later review found that the final pavilion page explained the repair
+but no longer stated the initial suspicion or where the bucket went.
+An adjacent page mentioned the bucket. The question still asked about
+the first response. We restored this sentence to the final account
+in both arms and kept the labels and rule fixed.
+
+> We first blamed the gutter and put a bucket under its worst joint.
+
+The rerun preserved all counts in the comparison above, including both
+lost pairs. Final p95 was 1.41 and 1.42 ms. This is a correction on
+seen data. The current data digest is
+`2d2abde86214129861ffab2b80c00bb5ca2c5c1c224bfb3ddaae9497637e3ece`,
+with harness digest
+`2f7958641e2d09e4fd9142d71d0573fbd93286e61a69254b10c93db7a05a2f75`.
+To reproduce the initial comparison, omit the restored sentence and
+its trailing space and restore the original data digest in `catalog.mts`
+in both disposable checkouts.
+
 ## Preregistered decision
 
 A challenger must pass every condition. Counts refer to the primary wave unless specified otherwise.

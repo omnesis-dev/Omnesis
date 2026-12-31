@@ -473,6 +473,7 @@ export function createAgentService(
             knowledgeContextReads.knowledgeRootContext(
               deps.getKnowledgeRootMaxChars?.(),
               deps.brainClock?.() ?? Date.now(),
+              deps.getExcludedSources?.() ?? [],
             ),
             knowledgeContextReads.knowledgePageDirectory(),
           ]);

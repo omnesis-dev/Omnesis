@@ -20,6 +20,8 @@ function code(tree: string) {
     "judge.mts",
     "study.mts",
     "trial.mts",
+    "groves/pages.jsonl",
+    "groves/requests.jsonl",
     "lake/pages.jsonl",
     "lake/requests.jsonl",
     "inlet/pages.jsonl",
@@ -106,6 +108,7 @@ export function comparison(a: Arm, b: Arm) {
       sealed: [1182, 259, 591, 284, 205],
       tide: [720, 144, 288, 156, 144],
       outer: [960, 192, 384, 208, 192],
+      groves: [960, 192, 384, 208, 192],
       lake: [960, 192, 384, 208, 192],
       inlet: [960, 192, 384, 208, 192],
     }[split];
@@ -119,7 +122,7 @@ export function comparison(a: Arm, b: Arm) {
       throw Error("Unexpected transfer population");
   }
   const probes =
-    split === "lake"
+    split === "lake" || split === "groves"
       ? {
           named: stress(a.combined.named, b.combined.named),
           both: stress(a.combined.both, b.combined.both),
@@ -127,6 +130,13 @@ export function comparison(a: Arm, b: Arm) {
       : undefined;
   if (probes && (probes.named.pair.n !== 300 || probes.both.pair.n !== 840))
     throw Error("Unexpected combined population");
+  const retainedHits = (before: Row[], after: Row[]) =>
+    before.every((p, i) => p.rating.hit <= after[i]!.rating.hit);
+  const retained =
+    split !== "groves" ||
+    (retainedHits(a.rows, b.rows) &&
+      retainedHits(a.combined.named, b.combined.named) &&
+      retainedHits(a.combined.both, b.combined.both));
   const preserve = !probes || (probes.named.passes && probes.both.passes);
   return {
     version,
@@ -138,15 +148,16 @@ export function comparison(a: Arm, b: Arm) {
     controlSize: a.size,
     treatmentSize: b.size,
     ...report,
-    ...(split === "outer" || multilingual
+    ...(split === "outer" || multilingual || split === "groves"
       ? {
-          passes: report.passes && !report.all.lostTwo && keepControl && preserve,
+          passes: report.passes && !report.all.lostTwo && keepControl && preserve && retained,
           ...(probes ? { probes } : {}),
           checks: {
             ...report.checks,
             protectTwo: !report.all.lostTwo,
             ...(multilingual ? { keepControl } : {}),
             ...(probes ? { preserve } : {}),
+            ...(split === "groves" ? { retained } : {}),
           },
         }
       : {}),
@@ -166,6 +177,7 @@ async function command(args: string[]) {
   if (action === "rehearse" && args.length === 1) return rehearsal();
   if (action === "worker" && args.length === 3 && process.send && other) {
     if (
+      base !== "groves" &&
       base !== "lake" &&
       base !== "inlet" &&
       base !== "outer" &&
@@ -179,7 +191,8 @@ async function command(args: string[]) {
     return;
   }
   if (
-    (action !== "pair-lake" &&
+    (action !== "pair-groves" &&
+      action !== "pair-lake" &&
       action !== "pair-inlet" &&
       action !== "pair" &&
       action !== "pair-tide" &&
@@ -194,7 +207,9 @@ async function command(args: string[]) {
     other === root ||
     candidate === base
   )
-    throw Error("Expected demo, rehearse, pair, pair-tide, pair-outer, pair-inlet or pair-lake");
+    throw Error(
+      "Expected demo, rehearse, pair, pair-tide, pair-outer, pair-inlet, pair-lake or pair-groves",
+    );
   const expected = code(root);
   const verify = () => {
     freeze(other, base);
@@ -206,6 +221,7 @@ async function command(args: string[]) {
     pair: "sealed",
     "pair-outer": "outer",
     "pair-tide": "tide",
+    "pair-groves": "groves",
     "pair-lake": "lake",
     "pair-inlet": "inlet",
   } as const;

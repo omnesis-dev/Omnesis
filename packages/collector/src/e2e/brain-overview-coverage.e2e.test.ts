@@ -15,6 +15,7 @@ import {
   call,
   collectToolSteps,
   note,
+  waitFor,
   preserveCurrentOwner,
   sourceInterpretations,
   type ConversationContext,
@@ -196,6 +197,7 @@ it("starts a broad question from two projects, follows both links and loses an o
   });
   const music = note({
     externalId: "session",
+    sourceId: "synthetic:recording",
     title: "Recording diary",
     content: recital,
     ageDays: 50,
@@ -211,11 +213,12 @@ it("starts a broad question from two projects, follows both links and loses an o
 
   async function ask() {
     const start = bench.conversationCalls.length;
-    const { events } = await runAgentTurn(bench.harness, question);
+    const { session, events } = await runAgentTurn(bench.harness, question);
     const turns = bench.conversationCalls
       .slice(start)
       .filter((c) => c.context.message.includes(question));
     return {
+      session,
       first: overview(turns[0]!.context.systemPrompt),
       tools: collectToolSteps(turns.at(-1)!.context.history).map((t) => t.name),
       citations: events.filter((e) => e.type === "agent.citation").map((e) => e.payload),
@@ -230,6 +233,32 @@ it("starts a broad question from two projects, follows both links and loses an o
     { documentId: pictures, quote: archive[0] },
     { documentId: sound, quote: recital },
   ]);
+  // Excluding one account stops automatic proof reads through the nested
+  // claim. Its page and original are still available for an explicit query.
+  await bench.patchConfig({ brain: { excludedSources: ["synthetic:recording"] } });
+  try {
+    const start = bench.conversationCalls.length;
+    const path = "/agent/sessions/" + before.session.sessionId;
+    await bench.harness.gatewayJson(path + "/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: question }),
+    });
+    const first = await waitFor("same conversation after exclusion", async () => {
+      const next = bench.conversationCalls
+        .slice(start)
+        .find((c) => c.context.message.includes(question));
+      if (!next) return null;
+      const { busy } = await bench.harness.gatewayJson<{ busy: boolean }>(path + "/controls");
+      return busy ? null : next;
+    });
+    const view = overview(first.context.systemPrompt);
+    expect(view?.observations.map((f) => f.text)).toContain(archive[0]);
+    expect(view?.observations.map((f) => f.text)).not.toContain(recital);
+    expect(view?.relatedPages.map((p) => p.ref)).toEqual(["wiki:albums"]);
+  } finally {
+    await bench.patchConfig({ brain: { excludedSources: [] } });
+  }
+  expect((await ask()).first?.observations.map((f) => f.text)).toContain(recital);
   await bench.push({ ...music, ageDays: 1, content: "The recording is cancelled." });
   // Ask again before maintenance. The answer must already drop the old evidence.
   const after = await ask();

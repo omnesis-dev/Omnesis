@@ -1,0 +1,89 @@
+diff --git a/packages/gateway/src/brain/knowledge/page-directory.ts b/packages/gateway/src/brain/knowledge/page-directory.ts
+--- a/packages/gateway/src/brain/knowledge/page-directory.ts
++++ b/packages/gateway/src/brain/knowledge/page-directory.ts
+@@ -290,0 +291,9 @@ export function rankPageCues(
++  return pageCueCandidates(db, message, named, check)?.ids ?? [];
++}
++
++function pageCueCandidates(
++  db: Database.Database,
++  message: string,
++  named: readonly MaintainedPage[],
++  check?: () => void,
++) {
+@@ -292 +301 @@ export function rankPageCues(
+-    return [];
++    return;
+@@ -298,3 +307,2 @@ export function rankPageCues(
+-  const terms = routingTerms(input)
+-    .filter((term) => !covered.has(term))
+-    .slice(0, 24);
++  const terms = routingTerms(input).filter((term) => !covered.has(term));
++  const matches: { term: string; ids: readonly string[] }[] = [];
+@@ -304 +312 @@ export function rankPageCues(
+-  for (const term of terms) {
++  for (const term of terms.slice(0, 24)) {
+@@ -307,0 +316 @@ export function rankPageCues(
++    matches.push({ term, ids: rows });
+@@ -350 +359 @@ export function rankPageCues(
+-  return [...scores]
++  const ids = [...scores]
+@@ -358,0 +368,37 @@ export function rankPageCues(
++  const protectedIds = new Set(ids.filter((id) => exact.has(id) || scores.get(id)?.identifier));
++  return { ids, terms, matches, protectedIds };
++}
++
++/** Keep an optional second page unless there is strong evidence that it
++ * only echoes the first. Each term has one vote, split across its hits.
++ * Never fill a discarded slot from lower in the ranking. */
++function redundantSecond(
++  visible: readonly { id: string; title: string }[],
++  terms: readonly string[],
++  matches: readonly { term: string; ids: readonly string[] }[],
++  protectedIds: ReadonlySet<string>,
++) {
++  if (visible.length !== 2 || terms.length > 24) return false;
++  const [first, second] = visible;
++  if (protectedIds.has(second!.id)) return false;
++  let lead = 0,
++    other = 0;
++  for (const { ids } of matches) {
++    const primary = ids.includes(first!.id);
++    if (primary) lead += 1 / ids.length;
++    if (ids.includes(second!.id)) {
++      if (!primary && ids.length <= 3) return false;
++      other += 1 / ids.length;
++    }
++  }
++  if (lead < 2 || other >= 1) return false;
++  const heading = new Set(routingTerms(first!.title));
++  const length = terms.reduce((n, t) => n + (heading.has(t) ? t.length : 0), 0);
++  if (length < 2) return false;
++  const title = new Set(routingTerms(second!.title));
++  return !terms.some(
++    (t) =>
++      title.has(t) &&
++      (t.length >= 2 ||
++        matches.some((m) => m.term === t && m.ids.length <= 8 && m.ids.includes(second!.id))),
++  );
+@@ -370,2 +416,3 @@ export function suggestedPages(
+-  const ids = rankPageCues(db, message, named, check);
+-  if (!ids.length) return [];
++  const cues = pageCueCandidates(db, message, named, check);
++  if (!cues?.ids.length) return [];
++  const { ids, terms, matches, protectedIds } = cues;
+@@ -387 +434 @@ export function suggestedPages(
+-  return rows
++  const visible = rows
+@@ -389,5 +436,6 @@ export function suggestedPages(
+-    .slice(0, Math.min(2, Math.max(0, NAMED_PAGE_LIMIT - named.length)))
+-    .map((row) => ({
+-      ref: `wiki:${row.id}`,
+-      title: row.title.replace(/\s+/g, " ").trim(),
+-    }));
++    .slice(0, Math.min(2, Math.max(0, NAMED_PAGE_LIMIT - named.length)));
++  if (redundantSecond(visible, terms, matches, protectedIds)) visible.pop();
++  return visible.map((row) => ({
++    ref: `wiki:${row.id}`,
++    title: row.title.replace(/\s+/g, " ").trim(),
++  }));

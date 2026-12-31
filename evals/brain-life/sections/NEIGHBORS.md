@@ -178,3 +178,61 @@ It changed 112 development and 38 transfer batches. The earlier model
 scores above apply only to the earlier inputs. Rerun both arms for
 every changed development batch. Include the title and visible
 timestamp with the body for the blind reader.
+
+### Repeating the reader comparison
+
+On the 112 changed batches, we made 224 fresh model calls. Three
+independent graders split the shuffled, anonymous replies. Each of
+210 unique items was judged once. Both arms declined all 12 absent
+facts. These are the 100 answerable changes only.
+
+| Metric                                                    | Direct | With topic | Gained | Lost |
+| --------------------------------------------------------- | -----: | ---------: | -----: | ---: |
+| Complete evidence                                         |     90 |         97 |      7 |    0 |
+| Answer and exact quotes from exactly the required records |     80 |         89 |     10 |    1 |
+| Meaning correct                                           |     86 |         93 |      9 |    2 |
+| Correct with sufficient quotes                            |     56 |         59 |      8 |    5 |
+| Strict, all of the above                                  |     50 |         55 |      9 |    4 |
+
+A local replay also submitted all 224 replies to the citation tools on
+the same ordered six IDs. Every nonempty response received a receipt.
+That check establishes the quotes' origin. It cannot establish their
+sufficiency. Among 26 two-record questions, correct answers rose
+from 16 to 22 and strict results from 7 to 10. Among 74 one-record
+questions those changes were 70 to 71 and 43 to 45. Six of seven
+newly complete batches turned a wrong answer into a correct one.
+The two lost answers both had complete evidence either way. One
+omitted the object that had been made. Another confused the material
+for a garment with the scraps used in a later repair.
+
+| Usage on 112 questions      |    Direct | With topic |
+| --------------------------- | --------: | ---------: |
+| Uncached input              |   454,334 |    432,464 |
+| Cached input                | 1,000,320 |  1,022,080 |
+| Output                      |     9,330 |      9,220 |
+| Total model time in seconds |       455 |        443 |
+
+The cost difference in total input was just 110 tokens across all
+112 pairs. Cache reuse varied. The gain in complete sets is repeatable
+in this library. A claim about average chat quality would require a
+different sample, including unchanged results and natural follow-ups.
+
+### If notes arrive out of order
+
+Several rendered timestamps conflicted with the sequence described
+inside the stories. The generator had assigned a recording date from
+a hash, independent of narrative order. Change only that field in the
+122 transfer records and repeat the same 120 lookups. `sequence` puts a
+topic's dates in ascending author order, `reverse` reverses them, and
+`batch` gives all the records one import date. Use these commands
+in place of `transfer`. The original dates and 599 competing records
+are left intact in the default benchmark.
+
+All 720 delivered results changed their digest relative to the
+original six-record batches. Every ordered ID list stayed the same.
+Each run found 92 versus 95 complete sets and 36 versus 39 complete
+pairs. That checks retrieval stability under these date changes only.
+We did not ask a model to reinterpret the stories under the modified
+timestamps. Do not use this comparison to assess event order or
+calendar reasoning. For those use the [clocked journeys](../awareness/README.md).
+The matched intervention follows [contrast sets](https://aclanthology.org/2020.findings-emnlp.117/).

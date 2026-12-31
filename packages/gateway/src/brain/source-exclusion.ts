@@ -17,7 +17,8 @@
  * waker), the retirement of pending work already queued, the read fence
  * around a background run's tools (`runtime/source-fence.ts`), and the
  * verifier and judges behind a background run's page saves and the morning
- * recheck. The interactive agent never consults it.
+ * recheck. Owner orientation also respects these exclusions when reading
+ * originals automatically. Deliberate searches keep the owner's normal scope.
  */
 
 import { sourceIdAddresses } from "@omnesis/types";

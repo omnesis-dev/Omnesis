@@ -99,7 +99,7 @@ export async function study(split: Split, sha?: string) {
           }
         }
       }
-      if (split === "lake") {
+      if (split === "lake" || split === "groves") {
         const mix = combinations(asks);
         const inputs = await observe(
           lib,

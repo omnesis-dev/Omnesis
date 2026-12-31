@@ -9,7 +9,7 @@ import {
   openSnapshot,
   reader,
 } from "../../../brain-life/sections/originals.mts";
-import { lookup } from "../../../brain-life/sections/neighbors.mts";
+import { lookup, redate } from "../../../brain-life/sections/neighbors.mts";
 import { assessRead } from "../../../brain-life/sections/follow.mts";
 import {
   almanac,
@@ -391,4 +391,24 @@ it("uses the owner tool, the actual character limit and receipt checks on a dens
     if (r.cut) expect(r.docs).toEqual([]);
     if (r.proofComplete) expect(r.complete).toBe(true);
   }
+});
+
+it("permutes only the independent source timestamps before opening a search snapshot", () => {
+  const book = openVolume("cirrus");
+  const before = JSON.stringify([...book.rows]);
+  const dates = (b, page) => page.claims.map((c) => b.rows.get(c.doc).at);
+  const sequence = redate(book, "sequence");
+  const reverse = redate(book, "reverse");
+  for (const p of book.edition.pages) {
+    const expected = dates(book, p).sort();
+    expect(dates(sequence, p)).toEqual(expected);
+    expect(dates(reverse, p)).toEqual([...expected].reverse());
+  }
+  for (const b of [sequence, reverse, redate(book, "batch")]) {
+    expect(b.requests).toBe(book.requests);
+    expect(b.edition).toBe(book.edition);
+    for (const [id, row] of b.rows) expect(row).toEqual({ ...book.rows.get(id), at: row.at });
+  }
+  expect(new Set([...redate(book, "batch").rows.values()].map((r) => r.at)).size).toBe(1);
+  expect(JSON.stringify([...book.rows])).toBe(before);
 });

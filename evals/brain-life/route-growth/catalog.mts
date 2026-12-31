@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 const pins = {
+  groves: "2d2abde86214129861ffab2b80c00bb5ca2c5c1c224bfb3ddaae9497637e3ece",
   lake: "d6bce56bd9c3c33fcf0b94f7e5cc70254b3d8321f82929acc6c100c79d3a3382",
   inlet: "40bc4f37236d9b22dca011d9c189f69576bd93b77999cb28ab1fc51c2f2475c0",
   outer: "7b78936723ab343e40846e5a384a8593859c9bb0167e91c42a11ad8085994ae0",

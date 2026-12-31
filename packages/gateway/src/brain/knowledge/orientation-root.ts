@@ -115,7 +115,7 @@ export function ownerLifeOverview(
   check: () => void,
   canOpen = ownerRouteLookup(db).canOpen,
   question = "",
-  inputs?: KnowledgeProofInputs,
+  scope?: { inputs?: KnowledgeProofInputs; excludedSources: readonly string[] },
 ): { text: string; linked: Set<string>; validUntil?: number } {
   const linked = new Set<string>();
   const root = listKnowledgeNodes(db, { kind: "root", limit: 1 })[0];
@@ -150,9 +150,9 @@ export function ownerLifeOverview(
     ? readQualifiedKnowledgeSupport(db, root.id, {
         now,
         capturedRefs,
-        inputs,
+        inputs: scope?.inputs,
         inCaptureOrder: true,
-        allowSourceRead: orientationSourceBudget(db, check),
+        allowSourceRead: orientationSourceBudget(db, check, scope?.excludedSources),
         inspectDeadline: (ref, end) => limits.set(ref, end),
       })
     : { verifiedSupport: [], truncated: false };

@@ -249,7 +249,7 @@ it("guards real page publication, first owner dispatch and parity of traced and 
   expect(both.pair).toMatchObject({ lost: 0, gained: 0, newHarm: 0 });
   expect(both.passes).toBe(false);
   expect(() => comparison(a, { ...a, layout: "different" })).toThrow();
-  for (const split of ["sealed", "tide", "outer", "inlet", "lake"]) {
+  for (const split of ["sealed", "tide", "outer", "inlet", "lake", "groves"]) {
     const incomplete = { ...a, split };
     expect(() => comparison(incomplete, incomplete)).toThrow("Unexpected transfer population");
     await expect(study(split)).rejects.toThrow("Expected a frozen manual pair");

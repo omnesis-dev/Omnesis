@@ -115,7 +115,7 @@ export function wikiCandidates(
     db,
     groups.flatMap((page) => page.candidates.flatMap((item) => item.all)),
   );
-  const allowSourceRead = orientationSourceBudget(db, check);
+  const allowSourceRead = orientationSourceBudget(db, check, w.excludedSources);
   type Witnesses = Map<string, { docs: string[]; at: number; joint?: boolean }>;
   const background: { id: string; prior: Witnesses }[] = [];
   const indirect: typeof background = [];

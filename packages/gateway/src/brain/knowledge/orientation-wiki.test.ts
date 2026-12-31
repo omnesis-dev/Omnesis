@@ -908,3 +908,56 @@ it.each([
     } else expect(view.excerpts?.candidates ?? []).toEqual([]);
   },
 );
+
+it.each([false, true])(
+  "checks exclusions through wiki links before reading an overview source (retained=%s)",
+  (retainedOnly) => {
+    original("notice", recent);
+    page("directory", ["source:notice"]);
+    page("overview", ["wiki:directory#claim:move"], {}, "root");
+    const sql: string[] = [];
+    const store = new Database(db.serialize(), { verbose: (text) => sql.push(String(text)) });
+    try {
+      const capture = (...excludedSources: string[]) =>
+        captureOwnerOrientation(store, {
+          ...window,
+          query: "studio",
+          rootMaxChars: 8000,
+          retainedOnly,
+          excludedSources,
+        });
+      expect(capture("fixture:noticeboard").overview).toContain(statement);
+      sql.length = 0;
+      for (const entry of ["fixture:notice", "fixture"]) {
+        const view = capture(entry);
+        expect(view.briefs.today).toEqual([]);
+        expect(view.overview).not.toContain(statement);
+        expect(view.text).not.toContain(statement);
+      }
+      expect(
+        sql.some(
+          (text) =>
+            text.startsWith("SELECT content,content_hash,") && text.endsWith("WHERE id='notice'"),
+        ),
+      ).toBe(false);
+      expect(capture().overview).toContain(statement);
+    } finally {
+      store.close();
+    }
+  },
+);
+
+it("keeps exclusions on overview-only reads without erasing the stored claim or charging an original read", () => {
+  original("notice", recent);
+  original("public", recent);
+  page("overview", ["source:notice"], {}, "root");
+  const { knowledgeRootContext } = KNOWLEDGE_CONTEXT_READS;
+  expect(knowledgeRootContext(db, 8000, now, ["fixture:notice"])).not.toContain(statement);
+  expect(knowledgeRootContext(db, 8000, now, [])).toContain(statement);
+  const admit = orientationSourceBudget(db, () => {}, ["fixture:notice"]);
+  for (let i = 0; i < 64; i++) {
+    expect(admit("notice")).toBe(false);
+    expect(admit("public")).toBe(true);
+  }
+  expect(admit("public")).toBe(false);
+});

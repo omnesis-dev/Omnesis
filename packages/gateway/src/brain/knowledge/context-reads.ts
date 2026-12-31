@@ -43,10 +43,19 @@ function whileActive<T>(
  * eligibility queries and ranking on the gateway's read worker.
  */
 export const KNOWLEDGE_CONTEXT_READS = {
-  knowledgeRootContext(db: Database.Database, maxChars = 8000, ownerNow?: number) {
+  knowledgeRootContext(
+    db: Database.Database,
+    maxChars = 8000,
+    ownerNow?: number,
+    excludedSources: readonly string[] = [],
+  ) {
     return ownerNow === undefined
       ? renderKnowledgeRootContext(db, maxChars)
-      : db.transaction(() => ownerLifeOverview(db, ownerNow, maxChars, () => {}).text)();
+      : db.transaction(
+          () =>
+            ownerLifeOverview(db, ownerNow, maxChars, () => {}, undefined, "", { excludedSources })
+              .text,
+        )();
   },
   knowledgePageDirectory: renderKnowledgePageDirectory,
   knowledgePageNote(

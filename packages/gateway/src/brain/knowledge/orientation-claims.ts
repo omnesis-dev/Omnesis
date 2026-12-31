@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { isBrainExcludedSource } from "../source-exclusion.js";
+import { knowledgeDocumentColumns } from "./read-lookups.js";
 import { originalSizeSql, originalVisibilityClause } from "./storage-source-fence.js";
 import type { QualifiedKnowledgeSupport } from "./qualified-support.js";
 import type Database from "better-sqlite3";
@@ -13,21 +15,28 @@ const MAX_ORIGINAL_BYTES = 128 * 1024;
 const MAX_VIEW_BYTES = 512 * 1024;
 const MAX_VIEW_READS = 64;
 
-export function orientationSourceBudget(db: Database.Database, check: () => void) {
+export function orientationSourceBudget(
+  db: Database.Database,
+  check: () => void,
+  excludedSources: readonly string[] = [],
+) {
   const size = originalSizeSql(db);
-  if (!size) return () => false;
+  const scoped = excludedSources.length > 0;
+  if (!size || (scoped && !knowledgeDocumentColumns(db).has("source_id"))) return () => false;
   // The overview can reach an original through other pages, bypassing the
   // brief's direct source shortlist. Check before charging or reading it.
-  const lookup = db.prepare<[string], { bytes: number }>(
-    `SELECT ${size} AS bytes FROM documents d WHERE d.id=?${originalVisibilityClause(db)}`,
+  const lookup = db.prepare<[string], { bytes: number; source?: string | null }>(
+    `SELECT ${size} AS bytes${scoped ? ",d.source_id AS source" : ""} FROM documents d WHERE d.id=?${originalVisibilityClause(db)}`,
   );
   let remaining = MAX_VIEW_BYTES;
   let reads = MAX_VIEW_READS;
   return (id: string) => {
     check();
     if (remaining <= 0 || reads <= 0) return false;
-    const bytes = lookup.get(id)?.bytes;
-    if (bytes === undefined || bytes > MAX_ORIGINAL_BYTES || bytes > remaining) return false;
+    const row = lookup.get(id);
+    if (!row || row.bytes > MAX_ORIGINAL_BYTES || row.bytes > remaining) return false;
+    if (scoped && (!row.source || isBrainExcludedSource(excludedSources, row.source))) return false;
+    const { bytes } = row;
     remaining -= bytes;
     reads--;
     return true;

@@ -41,7 +41,7 @@ export function captureOwnerOrientation(
         check,
         canOpen,
         request.retainedOnly ? "" : request.query,
-        inputs,
+        { inputs, excludedSources: request.excludedSources },
       );
       check();
       let validUntil = root.validUntil ?? Infinity;
