@@ -73,8 +73,8 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
         }
         try await photograph("sign-in-questions-wrong", asked(server, answers: true)) { page in
             try await page.press(titled: "Continue")
-            try await page.shows("Enter user name.")
-            try await page.shows("Enter password.")
+            try await page.shows("Enter the user name.")
+            try await page.shows("Enter the password.")
         }
         let code: Gallery.Object = [
             "kind": "code", "title": "Enter the code we sent", "pattern": #"^\d{6}$"#, "patternHint": "Six digits.",

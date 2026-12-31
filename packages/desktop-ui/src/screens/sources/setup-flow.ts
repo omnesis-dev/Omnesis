@@ -18,7 +18,7 @@ import { CredentialsStep, publicOrigin, type CredentialValues } from "./credenti
 import { spokenError } from "./health.js";
 import { canCollect, deviceName, thisCollector } from "./identity.js";
 import { sourcePolicy } from "./policy.js";
-import { matches, settingProblem } from "./settings-editing.js";
+import { fieldInSentence, matches, settingProblem } from "./settings-editing.js";
 import { SignIn, SignInFailure, type SignInResult } from "./sign-in.js";
 import type { App } from "../../app/app.js";
 
@@ -507,9 +507,9 @@ export class SetupFlow extends Model {
     const remote: SourceParam[] = [];
     for (const param of this.params) {
       const value = this.value(param.name).trim();
-      const label = param.label.toLowerCase();
+      const label = fieldInSentence(param.label);
       if (value === "") {
-        if (param.required) this.#errors.set(param.name, `Enter ${label}.`);
+        if (param.required) this.#errors.set(param.name, `Enter the ${label}.`);
         else if (param.validateWhenEmpty) remote.push(param);
       } else if (!matches(param.pattern, value)) {
         this.#errors.set(param.name, param.patternHint ?? `Check ${label}.`);
@@ -541,7 +541,7 @@ export class SetupFlow extends Model {
           },
         );
         if (!answer.valid) {
-          this.#errors.set(param.name, answer.error ?? `Check ${param.label.toLowerCase()}.`);
+          this.#errors.set(param.name, answer.error ?? `Check ${fieldInSentence(param.label)}.`);
         }
       }),
     );

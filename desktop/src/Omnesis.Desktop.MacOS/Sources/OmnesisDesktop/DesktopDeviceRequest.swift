@@ -154,7 +154,7 @@ struct DesktopDeviceJoinCard: View {
         case .done: if !approve { opened = .denied(request) }
         // A passkey the library asks for first is confirmed on its secure page.
         case .needsPasskey(let page): store.openBrowser(page)
-        case .failed: throw DesktopAPIError.message(store.approvals.failure ?? "\(request.name) could not be answered.")
+        case .failed: throw DesktopAPIError.message(store.approvals.failure ?? "\(request.name) could not be answered. Try again.")
         }
     }
 }

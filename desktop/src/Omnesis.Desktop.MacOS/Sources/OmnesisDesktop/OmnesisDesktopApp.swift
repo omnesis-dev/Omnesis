@@ -120,7 +120,12 @@ struct DesktopRootView: View {
     private var showsSetupStrip: Bool {
         store.state.canOpenLibrary && store.destination != .setup &&
             !store.applyingUpdate && store.requiredSetupNeedsAction && !store.requiredSetupReady &&
-            !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power)
+            !(powerReminderOff && DesktopSetupRepair.first(in: store) == .power) && !sourcesPageSaysIt
+    }
+
+    /// Sources itself says at its top which sources need the person.
+    private var sourcesPageSaysIt: Bool {
+        store.destination == .sources && store.sourceMetadataFailure == nil && DesktopSetupRepair.first(in: store) == .sources
     }
 
     /// At most one calm strip above a page, and only when something needs the person. Setup itself

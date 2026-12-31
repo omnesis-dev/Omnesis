@@ -91,6 +91,7 @@ final class DesktopGalleryApprovalsTests: XCTestCase {
         try await photograph("answer-decided", ["GET /admin/privacy/approvals/answer-1": Self.detail(status: "approved")]) { page, _ in
             try await page.press("approval-answer-answer-1")
             try await page.shows("This request was already decided.")
+            try await page.shows("Desk helper asked a question")
         }
         try await photograph("answer-changed") { page, library in
             try await page.press("approval-answer-answer-1")

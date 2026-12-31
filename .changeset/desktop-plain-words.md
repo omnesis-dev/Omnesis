@@ -2,4 +2,4 @@
 "omnesis": patch
 ---
 
-The Mac app says "Private models" for the models that run on your own computers, uses one word for stopping collection on a computer, and no longer speaks of a backup response when a restore step could not be confirmed. The desktop apps say "the other computer" when only one other goes on collecting.
+The desktop apps say things more plainly: dates are written out instead of as numbers, a missing value is asked for by name, a search that only pictures match says so, a request that was already answered no longer reads as waiting, and one failure is shown once. The Mac app also stops repeating on the Sources page that a source needs you, and calls the models on your own computers "Private models".

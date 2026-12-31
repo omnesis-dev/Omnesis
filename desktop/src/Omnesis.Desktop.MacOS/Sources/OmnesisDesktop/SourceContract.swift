@@ -24,8 +24,8 @@ extension SourceSettingField {
 extension DesktopDescriptor.Param {
     /// What is wrong with `value`, as far as its field alone can tell.
     func problem(with value: String) -> String? {
-        let name = label.lowercased()
-        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return required == true ? "Enter \(name)." : nil }
+        let name = DesktopSourceText.fieldInSentence(label)
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return required == true ? "Enter the \(name)." : nil }
         if let problem = SourceValidation.problem(value, pattern: pattern, hint: patternHint, label: label) { return problem }
         if type == "select", options?.contains(where: { $0.value == value }) != true { return "Choose one of the options for \(name)." }
         return nil
@@ -59,7 +59,7 @@ extension DesktopAPI {
                 "descriptorId": descriptorId, "deviceId": deviceId, "paramName": field.name, "value": value,
             ])
             try check()
-            if !result.valid { problems[field.name] = result.error ?? "Check \(field.label.lowercased())." }
+            if !result.valid { problems[field.name] = result.error ?? "Check \(DesktopSourceText.fieldInSentence(field.label))." }
         }
         return problems
     }
@@ -112,7 +112,7 @@ enum SourceValidation {
             return "This source sent an unsupported validation rule. Update Omnesis before continuing."
         }
         guard regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) == nil else { return nil }
-        return hint ?? "Check \(label.lowercased())."
+        return hint ?? "Check \(DesktopSourceText.fieldInSentence(label))."
     }
 
     /// A desktop loopback proxy is never the externally reachable OAuth origin.

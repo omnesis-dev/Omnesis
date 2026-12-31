@@ -347,6 +347,15 @@ final class DesktopSourceSetupTests: XCTestCase {
         await flow.cancel()
     }
 
+    func testWordsInsideASentence() {
+        XCTAssertEqual(
+            ["User name", "API key", "iCloud address"].map(DesktopSourceText.fieldInSentence), ["user name", "API key", "iCloud address"]
+        )
+        XCTAssertEqual(DesktopFriendlyDate.plainDay("someday"), "someday")
+        XCTAssertTrue(DesktopFriendlyDate.plainDay("2026-12-18").contains("18"))
+        XCTAssertFalse(DesktopFriendlyDate.plainDay("2026-12").contains("15"))
+    }
+
     func testBackoffGrowsAndIsCapped() {
         XCTAssertEqual((1 ... 7).map(DesktopSourceText.backoff(after:)), [1, 2, 4, 8, 10, 10, 10].map { Duration.seconds($0) })
         XCTAssertTrue(DesktopSourceText.isTransient(URLError(.timedOut)))

@@ -117,7 +117,7 @@ export class WatchesScreen extends Screen {
         title: "Watches",
         subtitle: "What your assistants keep an eye on in your library.",
       },
-      this.#trouble.render(),
+      this.#trouble.title !== this.#watches.trouble.title && this.#trouble.render(),
       watches && this.#watches.trouble.render(),
       waitingGroup(app, "assistants"),
       watches
@@ -333,7 +333,8 @@ export class WatchScreen extends Screen {
         title: watchTitle(watch),
         subtitle: this.#keeper ? `Kept by ${this.#keeper}` : "Keeps an eye out for you",
         icon: iconFor(app, watch),
-        actions: [
+        // One that cannot be opened may be gone, so there is nothing to change.
+        actions: (loaded || this.#watch.waiting) && [
           offersPause(app, watch) &&
             ui.button({
               name: "watch-pause",
@@ -363,7 +364,7 @@ export class WatchScreen extends Screen {
           }),
         ],
       },
-      this.#trouble.render(),
+      this.#trouble.title !== this.#watch.trouble.title && this.#trouble.render(),
       this.#watch.problem(),
       this.#notice !== undefined &&
         ui.statusCard({ name: "watch-notice", kind: "attention", title: this.#notice }),
