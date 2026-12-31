@@ -72,13 +72,21 @@ describe("SourceFrontierReporter", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  test("stops at a missing route, and swallows every other failure", async () => {
-    const missing = setup();
-    missing.send.mockRejectedValue(new IntegrationHttpError(404, "no such route"));
-    await missing.round({ uploaded: 1 });
-    await missing.round({ uploaded: 1 });
-    expect(missing.send).toHaveBeenCalledTimes(1);
+  test.each([
+    [404, "a gateway without the route"],
+    [403, "a gateway that keeps the source under another device"],
+  ])("a refusal with %i, from %s, is asked again an hour later", async (status) => {
+    const { round, send, clock } = setup();
+    send.mockRejectedValue(new IntegrationHttpError(status, "refused"));
+    await round({ uploaded: 1 });
+    await round({ uploaded: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    clock.now += FRONTIER_INTERVAL_MS;
+    await round({ uploaded: 1 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
 
+  test("swallows every other failure", async () => {
     const down = setup();
     down.offered.mockRejectedValue(new Error("fictional gateway outage"));
     await expect(down.round()).resolves.toBeUndefined();
