@@ -70,6 +70,9 @@ export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
     if(action==='drop'||action==='both')fs.writeFileSync(path.join(logs,'debug.log'),['@scope/binding','ffmpeg-static'].map(name=>'2 verbose reify failed optional dependency '+path.join(process.cwd(),'node_modules',name)+'\\n').join(''));
     if(action==='whisper'||action==='both')fs.appendFileSync(path.join(logs,'debug.log'),['smart-whisper','smart-whisper/node_modules/node-addon-api'].map(name=>'3 verbose reify failed optional dependency '+path.join(process.cwd(),'node_modules',name)+'\\n').join(''));
     if(action==='fail')process.exit(1);
+    const litter=path.join(process.cwd(),'node_modules','left');
+    if(action==='litter'){fs.mkdirSync(litter,{recursive:true});process.exit(1);}
+    if(action==='refuse-litter'&&fs.existsSync(litter))process.exit(1);
     if(action==='hang'){
       // The ready marker is written beside its final name and renamed into place, so a test
       // that sees the file always reads complete JSON.
