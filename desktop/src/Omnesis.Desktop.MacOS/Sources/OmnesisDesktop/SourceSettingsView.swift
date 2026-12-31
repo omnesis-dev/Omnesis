@@ -269,7 +269,10 @@ struct DesktopSourceSettingsView: View {
             }
             if !policy(source).historical { currency(source) }
             if !recent.isEmpty { recentItems }
-            if flow.snapshot == nil, let openFailure {
+            if flow.snapshot == nil, flow.awaitsReconnection {
+                // The card above asks to reconnect the computer, and the settings open once it is back.
+                EmptyView()
+            } else if flow.snapshot == nil, let openFailure {
                 DesktopStatusCard(kind: .failed, title: "Omnesis couldn’t open these settings", message: openFailure) {
                     DesktopActionButton(title: "Try Again", workingTitle: "Opening…", primary: true) { await load() }
                 }.accessibilityIdentifier("source-settings-unavailable")

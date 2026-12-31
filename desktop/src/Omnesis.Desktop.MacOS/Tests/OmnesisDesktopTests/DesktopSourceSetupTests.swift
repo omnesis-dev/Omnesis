@@ -670,7 +670,11 @@ final class DesktopSourceSetupTests: XCTestCase {
                     }
                     previous = frame
                 }
-                for identifier in ["source-setup-cancel", "source-setup-form"] {
+                XCTAssertEqual(
+                    elements.contains { $0.accessibilityIdentifier() == "source-setup-form" }, !pinned,
+                    "Signing in again to an account has no form to go back to"
+                )
+                for identifier in ["source-setup-cancel"] + (pinned ? [] : ["source-setup-form"]) {
                     let control = try DesktopAccessibilityDriver.element(identifier, in: root)
                     XCTAssertTrue(control.isAccessibilityEnabled())
                     XCTAssertGreaterThanOrEqual(
@@ -1622,10 +1626,31 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertNotNil(flow.error)
         XCTAssertEqual(flow.selectedDeviceId, "local")
         XCTAssertNil(flow.memberSnapshot)
+        XCTAssertFalse(flow.awaitsReconnection, "A computer that left the source has nothing to reconnect")
         XCTAssertFalse(
             fixture.script.requests.contains { $0.url?.path.contains("/members/") == true },
             "An access-recovery route must never open a sibling’s folder settings"
         )
+    }
+
+    func testFocusedSettingsWaitForAComputerThatMustReconnect() async throws {
+        let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local","members":["local"],"config":{}}"#
+        let fixture = try fixture(
+            roster: #"{"items":[{"id":"local","name":"Studio","kind":"collector","online":false,"needsPairing":true}]}"#
+        ) { request in
+            if request.url?.path == "/admin/sources" { return #"{"items":[\#(source)]}"# }
+            return #"{"source":\#(source),"revision":"\#(String(repeating: "a", count: 64))"}"#
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceSettingsFlow(
+            source: decode(DesktopSource.self, source),
+            descriptor: basicDescriptor(),
+            api: fixture.api,
+            focusDeviceId: "local"
+        )
+        await flow.load()
+        XCTAssertTrue(flow.awaitsReconnection)
+        XCTAssertNil(flow.snapshot)
     }
 
     func testMixedHistoricalSettingsSelectOnlyActualHealthyMember() async throws {

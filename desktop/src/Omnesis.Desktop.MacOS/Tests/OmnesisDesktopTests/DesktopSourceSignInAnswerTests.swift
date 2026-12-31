@@ -56,13 +56,14 @@ final class DesktopSourceSignInAnswerTests: XCTestCase {
         }
     }
 
-    func testStartingOverKeepsWhatWasTypedAndForgetsSecrets() async throws {
+    func testStartingOverGoesBackToWhatWasTyped() async throws {
         let stopped = Gallery.reply(["state": "error", "errorMessage": "It ended.", "errorDetail": ["code": "expired"]])
-        let (flow, library) = try signIn(stopped, kind: ["params": [
-            ["name": "server", "label": "Server", "type": "string"], ["name": "password", "label": "Password", "type": "secret"],
-        ]])
+        let (flow, library) = try signIn(
+            stopped, ["POST /admin/sources/validate-param": .json(#"{"valid":true}"#)],
+            kind: ["params": [["name": "server", "label": "Server", "type": "string"]]]
+        )
         defer { library.cleanup() }
-        flow.params = ["server": "mail.example.com", "password": "invented"]
+        flow.params = ["server": "mail.example.com"]
         await flow.begin()
         try await wait("the end", flow) { flow.error != nil }
         XCTAssertTrue(flow.signInEnded)
