@@ -132,8 +132,7 @@ jobs:
             ${{ runner.temp }}/desktop-analytics
             !${{ runner.temp }}/desktop-analytics/sources
           key: ${{ steps.analytics-cache.outputs.cache-primary-key }}
-      - &restore_swiftpm
-        name: Restore SwiftPM packages
+      - name: Restore SwiftPM packages
         id: swiftpm-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -144,8 +143,7 @@ jobs:
             desktop/src/Omnesis.Desktop.MacOS/Package.resolved
           key: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src/Omnesis.Desktop.MacOS/Package.swift') }}
           restore-keys: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-
-      - &resolve_swiftpm
-        name: Resolve SwiftPM packages
+      - name: Resolve SwiftPM packages
         run: scripts/ci/resolve-swift-packages.sh desktop/src/Omnesis.Desktop.MacOS
       - name: Save SwiftPM packages
         if: ${{ github.ref == 'refs/heads/main' && steps.swiftpm-cache.outputs.cache-hit != 'true' }}
@@ -340,8 +338,6 @@ jobs:
       - *node_fixture
       - *codex_fixture
       - *backend_fixture
-      - *restore_swiftpm
-      - *resolve_swiftpm
       - *xcodegen
       - *project
       - *exercise
