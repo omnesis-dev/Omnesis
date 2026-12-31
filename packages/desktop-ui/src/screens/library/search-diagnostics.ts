@@ -121,6 +121,10 @@ function windowLine(window: z.infer<typeof timeWindow>, timeZone: string): strin
   return `${window.text} → ${first === last ? first : `${first} – ${last}`}`;
 }
 
+function counted(count: number, noun: string, formats: Formats): string {
+  return `${formats.number(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function stageLine(report: Stage, formats: Formats, model?: string | null): string {
   if (report.status === "skipped") return report.reason ? `skipped — ${report.reason}` : "skipped";
   const split = [
@@ -129,7 +133,7 @@ function stageLine(report: Stage, formats: Formats, model?: string | null): stri
   ].filter(Boolean);
   const parts = [
     model,
-    report.candidates != null && `${formats.number(report.candidates)} candidates`,
+    report.candidates != null && counted(report.candidates, "candidate", formats),
     report.durationMs != null && `${report.durationMs}ms`,
     report.eventDocuments != null && `${formats.number(report.eventDocuments)} about the window`,
     report.ranking === "time" && "listed by time",
@@ -139,7 +143,7 @@ function stageLine(report: Stage, formats: Formats, model?: string | null): stri
 }
 
 function fusionLine(report: Stage, formats: Formats): string {
-  const results = `${formats.number(report.resultCount ?? 0)} results`;
+  const results = counted(report.resultCount ?? 0, "result", formats);
   if (report.method === "bm25-only") return `BM25-only → ${results}`;
   if (report.method !== "rrf") return results;
   const settings = [

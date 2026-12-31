@@ -68,6 +68,18 @@ final class DesktopSearchDiagnosticsTests: XCTestCase {
         )
     }
 
+    func testOneResultIsCountedAsOne() throws {
+        for (count, candidates, results) in [(1, "1 candidate", "1 result"), (2, "2 candidates", "2 results")] {
+            for (method, before) in [("rrf", "RRF() → "), ("bm25-only", "BM25-only → "), ("vector-only", "")] {
+                let found = try DesktopSearchDiagnostics(response("""
+                {"results":[],"stages":{"bm25":{"status":"ran","candidates":\(count)},
+                 "fusion":{"status":"ran","method":"\(method)","resultCount":\(count)}}}
+                """))
+                XCTAssertEqual(found.stages.map(\.text), [candidates, before + results])
+            }
+        }
+    }
+
     func testALibraryThatReportsNoStagesStillSaysHowLongItTook() throws {
         let timed = try DesktopSearchDiagnostics(response(
             #"{"results":[],"timing":{"totalMs":12,"bm25Ms":4,"bm25Candidates":0}}"#

@@ -687,14 +687,6 @@ private fun SearchPipelineFooter(response: SearchResponse) {
                 timing.vectorCandidates?.let {
                     Text("vec $it", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = c.textMuted)
                 }
-                Spacer(Modifier.weight(1f))
-                val count = response.results.size
-                Text(
-                    "$count result${if (count == 1) "" else "s"}",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    color = c.textSecondary,
-                )
             }
         }
     }

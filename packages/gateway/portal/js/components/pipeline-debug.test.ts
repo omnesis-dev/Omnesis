@@ -96,6 +96,23 @@ describe("verbose search pipeline", () => {
     expect(host.textContent).toContain("Match strength: 0.71");
   });
 
+  it.each([
+    [{ method: "rrf", rrfK: 60, bm25Weight: 1 }, "RRF(k=60, bm25=1) → "],
+    [{ method: "bm25-only" }, "BM25-only → "],
+    [{ method: "vector-only" }, ""],
+  ])("counts one result and several (%o)", (fusion, before) => {
+    const shown = (count) => {
+      const stages = {
+        bm25: { status: "ran", candidates: count },
+        fusion: { status: "ran", ...fusion, resultCount: count },
+      };
+      render(h(PipelineDebug, { response: { query: { original: "boats" }, timing: { totalMs: 80 }, results: [], stages } }), host);
+      return [...host.querySelectorAll(".pipeline-val")].map((row) => row.textContent.trim());
+    };
+    expect(shown(1)).toEqual(expect.arrayContaining(["1 candidate", `${before}1 result`]));
+    expect(shown(2)).toEqual(expect.arrayContaining(["2 candidates", `${before}2 results`]));
+  });
+
   it("shows a result's rank in the temporal lane", () => {
     render(h(ScoreDetails, { breakdown: { bm25Rank: 4, temporalRank: 1, finalScore: 0.03 } }), host);
     expect(host.textContent).toContain("Time: #1");

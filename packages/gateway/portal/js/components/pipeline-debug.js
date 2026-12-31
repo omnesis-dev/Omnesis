@@ -108,11 +108,11 @@ function FusionRow({ branch, report }) {
     const params = [];
     if (report.rrfK != null) params.push(`k=${report.rrfK}`);
     if (weights.length) params.push(weights.join(", "));
-    summary = t("debug.pipeline.rrfSummary", { params: params.join(", "), count: report.resultCount });
+    summary = t("debug.pipeline.rrfSummary", { params: params.join(", "), count: report.resultCount ?? 0 });
   } else if (report.method === "bm25-only") {
-    summary = t("debug.pipeline.bm25Summary", { count: report.resultCount });
+    summary = t("debug.pipeline.bm25Summary", { count: report.resultCount ?? 0 });
   } else {
-    summary = t("debug.pipeline.genericSummary", { count: report.resultCount });
+    summary = t("debug.pipeline.genericSummary", { count: report.resultCount ?? 0 });
   }
   return html`
     <div class="pipeline-row">
