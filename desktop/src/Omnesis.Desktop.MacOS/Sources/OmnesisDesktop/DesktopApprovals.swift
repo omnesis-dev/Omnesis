@@ -390,7 +390,6 @@ struct DesktopTailscaleJoinCard: View {
                 try await store.answerJoin(request, approve: true)
             }
         }
-        .accessibilityIdentifier("tailscale-join-\(request.id)")
     }
 }
 
