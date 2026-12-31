@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/activity"],
+  "notNeeded": {
+    "macos": "Already says that a held answer was answered elsewhere and takes its buttons away.",
+    "linux-windows": "Already says that a held answer was answered elsewhere and takes its buttons away."
+  }
+}

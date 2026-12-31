@@ -96,6 +96,10 @@ struct PrivacyExchangeDetailView: View {
                     if !privacyExchangeNeedsPolling(exchange) { return }
                 }
             }
+            // A held answer can be decided in another of the owner's apps while it is read here.
+            .rereadsWhileShown(enabled: !isPreview && busy == nil && exchange?.approval?.status == .pending) {
+                await load(background: true)
+            }
             .task(id: liveFollowKey) {
                 guard !isPreview else { return }
                 await followLiveTranscript()

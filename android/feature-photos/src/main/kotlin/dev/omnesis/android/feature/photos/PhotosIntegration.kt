@@ -38,6 +38,8 @@ import dev.omnesis.android.transport.dto.ImageSearchStatus
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.max
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -226,11 +228,18 @@ class PhotosIntegration @Inject constructor(
         val uri = Uri.parse(uriString)
         if (Build.VERSION.SDK_INT >= 28) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.isMutableRequired = false
+                val (width, height) = analysisSize(info.size.width, info.size.height)
+                decoder.setTargetSize(width, height)
             }
         } else {
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth.toLong() * bounds.outHeight / (sample * sample) > ANALYSIS_MAX_PIXELS) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }
     }.onFailure { Log.w(TAG, "Failed to load bitmap for $uriString: $it") }.getOrNull()
 
@@ -315,6 +324,17 @@ class PhotosIntegration @Inject constructor(
     private companion object {
         const val TAG = "Omnesis:photos"
     }
+}
+
+/** The most pixels a photo is read at for analysis, about 24 MB in memory: enough for the small print of a page. */
+internal const val ANALYSIS_MAX_PIXELS = 6_000_000L
+
+/** [width] by [height], scaled down to at most [ANALYSIS_MAX_PIXELS], never up. */
+internal fun analysisSize(width: Int, height: Int): Pair<Int, Int> {
+    val pixels = width.toLong() * height
+    if (pixels <= ANALYSIS_MAX_PIXELS) return width to height
+    val scale = sqrt(ANALYSIS_MAX_PIXELS.toDouble() / pixels)
+    return max(1, (width * scale).toInt()) to max(1, (height * scale).toInt())
 }
 
 /** Before a pass reads a partial library: has the owner chosen more photos since the last one? */

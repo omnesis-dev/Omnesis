@@ -95,6 +95,8 @@ export const fr = {
   "watches.instructions.changeLede": "Demandé {when}. Tant que vous n’approuvez pas, les déclenchements gardent les consignes actuelles.",
   "watches.instructions.changeTitle": "{agent} veut changer ce qui se passe quand cette watch se déclenche",
   "watches.instructions.decideFailed": "Impossible d’enregistrer votre décision.",
+  "watches.instructions.superseded": "L’agent a depuis demandé une autre modification. Voici celle qui attend.",
+  "watches.instructions.alreadyDecided": "Cette modification a déjà été tranchée.",
   "watches.instructions.loadFailed": "Impossible de charger les consignes de la watch.",
   "watches.estimate.rarely": "Rarement : elle ne se serait pas déclenchée sur l’historique récent.",
   "watches.needsApproval.short": "À approuver",

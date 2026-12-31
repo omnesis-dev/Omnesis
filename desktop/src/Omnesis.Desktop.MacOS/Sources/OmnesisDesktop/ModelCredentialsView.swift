@@ -28,6 +28,7 @@ struct DesktopAIKeyPage: View {
     @State private var problem: String?
     @State private var done: String?
     @State private var confirmingRemoval = false
+    @State private var askingToReach = false
     /// The person chose Replace Key…: the key field shows again for a connected service.
     @State private var replacing: Bool
 
@@ -132,6 +133,9 @@ struct DesktopAIKeyPage: View {
         } message: {
             Text("Omnesis forgets the key. Anything that used \(provider.name) stops until you choose another model.")
         }
+        .modifier(DesktopReachServiceQuestion(name: provider.name, isPresented: $askingToReach) {
+            model.context?.run { _ in await connect(allowing: true) }
+        })
     }
 
     private var subtitle: String {
@@ -155,7 +159,7 @@ struct DesktopAIKeyPage: View {
                     )
                 }
                 if let fieldProblem { DesktopInlineNotice(tone: .error, text: fieldProblem) }
-                if choosesModel, !connected { modelPicker(selection: $selectedModel) }
+                if choosesModel, !connected, !model.answersWithAModel { modelPicker(selection: $selectedModel) }
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
                     Button(working ? "Connecting…" : connected ? "Save Key" : "Connect") {
                         model.context?.run { _ in await connect() }
@@ -253,11 +257,21 @@ struct DesktopAIKeyPage: View {
         return nil
     }
 
-    private func connect() async {
+    /// Where the library reaches this service, when it is asked whether it accepts the key.
+    private var address: String? {
+        backendKey.flatMap { model.overview?.inference.backends[$0]?.url } ?? preset?.defaultUrl
+    }
+
+    private func connect(allowing: Bool = false) async {
         if let invalid = validate() {
             fieldProblem = invalid
             return
         }
+        if preset != nil, !allowing, model.needsPermission(toReach: address) {
+            askingToReach = true
+            return
+        }
+        let answers = !replacing && !model.answersWithAModel
         let typed = values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         working = true
         problem = nil
@@ -267,15 +281,15 @@ struct DesktopAIKeyPage: View {
             if let credential {
                 try await model.saveCredential(credential, fields: typed)
                 values.removeAll()
-                if !replacing, credential.providerType == "anthropic", !selectedModel.isEmpty {
+                if answers, credential.providerType == "anthropic", !selectedModel.isEmpty {
                     try await useForAnswers(selectedModel)
                 }
             } else if let preset {
-                let available = try await model.connect(preset: preset, apiKey: typed["apiKey"] ?? "")
+                let available = try await model.connect(preset: preset, apiKey: typed["apiKey"] ?? "", allowing: allowing)
                 values.removeAll()
                 let chosen = available.contains(selectedModel) ? selectedModel : available[0]
                 if !models.contains(where: { $0.id == chosen }) { offered = available }
-                if !replacing { try await useForAnswers(chosen) }
+                if answers { try await useForAnswers(chosen) }
                 selectedModel = chosen
             }
             replacing = false
@@ -321,6 +335,24 @@ struct DesktopAIKeyPage: View {
             done = "\(provider.name) was removed."
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t remove \(provider.name). Try again.")
+        }
+    }
+}
+
+/// Asks before the library reaches a service outside its own computer, which even checking a key does.
+struct DesktopReachServiceQuestion: ViewModifier {
+    let name: String
+    @Binding var isPresented: Bool
+    let allow: () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Let your library use \(name)?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Allow and Connect", action: allow).accessibilityIdentifier("ai-connect-confirm")
+        } message: {
+            Text(
+                "\(name) is outside your library’s computer. It receives what a task needs once you choose one of its models. "
+                    + "Other models you chose outside your library’s computer may also receive information."
+            )
         }
     }
 }

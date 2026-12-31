@@ -37,6 +37,7 @@ import dev.omnesis.android.transport.dto.WatchInstructionsDecision
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedPage
+import dev.omnesis.android.ui.common.RereadWhileShown
 import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.privacy.PrivacyWatchTaskCard
 import dev.omnesis.android.ui.privacy.WatchTaskAnswer
@@ -64,6 +65,7 @@ fun WatchDetailScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val instructionChange by instructionsVm.state.collectAsStateWithLifecycle()
     val manage by manageVm.ui.collectAsStateWithLifecycle()
+    RereadWhileShown { instructionsVm.read() }
     var subpage by rememberSaveable { mutableStateOf<WatchSubpage?>(null) }
     var firingRow by rememberSaveable { mutableStateOf<String?>(null) }
     val held = rememberSaveableStateHolder()
@@ -289,6 +291,7 @@ fun WatchDetailContent(
                 ui = change,
                 agentName = watchInstructionsAgentName(state.disclosure ?: state.watch?.disclosure),
                 onDecide = onDecideInstructions,
+                onRetry = onRetry,
             )
         }
         state.page?.takeIf { watchDrifted(it.status, it.stoppedCause, it.note) }?.let { page ->

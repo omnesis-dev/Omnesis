@@ -51,12 +51,14 @@ final class PrivacyPolicyModel {
 
     // MARK: - Reading
 
-    func load(_ client: PrivacyClient?) async {
+    /// A `quiet` read that fails says nothing: the policy on screen was read a moment ago.
+    func load(_ client: PrivacyClient?, quiet: Bool = false) async {
+        if quiet, busy { return }
         generation += 1
         let current = generation
         guard let client else {
             loading = false
-            loadError = URLError(.cannotConnectToHost)
+            if !quiet { loadError = URLError(.cannotConnectToHost) }
             return
         }
         gateway = client.baseURL
@@ -70,7 +72,7 @@ final class PrivacyPolicyModel {
             dropSettledDraft()
             loadError = nil
         } catch {
-            if current == generation { loadError = privacyRefreshFailure(previous: loadError, caught: error) }
+            if current == generation, !quiet { loadError = privacyRefreshFailure(previous: loadError, caught: error) }
         }
     }
 

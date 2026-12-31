@@ -341,10 +341,14 @@
     <string name="access_auth_policy_sheet_untitled">プライバシーポリシー</string>
     <string name="access_auth_policy_sheet_note">このエージェントへの回答は、公開前にこのポリシーに照らしてレビューされます。</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">アクセスを許可しました</string>
+    <string name="access_sign_in_waiting_title">許可を保存しました。アシスタント側でサインインを完了してください。</string>
+    <string name="access_sign_in_waiting_body">アシスタントのサインイン画面に戻り、新しい会話を始めてOmnesisを使うよう頼んでください。</string>
+    <string name="access_sign_in_connected_title">接続済み</string>
+    <string name="access_sign_in_signed_in_body">アシスタントで新しい会話を始め、Omnesisを使うよう頼んでください。</string>
+    <string name="access_sign_in_reached_body">最後にライブラリへアクセスしたのは%1$sです。これは接続を確認するもので、回答やアシスタントがオンラインであることを示すものではありません。</string>
+    <string name="access_sign_in_unconfirmed_title">許可を保存しました</string>
+    <string name="access_sign_in_unconfirmed_body">アシスタントがサインインしたかどうかを確認できませんでした。サインイン画面がまだ開いている場合は、そこで完了してください。</string>
     <string name="access_auth_completion_denied_title">リクエストを拒否しました</string>
-    <string name="access_auth_completion_approved_named">%1$sは接続を完了できます。</string>
-    <string name="access_auth_completion_approved_unnamed">リクエスト元のアプリは接続を完了できます。</string>
     <string name="access_auth_completion_denied_named">%1$sにはアクセスを許可していません。</string>
     <string name="access_auth_completion_denied_unnamed">リクエスト元のアプリにはアクセスを許可していません。</string>
 
@@ -405,6 +409,7 @@
     <string name="watch_instruction_change_already_decided">この変更はすでに決定済みです。</string>
     <string name="watch_instruction_change_superseded">エージェントがその後、別の変更を依頼しました。現在待っているのはこちらです。</string>
     <string name="watch_instruction_change_not_saved">決定を保存できませんでした。更新して、もう一度お試しください。</string>
+    <string name="watch_instruction_change_unread">Watchの指示を読み込めませんでした。</string>
     <string name="privacy_watch_instruction_change_title">%1$sがWatchの発火時の動作を変更しようとしています</string>
     <string name="privacy_watch_waiting_for_you">あなたの対応待ち</string>
     <plurals name="privacy_watches_waiting">
@@ -2615,7 +2620,8 @@
     <string name="outside_ai_section">外部のAIサービス</string>
     <string name="outside_ai_footer">検索はAIサービスなしで使えます。</string>
     <string name="outside_ai_confirm_title">AIサービスに情報を送信しますか？</string>
-    <string name="outside_ai_confirm_message">選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_one">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_many">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
     <string name="outside_ai_allow">許可</string>
     <string name="outside_ai_save_failed">この選択を保存できませんでした。もう一度お試しください。</string>
 </resources>

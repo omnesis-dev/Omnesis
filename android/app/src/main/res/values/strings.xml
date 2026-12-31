@@ -347,10 +347,14 @@
     <string name="access_auth_policy_sheet_untitled">Privacy policy</string>
     <string name="access_auth_policy_sheet_note">Answers to this agent are reviewed against this policy before release.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Access granted</string>
+    <string name="access_sign_in_waiting_title">Permission saved. Finish signing in from your assistant.</string>
+    <string name="access_sign_in_waiting_body">Return to its sign-in window. Start a new conversation there and ask it to use Omnesis.</string>
+    <string name="access_sign_in_connected_title">Connected</string>
+    <string name="access_sign_in_signed_in_body">Start a new conversation there and ask it to use Omnesis.</string>
+    <string name="access_sign_in_reached_body">It last reached your library %1$s. This confirms a connection, not an answer or that the assistant is online.</string>
+    <string name="access_sign_in_unconfirmed_title">Permission saved</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis could not confirm whether the assistant signed in. Finish in its sign-in window if it is still open.</string>
     <string name="access_auth_completion_denied_title">Request denied</string>
-    <string name="access_auth_completion_approved_named">%1$s can now finish connecting.</string>
-    <string name="access_auth_completion_approved_unnamed">The requesting app can now finish connecting.</string>
     <string name="access_auth_completion_denied_named">No access was granted to %1$s.</string>
     <string name="access_auth_completion_denied_unnamed">No access was granted to the requesting app.</string>
 
@@ -413,6 +417,7 @@
     <string name="watch_instruction_change_already_decided">This change was already decided.</string>
     <string name="watch_instruction_change_superseded">The agent asked for another change since. This is what waits now.</string>
     <string name="watch_instruction_change_not_saved">Your decision could not be saved. Refresh and try again.</string>
+    <string name="watch_instruction_change_unread">The watch’s instructions could not be loaded.</string>
     <string name="privacy_watch_instruction_change_title">%1$s wants to change what a watch does when it fires</string>
     <string name="privacy_watch_waiting_for_you">Waiting for you</string>
     <plurals name="privacy_watches_waiting">
@@ -2654,7 +2659,8 @@
     <string name="outside_ai_section">External AI services</string>
     <string name="outside_ai_footer">Search works without any AI service.</string>
     <string name="outside_ai_confirm_title">Send information to AI services?</string>
-    <string name="outside_ai_confirm_message">The AI services you chose will receive what their work needs from your library.</string>
+    <string name="outside_ai_confirm_one">%1$s will receive what its work needs from your library.</string>
+    <string name="outside_ai_confirm_many">%1$s will receive what their work needs from your library.</string>
     <string name="outside_ai_allow">Allow</string>
     <string name="outside_ai_save_failed">Omnesis couldn’t save this choice. Try again.</string>
 </resources>

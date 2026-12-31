@@ -14,6 +14,7 @@
 import { html } from "htm/preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t } from "../../lib/i18n.js";
+import { LoadFailure } from "../../components/load-failure.js";
 import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
 import { WatchNeedsApprovalMark } from "./needs-approval.js";
 
@@ -69,28 +70,60 @@ export function ApprovalInstructions({ instructions }) {
  * decision at the top of the page and the row in Delivery settings show the
  * same answer. `available` is false on a watch the gateway keeps no
  * instructions for (a 404), which is every watch a connection did not ask for.
+ * `loadError` says why a read left the page without them, and `reload` tries again.
+ *
+ * Each change the agent asks for has its own id, and a decision names the one
+ * the owner read. When the change on screen gives way to another, or to none,
+ * `outcome` says so rather than letting the text move under the reader.
  */
 export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
   const [state, setState] = useState({ loaded: false, available: false, value: null });
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [outcome, setOutcome] = useState(null);
+  const shownChange = useRef(null);
   const inFlightRef = useRef(false);
   const generation = useRef(0);
+
+  function show(value, { decided = false } = {}) {
+    const next = value?.change?.id ?? null;
+    const previous = shownChange.current;
+    shownChange.current = next;
+    if (decided) setOutcome(null);
+    else if (previous !== null && previous !== next) {
+      setOutcome(next === null ? "decided" : "superseded");
+      setError("");
+    }
+    setLoadError("");
+    setState({ loaded: true, available: true, value });
+  }
 
   async function load(background = false) {
     const current = ++generation.current;
     try {
       const value = await getWatchInstructions(watchId);
-      if (current === generation.current) setState({ loaded: true, available: true, value });
+      if (current === generation.current) show(value);
     } catch (thrown) {
       if (current !== generation.current || (background && thrown?.status !== 404)) return;
+      if (thrown?.status === 404) {
+        shownChange.current = null;
+        setLoadError("");
+        setState({ loaded: true, available: false, value: null });
+        return;
+      }
+      if (shownChange.current !== null) return;
       setState({ loaded: true, available: false, value: null });
-      if (thrown?.status !== 404) setError(errorMessage(thrown, t("watches.instructions.loadFailed")));
+      setLoadError(errorMessage(thrown, t("watches.instructions.loadFailed")));
     }
   }
 
+
   useEffect(() => {
     setError("");
+    setLoadError("");
+    setOutcome(null);
+    shownChange.current = null;
     load();
     return () => {
       generation.current += 1;
@@ -101,7 +134,7 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
     if (!inFlightRef.current) void load(true);
   };
   usePortalSignal("watches", refresh);
-  useSignalFallback(refresh, { enabled: state.available });
+  useSignalFallback(refresh, { enabled: state.available || Boolean(loadError) });
 
   async function decide(decision) {
     const change = state.value?.change;
@@ -115,7 +148,7 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
         stepUpAnnounced: decision === "approve" && change.stepUpRequired === true,
       });
       generation.current += 1;
-      setState({ loaded: true, available: true, value });
+      show(value, { decided: true });
       setError("");
       onDecided(decision);
     } catch (thrown) {
@@ -127,7 +160,7 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
     }
   }
 
-  return { ...state, busy, error, decide, reload: load };
+  return { ...state, busy, error, loadError, outcome, decide, reload: load };
 }
 
 /**
@@ -138,11 +171,14 @@ export function useWatchInstructions(watchId, { onDecided = () => {} } = {}) {
 export function WatchInstructionChangeCard({ agentName, instructions }) {
   const change = instructions?.value?.change;
   if (!change) {
-    return instructions?.error
-      ? html`<p class="access-error" role="alert">${instructions.error}</p>`
+    if (instructions?.loadError) {
+      return html`<${LoadFailure} message=${instructions.loadError} onRetry=${instructions.reload} />`;
+    }
+    return instructions?.outcome === "decided"
+      ? html`<p class="access-notice" role="status">${t("watches.instructions.alreadyDecided")}</p>`
       : null;
   }
-  const { value, busy, error, decide } = instructions;
+  const { value, busy, error, outcome, decide } = instructions;
   return html`<section class="watch-decision" aria-labelledby="watch-decision-change-title">
     <header class="watch-decision-head">
       <${WatchNeedsApprovalMark} change=${true} />
@@ -152,6 +188,9 @@ export function WatchInstructionChangeCard({ agentName, instructions }) {
       <p class="watch-decision-lede">
         ${t("watches.instructions.changeLede", { when: timestamp(change.requestedAt) })}
       </p>
+      ${outcome === "superseded"
+        ? html`<p class="privacy-banner warning" role="status">${t("watches.instructions.superseded")}</p>`
+        : null}
     </header>
     <div class="watch-decision-compare">
       <div class="watch-decision-version">

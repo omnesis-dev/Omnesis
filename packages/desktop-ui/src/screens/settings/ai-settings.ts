@@ -337,14 +337,13 @@ export class AiSettings extends Model {
       : "unreachable";
   }
 
+  /**
+   * Forgets a service. The work its models were chosen for keeps that choice and stops: with no
+   * choice saved it would go to the model for answers, and so its information to a service nobody
+   * chose for it.
+   */
   async removeBackend(key: string): Promise<void> {
-    const assignments = Object.entries(this.#overview?.inference.assignments ?? {})
-      .filter(([, assignment]) => assignment.backendKey === key)
-      .map(([role]) => [role, null] as const);
-    await this.#configure({
-      backends: { [key]: null },
-      ...(assignments.length > 0 ? { assignments: Object.fromEntries(assignments) } : {}),
-    });
+    await this.#configure({ backends: { [key]: null } });
     await this.load();
   }
 

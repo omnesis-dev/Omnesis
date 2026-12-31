@@ -126,6 +126,23 @@ describe("Models cloud inference consent", () => {
     });
   });
 
+  it("names every chosen service before cloud inference is turned on for all of them", async () => {
+    const display = (providerId, providerLabel) => ({ providerId, providerLabel, modelName: "m", available: true, configured: true });
+    api.getModelsOverview.mockResolvedValue({ ...overview,
+      assignmentDisplays: { agent: display("codex", "Codex"), ocr: display("openrouter", "OpenRouter") },
+      inference: { ...overview.inference, assignments: { agent: { kind: "codex", available: true }, ocr: { kind: "http", backendKey: "openrouter" } },
+        backends: { openrouter: { type: "http", url: "https://openrouter.example.com" } } } });
+    await act(async () => { render(h(ModelsView), host); });
+    await act(async () => { await Promise.resolve(); });
+    const toggle = host.querySelector(".models-cloud-switch");
+    await act(async () => { toggle.dispatchEvent(new window.Event("click", { bubbles: false })); });
+    expect(host.textContent).toContain("OpenAI and OpenRouter will receive what their work needs from your library.");
+    expect(host.textContent).not.toContain("configured remote providers");
+    expect(api.patchAdminConfig).not.toHaveBeenCalled();
+    await click("Enable cloud inference");
+    expect(api.patchAdminConfig).toHaveBeenCalledExactlyOnceWith({ inference: { allowRemoteInference: true } });
+  });
+
   it("shows a write failure without reporting success", async () => {
     api.patchAdminConfig.mockResolvedValue({ ok: false, body: { error: "Permission could not be saved" } });
     await openRecent();

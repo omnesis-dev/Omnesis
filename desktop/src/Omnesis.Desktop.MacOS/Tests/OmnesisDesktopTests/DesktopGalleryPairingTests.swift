@@ -88,6 +88,21 @@ final class DesktopGalleryPairingTests: XCTestCase {
 
     // MARK: Computers
 
+    /// A command cannot be used without the library's address, so no code starts running out before there is one.
+    func testACommandWaitsForTheAddress() async throws {
+        try await photograph("cli-waiting", "cli", ["GET /admin/cloud-relay": Access.settingUp]) { page, library in
+            try await page.press("connect-device-cli")
+            try await page.shows(id: "computer-address-waiting")
+            XCTAssertFalse(library.wasAsked("POST /admin/devices/pair"))
+        }
+        try await photograph("without-app-no-address", "collector", ["GET /admin/cloud-relay": Access.unreachable]) { page, library in
+            try await page.press("connect-device-collector")
+            try await page.press("pairing-without-app")
+            try await page.shows(id: "computer-address-failure")
+            XCTAssertFalse(library.wasAsked("POST /admin/devices/pair"))
+        }
+    }
+
     func testAComputer() async throws {
         try await photograph("computer", "collector") { page, _ in
             try await page.press("connect-device-collector")

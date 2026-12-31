@@ -1,0 +1,7 @@
+{
+  "journeys": ["watches"],
+  "notNeeded": {
+    "macos": "Already says when a change to a watch was answered or replaced, and offers Try Again when it did not load.",
+    "linux-windows": "Already says when a change to a watch was answered or replaced, and offers Try Again when it did not load."
+  }
+}

@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "portal": "They already wait for the sign-in. The portal's approval says the client can finish connecting (access.view.approvedNotice) and its list calls an unfinished sign-in pending (connectionState in access/shared.js). The desktop apps say \"Permission saved. Finish signing in from your assistant.\" until a sign-in is active (connection-progress.ts, AssistantConnectionStatus.swift).",
-    "macos": "They already wait for the sign-in. The portal's approval says the client can finish connecting (access.view.approvedNotice) and its list calls an unfinished sign-in pending (connectionState in access/shared.js). The desktop apps say \"Permission saved. Finish signing in from your assistant.\" until a sign-in is active (connection-progress.ts, AssistantConnectionStatus.swift).",
-    "linux-windows": "They already wait for the sign-in. The portal's approval says the client can finish connecting (access.view.approvedNotice) and its list calls an unfinished sign-in pending (connectionState in access/shared.js). The desktop apps say \"Permission saved. Finish signing in from your assistant.\" until a sign-in is active (connection-progress.ts, AssistantConnectionStatus.swift)."
-  }
-}

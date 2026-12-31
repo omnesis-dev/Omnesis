@@ -22,7 +22,11 @@ final class DesktopNotesModel {
     private(set) var loadingMore = false
     private(set) var olderFailure: String?
     var canLoadMore: Bool { nextCursor != nil }
-    var editing: String?
+    var editing: String? {
+        didSet { editFailure = nil }
+    }
+    /// Why the note being edited was not saved.
+    private(set) var editFailure: String?
     var editText = ""
     var draft = "" {
         didSet { if !draft.isEmpty { justSaved = false } }
@@ -246,17 +250,17 @@ final class DesktopNotesModel {
     func edit(_ note: NoteEntry, text: String, context: DesktopAPIContext) async -> Bool {
         guard context.notes === self, context.isCurrent, changing[note.id] == nil else { return false }
         changing[note.id] = .editing
+        editFailure = nil
         defer { changing[note.id] = nil }
         do {
             let updated = try await context.perform { try await Self.client($0).editNote(id: note.id, text: text) }
             guard context.isCurrent else { return false }
             revision += 1
             if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = updated }
-            failure = nil
             return true
         } catch {
             guard context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return false }
-            failure = DesktopPlainFailure.message(error, fallback: "Your change was not saved. Try again.")
+            editFailure = DesktopPlainFailure.message(error, fallback: "Your change was not saved. Try again.")
             return false
         }
     }
@@ -465,6 +469,7 @@ struct DesktopNotesView: View {
                     .frame(minHeight: 60, maxHeight: 160).padding(6)
                     .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))
                 if let problem = DesktopNotesModel.tooLong(model.editText) { tooLong(problem) }
+                if let failure = model.editFailure { DesktopInlineFailure(message: failure).accessibilityIdentifier("notes-change-failed") }
                 HStack {
                     Spacer()
                     let saving = model.changing[note.id] == .editing

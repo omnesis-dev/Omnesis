@@ -1,0 +1,8 @@
+{
+  "journeys": ["settings/storage"],
+  "notNeeded": {
+    "portal": "All of them already remove what is older than the start of the day picked, in UTC.",
+    "phones": "All of them already remove what is older than the start of the day picked, in UTC.",
+    "linux-windows": "All of them already remove what is older than the start of the day picked, in UTC."
+  }
+}

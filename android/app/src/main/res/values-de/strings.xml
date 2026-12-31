@@ -347,10 +347,14 @@
     <string name="access_auth_policy_sheet_untitled">Datenschutzrichtlinie</string>
     <string name="access_auth_policy_sheet_note">Antworten an diesen Agenten werden vor der Freigabe anhand dieser Richtlinie geprüft.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Zugriff gewährt</string>
+    <string name="access_sign_in_waiting_title">Berechtigung gespeichert. Schließen Sie die Anmeldung in Ihrem Assistenten ab.</string>
+    <string name="access_sign_in_waiting_body">Kehren Sie zu seinem Anmeldefenster zurück. Starten Sie dort eine neue Unterhaltung und bitten Sie ihn, Omnesis zu verwenden.</string>
+    <string name="access_sign_in_connected_title">Verbunden</string>
+    <string name="access_sign_in_signed_in_body">Starten Sie dort eine neue Unterhaltung und bitten Sie den Assistenten, Omnesis zu verwenden.</string>
+    <string name="access_sign_in_reached_body">Er hat Ihre Bibliothek zuletzt am %1$s erreicht. Das bestätigt eine Verbindung, nicht eine Antwort oder dass der Assistent online ist.</string>
+    <string name="access_sign_in_unconfirmed_title">Berechtigung gespeichert</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis konnte nicht feststellen, ob sich der Assistent angemeldet hat. Schließen Sie die Anmeldung in seinem Anmeldefenster ab, falls es noch offen ist.</string>
     <string name="access_auth_completion_denied_title">Anfrage abgelehnt</string>
-    <string name="access_auth_completion_approved_named">%1$s kann die Verbindung jetzt abschließen.</string>
-    <string name="access_auth_completion_approved_unnamed">Die anfragende App kann die Verbindung jetzt abschließen.</string>
     <string name="access_auth_completion_denied_named">%1$s wurde kein Zugriff gewährt.</string>
     <string name="access_auth_completion_denied_unnamed">Der anfragenden App wurde kein Zugriff gewährt.</string>
 
@@ -413,6 +417,7 @@
     <string name="watch_instruction_change_already_decided">Diese Änderung wurde bereits entschieden.</string>
     <string name="watch_instruction_change_superseded">Der Agent hat inzwischen eine andere Änderung angefragt. Diese wartet jetzt.</string>
     <string name="watch_instruction_change_not_saved">Ihre Entscheidung konnte nicht gespeichert werden. Aktualisieren Sie und versuchen Sie es erneut.</string>
+    <string name="watch_instruction_change_unread">Die Anweisungen der Watch konnten nicht geladen werden.</string>
     <string name="privacy_watch_instruction_change_title">%1$s möchte ändern, was eine Watch beim Auslösen tut</string>
     <string name="privacy_watch_waiting_for_you">Wartet auf Sie</string>
     <plurals name="privacy_watches_waiting">
@@ -2654,7 +2659,8 @@
     <string name="outside_ai_section">Externe KI-Dienste</string>
     <string name="outside_ai_footer">Die Suche funktioniert ohne KI-Dienst.</string>
     <string name="outside_ai_confirm_title">Informationen an KI-Dienste senden?</string>
-    <string name="outside_ai_confirm_message">Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
+    <string name="outside_ai_confirm_one">%1$s erhält aus Ihrer Bibliothek, was für die Arbeit nötig ist.</string>
+    <string name="outside_ai_confirm_many">%1$s erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
     <string name="outside_ai_allow">Erlauben</string>
     <string name="outside_ai_save_failed">Omnesis konnte diese Auswahl nicht speichern. Versuchen Sie es erneut.</string>
 </resources>

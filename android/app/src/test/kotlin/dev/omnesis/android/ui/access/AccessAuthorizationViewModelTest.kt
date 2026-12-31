@@ -107,6 +107,40 @@ class AccessAuthorizationViewModelTest {
         assertEquals(AccessAuthorizationCompletion.APPROVED, vm.state.value.completion)
     }
 
+    @Test fun an_approved_agent_is_followed_until_it_reaches_the_library() = runTest(dispatcher) {
+        loadReady()
+        vm.decide(true, validSelection())
+        advanceUntilIdle()
+        assertEquals(AccessSignInProgress.Waiting, vm.state.value.signIn?.progress)
+        fun signedIn(usedAt: Long?, status: String = "active") = overview().copy(principals = listOf(AccessPrincipalSummary(
+            "principal_new", "Example agent", "external-agent",
+            listOf(connectionGrant().copy(credentials = listOf(AccessCredentialSummary("credential_new", "Example agent", status, lastUsedAt = usedAt)))),
+        )))
+        suspend fun reading(block: suspend () -> AccessOverview): AccessSignInProgress? {
+            gateway.overviewBlock = block
+            vm.followSignIn()
+            return vm.state.value.signIn?.progress
+        }
+        assertEquals(AccessSignInProgress.Waiting, reading { signedIn(null, "pending") })
+        assertEquals(AccessSignInProgress.Waiting, reading { error("offline") })
+        assertEquals(AccessSignInProgress.Unconfirmed, reading { error("offline") })
+        assertEquals(AccessSignInProgress.SignedIn, reading { signedIn(null) })
+        assertEquals(AccessSignInProgress.Reached(42), reading { signedIn(42) })
+        assertTrue(vm.state.value.signIn!!.settled)
+    }
+
+    @Test fun a_replaced_connection_counts_only_a_sign_in_it_did_not_have() {
+        val before = connectionOverview()
+        val old = before.principals.single()
+        val follower = AccessSignInFollower(before, old.id)
+        val used = AccessCredentialSummary("credential_other", "Example agent", "active", lastUsedAt = 42)
+        fun with(id: String, credential: AccessCredentialSummary) =
+            old.copy(id = id, grants = listOf(old.grants.single().copy(credentials = old.grants.single().credentials + credential)))
+        assertEquals(AccessSignInProgress.Waiting, follower.receiving(before).progress)
+        assertEquals(AccessSignInProgress.Waiting, follower.receiving(before.copy(principals = listOf(old, with("principal_other", used)))).progress)
+        assertEquals(AccessSignInProgress.Reached(42), follower.receiving(before.copy(principals = listOf(with(old.id, used)))).progress)
+    }
+
     @Test fun stale_selection_refreshes_authority_and_resets_the_wizard() = runTest(dispatcher) {
         loadReady()
         val refreshed = overview(sourceName = "Renamed Notes")

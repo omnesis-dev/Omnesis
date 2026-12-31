@@ -81,19 +81,19 @@ struct AccessAuthorizationCodeComparison: View {
 struct AccessAuthorizationOutcomeContent: View {
     let outcome: AccessAuthorizationOutcome
     let clientName: String?
+    /// How far an approved agent is with connecting.
+    var signIn: AccessApprovedAgent.Progress = .waiting
     let onDone: () -> Void
 
     var body: some View {
-        let presentation = accessAuthorizationOutcomePresentation(
-            outcome: outcome,
-            clientName: clientName
-        )
+        let presentation = accessAuthorizationOutcomePresentation(outcome: outcome, clientName: clientName, signIn: signIn)
         VStack(spacing: Theme.Spacing.lg) {
             Image(systemName: presentation.symbol)
                 .font(.system(size: 56))
                 .foregroundStyle(presentation.approved ? Theme.success : Theme.warning)
             Text(presentation.title)
                 .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
             Text(presentation.detail)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)

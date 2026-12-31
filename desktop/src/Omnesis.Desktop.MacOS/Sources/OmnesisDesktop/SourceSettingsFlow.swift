@@ -123,8 +123,7 @@ final class DesktopSourceSettingsFlow {
     }
 
     var memberParamNames: Set<String> {
-        Set(selectedDescriptor?.memberScopedParamNames ?? [])
-            .union((selectedDescriptor?.params ?? []).filter { $0.scope == "member" }.map(\.name))
+        selectedDescriptor?.memberParamNames ?? []
     }
 
     var sharedParams: [DesktopDescriptor.Param] {
@@ -219,8 +218,7 @@ final class DesktopSourceSettingsFlow {
             }
             try await api.requireSourceRepair(sourceId, deviceId: selected)
             try check(current)
-            let names = Set(scoped.memberScopedParamNames ?? [])
-                .union((scoped.params ?? []).filter { $0.scope == "member" }.map(\.name))
+            let names = scoped.memberParamNames
             decodingFields = true
             let shared = try parameterValues(global.source.config, fields: (scoped.params ?? []).filter { !names.contains($0.name) })
             let localValues = try parameterValues(local.source.config, fields: (scoped.params ?? []).filter { names.contains($0.name) })

@@ -31,7 +31,7 @@ public struct GatewayStepUp: Sendable {
     public static let callbackScheme = "omnesis-step-up"
     static let header = "X-Omnesis-Step-Up"
     /// One confirmation, and one more when the first id was refused.
-    static let maxConfirmations = 2
+    public static let maxConfirmations = 2
 
     private let request: Request
     private let confirm: Confirm
@@ -46,13 +46,20 @@ public struct GatewayStepUp: Sendable {
     public func send(_ urlRequest: URLRequest) async throws -> (Data, URLResponse) {
         var answer = try await request(urlRequest)
         for _ in 0 ..< Self.maxConfirmations {
-            guard let target = Self.refusedTarget(answer) else { return answer }
-            let stepUpId = try await stepUp(for: target, like: urlRequest)
-            var retried = urlRequest
-            retried.setValue(stepUpId, forHTTPHeaderField: Self.header)
-            answer = try await request(retried)
+            guard let confirmed = try await confirmed(urlRequest, refusedWith: answer) else { return answer }
+            answer = try await request(confirmed)
         }
         return answer
+    }
+
+    /// `urlRequest` with the owner's confirmation, for a caller that reads the answer as it arrives.
+    /// Nil when `answer` does not ask for one.
+    public func confirmed(_ urlRequest: URLRequest, refusedWith answer: (Data, URLResponse)) async throws -> URLRequest? {
+        guard let target = Self.refusedTarget(answer) else { return nil }
+        let stepUpId = try await stepUp(for: target, like: urlRequest)
+        var confirmed = urlRequest
+        confirmed.setValue(stepUpId, forHTTPHeaderField: Self.header)
+        return confirmed
     }
 
     /// The request a 428 `STEP_UP_REQUIRED` names, as the ceremony must name it.

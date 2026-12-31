@@ -137,7 +137,10 @@ export class CapabilityScreen extends Screen {
   #fallback(capability: Capability, overview: ModelsOverview): UiNode | undefined {
     const agent = defaultsToAgent(capability);
     const follows = followsAgent(capability, overview);
-    if (!agent && !overview.assignmentDisplays[this.#role]?.configured) return undefined;
+    const chosen =
+      overview.assignmentDisplays[this.#role]?.configured === true ||
+      unresolvedReason(capability, overview) !== undefined;
+    if (!agent && !chosen) return undefined;
     const row = {
       name: `model-choice-${this.#role}-none`,
       busy: this.#work.is("none"),
@@ -189,7 +192,7 @@ export class CapabilityScreen extends Screen {
         title: follows
           ? "The Agent model can’t do this work"
           : "The chosen model can’t do this work",
-        message: reason,
+        message: `${reason.replace(/\.?$/, ".")} Choose another model below.`,
       });
     }
     if (!display?.configured) return this.#setup(overview, follows);

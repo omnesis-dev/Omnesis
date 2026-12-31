@@ -135,9 +135,7 @@ struct DesktopWatchView: View {
     }
 
     private func openWebPage() {
-        guard let connection = store.apiContext?.api.connection,
-              let page = watchPortalURL(baseURL: connection.capture?.url ?? connection.url, watchId: watch.id) else { return }
-        store.openBrowser(page)
+        store.openWatchInBrowser(watch.id)
     }
 
     // MARK: What it is
@@ -318,5 +316,14 @@ private struct DesktopWatchMatches: View {
 
     private func open(_ document: WatchFiringDocument) {
         navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: title(document), originalURL: nil)))
+    }
+}
+
+extension DesktopStore {
+    /// Opens a watch's own page in the library's portal.
+    func openWatchInBrowser(_ id: String) {
+        guard let connection = apiContext?.api.connection,
+              let page = watchPortalURL(baseURL: connection.capture?.url ?? connection.url, watchId: id) else { return }
+        openBrowser(page)
     }
 }

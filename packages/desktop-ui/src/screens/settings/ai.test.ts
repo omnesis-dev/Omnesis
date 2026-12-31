@@ -480,7 +480,7 @@ describe("choosing a model", () => {
       await ui.act("model-capability-privacy-reviewer");
       expect(ui.get("model-current-privacy-reviewer").props).toMatchObject({
         title: "The chosen model can’t do this work",
-        message: "Unknown service: gone",
+        message: "Unknown service: gone. Choose another model below.",
       });
       expect(ui.get("model-choice-privacy-reviewer-none").props.selected).toBe(false);
     });
@@ -856,15 +856,37 @@ describe("connecting a service", () => {
     expect(ui.get("ai-connected-acme").props.title).toBe("Acme AI is connected");
   });
 
-  it("removes a connected service and what used it, after asking", async () => {
+  it("removes a connected service after asking, and sends no change to what used it", async () => {
     withModels(answeringModels());
     const { ui } = await tests.open("ai");
     await ui.act("ai-provider-preset-acme");
     await ui.act("ai-provider-actions-acme", "choose", "remove");
+    expect(ui.get("ai-remove-confirm-acme").props.message).toContain(
+      "Anything that used Acme AI stops until you choose another model.",
+    );
     await ui.act("ai-remove-confirm-acme", "choose", "confirm");
-    expect(patches()).toEqual([
-      { inference: { backends: { acme: null }, assignments: { agent: null } } },
-    ]);
+    // Clearing a choice would hand that work to the model for answers.
+    expect(patches()).toEqual([{ inference: { backends: { acme: null } } }]);
+  });
+
+  it("says that work is unavailable once its service is gone, with a way to choose", async () => {
+    const gone = { kind: "unresolved", available: false, reason: "Unknown service: acme" };
+    withModels({
+      ...modelsAnswer({ assignments: { agent: gone } }),
+      assignmentDisplays: {},
+    });
+    const { ui } = await tests.open("ai");
+    expect(ui.get("ai-hero").props.kind).toBe("attention");
+    expect(ui.get("model-capability-agent").props).toMatchObject({
+      status: { kind: "attention", label: "Unavailable" },
+    });
+    expect(ui.get("model-capability-agent").props.value).toBeUndefined();
+    await ui.act("model-capability-agent");
+    expect(ui.get("model-current-agent").props).toMatchObject({
+      title: "The chosen model can’t do this work",
+      message: "Unknown service: acme. Choose another model below.",
+    });
+    expect(ui.get("model-choice-agent-none").props.title).toBe("Don’t use a model for this");
   });
 
   it("connects a server of the owner’s own, and says which part is wrong", async () => {

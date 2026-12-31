@@ -857,7 +857,7 @@ class PrivacyExchangeDetailViewModel @Inject constructor(
             backgroundLoadInFlight,
             _state.value.exchangePaging,
         )
-        if (!refreshAllowed) return
+        if (!refreshAllowed || _state.value.resolving != null) return
         backgroundLoadInFlight = true
         try {
             launchLoad(background = true).join()
@@ -870,7 +870,7 @@ class PrivacyExchangeDetailViewModel @Inject constructor(
         val generation = requestGate.beginLoad()
         val runningTaskIds = if (background) {
             shownExchanges(_state.value.exchanges)
-                .filter(::privacyExchangeNeedsPolling)
+                .filter { privacyExchangeNeedsPolling(it) || privacyExchangeIsHeld(it) }
                 .mapTo(hashSetOf()) { it.taskId }
         } else {
             emptySet()
@@ -1131,6 +1131,18 @@ class PrivacyApprovalViewModel @Inject constructor(
                     _state.value = PrivacyApprovalUiState(loading = false, detail = updated)
                 }
             }
+        }
+    }
+
+    /** Notices a decision made elsewhere. The answer on screen stays as it is while it is still waiting. */
+    internal suspend fun reread() {
+        val shown = _state.value
+        if (shown.loading || shown.resolving != null || shown.resolution != null || shown.detail?.status != "pending") return
+        val generation = requestGate.begin()
+        val latest = runCatching { session.requireSession().admin.privacyApproval(approvalId) }.getOrNull() ?: return
+        if (requestGate.owns(generation) && latest != shown.detail) {
+            _state.value = PrivacyApprovalUiState(loading = false, detail = latest)
+            if (privacyApprovalIsTerminal(latest.status)) resolutionBus.notifyResolved(latest.conversationId)
         }
     }
 

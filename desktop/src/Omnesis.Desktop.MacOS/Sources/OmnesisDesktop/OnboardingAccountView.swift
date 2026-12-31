@@ -148,6 +148,8 @@ struct DesktopSignInStep: View {
 struct DesktopAccountProgressView: View {
     @Environment(DesktopStore.self) private var store
     let progress: DesktopAccountProgress
+    /// Off where the page around it ends the work this sign-in belongs to.
+    var offersCancel = true
     @State private var copiedCode: String?
 
     var body: some View {
@@ -194,7 +196,7 @@ struct DesktopAccountProgressView: View {
             if case .signIn(_, let code?, let other?) = progress.stage {
                 otherDevice(code: code, url: other)
             }
-            if !progress.finished {
+            if offersCancel, !progress.finished {
                 Button("Cancel") { store.cancelAccountConnection(progress.id) }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                     .font(DesktopDesignTokens.Typography.secondary)
                     .accessibilityIdentifier("account-step-cancel")

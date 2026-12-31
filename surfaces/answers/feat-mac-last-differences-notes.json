@@ -1,0 +1,7 @@
+{
+  "journeys": ["notes"],
+  "notNeeded": {
+    "portal": "It promises nothing about a recording, and a failed edit shows beside the editor with the text in it.",
+    "phones": "A note or a recording that waits is really kept on the phone, and a failed edit keeps the text in its editor."
+  }
+}

@@ -4,7 +4,7 @@
 // Dependency installation must also work before workspace aliases exist.
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { bootstrapWindowsPlatform } from "../lib/bootstrap-platform.mjs";
 import { installParentShutdownHandler } from "../../packages/core/src/parent-shutdown.ts";
 import { waitForChild } from "../lib/check-process-runtime.mjs";
+import { completeNodeHeaders, installNodeHeaders } from "./node-headers.mjs";
 
 /** npm's own JavaScript entry, never a Windows batch shim or an npm on PATH. */
 export async function npmJavaScriptEntry(
@@ -49,32 +50,6 @@ export async function npmJavaScriptEntry(
     }
   }
   throw new Error("Cannot locate the JavaScript npm CLI bundled with this Node installation");
-}
-
-/** Reject partial or different-version headers before any native install runs. */
-export async function completeNodeHeaders(
-  root,
-  version,
-  platform = process.platform,
-  arch = process.arch,
-) {
-  try {
-    for (const name of ["node.h", "node_api.h", "common.gypi", "config.gypi"]) {
-      const text = (await readFile(join(root, "include", "node", name), "utf8")).trim();
-      if (!text || (name.endsWith(".gypi") && !text.endsWith("}"))) return false;
-    }
-    const header = await readFile(join(root, "include", "node", "node_version.h"), "utf8");
-    const parts = ["MAJOR", "MINOR", "PATCH"].map(
-      (part) => new RegExp(`^#define\\s+NODE_${part}_VERSION\\s+(\\d+)`, "mu").exec(header)?.[1],
-    );
-    if (parts.join(".") !== version) return false;
-    if (platform === "win32" && (await readFile(join(root, arch, "node.lib"))).length === 0)
-      return false;
-    return true;
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes(error.code)) return false;
-    throw error;
-  }
 }
 
 /** Explicit ownership uncertainty survives wrapping; never infer it from error text. */
@@ -217,7 +192,7 @@ async function installThenBuild({ npm, node, cwd, args, requireOptional }) {
   return { code: 0, dropped, lacking };
 }
 
-/** One isolated header installation precedes all npm retries; it is retained until every child joins. */
+/** One isolated header installation, itself retried, precedes all npm retries; it is retained until every child joins. */
 export async function npmCi(
   args = [],
   {
@@ -260,31 +235,18 @@ export async function npmCi(
     signal?.throwIfAborted();
     const bundled = resolve(dirname(nodePath), "..");
     let headers = bundled;
-    if (platform === "win32" || !(await completeNodeHeaders(bundled, version, platform, arch))) {
-      const devdir = join(scratch, "headers");
-      const code = await run(
-        [nodeGyp, "install", version, `--devdir=${devdir}`, `--arch=${arch}`, "--ensure"],
-        {
-          env: childEnv,
-          cwd,
-          signal,
-          timeoutMs: 180_000,
-          completion: "root",
-        },
-      );
-      headers = join(devdir, version);
-      if (code !== 0 || !(await completeNodeHeaders(headers, version, platform, arch)))
-        throw new Error(
-          "Could not prepare complete headers for the running Node version and architecture",
-        );
-      if (platform === "win32") {
-        // With explicit nodedir, node-gyp links $(Configuration)/node.lib.
-        for (const configuration of ["Release", "Debug"]) {
-          await mkdir(join(headers, configuration), { recursive: true });
-          await copyFile(join(headers, arch, "node.lib"), join(headers, configuration, "node.lib"));
-        }
-      }
-    }
+    if (platform === "win32" || !(await completeNodeHeaders(bundled, version, platform, arch)))
+      headers = await installNodeHeaders({
+        nodeGyp,
+        devdir: join(scratch, "headers"),
+        version,
+        platform,
+        arch,
+        run,
+        options: { env: childEnv, cwd, signal, timeoutMs: 180_000, completion: "root" },
+        retryDelayMs: retrySeconds * 1000,
+        report: (line) => output(`${line}\n`),
+      });
     childEnv.npm_package_config_node_gyp_nodedir = headers;
     const logs = join(scratch, "logs");
     let lacking = [];

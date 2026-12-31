@@ -58,17 +58,20 @@ struct AccessAuthorizationOutcomePresentation: Equatable {
 
 func accessAuthorizationOutcomePresentation(
     outcome: AccessAuthorizationOutcome,
-    clientName: String?
+    clientName: String?,
+    signIn: AccessApprovedAgent.Progress = .waiting
 )
     -> AccessAuthorizationOutcomePresentation {
     let name = clientName ?? "The requesting app"
     switch outcome {
     case .approved:
+        let copy = accessSignInProgressCopy(signIn)
+        let connected = signIn != .waiting && signIn != .unconfirmed
         return AccessAuthorizationOutcomePresentation(
-            symbol: "checkmark.circle.fill",
-            title: "Access granted",
-            detail: "\(name) can now finish connecting with the access you approved.",
-            approved: true
+            symbol: connected ? "checkmark.circle.fill" : "hourglass",
+            title: copy.title,
+            detail: copy.detail,
+            approved: connected
         )
     case .denied:
         return AccessAuthorizationOutcomePresentation(

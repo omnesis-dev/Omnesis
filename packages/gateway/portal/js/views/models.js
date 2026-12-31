@@ -57,7 +57,7 @@ import {
 import { CredentialsWizard } from "./credentials-wizard.js";
 import { ConfidentialShield } from "../components/confidential-shield.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
-import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-inference.js";
+import { inferenceAssignmentPatch, outsideServices, remoteAssignmentConsent } from "../lib/cloud-inference.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
@@ -1455,7 +1455,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const setCloudPermission = async (enabled) => {
-    if (enabled && !await requestCloudConsent({})) return;
+    if (enabled && !await requestCloudConsent({ services: outsideServices(overview) })) return;
     setCloudBusy(true);
     try {
       const res = await patchAdminConfig({ inference: { allowRemoteInference: enabled } });
@@ -1802,6 +1802,7 @@ export function ModelsView({ section, onModelsRefresh }) {
         open=${!!cloudConsent}
         modelName=${cloudConsent?.modelName}
         providerLabel=${cloudConsent?.providerLabel}
+        services=${cloudConsent?.services}
         onConfirm=${() => finishCloudConsent(true)}
         onCancel=${() => finishCloudConsent(false)}
       />

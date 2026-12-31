@@ -1,7 +1,8 @@
 {
   "title": "Tell Omnesis: writing notes and reading them again",
   "where": {
-    "all": "yes"
+    "all": "yes",
+    "macos": "simpler: A note is spoken through the Mac's own dictation, which writes it down as it is said. Recording one for the library to transcribe is not offered."
   },
   "files": {
     "portal": [
@@ -54,6 +55,7 @@
       "title": "Notes and questions from outside the application: shortcuts, voice assistants, tiles",
       "where": {
         "portal": "no: A web page has no system shortcuts.",
+        "macos": "yes",
         "linux-windows": "simpler: The icon's menu opens a new conversation, Tell Omnesis or Search; nothing answers without the window."
       },
       "files": {

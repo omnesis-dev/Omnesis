@@ -95,6 +95,8 @@ export const ja = {
   "watches.instructions.changeLede": "{when}に依頼されました。承認するまで、発火には現在の指示が使われます。",
   "watches.instructions.changeTitle": "{agent}がこのWatchの発火時の動作を変更しようとしています",
   "watches.instructions.decideFailed": "決定を保存できませんでした。",
+  "watches.instructions.superseded": "エージェントがその後、別の変更を依頼しました。現在待っているのはこちらです。",
+  "watches.instructions.alreadyDecided": "この変更はすでに決定済みです。",
   "watches.instructions.loadFailed": "Watchの指示を読み込めませんでした。",
   "watches.estimate.rarely": "まれ: 最近の履歴では発火しなかったと考えられます。",
   "watches.needsApproval.short": "承認が必要",

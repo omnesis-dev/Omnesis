@@ -7840,6 +7840,26 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111-models-capability-list")
     }
 
+    func testModelsWhoseBackendWasRemoved() throws {
+        // The choice stays: the list asks for attention, and both pages name it and offer another.
+        let store = AppStore.preview()
+        let overview = ModelsPreviewData.withRemovedBackend(roles: ["embedder", "ocr", "decision"])
+        let cap = try XCTUnwrap(overview.capabilities.first { $0.role == "ocr" })
+        snapshot(
+            NavigationStack {
+                ModelsContent(overview: overview).navigationTitle("Models").navigationBarTitleDisplayMode(.inline)
+            }
+            .environment(store),
+            name: "111t-models-backend-removed",
+            size: Self.decisionTallCanvas
+        )
+        snapshot(
+            ModelPickerSheet(cap: cap, overview: overview, currentlyConfigured: true).environment(store),
+            name: "111u-model-picker-backend-removed"
+        )
+        snapshot(DecisionModelSheet(overview: overview, previewVerify: nil).environment(store), name: "111v-decision-backend-removed")
+    }
+
     func testModelsReadOnlyRole() {
         // A role this app cannot configure: no chevron, a portal hint, beside
         // a tappable card.
@@ -11277,6 +11297,7 @@ final class PreviewSnapshotTests: XCTestCase {
         accessGalleryApproval("approval-sources", mode: .requestedSources)
         accessGalleryApproval("approval-review", mode: .requestedReview, height: 915)
         accessGalleryApproval("approval-review-existing", mode: .requestedExistingReview, height: 1230)
+        accessGalleryApproval("approval-approved", mode: .success)
     }
 
     private func accessGalleryApproval(_ slug: String, mode: AccessAuthorizationPreviewMode, height: CGFloat = 852) {
@@ -13038,9 +13059,10 @@ extension PreviewSnapshotTests {
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed) }.groupedRows()
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded) }.groupedRows()
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeUnread) }.groupedRows()
         }
         .groupedPage()
-        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1860))
     }
 
     /// Privacy's watch requests: a watch whose agent asked to change its

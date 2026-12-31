@@ -79,6 +79,18 @@ extension PreviewSnapshotTests {
         }
     }
 
+    /// What an approval says until the assistant is connected.
+    func testAgentAccessApprovedProgress() {
+        let states: [(String, AccessApprovedAgent.Progress)] = [
+            ("waiting", .waiting), ("connected", .signedIn), ("reached", .reached(1_772_400_000_000)), ("unconfirmed", .unconfirmed),
+        ]
+        for (name, progress) in states {
+            agentAccess("approved-" + name, height: 420) {
+                AccessAuthorizationOutcomeContent(outcome: .approved, clientName: "ChatGPT", signIn: progress) {}
+            }
+        }
+    }
+
     func testAgentAccessConnection() {
         let overview = PreviewMocks.accessConnectedAgentsOverview
         let logo = PreviewMocks.accessAgentLogos["ChatGPT"]

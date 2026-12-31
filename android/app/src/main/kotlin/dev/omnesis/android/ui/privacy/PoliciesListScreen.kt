@@ -35,6 +35,7 @@ import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.common.RereadWhileShown
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
 import dev.omnesis.android.ui.settings.gateway.GroupedColumn
 import dev.omnesis.android.ui.settings.gateway.NoteRow
@@ -143,10 +144,16 @@ class PoliciesListViewModel @Inject constructor(
     /** A read the operator asked for, shown as a refresh over the cached rows. */
     fun refresh() = load(userInitiated = true)
 
-    private fun load(userInitiated: Boolean) {
+    /** Keeps the rows current while they are read. A read that fails says nothing: they were read a moment ago. */
+    fun reread() {
+        val shown = _state.value
+        if (!shown.loading && !shown.refreshing && shown.policies.isNotEmpty()) load(userInitiated = false, quiet = true)
+    }
+
+    private fun load(userInitiated: Boolean, quiet: Boolean = false) {
         val request = ++generation
         val current = _state.value
-        _state.value = current.copy(
+        if (!quiet) _state.value = current.copy(
             loading = current.policies.isEmpty(),
             refreshing = userInitiated && current.policies.isNotEmpty(),
             error = null,
@@ -168,9 +175,11 @@ class PoliciesListViewModel @Inject constructor(
                         loading = false,
                         refreshing = false,
                         policies = policyFamilyRows(families, defaultFamilyId, overview),
+                        error = null,
                     )
                 },
                 onFailure = {
+                    if (quiet) return@fold
                     _state.value = _state.value.copy(
                         loading = false,
                         refreshing = false,
@@ -205,6 +214,7 @@ fun PoliciesListScreen(
         vm.reload()
         onPauseOrDispose { }
     }
+    RereadWhileShown(!creating) { vm.reread() }
     if (creating) {
         PrivacyPolicyCreateScreen(
             onClose = { creating = false },
