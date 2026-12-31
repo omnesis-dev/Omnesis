@@ -46,6 +46,7 @@ export const shell = {
   "shell.convos.empty": "会話はまだありません。",
   "shell.convos.untitled": "（無題）",
   "shell.convos.unreadSr": "未読。 ",
+  "shell.convos.workingSr": "回答を作成中。 ",
   "shell.convos.pinned": "ピン留め",
   "shell.convos.options": "会話のオプション",
   "shell.convos.pin": "ピン留め",

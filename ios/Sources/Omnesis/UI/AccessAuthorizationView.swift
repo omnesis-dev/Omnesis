@@ -37,6 +37,8 @@ struct AccessAuthorizationSheet: View {
     @State private var step = AccessFlowStep.permissions
     @State private var policyText: AccessPolicyTextRoute?
     @State private var outcome: AccessAuthorizationOutcome?
+    /// The approved agent on its way to being connected.
+    @State private var signIn: AccessSignInFollower?
     /// The waiting request this sheet was opened for, when it was opened from
     /// the overview rather than from a code. Cleared when that request can no
     /// longer be read, so the sheet falls back to asking for a code.
@@ -77,6 +79,7 @@ struct AccessAuthorizationSheet: View {
         _actionError = State(initialValue: state.actionError)
         _actionChoiceRefresh = State(initialValue: state.actionChoiceRefresh)
         _outcome = State(initialValue: state.outcome)
+        _signIn = State(initialValue: mode == .success ? AccessSignInFollower(AccessApprovedAgent(before: overview)) : nil)
     }
 
     /// The code form as it stands once a lookup has failed: what a sheet
@@ -106,8 +109,14 @@ struct AccessAuthorizationSheet: View {
                 AccessAuthorizationOutcomeContent(
                     outcome: outcome,
                     clientName: request?.clientName,
+                    signIn: signIn?.progress ?? .unconfirmed,
                     onDone: { dismiss() }
                 )
+                .rereadsWhileShown(every: .seconds(3), enabled: signIn.map { !$0.settled } ?? false) {
+                    let overview = try? await store.access?.overview()
+                    guard !Task.isCancelled else { return }
+                    signIn?.receive(overview)
+                }
             } else if let request, let level {
                 decisionView(request: request, level: level)
             } else {
@@ -462,12 +471,12 @@ extension AccessAuthorizationSheet {
         do {
             try await client.decide(approvalId: request.approvalId, decision: decision)
             deciding = false
-            outcome = approve ? .approved : .denied
+            finish(approve: approve, decision: decision, overview: level.overview)
         } catch {
             let current = await lookupAgain(client: client, requestId: request.id)
             if let current, accessAuthorizationDecisionWasRecorded(status: current.request.status, approve: approve) {
                 deciding = false
-                outcome = approve ? .approved : .denied
+                finish(approve: approve, decision: decision, overview: level.overview)
                 return
             }
             if accessAuthorizationIsTerminalError(error) {
@@ -488,6 +497,15 @@ extension AccessAuthorizationSheet {
             actionError = error
             deciding = false
         }
+    }
+
+    private func finish(approve: Bool, decision: AccessAuthorizationDecision, overview: AccessOverview) {
+        if approve {
+            var replaced: String?
+            if case .approve(.replaceConnection(let id, _)) = decision { replaced = id }
+            signIn = AccessSignInFollower(AccessApprovedAgent(before: overview, connectionId: replaced))
+        }
+        outcome = approve ? .approved : .denied
     }
 
     private var normalizedCode: String {

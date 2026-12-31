@@ -438,6 +438,8 @@ export const settings = {
   "settings.models.enabled": "有効",
   "settings.models.configuredUnavailable": "設定済みですが利用不可",
   "settings.models.needsAttention": "要確認",
+  "settings.models.starting": "起動中",
+  "settings.models.startingModel": "{using} を起動中",
   "settings.models.notConfigured": "未設定",
   "settings.models.localSetup.downloading": "セットアップ中 · {done}/{total}",
   "settings.models.localSetup.retrying": "{model}をセットアップ中 · まもなく再試行します",

@@ -149,6 +149,8 @@ data class AccessAuthorizationUiState(
     val levelNameTaken: Boolean = false,
     val deciding: Boolean = false,
     val completion: AccessAuthorizationCompletion? = null,
+    /** The approved agent on its way to being connected; null for a request that was already decided when it opened. */
+    val signIn: AccessSignInFollower? = null,
     val revision: Long = 0,
     val step: AccessAuthorizationStep = AccessAuthorizationStep.PERMISSIONS,
     val form: AccessAuthorizationForm? = null,
@@ -213,6 +215,8 @@ class AccessAuthorizationViewModel @Inject constructor(
     private var lookupJob: Job? = null
     private var policyJob: Job? = null
     private var authorizationKey: AccessLookupKey? = null
+    /** The gateway the approval was given to, which alone can say how its agent is doing. */
+    private var approvedPairing: AccessAuthorizationPairingIdentity? = null
     private var authorizationPairing: AccessAuthorizationPairingIdentity? = null
     private var handledLaunchNonce: Long? = null
 
@@ -421,6 +425,15 @@ class AccessAuthorizationViewModel @Inject constructor(
             return
         }
         _state.update { it.copy(deciding = true, actionError = null, levelNameTaken = false) }
+        val pairing = authorizationPairing
+        fun settle(completion: AccessAuthorizationCompletion) {
+            val before = state.value.overview
+            complete(completion)
+            if (completion != AccessAuthorizationCompletion.APPROVED || before == null) return
+            approvedPairing = pairing
+            val replaced = (selection as? AccessAuthorizationSelection.ReplaceConnection)?.connectionId
+            _state.update { it.copy(signIn = AccessSignInFollower(before, replaced)) }
+        }
         viewModelScope.launch {
             val decision = if (approve) {
                 AccessAuthorizationDecision.Approve(requireNotNull(selection))
@@ -429,7 +442,7 @@ class AccessAuthorizationViewModel @Inject constructor(
             }
             try {
                 gateway.decide(request.approvalId, decision, authorizationPairing)
-                complete(if (approve) AccessAuthorizationCompletion.APPROVED else AccessAuthorizationCompletion.DENIED)
+                settle(if (approve) AccessAuthorizationCompletion.APPROVED else AccessAuthorizationCompletion.DENIED)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -437,9 +450,22 @@ class AccessAuthorizationViewModel @Inject constructor(
                 // lost after the gateway commits the decision, and a request still pending
                 // carries the connection proposal a stale refusal is rebuilt from.
                 val current = currentLookup(request)
-                decisionOutcome(current?.request)?.let(::complete) ?: handleDecisionFailure(error, current)
+                decisionOutcome(current?.request)?.let(::settle) ?: handleDecisionFailure(error, current)
             }
         }
+    }
+
+    /** Reads once more whether the approved agent has signed in. */
+    internal suspend fun followSignIn() {
+        val followed = state.value.signIn ?: return
+        val overview = try {
+            gateway.overview(approvedPairing)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+        _state.update { if (it.signIn == followed) it.copy(signIn = followed.receiving(overview)) else it }
     }
 
     /**

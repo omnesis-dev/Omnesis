@@ -170,7 +170,7 @@ struct GatewaySettingsCopyRow: View {
                         .foregroundStyle(isCode ? Theme.textSecondary : Theme.textPrimary)
                 }
                 Text(text)
-                    .font(isCode ? .title2.monospaced().weight(.semibold) : .footnote.monospaced())
+                    .font(isCode ? .title2.monospaced() : .footnote.monospaced())
                     .foregroundStyle(label == nil || isCode ? Theme.textPrimary : Theme.textSecondary)
                     .textSelection(.enabled)
             }

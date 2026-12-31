@@ -453,6 +453,8 @@ export const settings = {
   "settings.models.enabled": "Включено",
   "settings.models.configuredUnavailable": "Настроено, но недоступно",
   "settings.models.needsAttention": "Требует внимания",
+  "settings.models.starting": "Запускается",
+  "settings.models.startingModel": "Запускается {using}",
   "settings.models.notConfigured": "Не настроено",
   "settings.models.localSetup.downloading": "Настройка · {done} из {total}",
   "settings.models.localSetup.retrying": "Настройка {model} · скоро новая попытка",

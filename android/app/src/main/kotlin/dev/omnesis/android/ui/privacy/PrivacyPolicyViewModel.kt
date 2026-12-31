@@ -98,7 +98,20 @@ class PrivacyPolicyViewModel @Inject constructor(
     private var versionsGeneration = 0L
 
     /** Reads the policy, now and each time the screen resumes. A draft stays over whatever it says. */
-    fun load() {
+    fun load() = load(quiet = false)
+
+    /**
+     * Keeps the policy current while it is read or edited. A read that fails says nothing: the text was read a
+     * moment ago. It pauses on a review and on one version, since what is saved from there is what the owner
+     * compared, and the gateway refuses it over a newer text.
+     */
+    fun reread() {
+        val shown = _state.value
+        if (shown.policy == null || shown.page == PrivacyPolicyPage.REVIEW || shown.page == PrivacyPolicyPage.VERSION) return
+        load(quiet = true)
+    }
+
+    private fun load(quiet: Boolean) {
         val familyId = _state.value.familyId
         if (familyId == null) {
             _state.update { it.copy(loading = false, error = MissingPolicyFamilyException()) }
@@ -116,11 +129,14 @@ class PrivacyPolicyViewModel @Inject constructor(
             if (request == generation) {
                 read.fold(
                     onSuccess = { fresh ->
+                        val shown = _state.value
+                        val versionsAreOld = shown.versions != null && shown.policy?.revision != fresh.revision
                         val saved = drafts[address.orEmpty(), familyId] ?: restoredDraft(familyId)
                         _state.update { it.showing(fresh).copy(loading = false, error = null, draft = it.draft ?: saved) }
                         settleDraft()
+                        if (versionsAreOld) loadVersions()
                     },
-                    onFailure = { failure -> _state.update { it.copy(loading = false, error = failure) } },
+                    onFailure = { failure -> if (!quiet) _state.update { it.copy(loading = false, error = failure) } },
                 )
             }
             val allowed = editability.await()

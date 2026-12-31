@@ -21,6 +21,7 @@ struct AccessConnectionView: View {
     @State private var problem: String?
     @State private var hostOpen = false
     @State private var binding = false
+    @State private var policy: AccessPolicyTextRoute?
     private let previewLogo: UIImage?
 
     init(
@@ -75,6 +76,7 @@ struct AccessConnectionView: View {
                 }
             }
         }
+        .navigationDestination(item: $policy) { PrivacyPolicyScreen(familyId: $0.familyId, name: $0.name) }
         .navigationDestination(isPresented: $hostOpen) {
             if let detail, let hosts {
                 AccessHostView(connection: detail, overview: overview, identity: hosts) { await loadHosts() }
@@ -117,6 +119,12 @@ struct AccessConnectionView: View {
                         .frame(minHeight: Theme.tapTarget)
                         .accessibilityLabel(String(localized: "Move to another access level"))
                 }
+            }
+            if let reviewed = accessReviewingPolicy(rules: detail.grant.rules, in: overview) {
+                GroupedOpenRow(title: String(localized: "Privacy policy"), caption: reviewed.name.map(privacyPolicyDisplayName)) {
+                    policy = .init(familyId: reviewed.id, name: reviewed.name)
+                }
+                .accessibilityIdentifier("access.connection.policy")
             }
         }
         .groupedRows()

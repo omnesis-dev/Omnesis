@@ -45,6 +45,7 @@ import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.RereadWhileShown
 import dev.omnesis.android.ui.settings.gateway.BarAction
 import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
@@ -90,6 +91,7 @@ fun PrivacyPolicyScreen(
         vm.load()
         onPauseOrDispose { }
     }
+    RereadWhileShown { vm.reread() }
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
     BackHandler(enabled = state.page != PrivacyPolicyPage.READ) { vm.back() }
     val actions = remember(vm, onBack, onOpenSettings) {

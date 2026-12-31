@@ -46,6 +46,7 @@ export const shell = {
   "shell.convos.empty": "Aucune conversation pour l’instant.",
   "shell.convos.untitled": "(sans titre)",
   "shell.convos.unreadSr": "Non lue. ",
+  "shell.convos.workingSr": "Réponse en cours de rédaction. ",
   "shell.convos.pinned": "Épinglées",
   "shell.convos.options": "Options de la conversation",
   "shell.convos.pin": "Épingler",

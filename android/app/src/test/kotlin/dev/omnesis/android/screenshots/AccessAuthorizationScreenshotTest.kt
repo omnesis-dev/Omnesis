@@ -38,6 +38,8 @@ import dev.omnesis.android.ui.access.AccessAuthorizationContent
 import dev.omnesis.android.ui.access.AccessPolicyPreview
 import dev.omnesis.android.ui.access.AccessPolicySheetBody
 import dev.omnesis.android.ui.access.AccessAuthorizationCompletion
+import dev.omnesis.android.ui.access.AccessSignInFollower
+import dev.omnesis.android.ui.access.AccessSignInProgress
 import dev.omnesis.android.ui.access.AccessAuthorizationForm
 import dev.omnesis.android.ui.access.AccessAuthorizationStep
 import dev.omnesis.android.ui.access.AccessAuthorizationUiState
@@ -81,13 +83,20 @@ class AccessAuthorizationScreenshotTest {
         ))
     }
 
-    @Test fun approval_confirmation_light() = capture("access_authorization_approved_light", false) {
-        content(readyState().copy(completion = AccessAuthorizationCompletion.APPROVED))
-    }
+    private fun approved(progress: AccessSignInProgress) =
+        readyState().copy(completion = AccessAuthorizationCompletion.APPROVED, signIn = AccessSignInFollower(null, emptySet(), progress))
 
-    @Test fun approval_confirmation_dark() = capture("access_authorization_approved_dark", true) {
-        content(readyState().copy(completion = AccessAuthorizationCompletion.APPROVED))
-    }
+    @Test fun approval_confirmation_light() = capture("access_authorization_approved_light", false) { content(approved(AccessSignInProgress.Waiting)) }
+
+    @Test fun approval_confirmation_dark() = capture("access_authorization_approved_dark", true) { content(approved(AccessSignInProgress.Waiting)) }
+
+    @Test fun approval_signed_in_light() = capture("access_authorization_signed_in_light", false) { content(approved(AccessSignInProgress.SignedIn)) }
+
+    @Test fun approval_reached_dark() =
+        capture("access_authorization_reached_dark", true) { content(approved(AccessSignInProgress.Reached(1_772_400_000_000))) }
+
+    @Test fun approval_unconfirmed_light() =
+        capture("access_authorization_unconfirmed_light", false) { content(approved(AccessSignInProgress.Unconfirmed)) }
 
     @Test fun denial_confirmation_light() = capture("access_authorization_denied_light", false) {
         content(readyState().copy(completion = AccessAuthorizationCompletion.DENIED))

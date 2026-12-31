@@ -30,6 +30,8 @@
 // - `access/move-dialog.js` — `MoveConnectionDialog`.
 // - `access/pending-requests.js` — `PendingRequests`, the authorization
 //   requests still waiting on the owner.
+// - `access/sign-in-progress.js` — `SignInProgress`, what an approved agent
+//   still has to do before it is connected.
 // - `access/connect-dialog.js` — `ConnectAgentDialog`, the MCP server address
 //   and the short-code entry that opens a pending request for review.
 // - `access/host-agents.js` — `HostAgents`, the connections bound to an agent
@@ -77,6 +79,7 @@ import { LevelEditorPage, NewLevelPage } from "./access/level-editor.js";
 import { MoveConnectionDialog } from "./access/move-dialog.js";
 import { BackButton } from "./access/page-header.js";
 import { PendingRequests } from "./access/pending-requests.js";
+import { SignInProgress, approvedAgent, useSignInProgress } from "./access/sign-in-progress.js";
 import {
   hostedClientsHint,
   leadsWithLocalAddress,
@@ -265,17 +268,21 @@ export function AccessView({
   }
 
   useEffect(() => { refresh(); }, []);
-  // Only the inventory page follows the gateway; a detail page holds a review
-  // built from what it loaded, and its own reloads are the conflict path. A
-  // request arriving, or decided on a phone, is signalled, and the pending
-  // strip follows it at once; the slow read keeps the rest of the inventory —
-  // which no signal covers — current while the page is open.
-  usePortalSignal("access", () => { void refresh({ background: true }); }, { enabled: !detail });
+  // The inventory and an open level follow the gateway: a request arriving, or
+  // access changed on a phone or in another tab, is signalled, and the page
+  // re-reads at once; the slow read covers what no signal does. A request under
+  // review does not: it holds what it loaded, and its own reloads are the
+  // conflict path. Neither does a level being created, which nothing can change.
+  const following = !authorizationId && !newLevel;
+  usePortalSignal("access", () => { void refresh({ background: true }); }, { enabled: following });
   useVisiblePoll(
     () => { void refresh({ background: true }); },
     INVENTORY_REFRESH_MS,
-    { enabled: !detail },
+    { enabled: following },
   );
+  const signIn = useSignInProgress(() => refresh({ background: true }), { enabled: !detail });
+  // What the page says next takes the place of an earlier approval's progress.
+  useEffect(() => { if (notice) signIn.follow(null); }, [notice]);
   // An address whose trusted certificate is on its way is looked at again
   // often, so the agents it blocks open up as soon as the certificate lands.
   const certificateArriving = overview.oauth?.resources?.some((entry) => entry.certificatePending === true) ?? false;
@@ -343,7 +350,7 @@ export function AccessView({
    * change is what clears it — so nothing in between reads as the request
    * having gone missing. The list is re-read after the route is replaced.
    */
-  async function finishDecision(decision) {
+  async function finishDecision(decision, { replaces = null } = {}) {
     const completingRequest = pending?.request ?? null;
     if (
       (decision === "approve" || decision === "deny") &&
@@ -362,14 +369,19 @@ export function AccessView({
       }
       return;
     }
+    if (decision === "approve") {
+      setNotice("");
+      signIn.follow(approvedAgent(overview, replaces));
+      replaceRoute(ACCESS_ROUTE);
+      await refresh();
+      return;
+    }
     setNotice(
-      decision === "approve"
-        ? t("access.view.approvedNotice")
-        : decision === "deny"
-          ? t("access.view.deniedNotice")
-          : decision === "expired"
-            ? t("access.view.expiredNotice")
-            : t("access.view.resolvedElsewhereNotice"),
+      decision === "deny"
+        ? t("access.view.deniedNotice")
+        : decision === "expired"
+          ? t("access.view.expiredNotice")
+          : t("access.view.resolvedElsewhereNotice"),
     );
     replaceRoute(ACCESS_ROUTE);
     await refresh();
@@ -675,6 +687,7 @@ export function AccessView({
   return html`
     <div class="access-view">
       ${notice && html`<p class="access-notice" role="status" tabindex="-1" ref=${noticeRef}>${notice}</p>`}
+      ${!notice && signIn.progress ? html`<${SignInProgress} progress=${signIn.progress} noticeRef=${noticeRef} />` : null}
       <header class="access-header">
         <div>
           <h2 ref=${accessHeadingRef} tabIndex="-1">${t("access.view.title")}</h2>

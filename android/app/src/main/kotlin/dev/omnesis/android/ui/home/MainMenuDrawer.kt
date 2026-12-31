@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
+import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ConversationSummary
@@ -121,6 +122,8 @@ fun MainMenuDrawer(
     currentRoute: String?,
     conversations: List<ConversationSummary>,
     conversationsLoading: Boolean,
+    /** Conversations whose answer is being written. */
+    answeringConversations: Set<String> = emptySet(),
     conversationsPaging: CursorPagingState = CursorPagingState(),
     conversationsError: String? = null,
     conversationActionError: String? = null,
@@ -339,6 +342,7 @@ fun MainMenuDrawer(
                         snippet = c.match?.snippet?.takeIf { conversationSearch.isActive && it.isNotBlank() },
                         pinned = c.pinned,
                         unread = c.unread,
+                        answering = c.sessionId in answeringConversations,
                         onClick = { onResumeConversation(c.sessionId) },
                         onDelete = if (c.deletable) {
                             { onDeleteConversation(c.sessionId) }
@@ -688,6 +692,8 @@ private fun ConversationDrawerRow(
     snippet: String?,
     pinned: Boolean,
     unread: Boolean,
+    /** Its answer is being written, which the row shows in place of the unread dot. */
+    answering: Boolean,
     onClick: () -> Unit,
     /** Null for a conversation the gateway will not delete, which leaves the item out. */
     onDelete: (() -> Unit)?,
@@ -715,7 +721,14 @@ private fun ConversationDrawerRow(
             // An indicator gutter, present on every row so the titles share one
             // left edge whether or not the row is unread.
             Box(Modifier.width(14.dp), contentAlignment = Alignment.CenterStart) {
-                if (unread) {
+                if (answering) {
+                    val label = stringResource(R.string.conversations_answering)
+                    OmSpinner(
+                        Modifier.size(10.dp).semantics { contentDescription = label },
+                        color = colors.accent,
+                        strokeWidth = 1.5.dp,
+                    )
+                } else if (unread) {
                     Box(
                         Modifier
                             .size(6.dp)

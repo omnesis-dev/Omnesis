@@ -347,10 +347,14 @@
     <string name="access_auth_policy_sheet_untitled">Policy sulla privacy</string>
     <string name="access_auth_policy_sheet_note">Le risposte a questo agente vengono verificate secondo questa policy prima di essere rilasciate.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Accesso concesso</string>
+    <string name="access_sign_in_waiting_title">Autorizzazione salvata. Completa l\'accesso dal tuo assistente.</string>
+    <string name="access_sign_in_waiting_body">Torna alla sua finestra di accesso. Inizia lì una nuova conversazione e chiedigli di usare Omnesis.</string>
+    <string name="access_sign_in_connected_title">Connesso</string>
+    <string name="access_sign_in_signed_in_body">Inizia lì una nuova conversazione e chiedigli di usare Omnesis.</string>
+    <string name="access_sign_in_reached_body">Ha raggiunto la tua libreria l\'ultima volta il %1$s. Questo conferma una connessione, non una risposta né che l\'assistente sia online.</string>
+    <string name="access_sign_in_unconfirmed_title">Autorizzazione salvata</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis non ha potuto confermare se l\'assistente ha effettuato l\'accesso. Completa nella sua finestra di accesso, se è ancora aperta.</string>
     <string name="access_auth_completion_denied_title">Richiesta rifiutata</string>
-    <string name="access_auth_completion_approved_named">%1$s può ora completare la connessione.</string>
-    <string name="access_auth_completion_approved_unnamed">L\'app richiedente può ora completare la connessione.</string>
     <string name="access_auth_completion_denied_named">Nessun accesso è stato concesso a %1$s.</string>
     <string name="access_auth_completion_denied_unnamed">Nessun accesso è stato concesso all\'app richiedente.</string>
 
@@ -413,6 +417,7 @@
     <string name="watch_instruction_change_already_decided">Su questa modifica è già stata presa una decisione.</string>
     <string name="watch_instruction_change_superseded">Nel frattempo l\'agente ha chiesto un\'altra modifica. Questa è quella in attesa ora.</string>
     <string name="watch_instruction_change_not_saved">Non è stato possibile salvare la tua decisione. Aggiorna e riprova.</string>
+    <string name="watch_instruction_change_unread">Non è stato possibile caricare le istruzioni del monitoraggio.</string>
     <string name="privacy_watch_instruction_change_title">%1$s vuole cambiare cosa fa un watch quando si attiva</string>
     <string name="privacy_watch_waiting_for_you">Ti aspetta</string>
     <plurals name="privacy_watches_waiting">
@@ -1557,6 +1562,7 @@
     <string name="document_date_after">dopo</string>
     <string name="document_date_since">dal</string>
     <string name="document_date_until">fino al</string>
+    <string name="conversations_answering">Risposta in corso di scrittura</string>
     <string name="conversations_search">Cerca conversazioni</string>
     <string name="conversations_search_clear">Cancella ricerca</string>
     <string name="conversations_searching">Ricerca…</string>
@@ -2443,6 +2449,7 @@
     <string name="models_health_footer">Questo avviso scompare dopo una richiesta riuscita o quando cambia il modello.</string>
     <string name="models_in_use">In uso</string>
     <string name="models_unavailable">Non disponibile</string>
+    <string name="models_starting">Avvio in corso</string>
     <string name="models_recently_used">Usati di recente</string>
     <string name="models_providers">Provider</string>
     <string name="models_no_providers">Ancora niente può farlo. Aggiungi un backend o installa un modello locale.</string>
@@ -2644,4 +2651,5 @@
     <string name="outside_ai_confirm_many">%1$s riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
     <string name="outside_ai_allow">Consenti</string>
     <string name="outside_ai_save_failed">Omnesis non è riuscito a salvare questa scelta. Riprova.</string>
+    <string name="document_timeline_failed">Impossibile caricare la cronologia</string>
 </resources>

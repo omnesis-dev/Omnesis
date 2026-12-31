@@ -95,6 +95,8 @@ export const es = {
   "watches.instructions.changeLede": "Pedido {when}. Hasta que lo apruebes, las activaciones siguen usando las instrucciones actuales.",
   "watches.instructions.changeTitle": "{agent} quiere cambiar lo que pasa cuando se activa este watch",
   "watches.instructions.decideFailed": "No se pudo guardar tu decisión.",
+  "watches.instructions.superseded": "El agente pidió otro cambio después. Este es el que está pendiente.",
+  "watches.instructions.alreadyDecided": "Este cambio ya se había decidido.",
   "watches.instructions.loadFailed": "No se pudieron cargar las instrucciones del watch.",
   "watches.estimate.rarely": "Rara vez: no se habría activado en el historial reciente.",
   "watches.needsApproval.short": "Por aprobar",

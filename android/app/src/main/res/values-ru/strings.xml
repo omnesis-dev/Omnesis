@@ -359,10 +359,14 @@
     <string name="access_auth_policy_sheet_untitled">Политика конфиденциальности</string>
     <string name="access_auth_policy_sheet_note">Ответы этому агенту проверяются по этой политике перед выдачей.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Доступ предоставлен</string>
+    <string name="access_sign_in_waiting_title">Разрешение сохранено. Завершите вход в своём ассистенте.</string>
+    <string name="access_sign_in_waiting_body">Вернитесь в его окно входа. Начните там новый разговор и попросите его использовать Omnesis.</string>
+    <string name="access_sign_in_connected_title">Подключено</string>
+    <string name="access_sign_in_signed_in_body">Начните там новый разговор и попросите ассистента использовать Omnesis.</string>
+    <string name="access_sign_in_reached_body">Последнее обращение к вашей библиотеке: %1$s. Это подтверждает подключение, но не ответ и не то, что ассистент сейчас в сети.</string>
+    <string name="access_sign_in_unconfirmed_title">Разрешение сохранено</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis не удалось подтвердить, что ассистент вошёл. Завершите вход в его окне, если оно ещё открыто.</string>
     <string name="access_auth_completion_denied_title">Запрос отклонён</string>
-    <string name="access_auth_completion_approved_named">%1$s теперь может завершить подключение.</string>
-    <string name="access_auth_completion_approved_unnamed">Запрашивающее приложение теперь может завершить подключение.</string>
     <string name="access_auth_completion_denied_named">%1$s: доступ не предоставлен.</string>
     <string name="access_auth_completion_denied_unnamed">Запрашивающему приложению доступ не предоставлен.</string>
 
@@ -429,6 +433,7 @@
     <string name="watch_instruction_change_already_decided">Решение по этому изменению уже принято.</string>
     <string name="watch_instruction_change_superseded">С тех пор агент запросил другое изменение. Вот что ждёт сейчас.</string>
     <string name="watch_instruction_change_not_saved">Не удалось сохранить ваше решение. Обновите и попробуйте ещё раз.</string>
+    <string name="watch_instruction_change_unread">Не удалось загрузить инструкции Watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s хочет изменить то, что делает Watch при срабатывании</string>
     <string name="privacy_watch_waiting_for_you">Ждёт вас</string>
     <plurals name="privacy_watches_waiting">
@@ -1591,6 +1596,7 @@
     <string name="document_date_after">после</string>
     <string name="document_date_since">с</string>
     <string name="document_date_until">по</string>
+    <string name="conversations_answering">Пишется ответ</string>
     <string name="conversations_search">Поиск по беседам</string>
     <string name="conversations_search_clear">Очистить поиск</string>
     <string name="conversations_searching">Поиск…</string>
@@ -2527,6 +2533,7 @@
     <string name="models_health_footer">Предупреждение исчезнет после успешного запроса или смены модели.</string>
     <string name="models_in_use">Используется</string>
     <string name="models_unavailable">Недоступна</string>
+    <string name="models_starting">Запускается</string>
     <string name="models_recently_used">Недавно использованные</string>
     <string name="models_providers">Провайдеры</string>
     <string name="models_no_providers">Пока нечему выполнять эту задачу. Добавьте бэкенд или установите локальную модель.</string>
@@ -2731,4 +2738,5 @@
     <string name="outside_ai_confirm_many">%1$s будут получать из вашей библиотеки то, что нужно для их работы.</string>
     <string name="outside_ai_allow">Разрешить</string>
     <string name="outside_ai_save_failed">Не удалось сохранить этот выбор. Повторите попытку.</string>
+    <string name="document_timeline_failed">Не удалось загрузить хронологию</string>
 </resources>

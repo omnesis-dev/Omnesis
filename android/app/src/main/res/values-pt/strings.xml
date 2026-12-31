@@ -347,10 +347,14 @@
     <string name="access_auth_policy_sheet_untitled">Política de privacidade</string>
     <string name="access_auth_policy_sheet_note">As respostas a este agente são revisadas com esta política antes de serem liberadas.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Acesso concedido</string>
+    <string name="access_sign_in_waiting_title">Permissão salva. Termine de entrar pelo seu assistente.</string>
+    <string name="access_sign_in_waiting_body">Volte à janela de login dele. Comece uma nova conversa lá e peça que use o Omnesis.</string>
+    <string name="access_sign_in_connected_title">Conectado</string>
+    <string name="access_sign_in_signed_in_body">Comece uma nova conversa lá e peça que use o Omnesis.</string>
+    <string name="access_sign_in_reached_body">Ele acessou sua biblioteca pela última vez em %1$s. Isso confirma uma conexão, não uma resposta nem que o assistente esteja on-line.</string>
+    <string name="access_sign_in_unconfirmed_title">Permissão salva</string>
+    <string name="access_sign_in_unconfirmed_body">O Omnesis não conseguiu confirmar se o assistente entrou. Termine na janela de login dele, se ela ainda estiver aberta.</string>
     <string name="access_auth_completion_denied_title">Pedido recusado</string>
-    <string name="access_auth_completion_approved_named">%1$s já pode concluir a conexão.</string>
-    <string name="access_auth_completion_approved_unnamed">O app solicitante já pode concluir a conexão.</string>
     <string name="access_auth_completion_denied_named">Nenhum acesso foi concedido a %1$s.</string>
     <string name="access_auth_completion_denied_unnamed">Nenhum acesso foi concedido ao app solicitante.</string>
 
@@ -413,6 +417,7 @@
     <string name="watch_instruction_change_already_decided">Esta alteração já foi decidida.</string>
     <string name="watch_instruction_change_superseded">O agente pediu outra alteração depois. É esta que aguarda agora.</string>
     <string name="watch_instruction_change_not_saved">Não foi possível salvar sua decisão. Atualize e tente de novo.</string>
+    <string name="watch_instruction_change_unread">Não foi possível carregar as instruções do Watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s quer mudar o que um Watch faz ao disparar</string>
     <string name="privacy_watch_waiting_for_you">Esperando você</string>
     <plurals name="privacy_watches_waiting">
@@ -1567,6 +1572,7 @@
     <string name="document_date_after">depois</string>
     <string name="document_date_since">desde</string>
     <string name="document_date_until">até</string>
+    <string name="conversations_answering">Resposta sendo escrita</string>
     <string name="conversations_search">Buscar conversas</string>
     <string name="conversations_search_clear">Limpar busca</string>
     <string name="conversations_searching">Buscando…</string>
@@ -2453,6 +2459,7 @@
     <string name="models_health_footer">Este aviso some depois de uma solicitação bem-sucedida ou quando o modelo muda.</string>
     <string name="models_in_use">Em uso</string>
     <string name="models_unavailable">Indisponível</string>
+    <string name="models_starting">Iniciando</string>
     <string name="models_recently_used">Usados recentemente</string>
     <string name="models_providers">Provedores</string>
     <string name="models_no_providers">Nada consegue fazer isso ainda. Adicione um backend ou instale um modelo local.</string>
@@ -2654,4 +2661,5 @@
     <string name="outside_ai_confirm_many">%1$s receberão da sua biblioteca o que precisam para o trabalho.</string>
     <string name="outside_ai_allow">Permitir</string>
     <string name="outside_ai_save_failed">O Omnesis não conseguiu salvar esta escolha. Tente novamente.</string>
+    <string name="document_timeline_failed">Não foi possível carregar a linha do tempo</string>
 </resources>

@@ -11,6 +11,7 @@ import { renderAvatar } from "../lib/person-card.js";
 import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { LoadMore } from "../components/load-more.js";
+import { PageState } from "../components/page-state.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 
 /**
@@ -367,7 +368,7 @@ export function MergeCandidatesView() {
       `}
 
       ${page.loading && html`<${Loading} variant="people" label=${t("content.mergeCand.loading")} />`}
-      ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
+      ${page.error && html`<${PageState} title=${t("content.mergeCand.loadError")} error=${page.error} onRetry=${page.reload} />`}
 
       ${page.loaded && clusters.length === 0 && html`
         <div class="pc-empty-state">

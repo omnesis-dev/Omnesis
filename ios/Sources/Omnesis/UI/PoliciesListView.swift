@@ -82,6 +82,7 @@ struct PoliciesListView: View {
             guard !isPreview else { return }
             await load()
         }
+        .rereadsWhileShown(enabled: !isPreview && families != nil) { await load(quiet: true) }
         .onDisappear { loadGeneration += 1 }
         .toolbar {
             if editing == .allowed {
@@ -143,13 +144,14 @@ struct PoliciesListView: View {
         }
     }
 
-    private func load() async {
+    /// A `quiet` read that fails says nothing: the list on screen was read a moment ago.
+    private func load(quiet: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         guard let client = store.privacy else {
             if generation == loadGeneration {
                 loading = false
-                loadError = URLError(.cannotConnectToHost)
+                if !quiet { loadError = URLError(.cannotConnectToHost) }
             }
             return
         }
@@ -169,7 +171,7 @@ struct PoliciesListView: View {
             overview = reported ?? overview
             loadError = nil
         } catch {
-            if generation == loadGeneration {
+            if generation == loadGeneration, !quiet {
                 loadError = privacyRefreshFailure(previous: loadError, caught: error)
             }
         }

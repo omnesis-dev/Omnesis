@@ -133,6 +133,26 @@ describe("portal conversation list — unread", () => {
     );
   });
 
+  test("marks a conversation while its answer is being written, open or not", async () => {
+    // @ts-expect-error — portal modules are plain JS without sibling declarations.
+    const { setConversationWorking } = await import("./lib/working-conversations.js");
+    await act(async () => {
+      setConversationWorking("conv-open", true);
+      setConversationWorking("conv-unread", true);
+    });
+    expect(rowFor("conv-open").querySelector(".sidebar-convo-working")).not.toBeNull();
+    // The answer comes first: what it says is unread once it has ended.
+    expect(rowFor("conv-unread").querySelector(".sidebar-convo-working")).not.toBeNull();
+    expect(rowFor("conv-unread").querySelector(".sidebar-convo-unread")).toBeNull();
+    expect(rowFor("conv-unread").querySelector(".sr-only")?.textContent).toBe("Answer being written. ");
+    await act(async () => {
+      setConversationWorking("conv-open", false);
+      setConversationWorking("conv-unread", false);
+    });
+    expect(rowFor("conv-open").querySelector(".sidebar-convo-working")).toBeNull();
+    expect(rowFor("conv-unread").querySelector(".sidebar-convo-unread")).not.toBeNull();
+  });
+
   test("tells the gateway the open conversation is on screen", () => {
     expect(firstRenderMarks.length).toBeGreaterThan(0);
     const [path, init] = firstRenderMarks[0] as [string, { method: string; body: string }];

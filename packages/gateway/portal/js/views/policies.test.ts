@@ -20,6 +20,10 @@ const api = vi.hoisted(() => ({
   restoreNamedPrivacyPolicy: vi.fn(),
   updateNamedPrivacyPolicy: vi.fn(),
 }));
+const signals = vi.hoisted(() => ({ emit: (_topic: string | null) => {} }));
+vi.mock("../lib/portal-signals.js", async (importOriginal) =>
+  (await import("../lib/portal-signals-fake.js")).mockPortalSignals(await importOriginal(), signals));
+
 const router = vi.hoisted(() => ({ navigate: vi.fn(), replaceRoute: vi.fn() }));
 
 vi.mock("../api.js", () => api);
@@ -205,7 +209,7 @@ describe("PoliciesView", () => {
     await mount();
     // The page-level error already says what happened. Saying "no policy
     // exists" here would be a falsehood about a safety control.
-    expect(host.querySelector(".access-error")?.textContent).toContain("Gateway unavailable.");
+    expect(host.querySelector(".portal-load-failure")?.textContent).toContain("Gateway unavailable.");
     expect(host.querySelector(".access-policy-empty")).toBeNull();
     expect(host.querySelector(".access-policy-table")).toBeNull();
     expect(newPolicyButton().disabled).toBe(true);
@@ -308,8 +312,27 @@ describe("PoliciesView", () => {
     api.getAccessOverview.mockRejectedValue({ status: 404 });
     await mount();
 
-    const message = host.querySelector(".access-error")?.textContent ?? "";
-    expect(message).toMatch(/policies could not be loaded/i);
-    expect(message).not.toMatch(/code/i);
+    const failure = host.querySelector(".portal-load-failure")!;
+    expect(failure.textContent).toMatch(/policies could not be loaded/i);
+    expect(failure.textContent).not.toMatch(/code/i);
+
+    api.getAccessOverview.mockResolvedValue({ principals: [], oauth: null, policyFamilies: [] });
+    await act(async () => { failure.querySelector("button")!.click(); });
+    expect(host.querySelector(".portal-load-failure")).toBeNull();
+    expect(host.querySelector(".access-policy-empty")).not.toBeNull();
+  });
+
+  test("reads the open list again when access changes, and keeps it when that fails", async () => {
+    await mount();
+    expect(host.querySelector(".access-policy-table")).toBeNull();
+    api.getAccessOverview.mockResolvedValue({
+      principals: [], oauth: null, policyFamilies: [{ id: "policy-new", name: "Fictional work", currentRevision: "r1" }],
+    });
+    await act(async () => { signals.emit("access"); });
+    expect(host.querySelector(".access-policy-table")?.textContent).toContain("Fictional work");
+    api.getAccessOverview.mockRejectedValue(new Error("offline"));
+    await act(async () => { signals.emit("access"); });
+    expect(host.querySelector(".access-policy-table")?.textContent).toContain("Fictional work");
+    expect(host.querySelector(".portal-load-failure")).toBeNull();
   });
 });

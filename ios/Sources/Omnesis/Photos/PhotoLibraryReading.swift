@@ -44,8 +44,9 @@ public protocol PhotoLibraryReading: Sendable {
     /// total a sync shows while it walks the library.
     func assetCount() async -> Int
 
-    /// Every asset's stable external id currently in the library — the
-    /// whole-library snapshot for the periodic reconcile-deletion pass.
+    /// Every asset currently in the library, as its local identifier and the
+    /// external id PhotoKit gives it now — the whole-library snapshot for the
+    /// periodic reconcile-deletion pass.
     func fetchCompleteSnapshot() async -> PhotoLibrarySnapshot
 
     /// Run the analyzer suite for `tier` against one asset and return
@@ -54,7 +55,7 @@ public protocol PhotoLibraryReading: Sendable {
 }
 
 public enum PhotoLibrarySnapshot: Sendable, Equatable {
-    case complete(externalIds: [String])
+    case complete(externalIds: [String: String])
     case incomplete(access: PhotosAccessState)
 }
 

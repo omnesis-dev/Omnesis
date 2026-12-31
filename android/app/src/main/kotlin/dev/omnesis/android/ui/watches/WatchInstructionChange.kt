@@ -85,9 +85,32 @@ data class WatchInstructionChangeUi(
     val decided: WatchInstructionsDecision? = null,
     /** The watch's page in the gateway's portal, offered where only the portal decides. */
     val portalUrl: String? = null,
+    /** The instructions could not be read, so whether a change waits is not known. */
+    val unread: Boolean = false,
 ) {
     /** Whether the card has anything to show. */
-    val visible: Boolean get() = state.change != null || decided != null || message != null
+    val visible: Boolean get() = state.change != null || decided != null || message != null || unread
+
+    /**
+     * The card after a read. A decision names the change on screen by its id, so when another one waits now, or
+     * none does, the card says so.
+     */
+    internal fun reading(loaded: WatchInstructionsState): WatchInstructionChangeUi {
+        val shown = state.change?.id
+        val latest = loaded.change?.id
+        return copy(
+            state = loaded,
+            stepUpRequired = loaded.change?.stepUpRequired ?: false,
+            unread = false,
+            message = when {
+                shown == latest -> message
+                shown == null -> null
+                latest == null -> WatchInstructionsNotice.AlreadyDecided
+                else -> WatchInstructionsNotice.Superseded
+            },
+            decided = decided.takeIf { shown == latest || latest == null },
+        )
+    }
 }
 
 /** What the card says beside the change, put into words when it is shown. */
@@ -214,7 +237,8 @@ private fun WatchInstructionsNotice.text(): String = when (this) {
 
 /**
  * Reads a watch's instructions and decides a change waiting on it. Absent instructions (a watch
- * no connected app keeps, or a gateway without them) leave the card empty and say nothing.
+ * no connected app keeps, or a gateway without them) leave the card empty and say nothing; ones that
+ * could not be read say so.
  */
 @HiltViewModel
 class WatchInstructionChangeViewModel @Inject constructor(
@@ -240,29 +264,31 @@ class WatchInstructionChangeViewModel @Inject constructor(
     }
 
     fun load() {
+        viewModelScope.launch { read() }
+    }
+
+    internal suspend fun read() {
         if (_state.value?.deciding != null) return
         val current = ++generation
-        viewModelScope.launch {
-            val gateway = session.session ?: return@launch
-            val loaded = try {
-                gateway.watches.instructions(watchId)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                // Nothing to decide on a watch the gateway keeps no instructions for; any other
-                // failure leaves the last answer standing.
-                if (current == generation && error is GatewayException.NotFound) _state.value = null
-                return@launch
+        val gateway = session.session ?: return
+        val loaded = try {
+            gateway.watches.instructions(watchId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            if (current != generation) return
+            // Nothing to decide on a watch the gateway keeps no instructions for; any other failure
+            // leaves the last answer standing.
+            if (error is GatewayException.NotFound) {
+                _state.value = null
+            } else if (_state.value == null) {
+                _state.value = WatchInstructionChangeUi(WatchInstructionsState(current = null, change = null), unread = true)
             }
-            if (current != generation) return@launch
-            val portalUrl = runCatching { session.requireSession().pairing }.getOrNull()
-                ?.let { watchPortalUrl(it.url, watchId) }
-            _state.value = (_state.value ?: WatchInstructionChangeUi(loaded)).copy(
-                state = loaded,
-                stepUpRequired = loaded.change?.stepUpRequired ?: false,
-                portalUrl = portalUrl,
-            )
+            return
         }
+        if (current != generation) return
+        val portalUrl = runCatching { session.requireSession().pairing }.getOrNull()?.let { watchPortalUrl(it.url, watchId) }
+        _state.value = (_state.value ?: WatchInstructionChangeUi(loaded)).reading(loaded).copy(portalUrl = portalUrl)
     }
 
     fun decide(decision: WatchInstructionsDecision) {
@@ -321,7 +347,20 @@ fun WatchInstructionChangeCard(
     agentName: String?,
     onDecide: (WatchInstructionsDecision) -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
 ) {
+    if (ui.unread) {
+        val retry = stringResource(R.string.gateway_settings_try_again)
+        RowGroup(modifier.testTag("watch-instruction-change-unread")) {
+            row {
+                GroupedContent {
+                    NoticeLine(Icons.Outlined.WarningAmber, stringResource(R.string.watch_instruction_change_unread), OmTheme.colors.warning)
+                }
+            }
+            action(retry, onClick = onRetry)
+        }
+        return
+    }
     val change = ui.state.change
     if (change == null) {
         SettledLine(ui, modifier)

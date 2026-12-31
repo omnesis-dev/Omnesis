@@ -734,6 +734,7 @@ fun HomeScaffold(
                 currentRoute = currentRoute,
                 conversations = agentState.conversations,
                 conversationsLoading = agentState.conversationsLoading,
+                answeringConversations = agentState.answeringConversations,
                 conversationsPaging = agentState.conversationsPaging,
                 conversationsError = agentState.conversationsError,
                 conversationActionError = agentState.conversationActionError,
@@ -1014,6 +1015,7 @@ fun HomeScaffold(
                 dev.omnesis.android.ui.access.AccessHomeScreen(
                     onClose = { nav.returnToSettings() },
                     onOpenApprovalHook = { nav.navigate(APPROVAL_HOOK_ROUTE) { launchSingleTop = true } },
+                    onOpenPolicy = openPolicy,
                     onOpenConnectivity = {
                         nav.navigate("$GATEWAY_SETTINGS_ROUTE/${GatewaySettingsScreen.CONNECTIVITY.route}") { launchSingleTop = true }
                     },

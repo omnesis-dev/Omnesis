@@ -6123,6 +6123,18 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(store), name: "76-main-menu-drawer-agent")
     }
 
+    /// One conversation still being answered after it was left.
+    func testMainMenuDrawerAnswering() {
+        let store = AppStore.preview(agentPreview: PreviewMocks.agentConversationsRich)
+        store.agent.answeringConversations = ["s_b"]
+        let view = ZStack(alignment: .leading) {
+            Theme.bgDrawer.ignoresSafeArea()
+            MainMenuDrawer(isOpen: .constant(true), selection: .constant(.agent), onOpenSettings: {})
+                .frame(width: MenuReveal.menuWidth(forContainerWidth: 393), alignment: .leading)
+        }
+        snapshot(view.environment(store), name: "76a-main-menu-drawer-answering")
+    }
+
     func testMainMenuDrawerSourcesSelected() {
         let store = AppStore.preview(agentPreview: PreviewMocks.agentConversationsRich)
         let view = ZStack(alignment: .leading) {
@@ -7858,6 +7870,27 @@ final class PreviewSnapshotTests: XCTestCase {
             name: "111u-model-picker-backend-removed"
         )
         snapshot(DecisionModelSheet(overview: overview, previewVerify: nil).environment(store), name: "111v-decision-backend-removed")
+    }
+
+    /// A model just chosen that is still loading: its row and its page.
+    func testModelsStarting() throws {
+        let overview = ModelsPreviewData.overview()
+        snapshot(
+            NavigationStack {
+                ModelsContent(overview: overview, starting: ["ocr"])
+                    .navigationTitle("Models")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+            .environment(AppStore.preview()),
+            name: "111y-models-starting"
+        )
+        let page = try ModelPickerSheet(
+            cap: XCTUnwrap(overview.capabilities.first { $0.role == "ocr" }),
+            overview: overview,
+            starting: true,
+            currentlyConfigured: true
+        )
+        snapshot(page.environment(AppStore.preview()), name: "111z-model-picker-starting")
     }
 
     func testModelsReadOnlyRole() {
@@ -11297,6 +11330,7 @@ final class PreviewSnapshotTests: XCTestCase {
         accessGalleryApproval("approval-sources", mode: .requestedSources)
         accessGalleryApproval("approval-review", mode: .requestedReview, height: 915)
         accessGalleryApproval("approval-review-existing", mode: .requestedExistingReview, height: 1230)
+        accessGalleryApproval("approval-approved", mode: .success)
     }
 
     private func accessGalleryApproval(_ slug: String, mode: AccessAuthorizationPreviewMode, height: CGFloat = 852) {
@@ -13058,9 +13092,10 @@ extension PreviewSnapshotTests {
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed) }.groupedRows()
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded) }.groupedRows()
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeUnread) }.groupedRows()
         }
         .groupedPage()
-        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1860))
     }
 
     /// Privacy's watch requests: a watch whose agent asked to change its

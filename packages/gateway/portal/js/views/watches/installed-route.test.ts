@@ -612,6 +612,16 @@ describe("one watch's screen, mounted", () => {
     expect(text()).not.toContain("Not confirmed yet");
   });
 
+  test("tries a watch request that did not load again", async () => {
+    vi.mocked(getSubscriptionApproval).mockRejectedValue(new Error("offline"));
+    await mount({ ...WATCH, disclosure: { ...DISCLOSURE, status: "pending_approval", approval: SUBSCRIPTION_APPROVAL } });
+    expect(host.querySelector(".privacy-approval-actions")).toBeNull();
+    vi.mocked(getSubscriptionApproval).mockResolvedValue({ approval: SUBSCRIPTION_APPROVAL });
+    await act(async () => { host.querySelector<HTMLButtonElement>(".portal-load-failure button")!.click(); });
+    await settle();
+    expect(host.querySelector(".privacy-approval-actions")).not.toBeNull();
+  });
+
   test("delivery can be confirmed separately after the watch is approved", async () => {
     const deliverTo = { kind: "claude_task", watchId: WATCH.id, triggerId: "trig_example02", awaitingOwner: true };
     const approval = { ...SUBSCRIPTION_APPROVAL, deliverTo };
@@ -664,6 +674,28 @@ describe("one watch's screen, mounted", () => {
     signals.emit(null);
     await settle();
     expect(text()).not.toContain(change.instructions);
+    expect(text()).toContain("This change was already decided.");
+  });
+
+  test("says when the change being read was replaced, and tries again what did not load", async () => {
+    vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
+    vi.mocked(listPrivacySubscriptionFirings).mockResolvedValue({ firings: [] });
+    vi.mocked(getWatchInstructions).mockRejectedValue(new Error("offline"));
+    await mount();
+    const first = { id: "first", requestedAt: 1_777_000_000_000, instructions: "Draft the update." };
+    vi.mocked(getWatchInstructions).mockResolvedValue({ instructions: "Summarize.", change: first });
+    await act(async () => { host.querySelector<HTMLButtonElement>(".portal-load-failure button")!.click(); });
+    await settle();
+    expect(host.querySelector(".portal-load-failure")).toBeNull();
+    expect(text()).toContain(first.instructions);
+    expect(text()).not.toContain("The agent asked for another change since.");
+    vi.mocked(getWatchInstructions).mockResolvedValue({
+      instructions: "Summarize.", change: { ...first, id: "second", instructions: "Send the update." },
+    });
+    signals.emit("watches");
+    await settle();
+    expect(text()).toContain("Send the update.");
+    expect(text()).toContain("The agent asked for another change since.");
   });
 
   test("an instruction change is decided from the top of the page and the watch is read again", async () => {

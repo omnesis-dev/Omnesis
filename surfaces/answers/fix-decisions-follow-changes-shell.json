@@ -1,0 +1,9 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "Only passes the way to a connection's privacy policy to the page; nothing about the window changed.",
+    "ios": "Only passes the way to a connection's privacy policy to the page; nothing about the window changed.",
+    "macos": "Only passes the way to a connection's privacy policy to the page; nothing about the window changed.",
+    "linux-windows": "Only passes the way to a connection's privacy policy to the page; nothing about the window changed."
+  }
+}

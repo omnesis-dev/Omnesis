@@ -405,6 +405,22 @@ class DocumentInspectorParityScreenshotTest {
     }
 
     @Test
+    fun inspector_timeline_failed_dark() = capture("inspector_timeline_failed_dark", dark = true) { TimelineFailedSample() }
+
+    @Test
+    fun inspector_timeline_failed_light() = capture("inspector_timeline_failed_light", dark = false) { TimelineFailedSample() }
+
+    @Composable
+    private fun TimelineFailedSample() = Sheet {
+        InspectorContent(
+            bundle = fullBundle(emailDoc(bodyText)),
+            onDone = {},
+            initialTab = InspectorTab.Timeline,
+            trailOverride = Loadable.Error(IllegalStateException("The gateway took too long to answer.")),
+        )
+    }
+
+    @Test
     fun inspector_timeline_empty_dark() = capture("inspector_timeline_empty_dark", dark = true) {
         Sheet {
             InspectorContent(

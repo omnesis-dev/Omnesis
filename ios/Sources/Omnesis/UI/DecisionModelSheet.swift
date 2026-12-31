@@ -18,8 +18,10 @@ enum DecisionRoute: Hashable {
 @available(iOS 17.0, *)
 struct DecisionModelSheet: View {
     let overview: ModelsOverview
+    /// The model in use was just chosen and is still loading.
+    var starting = false
     /// Reload the overview after the config changed.
-    var onChanged: () async -> Void = {}
+    var onChanged: (DecisionModelChange) async -> Void = { _ in }
 
     @Environment(AppStore.self) private var store: AppStore?
     @Environment(\.dismiss) private var dismiss
@@ -36,8 +38,13 @@ struct DecisionModelSheet: View {
     /// Fixed calls for previews; nil uses the paired gateway.
     private let previewActions: DecisionModelActions?
 
-    init(overview: ModelsOverview, onChanged: @escaping () async -> Void = {}) {
+    init(
+        overview: ModelsOverview,
+        starting: Bool = false,
+        onChanged: @escaping (DecisionModelChange) async -> Void = { _ in }
+    ) {
         self.overview = overview
+        self.starting = starting
         self.onChanged = onChanged
         previewActions = nil
     }
@@ -45,8 +52,9 @@ struct DecisionModelSheet: View {
     #if DEBUG
     /// Preview/snapshot seam: a verify outcome (or none) already on screen,
     /// and no gateway calls.
-    init(overview: ModelsOverview, previewVerify: DecisionVerifyResult?) {
+    init(overview: ModelsOverview, previewVerify: DecisionVerifyResult?, previewStarting: Bool = false) {
         self.overview = overview
+        starting = previewStarting
         _verifyResult = State(initialValue: previewVerify)
         _verifiedModel = State(initialValue: DecisionModelSetup.currentVerifyTarget(overview)?.model)
         previewActions = .unavailable
@@ -123,15 +131,16 @@ struct DecisionModelSheet: View {
     private var currentModel: some View {
         if let display, display.configured {
             let unavailable = current?.available == false
+            let starts = starting && current?.kind != "unresolved"
             Section {
                 GroupedRow(
                     title: display.modelName,
                     caption: display.providerLabel,
-                    value: unavailable ? String(localized: "Unavailable") : String(localized: "Available"),
-                    valueColor: unavailable ? Theme.warning : Theme.textSecondary,
+                    value: ModelManagement.availabilityWord(unavailable: unavailable, starting: starts),
+                    valueColor: unavailable && !starts ? Theme.warning : Theme.textSecondary,
                     logo: display.providerId,
                     shield: display.confidential ? .title : nil,
-                    note: unavailable ? current?.plainReason : nil
+                    note: unavailable && !starts ? current?.plainReason : nil
                 )
                 .hairlineFromEdge()
                 if let target = DecisionModelSetup.currentVerifyTarget(overview) { verifyRows(target) }
@@ -213,16 +222,17 @@ struct DecisionModelSheet: View {
         try await actions.save(plan)
         verifyResult = nil
         verifyError = nil
-        await onChanged()
+        await onChanged(.chosen)
         path.removeAll()
         await runVerify(plan.verifyTarget)
     }
 
     private func remove(_ key: String) async throws {
-        try await actions.remove(DecisionModelSetup.removalPatch(key: key, in: overview))
+        let patch = DecisionModelSetup.removalPatch(key: key, in: overview)
+        try await actions.remove(patch)
         verifyResult = nil
         verifyError = nil
-        await onChanged()
+        await onChanged(patch.assignment == .clear ? .cleared : .kept)
         path.removeAll()
     }
 
@@ -234,7 +244,7 @@ struct DecisionModelSheet: View {
             try await actions.remove(DecisionConfigPatch(assignment: .clear))
             verifyResult = nil
             verifyError = nil
-            await onChanged()
+            await onChanged(.cleared)
         } catch {
             clearError = "Clear failed: \(deviceGatewayMessage(error))"
         }

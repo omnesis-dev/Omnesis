@@ -438,6 +438,8 @@ export const settings = {
   "settings.models.enabled": "켜짐",
   "settings.models.configuredUnavailable": "구성됨, 사용 불가",
   "settings.models.needsAttention": "확인 필요",
+  "settings.models.starting": "시작 중",
+  "settings.models.startingModel": "{using} 시작 중",
   "settings.models.notConfigured": "구성 안 됨",
   "settings.models.localSetup.downloading": "설정 중 · {total} 중 {done}",
   "settings.models.localSetup.retrying": "{model} 설정 중 · 곧 다시 시도",

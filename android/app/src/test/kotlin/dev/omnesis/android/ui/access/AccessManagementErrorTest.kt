@@ -44,6 +44,22 @@ class AccessManagementErrorTest {
         val refused = editing.afterSaveFailure(GatewayException.ServerError(409, "invalid-selection"))
         assertFalse(refused.conflict)
     }
+    @Test fun aLevelThatMovedWhileItWasEditedIsAConflictBeforeItIsSaved() {
+        val level = dev.omnesis.android.transport.dto.AccessLevelSummary("level-example", "Research assistant", 3, listOf(dev.omnesis.android.transport.dto.AccessGrantRule.notes()), 0)
+        val overview = dev.omnesis.android.transport.dto.AccessOverview(emptyList(), emptyList(), levels = listOf(level))
+        val draft = AccessLevelDraft.opening(level, overview)
+        val editing = AccessManagementState(overview, draft)
+        assertEquals(editing, editing.afterDraftCheck(draft, overview))
+        val changed = editing.afterDraftCheck(draft, overview.copy(levels = listOf(level.copy(revision = 4))))
+        assertTrue(changed.conflict)
+        assertNull(changed.error)
+        assertEquals(draft, changed.draft)
+        val gone = editing.afterDraftCheck(draft, overview.copy(levels = emptyList()))
+        assertTrue(gone.conflict)
+        assertEquals(ACCESS_LEVEL_GONE_MESSAGE, gone.error)
+        val closed = editing.copy(draft = null)
+        assertEquals(closed, closed.afterDraftCheck(draft, overview.copy(levels = emptyList())))
+    }
     @Test fun aSaveRefusedForItsSelectionSaysWhatMustStayTogether() {
         val refused = accessManagementError(GatewayException.ServerError(409, "{\"error\":\"invalid-selection\"}"))
         assertEquals("These permissions cannot be saved as chosen. A saved source filter must stay with a source this access level allows.", refused)

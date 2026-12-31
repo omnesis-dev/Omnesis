@@ -288,13 +288,21 @@ public struct PhotosSource: OmnesisSource {
     public enum ReconcileOutcome: Equatable, Sendable {
         case performed
         case skippedIncompleteAccess(PhotosAccessState)
+        /// Which id each document was pushed under cannot be read right now.
+        case skippedUnreadableIndex
     }
 
     public func reconcileDeletions() async throws -> ReconcileOutcome {
         switch await library.fetchCompleteSnapshot() {
         case .incomplete(let access):
             return .skippedIncompleteAccess(access)
-        case .complete(let presentIds):
+        case .complete(let current):
+            guard await assetIndex.baselineIsReadable() else { return .skippedUnreadableIndex }
+            // A photo is present under the id its document has. PhotoKit's id
+            // for it may have changed since, and naming only that one would
+            // have the gateway delete a photo that is still here.
+            let delivered = await assetIndex.deliveredExternalIds()
+            let presentIds = current.map { delivered[$0.key] ?? $0.value }.sorted()
             _ = try await gateway.reconcileDocuments(
                 providerId: providerId,
                 sourceId: id,
@@ -325,9 +333,12 @@ public struct PhotosSource: OmnesisSource {
         let epoch = cursor.accessEpoch
         let recents = await library.fetchRecentlyAdded(limit: recentlyAddedLimit)
         var waiting: [PhotoAssetRef] = []
+        let delivered = await assetIndex.deliveredExternalIds()
         for asset in recents {
             guard await !assetIndex.isRichlyAnalyzed(asset.localIdentifier, inEpoch: epoch) else { continue }
-            waiting.append(asset)
+            // A photo already pushed without rich analysis keeps its document.
+            let wasPushed = await assetIndex.wasPushed(asset.localIdentifier, inEpoch: epoch)
+            waiting.append(wasPushed ? asset.identified(as: delivered[asset.localIdentifier]) : asset)
         }
         guard !waiting.isEmpty else { return ([], 0) }
         let total = cursor.passAnalysed + waiting.count
@@ -488,6 +499,7 @@ public struct PhotosSource: OmnesisSource {
 /// source execution; rejection here preserves replay for other callers.
 private actor PhotoPageAcknowledgments {
     private struct Mark {
+        let externalId: String
         let localIdentifier: String
         let richlyAnalyzed: Bool
     }
@@ -504,7 +516,7 @@ private actor PhotoPageAcknowledgments {
 
     func record(pageId: UUID, externalId: String, localIdentifier: String, richlyAnalyzed: Bool) {
         guard self.pageId == pageId else { return }
-        marks[externalId] = Mark(localIdentifier: localIdentifier, richlyAnalyzed: richlyAnalyzed)
+        marks[externalId] = Mark(externalId: externalId, localIdentifier: localIdentifier, richlyAnalyzed: richlyAnalyzed)
     }
 
     func commit(id: UUID, externalIds: Set<String>, index: AnalyzedAssetStore, epoch: Int) async throws {
@@ -513,7 +525,12 @@ private actor PhotoPageAcknowledgments {
         }
         let captured = externalIds.compactMap { marks[$0] }
         for mark in captured {
-            await index.record(localIdentifier: mark.localIdentifier, richlyAnalyzed: mark.richlyAnalyzed, epoch: epoch)
+            await index.record(
+                localIdentifier: mark.localIdentifier,
+                richlyAnalyzed: mark.richlyAnalyzed,
+                epoch: epoch,
+                externalId: mark.externalId
+            )
         }
         try await index.flush()
         if pageId == id {

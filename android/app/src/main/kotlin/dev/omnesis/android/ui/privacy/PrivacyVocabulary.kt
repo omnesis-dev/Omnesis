@@ -125,6 +125,9 @@ data class PrivacyTonePalette(
     val quoteBorder: Color,
 )
 
+/** An answer the owner has not decided, which another of their apps can decide while it is read here. */
+internal fun privacyExchangeIsHeld(exchange: PrivacyExchangePresentation): Boolean = exchange.approval?.status == "pending"
+
 internal fun privacyExchangeNeedsPolling(exchange: PrivacyExchangePresentation?): Boolean =
     exchange?.status == "running"
 

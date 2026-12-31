@@ -20,7 +20,10 @@ public final class AgentCoordinator {
     // MARK: - Observable state
 
     private(set) var client: AgentClient?
-    public private(set) var sessionId: String?
+    public private(set) var sessionId: String? {
+        didSet { noteAnswering() }
+    }
+
     public private(set) var model: String?
     public private(set) var backend: String?
     public private(set) var title: String = ""
@@ -64,7 +67,13 @@ public final class AgentCoordinator {
 
     /// True while an assistant turn is in flight. The composer's send
     /// button becomes a cancel button while this is true.
-    public private(set) var busy: Bool = false
+    public private(set) var busy: Bool = false {
+        didSet { noteAnswering() }
+    }
+
+    /// The conversations whose answer is being written, as last known. See
+    /// `AgentCoordinator+AnsweringConversations`.
+    var answeringConversations: Set<String> = []
 
     /// Durable context exhaustion for the active conversation. Kept outside
     /// `turns` so it is never folded back into model-visible chat history.
@@ -720,6 +729,7 @@ public final class AgentCoordinator {
         sendOperationGeneration &+= 1
         turnGeneration &+= 1
         cancelOperationGeneration &+= 1
+        answeringConversations = []
         client = nil
         pairing = nil
         sessionId = nil
@@ -1211,6 +1221,7 @@ public final class AgentCoordinator {
         planClearTask = nil
         planItems = []
         busy = session.busy
+        if !session.busy { answeringConversations.remove(session.sessionId) }
         terminalFailure = session.terminalFailure
         // The research surface is a live-run marker — a resumed/reset session
         // never re-opens it.
@@ -1805,6 +1816,7 @@ public final class AgentCoordinator {
     /// by `busy` and cannot disturb the settled transcript.
     private func retireActiveTurn() {
         busy = false
+        if let sessionId { answeringConversations.remove(sessionId) }
         readingAnchorSeen = TranscriptReadingAnchor.replyEnded(
             sessionId: sessionId,
             watching: surfaceVisible && appActive

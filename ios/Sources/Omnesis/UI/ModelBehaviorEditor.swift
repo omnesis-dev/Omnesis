@@ -288,18 +288,20 @@ struct AssignedModelRows: View {
     var source: String?
     let unavailable: Bool
     let unavailableReason: String?
+    /// Just chosen and still loading, so not unavailable.
+    var starting = false
     var onSave: (String, ModelBehaviorValues, ModelBehaviorValues) async throws -> String = { _, _, _ in "" }
 
     var body: some View {
         GroupedRow(
             title: name,
             caption: provider,
-            value: unavailable ? String(localized: "Unavailable") : String(localized: "Available"),
-            valueColor: unavailable ? Theme.warning : Theme.textSecondary,
+            value: ModelManagement.availabilityWord(unavailable: unavailable, starting: starting),
+            valueColor: unavailable && !starting ? Theme.warning : Theme.textSecondary,
             logo: brand,
             shield: display?.confidential == true ? .title : nil,
             detail: source,
-            note: unavailableReason?.isEmpty == false ? unavailableReason : nil
+            note: !starting && unavailableReason?.isEmpty == false ? unavailableReason : nil
         )
         .hairlineFromEdge()
         if let behavior, !behavior.metadata.controls.isEmpty || behavior.values != ModelBehaviorValues() {

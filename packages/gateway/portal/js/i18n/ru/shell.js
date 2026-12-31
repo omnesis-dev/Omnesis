@@ -46,6 +46,7 @@ export const shell = {
   "shell.convos.empty": "Бесед пока нет.",
   "shell.convos.untitled": "(без названия)",
   "shell.convos.unreadSr": "Не прочитано. ",
+  "shell.convos.workingSr": "Пишется ответ. ",
   "shell.convos.pinned": "Закреплённые",
   "shell.convos.options": "Действия с беседой",
   "shell.convos.pin": "Закрепить",

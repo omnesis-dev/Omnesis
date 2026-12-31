@@ -79,6 +79,8 @@ fun DecisionSetupContent(
     overview: ModelsOverview,
     ui: DecisionUiState,
     actions: DecisionActions = DecisionActions(),
+    /** Its model was just chosen and is still loading. */
+    starting: Boolean = false,
     previewStep: DecisionStep? = null,
     previewProvider: Provider? = null,
     previewForm: DecisionFormValues? = null,
@@ -133,6 +135,7 @@ fun DecisionSetupContent(
                 overview = overview,
                 ui = ui,
                 actions = actions,
+                starting = starting,
                 onChange = { step = DecisionStep.Providers },
             )
             DecisionStep.Providers -> DecisionProvidersPane(
@@ -175,13 +178,14 @@ private fun DecisionHomePane(
     overview: ModelsOverview,
     ui: DecisionUiState,
     actions: DecisionActions,
+    starting: Boolean,
     onChange: () -> Unit,
 ) = GroupedSheetPage(cap.title, detail = cap.description) {
     val assignment = DecisionSetup.assignment(overview)
     val display = overview.assignmentDisplays[DecisionSetup.ROLE]
     val assigned = DecisionSetup.assignedBackend(overview)
     val verifyTarget = assigned?.value ?: DecisionSetup.assignedTypeSafeModel(overview)?.let { "typesafe/$it" }
-    val unavailable = assignment?.kind == "unresolved" || assignment?.available == false
+    val unavailable = !starting && (assignment?.kind == "unresolved" || assignment?.available == false)
     // A model that is gone has no name of its own, only the choice as it was saved.
     val saved = overview.modelSettings[DecisionSetup.ROLE]?.assignment
     GroupedSection(header = stringResource(R.string.models_in_use)) {
@@ -189,7 +193,7 @@ private fun DecisionHomePane(
         GroupedRow(
             display?.modelName?.takeIf { it.isNotBlank() } ?: assignment?.model ?: saved ?: cap.title,
             caption = listOfNotNull(display?.providerLabel?.takeIf { it.isNotBlank() }, where).joinToString(" · ").ifEmpty { null },
-            value = stringResource(if (unavailable) R.string.models_unavailable else R.string.gateway_settings_available),
+            value = stringResource(modelStatus(starting, unavailable)),
             valueColor = if (unavailable) OmTheme.colors.warning else null,
             titleMark = shieldMark(display?.confidential == true),
             note = modelReason(assignment?.reason, assignment?.reasonCode).takeIf { unavailable },

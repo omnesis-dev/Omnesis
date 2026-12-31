@@ -333,7 +333,6 @@ private fun ScannerOverlay(isPairing: Boolean, onShowManual: () -> Unit) {
             Text(
                 "omnesis devices pair",
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                fontWeight = FontWeight.Bold,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )
@@ -662,7 +661,7 @@ fun PairingConfirmationSheet(
             Text(
                 hostAndPort,
                 style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Normal,
                 color = c.textPrimary,
             )
             Spacer(Modifier.height(OmSpacing.xs))
