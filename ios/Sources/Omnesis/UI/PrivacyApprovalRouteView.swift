@@ -65,6 +65,7 @@ struct PrivacyApprovalRoute: View {
                 await load()
             }
             .onChange(of: store.notificationRouter.approvalRevision) { _, _ in requestRefresh() }
+            .rereadsWhileShown(enabled: !isPreview && detail?.status == .pending && resolution == nil) { requestRefresh() }
             .onDisappear {
                 refreshTask?.cancel()
                 refreshRequested = false

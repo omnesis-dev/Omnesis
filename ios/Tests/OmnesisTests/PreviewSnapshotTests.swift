@@ -11297,6 +11297,7 @@ final class PreviewSnapshotTests: XCTestCase {
         accessGalleryApproval("approval-sources", mode: .requestedSources)
         accessGalleryApproval("approval-review", mode: .requestedReview, height: 915)
         accessGalleryApproval("approval-review-existing", mode: .requestedExistingReview, height: 1230)
+        accessGalleryApproval("approval-approved", mode: .success)
     }
 
     private func accessGalleryApproval(_ slug: String, mode: AccessAuthorizationPreviewMode, height: CGFloat = 852) {
@@ -13058,9 +13059,10 @@ extension PreviewSnapshotTests {
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeFailed) }.groupedRows()
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeSuperseded) }.groupedRows()
             Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeAlreadyDecided) }.groupedRows()
+            Section { WatchInstructionChangeCard(presentation: PreviewMocks.watchInstructionChangeUnread) }.groupedRows()
         }
         .groupedPage()
-        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1550))
+        snapshot(view, name: "347-watch-instruction-change-outcomes", size: CGSize(width: 393, height: 1860))
     }
 
     /// Privacy's watch requests: a watch whose agent asked to change its

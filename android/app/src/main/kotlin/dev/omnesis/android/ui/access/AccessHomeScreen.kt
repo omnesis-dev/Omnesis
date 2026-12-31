@@ -32,6 +32,7 @@ import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.PageHeader
+import dev.omnesis.android.ui.common.RereadWhileShown
 import dev.omnesis.android.ui.privacy.LocalAgentLogos
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsPage
 import dev.omnesis.android.ui.settings.gateway.NoteRow
@@ -46,6 +47,7 @@ import dev.omnesis.android.ui.settings.gateway.WaitingRow
 @Composable
 fun AccessHomeScreen(
     onClose: () -> Unit, onReview: (String?) -> Unit, onOpenApprovalHook: () -> Unit, onOpenConnectivity: () -> Unit,
+    onOpenPolicy: (familyId: String, name: String?) -> Unit,
     vm: AccessManagementViewModel = hiltViewModel(),
 ) {
     val connecting = hiltViewModel<AgentConnectViewModel>()
@@ -62,7 +64,7 @@ fun AccessHomeScreen(
         val openConnection = connection
         when {
             openGuide != null -> AgentConnectScreen(openGuide, connecting, onClose = connecting::close, onReview = onReview, onConnectivity = onOpenConnectivity)
-            openConnection != null -> AccessConnectionScreen(openConnection, managing, onClose = managing::close)
+            openConnection != null -> AccessConnectionScreen(openConnection, managing, onClose = managing::close, onOpenPolicy = onOpenPolicy)
             else -> AccessLevelsScreen(state, vm, onClose, onConnect = connecting::open, onConnection = { id -> state.overview?.let { managing.open(id, it, state.hosts) } }, onOpenApprovalHook)
         }
     }
@@ -73,6 +75,7 @@ private fun AccessLevelsScreen(state: AccessManagementState, vm: AccessManagemen
     val gateway = remember(vm) { vm.scopeGateway }
     val ownerActions by vm.ownerActions.collectAsStateWithLifecycle()
     var integration by remember { mutableStateOf<IntegrationLevelTarget?>(null) }
+    RereadWhileShown(state.draft?.expectedRevision != null && !state.conflict) { vm.checkDraft() }
     BackHandler { if (state.draft != null) vm.closeEditor() else onClose() }
     AccessHomeContent(state, gateway, onClose = { if (state.draft != null) vm.closeEditor() else onClose() },
         onConnect = onConnect, onEdit = vm::edit, onUpdate = vm::update, onSave = vm::save, onDelete = vm::delete,

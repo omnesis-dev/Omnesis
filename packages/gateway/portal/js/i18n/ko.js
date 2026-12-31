@@ -95,6 +95,8 @@ export const ko = {
   "watches.instructions.changeLede": "{when}에 요청됨. 승인하기 전까지는 현재 지침이 계속 사용됩니다.",
   "watches.instructions.changeTitle": "{agent}에서 이 Watch가 실행될 때의 동작을 변경하려고 합니다",
   "watches.instructions.decideFailed": "결정을 저장할 수 없습니다.",
+  "watches.instructions.superseded": "이후 에이전트가 다른 변경을 요청했습니다. 지금 대기 중인 내용은 다음과 같습니다.",
+  "watches.instructions.alreadyDecided": "이미 결정된 변경입니다.",
   "watches.instructions.loadFailed": "Watch의 지침을 불러올 수 없습니다.",
   "watches.estimate.rarely": "드묾: 최근 기록에서는 실행되지 않았을 것입니다.",
   "watches.needsApproval.short": "승인 필요",

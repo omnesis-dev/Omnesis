@@ -17,10 +17,12 @@ import {
 import { ConfirmModal } from "../../components/confirm-modal.js";
 import { Modal } from "../../components/modal.js";
 import { LoadMore } from "../../components/load-more.js";
+import { LoadFailure } from "../../components/load-failure.js";
 import { Loading } from "../../components/loading.js";
 import { TextEditor } from "../../lib/json-editor.js";
 import { renderMarkdown } from "../../lib/markdown.js";
 import { t } from "../../lib/i18n.js";
+import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
 import { navigate } from "../../lib/router.js";
 import { errorMessage } from "../shared/privacy-vocabulary.js";
 import { policyDiffPage } from "./policy-diff.js";
@@ -94,7 +96,7 @@ export function affectedPolicyAccess(overview, familyId, now = Date.now()) {
   };
 }
 
-function AffectedPolicyAccess({ overview, familyId, loading }) {
+function AffectedPolicyAccess({ overview, familyId, loading, onRetry }) {
   if (loading) {
     return html`<section class="privacy-policy-affected" aria-label=${t("access.policy.affectedAccessTitle")} aria-live="polite">
       <h3>${t("access.policy.affectedAccessTitle")}</h3><p>${t("access.policy.checkingAccess")}</p>
@@ -102,7 +104,8 @@ function AffectedPolicyAccess({ overview, familyId, loading }) {
   }
   if (!overview) {
     return html`<section class="privacy-policy-affected" aria-label=${t("access.policy.affectedAccessTitle")} aria-live="polite">
-      <h3>${t("access.policy.affectedAccessTitle")}</h3><p>${t("access.policy.accessLoadError")}</p>
+      <h3>${t("access.policy.affectedAccessTitle")}</h3>
+      <${LoadFailure} message=${t("access.policy.accessLoadError")} onRetry=${onRetry} />
     </section>`;
   }
   const affected = affectedPolicyAccess(overview, familyId);
@@ -222,7 +225,8 @@ export function PrivacyPolicyHistory({
   const [pageInfo, setPageInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(null);
+  // Why something could not be read, and what reads it again.
+  const [failure, setFailure] = useState(null);
   const [selected, setSelected] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const loadGeneration = useRef(0);
@@ -230,7 +234,7 @@ export function PrivacyPolicyHistory({
   async function load(beforeGeneration, append) {
     const generation = ++loadGeneration.current;
     append ? setLoadingMore(true) : setLoading(true);
-    setError(null);
+    setFailure(null);
     try {
       const payload = await getNamedPrivacyPolicyHistory(familyId, {
         limit: 25,
@@ -241,7 +245,7 @@ export function PrivacyPolicyHistory({
       setPageInfo(payload.pageInfo ?? null);
     } catch (loadError) {
       if (generation !== loadGeneration.current) return;
-      setError(loadError);
+      setFailure({ error: loadError, retry: () => load(beforeGeneration, append) });
     } finally {
       if (generation !== loadGeneration.current) return;
       setLoading(false);
@@ -253,13 +257,13 @@ export function PrivacyPolicyHistory({
 
   async function inspect(version) {
     setDetailLoading(true);
-    setError(null);
+    setFailure(null);
     try {
       const number = version.familyVersion ?? version.version ?? version.generation;
       const payload = await getNamedPrivacyPolicyVersion(familyId, number);
       setSelected(payload.version ?? null);
     } catch (loadError) {
-      setError(loadError);
+      setFailure({ error: loadError, retry: () => inspect(version) });
     } finally {
       setDetailLoading(false);
     }
@@ -269,13 +273,13 @@ export function PrivacyPolicyHistory({
     <header class="privacy-section-head">
       <h3>${t("access.policy.versionHistoryTitle")}</h3>
     </header>
-    ${error ? html`<div class="privacy-banner error" role="alert">${errorMessage(error)}</div>` : null}
+    ${failure ? html`<${LoadFailure} message=${failure.error?.serverMessage ?? errorMessage(failure.error)} onRetry=${failure.retry} />` : null}
     ${loading
       ? html`<${Loading} variant="compact" label=${t("access.policy.loadingHistory")} />`
       : !versions.length
         // A header row over an empty body would assert a structure with no
         // data under it — which is what a failed load leaves behind.
-        ? html`<p class="privacy-empty">${error ? t("access.policy.noVersionsRead") : t("access.policy.noVersionsYet")}</p>`
+        ? html`<p class="privacy-empty">${failure ? t("access.policy.noVersionsRead") : t("access.policy.noVersionsYet")}</p>`
         : html`<div class="portal-table-wrap">
           <table class="portal-table privacy-history-table">
             <thead>
@@ -433,35 +437,59 @@ export function PrivacyPolicyPane({ policyId }) {
   const dirty = Boolean(policy && draft !== policy.policy);
   const sections = useMemo(() => readPolicy(draft), [draft]);
 
+  const reads = useRef(0);
+
+  async function load() {
+    const read = ++reads.current;
+    setLoading(true);
+    setNotice(null);
+    try {
+      const document = namedPolicyDocument(await getNamedPrivacyPolicy(policyId));
+      if (read !== reads.current) return;
+      if (!document) throw new Error(t("access.policy.incompleteResponse"));
+      setPolicy(document);
+      let savedDraft = null;
+      try { savedDraft = sessionStorage.getItem(draftKey); } catch { /* unavailable */ }
+      const restored = restorePolicyDraft(savedDraft, document);
+      setDraft(restored.draft);
+      if (restored.stale) setNotice({ kind: "warning", message: t("access.policy.staleDraftWarning") });
+    } catch (error) {
+      if (read !== reads.current) return;
+      // A bookmark can name a policy the gateway no longer has. Say so in
+      // the gateway's words rather than echoing the request line.
+      setNotice({
+        kind: "error",
+        message: t("access.policy.loadFailed", { reason: error?.serverMessage ?? errorMessage(error) }),
+      });
+    }
+    setLoading(false);
+  }
+
   useEffect(() => {
-    let cancelled = false;
-    Promise.allSettled([getNamedPrivacyPolicy(policyId)]).then(([policyResult]) => {
-      if (cancelled) return;
-      if (policyResult.status === "fulfilled") {
-        const document = namedPolicyDocument(policyResult.value);
-        if (document) {
-          setPolicy(document);
-          let savedDraft = null;
-          try { savedDraft = sessionStorage.getItem(draftKey); } catch { /* unavailable */ }
-          const restored = restorePolicyDraft(savedDraft, document);
-          setDraft(restored.draft);
-          if (restored.stale) setNotice({
-            kind: "warning",
-            message: t("access.policy.staleDraftWarning"),
-          });
-        } else setNotice({ kind: "error", message: t("access.policy.incompleteResponse") });
-      } else {
-        // A bookmark can name a policy the gateway no longer has. Say so in
-        // the gateway's words rather than echoing the request line.
-        setNotice({
-          kind: "error",
-          message: t("access.policy.loadFailed", { reason: policyResult.reason?.serverMessage ?? errorMessage(policyResult.reason) }),
-        });
-      }
-      setLoading(false);
-    });
-    return () => { cancelled = true; };
+    load();
+    return () => { reads.current += 1; };
   }, []);
+
+  // A version saved elsewhere takes the place of the one on screen. What the
+  // owner was writing is kept and compared with it, and an open review of the
+  // changes closes, since it compared them with a version that is no longer current.
+  async function follow() {
+    const read = ++reads.current;
+    const latest = await getNamedPrivacyPolicy(policyId).then(namedPolicyDocument).catch(() => null);
+    if (read !== reads.current || !latest || latest.revision === policy.revision) return;
+    setPolicy(latest);
+    setHistoryRefresh((value) => value + 1);
+    setConfirmSave(false);
+    setPendingRevert(null);
+    if (!dirty) setDraft(latest.policy);
+    if (pendingRevert) setNotice({ kind: "warning", message: t("access.policy.conflictRestore") });
+    else if (dirty && draft !== latest.policy) {
+      setNotice({ kind: "warning", message: t("access.policy.conflictLoaded") });
+    }
+  }
+  const following = policy !== null && !saving;
+  usePortalSignal("access", follow, { enabled: following });
+  useSignalFallback(follow, { enabled: following });
 
   useEffect(() => {
     if (!policy) return undefined;
@@ -491,6 +519,7 @@ export function PrivacyPolicyPane({ policyId }) {
 
   async function save() {
     if (!policy || saving || !dirty) return;
+    reads.current += 1;
     setSaving(true);
     setNotice(null);
     try {
@@ -524,9 +553,13 @@ export function PrivacyPolicyPane({ policyId }) {
     }
   }
 
-  async function reviewAndSave() {
+  function reviewAndSave() {
     setDiffPage(0);
     setConfirmSave(true);
+    return loadAffectedAccess();
+  }
+
+  async function loadAffectedAccess() {
     setAccessOverview(null);
     setAccessLoading(true);
     try {
@@ -540,6 +573,7 @@ export function PrivacyPolicyPane({ policyId }) {
 
   async function revert() {
     if (!policy || !pendingRevert || saving) return;
+    reads.current += 1;
     setSaving(true);
     setNotice(null);
     try {
@@ -570,7 +604,7 @@ export function PrivacyPolicyPane({ policyId }) {
   }
 
   if (loading) return html`<${Loading} variant="detail" label=${t("access.policy.loadingPolicy")} />`;
-  if (!policy) return html`<div class="privacy-banner error" role="alert">${notice?.message ?? t("access.policy.policyUnavailable")}</div>`;
+  if (!policy) return html`<${LoadFailure} message=${notice?.message ?? t("access.policy.policyUnavailable")} onRetry=${load} />`;
 
   const invalidDraft = !draft.trim() || draft.length > MAX_POLICY_CHARS;
   const bySection = !asText && sections.table !== null;
@@ -631,7 +665,7 @@ export function PrivacyPolicyPane({ policyId }) {
         <${CredentialReviewNote} before=${policy.policy} policy=${sections} />
         <p>${t("access.policy.diffLegend")}</p>
         <${PrivacyPolicyDiff} before=${policy.policy} after=${draft} page=${diffPage} onPage=${setDiffPage} />
-        <${AffectedPolicyAccess} overview=${accessOverview} familyId=${policyId} loading=${accessLoading} />
+        <${AffectedPolicyAccess} overview=${accessOverview} familyId=${policyId} loading=${accessLoading} onRetry=${loadAffectedAccess} />
       </div>`}
       confirmLabel=${saving ? t("access.policy.saving") : t("access.policy.savePolicy")}
       confirmDisabled=${saving || accessLoading || !accessOverview}

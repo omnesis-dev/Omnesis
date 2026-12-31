@@ -95,6 +95,8 @@ export const pt = {
   "watches.instructions.changeLede": "Pedido {when}. Até você aprovar, os disparos continuam usando as instruções atuais.",
   "watches.instructions.changeTitle": "{agent} quer mudar o que acontece quando este Watch dispara",
   "watches.instructions.decideFailed": "Não foi possível salvar sua decisão.",
+  "watches.instructions.superseded": "O agente pediu outra alteração depois. É esta que aguarda agora.",
+  "watches.instructions.alreadyDecided": "Esta alteração já foi decidida.",
   "watches.instructions.loadFailed": "Não foi possível carregar as instruções do Watch.",
   "watches.estimate.rarely": "Raramente: não teria disparado no histórico recente.",
   "watches.needsApproval.short": "Requer aprovação",

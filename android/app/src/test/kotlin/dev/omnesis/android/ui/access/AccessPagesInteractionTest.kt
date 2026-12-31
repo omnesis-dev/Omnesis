@@ -33,7 +33,7 @@ class AccessPagesInteractionTest {
     }
 
     private fun show(state: AccessConnectionState) = compose.setContent {
-        OmnesisTheme { AccessConnectionScreen(state, actions, onClose = {}, now = fixtures.NOW) }
+        OmnesisTheme { AccessConnectionScreen(state, actions, onClose = {}, now = fixtures.NOW, onOpenPolicy = { id, name -> asked += "policy $id $name" }) }
     }
 
     private fun connection(id: String, hosts: AccessHostIdentity = fixtures.hosts()) =
@@ -48,6 +48,17 @@ class AccessPagesInteractionTest {
         assertAsked()
         compose.onNodeWithText("Remove connection").performClick()
         assertAsked("remove, level null")
+    }
+
+    @Test fun aReviewedConnectionOpensItsPolicy() {
+        show(connection("aurora"))
+        compose.onNodeWithText("Privacy policy").performScrollTo().performClick()
+        assertAsked("policy policy-everyday Everyday privacy")
+    }
+
+    @Test fun aConnectionNothingReviewsHasNoPolicy() {
+        show(connection("riverside"))
+        compose.onNodeWithText("Privacy policy").assertDoesNotExist()
     }
 
     @Test fun theLevelNothingElseUsesCanGoToo() {

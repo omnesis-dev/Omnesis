@@ -81,6 +81,8 @@ export const en = {
   "watches.instructions.changeLede": "Asked {when}. Until you approve, firings keep using the current instructions.",
   "watches.instructions.changeTitle": "{agent} wants to change what happens when this watch fires",
   "watches.instructions.decideFailed": "Your decision could not be saved.",
+  "watches.instructions.superseded": "The agent asked for another change since. This is what waits now.",
+  "watches.instructions.alreadyDecided": "This change was already decided.",
   "watches.instructions.loadFailed": "The watch’s instructions could not be loaded.",
   "watches.estimate.rarely": "Rarely: it would not have fired in recent history.",
   "watches.needsApproval.short": "Needs approval",

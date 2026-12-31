@@ -1994,6 +1994,22 @@ export function createServer(
     mountOcrRoutes(app, { ocrService: opts.ocrService });
   }
 
+  // What agents may read changed in one of the owner's apps: an open portal re-reads
+  // it, so a level or policy being edited there says it changed. Registered ahead of
+  // the routes it follows. The source filter routes and the lookup only read.
+  for (const changed of [
+    "/admin/access/*",
+    "/admin/privacy/policies/*",
+    "/admin/privacy/policy/*",
+  ]) {
+    app.use(changed, async (c, next) => {
+      await next();
+      if (c.req.method === "GET" || !c.res.ok) return;
+      if (/^\/admin\/access\/(source-filters\/|authorizations\/lookup$)/.test(c.req.path)) return;
+      portalSignals.publish("access");
+    });
+  }
+
   // OAuth's authenticated Portal APIs must be registered before the Portal SPA's
   // `/portal/*` catch-all. Otherwise a real client reaches the HTML shell instead
   // of the JSON approval endpoints even though the route-level tests pass.

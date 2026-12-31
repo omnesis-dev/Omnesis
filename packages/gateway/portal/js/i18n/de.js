@@ -95,6 +95,8 @@ export const de = {
   "watches.instructions.changeLede": "Angefragt {when}. Bis zu Ihrer Genehmigung gelten bei Auslösungen die aktuellen Anweisungen.",
   "watches.instructions.changeTitle": "{agent} möchte ändern, was beim Auslösen dieser Watch passiert",
   "watches.instructions.decideFailed": "Ihre Entscheidung konnte nicht gespeichert werden.",
+  "watches.instructions.superseded": "Der Agent hat inzwischen eine andere Änderung angefragt. Diese wartet jetzt.",
+  "watches.instructions.alreadyDecided": "Diese Änderung wurde bereits entschieden.",
   "watches.instructions.loadFailed": "Die Anweisungen der Watch konnten nicht geladen werden.",
   "watches.estimate.rarely": "Selten: Im jüngsten Verlauf hätte sie nicht ausgelöst.",
   "watches.needsApproval.short": "Genehmigung nötig",

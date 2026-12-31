@@ -980,6 +980,21 @@ a:hover { text-decoration: underline; }
 .access-field-error,
 .access-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .access-notice { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }
+/* What an agent whose access was just approved still has to do. */
+.access-sign-in {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.access-sign-in strong { color: var(--text-primary); }
+.access-sign-in p { margin: 4px 0 0; }
+.access-sign-in.is-connected { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.access-sign-in.is-connected strong { color: var(--success); }
 /* Requests waiting on the owner, ahead of the inventory: each is a clock the
    rest of the page does not have, so the strip is framed in the warning
    colour and offers the one action each request wants. */
@@ -9126,6 +9141,8 @@ p.privacy-diff-note {
 .policy-sections h3 { margin: 0 0 8px; color: var(--text-primary); font-size: 14px; font-weight: 600; }
 .policy-sections .privacy-banner { align-items: center; margin-bottom: 0; }
 .privacy-banner p { margin: 0; }
+.portal-load-failure { align-items: center; }
+.portal-load-failure .btn-secondary { flex-shrink: 0; }
 .privacy-banner p + p { margin-top: 6px; }
 .policy-section-note { margin: 0 0 10px; color: var(--text-secondary); font-size: 12.5px; line-height: 1.5; max-width: 75ch; }
 .policy-rules-table { table-layout: fixed; }

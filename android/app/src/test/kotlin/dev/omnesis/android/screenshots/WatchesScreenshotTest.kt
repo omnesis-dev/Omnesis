@@ -479,6 +479,7 @@ class WatchesScreenshotTest {
                     "Hermes",
                     onDecide = {},
                 )
+                WatchInstructionChangeCard(WatchInstructionChangeUi(WatchInstructionsState(null, null), unread = true), "Hermes", onDecide = {})
             }
         }
     }

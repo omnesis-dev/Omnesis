@@ -291,3 +291,20 @@ func decideWatchInstructionsAndReconcile(
         }
     }
 }
+
+/// What the card says when the change it showed no longer waits (the same
+/// words on Android).
+var watchInstructionsAlreadyDecided: String {
+    String(localized: "This change was already decided.")
+}
+
+var watchInstructionsSuperseded: String {
+    String(localized: "The agent asked for another change since. This is what waits now.")
+}
+
+/// What the card says after a read moved it from the change that was on screen, which a decision
+/// names by its id: another one waits now, or none does. Nil while the same one waits.
+func watchInstructionsMoved(from shown: String?, to latest: String?) -> String? {
+    guard let shown, shown != latest else { return nil }
+    return latest == nil ? watchInstructionsAlreadyDecided : watchInstructionsSuperseded
+}

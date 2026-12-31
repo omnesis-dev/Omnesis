@@ -341,10 +341,14 @@
     <string name="access_auth_policy_sheet_untitled">개인정보 정책</string>
     <string name="access_auth_policy_sheet_note">이 에이전트에 보내는 답변은 공개 전에 이 정책에 따라 검토됩니다.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">접근이 허용됨</string>
+    <string name="access_sign_in_waiting_title">권한을 저장했습니다. 어시스턴트에서 로그인을 완료하세요.</string>
+    <string name="access_sign_in_waiting_body">어시스턴트의 로그인 창으로 돌아가 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요.</string>
+    <string name="access_sign_in_connected_title">연결됨</string>
+    <string name="access_sign_in_signed_in_body">어시스턴트에서 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요.</string>
+    <string name="access_sign_in_reached_body">마지막으로 라이브러리에 접근한 시각은 %1$s입니다. 이는 연결을 확인할 뿐, 답변을 받았거나 어시스턴트가 온라인이라는 뜻은 아닙니다.</string>
+    <string name="access_sign_in_unconfirmed_title">권한을 저장했습니다</string>
+    <string name="access_sign_in_unconfirmed_body">어시스턴트가 로그인했는지 확인하지 못했습니다. 로그인 창이 아직 열려 있으면 그곳에서 완료하세요.</string>
     <string name="access_auth_completion_denied_title">요청이 거부됨</string>
-    <string name="access_auth_completion_approved_named">이제 %1$s에서 연결을 마칠 수 있습니다.</string>
-    <string name="access_auth_completion_approved_unnamed">이제 요청한 앱에서 연결을 마칠 수 있습니다.</string>
     <string name="access_auth_completion_denied_named">%1$s에 접근 권한이 부여되지 않았습니다.</string>
     <string name="access_auth_completion_denied_unnamed">요청한 앱에 접근 권한이 부여되지 않았습니다.</string>
 
@@ -405,6 +409,7 @@
     <string name="watch_instruction_change_already_decided">이미 결정된 변경입니다.</string>
     <string name="watch_instruction_change_superseded">이후 에이전트가 다른 변경을 요청했습니다. 지금 대기 중인 내용은 다음과 같습니다.</string>
     <string name="watch_instruction_change_not_saved">결정을 저장할 수 없습니다. 새로고침한 후 다시 시도하세요.</string>
+    <string name="watch_instruction_change_unread">Watch의 지침을 불러올 수 없습니다.</string>
     <string name="privacy_watch_instruction_change_title">%1$s에서 Watch 실행 시 동작을 변경하려고 합니다</string>
     <string name="privacy_watch_waiting_for_you">확인 대기</string>
     <plurals name="privacy_watches_waiting">

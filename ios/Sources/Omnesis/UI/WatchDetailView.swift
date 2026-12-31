@@ -90,6 +90,7 @@ struct WatchDetailView: View {
             onDecideInstructions: { decision in
                 Task { await instructionChange.decide(decision, watchId: watchId, store: store) }
             },
+            onRetryInstructions: { Task { await instructionChange.load(watchId: watchId, store: store) } },
             onReviewRequest: onReviewRequest,
             onAudit: { showingAudit = true },
             waitingTask: taskOptions?.waitingTask(for: watchId),
@@ -114,6 +115,9 @@ struct WatchDetailView: View {
         .toolbarBackground(Theme.bgPrimary, for: .navigationBar)
         .background(Theme.bgPrimary.ignoresSafeArea())
         .refreshable { await load() }
+        .rereadsWhileShown(enabled: watch != nil || page != nil) {
+            await instructionChange.load(watchId: watchId, store: store)
+        }
         .toolbar {
             // A watch whose page could not be read can still be removed.
             if page != nil || watch != nil {
@@ -328,6 +332,7 @@ struct WatchDetailContent: View {
     /// the owner, or the decision just taken on one.
     var instructionChange: WatchInstructionChangePresentation?
     var onDecideInstructions: (WatchInstructionsDecision) -> Void = { _ in }
+    var onRetryInstructions: () -> Void = {}
     /// Opens the approval this watch's request waits on, when one does.
     var onReviewRequest: (() -> Void)?
     var onAudit: (() -> Void)?
@@ -419,7 +424,9 @@ struct WatchDetailContent: View {
         }
         if let instructionChange {
             Section {
-                WatchInstructionChangeCard(presentation: instructionChange, onDecide: onDecideInstructions)
+                WatchInstructionChangeCard(
+                    presentation: instructionChange, onDecide: onDecideInstructions, onRetry: onRetryInstructions
+                )
             }
             .groupedRows()
         }

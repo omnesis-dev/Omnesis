@@ -26,6 +26,26 @@ class WatchInstructionChangeTest {
         change = WatchInstructionsChange(id, PrivacyWatchInstructions("File it under Bills.", null), null),
     )
 
+    @Test fun `a change that moved while it was read says what happened`() {
+        val shown = WatchInstructionChangeUi(waiting("change-1"))
+        assertNull(shown.reading(waiting("change-1")).message)
+        val replaced = shown.reading(waiting("change-2"))
+        assertEquals(WatchInstructionsNotice.Superseded, replaced.message)
+        assertEquals("change-2", replaced.state.change?.id)
+        assertEquals(WatchInstructionsNotice.AlreadyDecided, shown.reading(settled).message)
+        val decided = WatchInstructionChangeUi(settled, decided = WatchInstructionsDecision.APPROVE)
+        assertEquals(WatchInstructionsDecision.APPROVE, decided.reading(settled).decided)
+        val asked = decided.reading(waiting("change-3"))
+        assertNull(asked.decided)
+        assertNull(asked.message)
+    }
+
+    @Test fun `instructions that could not be read stay visible until they are`() {
+        val unread = WatchInstructionChangeUi(WatchInstructionsState(null, null), unread = true)
+        assertTrue(unread.visible)
+        assertFalse(unread.reading(settled).visible)
+    }
+
     private val settled = WatchInstructionsState(PrivacyWatchInstructions("File it under Bills.", null), null)
 
     @Test fun `a decision the gateway took is decided without a reread`() = runTest {

@@ -79,6 +79,8 @@ export const it = {
   "watches.instructions.changeLede": "Richiesto il {when}. Finché non approvi, le attivazioni usano le istruzioni attuali.",
   "watches.instructions.changeTitle": "{agent} vuole cambiare cosa succede quando questo monitoraggio si attiva",
   "watches.instructions.decideFailed": "Non è stato possibile salvare la tua decisione.",
+  "watches.instructions.superseded": "Nel frattempo l'agente ha chiesto un'altra modifica. Questa è quella in attesa ora.",
+  "watches.instructions.alreadyDecided": "Su questa modifica è già stata presa una decisione.",
   "watches.instructions.loadFailed": "Non è stato possibile caricare le istruzioni del monitoraggio.",
   "watches.estimate.rarely": "Raramente: nella cronologia recente non si sarebbe attivato.",
   "watches.needsApproval.short": "Da approvare",

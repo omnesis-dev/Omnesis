@@ -60437,6 +60437,64 @@
         }
       }
     },
+    "It last reached your library %@. This confirms a connection, not an answer or that the assistant is online.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er hat Ihre Bibliothek zuletzt am %@ erreicht. Das bestätigt eine Verbindung, nicht eine Antwort oder dass der Assistent online ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedió a tu biblioteca por última vez el %@. Esto confirma una conexión, no una respuesta ni que el asistente esté en línea."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il a accédé à votre bibliothèque pour la dernière fois le %@. Cela confirme une connexion, pas une réponse ni que l’assistant est en ligne."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha raggiunto la tua libreria l'ultima volta il %@. Questo conferma una connessione, non una risposta né che l'assistente sia online."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後にライブラリへアクセスしたのは%@です。これは接続を確認するもので、回答やアシスタントがオンラインであることを示すものではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막으로 라이브러리에 접근한 시각은 %@입니다. 이는 연결을 확인할 뿐, 답변을 받았거나 어시스턴트가 온라인이라는 뜻은 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele acessou sua biblioteca pela última vez em %@. Isso confirma uma conexão, não uma resposta nem que o assistente esteja on-line."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последнее обращение к вашей библиотеке: %@. Это подтверждает подключение, но не ответ и не то, что ассистент сейчас в сети."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它上次访问您的资料库的时间是 %@。这只能确认连接，不代表已收到回答或助手在线。"
+          }
+        }
+      }
+    },
     "It needs a server running a model that understands both pictures and words, such as Qwen3-VL-Embedding.": {
       "localizations": {
         "de": {
@@ -80447,6 +80505,64 @@
         }
       }
     },
+    "Omnesis could not confirm whether the assistant signed in. Finish in its sign-in window if it is still open.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis konnte nicht feststellen, ob sich der Assistent angemeldet hat. Schließen Sie die Anmeldung in seinem Anmeldefenster ab, falls es noch offen ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no pudo confirmar si el asistente inició sesión. Termina en su ventana de inicio de sesión si sigue abierta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis n’a pas pu confirmer que l’assistant s’est connecté. Terminez dans sa fenêtre de connexion si elle est encore ouverte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis non ha potuto confermare se l'assistente ha effettuato l'accesso. Completa nella sua finestra di accesso, se è ancora aperta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントがサインインしたかどうかを確認できませんでした。サインイン画面がまだ開いている場合は、そこで完了してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트가 로그인했는지 확인하지 못했습니다. 로그인 창이 아직 열려 있으면 그곳에서 완료하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis não conseguiu confirmar se o assistente entrou. Termine na janela de login dele, se ela ainda estiver aberta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis не удалось подтвердить, что ассистент вошёл. Завершите вход в его окне, если оно ещё открыто."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 无法确认助手是否已登录。如果登录窗口仍然打开，请在那里完成。"
+          }
+        }
+      }
+    },
     "OMNESIS.md instructions": {
       "localizations": {
         "de": {
@@ -90593,6 +90709,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "性能"
+          }
+        }
+      }
+    },
+    "Permission saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berechtigung gespeichert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso guardado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisation enregistrée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizzazione salvata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可を保存しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한을 저장했습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissão salva"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение сохранено"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限已保存"
+          }
+        }
+      }
+    },
+    "Permission saved. Finish signing in from your assistant.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berechtigung gespeichert. Schließen Sie die Anmeldung in Ihrem Assistenten ab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso guardado. Termina de iniciar sesión desde tu asistente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisation enregistrée. Terminez la connexion depuis votre assistant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizzazione salvata. Completa l'accesso dal tuo assistente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可を保存しました。アシスタント側でサインインを完了してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "권한을 저장했습니다. 어시스턴트에서 로그인을 완료하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissão salva. Termine de entrar pelo seu assistente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение сохранено. Завершите вход в своём ассистенте."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限已保存。请在您的助手中完成登录。"
           }
         }
       }
@@ -101729,6 +101961,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回访问级别列表"
+          }
+        }
+      }
+    },
+    "Return to its sign-in window. Start a new conversation there and ask it to use Omnesis.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehren Sie zu seinem Anmeldefenster zurück. Starten Sie dort eine neue Unterhaltung und bitten Sie ihn, Omnesis zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a su ventana de inicio de sesión. Empieza allí una conversación nueva y pídele que use Omnesis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenez à sa fenêtre de connexion. Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna alla sua finestra di accesso. Inizia lì una nuova conversazione e chiedigli di usare Omnesis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントのサインイン画面に戻り、新しい会話を始めてOmnesisを使うよう頼んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트의 로그인 창으로 돌아가 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte à janela de login dele. Comece uma nova conversa lá e peça que use o Omnesis."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернитесь в его окно входа. Начните там новый разговор и попросите его использовать Omnesis."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回助手的登录窗口，在那里开始新对话，并让它使用 Omnesis。"
           }
         }
       }
@@ -113735,6 +114025,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "开始"
+          }
+        }
+      }
+    },
+    "Start a new conversation there and ask it to use Omnesis.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starten Sie dort eine neue Unterhaltung und bitten Sie den Assistenten, Omnesis zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza allí una conversación nueva y pídele que use Omnesis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inizia lì una nuova conversazione e chiedigli di usare Omnesis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントで新しい会話を始め、Omnesisを使うよう頼んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어시스턴트에서 새 대화를 시작하고 Omnesis를 사용하도록 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece uma nova conversa lá e peça que use o Omnesis."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начните там новый разговор и попросите ассистента использовать Omnesis."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在助手中开始新对话，并让它使用 Omnesis。"
           }
         }
       }
@@ -128235,6 +128583,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法恢复这些 Watch。"
+          }
+        }
+      }
+    },
+    "The watch’s instructions could not be loaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anweisungen der Watch konnten nicht geladen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar las instrucciones del watch."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger les consignes de la watch."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile caricare le istruzioni del monitoraggio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watchの指示を読み込めませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch의 지침을 불러올 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar as instruções do Watch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить инструкции Watch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载此 Watch 的指令。"
           }
         }
       }

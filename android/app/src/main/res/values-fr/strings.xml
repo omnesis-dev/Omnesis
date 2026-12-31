@@ -347,10 +347,14 @@
     <string name="access_auth_policy_sheet_untitled">Politique de confidentialité</string>
     <string name="access_auth_policy_sheet_note">Les réponses à cet agent sont examinées selon cette politique avant d’être communiquées.</string>
     <!-- Access authorization: the outcome. %1$s is the name the requesting app gave itself. -->
-    <string name="access_auth_completion_approved_title">Accès accordé</string>
+    <string name="access_sign_in_waiting_title">Autorisation enregistrée. Terminez la connexion depuis votre assistant.</string>
+    <string name="access_sign_in_waiting_body">Revenez à sa fenêtre de connexion. Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis.</string>
+    <string name="access_sign_in_connected_title">Connecté</string>
+    <string name="access_sign_in_signed_in_body">Démarrez-y une nouvelle conversation et demandez-lui d’utiliser Omnesis.</string>
+    <string name="access_sign_in_reached_body">Il a accédé à votre bibliothèque pour la dernière fois le %1$s. Cela confirme une connexion, pas une réponse ni que l’assistant est en ligne.</string>
+    <string name="access_sign_in_unconfirmed_title">Autorisation enregistrée</string>
+    <string name="access_sign_in_unconfirmed_body">Omnesis n’a pas pu confirmer que l’assistant s’est connecté. Terminez dans sa fenêtre de connexion si elle est encore ouverte.</string>
     <string name="access_auth_completion_denied_title">Demande refusée</string>
-    <string name="access_auth_completion_approved_named">%1$s peut maintenant terminer la connexion.</string>
-    <string name="access_auth_completion_approved_unnamed">L’app demandeuse peut maintenant terminer la connexion.</string>
     <string name="access_auth_completion_denied_named">Aucun accès n’a été accordé à %1$s.</string>
     <string name="access_auth_completion_denied_unnamed">Aucun accès n’a été accordé à l’app demandeuse.</string>
 
@@ -413,6 +417,7 @@
     <string name="watch_instruction_change_already_decided">Cette modification a déjà été tranchée.</string>
     <string name="watch_instruction_change_superseded">L’agent a depuis demandé une autre modification. Voici celle qui attend.</string>
     <string name="watch_instruction_change_not_saved">Impossible d’enregistrer votre décision. Actualisez et réessayez.</string>
+    <string name="watch_instruction_change_unread">Impossible de charger les consignes de la watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s veut changer ce que fait une watch quand elle se déclenche</string>
     <string name="privacy_watch_waiting_for_you">Vous attend</string>
     <plurals name="privacy_watches_waiting">
