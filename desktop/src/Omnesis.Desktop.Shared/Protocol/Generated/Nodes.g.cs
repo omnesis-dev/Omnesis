@@ -1093,6 +1093,8 @@ public sealed record QuotationProps
     public string? Author { get; init; }
     /// <summary>Tells the authors of one trail apart, as #RRGGBB.</summary>
     public string? AuthorColor { get; init; }
+    /// <summary>Replaces authorColor on a dark surface.</summary>
+    public string? AuthorDarkColor { get; init; }
     /// <summary>The owner wrote it.</summary>
     public bool? Own { get; init; }
     /// <summary>Said in a conversation: drawn as a chat bubble.</summary>

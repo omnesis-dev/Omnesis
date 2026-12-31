@@ -4,6 +4,7 @@
 package dev.omnesis.android.ui.sources.add
 
 import dev.omnesis.android.R
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.SourceRemediation
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.sourcesetup.ListedSource
@@ -38,20 +39,32 @@ data class SignInAgainGroup(
 /** A fix to carry out on one computer, with the sources waiting for it. */
 data class RemediationGroup(val deviceId: String?, val remediation: SourceRemediation, val sourceIds: List<String>)
 
+/** A device that lost its access, with the sources that wait for it to be paired again. */
+data class ReconnectGroup(val device: DeviceRecord, val sourceIds: List<String>)
+
 /** What needs the person's attention, read out of the sources' statuses. */
 data class SourceAttention(
+    /** Nothing else can be fixed on these devices first, so their sources are in no other group for them. */
+    val reconnects: List<ReconnectGroup> = emptyList(),
     val lapsed: List<SignInAgainGroup> = emptyList(),
     val expiring: List<SignInAgainGroup> = emptyList(),
     val remediations: List<RemediationGroup> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = lapsed.isEmpty() && expiring.isEmpty() && remediations.isEmpty()
+    val isEmpty: Boolean get() = reconnects.isEmpty() && lapsed.isEmpty() && expiring.isEmpty() && remediations.isEmpty()
 
     companion object {
-        fun of(sources: List<ListedSource>, statuses: Map<String, SourceSyncStatus>): SourceAttention {
-            val entries = sources.flatMap { reports(it, statuses[it.id]) }
+        /** [devices] are all the gateway lists, among them the ones it says to pair again. */
+        fun of(
+            sources: List<ListedSource>,
+            statuses: Map<String, SourceSyncStatus>,
+            devices: List<DeviceRecord> = emptyList(),
+        ): SourceAttention {
+            val all = sources.flatMap { reports(it, statuses[it.id]) }
+            val entries = all.reachable(devices)
             val lapsed = groups(entries, "needs-auth")
             val needed = lapsed.mapTo(HashSet()) { it.signInKey }
             return SourceAttention(
+                reconnects = reconnects(all, devices),
                 lapsed = lapsed,
                 expiring = groups(entries, "auth-expiring").filter { it.signInKey !in needed },
                 remediations = remediations(entries),
@@ -62,8 +75,13 @@ data class SourceAttention(
          * The sign-in behind [sourceId] on one of its computers, whether or not it has lapsed; null
          * when the source does not run on one.
          */
-        fun signInBehind(sourceId: String, sources: List<ListedSource>, statuses: Map<String, SourceSyncStatus>): SignInAgainGroup? {
-            val entries = sources.flatMap { reports(it, statuses[it.id]) }
+        fun signInBehind(
+            sourceId: String,
+            sources: List<ListedSource>,
+            statuses: Map<String, SourceSyncStatus>,
+            devices: List<DeviceRecord> = emptyList(),
+        ): SignInAgainGroup? {
+            val entries = sources.flatMap { reports(it, statuses[it.id]) }.reachable(devices)
             val own = entries.filter { it.source.id == sourceId && it.provider != null }
             val chosen = own.firstOrNull { it.status.state == "needs-auth" } ?: own.firstOrNull { it.status.state == "auth-expiring" }
                 ?: own.firstOrNull()
@@ -84,6 +102,21 @@ data class SourceAttention(
             if (members.isEmpty()) return listOf(Report(source, status, status, status.deviceId ?: source.deviceId))
             return members.map { Report(source, it, status, it.deviceId) }
         }
+
+        private fun List<Report>.reachable(devices: List<DeviceRecord>): List<Report> {
+            val lost = devices.filter { it.isToPairAgain }.mapTo(HashSet()) { it.id }
+            return filter { it.deviceId !in lost }
+        }
+
+        private fun reconnects(entries: List<Report>, devices: List<DeviceRecord>): List<ReconnectGroup> =
+            devices.filter { it.isToPairAgain }.sortedWith(compareBy({ it.name }, { it.id })).mapNotNull { device ->
+                entries.filter { it.deviceId == device.id && it.status.state in WAITING_STATES }
+                    .map { it.source.id }.distinct().sorted()
+                    .takeIf { it.isNotEmpty() }?.let { ReconnectGroup(device, it) }
+            }
+
+        /** What a source says while it waits for the person. */
+        private val WAITING_STATES = setOf("error", "needs-auth", "auth-expiring")
 
         private fun groups(entries: List<Report>, state: String): List<SignInAgainGroup> =
             entries.filter { it.status.state == state }.mapNotNull { groupAround(it, entries) }

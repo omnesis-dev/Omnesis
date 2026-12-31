@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/safari"],
-  "notNeeded": {
-    "macos": "The Mac app embeds this same extension script and its capture agent sends requests through the shared SafariBridge, so it has the new report and the new allow-list without a change of its own."
-  }
-}

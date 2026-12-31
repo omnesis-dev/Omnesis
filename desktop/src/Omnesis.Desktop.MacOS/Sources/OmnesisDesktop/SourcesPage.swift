@@ -55,6 +55,7 @@ struct DesktopSourcesView: View {
     @State private var importing: DesktopSource?
     @State private var detaching: DesktopSourceMember?
     @State private var repairing: DesktopSourceRepair?
+    @State private var reconnecting: DesktopDeviceRow?
     @State private var opened: DesktopSource?
     @State private var openedDeviceId: String?
     @State private var health: DesktopSourceHealthMonitor
@@ -103,10 +104,10 @@ struct DesktopSourcesView: View {
         @Bindable var store = store
         DesktopPage(title: "Sources") {
             if hasSources, store.api != nil, !usesLibraryOnly {
-                Button { store.sourceCatalog = DesktopSourceCatalogSelection() } label: { Label("Add a source", systemImage: "plus") }
+                Button { store.sourceCatalog = DesktopSourceCatalogSelection() } label: { Label("Add a Source", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .accessibilityLabel("Add a source").accessibilityIdentifier("add-source")
+                    .accessibilityLabel("Add a Source").accessibilityIdentifier("add-source")
             }
         } content: {
             content
@@ -136,6 +137,9 @@ struct DesktopSourcesView: View {
             DesktopSourceDetailDestination(source: source, focusDeviceId: openedDeviceId, health: health, live: live)
                 .environment(store)
         }
+        .desktopPage(item: $reconnecting, onDismiss: { healthRevision += 1 }) { device in
+            DesktopReconnectDeviceView(device: device).environment(store)
+        }
         .desktopPage(item: $repairing) { repair in
             if let api = store.api, let descriptor = store.descriptors.first(where: { $0.id == repair.source.type }) {
                 SourceSetupView(flow: DesktopSourceFlow(
@@ -153,7 +157,7 @@ struct DesktopSourcesView: View {
             isPresented: Binding(get: { detaching != nil }, set: { if !$0 { detaching = nil } }),
             presenting: detaching
         ) { member in
-            Button("Stop collecting", role: .destructive) { perform(.detach(member.deviceId), on: member.source) }
+            Button("Stop Collecting", role: .destructive) { perform(.detach(member.deviceId), on: member.source) }
             Button("Cancel", role: .cancel) {}
         } message: { member in
             Text(member.source.multiDeviceMode == "partitioned"
@@ -239,7 +243,7 @@ struct DesktopSourcesView: View {
             if !store.sources.isEmpty {
                 DesktopSourcesTable(lines: rows.map(line), open: { open($0) }) { source in
                     if usesLibraryOnly {
-                        Button("Recent items", systemImage: "clock") { browsingRecent = source }
+                        Button("Recent Items", systemImage: "clock") { browsingRecent = source }
                     } else {
                         actions(for: source)
                     }
@@ -292,6 +296,12 @@ struct DesktopSourcesView: View {
         let art = AnyView(DesktopIdentityIcon(art: row.art, size: 28))
         let problem = group.problem
         switch row.status?.problem {
+        case .reconnect(let device):
+            DesktopSourceReconnectCard(
+                device: computer(device), name: group.name, icon: art, identifier: "source-fix-\(row.source.id)"
+            ) {
+                store.reconnect(device) { reconnecting = $0 }
+            }.accessibilityIdentifier("source-problem-\(row.source.id)")
         case .access(let device) where collects(device):
             let computer = DesktopSourceText.computer(device, devices: store.devices, localId: store.api?.connection.collectorDeviceId)
             DesktopStatusCard(
@@ -302,7 +312,7 @@ struct DesktopSourcesView: View {
                     : "Allow it on \(computer). Collection resumes by itself.",
                 icon: art
             ) {
-                Button("Give access") { reviewAccess(row.source, device: device) }.buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Give Access") { reviewAccess(row.source, device: device) }.buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("source-fix-\(row.source.id)")
             }
         case .signIn(let device):
@@ -312,7 +322,7 @@ struct DesktopSourcesView: View {
                 message: "Omnesis can’t collect \(row.account ?? name) until you do.",
                 icon: art
             ) {
-                Button("Sign in again") { repairing = DesktopSourceRepair(source: row.source, deviceId: device) }
+                Button("Sign In Again") { repairing = DesktopSourceRepair(source: row.source, deviceId: device) }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("source-reauth-\(row.source.id)-\(device)")
             }
@@ -392,9 +402,9 @@ struct DesktopSourcesView: View {
         let descriptor = store.descriptors.first(where: { $0.id == source.type })
         let menu = DesktopSourceMenu(source: source, devices: store.devices, descriptor: descriptor)
         let busy = running.isWorking(source.id)
-        Button("Recent items", systemImage: "clock") { browsingRecent = source }
+        Button("Recent Items", systemImage: "clock") { browsingRecent = source }
         if menu.canCollectNow {
-            Button(busy && runningAction[source.id] == .sync ? "Collecting…" : "Collect now", systemImage: "arrow.clockwise") {
+            Button(busy && runningAction[source.id] == .sync ? "Collecting…" : "Collect Now", systemImage: "arrow.clockwise") {
                 perform(.sync, on: source)
             }.disabled(busy)
         }
@@ -404,7 +414,7 @@ struct DesktopSourcesView: View {
             Button("Resume", systemImage: "play") { perform(.resume, on: source) }.disabled(busy)
         }
         if !menu.joinCandidates.isEmpty {
-            Menu("Collect on another computer", systemImage: "plus.rectangle.on.rectangle") {
+            Menu("Collect on Another Computer", systemImage: "plus.rectangle.on.rectangle") {
                 ForEach(menu.joinCandidates, id: \.self) { id in
                     Button(computer(id)) { perform(.join(id), on: source) }
                 }
@@ -414,7 +424,7 @@ struct DesktopSourcesView: View {
             Button(next.title, systemImage: "plus") { store.startingSource = descriptor }
         }
         if !menu.detachable.isEmpty {
-            Menu("Stop collecting on", systemImage: "minus.rectangle") {
+            Menu("Stop Collecting On", systemImage: "minus.rectangle") {
                 ForEach(menu.detachable, id: \.self) { id in
                     Button(computer(id)) { detaching = DesktopSourceMember(source: source, deviceId: id) }
                 }
@@ -426,7 +436,7 @@ struct DesktopSourcesView: View {
             Button("Settings…", systemImage: "slider.horizontal.3") { open(source) }
         }
         if menu.canReadAgain {
-            Button("Read everything again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }.disabled(busy)
+            Button("Read Everything Again…", systemImage: "arrow.triangle.2.circlepath") { resyncing = source }.disabled(busy)
         }
         if let spec = menu.historyImport {
             Button("\(spec.label)…", systemImage: "square.and.arrow.down") { importing = source }
@@ -512,7 +522,7 @@ struct DesktopSourcesView: View {
                 message: "Connect your mail, messages, notes and files. Your originals stay where they are."
             ) {
                 if store.api != nil {
-                    Button("Add a source") { store.sourceCatalog = DesktopSourceCatalogSelection() }
+                    Button("Add a Source") { store.sourceCatalog = DesktopSourceCatalogSelection() }
                         .buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("add-source-empty")
                 }

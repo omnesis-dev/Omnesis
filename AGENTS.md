@@ -21,18 +21,19 @@ Agent-specific scheduling and delegation behavior is described inside the releva
 
 All paths below are local files. Use `Read` (or `Grep` to find the right page), not URLs.
 
-| Topic                                                                                                                                                  | Where                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
-| Historical upgrade CI, mixed-version coverage and exact-commit release gate                                                                            | `docs/upgrade-compatibility.md`     |
-| Release preparation, frozen candidates, patch branches and publication                                                                                 | `docs/releasing.md`                 |
-| Engineering conventions (façade splits, defineSource, zod-at-boundary, …) — read first when establishing or imitating a pattern                        | `docs/conventions.md`               |
-| iOS-specific agent rules (XcodeGen, device deploy, SwiftUI preview + snapshot self-critique loop, TestFlight) — read before editing anything in `ios/` | `ios/AGENTS.md` (= `ios/CLAUDE.md`) |
-| Public docs — what users see; update alongside behavior changes (see § Documentation maintenance)                                                      | `website/docs/`                     |
-| Main-thread stalls — the 50 ms rule, the sanctioned fixes, and finding a culprit with the stall log, `/admin/stalls` and flight-recorder profiles      | `docs/stall-investigation.md`       |
-| Search quality — a public multilingual benchmark run through the real engine; measure any change to tokenization, query compilation or ranking with it | `evals/search/README.md`            |
-| Which journeys belong in which application (portal, phones, desktop), and the check that a change reached them all                                     | `surfaces/README.md`                |
-| Interface language — catalogs, `t()`, plurals, date/number formatting, the hardcoded-text ratchet and the EN→IT glossary                               | `docs/i18n.md`                      |
-| Architecture, per-source detail, HTTP API, config knobs                                                                                                | the code (repo map below)           |
+| Topic                                                                                                                                                        | Where                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| Historical upgrade CI, mixed-version coverage and exact-commit release gate                                                                                  | `docs/upgrade-compatibility.md`     |
+| Release preparation, frozen candidates, patch branches and publication                                                                                       | `docs/releasing.md`                 |
+| Engineering conventions (façade splits, defineSource, zod-at-boundary, …) — read first when establishing or imitating a pattern                              | `docs/conventions.md`               |
+| iOS-specific agent rules (XcodeGen, device deploy, SwiftUI preview + snapshot self-critique loop, TestFlight) — read before editing anything in `ios/`       | `ios/AGENTS.md` (= `ios/CLAUDE.md`) |
+| Public docs — what users see; update alongside behavior changes (see § Documentation maintenance)                                                            | `website/docs/`                     |
+| Main-thread stalls — the 50 ms rule, the sanctioned fixes, and finding a culprit with the stall log, `/admin/stalls` and flight-recorder profiles            | `docs/stall-investigation.md`       |
+| Search quality — a public multilingual benchmark run through the real engine; measure any change to tokenization, query compilation or ranking with it       | `evals/search/README.md`            |
+| Privacy review — policies in any wording paired with written answers, run through the real answer service; measure any change to the reviewer prompt with it | `evals/privacy/README.md`           |
+| Which journeys belong in which application (portal, phones, desktop), and the check that a change reached them all                                           | `surfaces/README.md`                |
+| Interface language — catalogs, `t()`, plurals, date/number formatting, the hardcoded-text ratchet and the EN→IT glossary                                     | `docs/i18n.md`                      |
+| Architecture, per-source detail, HTTP API, config knobs                                                                                                      | the code (repo map below)           |
 
 The repo at a glance:
 

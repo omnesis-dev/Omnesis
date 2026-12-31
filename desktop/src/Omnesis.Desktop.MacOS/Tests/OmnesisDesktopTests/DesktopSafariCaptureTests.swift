@@ -269,7 +269,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
         try await guide(
             DesktopSafariCaptureProgress(extensionState: .off),
             name: "not-started",
-            expect: ["Capture pages you read in Safari", "Open Safari Settings", "Not now"],
+            expect: ["Capture pages you read in Safari", "Open Safari Settings", "Not Now"],
             absent: ["Tick Omnesis", "Allow Omnesis on websites"]
         )
     }
@@ -278,7 +278,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
         try await guide(
             DesktopSafariCaptureProgress(extensionState: .off, openedSettings: true),
             name: "tick",
-            expect: ["Tick Omnesis", "Not now"],
+            expect: ["Tick Omnesis", "Not Now"],
             absent: ["Allow Omnesis on websites"]
         )
     }
@@ -312,7 +312,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
             DesktopSafariCaptureProgress(extensionState: .on, websitesAllowed: true, credential: .ready),
             name: "on-reported",
             expect: ["Safari capture is on"],
-            absent: ["Not now", "Open Safari Settings", "Try Again"]
+            absent: ["Not Now", "Open Safari Settings", "Try Again"]
         )
     }
 
@@ -388,7 +388,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
             DesktopSafariCaptureProgress(extensionState: .on, pageSeen: true, credential: .ready),
             name: "on",
             expect: ["Safari capture is on"],
-            absent: ["Not now", "Open Safari Settings"]
+            absent: ["Not Now", "Open Safari Settings"]
         )
     }
 
@@ -397,7 +397,7 @@ final class DesktopSafariCaptureTests: XCTestCase {
             DesktopSafariCaptureProgress(extensionState: .off, skipped: true),
             name: "skipped",
             expect: ["Open Safari Settings"],
-            absent: ["Not now"]
+            absent: ["Not Now"]
         )
     }
 

@@ -184,7 +184,7 @@ struct DesktopDocumentConnections: View {
             Link(destination: url) {
                 Text(ref.rawTarget).font(DesktopDesignTokens.Typography.secondary).lineLimit(1).truncationMode(.middle)
             }
-            .help(ref.rawTarget)
+            .desktopTextLink().help(ref.rawTarget)
         } else {
             VStack(alignment: .leading, spacing: 1) {
                 Text(ref.rawTarget).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -216,7 +216,8 @@ struct DesktopDocumentConnections: View {
     }
 }
 
-/// The documents connected to this one in date order, under day headings; each opens on its own page.
+/// The documents connected to this one in date order, on the timeline an answer's sources use; each opens on its
+/// own page.
 struct DesktopDocumentTimeline: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.desktopLibraryNavigator) private var navigator
@@ -224,24 +225,39 @@ struct DesktopDocumentTimeline: View {
     var context: DesktopAPIContext?
     @State private var trail: DocumentEventTrail?
     @State private var failure: String?
+    @State private var attempt = 0
+
+    private struct Request: Equatable {
+        let id: String
+        let attempt: Int
+    }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let failure {
-                Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                    Text(failure).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Try Again") {
+                        self.failure = nil
+                        attempt += 1
+                    }
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("document-timeline-retry")
+                }
             } else if let trail {
                 if trail.events.isEmpty {
                     Text("Nothing is connected to this document in time yet.")
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 } else {
-                    events(trail.events)
+                    timeline(trail.events)
                 }
             } else {
                 DesktopLoadingRows(count: 3, style: .compact).accessibilityLabel("Building the timeline…")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("document-timeline")
-        .task(id: documentId) {
+        .task(id: Request(id: documentId, attempt: attempt)) {
             guard let context, trail == nil else { return }
             do {
                 trail = try await context.perform { api in try await DesktopDocumentLoader.trail(id: documentId, api: api) }
@@ -252,48 +268,19 @@ struct DesktopDocumentTimeline: View {
         }
     }
 
-    private func events(_ events: [AgentTrailEvent]) -> some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            ForEach(Array(events.enumerated()), id: \.element.eventId) { index, event in
-                let day = DesktopFriendlyDate.parse(event.at).map { DesktopFriendlyDate.day($0) }
-                let previous = index > 0 ? DesktopFriendlyDate.parse(events[index - 1].at).map { DesktopFriendlyDate.day($0) } : nil
-                if index == 0 || day != previous {
-                    Text(day ?? "Undated").font(.system(size: 10, weight: .semibold)).tracking(0.6)
-                        .foregroundStyle(DesktopTheme.tertiary).padding(.top, index == 0 ? 0 : 4)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                row(event)
-            }
-        }
+    private func timeline(_ events: [AgentTrailEvent]) -> some View {
+        AskTimeline(
+            events: events, annotations: AgentTrailAnnotations(), accent: store.sourceArtwork.accent, open: open,
+            openSource: { store.open($0) }, context: context, current: documentId,
+            sourceName: { store.sourceIdentity($0).name }, backdrop: DesktopTheme.elevated
+        )
+        .environment(store.sourceArtwork)
         .documentPictures(for: events.compactMap(\.openedDocumentId), context: context)
     }
 
-    @ViewBuilder private func row(_ event: AgentTrailEvent) -> some View {
-        let source = event.eventSourceId.map { store.sourceIdentity($0) }
+    private func open(_ event: AgentTrailEvent) {
+        guard let id = event.openedDocumentId else { return }
         let title = event.doc?.title ?? event.record?.title ?? "Untitled"
-        let opens = event.openedDocumentId
-        let label = HStack(alignment: .top, spacing: 8) {
-            DesktopDocumentIcon(documentId: event.openedDocumentId, context: context, size: 16, pictureSize: 28) {
-                DesktopIdentityIcon(art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), size: 16)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(DesktopDesignTokens.Typography.secondary.weight(event.kind == "seed" ? .semibold : .regular))
-                    .lineLimit(2)
-                let time = DesktopFriendlyDate.parse(event.at).map { $0.formatted(date: .omitted, time: .shortened) }
-                let detail = [source?.name, time].compactMap { $0 }.joined(separator: " · ")
-                if !detail.isEmpty {
-                    Text(detail).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }.contentShape(Rectangle())
-        if let opens, opens != documentId {
-            Button {
-                navigator?.open(.document(DesktopDocumentSelection(id: opens, title: title, originalURL: nil)))
-            } label: { label }
-                .buttonStyle(.plain).foregroundStyle(DesktopTheme.ink)
-        } else {
-            label
-        }
+        navigator?.open(.document(DesktopDocumentSelection(id: id, title: title, originalURL: nil)))
     }
 }

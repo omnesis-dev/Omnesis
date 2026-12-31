@@ -167,6 +167,7 @@ struct DesktopCodePairingView: View {
     @State private var pairing: DesktopCodePairing
     @State private var connections = DesktopConnections()
     @State private var reviewingHold = false
+    @State private var openedDevice: DesktopDevicePage?
     /// Signing in on another Mac needs no pairing code. A code is for an explicitly chosen
     /// installation without the app, and that choice belongs to this library connection only.
     @State private var loadedEpoch: UInt64?
@@ -237,7 +238,7 @@ struct DesktopCodePairingView: View {
         case .collector:
             if offersMacSignIn {
                 return [
-                    "Install and open Omnesis on the other Mac. Choose “Sign in to Omnesis”.",
+                    "Install and open Omnesis on the other Mac. Choose “Sign In to Omnesis”.",
                     "Use the same Omnesis account and choose whether to collect from that Mac.",
                     "If a request appears here, check that the codes match before you approve it.",
                 ]
@@ -257,7 +258,7 @@ struct DesktopCodePairingView: View {
     var body: some View {
         DesktopPage(title: title, width: DesktopDesignTokens.Layout.formWidth) {
             if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
-            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $openedDevice) }
             DesktopRowGroup {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                     if index > 0 { DesktopRowSeparator() }
@@ -273,12 +274,12 @@ struct DesktopCodePairingView: View {
             if kind == .cli {
                 Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopButtonLink()
             } else if kind == .browser, let install = extensionInstall {
-                Button(install.label) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
+                Button(install.label.asButtonTitle) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("pairing-install-extension")
             }
             if offersMacSignIn {
                 DesktopSection(title: "Advanced") {
-                    Button("Connect without the app…") {
+                    Button("Connect Without the App…") {
                         guard loadedEpoch == store.apiContextEpoch else { return }
                         computerCodeEpoch = store.apiContextEpoch
                     }
@@ -327,7 +328,8 @@ struct DesktopCodePairingView: View {
             }
             if pairing.code == nil { await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: context) }
         }
-        .onDisappear { if !reviewingHold { Task { await pairing.close() } } }
+        .onDisappear { if !reviewingHold, openedDevice == nil { Task { await pairing.close() } } }
+        .desktopDecidesDevices($openedDevice)
         .desktopPage(isPresented: $reviewingHold) {
             if let hold = connections.hold {
                 DesktopSecurityHoldPage(hold: hold, evidence: connections.holdEvidence, context: store.apiContext) {
@@ -401,7 +403,7 @@ struct DesktopPairingCodeCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Code").font(DesktopDesignTokens.Typography.metadata.weight(.medium)).foregroundStyle(DesktopTheme.secondary)
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        Text(code.pairingCode).font(.system(size: 30, weight: .semibold, design: .monospaced)).textSelection(.enabled)
+                        Text(code.pairingCode).font(.system(size: 30, design: .monospaced)).textSelection(.enabled)
                             .accessibilityIdentifier("pairing-code")
                         DesktopCopyButton(title: "Copy", value: code.pairingCode)
                     }
@@ -524,6 +526,7 @@ struct DesktopPhonePairingView: View {
     @State private var connections = DesktopConnections()
     @State private var pairing = DesktopPhonePairing()
     @State private var reviewingHold = false
+    @State private var openedDevice: DesktopDevicePage?
     @State private var errorHeight: CGFloat = 0
     @State private var arrangement: Arrangement = .compact
 
@@ -550,7 +553,7 @@ struct DesktopPhonePairingView: View {
         let presentedPairing = pairing
         DesktopPage(title: repairing.map { "Reconnect \($0.name)" } ?? "Connect your \(phoneName)") {
             if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
-            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $openedDevice) }
             if let joined = pairing.joined {
                 DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected",
                                   message: "It can now ask, search and add notes from anywhere.")
@@ -596,8 +599,9 @@ struct DesktopPhonePairingView: View {
             pairing.repairDeviceId = repairing?.id
             if pairing.payload == nil, pairing.failure == nil { create(presentedPairing) }
         }
-        .onDisappear { if !reviewingHold { presentedPairing.closePresentation() } }
+        .onDisappear { if !reviewingHold, openedDevice == nil { presentedPairing.closePresentation() } }
         .onChange(of: pairing.joined?.id) { Task { await store.refresh() } }
+        .desktopDecidesDevices($openedDevice)
         .desktopPage(isPresented: $reviewingHold) {
             if let hold = connections.hold {
                 DesktopSecurityHoldPage(hold: hold, evidence: connections.holdEvidence, context: context) {

@@ -1,6 +1,9 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "device-request-failure": "waiting-devices-failure",
+    "memory-library-size": "memory-library",
+    "memory-charts-size": "memory-charts",
     "notes-shared-retry": "notes-shared-retry-*",
     "older-pictures-action-*": "older-pictures-start-*",
     "available-update-dismiss": "available-update",
@@ -84,6 +87,8 @@
     "restore-backup-code-label": "restore-code",
     "restore-invitation-code": "invitation-code",
     "restore-invitation-code-label": "invitation-code",
+    "restore-close": "restore-later",
+    "restore-replace": "restore-apply-question",
     "restore-start-and-verify": "restore-start",
     "runtime-prompt-content": "runtime-prompt",
     "background-review-recovery": "pending-restore",
@@ -91,6 +96,10 @@
     "update-confirm": "update-go-back"
   },
   "macosOnly": [
+    {
+      "reason": "A failed read of the copies on this Mac asks the owner to try again; the shared page reads the list again by itself and says only that it isn't available.",
+      "controls": ["recovery-copies-retry"]
+    },
     {
       "reason": "Why an answer failed, what to do about it and the technical text are three lines the Mac driver reads one by one; the shared pages show them as one failed turn.",
       "controls": ["chat-failure-message", "chat-failure-details"]
@@ -154,8 +163,8 @@
       "controls": ["library-brand-title", "library-sidebar"]
     },
     {
-      "reason": "Signing in to ChatGPT never replaces a model the owner chose, so there is no switch to confirm.",
-      "controls": ["chatgpt-confirm-switch"]
+      "reason": "Signing in to a plan never replaces a model the owner chose, so there is no switch to confirm.",
+      "controls": ["chatgpt-confirm-switch", "claude-code-confirm-switch"]
     },
     {
       "reason": "The recommended model is the first choice of its service, so no separate button picks it.",
@@ -178,6 +187,7 @@
       "reason": "A text row carries its own label, error and state, and a card its own details, so these parts have no node of their own.",
       "controls": [
         "source-legacy-auth-answer-label",
+        "source-field-problem-*",
         "source-setting-problem-*",
         "source-setting-status-*",
         "source-problem-toggle",

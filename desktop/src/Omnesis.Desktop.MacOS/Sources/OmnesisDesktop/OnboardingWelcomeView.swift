@@ -25,21 +25,21 @@ struct DesktopWelcomeStep: View {
                         .font(DesktopDesignTokens.Typography.body)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("command-line-setup")
-                    Button("Sign in to find my library") { joining = true }
+                    Button("Sign In to Find My Library") { joining = true }
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("find-library")
-                    Button("Create a separate library") { choosingHome = true }
+                    Button("Create a Separate Library") { choosingHome = true }
                         .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .accessibilityIdentifier("create-library")
                 } else {
-                    Button { choosingHome = true } label: { Text("Create my first library").frame(minWidth: 160) }
+                    Button { choosingHome = true } label: { Text("Create My First Library").frame(minWidth: 160) }
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("create-library")
                     HStack(spacing: DesktopDesignTokens.Space.small) {
                         Text("Already have a library?")
-                        Button("Sign in to Omnesis") { joining = true }
+                        Button("Sign In to Omnesis") { joining = true }
                             .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).fontWeight(.medium)
                             .accessibilityIdentifier("find-library")
                     }
@@ -133,7 +133,7 @@ struct DesktopHomeChoiceStep: View {
                     .accessibilityIdentifier("onboarding-back")
                 Spacer()
                 if choice == .elsewhere {
-                    Button("I’ve set it up. Sign in", action: signIn)
+                    Button("I’ve Set It Up. Sign In", action: signIn)
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("home-elsewhere-sign-in")
@@ -143,7 +143,7 @@ struct DesktopHomeChoiceStep: View {
                     } label: {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
                             if store.busy { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Working") }
-                            Text(separate ? "Create a separate library on this Mac" : "Create library on this Mac")
+                            Text(separate ? "Create a Separate Library on This Mac" : "Create Library on This Mac")
                         }
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)

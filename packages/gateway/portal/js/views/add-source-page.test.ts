@@ -228,6 +228,20 @@ describe("the routed page binds the flow to history", () => {
     expect(names()).toEqual(["Synthetic mail"]);
   });
 
+  test("the catalogue ends with the way to connect another device, whatever the filter finds", async () => {
+    await page(null);
+    const link = () => host.querySelector(".add-source-more") as HTMLAnchorElement;
+    expect(link().getAttribute("href")).toBe("/portal/settings/devices");
+    expect(link().textContent).toContain("Looking for something else?");
+    const filter = host.querySelector(".add-source-filter") as HTMLInputElement;
+    await act(async () => {
+      filter.value = "nothing here";
+      filter.dispatchEvent(new window.Event("input"));
+    });
+    expect(host.querySelectorAll(".add-source-tile")).toHaveLength(0);
+    expect(link().getAttribute("href")).toBe("/portal/settings/devices");
+  });
+
   test("finishing replaces the type's address with the Sources list and refreshes source icons", async () => {
     await page("notes-synth");
     await click("Continue");
@@ -439,6 +453,7 @@ describe("each address gets its own flow", () => {
       api.getSourceDescriptorsUnion.mockResolvedValue({ items: [] });
       await flow(null);
       expect(host.textContent).toContain("No collector connected");
+      expect(host.querySelector(".add-source-more")).toBeNull();
       api.getSourceDescriptorsUnion.mockResolvedValue({ items: [notes, mail] });
       await lookAgain();
       expect(host.querySelectorAll(".add-source-tile")).toHaveLength(2);

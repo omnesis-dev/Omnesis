@@ -886,7 +886,8 @@ export class Gallery {
           ui.quotation({
             text: "Doors open at seven.",
             author: "Maya Reeves",
-            authorColor: "#7AAFCB",
+            authorColor: "#2A627F",
+            authorDarkColor: "#7AAFCB",
             spoken: true,
             note: "Says when to arrive",
           }),

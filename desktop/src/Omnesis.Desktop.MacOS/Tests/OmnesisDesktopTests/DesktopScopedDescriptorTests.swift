@@ -94,9 +94,12 @@ final class DesktopScopedDescriptorTests: XCTestCase {
         await flow.load()
         flow.localValues["selectedPath"] = "/nowhere"
         await flow.saveLocal()
-        XCTAssertEqual(flow.error, "That folder doesn’t exist.")
+        XCTAssertEqual(flow.fieldProblems, ["selectedPath": "That folder doesn’t exist."])
+        XCTAssertNil(flow.error)
         XCTAssertEqual(flow.localValues["selectedPath"], "/nowhere")
         XCTAssertTrue(flow.canEditSelectedHost)
+        flow.localValues["selectedPath"] = "/elsewhere"
+        XCTAssertTrue(flow.fieldProblems.isEmpty)
     }
 
     func testFailedScopedRefreshRetainsDraftButDisablesEditingAndNeverUsesFleetMetadata() async throws {

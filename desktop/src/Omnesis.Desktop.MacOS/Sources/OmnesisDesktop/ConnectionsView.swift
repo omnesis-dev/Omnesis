@@ -102,6 +102,7 @@ struct DesktopAssistantsView: View {
     @State private var openedConnection: AccessPendingRequest?
     @State private var openedWatch: DesktopWatchDecision?
     @State private var showingPolicies = false
+    @State private var showingWatches = false
     @State private var editingLevel: DesktopLevelSelection?
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
@@ -124,10 +125,15 @@ struct DesktopAssistantsView: View {
     var body: some View {
         DesktopPage(title: "Assistants") {
             HStack(spacing: DesktopDesignTokens.Space.small) {
-                Button("Privacy policies", systemImage: "hand.raised") { showingPolicies = true }
+                Button("Privacy Policies", systemImage: "hand.raised") { showingPolicies = true }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("assistant-policies")
-                Button("Connect an assistant", systemImage: "plus") { choosingAssistant = true }
+                if store.approvals.features.watches {
+                    Button("Watches", systemImage: "eye") { showingWatches = true }
+                        .buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("assistant-watches")
+                }
+                Button("Connect an Assistant", systemImage: "plus") { choosingAssistant = true }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("assistant-connect")
             }
@@ -144,6 +150,7 @@ struct DesktopAssistantsView: View {
             }.environment(store)
         }
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
+        .desktopPage(isPresented: $showingWatches) { DesktopWatchesView().environment(store) }
         .desktopPage(item: $editing) { target in
             DesktopAssistantAccessView(
                 principalId: target.principalId, grantId: target.grantId,
@@ -310,6 +317,7 @@ struct DesktopConnectAssistantView: View {
 
     /// The pairing code an agent that installs the Omnesis plugin joins with, made when the page opens.
     @State private var pairing = DesktopCodePairing()
+    @State private var join = DesktopAgentJoin()
 
     private var title: String {
         if let waiting { return "\(waiting.clientName) wants to connect" }
@@ -329,9 +337,13 @@ struct DesktopConnectAssistantView: View {
                     authorization: authorization,
                     context: context,
                     comparedCode: waiting == nil ? nil : request.request.userCode
-                )
+                ) {
+                    if let context { await connections.loadOverview(context: context) }
+                }
             } else if waiting != nil {
                 if authorization.failure == nil, connections.failure == nil { DesktopLoadingRows(count: 3) }
+            } else if let agent = join.joined {
+                DesktopAgentJoinedView(agent: agent)
             } else if connections.waitingForAddress {
                 DesktopStatusCard(
                     kind: .working,
@@ -360,6 +372,8 @@ struct DesktopConnectAssistantView: View {
             await pairing.follow(context)
             guard let context else { return }
             if let waiting {
+                // A page shown again, after a policy opened from it, keeps what the owner chose.
+                guard !authorization.holds(context) else { return }
                 await connections.loadOverview(context: context)
                 guard context.isCurrent, !Task.isCancelled, let overview = connections.overview else { return }
                 authorization.requestLookup(id: waiting.id, context: context, overview: overview)
@@ -367,9 +381,12 @@ struct DesktopConnectAssistantView: View {
             }
             await connections.loadReadyAddress(context: context)
             guard context.isCurrent, !Task.isCancelled, connections.mcpURL != nil else { return }
-            if kind.pairs, pairing.code == nil {
+            guard kind.pairs else { return }
+            await join.begin(context)
+            if pairing.code == nil, join.joined == nil {
                 await pairing.create(kind: "agent", repairDeviceId: nil, context: context)
             }
+            await join.observe(context)
         }
         .task(id: authorization.decision == .approved) {
             if authorization.decision == .approved { await status.observe(context) }
@@ -379,6 +396,7 @@ struct DesktopConnectAssistantView: View {
             guard let expiresAt = pairing.code?.expiresAt else { return }
             let remaining = Double(expiresAt) / 1000 - Date().timeIntervalSince1970
             do { try await Task.sleep(for: .seconds(max(1, remaining))) } catch { return }
+            guard join.joined == nil else { return }
             context?.run { scope in await pairing.create(kind: "agent", repairDeviceId: nil, context: scope, renewal: true) }
         }
         .onDisappear { Task { await pairing.close() } }
@@ -519,6 +537,8 @@ struct DesktopAssistantConsentForm: View {
     var context: DesktopAPIContext?
     /// The code to compare with the assistant's sign-in page, for a request that was not found by typing it.
     var comparedCode: String?
+    /// Reads the library's connections and access levels again, once they changed.
+    var reread: () async -> Void = {}
     @Environment(DesktopStore.self) private var store
     @State private var models = DesktopAnswerModelProbe()
 
@@ -551,69 +571,19 @@ struct DesktopAssistantConsentForm: View {
             )
             if let comparedCode {
                 DesktopSection(title: "Does the assistant’s sign-in page show this code?") {
-                    Text(comparedCode).font(.system(size: 24, design: .monospaced)).textSelection(.enabled)
-                        .accessibilityIdentifier("connection-code")
+                    DesktopComparisonCode(code: comparedCode, identifier: "connection-code")
                 }
             }
-            DesktopSection(title: "What it can do") {
-                if models.hasAnswerModel == false { DesktopNoAnswerModelNotice() }
-                DesktopRowGroup {
-                    toggle("Ask questions", detail: "Omnesis answers from your library", isOn: $authorization.allowAnswers)
-                        .disabled(envelope.request.requiresAnswer)
-                    if authorization.allowAnswers {
-                        DesktopRowSeparator()
-                        toggle(
-                            "Check answers first",
-                            detail: overview.policyFamilies.isEmpty
-                                ? "Add a privacy policy to check answers before they leave"
-                                : authorization.reviewedAnswers
-                                ? "Answers follow your privacy policy before they leave"
-                                : "Answers leave without a privacy check",
-                            isOn: $authorization.reviewedAnswers
-                        )
-                        .disabled(overview.policyFamilies.isEmpty)
-                        if authorization.reviewedAnswers, overview.policyFamilies.count > 1 {
-                            DesktopRowSeparator()
-                            DesktopPrivacyPolicyPicker(
-                                policies: overview.policyFamilies,
-                                defaultPolicyFamilyId: overview.defaultPolicyFamilyId,
-                                selection: $authorization.policyFamilyId
-                            )
-                        }
-                        DesktopRowSeparator()
-                        DesktopAssistantApprovalPicker(choice: $authorization.agentAppApprovals)
-                        if store.approvals.features.watches {
-                            DesktopRowSeparator()
-                            DesktopAssistantWatchPicker(choice: $authorization.watches)
-                        }
-                    }
-                    DesktopRowSeparator()
-                    toggle(
-                        "Read original documents",
-                        detail: "The assistant sees the text itself, unchecked",
-                        isOn: $authorization.allowDirect
-                    )
-                }
+            if envelope.connection != nil {
+                DesktopGrantChoiceForm(
+                    choice: $authorization.choice, requiresAnswer: envelope.request.requiresAnswer, overview: overview
+                )
             }
-            DesktopSection(title: "Which sources") {
-                if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
-                    Toggle("Choose sources and filters separately for asking and reading", isOn: $authorization.separateSources)
-                    if authorization.separateSources {
-                        Text("Turn this off to apply the same sources and filters to reading as to asking.")
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                }
-                if authorization.allowAnswers && authorization.allowDirect && authorization.separateSources {
-                    Text("For asking questions")
-                    sourcePicker(direct: false)
-                    Text("For reading documents")
-                    sourcePicker(direct: true)
-                } else {
-                    sourcePicker(direct: !authorization.allowAnswers)
-                }
-            }
-            if authorization.needsWatchAccess(in: overview) {
-                DesktopInlineNotice(tone: .error, text: DesktopGrantDraft.watchesNeedAnswerMessage)
+            if authorization.choosesPermissions { permissions }
+            if let problem = authorization.choiceProblem(in: overview) {
+                Text(problem).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityIdentifier("connection-request-problem")
             }
             HStack(alignment: .top) {
                 Spacer()
@@ -623,7 +593,7 @@ struct DesktopAssistantConsentForm: View {
                 DesktopActionButton(title: "Allow", workingTitle: "Allowing…", doneTitle: "Allowed", primary: true, showsFailure: false) {
                     try await decide(true)
                 }
-                .disabled(!authorization.hasSelectedSources || authorization.needsWatchAccess(in: overview))
+                .disabled(!authorization.canAllow(in: overview))
                 .accessibilityIdentifier("assistant-allow")
             }
         }
@@ -632,6 +602,72 @@ struct DesktopAssistantConsentForm: View {
             if !available { authorization.watches = .off }
         }
         .task(id: context?.id) { await models.load(context) }
+    }
+
+    /// What a new access level, or an assistant of a library without them, may do.
+    @ViewBuilder
+    private var permissions: some View {
+        DesktopSection(title: "What it can do") {
+            if models.hasAnswerModel == false { DesktopNoAnswerModelNotice() }
+            DesktopRowGroup {
+                toggle("Ask questions", detail: "Omnesis answers from your library", isOn: $authorization.allowAnswers)
+                    .disabled(envelope.request.requiresAnswer)
+                if authorization.allowAnswers {
+                    DesktopRowSeparator()
+                    toggle(
+                        "Check answers first",
+                        detail: overview.policyFamilies.isEmpty
+                            ? "Add a privacy policy to check answers before they leave"
+                            : authorization.reviewedAnswers
+                            ? "Answers follow your privacy policy before they leave"
+                            : "Answers leave without a privacy check",
+                        isOn: $authorization.reviewedAnswers
+                    )
+                    .disabled(overview.policyFamilies.isEmpty)
+                    if authorization.reviewedAnswers, overview.policyFamilies.count > 1 {
+                        DesktopRowSeparator()
+                        DesktopPrivacyPolicyPicker(
+                            policies: overview.policyFamilies,
+                            defaultPolicyFamilyId: overview.defaultPolicyFamilyId,
+                            selection: $authorization.policyFamilyId
+                        )
+                    }
+                    DesktopRowSeparator()
+                    DesktopAssistantApprovalPicker(choice: $authorization.agentAppApprovals)
+                    if store.approvals.features.watches {
+                        DesktopRowSeparator()
+                        DesktopAssistantWatchPicker(choice: $authorization.watches)
+                    }
+                }
+                DesktopRowSeparator()
+                toggle(
+                    "Read original documents",
+                    detail: "The assistant sees the text itself, unchecked",
+                    isOn: $authorization.allowDirect
+                )
+            }
+        }
+        DesktopSection(title: "Which sources") {
+            if authorization.allowAnswers && authorization.allowDirect && overview.sourceFilters?.enabled == true {
+                Toggle("Choose sources and filters separately for asking and reading", isOn: $authorization.separateSources)
+                    .toggleStyle(.desktopCheckbox)
+                if authorization.separateSources {
+                    Text("Turn this off to apply the same sources and filters to reading as to asking.")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
+            if authorization.allowAnswers && authorization.allowDirect && authorization.separateSources {
+                Text("For asking questions")
+                sourcePicker(direct: false)
+                Text("For reading documents")
+                sourcePicker(direct: true)
+            } else {
+                sourcePicker(direct: !authorization.allowAnswers)
+            }
+        }
+        if authorization.needsWatchAccess(in: overview) {
+            DesktopInlineNotice(tone: .error, text: DesktopGrantDraft.watchesNeedAnswerMessage)
+        }
     }
 
     private func toggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
@@ -645,7 +681,9 @@ struct DesktopAssistantConsentForm: View {
             approve: approve, requestID: requestID, context: context, overview: overview,
             watchesAvailable: store.approvals.features.watches
         )
+        if authorization.stale { await reread() }
         if let failure = authorization.failure { throw DesktopAPIError.message(failure) }
+        store.approvals.answered(DesktopApprovalTarget(kind: .connection, id: envelope.request.approvalId))
         await store.approvals.refresh(context: context)
     }
 }

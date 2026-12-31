@@ -48,8 +48,14 @@ extension WatchesClient {
         return try decodeOrThrow(Wrap.self, from: data).test
     }
 
+    /// `PUT …/:id/delivery` — whether a firing of a watch no app keeps notifies the owner.
+    public func setWatchNotifies(_ notifies: Bool, watchId: String) async throws {
+        let body = notifies ? #"{"kind":"omnesis-notify"}"# : #"{"kind":null}"#
+        _ = try await dispatch(method: "PUT", path: watchPath(watchId, "/delivery"), body: Data(body.utf8))
+    }
+
     /// `GET …/:id/hook` — the watch's hook. 404 for a watch no connected app keeps.
-    func watchHookState(watchId: String) async throws -> WatchHookState {
+    public func watchHookState(watchId: String) async throws -> WatchHookState {
         let (data, _) = try await dispatch(method: "GET", path: watchPath(watchId, "/hook"))
         return try decodeOrThrow(WatchHookState.self, from: data)
     }

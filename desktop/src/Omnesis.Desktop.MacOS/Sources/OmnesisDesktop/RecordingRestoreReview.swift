@@ -175,7 +175,7 @@ struct DesktopRecordingReviewContent: View {
                     ? "It tries again by itself. You can also review them in the web portal."
                     : "Choose how recordings are kept and transcribed in the web portal before they resume. Finished recordings stay available."
             ) {
-                Button("Review in web portal", action: openPortal)
+                Button("Review in Web Portal", action: openPortal)
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("recording-review-portal")
             }
             .accessibilityIdentifier("recording-review-notice")

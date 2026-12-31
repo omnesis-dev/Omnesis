@@ -52,6 +52,7 @@
       "OmnesisDesktop/AnswerText.swift",
       "OmnesisDesktop/ArtifactDownload.swift",
       "OmnesisDesktop/Ask*.swift",
+      "OmnesisDesktop/DesktopAnswering.swift",
       "OmnesisDesktop/ChatSourcesView.swift",
       "OmnesisDesktop/DesktopChat*.swift"
     ],

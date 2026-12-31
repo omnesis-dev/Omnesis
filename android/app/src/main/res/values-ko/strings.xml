@@ -1600,6 +1600,7 @@
     <string name="source_admin_member_syncing">지금 동기화 중</string>
     <string name="source_admin_member_needs_sign_in">로그인 필요</string>
     <string name="source_admin_member_error">오류</string>
+    <string name="source_admin_member_needs_reconnecting">다시 연결해야 함</string>
     <string name="source_admin_member_synced">%1$s 동기화</string>
     <string name="source_admin_member_offline">오프라인</string>
     <string name="source_admin_member_standby">대기</string>
@@ -2071,6 +2072,13 @@
     <string name="search_pictures_show_only">이미지만 표시</string>
     <string name="search_pictures_only">이미지만 표시하는 중</string>
     <string name="search_pictures_show_all">모든 결과 표시</string>
+    <plurals name="search_results_count">
+        <item quantity="other">결과 %1$s개</item>
+    </plurals>
+    <string name="search_results_first">처음 %1$s개 결과</string>
+    <string name="search_results_loading_more">결과를 더 불러오는 중…</string>
+    <string name="search_results_more_failed">결과를 더 불러오지 못했습니다.</string>
+    <string name="search_owner_unknown">Omnesis는 아직 어느 사람이 사용자인지 모릅니다. ‘사람’에서 알려 주세요.</string>
     <string name="source_admin_details">세부 정보</string>
     <string name="source_admin_device_offline">오프라인</string>
     <string name="source_admin_detach_shared_details">실행 시점에 기기마다 자체 데이터를 따로 보관하고 있으면 이 기기가 보낸 데이터는 삭제됩니다.</string>
@@ -2081,6 +2089,8 @@
     <string name="add_source_copy_code">코드 복사</string>
     <string name="add_source_connect_computer">컴퓨터 연결</string>
     <string name="add_source_more_sources">더 많은 소스</string>
+    <string name="add_source_elsewhere_title">다른 것을 찾고 있나요?</string>
+    <string name="add_source_elsewhere_body">일부 소스는 Mac, iPhone 또는 Android 휴대폰에만 있습니다. 기기를 연결하면 수집할 수 있는 항목이 여기에 표시됩니다.</string>
     <string name="add_source_move_instead">다른 컴퓨터로 옮기기</string>
     <string name="add_source_not_back">돌아오지 않았나요?</string>
     <string name="add_source_other_way">다른 방법 시도</string>
@@ -2134,6 +2144,10 @@
     <string name="source_state_syncing">동기화 중</string>
     <string name="source_state_synced">동기화됨</string>
     <string name="source_state_error">동기화 실패</string>
+    <string name="source_reconnect">%1$s 다시 연결</string>
+    <string name="source_reconnect_body">다시 연결할 때까지 Omnesis는 거기에서 %1$s을(를) 수집할 수 없습니다.</string>
+    <string name="source_reconnect_device">다시 연결</string>
+    <string name="source_state_needs_reconnecting">다시 연결해야 함</string>
     <string name="source_state_needs_sign_in">로그인 필요</string>
     <string name="source_state_expiring">로그인이 곧 만료됨</string>
     <string name="source_state_stale">새 데이터 없음</string>
@@ -2584,4 +2598,13 @@
     <string name="agent_failure_timeout">AI 모델이 답변하는 데 너무 오래 걸렸습니다. 다시 시도하거나 다른 모델을 선택하세요.</string>
     <string name="agent_failure_connection_cut">AI 모델과의 연결이 끊겼습니다. 다시 질문해 보세요.</string>
     <string name="agent_failure_other">Omnesis가 이 답변을 완료하지 못했습니다. 다시 질문해 보세요.</string>
+    <string name="outside_ai_title">라이브러리 컴퓨터 외부의 AI 서비스 사용</string>
+    <string name="outside_ai_on">선택한 서비스가 작업에 필요한 정보를 받습니다.</string>
+    <string name="outside_ai_off">AI 서비스로 아무것도 전송하지 않습니다. AI 서비스가 필요한 작업은 건너뜁니다.</string>
+    <string name="outside_ai_section">외부 AI 서비스</string>
+    <string name="outside_ai_footer">검색은 AI 서비스 없이도 작동합니다.</string>
+    <string name="outside_ai_confirm_title">AI 서비스로 정보를 보낼까요?</string>
+    <string name="outside_ai_confirm_message">선택한 AI 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다.</string>
+    <string name="outside_ai_allow">허용</string>
+    <string name="outside_ai_save_failed">Omnesis가 이 선택을 저장하지 못했습니다. 다시 시도하세요.</string>
 </resources>

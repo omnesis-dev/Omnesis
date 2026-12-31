@@ -73,8 +73,8 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertTrue(menu.canPause)
         XCTAssertFalse(menu.canResume)
         XCTAssertTrue(menu.canReadAgain)
-        XCTAssertEqual(menu.joinCandidates, [], "No other connected computer: no Collect on another computer")
-        XCTAssertEqual(menu.detachable, [], "One computer collects it: no Stop collecting on")
+        XCTAssertEqual(menu.joinCandidates, [], "No other connected computer: no Collect on Another Computer")
+        XCTAssertEqual(menu.detachable, [], "One computer collects it: no Stop Collecting On")
     }
 
     func testMultiCollectorMenuOffersOnlyComputersThatCanAct() throws {
@@ -304,6 +304,25 @@ final class DesktopPushedSourceTests: XCTestCase {
         ])
         XCTAssertEqual(groups.map(\.id), ["one", "two", "four"])
         XCTAssertEqual(groups.first?.others.map(\.id), ["three"])
+    }
+
+    func testTheSourcesOfADeviceThatMustConnectAgainShareOneRemedy() throws {
+        func row(_ name: String, _ account: String, _ device: String) throws -> DesktopSourceRow {
+            let source = try decode(
+                DesktopSource.self,
+                #"{"id":"\#(name):\#(account)","type":"\#(name)","accountId":"\#(account)","enabled":true,"deviceId":"\#(device)"}"#
+            )
+            return DesktopSourceRow(
+                source: source, account: nil, identity: DesktopSourceIdentity(type: name, name: name, art: DesktopIdentityArt()),
+                status: DesktopSourceStatus(kind: .attention, label: "Needs reconnecting", problem: .reconnect(deviceId: device)),
+                health: nil
+            )
+        }
+        let rows = try [row("Mail", "maya", "desk"), row("Notes", "local", "laptop"), row("Mail", "team", "desk")]
+        XCTAssertEqual(DesktopSourceProblemGroup.groups(rows).map(\.name), ["Mail", "Notes"])
+        XCTAssertEqual(try DesktopSourceProblemGroup.groups(rows + [row("Notes", "local", "desk")]).first?.name, "Mail and Notes")
+        let many = try rows + [row("Notes", "local", "desk"), row("Photos", "local", "desk")]
+        XCTAssertEqual(DesktopSourceProblemGroup.groups(many).first?.name, "3 sources")
     }
 
     func testHealthySourceHasNoProblem() throws {

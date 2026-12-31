@@ -5,6 +5,8 @@ import Foundation
 
 public struct DesktopStorageSnapshot: Decodable, Sendable {
     public let pressure: Pressure
+    /// What the library's files take on disk, once measured.
+    public let physical: Physical?
     public let policy: Policy
     public let cleanupJobs: [CleanupJob]
     public let retention: [Retention]
@@ -12,6 +14,10 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public let logical: Logical?
     /// What each source takes in the search index, once measured.
     public let index: Index?
+
+    public struct Physical: Decodable, Sendable {
+        public let totalBytes: Int64
+    }
 
     public struct Logical: Decodable, Sendable {
         public let sources: [Source]
@@ -153,6 +159,43 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         return formatter.string(from: date)
+    }
+}
+
+extension DesktopStorageSnapshot {
+    /// What takes the library's space: the largest sources each, the others together, and the rest.
+    public struct Usage: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            case source(String), otherSources, everythingElse
+            /// The rest, while the library has not measured its sources.
+            case unmeasured
+        }
+
+        public struct Part: Equatable, Sendable {
+            public let kind: Kind
+            public let bytes: Int64
+        }
+
+        /// The sources that are named; more colours could not be told apart.
+        static let namedSources = 6
+
+        public let used: Int64
+        /// What the whole bar stands for. Sizes measured at different moments can add up to more than the files take.
+        public let total: Int64
+        public let parts: [Part]
+    }
+
+    /// Nil until the library has measured itself.
+    public var usage: Usage? {
+        guard let used = pressure.usageBytes ?? physical?.totalBytes else { return nil }
+        let sizes = sourceBytes()
+        let known = (sizes ?? [:]).filter { $0.value > 0 }.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+        let measured = known.reduce(Int64(0)) { $0 + $1.value }
+        let others = known.dropFirst(Usage.namedSources).reduce(Int64(0)) { $0 + $1.value }
+        var parts = known.prefix(Usage.namedSources).map { Usage.Part(kind: .source($0.key), bytes: $0.value) }
+        if others > 0 { parts.append(.init(kind: .otherSources, bytes: others)) }
+        if used > measured { parts.append(.init(kind: sizes == nil ? .unmeasured : .everythingElse, bytes: used - measured)) }
+        return Usage(used: used, total: max(used, measured), parts: parts)
     }
 }
 

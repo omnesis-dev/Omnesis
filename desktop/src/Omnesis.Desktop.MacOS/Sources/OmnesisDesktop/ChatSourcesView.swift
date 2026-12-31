@@ -30,8 +30,8 @@ struct DesktopChatSourcesView: View {
                     Text("Sources").font(DesktopDesignTokens.Typography.body.weight(.semibold))
                         .accessibilityIdentifier("chat-sources-title").accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button("Close sources", systemImage: "xmark", action: close).labelStyle(.iconOnly)
-                        .buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close sources")
+                    Button("Close Sources", systemImage: "xmark", action: close).labelStyle(.iconOnly)
+                        .buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close Sources")
                         .accessibilityIdentifier("chat-sources-close")
                 }.padding(.horizontal, DesktopDesignTokens.Space.regular).padding(.vertical, DesktopDesignTokens.Space.small)
             }
@@ -43,7 +43,7 @@ struct DesktopChatSourcesView: View {
                         .padding(DesktopDesignTokens.Space.regular)
                 } else {
                     AskTimeline(
-                        events: events, annotations: engine.trailAnnotations, accent: accent, open: open,
+                        events: events, annotations: engine.trailAnnotations, accent: artwork.accent, open: open,
                         openSource: { store.open($0) },
                         context: store.apiContext
                     )
@@ -56,11 +56,6 @@ struct DesktopChatSourcesView: View {
         }
         .background(DesktopTheme.canvas)
         .documentPictures(for: events.compactMap(\.openedDocumentId), described: true)
-    }
-
-    private func accent(_ sourceId: String?) -> Color {
-        guard let sourceId, let hex = artwork.art(sourceId: sourceId).color else { return DesktopTheme.decorative }
-        return Color(desktopHex: hex) ?? DesktopTheme.decorative
     }
 
     private func open(_ event: AgentTrailEvent) {
@@ -82,8 +77,8 @@ extension AgentTrailEvent {
     }
 }
 
-/// The rows of the citation timeline: a day heading wherever the day changes, then one card per cited
-/// document or record.
+/// Documents and records in date order, for the sources of an answer and the connections of a document: a day
+/// heading wherever the day changes, then one card each, on a rail in the colours of their sources.
 struct AskTimeline: View {
     let events: [AgentTrailEvent]
     let annotations: AgentTrailAnnotations
@@ -93,6 +88,12 @@ struct AskTimeline: View {
     var openSource: (URL) -> Void = { NSWorkspace.shared.open($0) }
     @Environment(\.documentPictures) private var pictures
     var context: DesktopAPIContext?
+    /// The document whose page shows the timeline. Its card stands out and opens nothing.
+    var current: String?
+    /// The name a card gives its source, where the page does not name it otherwise.
+    var sourceName: (String) -> String? = { _ in nil }
+    /// What the rail runs over, which shows around each source's icon.
+    var backdrop = DesktopTheme.canvas
 
     private enum Row: Identifiable {
         case day(String?, accent: Color, next: Color)
@@ -153,6 +154,8 @@ struct AskTimeline: View {
                             caption: event.openedDocumentId.flatMap { pictures.captions[$0] },
                             context: context,
                             authorColors: authors,
+                            current: current != nil && event.openedDocumentId == current,
+                            sourceName: event.eventSourceId.flatMap(sourceName),
                             open: { open(event) },
                             openSource: openSource
                         )
@@ -166,7 +169,7 @@ struct AskTimeline: View {
 
     private func dot(_ event: AgentTrailEvent) -> some View {
         ZStack {
-            Circle().fill(DesktopTheme.canvas).frame(width: AskTimelineLayout.dot + 4, height: AskTimelineLayout.dot + 4)
+            Circle().fill(backdrop).frame(width: AskTimelineLayout.dot + 4, height: AskTimelineLayout.dot + 4)
             AskSourceIcon(
                 sourceId: event.eventSourceId ?? "", sourceType: event.doc == nil ? event.record?.sourceType : nil,
                 size: AskTimelineLayout.dot - 4
@@ -212,7 +215,7 @@ private struct AskTimelineRail: View {
     }
 }
 
-/// A cited document or record: its title, its time, the agent's note and the words quoted from it.
+/// A document or record: its title, its time, the agent's note and the words quoted from it.
 private struct AskTimelineCard: View {
     let event: AgentTrailEvent
     let annotations: AgentDocAnnotations?
@@ -220,11 +223,13 @@ private struct AskTimelineCard: View {
     let caption: DocumentCaption?
     let context: DesktopAPIContext?
     let authorColors: [String: Color]
+    let current: Bool
+    let sourceName: String?
     let open: () -> Void
     let openSource: (URL) -> Void
 
     private var opens: Bool {
-        event.openedDocumentId != nil
+        event.openedDocumentId != nil && !current
     }
 
     private var identifier: String {
@@ -250,7 +255,7 @@ private struct AskTimelineCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            let meta = [AskTimelineFormat.time(event.at), event.doc == nil ? event.record?.tableDisplayName : nil]
+            let meta = [sourceName, AskTimelineFormat.time(event.at), event.doc == nil ? event.record?.tableDisplayName : nil]
                 .compactMap { $0 }.filter { !$0.isEmpty }
             if !meta.isEmpty {
                 Text(meta.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(DesktopTheme.tertiary)
@@ -296,7 +301,7 @@ private struct AskTimelineCard: View {
         })
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(current ? DesktopTheme.selected : DesktopTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     /// The picture at its own shape, no larger than a card of the narrowest sources column.
@@ -476,16 +481,10 @@ private struct AskChatBubble: Shape {
 /// Day headings, times and quote-author colours, formatted as the portal and the phone apps format them.
 enum AskTimelineFormat {
     /// The same author colours, in the same order, as the portal and the phone apps.
-    private static let palette: [Color] = [
-        0x7AAFCB, 0xC4A46C, 0xCB8A72, 0x8BB47A, 0xA78BBF, 0x6BBFAE, 0xBF8BA7, 0xA0A85C,
-    ].map(color(hex:))
-
-    private static func color(hex: Int) -> Color {
-        let red = Double((hex >> 16) & 255) / 255
-        let green = Double((hex >> 8) & 255) / 255
-        let blue = Double(hex & 255) / 255
-        return Color(.sRGB, red: red, green: green, blue: blue)
-    }
+    static let palette: [Color] = [
+        (0x2A627F, 0x7AAFCB), (0x725727, 0xC4A46C), (0x8F472C, 0xCB8A72), (0x426433, 0x8BB47A),
+        (0x724A94, 0xA78BBF), (0x266659, 0x6BBFAE), (0x8A456A, 0xBF8BA7), (0x5B602E, 0xA0A85C),
+    ].map { (light: UInt32, dark: UInt32) in Color(nsColor: DesktopTheme.Palette.native(light, dark)) }
 
     /// Gives each quoted author a colour in the order they first appear.
     static func authorColors(_ annotations: AgentTrailAnnotations) -> [String: Color] {

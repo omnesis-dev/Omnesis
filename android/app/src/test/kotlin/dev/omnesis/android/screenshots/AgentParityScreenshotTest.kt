@@ -847,7 +847,13 @@ class AgentParityScreenshotTest {
     }
 
     @Test
-    fun trail_timeline_self_bubble_dark() = capture("agent_parity_trail_timeline_self_bubble_dark", dark = true) {
+    fun trail_timeline_self_bubble_dark() = capture("agent_parity_trail_timeline_self_bubble_dark", dark = true) { SelfBubbleTrail() }
+
+    @Test
+    fun trail_timeline_self_bubble_light() = capture("agent_parity_trail_timeline_self_bubble_light", dark = false) { SelfBubbleTrail() }
+
+    @Composable
+    private fun SelfBubbleTrail() {
         // A conversation event whose annotations mix an incoming quote (left bgTertiary bubble)
         // and the user's own reply (right accent-tinted self bubble). Invented (privacy rule).
         val convoDoc = AgentTrailEventDoc(

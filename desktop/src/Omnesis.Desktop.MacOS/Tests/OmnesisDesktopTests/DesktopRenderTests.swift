@@ -60,7 +60,7 @@ final class DesktopRenderTests: XCTestCase {
             // Toolbar text can be combined into its button leaf; retain the actual window capture for visible-text review.
             let add = try DesktopAccessibilityDriver.element("add-source", in: hosting)
             XCTAssertEqual(add.accessibilityRole(), .button)
-            XCTAssertEqual(add.accessibilityLabel(), "Add a source")
+            XCTAssertEqual(add.accessibilityLabel(), "Add a Source")
             XCTAssertTrue(add.isAccessibilityEnabled())
             XCTAssertGreaterThan(add.accessibilityFrame().width, 0)
             XCTAssertGreaterThan(add.accessibilityFrame().height, 0)
@@ -108,8 +108,8 @@ final class DesktopRenderTests: XCTestCase {
         ]
         facts["toolbarAX"] = elements.filter {
             ["add-source", "add-source-title"].contains($0.accessibilityIdentifier() ?? "")
-                || ($0.accessibilityLabel() ?? "").contains("Add a source")
-                || ($0.accessibilityTextValue() ?? "").contains("Add a source")
+                || ($0.accessibilityLabel() ?? "").contains("Add a Source")
+                || ($0.accessibilityTextValue() ?? "").contains("Add a Source")
         }.prefix(64).map { element -> [String: Any] in
             var row: [String: Any] = [
                 "type": String(reflecting: Swift.type(of: element.object)),
@@ -528,7 +528,7 @@ final class DesktopRenderTests: XCTestCase {
             size: CGSize(width: 1080, height: 740)
         ) { hosting in
             let actions = try DesktopAccessibilityDriver.elements(in: hosting).filter {
-                $0.accessibilityRole() == .button && $0.hasAccessibleName("Connect a device")
+                $0.accessibilityRole() == .button && $0.hasAccessibleName("Connect a Device")
             }
             XCTAssertEqual(actions.count, 1)
             XCTAssertEqual(actions.first?.accessibilityIdentifier(), "devices-connect")

@@ -1,8 +1,0 @@
-{
-  "journeys": ["notifications"],
-  "notNeeded": {
-    "ios": "PushRefusal.kt records data uploads the gateway refused, so a source can name what is missing. It shows no notification.",
-    "macos": "PushRefusal.kt records data uploads the gateway refused, so a source can name what is missing. It shows no notification.",
-    "linux-windows": "PushRefusal.kt records data uploads the gateway refused, so a source can name what is missing. It shows no notification."
-  }
-}

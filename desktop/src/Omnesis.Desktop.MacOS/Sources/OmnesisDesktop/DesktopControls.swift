@@ -74,6 +74,13 @@ private struct DesktopTextLinkModifier: ViewModifier {
     }
 }
 
+extension Button {
+    /// For a command that reads as a link, in or beside a sentence.
+    func desktopTextLink() -> some View {
+        modifier(DesktopTextLinkModifier())
+    }
+}
+
 extension Link {
     /// For a link in or beside a sentence.
     func desktopTextLink() -> some View {

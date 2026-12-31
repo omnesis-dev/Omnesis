@@ -298,7 +298,7 @@ final class DesktopCollectingTests: XCTestCase {
                 name: collecting ? "library-source-action" : "library-collect-action", size: CGSize(width: 320, height: 100)
             ) { view in
                 let action = try DesktopAccessibilityDriver.element("library-source-setup", in: view)
-                XCTAssertEqual(action.accessibilityLabel(), collecting ? "Add a source" : "Collect from This Mac")
+                XCTAssertEqual(action.accessibilityLabel(), collecting ? "Add a Source" : "Collect from This Mac")
                 try DesktopAccessibilityDriver.press("library-source-setup", in: view)
                 guard case .place(let page) = navigator.path.last else { return XCTFail("Expected an in-window page") }
                 XCTAssertEqual(page.id, collecting ? "add-source" : "collect-here")

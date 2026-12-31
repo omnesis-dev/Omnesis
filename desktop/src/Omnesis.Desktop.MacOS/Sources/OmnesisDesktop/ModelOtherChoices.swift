@@ -4,7 +4,7 @@
 import SwiftUI
 
 /// The models a service serves but does not suggest for one kind of work, hidden behind "Show N
-/// other models" as on the portal. Each can still be used, with "Use anyway". A model of these that
+/// other models" as on the portal. Each can still be used, with "Use Anyway". A model of these that
 /// is already in use keeps the list open.
 struct DesktopModelOtherChoices: View {
     let role: String
@@ -34,12 +34,12 @@ struct DesktopModelOtherChoices: View {
                     shown.toggle()
                 } label: {
                     Label(
-                        shown ? "Hide other models" : Self.showTitle(others.count),
+                        shown ? "Hide Other Models" : Self.showTitle(others.count),
                         systemImage: shown ? "chevron.up" : "chevron.down"
                     )
                     .font(DesktopDesignTokens.Typography.secondary)
                 }
-                .buttonStyle(.link)
+                .buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("model-others-toggle-" + role)
             }
         }
@@ -59,7 +59,7 @@ struct DesktopModelOtherChoices: View {
             } else if isCurrent(choice) {
                 DesktopStatusBadge(kind: .ready, label: "In use", compact: true)
             } else {
-                Button("Use anyway") { choose(choice) }
+                Button("Use Anyway") { choose(choice) }
                     .buttonStyle(DesktopButtonStyle())
                     .disabled(applying != nil)
                     .accessibilityIdentifier("model-use-anyway-\(role)-\(choice.id)")
@@ -73,6 +73,6 @@ struct DesktopModelOtherChoices: View {
 
     /// "Show 1 other model", "Show 12 other models".
     static func showTitle(_ count: Int) -> String {
-        count == 1 ? "Show 1 other model" : "Show \(count) other models"
+        count == 1 ? "Show 1 Other Model" : "Show \(count) Other Models"
     }
 }

@@ -87,7 +87,7 @@ struct DesktopBackupsView: View {
             isPresented: Binding(get: { readableConsent != nil }, set: { if !$0 { readableConsent = nil } })
         ) {
             if let artifact = readableConsent {
-                Button("Choose where to save") {
+                Button("Choose Where to Save") {
                     readableConsent = nil
                     chooseDestination(artifact, readableExport: saveReadableExport)
                 }
@@ -119,7 +119,8 @@ struct DesktopBackupsView: View {
             if let savedURL {
                 HStack {
                     DesktopInlineNotice(tone: .success, text: "Copy saved on this Mac.")
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }.buttonStyle(.link)
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }
+                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                 }
             }
         }
@@ -186,7 +187,7 @@ struct DesktopBackupsView: View {
             .accessibilityIdentifier("backup-status")
         } else if let latest, !latest.valid {
             DesktopStatusCard(kind: .attention, title: "Omnesis couldn’t check the latest backup", message: "Make another backup before relying on this copy.") {
-                backUpButton("Back up now")
+                backUpButton("Back Up Now")
             }
             .accessibilityIdentifier("backup-status")
         } else if let latest {
@@ -194,15 +195,15 @@ struct DesktopBackupsView: View {
                 kind: latest.requiresReadableContentConsent || latest.createdDate == nil ? .attention : .ready,
                 title: Self.backupTitle(latest.createdDate),
                 message: Self.fileDetails(latest)
-            ) { backUpButton("Back up now") }
+            ) { backUpButton("Back Up Now") }
                 .accessibilityIdentifier("backup-status")
         } else if loaded {
             DesktopStatusCard(kind: .attention, title: "No backup yet", message: "Back up so you can restore your library if this computer fails.") {
-                backUpButton("Back up now")
+                backUpButton("Back Up Now")
             }
             .accessibilityIdentifier("backup-status")
         } else {
-            DesktopStatusCard(kind: .working, title: "Checking your backups…") { backUpButton("Back up now") }
+            DesktopStatusCard(kind: .working, title: "Checking your backups…") { backUpButton("Back Up Now") }
                 .accessibilityIdentifier("backup-status")
         }
     }
@@ -244,27 +245,28 @@ struct DesktopBackupsView: View {
 
     private func artifactMenu(_ artifact: DesktopArtifact, name: String) -> some View {
         Menu {
-            Button("Save a copy…") {
+            Button("Save a Copy…") {
                 saveReadableExport = false
                 if artifact.requiresReadableContentConsent { readableConsent = artifact } else { chooseDestination(artifact) }
             }
             if artifact.kind == "export", artifact.encrypted {
-                Button("Save a readable copy…") {
+                Button("Save a Readable Copy…") {
                     saveReadableExport = true
                     readableConsent = artifact
                 }
             }
-        } label: { Text("Save copy") }
+        } label: { Text("Save Copy") }
             .menuStyle(.borderlessButton).fixedSize()
             .disabled(saving != nil)
-            .accessibilityLabel("Save copy of \(name)")
+            .accessibilityLabel("Save Copy of \(name)")
             .accessibilityIdentifier("backup-actions-" + artifact.id)
     }
 
     private func downloadProgress(_ artifact: DesktopArtifact) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             DesktopActivityIndicator().controlSize(.small)
-            Text("Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))")
+            Text(downloadedBytes > 0
+                ? "Saving a copy… \(ByteCountFormatter.string(fromByteCount: downloadedBytes, countStyle: .file))" : "Saving a copy…")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             Spacer()
             Button("Cancel") { download?.cancel() }
@@ -291,7 +293,9 @@ struct DesktopBackupsView: View {
         case .recoveryCopies:
             DesktopSettingsSubpage(
                 title: "Recovery copies",
-                subtitle: "This Mac keeps protected copies from earlier updates and from before restores. They are separate from your backups."
+                subtitle: store.state.mode == "joined"
+                    ? "These protect the setup of this Mac. Your library and its backups are on \(store.state.homeName ?? "your library computer")."
+                    : "Omnesis keeps these on this Mac before updates and restores. They are separate from your backups."
             ) {
                 DesktopRecoveryCopiesSection(context: context)
             }
@@ -354,11 +358,10 @@ struct DesktopBackupsView: View {
 
     private func chooseDestination(_ artifact: DesktopArtifact, readableExport: Bool = false) {
         guard let context, context.isCurrent, artifact.valid, saving == nil else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = readableExport ? artifact.suggestedFilename
+        let name = readableExport ? artifact.suggestedFilename
             .replacingOccurrences(of: ".tar", with: "-readable.tar") : artifact.suggestedFilename
-        panel.allowedContentTypes = [UTType(filenameExtension: "tar") ?? .data]
-        guard panel.runModal() == .OK, let destination = panel.url, context.isCurrent else { return }
+        guard let destination = DesktopFilePanel.save(name: name, type: UTType(filenameExtension: "tar") ?? .data),
+              context.isCurrent else { return }
         let operationID = UUID()
         downloadID = operationID
         saving = artifact
@@ -439,17 +442,16 @@ private struct DesktopExportPage: View {
                 }
             }
             DesktopSection(title: "Format") {
-                Picker("Format", selection: $format) {
-                    Text("Everything, as JSON").tag("json")
-                    Text("A list and numbers, as CSV").tag("csv")
-                }
-                .pickerStyle(.radioGroup).labelsHidden()
+                DesktopRadioGroup(title: "Format", selection: $format, choices: [
+                    DesktopRadioChoice(value: "json", title: "Everything, as JSON"),
+                    DesktopRadioChoice(value: "csv", title: "A list and numbers, as CSV"),
+                ])
                 .disabled(running)
                 .onChange(of: format) { requestedID = nil }
                 Text(format == "json" ? "Every document with its full content." : "A table of your documents and measurements, for spreadsheets.")
                     .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
-            DesktopActionButton(title: "Create export", workingTitle: "Starting…", doneTitle: "Started", primary: true, identifier: "export-create") {
+            DesktopActionButton(title: "Create Export", workingTitle: "Starting…", doneTitle: "Started", primary: true, alignment: .leading, identifier: "export-create") {
                 requestedID = try await start(format)
             }
             .disabled(running)
@@ -489,7 +491,7 @@ struct DesktopLibraryMoveGuide: View {
                     DesktopRowSeparator()
                     step(
                         title: "Save an encrypted backup",
-                        detail: "In Backups, choose Back up now. Wait for it to finish, then use Save copy on the new encrypted backup. Transfer it and the recovery file securely.",
+                        detail: "In Backups, choose Back Up Now. Wait for it to finish, then use Save Copy on the new encrypted backup. Transfer it and the recovery file securely.",
                         symbol: "externaldrive"
                     )
                     DesktopRowSeparator()
@@ -503,7 +505,7 @@ struct DesktopLibraryMoveGuide: View {
             DesktopSection(title: "On the new Mac") {
                 DesktopRowGroup {
                     step(
-                        title: "Set up an empty library on This Mac",
+                        title: "Set up an empty library on the new Mac",
                         detail: "In Settings → Backups, choose Restore from a backup. Unlock the backup and check the preview. Restoring replaces the destination library.",
                         symbol: "arrow.uturn.backward.circle"
                     )

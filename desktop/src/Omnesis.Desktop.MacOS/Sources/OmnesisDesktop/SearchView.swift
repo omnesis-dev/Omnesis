@@ -103,7 +103,8 @@ struct DesktopSearchView: View {
             if let context { await DesktopSearchReadiness.follow(context) { readiness = $0 } }
         }
         .toolbar {
-            Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
+            Button("Focus Search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus Search")
+                .buttonStyle(.automatic)
         }
     }
 
@@ -127,7 +128,7 @@ struct DesktopSearchView: View {
                 if !sourceTypes.isEmpty || !selectedTypes.isEmpty { sourceFilters }
                 Spacer(minLength: 0)
                 Toggle("Show search diagnostics", isOn: $verbose)
-                    .toggleStyle(.checkbox).font(DesktopDesignTokens.Typography.metadata)
+                    .toggleStyle(.desktopCheckbox).font(DesktopDesignTokens.Typography.metadata)
                     .accessibilityIdentifier("library-search-diagnostics")
                     .onChange(of: verbose) {
                         diagnostics = nil
@@ -157,7 +158,7 @@ struct DesktopSearchView: View {
                     }
                 }.frame(height: 32)
                 if selectedTypes.count > 1 {
-                    Button("Clear all") { select([]) }.buttonStyle(.link)
+                    Button("Clear All") { select([]) }.buttonStyle(DesktopButtonStyle())
                         .accessibilityLabel("Clear all source filters")
                 }
             }
@@ -269,7 +270,7 @@ struct DesktopSearchView: View {
             message: Self.nothingAdvice(notices, filtered: !selectedTypes.isEmpty)
         ) {
             if !selectedTypes.isEmpty {
-                Button("Search every source") {
+                Button("Search Every Source") {
                     select([])
                 }.buttonStyle(DesktopButtonStyle())
             }
@@ -602,7 +603,7 @@ private struct DesktopSearchSyntax: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             Button { expanded.toggle() } label: {
-                Label("Search filters and syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
+                Label("Search Filters and Syntax", systemImage: expanded ? "chevron.down" : "chevron.right")
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(DesktopTheme.secondary)

@@ -61,7 +61,8 @@ tiles and 40pt in page headers.
 - Plain words a non-technical person already knows. Say "this Mac", "your library", "AI model",
   "connected", "needs your permission". Never "gateway", "collector", "local store", device IDs,
   role names, HTTP codes, file paths or command output.
-- Buttons name the action ("Add a source", "Give access", "Sign in with ChatGPT"). One primary
+- Buttons name the action in title case ("Add a Source", "Give Access", "Sign In with ChatGPT");
+  titles, headings, choices and a button that asks a question stay in sentence case. One primary
   button per page section.
 - An error says what happened and what to do, in one sentence. The raw error goes to the log.
 

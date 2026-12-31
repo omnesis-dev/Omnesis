@@ -57,18 +57,9 @@ export function eventSourceId(event) {
   return event?.doc?.sourceId ?? event?.record?.sourceId ?? null;
 }
 
-// Palette for chat-bubble author names — desaturated, high-visibility
-// against dark backgrounds. Assigned in first-seen order.
-const QUOTE_AUTHOR_COLORS = [
-  '#7AAFCB', // soft blue
-  '#C4A46C', // warm sand
-  '#CB8A72', // muted coral
-  '#8BB47A', // sage green
-  '#A78BBF', // soft purple
-  '#6BBFAE', // teal
-  '#BF8BA7', // dusty rose
-  '#A0A85C', // olive gold
-];
+// Colours of chat-bubble author names, assigned in first-seen order. The
+// values are theme tokens, so a theme switch recolours drawn names.
+export const QUOTE_AUTHOR_COLORS = Array.from({ length: 8 }, (_, i) => `var(--quote-author-${i + 1})`);
 
 /**
  * Build a Map<string, string> from author name → color by scanning all

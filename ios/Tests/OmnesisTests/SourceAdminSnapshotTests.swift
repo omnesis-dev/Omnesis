@@ -11,17 +11,25 @@ extension PreviewSnapshotTests {
     private func sourceDetail(
         _ source: SourceRecord,
         status: SourceSyncStatus = SourceAdminPreviewData.status,
+        lostDevices: [DeviceRecord] = [],
         outcomes: [SourceDetailAction: ActionOutcome] = [:],
         setup: ((inout SourceOffer) -> Void)? = nil
     )
         -> some View {
-        let devices = SourceAdminPreviewData.devices
+        let devices = SourceAdminPreviewData.devices.map { device in lostDevices.first { $0.id == device.id } ?? device }
         let catalogue = setup.map { change in
             var offer = SourceOffer(id: source.type, name: "Notes", provider: .init(id: "notes", name: "Notes"))
             change(&offer)
             let listed = ListedSource(id: source.id, type: source.type, accountId: source.accountId, deviceId: source.deviceId)
             return SourceCatalogue(offers: [offer], sources: [listed])
         }
+        let store = AppStore.preview(
+            sources: [source],
+            statusesBySource: [source.id: status],
+            deviceNames: Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.name) }),
+            sourceLabelByType: ["notes": "Notes"]
+        )
+        store.adminCoord.devicesToPairAgain = lostDevices
         return NavigationStack {
             SourceDetailView(
                 sourceId: source.id,
@@ -31,12 +39,33 @@ extension PreviewSnapshotTests {
                 outcomes: outcomes
             )
         }
-        .environment(AppStore.preview(
-            sources: [source],
-            statusesBySource: [source.id: status],
-            deviceNames: Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.name) }),
+        .environment(store)
+    }
+
+    /// A device that lost its access leads to pairing it again, from the list and from the source's page.
+    func testSourceOfADeviceToPairAgain() {
+        let source = SourceAdminPreviewData.partitioned
+        let lost = [SourceAdminPreviewData.lostDevice]
+        let status = SourceAdminPreviewData.lostDeviceStatus
+        snapshot(
+            sourceDetail(source, status: status, lostDevices: lost),
+            name: "source-reconnect-page",
+            size: CGSize(width: 393, height: 1250)
+        )
+        let store = AppStore.preview(
+            sources: PreviewMocks.sources + [source],
+            statusesBySource: PreviewMocks.syncStatuses.merging([source.id: status]) { $1 },
+            deviceNames: PreviewMocks.deviceNames,
+            statusSnapshot: PreviewMocks.statusSnapshot,
+            indexStats: PreviewMocks.indexStats,
             sourceLabelByType: ["notes": "Notes"]
-        ))
+        )
+        store.adminCoord.devicesToPairAgain = lost
+        snapshot(
+            SourcesView(menuOpen: .constant(false)).environment(store),
+            name: "source-reconnect-list",
+            size: CGSize(width: 393, height: 1500)
+        )
     }
 
     func testSourceAdminDetail() {

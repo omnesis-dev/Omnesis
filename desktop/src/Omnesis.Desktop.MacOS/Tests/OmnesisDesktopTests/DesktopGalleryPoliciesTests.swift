@@ -145,14 +145,14 @@ final class DesktopGalleryPoliciesTests: XCTestCase {
     func testReviewingChanges() async throws {
         try await photograph("review", draft: "Share little.\nNever share health.") { page, _ in
             try await page.press("policy-review")
-            try await page.waits(for: "Save policy") { try page.enabled("policy-save") }
+            try await page.waits(for: "Save Policy") { try page.enabled("policy-save") }
         }
         let guarded = try DesktopPolicyFixture.text("guarded")
         let blocks = try XCTUnwrap(PrivacyPolicySections(guarded).settingCredentialApproval(false))
         try await photograph("review-credentials", guarded, draft: blocks) { page, _ in
             try await page.press("policy-review")
             try await page.shows(id: "policy-review-credentials")
-            try await page.waits(for: "Save policy") { try page.enabled("policy-save") }
+            try await page.waits(for: "Save Policy") { try page.enabled("policy-save") }
         }
         try await photograph("conflict", draft: "Share nothing.") { page, library in
             try await page.press("policy-review")

@@ -77,7 +77,9 @@ import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.common.inlineRefreshErrorText
 import dev.omnesis.android.ui.common.isReloading
 import kotlinx.coroutines.delay
+import dev.omnesis.android.ui.devices.DevicesViewModel
 import dev.omnesis.android.ui.sources.add.AttentionNames
+import dev.omnesis.android.ui.sources.add.ReconnectHost
 import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 import dev.omnesis.android.ui.sources.add.SourceAttentionHost
 
@@ -93,6 +95,7 @@ fun SourcesScreen(
     onChangeSeen: () -> Unit = {},
     vm: SourcesViewModel = hiltViewModel(),
     signInAgain: SignInAgainViewModel = hiltViewModel(),
+    pairing: DevicesViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(hasChanged) {
         if (hasChanged) {
@@ -124,7 +127,7 @@ fun SourcesScreen(
         onAddSource = onAddSource,
         attentionSection = { content ->
             val names = AttentionNames(content.sources.associate { it.sourceId to it.label }, content.deviceNames)
-            SourceAttentionHost(content.attention, names, signInAgain, onChange = vm::refresh)
+            SourceAttentionHost(content.attention, names, signInAgain, onReconnect = pairing::openRepair, onChange = vm::refresh)
         },
         deliveryBanner = {
             PushHealthBanner(
@@ -138,6 +141,7 @@ fun SourcesScreen(
             )
         },
     )
+    ReconnectHost(pairing, onEnd = vm::refresh)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

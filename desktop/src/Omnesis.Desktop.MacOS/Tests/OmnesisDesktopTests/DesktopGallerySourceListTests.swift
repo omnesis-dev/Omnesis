@@ -171,8 +171,24 @@ final class DesktopGallerySourceListTests: XCTestCase {
     }
 
     func testAComputerMustReconnect() async throws {
+        try await photographDisconnected("list-reconnect") { page in
+            try await page.shows("3 sources")
+            try await page.shows("Reconnect Studio")
+            try await page.shows("Omnesis can’t collect Mail and Notes there until you do.")
+        }
+        try await photographDisconnected("list-reconnect-code") { page in
+            try await page.press("source-fix-mail:local")
+            try await page.shows("If you use Omnesis without the app, enter the code below when prompted.")
+            try await page.shows("KITE-4827")
+        }
+    }
+
+    /// Studio, which collects Mail and Notes, is no longer connected to the library.
+    private func photographDisconnected(
+        _ state: String, prepare: @MainActor (DesktopGalleryPage) async throws -> Void
+    ) async throws {
         let kinds = ["mail", "notes", "photos"].map { Gallery.kind($0, $0.capitalized, on: ["local", "studio"]) }
-        try await Gallery.photograph("list-reconnect") {
+        try await Gallery.photograph(state) {
             try await Gallery.library(
                 kinds: kinds,
                 sources: [
@@ -183,11 +199,17 @@ final class DesktopGallerySourceListTests: XCTestCase {
                     Gallery.report("mail:local", "unavailable", on: "studio", ago: 86400),
                     Gallery.report("notes:local", "unavailable", on: "studio", ago: 86400), Gallery.report("photos:local"),
                 ],
-                devices: [Gallery.device("local"), Gallery.device("studio", online: false, ["needsPairing": true])]
+                devices: [Gallery.device("local"), Gallery.device("studio", online: false, ["needsPairing": true])],
+                [
+                    "POST /admin/devices/pair": Gallery.reply([
+                        "pairingCode": "KITE-4827", "expiresAt": Int64((Date().timeIntervalSince1970 + 570) * 1000),
+                    ] as Gallery.Object),
+                    "DELETE /admin/devices/pair": .json(#"{"revoked":true}"#),
+                    "GET /admin/access": .json(#"{"principals":[],"sources":[],"policyFamilies":[]}"#),
+                ]
             )
         } prepare: { page, _ in
-            try await page.shows("3 sources")
-            try await page.shows("Studio")
+            try await prepare(page)
         }
     }
 
@@ -243,7 +265,7 @@ final class DesktopGallerySourceListTests: XCTestCase {
                 ["GET /sources/notes:local/recent": Gallery.recent("notes:local", [("Trail notes", 86400), ("Q4 budget review", 172_800)])]
             )
         } prepare: { page, _ in
-            try await page.choose("Recent items", from: "source-actions-notes:local")
+            try await page.choose("Recent Items", from: "source-actions-notes:local")
             try await page.shows("Trail notes")
         }
     }
@@ -255,14 +277,14 @@ final class DesktopGallerySourceListTests: XCTestCase {
             500,
             #"{"error":"unavailable"}"#
         )]) { page in
-            try await page.choose("Collect now", from: "source-actions-notes:local")
+            try await page.choose("Collect Now", from: "source-actions-notes:local")
             try await page.shows("Couldn’t collect Notes now")
         }
     }
 
     func testReadingEverythingAgain() async throws {
         try await photographNotes("read-again") { page in
-            try await page.choose("Read everything again…", from: "source-actions-notes:local")
+            try await page.choose("Read Everything Again…", from: "source-actions-notes:local")
             try await page.shows("Read Notes again?")
         }
     }

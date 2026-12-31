@@ -29,6 +29,15 @@ data class SearchResponse(
     val debug: SearchDebugInfo? = null,
     /** How many pictures matched; null when images were not searched, or on a gateway that does not say. */
     val imageMatches: Int? = null,
+    /** What the gateway could not do with the query as it was written. */
+    val notices: List<SearchNotice>? = null,
+)
+
+@Serializable
+data class SearchNotice(
+    val filter: String? = null,
+    val level: String? = null,
+    val token: String? = null,
 )
 
 @Serializable

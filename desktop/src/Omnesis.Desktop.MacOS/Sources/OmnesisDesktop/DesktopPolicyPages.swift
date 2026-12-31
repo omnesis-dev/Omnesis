@@ -34,7 +34,7 @@ struct DesktopPolicyReviewView: View {
             if usageRead, !model.accessFailed, model.canSave, let context = store.apiContext {
                 HStack {
                     Spacer()
-                    DesktopActionButton(title: "Save policy", workingTitle: "Saving…", primary: true) {
+                    DesktopActionButton(title: "Save Policy", workingTitle: "Saving…", primary: true) {
                         try await model.save(context: context)
                         dismiss()
                     }
@@ -86,7 +86,7 @@ struct DesktopPolicyVersionView: View {
     var body: some View {
         DesktopPage(title: "Version \(version.number)", subtitle: subtitle, width: DesktopDesignTokens.Layout.readingWidth) {
             if detail?.policy != nil, model.document != nil {
-                Button("Restore as new version") { confirming = true }
+                Button("Restore as New Version") { confirming = true }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(actions.isWorking()).accessibilityIdentifier("policy-restore")
             }
@@ -118,7 +118,7 @@ struct DesktopPolicyVersionView: View {
             }
         }
         .alert("Restore version \(version.number)?", isPresented: $confirming) {
-            Button("Restore as new version") { restore() }
+            Button("Restore as New Version") { restore() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(model.dirty

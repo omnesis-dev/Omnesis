@@ -186,7 +186,9 @@ struct DesktopMergeRulesView: View {
                 DesktopLoadingRows(count: 4, style: .cards)
                     .accessibilityIdentifier("merge-cards-loading")
             } else if let failure = model.failure, model.cards.isEmpty {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(kind: kind, query: query, context: scope) }
+                }
             } else if model.cards.isEmpty {
                 DesktopEmptyState(symbol: "person.2", title: query.isEmpty ? "No merges yet" : "No merge matches “\(query)”",
                                   message: "Merges you or Omnesis make are listed here, each with an undo.")
@@ -244,7 +246,7 @@ private struct DesktopMergeRuleCardView: View {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 Toggle(isOn: Binding(get: { model.selected.contains(card.id) },
                                      set: { if $0 { model.selected.insert(card.id) } else { model.selected.remove(card.id) } })) { EmptyView() }
-                    .toggleStyle(.checkbox).labelsHidden().accessibilityLabel("Select \(group.name)")
+                    .toggleStyle(.desktopCheckbox).labelsHidden().accessibilityLabel("Select \(group.name)")
                 DesktopAvatar(name: group.name, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(group.name).font(DesktopDesignTokens.Typography.body.weight(.semibold))

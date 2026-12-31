@@ -36,6 +36,17 @@ class AdminClientDecisionTest {
         decision = DecisionEndpointConfig(url = "https://api.example.com/accounts/0123abcd/ai/run", protocol = "workers-ai", auth = "bearer"),
     )
 
+    @Test fun outside_services_are_one_setting_and_nothing_else() = runTest {
+        for (allowed in listOf(true, false)) {
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            client().setOutsideAiServices(allowed)
+            val req = server.takeRequest()
+            assertEquals("PATCH", req.method)
+            assertEquals("/admin/config", req.path)
+            assertEquals("""{"inference":{"allowRemoteInference":$allowed}}""", req.body.readUtf8())
+        }
+    }
+
     @Test fun saving_a_decision_only_backend_with_consent_is_one_patch_with_the_assignment() = runTest {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
         client().saveBackend("cloudflare", cloudflare, "@cf/example/clef", enableRemote = true)

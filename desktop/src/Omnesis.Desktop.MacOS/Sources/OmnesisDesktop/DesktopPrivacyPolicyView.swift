@@ -57,7 +57,7 @@ struct DesktopPrivacyPolicyView: View {
         .desktopPage(item: $openedVersion) { version in DesktopPolicyVersionView(model: model, version: version).environment(store) }
         .alert("Rename \(model.name)", isPresented: $renaming) {
             TextField("Name", text: $newName)
-            Button("Save name") { run { try await model.rename(to: newName, context: $0) } }
+            Button("Save Name") { run { try await model.rename(to: newName, context: $0) } }
                 .disabled(DesktopPolicyLimits.validName(newName) == nil || newName.trimmingCharacters(in: .whitespaces) == model.name)
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -65,14 +65,14 @@ struct DesktopPrivacyPolicyView: View {
         }
         .alert("Make a copy of \(model.name)", isPresented: $copying) {
             TextField("Name", text: $copyName)
-            Button("Make a copy") { run { try await model.copy(as: copyName, context: $0) } }
+            Button("Make a Copy") { run { try await model.copy(as: copyName, context: $0) } }
                 .disabled(DesktopPolicyLimits.validName(copyName) == nil)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The copy starts from the current version and changes independently. Nothing uses it until you choose it for an assistant.")
         }
         .confirmationDialog("Delete \(model.name)?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete policy", role: .destructive) {
+            Button("Delete Policy", role: .destructive) {
                 run {
                     try await model.delete(context: $0)
                     dismiss()
@@ -99,7 +99,7 @@ struct DesktopPrivacyPolicyView: View {
         Button("Rename…") { newName = model.name
             renaming = true
         }
-        Button("Make a copy…") { copyName = "\(model.name) copy"
+        Button("Make a Copy…") { copyName = "\(model.name) copy"
             copying = true
         }
         if model.deletionBlocked() == nil {
@@ -188,13 +188,13 @@ struct DesktopPolicyEditorSection: View {
             }
             Spacer()
             if readable {
-                Button(asText ? "Edit by section" : "Edit as text") { asText.toggle() }.buttonStyle(DesktopButtonStyle())
+                Button(asText ? "Edit by Section" : "Edit as Text") { asText.toggle() }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("policy-editing")
             }
             if model.dirty {
-                Button("Discard changes") { model.discard() }.buttonStyle(DesktopButtonStyle())
+                Button("Discard Changes") { model.discard() }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("policy-discard")
-                Button("Review and save", action: review).buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Review and Save", action: review).buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(!model.canSave).accessibilityIdentifier("policy-review")
             }
         }
@@ -227,7 +227,7 @@ struct DesktopPolicyHistorySection: View {
                     .accessibilityIdentifier("policy-version-\(version.number)")
                 }
                 if model.historyNext != nil, let context = store.apiContext {
-                    DesktopActionButton(title: "Load older versions", workingTitle: "Loading…") {
+                    DesktopActionButton(title: "Load Older Versions", workingTitle: "Loading…") {
                         try await model.loadOlderVersions(context: context)
                     }
                     .accessibilityIdentifier("policy-older-versions")

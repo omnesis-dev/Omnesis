@@ -43,7 +43,11 @@ struct DesktopPersonView: View {
             if let notice = model.notice {
                 DesktopStatusCard(kind: .attention, title: notice).accessibilityIdentifier("person-notice")
             }
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
+            if let failure = model.failure {
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(id: selection.id, context: scope) }
+                }
+            }
             if let person = model.person {
                 sections(person)
             } else if !model.loaded {
@@ -156,7 +160,7 @@ struct DesktopPersonView: View {
                     .accessibilityIdentifier("person-change-owner")
             }
             if model.person != nil, model.person?.mergedInto == nil {
-                Button("Merge with…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
+                Button("Merge With…") { navigator?.open(.merge(selection)) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("person-merge")
             }
             if model.person != nil {

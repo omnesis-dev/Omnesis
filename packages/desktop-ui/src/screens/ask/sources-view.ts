@@ -12,16 +12,16 @@ import type { DocumentPictures } from "../../library/document-pictures.js";
 import type { App } from "../../app/app.js";
 import type { Evidence, Quote } from "./evidence.js";
 
-/** One quiet colour for each author, in the order they appear. */
+/** One quiet colour for each author, in the order they appear: on a light surface, then on a dark one. */
 const AUTHOR_COLOURS = [
-  "#7AAFCB",
-  "#C4A46C",
-  "#CB8A72",
-  "#8BB47A",
-  "#A78BBF",
-  "#6BBFAE",
-  "#BF8BA7",
-  "#A0A85C",
+  { authorColor: "#2A627F", authorDarkColor: "#7AAFCB" },
+  { authorColor: "#725727", authorDarkColor: "#C4A46C" },
+  { authorColor: "#8F472C", authorDarkColor: "#CB8A72" },
+  { authorColor: "#426433", authorDarkColor: "#8BB47A" },
+  { authorColor: "#724A94", authorDarkColor: "#A78BBF" },
+  { authorColor: "#266659", authorDarkColor: "#6BBFAE" },
+  { authorColor: "#8A456A", authorDarkColor: "#BF8BA7" },
+  { authorColor: "#5B602E", authorDarkColor: "#A0A85C" },
 ];
 
 /** A file says what sort of file it is; a message or an event is told by its source. */
@@ -37,9 +37,9 @@ export function sourcesView(
   evidence: readonly Evidence[],
   pictures: DocumentPictures,
 ): UiNode {
-  const authors = new Map<string, string>();
-  const colour = (author: string | undefined): string | undefined => {
-    if (!author) return undefined;
+  const authors = new Map<string, (typeof AUTHOR_COLOURS)[number]>();
+  const colours = (author: string | undefined): Partial<(typeof AUTHOR_COLOURS)[number]> => {
+    if (!author) return {};
     const known = authors.get(author);
     if (known) return known;
     const next = AUTHOR_COLOURS[authors.size % AUTHOR_COLOURS.length]!;
@@ -53,7 +53,7 @@ export function sourcesView(
       text: quote.text,
       spans: linkedSpans(quote.text),
       author: quote.author,
-      authorColor: colour(quote.author),
+      ...colours(quote.author),
       own: quote.own,
       spoken,
       note: quote.note,

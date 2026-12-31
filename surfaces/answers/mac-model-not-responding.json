@@ -1,0 +1,8 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "Counts a researcher that ended with \"complete\" as done, and has no page that asks to choose a model where one is chosen.",
+    "phones": "Count a researcher that ended with \"complete\" as done, and have no page that asks to choose a model where one is chosen.",
+    "linux-windows": "Already name a chosen model that does not respond, and count \"complete\" as done."
+  }
+}

@@ -27,6 +27,8 @@ final class DesktopPeopleModel {
     var failure: String?
     private var nextCursor: String?
     private(set) var loadingMore = false
+    /// Why the rest of the list is missing, once asking for it failed.
+    private(set) var moreFailure: String?
     private var displayed: DesktopPeopleRequest?
     private var generation = UUID()
 
@@ -57,6 +59,7 @@ final class DesktopPeopleModel {
             guard generation == current, !Task.isCancelled else { return }
             people = page.items
             nextCursor = page.pageInfo.nextCursor
+            moreFailure = nil
             if let stats { self.stats = stats }
             failure = nil
         } catch {
@@ -64,6 +67,7 @@ final class DesktopPeopleModel {
             if displayed != request {
                 people = []
                 nextCursor = nil
+                moreFailure = nil
             }
             failure = DesktopPlainFailure.message(error, fallback: "People could not be loaded.")
         }
@@ -75,6 +79,7 @@ final class DesktopPeopleModel {
         guard matches(query: query, context: context), let cursor = nextCursor, !loadingMore else { return }
         let current = generation
         loadingMore = true
+        moreFailure = nil
         defer { loadingMore = false }
         do {
             let page = try await context.perform { api in
@@ -86,8 +91,8 @@ final class DesktopPeopleModel {
             people += page.items.filter { !known.contains($0.id) }
             nextCursor = page.pageInfo.nextCursor
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
-            desktopLibraryLog.error("More people could not be loaded: \(String(describing: error), privacy: .private)")
+            guard generation == current, context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
+            moreFailure = DesktopPlainFailure.message(error, fallback: "The rest could not be loaded.")
         }
     }
 }
@@ -129,7 +134,8 @@ struct DesktopPeopleView: View {
                     Button("Review Possible Duplicates…") { reviewing = true }
                     Button("Merge Decisions…") { showingRules = true }
                 }
-                .fixedSize()
+                // Drawn as a button of the page, a menu has no arrow and does not open from the accessibility tools.
+                .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityIdentifier("people-merges")
             }
             if query.isEmpty {
@@ -150,7 +156,9 @@ struct DesktopPeopleView: View {
             if !model.matches(query: query, context: context) {
                 DesktopLoadingRows(count: 6, style: .people)
             } else if let failure = model.failure, model.people.isEmpty {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(query: query, context: scope) }
+                }
             } else if model.people.isEmpty {
                 if query.isEmpty {
                     DesktopEmptyState(
@@ -180,6 +188,11 @@ struct DesktopPeopleView: View {
                             if person.id != rows.last?.id { DesktopRowSeparator() }
                         }
                         if model.loadingMore { DesktopLoadingRows(count: 2, style: .compact).padding() }
+                    }
+                }
+                if let failure = model.moreFailure {
+                    DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                        context?.run { scope in await model.loadMore(query: query, context: scope) }
                     }
                 }
             }
@@ -375,7 +388,9 @@ struct DesktopMergePickerView: View {
             if !model.matches(query: query, context: context) {
                 DesktopLoadingRows(count: 5, style: .people)
             } else if let failure = model.failure {
-                DesktopInlineFailure(message: failure)
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                    context?.run { scope in await model.load(query: query, context: scope) }
+                }
             } else if candidates.isEmpty {
                 DesktopEmptyState(symbol: "person.2.slash", title: "No one to merge with", message: "Try another name or address.")
             } else {

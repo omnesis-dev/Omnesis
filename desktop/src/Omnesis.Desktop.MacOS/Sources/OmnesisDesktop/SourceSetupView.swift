@@ -100,7 +100,7 @@ struct SourceSetupView: View {
                 }
                 if flow.error != nil, !flow.complete { failure }
                 if flow.needsDescriptorReview {
-                    Button("Review the updated settings") { Task { await flow.reviewUpdatedSettings() } }
+                    Button("Review the Updated Settings") { Task { await flow.reviewUpdatedSettings() } }
                         .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-review-updated-settings")
                 }
                 if flow.busy, flow.error == nil {
@@ -220,7 +220,8 @@ struct SourceSetupView: View {
                         }),
                         allowsFilePicker: host == flow.api.connection.collectorDeviceId,
                         list: flow.descriptor.listSetting(for: param),
-                        short: flow.descriptor.takesShortValue(param)
+                        short: flow.descriptor.takesShortValue(param),
+                        problem: flow.fieldProblems[param.name]
                     )
                 }
             }
@@ -232,7 +233,7 @@ struct SourceSetupView: View {
 
     private var primaryLabel: String {
         guard flow.descriptor.hasAuthFlow else { return "Connect" }
-        return "Sign in with \(flow.descriptor.provider?.name ?? flow.descriptor.name)"
+        return "Sign In with \(flow.descriptor.provider?.name ?? flow.descriptor.name)"
     }
 
     @ViewBuilder private var accountChooser: some View {
@@ -248,7 +249,7 @@ struct SourceSetupView: View {
                             Text(account == "local" ? computer : account).font(DesktopDesignTokens.Typography.body)
                         }
                     }
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.desktopCheckbox)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
                 }
@@ -259,7 +260,7 @@ struct SourceSetupView: View {
                 .buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                 .disabled(flow.selectedAccounts.isEmpty)
             if flow.canAuthenticateAnotherAccount {
-                Button("Use another account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(.link)
+                Button("Use Another Account") { Task { await flow.authenticateAnotherAccount() } }.buttonStyle(DesktopButtonStyle())
             }
         }
     }
@@ -291,7 +292,7 @@ struct SourceSetupView: View {
                 if let secondary = recovery.secondary { recoveryButton(secondary, primary: false) }
                 Spacer()
                 if flow.auth != nil, !flow.wasCancelled {
-                    Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
+                    Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("source-cancel-sign-in")
                 }
             }
@@ -322,10 +323,10 @@ struct SourceSetupRecovery {
         var label: String {
             switch self {
             case .signIn: "Try Again"
-            case .credentials: "Check your access key"
-            case .refusedCredentials: "Enter them again"
+            case .credentials: "Check Your Access Key"
+            case .refusedCredentials: "Enter Them Again"
             case .registration: "Try Again"
-            case .anotherAccount: "Use another account"
+            case .anotherAccount: "Use Another Account"
             }
         }
 
@@ -355,7 +356,7 @@ struct SourceSetupRecovery {
         let failedSignIn = flow.auth?.state == "error"
         var offered: [Action] = []
         if !flow.needsDescriptorReview {
-            if failedSignIn, flow.canRetryAuthentication { offered.append(.signIn) }
+            if failedSignIn ? flow.canRetryAuthentication : flow.signedInElsewhere { offered.append(.signIn) }
             if failedSignIn, flow.descriptor.credentials != nil { offered.append(.credentials) }
             if flow.offersRegistrationRetry { offered.append(.registration) }
         }
@@ -421,6 +422,9 @@ struct SourceSignInStep: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let refused = flow.answerFailure {
+            DesktopStatusCard(kind: .failed, title: refused).accessibilityIdentifier("source-auth-refused")
+        }
         if flow.signInReturned {
             waiting("Finishing the sign-in…")
         } else if let widget = auth.widget {
@@ -434,7 +438,7 @@ struct SourceSignInStep: View {
             legacy
         }
         if flow.error == nil {
-            Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(.link)
+            Button("Cancel Sign-In") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("source-cancel-sign-in")
         }
     }
@@ -469,7 +473,7 @@ struct SourceSignInStep: View {
                 handOver(url)
             } else if openedAt == nil {
                 Button { open(url) } label: {
-                    Label("Sign in with \(provider)", systemImage: "arrow.up.forward.app")
+                    Label("Sign In with \(provider)", systemImage: "arrow.up.forward.app")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large).keyboardShortcut(.defaultAction)
@@ -480,7 +484,7 @@ struct SourceSignInStep: View {
             }
         }
         if helps {
-            Button("It did not come back?") { showingWays.toggle() }.buttonStyle(.link)
+            Button("It did not come back?") { showingWays.toggle() }.buttonStyle(DesktopButtonStyle())
                 .accessibilityIdentifier("source-auth-paste-instead")
         }
         if listed {
@@ -518,7 +522,7 @@ struct SourceSignInStep: View {
         )
         if !options.isEmpty {
             SourceReturnList(options: options, pasting: $pasting, startOver: { ways in Task { await flow.signIn(without: ways) } }) {
-                Button { open(url) } label: { Label("Open the sign-in page", systemImage: "arrow.up.forward.app") }
+                Button { open(url) } label: { Label("Open the Sign-In Page", systemImage: "arrow.up.forward.app") }
                     .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-auth-open")
                 addressField
             }.disabled(flow.busy)
@@ -526,7 +530,7 @@ struct SourceSignInStep: View {
     }
 
     private func reopen(_ url: URL) -> some View {
-        Button("Open the sign-in page again") { open(url) }.buttonStyle(.link)
+        Button("Open the Sign-In Page Again") { open(url) }.buttonStyle(DesktopButtonStyle())
             .accessibilityIdentifier("source-auth-reopen")
     }
 
@@ -542,7 +546,7 @@ struct SourceSignInStep: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url.absoluteString, forType: .string)
         } label: {
-            Label("Copy link", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+            Label("Copy Link", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
         }
         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large).keyboardShortcut(.defaultAction)
         .accessibilityIdentifier("source-auth-copy-link")
@@ -591,29 +595,26 @@ struct SourceSignInStep: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let data = challenge.data { QRCodeView(payload: data) }
-            if let schema = challenge.schema {
-                ForEach(schema.keys.sorted(), id: \.self) { name in
-                    if let field = schema[name] {
-                        SourceChallengeField(field: field, value: binding(name))
-                    }
-                }
-            }
             ForEach(challenge.fields ?? []) { param in
-                SourceParameterField(param: param, value: binding(param.name), allowsFilePicker: false)
+                SourceParameterField(
+                    param: param, value: binding(param.name), allowsFilePicker: false, problem: flow.fieldProblems[param.name]
+                )
             }
             if pending.expectsAnswer, challenge.kind == "code" || challenge.kind == "redirect" {
                 let label = challenge.kind == "code" ? "Confirmation code" : "Address of the last page"
+                let problem = challenge.kind == "code" ? flow.fieldProblems["code"] : nil
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     SecureField(label, text: binding(challenge.kind == "code" ? "code" : "url"))
-                        .desktopField()
+                        .desktopField(invalid: problem != nil)
                         .accessibilityLabel(label).accessibilityIdentifier("source-auth-answer")
+                    SourceFieldProblem(text: problem, field: "code")
                 }
             }
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let url = challenge.url {
-                Button(pending.expectsAnswer ? "Open in browser" : "Continue in browser") { store.openBrowser(url) }
+                Button(pending.expectsAnswer ? "Open in Browser" : "Continue in Browser") { store.openBrowser(url) }
                     .buttonStyle(DesktopButtonStyle(primary: !pending.expectsAnswer))
             }
             if pending.expectsAnswer, ["redirect", "code", "fields"].contains(challenge.kind) {
@@ -645,7 +646,7 @@ struct SourceSignInStep: View {
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let url = auth.authUrl {
-                Button("Continue in browser") { store.openBrowser(url) }
+                Button("Continue in Browser") { store.openBrowser(url) }
                     .buttonStyle(DesktopButtonStyle(primary: flow.descriptor.acceptsAuthCode != true))
             }
             if flow.descriptor.acceptsAuthCode == true {
@@ -715,6 +716,20 @@ struct SourcePathSelection {
     }
 }
 
+/// What is wrong with the value of the field above it.
+struct SourceFieldProblem: View {
+    let text: String?
+    let field: String
+
+    var body: some View {
+        if let text {
+            Label(text, systemImage: "exclamationmark.circle").font(DesktopDesignTokens.Typography.metadata)
+                .foregroundStyle(DesktopTheme.danger).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("source-field-problem-\(field)")
+        }
+    }
+}
+
 struct SourceParameterField: View {
     let param: DesktopDescriptor.Param
     @Binding var value: String
@@ -722,12 +737,14 @@ struct SourceParameterField: View {
     var list: DesktopDescriptor.Setting?
     /// The value is a number or a few characters, as a depth or a duration is.
     var short = false
+    /// What is wrong with the value, shown under it.
+    var problem: String?
     @State private var rejectedSelection = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(param.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).desktopField().accessibilityLabel(param.label)
+            if param.type == "secret" { SecureField(param.placeholder ?? "", text: $value).desktopField(invalid: problem != nil).accessibilityLabel(param.label)
                 .accessibilityIdentifier("source-param-\(param.name)") }
             else if param.type == "select" {
                 Picker(param.label, selection: $value) {
@@ -746,11 +763,11 @@ struct SourceParameterField: View {
                                         .padding(.leading, 5).allowsHitTesting(false).accessibilityHidden(true)
                                 }
                             }
-                            .desktopTextArea()
+                            .desktopTextArea(invalid: problem != nil)
                             .accessibilityLabel(param.label).accessibilityHint("Enter one value per line.")
                             .accessibilityIdentifier("source-list-\(param.name)")
                     } else {
-                        TextField(param.placeholder ?? "", text: $value).desktopField(short: short).accessibilityLabel(param.label)
+                        TextField(param.placeholder ?? "", text: $value).desktopField(invalid: problem != nil, short: short).accessibilityLabel(param.label)
                             .accessibilityIdentifier("source-param-\(param.name)")
                     }
                     if let selection = SourcePathSelection(param: param, list: list, allowsFilePicker: allowsFilePicker) {
@@ -763,6 +780,7 @@ struct SourceParameterField: View {
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.danger)
                 }
             }
+            SourceFieldProblem(text: problem, field: param.name)
             if let help = param.help {
                 Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -772,12 +790,11 @@ struct SourceParameterField: View {
     }
 
     private func choose(_ selection: SourcePathSelection) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = selection.mustExist != "file"
-        panel.canChooseFiles = selection.mustExist != "directory"
-        panel.allowsMultipleSelection = selection.multiple
-        guard panel.runModal() == .OK else { return }
-        guard let updated = selection.applying(panel.urls.map(\.path), to: value) else {
+        let chosen = DesktopFilePanel.choose(DesktopFilePanel(purpose: .open(
+            files: selection.mustExist != "directory", folders: selection.mustExist != "file", multiple: selection.multiple
+        )))
+        guard !chosen.isEmpty else { return }
+        guard let updated = selection.applying(chosen.map(\.path), to: value) else {
             rejectedSelection = true
             return
         }

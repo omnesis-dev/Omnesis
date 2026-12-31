@@ -933,7 +933,7 @@ class SetupScreen extends Screen {
           }),
         ],
         buttons: [
-          this.#primary("resume-library-sign-in", "Continue Sign-in", () =>
+          this.#primary("resume-library-sign-in", "Continue Sign-In", () =>
             session.command("connect", { intent: "existing" }),
           ),
           state.pendingSignIn === "collector" &&

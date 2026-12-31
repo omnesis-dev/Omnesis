@@ -166,7 +166,7 @@ final class DesktopSignInWaysTests: XCTestCase {
             try await wait { flow.error != nil }
             XCTAssertEqual(flow.error, "Invented doesn’t know this key. Copy it again.")
             let recovery = SourceSetupRecovery(flow: flow)
-            XCTAssertEqual(recovery.primary?.label, "Enter them again")
+            XCTAssertEqual(recovery.primary?.label, "Enter Them Again")
             XCTAssertNil(recovery.secondary)
 
             await flow.reviewCredentials()
@@ -306,7 +306,8 @@ final class DesktopSignInWaysTests: XCTestCase {
         XCTAssertEqual(spec.text(of: step, with: flow.credentials), "Paste `\(Self.other)`.")
 
         await flow.continueCredentials()
-        XCTAssertEqual(flow.error, "Enter access key.")
+        XCTAssertEqual(flow.fieldProblems, ["token": "Enter access key."])
+        XCTAssertNil(flow.error)
         flow.credentials["token"] = "invented"
         flow.sawCredentialsSteps = true
         await flow.continueCredentials()

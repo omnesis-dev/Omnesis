@@ -108,12 +108,19 @@ struct DesktopSidebar: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 19).padding(.top, 18).padding(.bottom, 10)
-            List(selection: selection) {
-                ForEach(places) { item in placeRow(item) }
-                conversations
-            }.listStyle(.plain).scrollContentBackground(.hidden)
-                .padding(.horizontal, 9)
-                .accessibilityIdentifier("library-sidebar")
+            ScrollViewReader { scroll in
+                List(selection: selection) {
+                    ForEach(places) { item in placeRow(item) }
+                    conversations
+                }.listStyle(.plain).scrollContentBackground(.hidden)
+                    .padding(.horizontal, 9)
+                    .accessibilityIdentifier("library-sidebar")
+                    .onChange(of: places.first) {
+                        // The list keeps its place when a row appears above the others, which hides that row.
+                        guard places.first == .approvals else { return }
+                        Task { scroll.scrollTo(DesktopStore.Destination.approvals, anchor: .top) }
+                    }
+            }
             DesktopSidebarStatus()
         }
         .frame(maxHeight: .infinity)
@@ -132,6 +139,12 @@ struct DesktopSidebar: View {
             while !Task.isCancelled {
                 await engine.refreshConversations()
                 try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        .task(id: chat.attachRevision) {
+            while !Task.isCancelled {
+                if let context = store.apiContext { await chat.checkAnswering(in: context) }
+                try? await Task.sleep(for: DesktopAnswering.interval)
             }
         }
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await engine.refreshConversations() } } }
@@ -216,7 +229,7 @@ struct DesktopSidebar: View {
 
     @ViewBuilder private var pager: some View {
         if engine.conversationsPagingError != nil {
-            Button("Load older conversations") { Task { await engine.loadMoreConversations() } }
+            Button("Load Older Conversations") { Task { await engine.loadMoreConversations() } }
                 .buttonStyle(.borderless).font(DesktopDesignTokens.Typography.metadata).selectionDisabled()
         } else if engine.conversationsNextCursor != nil {
             DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).selectionDisabled()
@@ -246,6 +259,10 @@ struct DesktopSidebar: View {
                 .foregroundStyle(unread || chat.selectedConversationId == conversation.sessionId ? DesktopTheme.ink : DesktopTheme.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
+            if chat.answering.conversations.contains(conversation.sessionId) {
+                // The mark Ask shows while it works; the usual three dots would read as the row's menu.
+                AskActivityIndicator(label: nil, size: 14).accessibilityLabel("Answering")
+            }
             if working { DesktopActivityIndicator().controlSize(.mini).accessibilityLabel("Saving") }
             else if hoveredConversation == conversation.sessionId || chat.selectedConversationId == conversation.sessionId {
                 Menu { conversationActions(conversation) } label: { DesktopMoreIcon() }

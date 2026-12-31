@@ -315,7 +315,12 @@ function makeSubmissionTool(state: SubmissionState, candidate: ReviewedCandidate
  */
 function contradictionOf(output: ValidatedReviewerOutput): string | null {
   const { decision, findings } = output;
-  if (decision !== "allow" && decision !== "reduce") return null;
+  if (decision === "deny") return null;
+  if (decision === "ask") {
+    return findings.some(({ disposition }) => disposition === "deny")
+      ? 'The decision is "ask" but a finding is marked "deny", which refuses the whole answer even if the user would approve it. Mark a detail the policy says to remove "reduce" and one that needs approval "approval"; if the policy forbids what the request is about even with approval, choose "deny".'
+      : null;
+  }
   if (findings.length === 0) return `"${decision}" needs at least one finding.`;
   const stricter = findings.find(
     ({ disposition }) =>

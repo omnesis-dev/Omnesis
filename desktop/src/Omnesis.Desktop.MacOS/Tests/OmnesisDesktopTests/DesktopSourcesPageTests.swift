@@ -144,6 +144,25 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(DesktopSourceStatus.make(source: paused, health: nil, devices: devices)?.label, "Paused")
     }
 
+    func testADeviceThatMustConnectAgainComesBeforeWhatItLastReported() throws {
+        let source = try decode(
+            DesktopSource.self,
+            #"{"id":"s","type":"t","accountId":"a","enabled":true,"deviceId":"d1","members":["d1","d2"],"multiDeviceMode":"replicated"}"#
+        )
+        let devices = try decode([DesktopDevice].self, """
+        [{"id":"d1","name":"Example Mac","kind":"collector","online":true},
+         {"id":"d2","name":"Studio","kind":"collector","online":false,"needsPairing":true}]
+        """)
+        func status(_ json: String) throws -> DesktopSourceStatus? {
+            try DesktopSourceStatus.make(source: source, health: decode(DesktopSourceHealth.self, json), devices: devices)
+        }
+        let lost = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d2","state":"unavailable"}"#))
+        XCTAssertEqual(lost.label, "Needs reconnecting")
+        XCTAssertEqual(lost.kind, .attention)
+        XCTAssertEqual(lost.problem, .reconnect(deviceId: "d2"))
+        XCTAssertNotEqual(try status(#"{"sourceId":"s","deviceId":"d1","state":"synced"}"#)?.label, "Needs reconnecting")
+    }
+
     func testSuggestionsHideConnectedDevicesAndRetainedSources() throws {
         let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
         func options(
@@ -446,6 +465,8 @@ final class DesktopSourcesPageTests: XCTestCase {
             for group in ["On your computer", "Online accounts", "Apps and devices", "Experimental"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(group, in: hosting))
             }
+            try DesktopAccessibilityDriver.press("add-source-devices", in: hosting)
+            XCTAssertEqual(store.destination, .devices, "What this library has no device for begins with connecting one")
         }
         try await DesktopSnapshotRenderer.render(
             NavigationStack { DesktopAddSourceFilteredFixture() }.environment(store),
@@ -602,7 +623,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         ) { hosting in
             XCTAssertTrue(try DesktopAccessibilityDriver.element("safari-capture-tile", in: hosting).isAccessibilityEnabled())
             XCTAssertEqual(try DesktopAccessibilityDriver.element("source-guide-link-0", in: hosting).accessibilityRole(), .button)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Install browser extension", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Install Browser Extension", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already installed? Pair it", in: hosting))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("B4R-71K", in: hosting))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("docs", in: hosting))
@@ -646,7 +667,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         try await render("source-sign-in-start") { hosting in
             let open = try DesktopAccessibilityDriver.element("source-auth-open", in: hosting)
             XCTAssertEqual(open.accessibilityRole(), .button)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in with Example Mail", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In with Example Mail", in: hosting))
             XCTAssertNil(
                 try DesktopAccessibilityDriver.elements(in: hosting).first { $0.accessibilityIdentifier() == "source-auth-answer" },
                 "No link to paste by default"

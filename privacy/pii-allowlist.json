@@ -2934,6 +2934,11 @@
   ],
   "names": [
     {
+      "value": "Continue Sign-In",
+      "paths": ["packages/desktop-ui/src/screens/setup/setup.test.ts"],
+      "reason": "title of a button, not a person"
+    },
+    {
       "value": "Schattenspiel Probe",
       "paths": ["packages/gateway/src/agent/returning-evidence.test.ts"],
       "reason": "German nouns in a fictional rehearsal title and a question about its entrance."
@@ -14895,6 +14900,11 @@
     {
       "value": "Reconnect Studio",
       "paths": ["packages/desktop-ui/src/screens/devices/devices.test.ts"],
+      "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Copy Command",
+      "paths": ["packages/desktop-ui/src/screens/settings/ai.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."
     },
     {

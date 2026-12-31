@@ -130,6 +130,8 @@ class SourceAdminTest {
         assertEquals(MemberState.NeedsSignIn, memberState(record, status, device("studio"), "studio"))
         assertEquals(MemberState.Standby, memberState(record, status, device("travel"), "travel"))
         assertEquals(MemberState.Offline, memberState(record, status, device("travel", ""","online":false"""), "travel"))
+        val lost = device("studio", ""","revokedAt":1,"needsPairing":true""")
+        assertEquals(MemberState.NeedsReconnecting, memberState(record, status, lost, "studio"))
         assertEquals(MemberState.Idle, memberState(shared("replicated"), status, null, "travel"))
     }
 

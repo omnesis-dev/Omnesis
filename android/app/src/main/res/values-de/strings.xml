@@ -1614,6 +1614,7 @@
     <string name="source_admin_member_syncing">synchronisiert gerade</string>
     <string name="source_admin_member_needs_sign_in">Anmeldung nötig</string>
     <string name="source_admin_member_error">Fehler</string>
+    <string name="source_admin_member_needs_reconnecting">muss neu verbunden werden</string>
     <string name="source_admin_member_synced">synchronisiert %1$s</string>
     <string name="source_admin_member_offline">offline</string>
     <string name="source_admin_member_standby">Bereitschaft</string>
@@ -2107,6 +2108,14 @@
     <string name="search_pictures_show_only">Nur Bilder anzeigen</string>
     <string name="search_pictures_only">Es werden nur Bilder angezeigt</string>
     <string name="search_pictures_show_all">Alle Ergebnisse anzeigen</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s Ergebnis</item>
+        <item quantity="other">%1$s Ergebnisse</item>
+    </plurals>
+    <string name="search_results_first">Erste %1$s Ergebnisse</string>
+    <string name="search_results_loading_more">Weitere Ergebnisse werden geladen…</string>
+    <string name="search_results_more_failed">Weitere Ergebnisse konnten nicht geladen werden.</string>
+    <string name="search_owner_unknown">Omnesis weiß noch nicht, welche Person Sie sind. Geben Sie es unter Personen an.</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Falls bei der Ausführung jedes Gerät seine eigenen Daten hat, wird gelöscht, was dieses Gerät gesendet hat.</string>
@@ -2117,6 +2126,8 @@
     <string name="add_source_copy_code">Code kopieren</string>
     <string name="add_source_connect_computer">Computer verbinden</string>
     <string name="add_source_more_sources">Weitere Quellen</string>
+    <string name="add_source_elsewhere_title">Suchen Sie etwas anderes?</string>
+    <string name="add_source_elsewhere_body">Manche Quellen gibt es nur auf einem Mac, einem iPhone oder einem Android-Telefon. Verbinden Sie eines davon, und was es erfassen kann, erscheint hier.</string>
     <string name="add_source_move_instead">Auf einen anderen Computer verschieben</string>
     <string name="add_source_not_back">Nicht zurückgekehrt?</string>
     <string name="add_source_other_way">Anderen Weg versuchen</string>
@@ -2170,6 +2181,10 @@
     <string name="source_state_syncing">Synchronisiert gerade</string>
     <string name="source_state_synced">Synchronisiert</string>
     <string name="source_state_error">Synchronisierung fehlgeschlagen</string>
+    <string name="source_reconnect">%1$s neu verbinden</string>
+    <string name="source_reconnect_body">Bis dahin kann Omnesis %1$s dort nicht erfassen.</string>
+    <string name="source_reconnect_device">Erneut verbinden</string>
+    <string name="source_state_needs_reconnecting">Muss neu verbunden werden</string>
     <string name="source_state_needs_sign_in">Anmeldung erforderlich</string>
     <string name="source_state_expiring">Anmeldung läuft bald ab</string>
     <string name="source_state_stale">Keine neuen Daten</string>
@@ -2622,4 +2637,13 @@
     <string name="agent_failure_timeout">Ihr KI-Modell hat zu lange für die Antwort gebraucht. Versuchen Sie es erneut oder wählen Sie ein anderes Modell.</string>
     <string name="agent_failure_connection_cut">Die Verbindung zu Ihrem KI-Modell wurde unterbrochen. Fragen Sie erneut.</string>
     <string name="agent_failure_other">Omnesis konnte diese Antwort nicht fertigstellen. Fragen Sie erneut.</string>
+    <string name="outside_ai_title">KI-Dienste außerhalb des Computers Ihrer Bibliothek verwenden</string>
+    <string name="outside_ai_on">Die von Ihnen gewählten Dienste erhalten, was sie für ihre Arbeit brauchen.</string>
+    <string name="outside_ai_off">Es wird nichts an einen KI-Dienst gesendet. Arbeit, die einen braucht, wird übersprungen.</string>
+    <string name="outside_ai_section">Externe KI-Dienste</string>
+    <string name="outside_ai_footer">Die Suche funktioniert ohne KI-Dienst.</string>
+    <string name="outside_ai_confirm_title">Informationen an KI-Dienste senden?</string>
+    <string name="outside_ai_confirm_message">Die von Ihnen gewählten KI-Dienste erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
+    <string name="outside_ai_allow">Erlauben</string>
+    <string name="outside_ai_save_failed">Omnesis konnte diese Auswahl nicht speichern. Versuchen Sie es erneut.</string>
 </resources>

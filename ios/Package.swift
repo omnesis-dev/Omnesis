@@ -71,6 +71,7 @@ let package = Package(
                 "ImageSearchSnapshotTests.swift",
                 "PictureSnapshotTests.swift",
                 "ModelPendingSnapshotTests.swift",
+                "OutsideAIServicesSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
                 "PeopleActionsSnapshotTests.swift",
                 "FindingThingsSnapshotTests.swift",
@@ -98,6 +99,8 @@ let package = Package(
                 "SourcesViewLoadingTests.swift",
                 // Hosts the Timeline drawer's UIKit blur in a window.
                 "CitationsDrawerScrimTests.swift",
+                // Resolves and renders the timeline's adaptive UIKit colours.
+                "QuoteAuthorColorTests.swift",
                 // Drive the transport clients against a spawned live gateway.
                 "GatewayLiveE2ETests.swift",
                 "GatewayLiveE2ECase.swift",

@@ -32,16 +32,34 @@ final class DesktopSourceFlow {
 
     private var pathDrafts: [String: [String: String]] = [:]
     var params: [String: String] = [:] {
-        didSet { if oldValue != params { invalidateCollectionAccess() } }
+        didSet {
+            if oldValue != params { invalidateCollectionAccess() }
+            forgetProblems(oldValue, params)
+        }
     }
 
-    var credentials: [String: String] = [:]
+    var credentials: [String: String] = [:] {
+        didSet { forgetProblems(oldValue, credentials) }
+    }
+
     var accounts: [String] = []
     var selectedAccounts: Set<String> = []
     var flowId: String?
     var auth: AuthSnapshot?
-    var answer: [String: String] = [:]
+    var answer: [String: String] = [:] {
+        didSet {
+            if oldValue != answer { answerFailure = nil }
+            forgetProblems(oldValue, answer)
+        }
+    }
+
     var error: String?
+    /// What is wrong with the values of the step on screen, by the name of the field, until they change.
+    private(set) var fieldProblems: [String: String] = [:]
+    /// Why the answer to the sign-in's question did not get through. The question is still open.
+    private(set) var answerFailure: String?
+    /// The sign-in worked, for another account than the one this source collects.
+    private(set) var signedInElsewhere = false
     /// Shown while the sign-in can't be checked for a passing reason; the watch keeps trying.
     var connectionStatus: String?
     /// The wait before the next sign-in read after that many failed in a row.
@@ -118,6 +136,12 @@ final class DesktopSourceFlow {
         // An explicitly targeted member must never turn into a sibling's sign-in.
         if let target { return hosts.contains(where: { $0.id == target }) ? target : "" }
         return hosts.first(where: { $0.id == local })?.id ?? hosts.first?.id ?? ""
+    }
+
+    /// A value that changed is no longer the one a problem was about.
+    private func forgetProblems(_ old: [String: String], _ new: [String: String]) {
+        guard !fieldProblems.isEmpty, old != new else { return }
+        fieldProblems = fieldProblems.filter { old[$0.key] == new[$0.key] }
     }
 
     /// No computer that is on can collect this source, so nothing here can go on until one can.
@@ -257,6 +281,7 @@ final class DesktopSourceFlow {
         }
         busy = true
         error = nil
+        fieldProblems = [:]
         leavingWay = false
         let current = generation
         defer { if generation == current { busy = false } }
@@ -264,25 +289,10 @@ final class DesktopSourceFlow {
             try await bindSelectedDescriptor(current)
             guard !descriptor.hasCompanionGuide else { return }
             try await requireRepairTarget(current)
-            for param in descriptor.params ?? [] {
-                let value = params[param.name] ?? ""
-                guard param.required != true || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw DesktopAPIError.message("Enter \(param.label.lowercased()).")
-                }
-                if value.isEmpty, param.validateWhenEmpty != true { continue }
-                try SourceValidation.pattern(value, pattern: param.pattern, hint: param.patternHint, label: param.label)
-                if param.type == "select", param.options?.contains(where: { $0.value == value }) != true {
-                    throw DesktopAPIError.message("Choose an available \(param.label.lowercased()).")
-                }
-                struct Validation: Decodable { let valid: Bool
-                    let error: String?
-                }
-                let result: Validation = try await api.request("POST", "admin/sources/validate-param", body: [
-                    "descriptorId": descriptor.id, "deviceId": deviceId, "paramName": param.name, "value": value,
-                ])
-                try check(current)
-                if !result.valid { throw DesktopAPIError.message(result.error ?? "Check \(param.label.lowercased()).") }
-            }
+            fieldProblems = try await api.problems(
+                in: params, for: descriptor.params ?? [], descriptorId: descriptor.id, deviceId: deviceId
+            ) { try check(current) }
+            guard fieldProblems.isEmpty else { return }
             guard try await checkCollectionAccess(current, account: existingAccountId) else { return }
             if try await collectCredentialsIfNeeded(current) { return }
             try check(current)
@@ -449,14 +459,21 @@ final class DesktopSourceFlow {
         guard isCurrentAPI?() != false else { return }
         guard let spec = descriptor.credentials, !busy else { return }
         do {
+            error = nil
+            var problems: [String: String] = [:]
             for field in spec.shownFields {
                 let value = credentials[field.name] ?? ""
-                if field.required != false, value.isEmpty { throw DesktopAPIError.message("Enter \(field.label.lowercased()).") }
-                if !value
-                    .isEmpty { try SourceValidation.pattern(value, pattern: field.pattern, hint: field.patternHint, label: field.label) }
-                if value
-                    .contains("{gatewayOrigin}") { throw DesktopAPIError.message("Your library’s public address is not available yet.") }
+                if value.contains("{gatewayOrigin}") {
+                    throw DesktopAPIError.message("Your library’s public address is not available yet.")
+                }
+                problems[field.name] = if value.isEmpty {
+                    field.required == false ? nil : "Enter \(field.label.lowercased())."
+                } else {
+                    SourceValidation.problem(value, pattern: field.pattern, hint: field.patternHint, label: field.label)
+                }
             }
+            fieldProblems = problems
+            guard problems.isEmpty else { return }
             credentialsCollected = true
             needsCredentials = false
             await begin()
@@ -487,7 +504,8 @@ final class DesktopSourceFlow {
     }
 
     var offersRegistrationRetry: Bool {
-        error != nil && auth?.state == "completed" && !selectedAccounts.isEmpty && !complete && !needsDescriptorReview
+        error != nil && auth?.state == "completed" && !signedInElsewhere && !selectedAccounts.isEmpty && !complete
+            && !needsDescriptorReview
     }
 
     /// `ways` are the library's own words for the ways to leave out, as a challenge gave them.
@@ -543,7 +561,14 @@ final class DesktopSourceFlow {
         let existing = try await api.sources()
         try check(current)
         try await requireRepairTarget(current)
-        for account in selectedAccounts.sorted() {
+        // Signing in again renews this account alone, whatever else the provider answered with.
+        let signedIn = auth?.state == "completed"
+        let renewing = signedIn && movingSource == nil ? existingAccountId : nil
+        if signedIn, let wanted = movingSource?.accountId ?? renewing, !selectedAccounts.contains(wanted) {
+            signedInElsewhere = true
+            throw DesktopAPIError.message("You signed in to a different account. Sign in to the one this source collects.")
+        }
+        for account in renewing.map({ [$0] }) ?? selectedAccounts.sorted() {
             try check(current)
             if processedAccounts.contains(account) { continue }
             let configured = existing.first { $0.type == descriptor.id && $0.accountId == account && DesktopSourceActionPolicy(
@@ -693,10 +718,8 @@ final class DesktopSourceFlow {
                     }
                     if changed {
                         answer = next.pendingChallenge?.challenge.prefill ?? [:]
-                        for (name, field) in next.pendingChallenge?.challenge.schema ?? [:] where answer[name] == nil {
-                            if let value = field.default { answer[name] = value.text }
-                            else if field.kind == "boolean" { answer[name] = "false" }
-                        }
+                        fieldProblems = [:]
+                        answerFailure = nil
                     }
                     if next.state == "completed" {
                         notices = next.resolvedNotices ?? []
@@ -919,6 +942,7 @@ final class DesktopSourceFlow {
         guard isCurrentAPI?() != false else { return }
         guard !busy, let flowId, let pending = auth?.pendingChallenge, pending.expectsAnswer else { return }
         busy = true
+        answerFailure = nil
         let current = generation
         defer { if current == generation { busy = false } }
         do {
@@ -931,22 +955,7 @@ final class DesktopSourceFlow {
                 guard let text = answer["url"], !text.isEmpty else { throw DesktopAPIError.message("Paste the address of the last page.") }
                 try await sendPasted(text, page: challenge.url, to: flowId, current)
             } else {
-                var values: [String: Any] = [:]
-                switch challenge.kind {
-                case "code":
-                    let code = answer["code"] ?? ""
-                    guard !code.isEmpty else { throw DesktopAPIError.message("Enter the confirmation code.") }
-                    try SourceValidation.pattern(code, pattern: challenge.pattern, hint: challenge.patternHint, label: "confirmation code")
-                    values = ["code": code]
-                case "fields":
-                    guard let schema = challenge.schema
-                    else { throw DesktopAPIError.message("This source sent an unsupported sign-in form.") }
-                    for (name, field) in schema {
-                        if let text = answer[name], !text.isEmpty { values[name] = try field.value(text) }
-                        else if field.required == true { values[name] = try field.value("") }
-                    }
-                default: throw DesktopAPIError.message("This sign-in step cannot accept an answer.")
-                }
+                guard let values = try checkedAnswer(to: challenge) else { return }
                 try await api.mutate(
                     "POST",
                     "admin/auth-flows/\(pathPart(flowId))/answer",
@@ -956,8 +965,39 @@ final class DesktopSourceFlow {
             try check(current)
             answer = [:]
             error = nil
-        } catch is CancellationError {}
-        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
+        } catch { if current == generation { refuseAnswer(error) } }
+    }
+
+    /// What the person answered, or nil while an answer isn't what its question asks: `fieldProblems` then says which.
+    private func checkedAnswer(to challenge: AuthSnapshot.Challenge) throws -> [String: String]? {
+        var given: [String: String] = [:]
+        var problems: [String: String] = [:]
+        switch challenge.kind {
+        case "code":
+            let code = (answer["code"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            given["code"] = code
+            problems["code"] = code.isEmpty ? "Enter the confirmation code." : SourceValidation.problem(
+                code, pattern: challenge.pattern, hint: challenge.patternHint, label: "the code"
+            )
+        case "fields":
+            for field in challenge.fields ?? [] {
+                let value = (answer[field.name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                problems[field.name] = field.problem(with: value)
+                if !value.isEmpty { given[field.name] = value }
+            }
+        default: throw DesktopAPIError.message("This sign-in step cannot accept an answer.")
+        }
+        fieldProblems = problems
+        return problems.isEmpty ? given : nil
+    }
+
+    private func refuseAnswer(_ error: Error) {
+        switch error {
+        case is CancellationError: break
+        // Another question already took the place of this one, which the watch reports.
+        case DesktopAPIError.refusal(status: 409, code: _, message: _): break
+        default: answerFailure = DesktopSourceText.plain(error, fallback: "Omnesis couldn’t send that. Try again.")
+        }
     }
 
     func submitLegacyCode() async {
@@ -965,14 +1005,14 @@ final class DesktopSourceFlow {
         guard !busy, descriptor.acceptsAuthCode == true, let flowId,
               auth?.pendingChallenge == nil, let text = answer["code"], !text.isEmpty else { return }
         busy = true
+        answerFailure = nil
         let current = generation
         defer { if current == generation { busy = false } }
         do {
             try await sendPasted(text, page: auth?.authUrl, to: flowId, current)
             try check(current)
             answer = [:]
-        } catch is CancellationError {}
-        catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) } }
+        } catch { if current == generation { refuseAnswer(error) } }
     }
 
     func submitWidgetResult(token: String?, metadata: [String: Any]?) async {
@@ -995,7 +1035,9 @@ final class DesktopSourceFlow {
     var canRetryAuthentication: Bool {
         if wasCancelled || browserRefusal != nil { return true }
         guard let code = auth?.errorDetail?.code else { return true }
-        return !["unsupported", "insecure-connection", "identity-mismatch", "duplicate"].contains(code)
+        // An access key leads to the same account every time; signing in leads to the one chosen there.
+        if code == "identity-mismatch" { return descriptor.credentials?.perAccount != true }
+        return !["unsupported", "insecure-connection", "duplicate"].contains(code)
     }
 
     func reviewCredentials() async {
@@ -1059,6 +1101,9 @@ final class DesktopSourceFlow {
         processedAccounts = []
         moveAttemptedAccounts = []
         answer = [:]
+        answerFailure = nil
+        fieldProblems = [:]
+        signedInElsewhere = false
         if clearCredentials { credentials = [:]
             for field in descriptor.params ?? [] where field.type == "secret" {
                 params.removeValue(forKey: field.name)

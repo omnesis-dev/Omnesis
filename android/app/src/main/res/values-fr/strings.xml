@@ -1614,6 +1614,7 @@
     <string name="source_admin_member_syncing">synchronisation en cours</string>
     <string name="source_admin_member_needs_sign_in">connexion requise</string>
     <string name="source_admin_member_error">erreur</string>
+    <string name="source_admin_member_needs_reconnecting">à reconnecter</string>
     <string name="source_admin_member_synced">synchronisé %1$s</string>
     <string name="source_admin_member_offline">hors ligne</string>
     <string name="source_admin_member_standby">en attente</string>
@@ -2107,6 +2108,14 @@
     <string name="search_pictures_show_only">Afficher seulement les images</string>
     <string name="search_pictures_only">Seules les images sont affichées</string>
     <string name="search_pictures_show_all">Afficher tous les résultats</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s résultat</item>
+        <item quantity="other">%1$s résultats</item>
+    </plurals>
+    <string name="search_results_first">%1$s premiers résultats</string>
+    <string name="search_results_loading_more">Chargement d’autres résultats…</string>
+    <string name="search_results_more_failed">Impossible de charger plus de résultats.</string>
+    <string name="search_owner_unknown">Omnesis ne sait pas encore quelle personne vous êtes. Indiquez-le dans Personnes.</string>
     <string name="source_admin_details">Détails</string>
     <string name="source_admin_device_offline">Hors ligne</string>
     <string name="source_admin_detach_shared_details">Si, au moment de l’opération, chaque appareil garde ses propres données, ce que cet appareil a envoyé est supprimé.</string>
@@ -2117,6 +2126,8 @@
     <string name="add_source_copy_code">Copier le code</string>
     <string name="add_source_connect_computer">Connecter un ordinateur</string>
     <string name="add_source_more_sources">Autres sources</string>
+    <string name="add_source_elsewhere_title">Vous cherchez autre chose ?</string>
+    <string name="add_source_elsewhere_body">Certaines sources n’existent que sur un Mac, un iPhone ou un téléphone Android. Connectez-en un et ce qu’il peut collecter apparaîtra ici.</string>
     <string name="add_source_move_instead">La déplacer vers un autre ordinateur</string>
     <string name="add_source_not_back">Pas de retour ?</string>
     <string name="add_source_other_way">Essayer autrement</string>
@@ -2170,6 +2181,10 @@
     <string name="source_state_syncing">Synchronisation</string>
     <string name="source_state_synced">Synchronisée</string>
     <string name="source_state_error">Échec de la synchronisation</string>
+    <string name="source_reconnect">Reconnecter %1$s</string>
+    <string name="source_reconnect_body">En attendant, Omnesis ne peut pas y collecter %1$s.</string>
+    <string name="source_reconnect_device">Reconnecter</string>
+    <string name="source_state_needs_reconnecting">À reconnecter</string>
     <string name="source_state_needs_sign_in">Connexion requise</string>
     <string name="source_state_expiring">La connexion expire bientôt</string>
     <string name="source_state_stale">Pas de nouvelles données</string>
@@ -2623,4 +2638,13 @@
     <string name="agent_failure_timeout">Votre modèle d’IA a mis trop de temps à répondre. Réessayez ou choisissez un autre modèle.</string>
     <string name="agent_failure_connection_cut">La connexion à votre modèle d’IA a été coupée. Reposez la question.</string>
     <string name="agent_failure_other">Omnesis n’a pas pu terminer cette réponse. Reposez la question.</string>
+    <string name="outside_ai_title">Utiliser des services d’IA hors de l’ordinateur de votre bibliothèque</string>
+    <string name="outside_ai_on">Les services que vous avez choisis reçoivent ce dont ils ont besoin pour leur travail.</string>
+    <string name="outside_ai_off">Rien n’est envoyé à un service d’IA. Le travail qui en a besoin est ignoré.</string>
+    <string name="outside_ai_section">Services d’IA externes</string>
+    <string name="outside_ai_footer">La recherche fonctionne sans aucun service d’IA.</string>
+    <string name="outside_ai_confirm_title">Envoyer des informations à des services d’IA ?</string>
+    <string name="outside_ai_confirm_message">Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
+    <string name="outside_ai_allow">Autoriser</string>
+    <string name="outside_ai_save_failed">Omnesis n’a pas pu enregistrer ce choix. Réessayez.</string>
 </resources>

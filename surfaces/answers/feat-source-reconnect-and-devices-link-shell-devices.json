@@ -1,0 +1,9 @@
+{
+  "journeys": ["shell", "devices"],
+  "notNeeded": {
+    "portal": "The Android files changed here only give the Add a source page its way to Devices and say when a device has to be paired again. The others decide both beside their sources pages.",
+    "ios": "The Android files changed here only give the Add a source page its way to Devices and say when a device has to be paired again. The others decide both beside their sources pages.",
+    "macos": "The Android files changed here only give the Add a source page its way to Devices and say when a device has to be paired again. The others decide both beside their sources pages.",
+    "linux-windows": "The Android files changed here only give the Add a source page its way to Devices and say when a device has to be paired again. The others decide both beside their sources pages."
+  }
+}

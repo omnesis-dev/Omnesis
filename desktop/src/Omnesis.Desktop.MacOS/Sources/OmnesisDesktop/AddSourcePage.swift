@@ -188,8 +188,8 @@ enum DesktopNextSetup {
 
     var title: String {
         switch self {
-        case .account: "Add another account"
-        case .device: "Set up on another device"
+        case .account: "Add Another Account"
+        case .device: "Set Up on Another Device"
         }
     }
 
@@ -266,6 +266,7 @@ struct DesktopAddSourcePage: View {
                     }
                 }
             }
+            if !store.descriptors.isEmpty { more }
         }
         .onAppear { searchFocused = true }
         .desktopPage(item: $selection.chosen, key: selection.setupPage) { choice in
@@ -277,6 +278,18 @@ struct DesktopAddSourcePage: View {
                 SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api), catalogPage: selection.setupPage)
                     .environment(store).id(ObjectIdentifier(api))
             }
+        }
+    }
+
+    /// Some kinds live on systems this library has no device of.
+    private var more: some View {
+        DesktopRowGroup {
+            DesktopListRow(
+                title: "Looking for something else?",
+                detail: "Some sources are only on a Mac, an iPhone or an Android phone. Connect one, and what it can collect appears here.",
+                art: DesktopIdentityArt(symbol: "laptopcomputer.and.iphone"),
+                action: { store.destination = .devices }
+            ).accessibilityIdentifier("add-source-devices")
         }
     }
 

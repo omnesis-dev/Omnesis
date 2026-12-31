@@ -273,7 +273,7 @@ final class CollectionAccessFlowTests: XCTestCase {
             ) { hosting in
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis can read Messages", in: hosting))
                 XCTAssertFalse(try DesktopAccessibilityDriver.contains("collecting again", in: hosting))
-                XCTAssertEqual(try DesktopAccessibilityDriver.contains("Retry sync", in: hosting), failed)
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("Retry Sync", in: hosting), failed)
             }
         }
     }

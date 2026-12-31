@@ -25,6 +25,8 @@ public struct GatewayPairingApprovalRequest: Decodable, Equatable, Identifiable,
     public var otherGoogleAccount: Bool?
     /// The collector on the same computer, which the one approval lets in as well.
     public var companion: Companion?
+    /// When the device asked, in milliseconds since 1970.
+    public var createdAt: Double?
 
     public struct Companion: Decodable, Equatable, Sendable {
         public let kind: String

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -66,14 +67,14 @@ struct SourceCredentialsView: View {
             if index > 0 { Button("Back") { flow.credentialsStep -= 1 }.buttonStyle(DesktopButtonStyle()) }
             Spacer()
             if let link {
-                Button(waitingForPage ? "Open \(link.host.map(Self.siteName) ?? "the page")" : "Open it again") {
+                Button(waitingForPage ? "Open \(link.host.map(Self.siteName) ?? "the page")" : "Open It Again") {
                     store.openBrowser(link)
                     opened.insert(index)
                 }
                 .buttonStyle(DesktopButtonStyle(primary: waitingForPage))
                 .accessibilityIdentifier("source-credentials-open")
             }
-            Button(last ? "I have the \(Self.names(spec.shownFields))" : "Next") {
+            Button(last ? "I have the \(Self.names(spec.shownFields))".asButtonTitle : "Next") {
                 flow.credentialsStep += 1
                 if last { flow.sawCredentialsSteps = true }
             }
@@ -107,25 +108,23 @@ struct SourceCredentialsView: View {
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(spec.shownFields) { field in
                 let value = flow.credentials[field.name] ?? ""
-                let mismatch = !value.isEmpty && (try? SourceValidation.pattern(
-                    value,
-                    pattern: field.pattern,
-                    hint: nil,
-                    label: field.label
-                )) == nil
+                let mismatch = !value.isEmpty
+                    && SourceValidation.problem(value, pattern: field.pattern, hint: nil, label: field.label) != nil
+                let problem = flow.fieldProblems[field.name]
                 VStack(alignment: .leading, spacing: 6) {
                     Text(field.label + (field.required == false ? " (optional)" : ""))
                         .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     if field.secret == true {
                         SecureField(flow.expand(field.placeholder ?? ""), text: binding(field.name))
-                            .desktopField().accessibilityLabel(field.label)
+                            .desktopField(invalid: problem != nil).accessibilityLabel(field.label)
                             .accessibilityHint(field.required == false ? "Optional" : "Required")
                     } else {
                         TextField(flow.expand(field.placeholder ?? ""), text: binding(field.name))
-                            .desktopField().accessibilityLabel(field.label)
+                            .desktopField(invalid: problem != nil).accessibilityLabel(field.label)
                             .accessibilityHint(field.required == false ? "Optional" : "Required")
                     }
-                    if let hint = field.patternHint {
+                    SourceFieldProblem(text: problem, field: field.name)
+                    if let hint = field.patternHint, hint != problem {
                         Label(hint, systemImage: mismatch ? "exclamationmark.triangle.fill" : "info.circle")
                             .font(DesktopDesignTokens.Typography.metadata)
                             .foregroundStyle(mismatch ? DesktopTheme.warning : DesktopTheme.secondary)
@@ -135,7 +134,7 @@ struct SourceCredentialsView: View {
         }
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if let wizard = spec.wizard, !wizard.steps.isEmpty {
-                Button("Show the steps again") { flow.credentialsStep = 0 }.buttonStyle(DesktopButtonStyle())
+                Button("Show the Steps Again") { flow.credentialsStep = 0 }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("source-credentials-steps")
             }
             Spacer()
@@ -235,32 +234,5 @@ private struct DefaultActionWhen: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
         if active { content.keyboardShortcut(.defaultAction) } else { content }
-    }
-}
-
-struct SourceChallengeField: View {
-    let field: SourceConfigField
-    @Binding var value: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(field.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            switch field.kind {
-            case "secret": SecureField(field.placeholder ?? field.label, text: $value).desktopField().accessibilityLabel(field.label)
-            case "boolean": Toggle(field.label, isOn: Binding(get: { value == "true" }, set: { value = $0 ? "true" : "false" }))
-                .labelsHidden()
-            case "select":
-                Picker(field.label, selection: $value) {
-                    Text("Choose…").tag("")
-                    ForEach(field.options ?? []) { Text($0.label).tag($0.value) }
-                }.labelsHidden()
-            case "list": TextEditor(text: $value).desktopTextArea().frame(minHeight: 80).accessibilityLabel(field.label)
-                .accessibilityHint(field.required == true ? "Required. Enter one value per line." : "Enter one value per line.")
-            case "string", "path", "number":
-                TextField(field.placeholder ?? field.label, text: $value).desktopField(short: field.takesShortValue)
-                    .accessibilityLabel(field.label)
-            default: Text("Update Omnesis to complete this sign-in step.").foregroundStyle(DesktopTheme.danger)
-            }
-            if let help = field.help { Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary) }
-        }
     }
 }

@@ -1,0 +1,8 @@
+{
+  "journeys": ["devices", "setup"],
+  "notNeeded": {
+    "portal": "Only the weight of the large codes changed. The portal's pairing code is 16 pixels, where semibold keeps it readable beside its label.",
+    "phones": "Only the weight of the large codes changed. The phones set theirs in their own title style, one code to a screen.",
+    "linux-windows": "Already draw every code to copy or compare in normal weight."
+  }
+}

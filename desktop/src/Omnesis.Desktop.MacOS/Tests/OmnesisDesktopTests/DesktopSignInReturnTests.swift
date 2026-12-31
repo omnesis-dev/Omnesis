@@ -113,7 +113,7 @@ final class DesktopSignInReturnTests: XCTestCase {
                 if field == "url" { await flow.submitAnswer() } else { await flow.submitLegacyCode() }
                 XCTAssertEqual(library.script.posts.map(\.path), each.path.map { ["/admin/auth-flows/flow-1/\($0)"] } ?? [], each.text)
                 XCTAssertEqual(library.script.posts.first?.body ?? [:], each.body, each.text)
-                XCTAssertEqual(flow.error, each.path == nil ? DesktopSourceFlow.otherAddress : nil, each.text)
+                XCTAssertEqual(flow.answerFailure, each.path == nil ? DesktopSourceFlow.otherAddress : nil, each.text)
             }
         }
     }

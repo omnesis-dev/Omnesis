@@ -1399,6 +1399,37 @@ describe("signing in again", () => {
     expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
   });
 
+  const mismatch = {
+    state: "error",
+    errorDetail: { code: "identity-mismatch", remedy: "Sign in to the account being renewed." },
+  };
+
+  it("offers the sign-in again when the provider signed in another account", async () => {
+    const flow = signIn(mismatch);
+    await again();
+    expect(ui.get("source-auth-attention").props.message).toBe(
+      "Sign in to the account being renewed.",
+    );
+    expect(ui.get("source-setup-cancel").props.title).toBe("Cancel Sign-In");
+    await flow.say(redirect());
+    await ui.act("source-recovery-sign-in");
+    expect(library.to("POST", "/admin/auth-flows")).toHaveLength(2);
+  });
+
+  it("asks for another access key when the key belongs to another account", async () => {
+    signIn(mismatch);
+    await again(undefined, undefined, {
+      credentials: {
+        fileKey: "example",
+        required: true,
+        perAccount: true,
+        fields: [{ name: "id", label: "Client ID" }],
+      },
+    });
+    expect(ui.find("source-recovery-sign-in")).toBeUndefined();
+    expect(ui.get("source-recovery-credentials")).toBeDefined();
+  });
+
   it("only restores the source again when that failed after the sign-in worked", async () => {
     const flow = signIn(redirect());
     await again();
@@ -1471,6 +1502,7 @@ describe("a source that an app or the browser sends", () => {
     expect(ui.get("source-guide-title").props.text).toBe("Install the phone app");
     expect(ui.text()).toContain("It can only add what it collects.");
     expect(ui.get("source-guide-link-0").props.style).toBe("suggested");
+    expect(ui.get("source-guide-link-0").props.title).toBe("Get the App");
     expect(ui.get("source-guide-pairing").props.text).toBe("Connect the phone");
     expect(ui.text()).toContain("The code works once, for a few minutes.");
     expect(ui.find("inline-pairing-create")).toBeDefined();

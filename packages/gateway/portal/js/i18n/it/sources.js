@@ -309,6 +309,8 @@ export const sources = {
   "sources.add.filterLabel": "Filtra sorgenti",
   "sources.add.noMatch": "Nessuna sorgente corrisponde a \"{filter}\".",
   "sources.add.accountsHint": "Apri un account per vedere cosa raccoglie.",
+  "sources.add.moreTitle": "Cerchi qualcos’altro?",
+  "sources.add.moreBody": "Alcune sorgenti sono solo su un Mac, un iPhone o un telefono Android. Collegane uno e ciò che può raccogliere apparirà qui.",
   "sources.add.configuredCount": {
     "one": "{count} sorgente aggiunta.",
     "other": "{count} sorgenti aggiunte."

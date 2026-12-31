@@ -12,6 +12,8 @@ private typealias Gallery = DesktopGallerySources
 @MainActor
 final class DesktopGallerySourcePageTests: XCTestCase {
     private static let both = [Gallery.device("local"), Gallery.device("studio")]
+    /// The library no longer accepts what Studio sends.
+    private static let studioAway = [Gallery.device("local"), Gallery.device("studio", online: false, ["needsPairing": true])]
     private static let settings: Gallery.Answers = ["GET /admin/sources/notes:local/settings": Gallery.reply(Gallery.usualSettings)]
 
     func testASourcesPage() async throws {
@@ -87,7 +89,7 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         ])
         let source = Gallery.source("notes:local", on: ["studio", "local"], ["multiDeviceMode": "partitioned"])
         try await photograph("page-stop-computer", source, [report]) { page in
-            try await page.press(titled: "Stop collecting on Studio…")
+            try await page.press(titled: "Stop Collecting on Studio…")
             try await page.shows("Stop collecting on Studio?")
         }
     }
@@ -135,6 +137,19 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         }
     }
 
+    func testAComputerMustReconnect() async throws {
+        let away = Self.studioAway
+        let report = Gallery.report("notes:local", "unavailable", on: "studio", ago: 86400)
+        try await photograph("page-reconnect", Gallery.source("notes:local", on: ["studio"]), [report], devices: away) { page in
+            try await page.shows("Reconnect Studio")
+            try await page.shows("Omnesis can’t collect Notes there until you do.")
+        }
+        let paused = Gallery.source("notes:local", on: ["studio"], ["enabled": false])
+        try await photograph("page-paused-reconnect", paused, [], devices: away) { page in
+            try await page.shows("What it collected stays searchable. Reconnect Studio to resume it.")
+        }
+    }
+
     func testOnlyTheHistoryIsLeft() async throws {
         let source = Gallery.source("notes:local", on: [], ["archived": true])
         try await Gallery.photograph("page-history") {
@@ -149,7 +164,7 @@ final class DesktopGallerySourcePageTests: XCTestCase {
     /// Notes' own page, which this Mac and Studio could both collect.
     private func photograph(
         _ state: String, _ source: Gallery.Object, _ reports: [Gallery.Object], kind: Gallery.Object? = nil,
-        _ extra: Gallery.Answers = [:], items: Int? = nil,
+        _ extra: Gallery.Answers = [:], items: Int? = nil, devices: [Gallery.Object] = both,
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         let members = source["members"] as? [String] ?? []
@@ -157,7 +172,7 @@ final class DesktopGallerySourcePageTests: XCTestCase {
             try await Gallery.library(
                 kinds: [kind ?? Gallery.kind("notes", "Notes", on: ["local", "studio"].filter(members.contains))],
                 sources: [source], reports: reports, items: items.map { ["notes:local": $0] } ?? [:],
-                devices: Self.both + (members.contains("pocket") ? [Gallery.device("pocket", "Pocket", kind: "ios")] : []), extra
+                devices: devices + (members.contains("pocket") ? [Gallery.device("pocket", "Pocket", kind: "ios")] : []), extra
             )
         } prepare: { page, library in
             try await Gallery.open("notes:local", in: library, page)

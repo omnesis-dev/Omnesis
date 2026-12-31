@@ -48,6 +48,28 @@ final class DesktopUpdateStepTests: XCTestCase {
         }
     }
 
+    func testARestoreAsksWhatBecameOfItBeforeTheUpdateCheck() async throws {
+        try await withRuntime { fixture in
+            let restore = DesktopRestoreBackupFlow(of: fixture.store)
+            fixture.store.activeRestore = restore
+            XCTAssertTrue(fixture.store.commandAutomatically("status"))
+            try fixture.reply(to: await fixture.request("status"), result: fixture.heldState)
+            restore.refreshRecovery()
+            try fixture.reply(to: await fixture.request("restoreStatus"), result: [
+                "kind": "desktopRestoreStatus", "status": "idle", "canRecover": false, "recoveryCopyRetained": false,
+            ])
+            try await fixture.waitUntil { !restore.busy }
+            XCTAssertNil(restore.error)
+            XCTAssertEqual(restore.status?.status, .idle)
+            XCTAssertFalse(try fixture.requests().contains { $0["command"] as? String == "updateStatus" })
+
+            fixture.store.activeRestore = nil
+            XCTAssertTrue(fixture.store.commandAutomatically("status"))
+            try fixture.reply(to: await fixture.request("status", index: 1), result: fixture.heldState)
+            _ = try await fixture.request("updateStatus")
+        }
+    }
+
     func testFailedManualSwitchReadsTheRecoveryActionAndKeepsTheFailure() async throws {
         try await withRuntime { fixture in
             XCTAssertTrue(fixture.store.commandAutomatically("status"))

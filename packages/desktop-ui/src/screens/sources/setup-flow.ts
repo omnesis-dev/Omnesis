@@ -429,7 +429,10 @@ export class SetupFlow extends Model {
         return;
       }
       this.#retryAt = error.retryAt ?? 0;
-      const reenters = error.keyRefused && this.descriptor?.credentials;
+      const credentials = this.descriptor?.credentials;
+      const reenters = error.keyRefused && credentials;
+      // An access key leads to the same account every time; signing in leads to the one chosen there.
+      const ends = error.final || (error.otherAccount && credentials?.perAccount);
       this.#show({
         kind: "failed",
         title: "Sign-in didn’t finish",
@@ -437,8 +440,8 @@ export class SetupFlow extends Model {
         offers: reenters
           ? ["reenter"]
           : [
-              ...(error.final ? [] : (["retry"] as const)),
-              ...(this.descriptor?.credentials ? (["credentials"] as const) : []),
+              ...(ends ? [] : (["retry"] as const)),
+              ...(credentials ? (["credentials"] as const) : []),
               ...(this.target ? [] : (["account"] as const)),
             ],
       });

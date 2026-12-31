@@ -62,6 +62,7 @@ function result(decision: PrivacyReviewResult["decision"]): PrivacyReviewResult 
           categories: [],
         },
         reviewStage: "initial",
+        approvalAvailable: true,
         candidateAnswer: "",
         candidateCitations: [],
         watchDisclosure: null,

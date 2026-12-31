@@ -585,7 +585,7 @@ final class DesktopAssistantAccessTests: XCTestCase {
         try await DesktopSnapshotRenderer.render(split, name: "access-level-split", size: CGSize(width: 860, height: 600)) { hosting in
             let window = try XCTUnwrap(hosting.window)
             let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
-            for identifier in ["access-level-name", "access-level-cancel", "access-level-save"] {
+            for identifier in ["access-level-name", "access-level-cancel", "access-level-review"] {
                 let frame = try DesktopAccessibilityDriver.element(identifier, in: hosting).accessibilityFrame()
                 XCTAssertFalse(frame.isEmpty, identifier)
                 XCTAssertTrue(viewport.contains(frame), identifier)
@@ -604,15 +604,15 @@ final class DesktopAssistantAccessTests: XCTestCase {
             let window = try XCTUnwrap(hosting.window)
             let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
             let cancel = try DesktopAccessibilityDriver.element("access-level-cancel", in: hosting)
-            let save = try DesktopAccessibilityDriver.element("access-level-save", in: hosting)
-            for control in [cancel, save] {
+            let review = try DesktopAccessibilityDriver.element("access-level-review", in: hosting)
+            for control in [cancel, review] {
                 let frame = control.accessibilityFrame()
                 XCTAssertFalse(frame.isEmpty)
                 XCTAssertTrue(viewport.contains(frame))
             }
-            XCTAssertLessThanOrEqual(cancel.accessibilityFrame().maxX, save.accessibilityFrame().minX)
+            XCTAssertLessThanOrEqual(cancel.accessibilityFrame().maxX, review.accessibilityFrame().minX)
             XCTAssertTrue(cancel.isAccessibilityEnabled())
-            XCTAssertFalse(save.isAccessibilityEnabled(), "An unchanged level cannot be saved")
+            XCTAssertFalse(review.isAccessibilityEnabled(), "An unchanged level has nothing to review")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Used by 2 connections", in: hosting))
         }
     }

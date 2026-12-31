@@ -69,6 +69,7 @@ class SearchClient(private val http: GatewayHttp) {
 
     private companion object {
         const val BULK_LIMIT = 100
+        const val PEOPLE_BULK_LIMIT = 200
     }
 
     suspend fun search(
@@ -122,11 +123,9 @@ class SearchClient(private val http: GatewayHttp) {
 
     /** `POST /documents/people-bulk` — documents with nobody on them may be left out. */
     suspend fun documentPeople(ids: List<String>): Map<String, DocumentPeople> =
-        if (ids.isEmpty()) {
-            emptyMap()
-        } else {
-            http.postJson<DocumentPeopleBody, DocumentPeopleResponse>("documents/people-bulk", DocumentPeopleBody(ids)).docs
-        }
+        ids.chunked(PEOPLE_BULK_LIMIT).flatMap { batch ->
+            http.postJson<DocumentPeopleBody, DocumentPeopleResponse>("documents/people-bulk", DocumentPeopleBody(batch)).docs.toList()
+        }.toMap()
 
     /**
      * The small picture of each document in [ids], by document id (`POST /documents/bulk`,

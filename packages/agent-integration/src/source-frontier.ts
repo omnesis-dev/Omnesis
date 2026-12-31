@@ -107,9 +107,9 @@ export class SourceFrontierReporter {
         signal,
       );
     } catch (error) {
-      // A gateway without the route has no use for more; any other failure is
-      // left for a later round.
-      if (error instanceof IntegrationHttpError && [400, 404, 405].includes(error.status)) {
+      // A gateway without the route, or one that keeps this source under another
+      // device, has no use for more; any other failure is left for a later round.
+      if (error instanceof IntegrationHttpError && [400, 403, 404, 405].includes(error.status)) {
         this.support = { offered: false, at: this.now() };
       }
     }

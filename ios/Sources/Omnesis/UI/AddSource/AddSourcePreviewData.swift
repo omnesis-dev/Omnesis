@@ -297,6 +297,9 @@ enum AddSourcePreviewData {
 
     static let attention: SourceAttention = {
         var attention = SourceAttention()
+        var lost = DeviceRecord(id: laptop.id, name: laptop.name, kind: "collector", pairedAt: 0, revokedAt: 1)
+        lost.needsPairing = true
+        attention.reconnects = [ReconnectGroup(device: lost, sourceIds: ["example-tasks:local"])]
         attention.lapsed = [lapsed]
         var expiring = lapsed
         expiring.providerType = "example-bank"
@@ -467,7 +470,7 @@ struct AddSourceCataloguePreview: View {
 
     var body: some View {
         NavigationStack {
-            AddSourceCatalogueList(catalogue: catalogue, filter: $filter, phoneSources: {}, onConnect: {}, onPick: { _ in })
+            AddSourceCatalogueList(catalogue: catalogue, filter: $filter, phoneSources: {}, onConnect: {}, onDevices: {}, onPick: { _ in })
                 .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle(AddSourceCopy.title)
                 .navigationBarTitleDisplayMode(.inline)
@@ -499,7 +502,11 @@ struct SourceAttentionPreview: View {
                 attention: attention,
                 store: AddSourcePreviewData.store,
                 signingIn: .constant(nil),
-                initiallyOpen: isOpen ? Set((attention.lapsed + attention.expiring).map(\.id) + attention.remediations.map(\.id)) : []
+                reconnecting: .constant(nil),
+                initiallyOpen: isOpen ? Set(
+                    attention.reconnects.map(\.id) + (attention.lapsed + attention.expiring).map(\.id)
+                        + attention.remediations.map(\.id)
+                ) : []
             )
             .padding(Theme.Spacing.lg)
         }

@@ -37,6 +37,8 @@ struct ModelsContent: View {
     /// "Recently used" entries for a capability. Never throws — a failure
     /// yields [], hiding the picker's section.
     var onLoadRecent: (String) async -> [RecentModelEntry] = { _ in [] }
+    /// Let AI services outside the library's computer receive information, or stop them.
+    var onAllowOutsideServices: (Bool) async throws -> Void = { _ in }
     /// Reload the overview after the Decision model sheet changed the config.
     var onReload: () async -> Void = {}
     /// Optional deep link that opens one capability's picker on arrival.
@@ -78,6 +80,10 @@ struct ModelsContent: View {
                 .accessibilityIdentifier("models.backends")
             }
             .groupedRows()
+            // A gateway that does not report the setting has no switch.
+            if let allowed = overview.inference.allowRemoteInference {
+                OutsideAIServicesSection(allowed: allowed, inUse: overview.usesOutsideServices, onChange: onAllowOutsideServices)
+            }
         }
         .groupedPage()
         .sheet(item: $pickerRole) { cap in

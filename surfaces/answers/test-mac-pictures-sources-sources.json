@@ -1,7 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "The portal and phones load a source's settings on opening it, show a failed load with a way to try again or an error line, and name the computer that collects; only the Mac's own page had these gaps.",
-    "phones": "The portal and phones load a source's settings on opening it, show a failed load with a way to try again or an error line, and name the computer that collects; only the Mac's own page had these gaps."
-  }
-}
