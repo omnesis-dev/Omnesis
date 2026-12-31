@@ -314,6 +314,17 @@ it("tells a caller whose sources changed apart from one without Answer access", 
   expect(changed).not.toBe(safeAnswerErrorMessage(new AnswerMcpGatewayError(403, "FORBIDDEN")));
 });
 
+it("tells a caller whose sign-in ended how to collect the finished answer", () => {
+  const ended = new AnswerMcpGatewayError(500, "INTERNAL_ERROR", null, "sign_in_ended");
+  expect(safeAnswerErrorMessage(ended)).toContain("retry with the same requestId");
+  expect(safeAnswerErrorMessage(ended)).not.toContain("configured models");
+  // Installed integrations retry on exactly this status and code.
+  expect(answerToolError(ended)._meta?.[ANSWER_ERROR_META_KEY]).toEqual({
+    status: 500,
+    code: "INTERNAL_ERROR",
+  });
+});
+
 describe("MCP approval waiting input", () => {
   it("keeps omitted waiting backward compatible and bounds the tool input", () => {
     expect(answerStatusInputSchema.parse({ taskId: "task-example" }).waitSeconds).toBe(0);

@@ -307,6 +307,7 @@ export const ANSWER_STORE_ERROR_CODES = [
   "approval_not_found",
   "idempotency_conflict",
   "authority_changed",
+  "sign_in_ended",
 ] as const;
 
 export type AnswerStoreErrorCode = (typeof ANSWER_STORE_ERROR_CODES)[number];
