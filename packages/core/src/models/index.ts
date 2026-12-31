@@ -93,6 +93,7 @@ export type {
   TranscriptionProtocol,
   TranscriptionBackendOptions,
   AssignmentValue,
+  ModelReasonCode,
   ResolvedAssignment,
   ResolvedLocal,
   OcrNativeRuntime,

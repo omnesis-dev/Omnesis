@@ -3,6 +3,7 @@
 
 import { plainName, providerName } from "../../library/model-names.js";
 import { BUILT_IN, nativeRuntimes } from "./ai-native.js";
+import { modelReason } from "./ai-reason.js";
 import type { SymbolName } from "../../protocol/shapes.js";
 import type {
   Apply,
@@ -163,7 +164,7 @@ export function unresolvedReason(
   overview: ModelsOverview,
 ): string | undefined {
   const assignment = overview.inference.assignments[capability.role];
-  return assignment?.kind === "unresolved" ? (assignment.reason ?? undefined) : undefined;
+  return assignment?.kind === "unresolved" ? modelReason(assignment) : undefined;
 }
 
 /** The kinds of work the owner can choose a model for, answers first. */

@@ -267,6 +267,8 @@ data class VoiceSettingsState(
      * status it comes from is being rewritten.
      */
     val blockedReason: String? = null,
+    /** Names [blockedReason] when it is one the app says in its own words. */
+    val blockedCode: String? = null,
     /** The setting was saved but the gateway's status could not be re-read. */
     val notice: String? = null,
     /** The last write failed. */
@@ -293,15 +295,17 @@ internal fun voiceSettingsState(
     if (dictation?.visible != true) return null
     val saved = write.saved?.takeIf { write.savedOver == dictation }
     val statusCurrent = write.pending == null && saved == null
+    val blocked = statusCurrent && dictation.enabled && !dictation.modelAssigned
     return VoiceSettingsState(
         transcribeOnGateway = write.pending ?: saved ?: dictation.enabled,
         saving = write.pending != null,
         canChange = paired,
-        blockedReason = if (statusCurrent && dictation.enabled && !dictation.modelAssigned) {
+        blockedReason = if (blocked) {
             dictation.reason?.trim()?.takeIf { it.isNotEmpty() }?.let(::asSentence) ?: "No transcriber model can run."
         } else {
             null
         },
+        blockedCode = dictation.reasonCode.takeIf { blocked },
         notice = if (saved != null) "Saved. Your gateway's status will update when it can be read." else null,
         error = write.error,
     )

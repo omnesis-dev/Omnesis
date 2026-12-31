@@ -82,12 +82,11 @@ extension CapabilityMeta {
         fallbackRole == "agent" || (fallbackRole == nil && role == "watch-compiler")
     }
 
-    /// An incompatible default (for example a Responses-only Watch judge)
-    /// needs attention even though there is no displayable model.
+    /// Why the model chosen for this, or the default it follows, cannot be used at all: its backend was removed, say,
+    /// or a Responses-only model was picked for the Watch judge. It needs attention though no model can be displayed.
     public func unresolvedModelReason(in overview: ModelsOverview) -> String? {
-        guard defaultsToAgent, let resolved = overview.inference.assignments[role],
-              resolved.kind == "unresolved" else { return nil }
-        return resolved.reason
+        guard let resolved = overview.inference.assignments[role], resolved.kind == "unresolved" else { return nil }
+        return resolved.plainReason
     }
 
     /// The effective model can match an explicit override, so use the saved assignment.

@@ -20,6 +20,7 @@ import { IMAGE_ROLE, imageProgress } from "./ai-images.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
 import { waitingLine } from "./ai-pending.js";
+import { knownReason } from "./ai-reason.js";
 import { InstructionsScreen } from "./instructions.js";
 import { Panel, unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
@@ -187,7 +188,14 @@ export class AiPanel extends Panel {
         ? {
             status: this.#ai.starting(capability.role)
               ? { kind: "working" as const, label: "Starting" }
-              : { kind: "attention" as const, label: native ? "Can’t run yet" : "Not responding" },
+              : {
+                  kind: "attention" as const,
+                  label: knownReason(overview.inference.assignments[capability.role])
+                    ? "Unavailable"
+                    : native
+                      ? "Can’t run yet"
+                      : "Not responding",
+                },
           }
         : {}),
       onActivate: () => this.#open(capability.role),

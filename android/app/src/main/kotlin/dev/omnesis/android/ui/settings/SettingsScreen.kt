@@ -107,6 +107,7 @@ import dev.omnesis.android.ui.common.TextAfterIcon
 import dev.omnesis.android.ui.common.ValueRow
 import dev.omnesis.android.ui.common.hairlineFrom
 import dev.omnesis.android.ui.common.notificationSetupIssue
+import dev.omnesis.android.ui.models.modelReason
 import dev.omnesis.android.ui.phonesetup.PhoneSetupSettingsSection
 import dev.omnesis.android.ui.settings.gateway.gatewayNoticeText
 import kotlinx.coroutines.launch
@@ -678,7 +679,7 @@ internal fun VoiceSection(
                 GroupedSwitch(voice.transcribeOnGateway, changeable)
             },
         )
-        voice.blockedReason?.let { reason ->
+        modelReason(voice.blockedReason, voice.blockedCode)?.let { reason ->
             GroupedRow(
                 reason,
                 stringResource(R.string.settings_voice_blocked_fallback),

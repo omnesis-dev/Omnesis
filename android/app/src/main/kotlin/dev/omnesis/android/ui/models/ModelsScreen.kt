@@ -374,7 +374,7 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, pending
     val assignment = overview.inference.assignments[cap.role]
     val display = overview.assignmentDisplays[cap.role]?.takeIf { it.configured }
     val failing = overview.inference.health.warnings.any { it.role == cap.role }
-    val unresolved = cap.defaultModelRole != null && assignment?.kind == "unresolved" && !assignment.reason.isNullOrBlank()
+    val unresolved = assignment?.kind == "unresolved" && !assignment.reason.isNullOrBlank()
     val state = if (failing || unresolved) ModelManagement.CapabilityState.WARN else ModelManagement.state(assignment)
     val warns = state == ModelManagement.CapabilityState.WARN
     val behavior = overview.modelSettings[cap.role]
@@ -400,7 +400,7 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, pending
         // A role this app cannot configure is read as one thing, like the rows that are tapped.
         modifier = if (onTap == null) Modifier.semantics(mergeDescendants = true) {} else Modifier,
         captionMark = shieldMark(model != null && display.confidential),
-        note = assignment?.reason?.takeIf { warns && it.isNotBlank() },
+        note = modelReason(assignment?.reason, assignment?.reasonCode).takeIf { warns },
         enabled = enabled,
         opensPage = onTap != null,
         extra = {

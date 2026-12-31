@@ -253,7 +253,7 @@ enum DecisionPreviewData {
     /// Nothing assigned and cloud inference off.
     static func unconfiguredOverview() -> ModelsOverview {
         overview(
-            assignment: ResolvedAssignment(kind: "unresolved", reason: "No decision model is assigned."),
+            assignment: ResolvedAssignment(kind: "disabled"),
             display: ModelDisplay(providerId: "none", providerLabel: "", modelName: "", available: false, configured: false),
             backends: [:],
             allowRemoteInference: false

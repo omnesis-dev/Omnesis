@@ -39,6 +39,11 @@ export const access = {
   "access.cloudConsent.cloudInference": "Cloud-Inferenz",
   "access.cloudConsent.toProvider": "an {providerLabel}",
   "access.cloudConsent.toConfigured": "an die konfigurierten Remote-Anbieter",
+  "access.cloudConsent.services": {
+    one: "{names} erhält aus Ihrer Bibliothek, was für die Arbeit nötig ist.",
+    other: "{names} erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.",
+  },
+  "access.cloudConsent.servicesDetail": "Dazu können Nachrichten, Unterhaltungskontext, Suchanfragen, Dokumentabschnitte, Audio, Bilder sowie weitere relevante Omnesis-Daten und Werkzeugergebnisse gehören. Sie können die Erlaubnis unter Einstellungen → Modelle wieder ausschalten.",
   "access.cloudConsent.body1": "{subject} sendet Nachrichten, Unterhaltungskontext sowie relevante Omnesis-Daten und Werkzeugergebnisse {target}. Je nach den von Ihnen konfigurierten Fähigkeiten können dazu auch Suchanfragen, Dokumentabschnitte, Audio und Bilder gehören.",
   "access.cloudConsent.body2": "Diese Erlaubnis gilt für alle konfigurierten Remote-Inferenz-Backends dieses gateway, nicht nur für {model}. Sie können sie unter Einstellungen → Modelle ausschalten.",
   "access.cloudConsent.oneModel": "ein Modell",

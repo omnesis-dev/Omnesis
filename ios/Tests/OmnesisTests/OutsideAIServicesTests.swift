@@ -40,14 +40,44 @@ final class OutsideAIServicesTests: XCTestCase {
         func backend(onHost: Bool? = nil, available: Bool = true) -> ResolvedAssignment {
             ResolvedAssignment(kind: "http", available: available, backendKey: "studio", onHost: onHost)
         }
-        XCTAssertTrue(overview(backend()).usesOutsideServices)
-        XCTAssertTrue(overview(ResolvedAssignment(kind: "codex")).usesOutsideServices)
-        XCTAssertTrue(overview(backend(available: false)).usesOutsideServices, "an unavailable service is still chosen")
-        XCTAssertFalse(overview(backend(), url: "http://127.0.0.1:9000/v1").usesOutsideServices)
-        XCTAssertFalse(overview(backend(onHost: true)).usesOutsideServices)
-        XCTAssertTrue(overview(backend(onHost: false), url: "http://127.0.0.1:9000").usesOutsideServices, "what the gateway says wins")
-        XCTAssertFalse(overview(ResolvedAssignment(kind: "local")).usesOutsideServices)
-        XCTAssertFalse(overview(backend(), configured: false).usesOutsideServices)
+        let named = ["Example Provider"]
+        XCTAssertEqual(overview(backend()).outsideServices, named)
+        XCTAssertEqual(overview(ResolvedAssignment(kind: "codex")).outsideServices, named)
+        XCTAssertEqual(overview(backend(available: false)).outsideServices, named, "an unavailable service is still chosen")
+        XCTAssertEqual(overview(backend(), url: "http://127.0.0.1:9000/v1").outsideServices, [])
+        XCTAssertEqual(overview(backend(onHost: true)).outsideServices, [])
+        XCTAssertEqual(overview(backend(onHost: false), url: "http://127.0.0.1:9000").outsideServices, named, "what the gateway says wins")
+        XCTAssertEqual(overview(ResolvedAssignment(kind: "local")).outsideServices, [])
+        XCTAssertEqual(overview(backend(), configured: false).outsideServices, [])
+    }
+
+    func testEachServiceIsNamedOnceAndAnOwnServerByItsHost() {
+        let codex = ModelDisplay(providerId: "codex", providerLabel: "Codex", modelName: "m", available: true, configured: true)
+        let own = ModelDisplay(providerId: "http", providerLabel: "HTTP", modelName: "m", available: true, configured: true)
+        let several = ModelsOverview(
+            assignmentDisplays: ["agent": codex, "background-agent": codex, "ocr": own],
+            capabilities: [],
+            inference: InferenceOverview(
+                backends: ["studio": BackendStatus(
+                    type: "http", status: "ok", url: "https://ai.example.com/v1", models: [], modelRoles: [:], hasApiKey: false
+                )],
+                assignments: [
+                    "ocr": ResolvedAssignment(kind: "http", backendKey: "studio"),
+                    "background-agent": ResolvedAssignment(kind: "codex"),
+                    "agent": ResolvedAssignment(kind: "codex"),
+                ]
+            ),
+            catalog: [],
+            installed: []
+        )
+        XCTAssertEqual(several.outsideServices, ["Codex", "ai.example.com"])
+        XCTAssertEqual(
+            ModelsOverview.outsideServicesQuestion(several.outsideServices),
+            "Codex and ai.example.com will receive what their work needs from your library."
+        )
+        XCTAssertEqual(
+            ModelsOverview.outsideServicesQuestion(["Codex"]), "Codex will receive what its work needs from your library."
+        )
     }
 
     func testAChangeIsOneSettingAndNothingElse() async throws {

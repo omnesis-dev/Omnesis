@@ -315,7 +315,9 @@ struct DesktopAICapabilityRow: View {
         if starting { return (.working, "Starting") }
         if let assigned {
             if assigned.available, !failing { return nil }
-            let builtIn = overview.inference.assignments[capability.role]?.nativeRuntime != nil
+            let assignment = overview.inference.assignments[capability.role]
+            if !assigned.available, assignment?.saysWhatToDo == true { return (.attention, "Unavailable") }
+            let builtIn = assignment?.nativeRuntime != nil
             return (.attention, builtIn && !assigned.available ? "Can’t run yet" : "Not responding")
         }
         return setup?.setup.settingUp == true ? (.working, "Setting up") : nil

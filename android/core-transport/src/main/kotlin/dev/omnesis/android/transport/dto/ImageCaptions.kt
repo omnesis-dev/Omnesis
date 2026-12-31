@@ -47,6 +47,8 @@ data class ImageCaptionsStatus(
     val nothing: Int = 0,
     /** Why it cannot run, as a sentence, when [phase] is [Phase.UNAVAILABLE]. */
     val reason: String? = null,
+    /** Names [reason] when it is one the app says in its own words. */
+    val reasonCode: String? = null,
     val model: String? = null,
     /** The host name of the machine the pictures are sent to, when it is not this gateway. */
     val recipient: String? = null,

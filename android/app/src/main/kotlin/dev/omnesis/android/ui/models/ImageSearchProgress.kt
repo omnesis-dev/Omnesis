@@ -63,7 +63,7 @@ internal fun ImageSearchProgress(
     val headline = when {
         status.phase == ImageSearchStatus.Phase.UNKNOWN -> return
         status.phase == ImageSearchStatus.Phase.UNAVAILABLE ->
-            status.reason?.takeIf { it.isNotBlank() } ?: stringResource(R.string.image_search_unavailable)
+            modelReason(status.reason, status.reasonCode) ?: stringResource(R.string.image_search_unavailable)
         status.images == 0 -> stringResource(if (offersOlder) R.string.image_captions_none else R.string.image_search_no_copies)
         status.phase == ImageSearchStatus.Phase.OFF ->
             pluralStringResource(R.plurals.image_search_kept, status.images, number.format(status.images))

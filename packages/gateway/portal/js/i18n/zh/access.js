@@ -35,6 +35,8 @@ export const access = {
   "access.cloudConsent.cloudInference": "云端推理",
   "access.cloudConsent.toProvider": "发送给 {providerLabel}",
   "access.cloudConsent.toConfigured": "发送给已配置的远程提供商",
+  "access.cloudConsent.services": { other: "{names} 会从你的资料库中收到其工作所需的信息。" },
+  "access.cloudConsent.servicesDetail": "其中可能包括消息、对话上下文、搜索查询、文档片段、音频、图片，以及其他相关的 Omnesis 数据和工具结果。你可以随时在“设置 → 模型”中重新关闭。",
   "access.cloudConsent.body1": "{subject}会将消息、对话上下文以及相关的 Omnesis 数据和工具结果{target}。根据你配置的功能，其中还可能包括搜索查询、文档片段、音频和图片。",
   "access.cloudConsent.body2": "此许可适用于该 gateway 已配置的所有远程推理后端，而不仅限于 {model}。你可以在“设置 → 模型”中将其关闭。",
   "access.cloudConsent.oneModel": "单个模型",

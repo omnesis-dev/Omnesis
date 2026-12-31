@@ -268,6 +268,17 @@ describe("image descriptions", () => {
     expect(ui.find("image-descriptions-again")).toBeUndefined();
   });
 
+  it("say a reason the library names in its own words", async () => {
+    const reason = 'Unknown backend "acme" in assignment "acme/acme-large"';
+    const { ui, page } = await open(
+      state({ state: "unavailable", reason, reasonCode: "service_removed" }),
+    );
+    await page();
+    expect(ui.get("image-descriptions-reason").props.text).toBe(
+      "The service this used was removed. Choose another model.",
+    );
+  });
+
   it("try the failed pictures again without a question, where the library can", async () => {
     const path = `${STATUS}/redescribe`;
     const failed = state({ described: 1238, failed: 2, retriesFailed: true });

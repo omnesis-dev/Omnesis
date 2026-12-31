@@ -49,7 +49,7 @@ enum DesktopImageDescriptions {
         [
             "Your library will try again by itself.",
             counts && status.images > 0 ? PictureCopy.described(status.described) + "." : nil,
-            status.reason,
+            status.plainReason,
         ].compactMap(\.self).joined(separator: "\n")
     }
 

@@ -57,7 +57,7 @@ import {
 import { CredentialsWizard } from "./credentials-wizard.js";
 import { ConfidentialShield } from "../components/confidential-shield.js";
 import { CloudInferenceConsentModal } from "../components/cloud-inference-consent.js";
-import { remoteAssignmentConsent, inferenceAssignmentPatch } from "../lib/cloud-inference.js";
+import { inferenceAssignmentPatch, outsideServices, remoteAssignmentConsent } from "../lib/cloud-inference.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { formatBytes } from "../lib/model-format.js";
 import { CapabilityIcon } from "../components/capability-icon.js";
@@ -70,6 +70,7 @@ import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
+import { modelReasonText } from "../lib/model-reason.js";
 import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole, isImageRole, offersImageModels, httpModelSource } from "../lib/backend-options.js";
 import {
   ModelConfigModal,
@@ -176,7 +177,7 @@ function CapabilityCard({ cap, assignment, display, sourceLabel, behaviorSummary
           : enabled
           ? html`<span class="cap-card-tick" title=${t("settings.models.enabled")} aria-label=${t("settings.models.enabled")}>✓</span>`
           : warn
-          ? html`<span class="cap-card-warn" title=${assignment.reason ?? t("settings.models.configuredUnavailable")} aria-label=${t("settings.models.needsAttention")}>!</span>`
+          ? html`<span class="cap-card-warn" title=${modelReasonText(assignment) ?? t("settings.models.configuredUnavailable")} aria-label=${t("settings.models.needsAttention")}>!</span>`
           : null}
       </div>
       <div class="cap-card-title">
@@ -356,7 +357,7 @@ function HttpBackendRow({ backendKey: key, status, overview, testButton, onChang
         <code>${status.url ?? decision?.url ?? "—"}</code>
         ${status.url ? html`<span style="color: ${backendStatusColor(status.status)}">${backendStatusLabel(status.status)}</span>` : null}
         ${status.url && status.status === "reachable" ? html`<span title=${status.reason ?? ""}>${t("settings.models.reachableManual")}${status.reason ? html` (${status.reason})` : null}</span>` : null}
-        ${!status.url && status.status === "unreachable" && status.reason && !keyError ? html`<span class="decision-note-danger">${status.reason}</span>` : null}
+        ${!status.url && status.status === "unreachable" && status.reason && !keyError ? html`<span class="decision-note-danger">${modelReasonText(status)}</span>` : null}
         ${status.hasApiKey || decision?.hasApiKey ? html`<span class="backend-pill">${t("settings.models.keySet")}</span>` : null}
         ${status.models && status.models.length > 0 ? html`<span>${pluralModels(status.models.length)}</span>` : null}
         ${decisionModel ? html`<span>${t("settings.models.decisionModel", { model: decisionModel })}</span>` : null}
@@ -683,6 +684,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
   const runtimeWarning = overview.inference.health?.warnings?.some((warning) => warning.role === role);
   const enabled = isEnabled(assignment);
   const configured = isConfigured(assignment);
+  const unusable = modelReasonText(assignment);
   const settings = overview.modelSettings?.[role];
   const sourceLabel = modelSourceLabel(cap, settings, assignment);
   const canClear = defaultsToAgent(cap) && settings ? Boolean(settings.assignment) : configured;
@@ -731,7 +733,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
           : configured
           ? html`<div class="cap-detail-warn">
               <strong>${t("settings.models.cap.configuredUnavailable")}</strong>
-              ${assignment.reason ? html` ${assignment.reason}` : t("settings.models.cap.unreachableFallback")}
+              ${unusable ? html` ${unusable}` : t("settings.models.cap.unreachableFallback")}
             </div>`
           : html`<div class="cap-detail-off">${t("settings.models.cap.notConfigured", { title: cap?.title ?? role })}${suggested ? html` ${t("settings.models.cap.nativeSuggestion", { name: suggested.name })}` : null}</div>`}
         ${!enabled && sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
@@ -755,14 +757,14 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
         ? html`<${ImageSearchSection}
             imageSearch=${imageSearch}
             pending=${pending?.[role]}
-            assignmentReason=${assignment?.reason}
+            assignmentReason=${unusable}
             keepsDescriptions=${capabilityFor(overview, CAPTION_ROLE) !== undefined}
             imageCaptions=${imageCaptions}
             describes=${isConfigured(overview.inference.assignments[CAPTION_ROLE])}
           />`
         : null}
       ${role === CAPTION_ROLE && imageCaptions
-        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} pending=${pending?.[role]} assignmentReason=${assignment?.reason} />`
+        ? html`<${ImageCaptionsSection} imageCaptions=${imageCaptions} imageSearch=${imageSearch} pending=${pending?.[role]} assignmentReason=${unusable} />`
         : null}
       ${role === "embedder"
         ? html`<div class="cap-detail-hint">${t("settings.models.cap.embedderHint")}</div>`
@@ -874,7 +876,7 @@ export function GatewayDictationSetting() {
       </p>
       ${dictation.enabled && !dictation.modelAssigned
         ? html`<div class="cap-detail-hint">
-            <strong>${t("settings.models.notInUseYet")}</strong> ${t("settings.models.dictation.fallback", { reason: dictation.reason ?? t("settings.models.dictation.noModel") })}
+            <strong>${t("settings.models.notInUseYet")}</strong> ${t("settings.models.dictation.fallback", { reason: modelReasonText(dictation) ?? t("settings.models.dictation.noModel") })}
           </div>`
         : null}
       ${error ? html`<div class="cap-detail-warn" role="alert">${error}</div>` : null}
@@ -1455,7 +1457,7 @@ export function ModelsView({ section, onModelsRefresh }) {
   };
 
   const setCloudPermission = async (enabled) => {
-    if (enabled && !await requestCloudConsent({})) return;
+    if (enabled && !await requestCloudConsent({ services: outsideServices(overview) })) return;
     setCloudBusy(true);
     try {
       const res = await patchAdminConfig({ inference: { allowRemoteInference: enabled } });
@@ -1802,6 +1804,7 @@ export function ModelsView({ section, onModelsRefresh }) {
         open=${!!cloudConsent}
         modelName=${cloudConsent?.modelName}
         providerLabel=${cloudConsent?.providerLabel}
+        services=${cloudConsent?.services}
         onConfirm=${() => finishCloudConsent(true)}
         onCancel=${() => finishCloudConsent(false)}
       />

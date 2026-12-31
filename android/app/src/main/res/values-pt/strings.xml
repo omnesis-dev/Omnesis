@@ -2640,13 +2640,18 @@
     <string name="agent_failure_timeout">Seu modelo de IA demorou demais para responder. Tente de novo ou escolha outro modelo.</string>
     <string name="agent_failure_connection_cut">A conexão com seu modelo de IA foi interrompida. Pergunte de novo.</string>
     <string name="agent_failure_other">O Omnesis não conseguiu terminar esta resposta. Pergunte de novo.</string>
+    <string name="model_reason_service_removed">O serviço usado para isso foi removido. Escolha outro modelo.</string>
+    <string name="model_reason_key_missing">A chave deste serviço está faltando. Adicione-a novamente ou escolha outro modelo.</string>
+    <string name="model_reason_not_downloaded">Este modelo não foi baixado. Baixe-o ou escolha outro modelo.</string>
+    <string name="model_reason_outside_off">Isso precisa de um serviço de IA externo, e eles estão desativados. Ative-os ou escolha outro modelo.</string>
     <string name="outside_ai_title">Usar serviços de IA fora do computador da sua biblioteca</string>
     <string name="outside_ai_on">Os serviços que você escolheu recebem o que precisam para o trabalho.</string>
     <string name="outside_ai_off">Nada é enviado a um serviço de IA. O trabalho que precisa de um é ignorado.</string>
     <string name="outside_ai_section">Serviços de IA externos</string>
     <string name="outside_ai_footer">A busca funciona sem nenhum serviço de IA.</string>
     <string name="outside_ai_confirm_title">Enviar informações a serviços de IA?</string>
-    <string name="outside_ai_confirm_message">Os serviços de IA que você escolheu receberão da sua biblioteca o que precisam para o trabalho.</string>
+    <string name="outside_ai_confirm_one">%1$s receberá da sua biblioteca o que precisa para o trabalho.</string>
+    <string name="outside_ai_confirm_many">%1$s receberão da sua biblioteca o que precisam para o trabalho.</string>
     <string name="outside_ai_allow">Permitir</string>
     <string name="outside_ai_save_failed">O Omnesis não conseguiu salvar esta escolha. Tente novamente.</string>
 </resources>

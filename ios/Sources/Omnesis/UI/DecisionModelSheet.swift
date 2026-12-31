@@ -65,6 +65,11 @@ struct DecisionModelSheet: View {
         overview.assignmentDisplays[DecisionModelSetup.role]
     }
 
+    /// Why the model chosen here cannot be used at all, such as a backend that was removed.
+    private var unusable: String? {
+        overview.capabilities.first { $0.role == DecisionModelSetup.role }?.unresolvedModelReason(in: overview)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             Form {
@@ -126,7 +131,7 @@ struct DecisionModelSheet: View {
                     valueColor: unavailable ? Theme.warning : Theme.textSecondary,
                     logo: display.providerId,
                     shield: display.confidential ? .title : nil,
-                    note: unavailable ? current?.reason.flatMap { $0.isEmpty ? nil : $0 } : nil
+                    note: unavailable ? current?.plainReason : nil
                 )
                 .hairlineFromEdge()
                 if let target = DecisionModelSetup.currentVerifyTarget(overview) { verifyRows(target) }
@@ -137,14 +142,21 @@ struct DecisionModelSheet: View {
                 GroupHeading(String(localized: "In use"))
             }
             .groupedRows()
+            clearAssignment
+        } else if let unusable {
             Section {
-                GroupedActionRow(
-                    title: String(localized: "Clear assignment"), destructive: true, running: clearing
-                ) { Task { await clear() } }
-                    .joinedBelow(clearError != nil)
-                if let clearError { GroupedOutcome(text: clearError, failed: true).joinedAbove() }
+                UnusableModelRow(
+                    assignment: overview.modelSettings[DecisionModelSetup.role]?.assignment ?? String(localized: "Decision model"),
+                    reason: unusable
+                )
+                NavigationLink(value: DecisionRoute.providers) {
+                    GroupedRow(title: String(localized: "Change provider"))
+                }
+            } header: {
+                GroupHeading(String(localized: "In use"))
             }
             .groupedRows()
+            clearAssignment
         } else {
             Section {
                 GroupedRow(
@@ -157,6 +169,17 @@ struct DecisionModelSheet: View {
             }
             .groupedRows()
         }
+    }
+
+    private var clearAssignment: some View {
+        Section {
+            GroupedActionRow(
+                title: String(localized: "Clear assignment"), destructive: true, running: clearing
+            ) { Task { await clear() } }
+                .joinedBelow(clearError != nil)
+            if let clearError { GroupedOutcome(text: clearError, failed: true).joinedAbove() }
+        }
+        .groupedRows()
     }
 
     /// Sends one invented decision, and says under it how the model answered.

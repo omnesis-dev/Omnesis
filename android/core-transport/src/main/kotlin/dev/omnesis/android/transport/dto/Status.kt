@@ -295,6 +295,8 @@ data class DictationStatusDto(
     val active: Boolean = false,
     /** Why the transcriber cannot run, when it cannot; addressed to the settings surface. */
     val reason: String? = null,
+    /** Names [reason] when it is one the app says in its own words. */
+    val reasonCode: String? = null,
     /** The largest audio part `POST /notes/voice` accepts. */
     val maxAudioBytes: Long = 0,
 )

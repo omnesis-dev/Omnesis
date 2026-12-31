@@ -25,6 +25,7 @@ class GatewayErrorsTest {
         val bodies = listOf(
             "Agent disabled. Set inference.assignments.agent in omnesis.json (e.g. \"anthropic/claude-sonnet-4-6\") to enable it.",
             "Agent disabled. Set inference.assignments.agent in omnesis.json to enable it.",
+            "Agent unresolved: Unknown backend \"studio\" in assignment \"studio/small\"",
             "Agent harness disabled. Set agent.backend to \"anthropic\" in omnesis.json.",
             "Anthropic API key not configured. Set it from the portal's Settings → Models tab.",
             "Replay backend selected but no fixture configured.",

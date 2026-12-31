@@ -20,6 +20,11 @@ describe("agentFailureCause", () => {
     [{ code: "http_api_error", provider: { status: 404 } }, "modelGone", MODEL],
     [{ code: "http_api_error", message: "No such model (HTTP 404)." }, "modelGone", MODEL],
     [{ code: "model_unavailable" }, "modelUnusable", MODEL],
+    [
+      { code: "SERVICE_UNAVAILABLE", message: 'Agent unresolved: Unknown backend "acme" in assignment "acme/acme-large"' },
+      "modelUnusable",
+      MODEL,
+    ],
     [{ code: "anthropic_usage_limited", provider: { status: 429 } }, "usageLimit", MODEL],
     [{ code: "http_api_error", provider: { status: 429 } }, "tooManyRequests", null],
     [{ code: "http_api_error", provider: { status: 503 } }, "noAnswer", null],

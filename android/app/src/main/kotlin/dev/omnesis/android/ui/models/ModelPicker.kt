@@ -269,17 +269,17 @@ private fun ModelInUse(
     val saved = settings?.assignment?.takeIf { it.isNotBlank() }
     val display = overview.assignmentDisplays[cap.role]?.takeIf { it.configured }
     val assignment = overview.inference.assignments[cap.role]
-    val reason = assignment?.reason?.takeIf { it.isNotBlank() }
+    val reason = modelReason(assignment?.reason, assignment?.reasonCode)
     val editable = saved != null && ModelBehaviorPresentation.supportsAssignment(cap.role, assignment?.kind)
     val info = saved?.let { overview.modelControls[it] }
     if (display == null && saved == null) {
-        // What it falls back to cannot be used.
-        if (cap.defaultModelRole != null && reason != null) GroupedSection { NoteRow(reason, Tone.WARNING) }
+        // What was chosen for it, or what it falls back to, cannot be used.
+        if (reason != null && assignment?.kind == "unresolved") GroupedSection { NoteRow(reason, Tone.WARNING) }
         if (error != null) GroupedSection { NoteRow(error, Tone.DANGER) }
         return
     }
     GroupedSection(header = stringResource(R.string.models_in_use)) {
-        val unavailable = (assignment?.available ?: display?.available) == false
+        val unavailable = assignment?.kind == "unresolved" || (assignment?.available ?: display?.available) == false
         val brand = info?.providerId?.takeIf { info.source == "models.dev" } ?: display?.providerId ?: "http"
         val name = display?.modelName?.takeIf { it.isNotBlank() } ?: saved.orEmpty()
         val source = modelSourceLabel(cap, overview)

@@ -29,14 +29,15 @@ struct DesktopModelCurrentCard: View {
         return DesktopModelSelection.isOnHost(url) ? "On your library’s computer" : URL(string: url)?.host
     }
 
-    static func nextStep(_ reason: String) -> String {
-        reason + (reason.hasSuffix(".") ? "" : ".") + " Choose another model below."
+    /// Why the model can't be used and what to do, which a reason the app knows says itself.
+    static func problem(_ reason: String, of assignment: ResolvedAssignment?) -> String {
+        assignment?.saysWhatToDo == true ? reason : reason + (reason.hasSuffix(".") ? "" : ".") + " Choose another model below."
     }
 
     var body: some View {
         let choice = model.overview.flatMap { capability?.modelChoiceLabel(in: $0) }
         if let overview = model.overview, let reason = capability?.brokenModelReason(in: overview) {
-            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: Self.nextStep(reason))
+            DesktopStatusCard(kind: .attention, title: choice ?? "Model unavailable", message: Self.problem(reason, of: assignment))
                 .accessibilityIdentifier("model-current-" + role)
         } else if let display = model.overview?.assignmentDisplays[role], display.configured {
             using(display, choice: choice)
@@ -50,10 +51,12 @@ struct DesktopModelCurrentCard: View {
         let native = assignment?.nativeRuntime != nil
         let provider = native ? "Built into macOS" : DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
         let starting = model.starting(role)
+        let known = display.available || starting || assignment?.saysWhatToDo != true ? nil : assignment?.plainReason
         return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             DesktopStatusCard(
                 kind: display.available ? .ready : starting ? .working : .attention,
                 title: display.available ? "Using \(name) · \(provider)" : starting ? "Starting \(name) · \(provider)"
+                    : known != nil ? "\(name) · \(provider) can’t be used right now"
                     : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
                 message: display.available || starting
                     ? joined([
@@ -62,8 +65,8 @@ struct DesktopModelCurrentCard: View {
                     ])
                     : joined([
                         choice,
-                        native ? "Choose another model below, or set \(name) up on your library’s computer."
-                            : "Choose another model below, or reconnect \(provider).",
+                        known ?? (native ? "Choose another model below, or set \(name) up on your library’s computer."
+                            : "Choose another model below, or reconnect \(provider)."),
                     ]),
                 icon: AnyView(DesktopProviderMark(brandId: display.providerId, size: 40, context: model.context))
             ) {

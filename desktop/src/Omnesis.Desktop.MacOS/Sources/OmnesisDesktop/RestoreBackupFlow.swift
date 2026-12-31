@@ -329,7 +329,7 @@ final class DesktopRestoreBackupFlow {
     private func call<T: Decodable>(_ name: String, params: [String: BridgeValue] = [:]) async throws -> T {
         let value = try await request(name, params)
         do { return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)) }
-        catch { throw Self.refusal("Omnesis returned an unverified backup response. Keep your backup and try again.") }
+        catch { throw Self.refusal("Omnesis couldn’t confirm this step. Keep your backup and try again.") }
     }
 
     private static let unfinished = "Your library didn’t finish its startup checks. The recovery copy is still there."

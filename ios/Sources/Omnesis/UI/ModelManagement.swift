@@ -31,7 +31,8 @@ enum ModelManagement {
     /// Mirrors `isConfigured` in `capability-state.js`.
     static func isConfigured(_ assignment: ResolvedAssignment?) -> Bool {
         guard let assignment else { return false }
-        return assignment.kind != "disabled" && assignment.kind != "unresolved"
+        if assignment.kind == "unresolved" { return assignment.reason?.isEmpty == false }
+        return assignment.kind != "disabled"
     }
 
     /// Known bug: #67 — a local GGUF on a chat role reads as enabled here

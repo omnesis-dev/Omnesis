@@ -195,7 +195,7 @@ export function recordAnswerEgress(
       // entered the queue. A token, credential, or grant that expires while
       // waiting must fence the Answer before its egress row can commit.
       if (!recordMcpAudit || !recordMcpAudit(db, input.mcpInvocationAudit)) {
-        throw new Error("MCP authority changed before Answer egress.");
+        throw new AnswerStoreError("sign_in_ended", "MCP authority changed before Answer egress.");
       }
     }
     // The same fence for a device token: its access level is read again here,
