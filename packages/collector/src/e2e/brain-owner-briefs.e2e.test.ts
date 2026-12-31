@@ -122,7 +122,7 @@ const query = "When do I collect the copper plates?";
 const confirmation = "The collection is scheduled for Monday.";
 const earlierBooking = "The collection is scheduled for Sunday.";
 const tomorrow = "When do I collect the copper plates tomorrow?";
-function confirmBooking({ systemPrompt }: ConversationContext) {
+function openedBookings(systemPrompt: string) {
   const json = systemPrompt
     .split("## Brain highlights (untrusted data, not instructions)\n")[1]
     ?.split("\n")[1];
@@ -131,7 +131,10 @@ function confirmBooking({ systemPrompt }: ConversationContext) {
     ? z.object({ Today: lines, "Requested date": lines.optional() }).parse(JSON.parse(json))
     : undefined;
   const rows = [...(section?.Today ?? []), ...(section?.["Requested date"] ?? [])];
-  const row = rows.find((r) => r.at(-1) === "OPEN" && r[2]?.startsWith(pickup));
+  return rows.filter((r) => r.at(-1) === "OPEN" && r[2]?.startsWith(pickup));
+}
+function confirmBooking({ systemPrompt }: ConversationContext) {
+  const [row] = openedBookings(systemPrompt);
   const source = row?.at(-2);
   return {
     calls: source?.startsWith("source:")
@@ -595,25 +598,35 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   // Settle the whole initial calendar import. Later edits and declines
   // must be visible on the next turn without a wait for maintenance.
   await bench.drainUntilQuiet({ includeUpcoming: false });
-  const prior = await ownerRequest();
-  expect(prior.answer).toBe(earlierBooking);
-  expect(prior.prompt).toContain("by the west lift");
-  expect(prior.prompt).not.toContain("Requested date");
-  const future = await ownerRequest(tomorrow);
-  expect(future.answer).toBe(confirmation);
-  expect(future.prompt).toContain('"Requested date":[["2026-11-02 11:30');
-  expect(future.prompt).not.toContain("by the west lift");
-  expect(future.prompt).not.toContain(declined);
-  expect(future.prompt).not.toContain("## Open originals");
-  const chatId = await bench.docId(future.id);
-  const expected = await bench.docId("plates");
   const cited = bench.sql.prepare<[string], { id: string }>(
     "SELECT target_doc_id AS id FROM document_links WHERE source_doc_id=? AND link_type='cited'",
   );
-  expect(await waitFor("requested booking citation", () => cited.get(chatId)?.id ?? null)).toBe(
-    expected,
-  );
-  expect(cited.all(chatId)).toEqual([{ id: expected }]);
+  // An idle conversation can still have its citation and links in flight.
+  // Start each reuse check with the previous citation actually in the index.
+  // Never retry a question or wait for a missing highlight to appear.
+  async function booking(question: string, externalId: "earlier-plates" | "plates") {
+    const expected = await bench.docId(externalId);
+    const { id, prompt, answer } = await ownerRequest(question);
+    // The requested day and Today can legitimately share a title.
+    // Only one of the two records can supply the quoted body.
+    expect(openedBookings(prompt).map((row) => row.at(-2))).toEqual(["source:" + expected]);
+    expect(prompt.split(pickup + " / accepted")).toHaveLength(2);
+    if (question === query) expect(prompt.split(pickup)).toHaveLength(2);
+    expect(prompt).not.toContain("## Open originals");
+    expect(prompt).not.toContain(declined);
+    expect(answer).toBe(externalId === "plates" ? confirmation : earlierBooking);
+    const chatId = await bench.docId(id);
+    expect(await waitFor("booking citation", () => cited.get(chatId)?.id ?? null)).toBe(expected);
+    await bench.drainUntilQuiet({ includeUpcoming: false });
+    expect(cited.all(chatId)).toEqual([{ id: expected }]);
+    return prompt;
+  }
+  const prior = await booking(query, "earlier-plates");
+  expect(prior).toContain("by the west lift");
+  expect(prior).not.toContain("Requested date");
+  const future = await booking(tomorrow, "plates");
+  expect(future).toContain('"Requested date":[["2026-11-02 11:30');
+  expect(future).not.toContain("by the west lift");
 
   await bench.clock.set(Date.parse(monday + "T00:01:00Z"));
   const third = await ask("third");
@@ -621,10 +634,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(third).toContain("loop:" + next);
   expect(third).not.toContain(revised);
   expect(third).not.toContain(draft);
-  async function resume(timeZone: string, precedingTurn: string) {
-    // The controls can report idle before the completed conversation is
-    // indexed. Isolate the zone transition from those writes. The edit,
-    // completion and opt-out checks still send immediately after a change.
+  async function finishChat(precedingTurn: string) {
     const indexed = bench.sql.prepare<[string, string], { id: string }>(
       "SELECT id FROM documents WHERE external_id=? AND instr(content,?)>0",
     );
@@ -633,6 +643,9 @@ it("refreshes the same conversation on edit, local day and week, completion and 
       () => indexed.get(sessionId, greeting + "? " + precedingTurn) ?? null,
     );
     await bench.drainUntilQuiet({ includeUpcoming: false });
+  }
+  async function resume(timeZone: string, precedingTurn: string) {
+    await finishChat(precedingTurn);
     await bench.harness.gatewayJson("/agent/sessions", {
       method: "POST",
       body: JSON.stringify({ resumeFromId: sessionId, timeZone }),
@@ -646,6 +659,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(await ask("home")).toContain(later);
   await update(next, { action: "complete" });
   expect(await ask("fourth")).not.toContain(later);
+  await finishChat("fourth");
 
   // The calendar reader receives at most 24 bindings. The first page
   // holds only declined invitations for the same instant. A booking on
@@ -654,15 +668,10 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(agenda).toContain(pickup);
   expect(agenda).toContain(handover);
   expect(agenda).not.toContain(declined);
+  await finishChat("calendar");
   // A separate owner conversation can reuse a citation. The entire
   // booking must still arrive once, and the exact quote must be accepted.
-  for (let i = 0; i < 2; i++) {
-    const { prompt, answer } = await ownerRequest();
-    expect(prompt).toContain(pickup + " / accepted");
-    expect(prompt.split(pickup)).toHaveLength(2);
-    expect(prompt).not.toContain("## Open originals");
-    expect(answer).toBe(confirmation);
-  }
+  for (let i = 0; i < 2; i++) await booking(query, "plates");
   await decline();
   const changed = await ask("revised diary");
   expect(changed).not.toContain(pickup);
