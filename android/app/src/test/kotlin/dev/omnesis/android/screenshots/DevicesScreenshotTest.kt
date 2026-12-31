@@ -32,6 +32,7 @@ import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.AwayFromHomeHint
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
+import dev.omnesis.android.transport.dto.PairingCertificatePin
 import dev.omnesis.android.transport.dto.BrowserCertificateVerdict
 import dev.omnesis.android.transport.dto.PendingPairing
 import dev.omnesis.android.transport.dto.AgentIntegrationCapability
@@ -550,7 +551,11 @@ class DevicesScreenshotTest {
 
     /** A device that scans nothing gets the steps for the chosen address. */
     @Composable
-    private fun stepsPairResult(kind: String, certificate: BrowserCertificateVerdict? = null) {
+    private fun stepsPairResult(
+        kind: String,
+        certificate: BrowserCertificateVerdict? = null,
+        plan: PairingAddressPlan = PairingAddressPlan(null, listOf(tailscaleName, lanAddress), recommendedUrl = tailscaleName.gatewayUrl),
+    ) {
         ThemedSurface {
             PairDeviceContent(
                 pending = PendingPairing(pairingCode = "FICTION-2486", expiresAt = NOW + 540_000L, browserCertificate = certificate),
@@ -560,11 +565,41 @@ class DevicesScreenshotTest {
                 submitting = false,
                 error = null,
                 onPair = {},
-                addressPlan = PairingAddressPlan(null, listOf(tailscaleName, lanAddress), recommendedUrl = tailscaleName.gatewayUrl),
-                selectedUrl = tailscaleName.gatewayUrl,
+                addressPlan = plan,
+                selectedUrl = plan.recommendedUrl,
+                gatewayUrl = "https://gateway.example",
+                levelName = "Research assistant",
             )
         }
     }
+
+    /** The gateway's own certificate at a home address: every command carries what it is trusted by. */
+    private val pinnedPlan = lanAddress.copy(
+        summary = "Works only while the device is on the same network as the gateway, such as your home Wi-Fi.",
+        certificatePin = PairingCertificatePin("sha256:4F:1A:2B:3C", "sha256//ZmljdGlvbmFsLWtleQ=="),
+    ).let { PairingAddressPlan(null, listOf(it), recommendedUrl = it.gatewayUrl) }
+
+    private val refusedPlan = PairingAddressPlan(
+        null, listOf(lanAddress.copy(usable = false, summary = null, reason = "The gateway's certificate does not name this address.")),
+    )
+
+    @Test
+    fun pair_cli_pinned_light() = capture("pair_cli_pinned_light", dark = false) { stepsPairResult("cli", plan = pinnedPlan) }
+
+    @Test
+    fun pair_cli_pinned_dark() = capture("pair_cli_pinned_dark", dark = true) { stepsPairResult("cli", plan = pinnedPlan) }
+
+    @Test
+    fun pair_integration_pinned_light() = capture("pair_integration_pinned_light", dark = false) { stepsPairResult("integration", plan = pinnedPlan) }
+
+    @Test
+    fun pair_integration_pinned_dark() = capture("pair_integration_pinned_dark", dark = true) { stepsPairResult("integration", plan = pinnedPlan) }
+
+    @Test
+    fun pair_collector_no_address_light() = capture("pair_collector_no_address_light", dark = false) { stepsPairResult("collector", plan = refusedPlan) }
+
+    @Test
+    fun pair_collector_no_address_dark() = capture("pair_collector_no_address_dark", dark = true) { stepsPairResult("collector", plan = refusedPlan) }
 
     @Test
     fun pair_collector_result_light() = capture("pair_collector_result_light", dark = false) { stepsPairResult("collector") }

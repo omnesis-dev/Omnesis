@@ -142,6 +142,22 @@ class AccessConnectionsClientTest {
         assertEquals("a-later-state", oauth.thisComputer?.state)
     }
 
+    @Test fun an_address_says_whether_its_certificate_names_it_and_who_pairs_there() = runTest {
+        answer(
+            """{"principals":[],"sources":[],"policyFamilies":[],"oauth":{"resource":"https://omnesis.example.com/mcp",""" +
+                """"resources":[{"resource":"https://omnesis.example.com/mcp"},""" +
+                """{"resource":"https://192.168.1.20:7600/mcp","namesAddress":false,"pairsOnTailnetOnly":true}],""" +
+                """"thisComputer":{"state":"listening","gatewayUrl":"https://localhost:7600","namesAddress":false}}}""",
+        )
+        val oauth = admin.accessOverview().oauth!!
+        val (older, current) = oauth.authorized
+        assertNull(older.namesAddress)
+        assertNull(older.pairsOnTailnetOnly)
+        assertEquals(false, current.namesAddress)
+        assertEquals(true, current.pairsOnTailnetOnly)
+        assertEquals(false, oauth.thisComputer?.namesAddress)
+    }
+
     @Test fun only_an_integrations_code_carries_a_name_and_a_level() = runTest {
         repeat(2) { answer("""{"pairingCode":"FICTION-2486","expiresAt":1}""") }
         admin.createPairing("integration", name = "Kitchen speaker", accessLevelId = "level-1")

@@ -829,6 +829,8 @@
     <string name="access_guide_block_trusted_remedy">Дайте gateway сертификат Tailscale или используйте собственный домен.</string>
     <string name="access_guide_block_unknown_authority">%1$s принимает только сертификат от доверенного центра.</string>
     <string name="access_guide_block_untrusted">Сертификат этого gateway не является публично доверенным.</string>
+    <string name="access_guide_block_unnamed">%1$s отказывается подключаться к этому адресу.</string>
+    <string name="access_guide_block_unnamed_detail">В сертификате gateway не указан %1$s.</string>
     <string name="access_guide_cannot_use">%1$s подключается через интернет, поэтому не может использовать этот адрес.</string>
     <string name="access_guide_cannot_use_short">Не может использовать этот адрес</string>
     <string name="access_guide_certificate_failed">Не удалось прочитать сертификат.</string>
@@ -869,7 +871,7 @@
     <string name="access_guide_home_replaces_authorities">Его настройка доверия к другому сертификату может заменить уже доверенные центры сертификации и отрезать его от собственного сервиса, поэтому Omnesis пока не предлагает это для другого компьютера.</string>
     <string name="access_guide_home_self_signed">Он не может доверять самоподписанному сертификату, а именно его там отдаёт этот gateway.</string>
     <string name="access_guide_home_trust">Компьютер агента должен доверять сертификату этого gateway.</string>
-    <string name="access_guide_home_unknown_authority">Он доверяет только сертификату от известного ему центра, а тот, что там отдаёт этот gateway, не такой.</string>
+    <string name="access_guide_home_unknown_authority">Он принимает только сертификат, выданный известным ему центром для адреса, к которому он подключается, а у этого gateway такого сертификата для адресов домашней сети нет.</string>
     <string name="access_guide_install_plugin">Установить плагин (рекомендуется)</string>
     <string name="access_guide_location_away">В другом месте</string>
     <string name="access_guide_location_away_detail">Другая сеть или облачное приложение, например ChatGPT.</string>
@@ -879,6 +881,7 @@
     <string name="access_guide_location_machine_detail">Там, где работает этот gateway.</string>
     <string name="access_guide_machine_container">Этот gateway работает в контейнере, поэтому адрес, которому не нужен сертификат, недоступен.</string>
     <string name="access_guide_machine_failed">Адрес, которому не нужен сертификат, не запустился на порту %1$s. Причина указана в журнале gateway. Порт меняется параметром gateway.localMcp.port в конфигурации.</string>
+    <string name="access_guide_machine_needs_trust">До этого этому адресу нужен шаг с сертификатом, который поддерживают не все агенты.</string>
     <string name="access_guide_machine_none">Сейчас ни один адрес компьютера gateway не отвечает.</string>
     <string name="access_guide_machine_off">Адрес, которому не нужен сертификат, выключен параметром gateway.localMcp.enabled в конфигурации gateway.</string>
     <string name="access_guide_machine_only">Этим адресом могут пользоваться только программы на компьютере gateway, и настраивать сертификат не нужно.</string>
@@ -905,12 +908,16 @@
     <string name="access_guide_tailnet_only">Этот адрес отвечает только в вашей сети Tailscale.</string>
     <string name="access_guide_tailscale_refused">Tailscale пока не разрешает сделать этот адрес публичным.</string>
     <string name="access_guide_tailscale_starting">Публичный доступ к этому адресу ещё открывается.</string>
+    <string name="access_guide_tailscale_to_connect">Сначала подключите Tailscale на компьютере, где работает %1$s: этот адрес отвечает только в вашей сети Tailscale.</string>
+    <string name="access_guide_tailscale_to_pair">Сначала подключите Tailscale на компьютере, где работает %1$s: по этому адресу компьютер можно сопрячь только в вашей сети Tailscale.</string>
     <string name="access_guide_trust_authority">Это центр сертификации mkcert на компьютере этого gateway: компьютер, доверяющий ему, доверяет и всем другим сертификатам, выпущенным им там, поэтому используйте его только на своих компьютерах.</string>
     <string name="access_guide_trust_docs">Доверие к сертификату gateway</string>
     <string name="access_guide_trust_first">Сначала сделайте сертификат этого gateway доверенным</string>
     <string name="access_guide_trust_save">Сохраните его в домашней папке как %1$s на компьютере, где работает %2$s, затем:</string>
     <string name="access_guide_trust_share">Поделиться сертификатом</string>
     <string name="access_guide_trust_variable">Убедитесь, что %1$s задана там, где работает %2$s.</string>
+    <string name="access_guide_unnamed_elsewhere">Выберите «%1$s», чтобы использовать адрес, указанный в сертификате.</string>
+    <string name="access_guide_unnamed_fix">Выдать gateway сертификат, в котором указан этот адрес</string>
     <string name="access_guide_where">Где работает агент?</string>
     <string name="access_guide_setup">Настройте агента</string>
     <string name="access_guide_no_address">Агентам нужен адрес, по которому доступен этот gateway. Настройте его в разделе «Подключение».</string>
@@ -2303,7 +2310,7 @@
     <string name="pair_step_browser">В расширении Omnesis для браузера откройте «Параметры» и введите этот адрес gateway и код сопряжения:</string>
     <string name="pair_step_browser_note">Расширение само сохраняет вход. Чтобы установить его, откройте «Источники» и выберите «Добавить источник».</string>
     <string name="pair_step_collector_fresh">На компьютере без Omnesis эта команда установит его и начнёт сбор. Введите код, когда он будет запрошен:</string>
-    <string name="pair_step_collector_fingerprint">Чтобы проверить gateway, а не доверять ему сразу, добавьте %1$s с отпечатком его сертификата. Вся строка была показана при установке gateway.</string>
+    <string name="pair_step_pin_note">%1$s содержит отпечаток сертификата этого gateway, поэтому команда подключается только к этому gateway.</string>
     <string name="pair_step_collector_cli">На компьютере, где Omnesis уже есть, выполните вместо этого:</string>
     <string name="pair_step_portal">Откройте портал на новом устройстве и вставьте код сопряжения на странице входа:</string>
     <string name="pair_step_portal_note">После этого браузер останется в системе.</string>
@@ -2367,6 +2374,7 @@
     <string name="pair_address_failed">Не удалось подготовить адрес: %1$s</string>
     <string name="pair_no_address_qr">Ни один адрес этого gateway не подходит этому устройству, поэтому QR-кода нет.</string>
     <string name="pair_no_address">Ни один адрес этого gateway не подходит этому устройству.</string>
+    <string name="pair_no_address_command">Ни один из адресов этого gateway не подойдёт этому устройству, поэтому выполнять нечего.</string>
     <string name="pair_refused">Не предлагается этому устройству</string>
     <string name="pair_finding">Поиск адресов, доступных этому устройству…</string>
     <string name="pair_scan_on">Отсканируйте его приложением Omnesis на %1$s.</string>

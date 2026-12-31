@@ -24,6 +24,10 @@ internal sealed interface AgentBlock {
     /** The address presents a certificate the agent will not accept. */
     data class Certificate(val selfSigned: Boolean) : AgentBlock
     data class HomeCertificate(@StringRes val reason: Int) : AgentBlock
+    /** The gateway's certificate does not name [host], so a managed integration would use up its code and then refuse. */
+    data class Unnamed(val host: String, val remedy: UnnamedRemedy) : AgentBlock
+
+    enum class UnnamedRemedy { PICK_ANOTHER, ELSEWHERE, CERTIFICATE }
 
     /** What is wrong, what it means for [name], and what to do about it. */
     fun lines(name: String): List<AccessWords> = when (this) {
@@ -38,6 +42,12 @@ internal sealed interface AgentBlock {
             accessWords(R.string.access_guide_block_trusted_remedy),
         )
         is HomeCertificate -> listOf(accessWords(R.string.access_guide_block_home, name), accessWords(reason), accessWords(R.string.access_guide_block_home_remedy))
+        is Unnamed -> listOf(accessWords(R.string.access_guide_block_unnamed, name), accessWords(R.string.access_guide_block_unnamed_detail, host)) + when (remedy) {
+            UnnamedRemedy.PICK_ANOTHER -> listOf(accessWords(R.string.access_guide_pick_another))
+            UnnamedRemedy.ELSEWHERE -> listOf(accessWords(R.string.access_guide_unnamed_elsewhere, accessWords(AgentLocation.AWAY.title)))
+            // Given as a link, which the page adds.
+            UnnamedRemedy.CERTIFICATE -> emptyList()
+        }
     }
 
     private fun internet(name: String, title: AccessWords, another: Boolean) =
@@ -59,13 +69,13 @@ internal data class AgentTrustStep(val command: String, val variable: String, va
  * One agent's setup. [name] is the product's own, which is also the name its logo is found by. [alternatives]
  * says the commands are ways to do the same thing, rather than steps. [pairs] marks an integration whose machine
  * is paired as a device before it signs in. [reach] is what an address that works means for an agent that connects
- * over the Internet.
+ * over the Internet. [tailscale] says the agent's computer has to be on the owner's Tailscale network first.
  */
 internal data class AgentSetup(
     val id: String, val name: String, val docsAnchor: String,
     val commands: List<AgentCommand> = emptyList(), val alternatives: Boolean = false,
     val note: AccessWords? = null, val headless: Headless? = null, val pairs: Boolean = false,
-    val reach: AccessWords? = null, val trust: AgentTrustStep? = null, val block: AgentBlock? = null,
+    val reach: AccessWords? = null, val tailscale: AccessWords? = null, val trust: AgentTrustStep? = null, val block: AgentBlock? = null,
 ) {
     /** Signing in where the agent's machine has no browser. */
     data class Headless(val note: AccessWords, val command: String? = null)
@@ -75,9 +85,10 @@ internal data class AgentSetup(
 private data class AgentNeeds(val hosted: Boolean = false, val standardPortOnly: Boolean = false, val trust: Trust? = null) {
     /**
      * [kinds] are the certificate kinds its [variable] works for. [replacesAuthorities] says the setting may replace
-     * the authorities the agent already trusts, so that it is only offered on the gateway's own computer.
+     * the authorities the agent already trusts, so that it is only offered on the gateway's own computer. An agent
+     * with no setting of its own takes no certificate but a publicly trusted one.
      */
-    data class Trust(val variable: String, val kinds: List<String>, val replacesAuthorities: Boolean = false)
+    data class Trust(val variable: String = "", val kinds: List<String> = emptyList(), val replacesAuthorities: Boolean = false)
 }
 
 private data class AgentDraft(val setup: AgentSetup, val needs: AgentNeeds = AgentNeeds())
@@ -93,15 +104,37 @@ internal fun AgentConnectGuide.setups(
     return drafts(address.resource, machine, pairingCode)
         .filter { location == AgentLocation.AWAY || !it.needs.hosted }
         .filter { !it.setup.pairs || machine != null }
-        .map { finished(it, location, address) }
+        .map { finished(it, location, address, machine) }
 }
 
-private fun AgentConnectGuide.finished(draft: AgentDraft, location: AgentLocation, address: AgentAddress): AgentSetup {
+private fun AgentConnectGuide.finished(draft: AgentDraft, location: AgentLocation, address: AgentAddress, machine: AgentHarnessAddress?): AgentSetup {
     val (setup, needs) = draft
     val certificate = needs.trust?.let { certificateAnswer(it, location, address) }
-    val block = addressBlock(needs, location, address) ?: certificate as? AgentBlock
+    val block = addressBlock(needs, location, address)
+        ?: machine?.takeIf { setup.pairs && !it.named }?.let { unnamedBlock(it, location, address) }
+        ?: certificate as? AgentBlock
     if (block != null) return setup.copy(commands = emptyList(), note = null, headless = null, block = block)
-    return setup.copy(trust = certificate as? AgentTrustStep, reach = if (needs.hosted) reach(setup.name, needs, address) else null)
+    val tailnet = !needs.hosted && needsTailscale(setup.pairs, location, address, machine)
+    return setup.copy(
+        trust = certificate as? AgentTrustStep, reach = if (needs.hosted) reach(setup.name, needs, address) else null,
+        tailscale = if (tailnet) accessWords(if (setup.pairs) R.string.access_guide_tailscale_to_pair else R.string.access_guide_tailscale_to_connect, setup.name) else null,
+    )
+}
+
+/** Whether the agent's own computer has to be on the owner's Tailscale network, to pair or else to connect. */
+private fun needsTailscale(pairs: Boolean, location: AgentLocation, address: AgentAddress, machine: AgentHarnessAddress?): Boolean = when {
+    pairs -> machine?.tailnetOnly == true
+    location == AgentLocation.AWAY -> address.kind is AgentAddress.Kind.Tailnet
+    else -> machine?.tailnetOnly == true && address.resource.startsWith("https:")
+}
+
+private fun AgentConnectGuide.unnamedBlock(machine: AgentHarnessAddress, location: AgentLocation, address: AgentAddress): AgentBlock {
+    val listed = if (location == AgentLocation.AWAY && !awaySelectable) emptyList() else addresses(location) - address
+    return AgentBlock.Unnamed(authorityOf(machine.gatewayUrl), when {
+        listed.any { namesAddress(location, it) } -> AgentBlock.UnnamedRemedy.PICK_ANOTHER
+        location != AgentLocation.AWAY && awayNamed -> AgentBlock.UnnamedRemedy.ELSEWHERE
+        else -> AgentBlock.UnnamedRemedy.CERTIFICATE
+    })
 }
 
 private fun AgentConnectGuide.addressBlock(needs: AgentNeeds, location: AgentLocation, address: AgentAddress): AgentBlock? {
@@ -128,7 +161,8 @@ private fun AgentConnectGuide.certificateAnswer(trust: AgentNeeds.Trust, locatio
     // Only an explicit answer counts: a gateway that does not say leaves the agent's setup in place.
     val entry = presented(location, address)?.takeIf { it.publiclyTrusted == false } ?: return null
     val certificate = oauth.certificate?.takeIf { entry.servedByGateway == true }
-    val file = certificate?.trustFile?.takeIf { certificate.kind in trust.kinds }
+    // Trusting a certificate does not make it name the address, which every agent checks too.
+    val file = certificate?.trustFile?.takeIf { certificate.kind in trust.kinds && entry.namesAddress != false }
     if (location == AgentLocation.HOME) {
         if (trust.replacesAuthorities) return AgentBlock.HomeCertificate(R.string.access_guide_home_replaces_authorities)
         if (file == null) return AgentBlock.HomeCertificate(if (certificate?.kind == "self-signed") R.string.access_guide_home_self_signed else R.string.access_guide_home_unknown_authority)
@@ -167,7 +201,9 @@ private fun AgentConnectGuide.drafts(resource: String, harness: AgentHarnessAddr
         AgentDraft(AgentSetup("muse", "Muse", "muse",
             commands = paste("Muse", "Please install this MCP server in Muse: $resource (Omnesis). Authenticate with OAuth.")), AgentNeeds(hosted = true)),
         AgentDraft(AgentSetup("antigravity", "Antigravity", "antigravity",
-            commands = listOf(AgentCommand(words(R.string.access_guide_add_server), "agy mcp add omnesis $url")), note = words(R.string.access_guide_antigravity_note))),
+            commands = listOf(AgentCommand(words(R.string.access_guide_add_server), "agy mcp add omnesis $url")), note = words(R.string.access_guide_antigravity_note)),
+            // It takes authorities from the system's store alone.
+            AgentNeeds(trust = AgentNeeds.Trust())),
         AgentDraft(harnessSetup("openclaw", "OpenClaw", harness, pairingCode)),
         AgentDraft(harnessSetup("hermes", "Hermes", harness, pairingCode)),
     )
@@ -197,6 +233,8 @@ internal fun certificateFileName(certificate: AccessOAuthAddresses.Certificate?)
     if (certificate?.kind == "mkcert") "omnesis-gateway-ca.pem" else "omnesis-gateway.pem"
 
 internal fun connectDocs(anchor: String): String = "https://omnesis.dev/docs/connect#$anchor"
+
+internal const val CERTIFICATE_DOCS = "https://omnesis.dev/docs/setup#certificates"
 
 private val SHELL_SAFE = Regex("^[A-Za-z0-9_./:@%+=,-]+$")
 

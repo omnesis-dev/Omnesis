@@ -16,6 +16,12 @@ import org.junit.Test
 
 /** Which address each agent is given, and what stands in the way of using it. Mirrors the iOS `AgentConnectGuideTests`. */
 class AgentConnectGuideTest {
+    private companion object {
+        const val LAN = "https://192.168.1.20:7600/mcp"
+        const val TAILNET = "https://studio.example-net.ts.net/mcp"
+        const val FILE = "/home/maya/rootCA.pem"
+    }
+
     private fun resource(url: String) = AccessOAuthAddresses.Resource(url)
 
     private fun oauth(
@@ -102,6 +108,143 @@ class AgentConnectGuideTest {
             "omnesis connect hermes --gateway-url https://omnesis.example.com --code FICTION-2486 --trust-fingerprint sha256:AA:BB",
             hermes.commands.last().value,
         )
+    }
+
+    private fun entry(
+        url: String, names: Boolean? = null, trusted: Boolean? = null, tailscaleHost: String? = null, tailnetPairs: Boolean? = null,
+        served: Boolean = true, direct: Boolean = true,
+    ) = AccessOAuthAddresses.Resource(
+        url, servedByGateway = served, direct = direct, publiclyTrusted = trusted, tailscaleHost = tailscaleHost, namesAddress = names, pairsOnTailnetOnly = tailnetPairs,
+    )
+
+    private fun home(vararg entries: AccessOAuthAddresses.Resource) = AccessOAuthAddresses.HomeNetwork(true, entries.toList())
+    private fun harness(guide: AgentConnectGuide, location: AgentLocation) = guide.harnessAddresses(location, guide.initialAddress(location)!!)
+
+    @Test fun antigravity_takes_only_a_publicly_trusted_certificate() {
+        fun block(kind: String, pending: Boolean = false) = setup(
+            "antigravity", AgentConnectGuide(oauth(entry(OWN, trusted = false).copy(certificatePending = pending), certificate = AccessOAuthAddresses.Certificate(kind, FILE))), AgentLocation.AWAY,
+        )
+        assertEquals(AgentBlock.Certificate(selfSigned = false), block("mkcert").block)
+        assertEquals(AgentBlock.Certificate(selfSigned = true), block("self-signed").block)
+        assertEquals(AgentBlock.CertificatePending, block("mkcert", pending = true).block)
+        assertNull(block("mkcert").trust)
+        assertTrue(block("mkcert").commands.isEmpty())
+        assertNull(setup("antigravity", AgentConnectGuide(oauth(entry(OWN, trusted = true))), AgentLocation.AWAY).block)
+        assertNull("An older gateway does not say", setup("antigravity", AgentConnectGuide(oauth(entry(OWN))), AgentLocation.AWAY).block)
+
+        fun atHome(kind: String) = setup("antigravity", AgentConnectGuide(oauth(
+            entry(OWN), certificate = AccessOAuthAddresses.Certificate(kind, FILE), home = home(entry(LAN, trusted = false)),
+        )), AgentLocation.HOME).block
+        assertEquals(AgentBlock.HomeCertificate(R.string.access_guide_home_unknown_authority), atHome("mkcert"))
+        assertEquals(AgentBlock.HomeCertificate(R.string.access_guide_home_self_signed), atHome("self-signed"))
+    }
+
+    @Test fun a_certificate_is_only_trusted_where_it_names_the_address() {
+        fun claude(location: AgentLocation, names: Boolean?) = setup("claude-code", AgentConnectGuide(oauth(
+            entry(OWN, names = names, trusted = false), certificate = AccessOAuthAddresses.Certificate("mkcert", FILE), home = home(entry(LAN, names = names, trusted = false)),
+        )), location)
+        listOf(true, null).forEach { names ->
+            assertEquals("export NODE_EXTRA_CA_CERTS=$FILE", claude(AgentLocation.AWAY, names).trust?.command)
+            assertNotNull(claude(AgentLocation.HOME, names).trust)
+        }
+        assertEquals(AgentBlock.Certificate(selfSigned = false), claude(AgentLocation.AWAY, false).block)
+        assertEquals(AgentBlock.HomeCertificate(R.string.access_guide_home_unknown_authority), claude(AgentLocation.HOME, false).block)
+    }
+
+    @Test fun an_integration_refuses_an_address_the_certificate_does_not_name() {
+        val alone = AgentConnectGuide(oauth(entry(LAN, names = false, trusted = false)))
+        listOf("openclaw", "hermes").forEach { id ->
+            val blocked = setup(id, alone, AgentLocation.AWAY)
+            assertEquals(AgentBlock.Unnamed("192.168.1.20:7600", AgentBlock.UnnamedRemedy.CERTIFICATE), blocked.block)
+            assertTrue(blocked.commands.isEmpty())
+        }
+        listOf(true, null).forEach { assertNull(setup("hermes", AgentConnectGuide(oauth(entry(LAN, names = it))), AgentLocation.AWAY).block) }
+    }
+
+    @Test fun an_unnamed_address_points_at_one_that_would_do() {
+        fun remedy(guide: AgentConnectGuide, location: AgentLocation) = (setup("openclaw", guide, location).block as AgentBlock.Unnamed).remedy
+        val relay = AgentRelayAddress(AgentRelayAddress.State.READY, RELAY)
+        val unnamed = entry(OWN, names = false)
+        assertEquals(AgentBlock.UnnamedRemedy.PICK_ANOTHER, remedy(AgentConnectGuide(oauth(unnamed, entry(RELAY)), relay), AgentLocation.AWAY))
+        assertEquals(AgentBlock.UnnamedRemedy.CERTIFICATE, remedy(AgentConnectGuide(oauth(unnamed, entry(RELAY, names = false)), relay), AgentLocation.AWAY))
+        val lan = entry(LAN, names = false)
+        assertEquals(AgentBlock.UnnamedRemedy.PICK_ANOTHER, remedy(AgentConnectGuide(oauth(unnamed, home = home(lan, entry("https://studio.local:7600/mcp")))), AgentLocation.HOME))
+        assertEquals(AgentBlock.UnnamedRemedy.ELSEWHERE, remedy(AgentConnectGuide(oauth(entry(OWN), home = home(lan))), AgentLocation.HOME))
+        assertEquals(AgentBlock.UnnamedRemedy.CERTIFICATE, remedy(AgentConnectGuide(oauth(unnamed, home = home(lan))), AgentLocation.HOME))
+        // An Omnesis address that is down is nowhere to send the owner.
+        assertEquals(AgentBlock.UnnamedRemedy.CERTIFICATE, remedy(AgentConnectGuide(oauth(entry(RELAY), home = home(lan)), relay.copy(state = AgentRelayAddress.State.OFF)), AgentLocation.HOME))
+        val machine = AccessOAuthAddresses.ThisComputer("listening", "http://localhost:7601/mcp", gatewayUrl = "https://localhost:7600", namesAddress = false)
+        val guide = AgentConnectGuide(oauth(entry(OWN), thisComputer = machine))
+        assertEquals(AgentBlock.Unnamed("localhost:7600", AgentBlock.UnnamedRemedy.ELSEWHERE), setup("hermes", guide, AgentLocation.MACHINE).block)
+        assertNull("The plain address needs no certificate", setup("claude-code", guide, AgentLocation.MACHINE).block)
+    }
+
+    @Test fun each_remedy_for_an_unnamed_address_is_worded() {
+        fun lines(remedy: AgentBlock.UnnamedRemedy) = AgentBlock.Unnamed("192.168.1.20:7600", remedy).lines("Hermes")
+        val wrong = listOf(accessWords(R.string.access_guide_block_unnamed, "Hermes"), accessWords(R.string.access_guide_block_unnamed_detail, "192.168.1.20:7600"))
+        assertEquals(wrong + accessWords(R.string.access_guide_pick_another), lines(AgentBlock.UnnamedRemedy.PICK_ANOTHER))
+        assertEquals(wrong + accessWords(R.string.access_guide_unnamed_elsewhere, accessWords(R.string.access_guide_location_away)), lines(AgentBlock.UnnamedRemedy.ELSEWHERE))
+        assertEquals(wrong, lines(AgentBlock.UnnamedRemedy.CERTIFICATE))
+    }
+
+    @Test fun an_address_the_certificate_does_not_name_comes_last() {
+        val unnamed = entry(LAN, names = false)
+        val proxy = entry(OWN, served = false, direct = false)
+        assertTrue(AgentHarnessAddress(proxy).rank > AgentHarnessAddress(unnamed).rank)
+        assertEquals("Left out while another would do", listOf("https://omnesis.example.com"), harness(AgentConnectGuide(oauth(unnamed, proxy)), AgentLocation.AWAY).map { it.gatewayUrl })
+        assertEquals("All there is", listOf("https://192.168.1.20:7600"), harness(AgentConnectGuide(oauth(unnamed)), AgentLocation.AWAY).map { it.gatewayUrl })
+    }
+
+    @Test fun an_agent_on_a_tailscale_only_address_is_told_to_connect_it() {
+        val device = AgentTailscaleDevice(AgentTailscaleDevice.State.OFF, TAILNET)
+        val guide = AgentConnectGuide(oauth(entry(TAILNET, tailnetPairs = true)), tailscale = device)
+        assertEquals(accessWords(R.string.access_guide_tailscale_to_connect, "Codex"), setup("codex", guide, AgentLocation.AWAY).tailscale)
+        assertEquals(accessWords(R.string.access_guide_tailscale_to_pair, "Hermes"), setup("hermes", guide, AgentLocation.AWAY).tailscale)
+        assertNull("Its maker's servers cannot use it at all", setup("chatgpt", guide, AgentLocation.AWAY).tailscale)
+
+        // MCP itself is public while pairing is not.
+        val public = AgentConnectGuide(oauth(entry(TAILNET, tailscaleHost = "public", tailnetPairs = true)))
+        assertNull(setup("codex", public, AgentLocation.AWAY).tailscale)
+        assertNotNull(setup("openclaw", public, AgentLocation.AWAY).tailscale)
+
+        val plain = AgentConnectGuide(oauth(entry(OWN)))
+        listOf("codex", "hermes").forEach { assertNull(setup(it, plain, AgentLocation.AWAY).tailscale) }
+        val atHome = AgentConnectGuide(oauth(entry(OWN), home = home(entry(LAN, tailnetPairs = true))))
+        listOf("claude-code", "hermes").forEach { assertNotNull(setup(it, atHome, AgentLocation.HOME).tailscale) }
+    }
+
+    @Test fun the_computers_own_tailscale_address_is_among_the_choices() {
+        val port = "https://studio.example-net.ts.net:7600/mcp"
+        val guide = AgentConnectGuide(oauth(entry(port, tailscaleHost = "private"), entry(TAILNET, tailscaleHost = "public")))
+        assertTrue(guide.awaySelectable)
+        assertEquals(TAILNET, guide.initialAddress(AgentLocation.AWAY)?.resource)
+        val private = guide.addresses(AgentLocation.AWAY).first { it.resource == port }
+        val chatgpt = guide.setups(AgentLocation.AWAY, private).first { it.id == "chatgpt" }
+        assertEquals(AgentBlock.Tailnet(AgentTailscaleDevice.State.OFF, another = true), chatgpt.block)
+        assertEquals(accessWords(R.string.access_guide_pick_another), chatgpt.block!!.lines("ChatGPT").last())
+        assertFalse("A single address leaves nothing to pick", AgentConnectGuide(oauth(entry(port, tailscaleHost = "private"))).awaySelectable)
+        assertFalse(AgentConnectGuide(oauth(entry(OWN), entry(LAN))).awaySelectable)
+    }
+
+    @Test fun the_address_standing_in_on_the_gateways_computer_is_described_as_found() {
+        fun guide(state: String, vararg entries: AccessOAuthAddresses.Resource, names: Boolean? = null) = AgentConnectGuide(oauth(
+            entry(OWN), *entries, certificate = AccessOAuthAddresses.Certificate("mkcert", FILE),
+            thisComputer = AccessOAuthAddresses.ThisComputer(state, port = 7601, gatewayUrl = TAILNET.removeSuffix("/mcp"), namesAddress = names),
+        ))
+        val trusted = guide("port-in-use", entry(TAILNET, trusted = true, tailscaleHost = "private", tailnetPairs = true))
+        assertFalse(trusted.machineNeedsTrust)
+        assertNull(setup("claude-code", trusted, AgentLocation.MACHINE).trust)
+        assertNull(setup("antigravity", trusted, AgentLocation.MACHINE).block)
+        assertNull("This computer reaches its own Tailscale address", setup("hermes", trusted, AgentLocation.MACHINE).tailscale)
+        val device = guide("off", entry(TAILNET, trusted = true, tailnetPairs = true))
+        listOf("codex", "hermes").forEach { assertNotNull(setup(it, device, AgentLocation.MACHINE).tailscale) }
+
+        val loopback = guide("port-in-use")
+        assertTrue(loopback.machineNeedsTrust)
+        assertNotNull(setup("claude-code", loopback, AgentLocation.MACHINE).trust)
+        assertFalse("Only freeing the port is something to wait for", guide("off").machineNeedsTrust)
+        assertFalse("Nothing stands in", AgentConnectGuide(oauth(entry(OWN), thisComputer = AccessOAuthAddresses.ThisComputer("port-in-use"))).machineNeedsTrust)
+        assertEquals(AgentBlock.Certificate(selfSigned = false), setup("claude-code", guide("off", names = false), AgentLocation.MACHINE).block)
     }
 
     @Test fun an_address_is_quoted_before_it_reaches_a_shell() {

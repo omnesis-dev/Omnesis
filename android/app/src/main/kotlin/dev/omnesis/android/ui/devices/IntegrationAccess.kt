@@ -13,6 +13,7 @@ import dev.omnesis.android.transport.dto.AccessLevelSummary
 import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.MAX_ACCESS_NAME_LENGTH
+import dev.omnesis.android.transport.dto.PairingCertificatePin
 import dev.omnesis.android.ui.access.AccessLevelPickRow
 import dev.omnesis.android.ui.access.AgentCopyRow
 import dev.omnesis.android.ui.access.levelsForIntegrations
@@ -45,16 +46,13 @@ class IntegrationAccess(
     val onChange: (DeviceRecord) -> Unit = {},
 )
 
-/** The two ways an integration's machine turns its code into a token: with the Omnesis CLI, then without it. */
-internal fun integrationRedeemCommands(gatewayUrl: String, pairingCode: String): Pair<String, String> {
-    val origin = gatewayUrl.trimEnd('/')
-    return "omnesis devices redeem $pairingCode --gateway-url $origin --save ~/.config/omnesis/integration.token" to
-        """
-        curl -X POST $origin/devices/pair \
-          -H 'Content-Type: application/json' \
-          -d '{"pairingCode":"$pairingCode","kind":"integration"}'
-        """.trimIndent()
-}
+/**
+ * The two ways an integration's machine turns its code into a token: with the Omnesis CLI, then without it where
+ * [redeemByCurl] has a safe command.
+ */
+internal fun integrationRedeemCommands(gatewayUrl: String, pairingCode: String, pin: PairingCertificatePin? = null): Pair<String, String?> =
+    "omnesis devices redeem $pairingCode --gateway-url ${gatewayUrl.trimEnd('/')} --save ~/.config/omnesis/integration.token${trustFlag(pin)}" to
+        redeemByCurl(gatewayUrl, """{"pairingCode":"$pairingCode","kind":"integration"}""", pin)
 
 /** The two things an integration's code is made with: its name, and the access level its questions are answered under. */
 @Composable
@@ -80,15 +78,16 @@ internal fun IntegrationPairFields(request: DevicePairingRequest, overview: Acce
 
 /** What to run where the integration runs, and the access level it answers under. */
 @Composable
-internal fun IntegrationRedeemSteps(gatewayUrl: String, pairingCode: String, levelName: String?, repaired: Boolean) {
-    val (cli, http) = integrationRedeemCommands(gatewayUrl, pairingCode)
+internal fun IntegrationRedeemSteps(gatewayUrl: String, pairingCode: String, levelName: String?, repaired: Boolean, pin: PairingCertificatePin? = null) {
+    val (cli, http) = integrationRedeemCommands(gatewayUrl, pairingCode, pin)
     val outcome = when {
         levelName == null -> stringResource(R.string.pair_level_missing)
         repaired -> stringResource(R.string.access_pair_level_kept, levelName)
         else -> stringResource(R.string.access_pair_level_used, levelName)
     }
-    PairingStepGroup(stringResource(R.string.pair_integration_redeem)) { AgentCopyRow(cli) }
-    PairingStepGroup(stringResource(R.string.pair_integration_http), outcome) { AgentCopyRow(http) }
+    val note = pinNote(pin)?.show()
+    PairingStepGroup(stringResource(R.string.pair_integration_redeem), if (http == null) listOfNotNull(note, outcome).joinToString("\n\n") else note) { AgentCopyRow(cli) }
+    http?.let { PairingStepGroup(stringResource(R.string.pair_integration_http), outcome) { AgentCopyRow(it) } }
 }
 
 /** An integration's access level on its device's page, and the way to change it. */

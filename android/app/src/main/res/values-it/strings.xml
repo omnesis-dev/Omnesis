@@ -795,6 +795,8 @@
     <string name="access_guide_block_trusted_remedy">Assegna al gateway un certificato Tailscale o usa un tuo dominio.</string>
     <string name="access_guide_block_unknown_authority">%1$s accetta solo un certificato di un’autorità di cui si fida.</string>
     <string name="access_guide_block_untrusted">Il certificato di questo gateway non è attendibile pubblicamente.</string>
+    <string name="access_guide_block_unnamed">%1$s rifiuta di connettersi a questo indirizzo.</string>
+    <string name="access_guide_block_unnamed_detail">Il certificato del gateway non include %1$s.</string>
     <string name="access_guide_cannot_use">%1$s si connette tramite Internet, quindi non può usare questo indirizzo.</string>
     <string name="access_guide_cannot_use_short">Non può usare questo indirizzo</string>
     <string name="access_guide_certificate_failed">Impossibile leggere il certificato.</string>
@@ -835,7 +837,7 @@
     <string name="access_guide_home_replaces_authorities">La sua impostazione per fidarsi di un altro certificato potrebbe sostituire le autorità di cui si fida già e tagliarlo fuori dal proprio servizio, quindi Omnesis non la offre ancora per un altro computer.</string>
     <string name="access_guide_home_self_signed">Non può fidarsi di un certificato autofirmato, che è ciò che questo gateway serve lì.</string>
     <string name="access_guide_home_trust">Il computer dell’agente deve fidarsi del certificato di questo gateway.</string>
-    <string name="access_guide_home_unknown_authority">Si fida solo di un certificato di un\'autorità che conosce, e quello servito lì da questo gateway non lo è.</string>
+    <string name="access_guide_home_unknown_authority">Accetta solo un certificato che un\'autorità che conosce ha emesso per l\'indirizzo a cui si connette, e questo gateway non ne ha uno per i suoi indirizzi sulla rete domestica.</string>
     <string name="access_guide_install_plugin">Installa il plugin (consigliato)</string>
     <string name="access_guide_location_away">Altrove</string>
     <string name="access_guide_location_away_detail">Un’altra rete, o un’app ospitata come ChatGPT.</string>
@@ -845,6 +847,7 @@
     <string name="access_guide_location_machine_detail">Dove gira questo gateway.</string>
     <string name="access_guide_machine_container">Questo gateway gira in un container, quindi l’indirizzo che non richiede certificato non è disponibile.</string>
     <string name="access_guide_machine_failed">L’indirizzo che non richiede certificato non è partito sulla porta %1$s. Il log del gateway dice perché. Si sposta con gateway.localMcp.port nella sua configurazione.</string>
+    <string name="access_guide_machine_needs_trust">Fino ad allora questo indirizzo richiede un passaggio per il certificato che non tutti gli agenti supportano.</string>
     <string name="access_guide_machine_none">Nessun indirizzo per il computer del gateway risponde al momento.</string>
     <string name="access_guide_machine_off">L’indirizzo che non richiede certificato è disattivato da gateway.localMcp.enabled nella configurazione del gateway.</string>
     <string name="access_guide_machine_only">Solo i programmi sul computer del gateway possono usare questo indirizzo, e non richiede alcun passaggio per il certificato.</string>
@@ -871,12 +874,16 @@
     <string name="access_guide_tailnet_only">Questo indirizzo risponde solo sulla tua rete Tailscale.</string>
     <string name="access_guide_tailscale_refused">Tailscale non consente ancora che questo indirizzo sia pubblico.</string>
     <string name="access_guide_tailscale_starting">L’accesso pubblico a questo indirizzo è ancora in apertura.</string>
+    <string name="access_guide_tailscale_to_connect">Prima collega Tailscale sul computer che esegue %1$s: questo indirizzo risponde solo sulla tua rete Tailscale.</string>
+    <string name="access_guide_tailscale_to_pair">Prima collega Tailscale sul computer che esegue %1$s: questo indirizzo abbina una macchina solo sulla tua rete Tailscale.</string>
     <string name="access_guide_trust_authority">Questa è l\'autorità mkcert del computer di questo gateway: un computer che si fida di essa si fida anche di ogni altro certificato creato lì con essa, quindi tienila solo su computer tuoi.</string>
     <string name="access_guide_trust_docs">Fidarsi del certificato del gateway</string>
     <string name="access_guide_trust_first">Prima considera attendibile il certificato di questo gateway</string>
     <string name="access_guide_trust_save">Salvalo nella tua cartella home come %1$s sul computer su cui gira %2$s, poi:</string>
     <string name="access_guide_trust_share">Condividi il certificato</string>
     <string name="access_guide_trust_variable">Assicurati che %1$s sia impostata dove gira %2$s.</string>
+    <string name="access_guide_unnamed_elsewhere">Scegli %1$s per usare un indirizzo incluso nel certificato.</string>
+    <string name="access_guide_unnamed_fix">Dai al gateway un certificato che includa questo indirizzo</string>
     <string name="access_guide_where">Dove gira l\'agente?</string>
     <string name="access_guide_setup">Configura l’agente</string>
     <string name="access_guide_no_address">Gli agenti hanno bisogno di un indirizzo a cui raggiungere questo gateway. Configurane uno in Connettività.</string>
@@ -2219,7 +2226,7 @@
     <string name="pair_step_browser">Nell’estensione del browser Omnesis, apri Opzioni e inserisci questo indirizzo del gateway e il codice di abbinamento:</string>
     <string name="pair_step_browser_note">L’estensione salva da sola il proprio accesso. Per installarla, apri Fonti e scegli Aggiungi fonte.</string>
     <string name="pair_step_collector_fresh">Su un computer senza Omnesis, questo lo installa e inizia a raccogliere lì. Inserisci il codice quando viene richiesto:</string>
-    <string name="pair_step_collector_fingerprint">Per verificare il gateway invece di fidarti a prima vista, aggiungi %1$s con l’impronta del suo certificato. Il gateway ha mostrato l’intera riga durante l’installazione.</string>
+    <string name="pair_step_pin_note">%1$s contiene l\'impronta del certificato di questo gateway, così il comando si connette solo a questo gateway.</string>
     <string name="pair_step_collector_cli">Su un computer che ha già Omnesis, esegui invece questo:</string>
     <string name="pair_step_portal">Apri il portale sul nuovo dispositivo e incolla il codice di abbinamento nella pagina di accesso:</string>
     <string name="pair_step_portal_note">Il browser resta poi connesso.</string>
@@ -2283,6 +2290,7 @@
     <string name="pair_address_failed">Impossibile preparare l’indirizzo: %1$s</string>
     <string name="pair_no_address_qr">Nessun indirizzo di questo gateway è utilizzabile da questo dispositivo, quindi non c’è un codice QR da scansionare.</string>
     <string name="pair_no_address">Nessun indirizzo di questo gateway è utilizzabile da questo dispositivo.</string>
+    <string name="pair_no_address_command">Nessuno degli indirizzi di questo gateway funzionerebbe per questo dispositivo, quindi non c\'è un comando da eseguire.</string>
     <string name="pair_refused">Non offerto per questo dispositivo</string>
     <string name="pair_finding">Ricerca degli indirizzi utilizzabili da questo dispositivo…</string>
     <string name="pair_scan_on">Scansionalo con l’app Omnesis su %1$s.</string>

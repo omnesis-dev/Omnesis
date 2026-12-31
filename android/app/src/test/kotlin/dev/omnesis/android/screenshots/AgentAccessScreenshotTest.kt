@@ -96,6 +96,28 @@ class AgentAccessScreenshotTest {
     @Test @Config(qualifiers = TALL) fun setupOpenClawCodeDark() = connect("setup_openclaw_code", true, paired())
     @Test @Config(qualifiers = TALL) fun setupOpenClawCodeLight() = connect("setup_openclaw_code", false, paired())
 
+    @Test fun setupOpenClawUnnamedDark() = connect("setup_openclaw_unnamed", true, unnamed())
+    @Test fun setupOpenClawUnnamedLight() = connect("setup_openclaw_unnamed", false, unnamed())
+    @Test @Config(qualifiers = TALL) fun setupHermesTailscaleDark() = connect("setup_hermes_tailscale", true, onTailnet().copy(agentId = "hermes", pairing = AgentPairingState(loaded = true)))
+    @Test @Config(qualifiers = TALL) fun setupHermesTailscaleLight() = connect("setup_hermes_tailscale", false, onTailnet().copy(agentId = "hermes", pairing = AgentPairingState(loaded = true)))
+    @Test @Config(qualifiers = TALL) fun guideMachinePortInUseDark() = connect("guide_machine_port_in_use", true, portInUse())
+    @Test @Config(qualifiers = TALL) fun guideMachinePortInUseLight() = connect("guide_machine_port_in_use", false, portInUse())
+
+    private fun reading(oauth: AccessOAuthAddresses, location: AgentLocation) =
+        AgentConnectState().read(fixtures.overview.copy(oauth = oauth)).copy(location = location)
+
+    /** The only address there is, which the gateway's certificate does not name. */
+    private fun unnamed() = AccessOAuthAddresses.Resource("https://192.0.2.20:7600/mcp", servedByGateway = true, direct = true, publiclyTrusted = false, namesAddress = false)
+        .let { reading(AccessOAuthAddresses(it.resource, resources = listOf(it)), AgentLocation.AWAY).copy(agentId = "openclaw") }
+
+    private fun onTailnet() = AccessOAuthAddresses.Resource(
+        "https://studio.example-net.ts.net:7600/mcp", servedByGateway = true, direct = true, publiclyTrusted = true, tailscaleHost = "private", pairsOnTailnetOnly = true,
+    ).let { reading(AccessOAuthAddresses(it.resource, resources = listOf(it), thisComputer = AccessOAuthAddresses.ThisComputer("off")), AgentLocation.AWAY) }
+
+    private fun portInUse() = reading(
+        fixtures.addresses().copy(thisComputer = AccessOAuthAddresses.ThisComputer("port-in-use", port = 7601, gatewayUrl = "https://localhost:7600")), AgentLocation.MACHINE,
+    )
+
     private fun paired() = guide(AgentLocation.AWAY).copy(agentId = "openclaw", pairing = AgentPairingState(
         loaded = true, devices = listOf(DeviceRecord("device-1", "Studio Desktop", "agent", online = true)),
         target = AgentPairingState.Target.Another, pending = PendingPairing("FICTION-2486", 1_893_456_000_000),

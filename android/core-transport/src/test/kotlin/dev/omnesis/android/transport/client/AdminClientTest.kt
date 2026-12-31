@@ -952,6 +952,23 @@ class AdminClientTest {
     }
 
     @Test
+    fun a_pairing_address_carries_what_a_command_needs_to_trust_it() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"platform":null,"recommendedUrl":null,"addresses":[
+                  {"gatewayUrl":"https://a.example","host":"a.example","label":"A","usable":true},
+                  {"gatewayUrl":"https://b.example","host":"b.example","label":"B","usable":true,"certificatePin":{"fingerprint":"sha256:AA:BB"}},
+                  {"gatewayUrl":"https://c.example","host":"c.example","label":"C","usable":true,"certificatePin":{"fingerprint":"sha256:AA:BB","publicKey":"sha256//Zm9v","later":1}}]}""",
+            ),
+        )
+        val pins = client().pairAddresses("7K3M-9QX2").usable.map { it.certificatePin }
+        assertEquals(null, pins[0])
+        assertEquals("sha256:AA:BB", pins[1]?.fingerprint)
+        assertEquals(null, pins[1]?.publicKey)
+        assertEquals("sha256//Zm9v", pins[2]?.publicKey)
+    }
+
+    @Test
     fun model_overview_decodes_inference_catalog_and_installed() = runTest {
         server.enqueue(
             MockResponse().setBody(

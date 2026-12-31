@@ -117,10 +117,19 @@ internal data class AgentAddress(val resource: String, val kind: Kind) {
 }
 
 /** An address a managed integration's machine pairs against. */
-internal data class AgentHarnessAddress(val gatewayUrl: String, val servedByGateway: Boolean, val direct: Boolean) {
-    constructor(entry: AccessOAuthAddresses.Resource) : this(gatewayUrlOf(entry.resource), entry.servedByGateway == true, entry.direct == true)
+internal data class AgentHarnessAddress(
+    val gatewayUrl: String, val servedByGateway: Boolean, val direct: Boolean,
+    /** Whether the certificate there names the address: the machine refuses one that does not, pinned or not. */
+    val named: Boolean = true,
+    /** Whether the machine has to be on the owner's Tailscale network to pair there. */
+    val tailnetOnly: Boolean = false,
+) {
+    constructor(entry: AccessOAuthAddresses.Resource) : this(
+        gatewayUrlOf(entry.resource), entry.servedByGateway == true, entry.direct == true,
+        named = entry.namesAddress != false, tailnetOnly = entry.pairsOnTailnetOnly == true,
+    )
 
-    val rank: Int get() = (if (direct) 2 else 0) + (if (servedByGateway) 1 else 0)
+    val rank: Int get() = (if (named) 4 else 0) + (if (direct) 2 else 0) + (if (servedByGateway) 1 else 0)
 }
 
 /** Every address of one gateway, as the guide offers them by location. */
@@ -145,11 +154,20 @@ internal data class AgentConnectGuide(
     val homeAllowed: Boolean get() = oauth.homeNetwork?.allowed == true
 
     /**
-     * Whether the owner picks between the addresses away from home. With the gateway's own address alone there
-     * is one lead address and nothing to pick.
+     * Whether the owner picks between the addresses away from home: there is more than one, and an Omnesis or a
+     * Tailscale address among them. Otherwise there is one lead address and nothing to pick.
      */
     val awaySelectable: Boolean
-        get() = (relay.state != AgentRelayAddress.State.NONE || tailscale.state != AgentTailscaleDevice.State.NONE) && awayAddresses.size > 1
+        get() = awayAddresses.size > 1 && (
+            relay.state != AgentRelayAddress.State.NONE || tailscale.state != AgentTailscaleDevice.State.NONE ||
+                oauth.resources.orEmpty().any { it.tailscaleHost != null }
+            )
+
+    /** Whether some address away from home answers with a certificate that names it. */
+    val awayNamed: Boolean
+        get() = awayAddresses.any {
+            (it.kind !is AgentAddress.Kind.Relay || it.kind.state == AgentRelayAddress.State.READY) && namesAddress(AgentLocation.AWAY, it)
+        }
 
     /** Whether the machine address is the plain one, which presents no certificate. */
     val machineIsPlain: Boolean get() = oauth.thisComputer?.state == "listening" && oauth.thisComputer?.resource != null
@@ -167,6 +185,14 @@ internal data class AgentConnectGuide(
                 else -> accessWords(R.string.access_guide_machine_off)
             }
         }
+
+    /**
+     * Whether the address standing in for the plain one asks an agent to trust its certificate, which the owner
+     * is told where freeing the plain address's port would spare them that.
+     */
+    val machineNeedsTrust: Boolean
+        get() = oauth.thisComputer?.state == "port-in-use" &&
+            machineResource?.let { machineEntry(it).publiclyTrusted != true } == true
 
     fun addresses(location: AgentLocation): List<AgentAddress> = when (location) {
         AgentLocation.MACHINE -> listOfNotNull(machineResource?.let { AgentAddress(it, AgentAddress.Kind.Machine) })
@@ -190,19 +216,25 @@ internal data class AgentConnectGuide(
 
     /**
      * The addresses a managed integration's machine can pair against. The gateway's own listener comes first,
-     * then any address presenting its certificate, because the machine can check that one.
+     * then any address presenting its certificate, because the machine can check that one. An address its
+     * certificate does not name is left out while another would do.
      */
     fun harnessAddresses(location: AgentLocation, address: AgentAddress): List<AgentHarnessAddress> = when (location) {
         AgentLocation.MACHINE -> {
             val url = oauth.thisComputer?.gatewayUrl ?: gatewayUrlOf(address.resource)
-            if (url.startsWith("https:")) listOf(AgentHarnessAddress(url, servedByGateway = true, direct = true)) else emptyList()
+            if (!url.startsWith("https:")) emptyList()
+            else {
+                val entry = machineEntry("$url/mcp")
+                // The gateway's computer reaches its own Tailscale address whether or not another one could.
+                listOf(AgentHarnessAddress(entry).let { if (entry.tailscaleHost == null) it else it.copy(tailnetOnly = false) })
+            }
         }
         AgentLocation.HOME -> oauth.homeNetwork?.resources.orEmpty().filter { it.resource == address.resource }.map(::AgentHarnessAddress)
         AgentLocation.AWAY -> {
             // Best first, and in the gateway's order where two are as good.
             val ranked = oauth.authorized.map(::AgentHarnessAddress).sortedByDescending { it.rank }
             val picked = ranked.filter { it.gatewayUrl == gatewayUrlOf(address.resource) }
-            if (awaySelectable && picked.isNotEmpty()) picked else ranked
+            if (awaySelectable && picked.isNotEmpty()) picked else ranked.filter { it.named }.ifEmpty { ranked }
         }
     }
 
@@ -211,10 +243,19 @@ internal data class AgentConnectGuide(
         AgentLocation.AWAY -> entry(address.resource)
         AgentLocation.HOME -> oauth.homeNetwork?.resources?.firstOrNull { it.resource == address.resource }
         AgentLocation.MACHINE ->
-            if (machineIsPlain) null
-            // No public authority vouches for a loopback name.
-            else entry(address.resource) ?: AccessOAuthAddresses.Resource(address.resource, servedByGateway = true, direct = true, publiclyTrusted = false)
+            if (machineIsPlain) null else machineEntry(address.resource)
     }
+
+    /** Whether the certificate at an address names it. Only an explicit no counts: an older gateway does not say. */
+    fun namesAddress(location: AgentLocation, address: AgentAddress): Boolean = presented(location, address)?.namesAddress != false
+
+    /**
+     * What an address for agents on the gateway's computer presents: as the gateway found it where it lists the
+     * address; otherwise it is a loopback one, which no public authority vouches for.
+     */
+    private fun machineEntry(resource: String) = entry(resource) ?: AccessOAuthAddresses.Resource(
+        resource, servedByGateway = true, direct = true, publiclyTrusted = false, namesAddress = oauth.thisComputer?.namesAddress,
+    )
 
     private fun entry(resource: String) = oauth.resources?.firstOrNull { it.resource == resource || sameAddress(it.resource, resource) }
 
@@ -247,6 +288,9 @@ private fun uriOf(value: String?): URI? = value?.let { runCatching { URI(it) }.g
 
 /** The port an address names when it is not the standard one. */
 internal fun customPort(resource: String): Int? = uriOf(resource)?.port?.takeIf { it != -1 && it != 443 }
+
+/** The host an address names, with its port when it is not the standard one. */
+internal fun authorityOf(url: String): String = uriOf(url)?.let { uri -> uri.host.orEmpty() + (customPort(url)?.let { ":$it" } ?: "") }.orEmpty()
 
 private fun hostOf(resource: String): String? = uriOf(resource)?.host?.lowercase()?.removeSurrounding("[", "]")
 

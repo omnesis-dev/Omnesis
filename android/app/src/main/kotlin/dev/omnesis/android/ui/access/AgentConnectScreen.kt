@@ -144,7 +144,8 @@ private fun AgentAddressGroup(state: AgentConnectState, actions: AgentConnectAct
         else -> R.string.access_guide_machine_none
     }
     val footer = if (missing == null && guide != null && state.location == AgentLocation.MACHINE) {
-        (guide.machineProblem ?: accessWords(R.string.access_guide_machine_only)).text()
+        val standing = (guide.machineProblem ?: accessWords(R.string.access_guide_machine_only)).text()
+        if (guide.machineNeedsTrust) standing + " " + stringResource(R.string.access_guide_machine_needs_trust) else standing
     } else null
     GroupedSection(stringResource(R.string.access_guide_address), footer) {
         when {
@@ -202,6 +203,7 @@ private fun AgentSetupPage(state: AgentConnectState, actions: AgentConnectAction
         val block = setup.block
         if (block != null) BlockedGroup(block, setup.name, onConnectivity)
         else {
+            setup.tailscale?.let { GroupedSection { NoteRow(it.text()) } }
             setup.trust?.let { TrustGroup(it, setup.name, state, actions) }
             if (setup.pairs) AgentPairingGroups(setup.name, state, actions)
             CommandsGroup(setup, state.address?.resource)
@@ -225,13 +227,17 @@ private fun BlockedGroup(block: AgentBlock, name: String, onConnectivity: () -> 
         NoteRow(lines.first().text(), Tone.WARNING)
         NoteRow(lines.drop(1).map { it.text() }.joinToString("\n\n"), joined = true)
         if (lines.last() == accessWords(R.string.access_guide_publish)) ConnectivityRow(onConnectivity)
+        if ((block as? AgentBlock.Unnamed)?.remedy == AgentBlock.UnnamedRemedy.CERTIFICATE) DocsLinkRow(stringResource(R.string.access_guide_unnamed_fix), CERTIFICATE_DOCS)
     }
 }
 
 @Composable
-private fun DocsRow(label: String, anchor: String) {
+private fun DocsRow(label: String, anchor: String) = DocsLinkRow(label, connectDocs(anchor))
+
+@Composable
+private fun DocsLinkRow(label: String, url: String) {
     val uris = LocalUriHandler.current
-    ActionRow(label, icon = Icons.AutoMirrored.Outlined.OpenInNew) { runCatching { uris.openUri(connectDocs(anchor)) } }
+    ActionRow(label, icon = Icons.AutoMirrored.Outlined.OpenInNew) { runCatching { uris.openUri(url) } }
 }
 
 /** What to run or paste, in order; or one of several ways, picked first. */
