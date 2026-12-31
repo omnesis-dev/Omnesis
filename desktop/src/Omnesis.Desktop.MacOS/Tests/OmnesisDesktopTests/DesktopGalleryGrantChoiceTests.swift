@@ -8,7 +8,7 @@ import XCTest
 
 /// Pictures of the choice between a connection, an access level and new permissions for an assistant that asks to connect.
 @MainActor
-final class DesktopGalleryConnectionChoiceTests: XCTestCase {
+final class DesktopGalleryGrantChoiceTests: XCTestCase {
     private typealias Access = DesktopGalleryAccess
 
     private static let decision = "POST /admin/access/authorizations/approval-1/decision"
@@ -47,7 +47,7 @@ final class DesktopGalleryConnectionChoiceTests: XCTestCase {
         }
         let authorization = Access.authorization(requiresAnswer: true, proposal: Access.proposal("new-level", matches: false))
         try await photograph("use-level-unfit", authorization, levels: [Access.everyday, Self.reading]) { page, _ in
-            try await page.shows(DesktopConnectionChoice.needsAnswer)
+            try await page.shows(DesktopGrantChoice.needsAnswer)
             try await page.reveal("connection-access")
         }
     }

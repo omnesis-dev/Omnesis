@@ -7,7 +7,7 @@ import Foundation
 import XCTest
 
 @MainActor
-final class DesktopConnectionChoiceTests: XCTestCase {
+final class DesktopGrantChoiceTests: XCTestCase {
     private typealias Access = DesktopGalleryAccess
 
     private func decode<T: Decodable>(_ type: T.Type, _ reply: PortalFixture.Reply) throws -> T {
@@ -24,11 +24,11 @@ final class DesktopConnectionChoiceTests: XCTestCase {
         requiresAnswer: Bool = false,
         in overview: AccessOverview
     ) throws
-        -> DesktopConnectionChoice {
+        -> DesktopGrantChoice {
         let found = try decode(
             AccessAuthorizationLookupEnvelope.self, Access.authorization(proposal: Access.proposal(recommended))
         )
-        return try DesktopConnectionChoice(XCTUnwrap(found.connection), requiresAnswer: requiresAnswer, overview: overview)
+        return try DesktopGrantChoice(XCTUnwrap(found.connection), requiresAnswer: requiresAnswer, overview: overview)
     }
 
     func testItStartsFromWhatTheLibrarySuggests() throws {
@@ -60,7 +60,7 @@ final class DesktopConnectionChoiceTests: XCTestCase {
 
     func testWhatStandsInTheWay() throws {
         let known = try overview()
-        func problem(_ choice: DesktopConnectionChoice) -> String? {
+        func problem(_ choice: DesktopGrantChoice) -> String? {
             choice.problem(requiresAnswer: false, overview: known)
         }
         var choice = try choice("replace", in: known)
@@ -81,17 +81,17 @@ final class DesktopConnectionChoiceTests: XCTestCase {
 
     func testAnAssistantThatAsksNeedsALevelThatAnswers() {
         let reading: [AccessGrantRule] = [.direct(sources: .init(mode: .all, sourceIds: []), scopePolicies: [])]
-        XCTAssertFalse(DesktopConnectionChoice.fits(reading, requiresAnswer: true))
-        XCTAssertTrue(DesktopConnectionChoice.fits(reading, requiresAnswer: false))
+        XCTAssertFalse(DesktopGrantChoice.fits(reading, requiresAnswer: true))
+        XCTAssertTrue(DesktopGrantChoice.fits(reading, requiresAnswer: false))
     }
 
     func testOnlyAChangedChoiceIsReadAgain() {
         let stale = GatewayClient.Error.serverError(status: 409, body: #"{"error":"stale-level-revision"}"#)
         let taken = GatewayClient.Error.serverError(status: 409, body: #"{"error":"level-name-taken"}"#)
-        XCTAssertTrue(DesktopConnectionChoice.isStale(stale))
-        XCTAssertFalse(DesktopConnectionChoice.isStale(taken))
-        XCTAssertEqual(DesktopConnectionChoice.refusal(taken), "An access level already uses this name. Choose another.")
-        XCTAssertNil(DesktopConnectionChoice.refusal(URLError(.timedOut)))
+        XCTAssertTrue(DesktopGrantChoice.isStale(stale))
+        XCTAssertFalse(DesktopGrantChoice.isStale(taken))
+        XCTAssertEqual(DesktopGrantChoice.refusal(taken), "An access level already uses this name. Choose another.")
+        XCTAssertNil(DesktopGrantChoice.refusal(URLError(.timedOut)))
     }
 
     func testAKnownLevelIsAllowedWithoutChoosingSources() async throws {

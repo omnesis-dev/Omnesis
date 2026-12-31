@@ -32,7 +32,7 @@
       "OmnesisDesktop/Connections*.swift",
       "OmnesisDesktop/DesktopAgentJoin.swift",
       "OmnesisDesktop/DesktopAssistant*.swift",
-      "OmnesisDesktop/DesktopConnectionChoice.swift",
+      "OmnesisDesktop/DesktopGrantChoice.swift",
       "OmnesisDesktop/DesktopGrantDraft.swift"
     ],
     "linux-windows": ["screens/assistants/"]

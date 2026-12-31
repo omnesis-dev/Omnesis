@@ -575,7 +575,7 @@ struct DesktopAssistantConsentForm: View {
                 }
             }
             if envelope.connection != nil {
-                DesktopConnectionChoiceForm(
+                DesktopGrantChoiceForm(
                     choice: $authorization.choice, requiresAnswer: envelope.request.requiresAnswer, overview: overview
                 )
             }

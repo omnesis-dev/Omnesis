@@ -442,7 +442,7 @@ final class DesktopAgentAuthorization {
     var watches: AccessWatchApproval = .off
     var policyFamilyId = ""
     /// Where its permissions come from, for a request whose library lets the owner choose.
-    var choice = DesktopConnectionChoice()
+    var choice = DesktopGrantChoice()
     var failure: String?
     /// The last approval was refused because what the owner was shown has changed since.
     private(set) var stale = false
@@ -467,7 +467,7 @@ final class DesktopAgentAuthorization {
         agentAppApprovals = nil
         watches = .off
         policyFamilyId = ""
-        choice = DesktopConnectionChoice()
+        choice = DesktopGrantChoice()
         decision = nil
         failure = nil
         stale = false
@@ -547,7 +547,7 @@ final class DesktopAgentAuthorization {
             allowAnswers = true
             allowDirect = false
             if let proposal = found.connection {
-                choice = DesktopConnectionChoice(proposal, requiresAnswer: found.request.requiresAnswer, overview: overview)
+                choice = DesktopGrantChoice(proposal, requiresAnswer: found.request.requiresAnswer, overview: overview)
             }
         } catch {
             if isCurrent(identity, code: enteredCode, context: context) {
@@ -657,8 +657,8 @@ final class DesktopAgentAuthorization {
             self.decision = approve ? .approved : .denied
         } catch {
             if isCurrent(identity, code: enteredCode, context: context) {
-                stale = DesktopConnectionChoice.isStale(error)
-                failure = DesktopConnectionChoice.refusal(error)
+                stale = DesktopGrantChoice.isStale(error)
+                failure = DesktopGrantChoice.refusal(error)
                     ?? connectionFailureMessage(error, fallback: "This connection could not be saved. Try again.")
             }
         }

@@ -51,6 +51,7 @@ private struct DesktopDevicePageView: View {
 }
 
 /// What a device's request says about it, in words.
+@MainActor
 enum DesktopDeviceRequestCopy {
     static func icon(_ request: GatewayPairingApprovalRequest, size: CGFloat) -> AnyView {
         AnyView(DesktopIdentityIcon(art: DesktopDeviceIcon.art(kind: request.kind, name: request.name), size: size))

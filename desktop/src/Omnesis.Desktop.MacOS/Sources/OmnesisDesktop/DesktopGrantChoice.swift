@@ -26,7 +26,7 @@ struct DesktopReplaceableConnection: Identifiable, Equatable {
 }
 
 /// Where the permissions of an assistant that asks to connect come from, in a library that lets the owner choose.
-struct DesktopConnectionChoice: Equatable {
+struct DesktopGrantChoice: Equatable {
     enum Access: Hashable {
         /// Those of a connection it takes over.
         case replace
@@ -117,8 +117,8 @@ struct DesktopConnectionChoice: Equatable {
 }
 
 /// The choice of a connection, an access level or new permissions, and what the chosen one may do.
-struct DesktopConnectionChoiceForm: View {
-    @Binding var choice: DesktopConnectionChoice
+struct DesktopGrantChoiceForm: View {
+    @Binding var choice: DesktopGrantChoice
     let requiresAnswer: Bool
     let overview: AccessOverview
     @Environment(DesktopStore.self) private var store
@@ -163,21 +163,21 @@ struct DesktopConnectionChoiceForm: View {
         .desktopPage(item: $openedPolicy) { DesktopPrivacyPolicyView(familyId: $0.id, name: $0.name).environment(store) }
     }
 
-    private var choices: [DesktopRadioChoice<DesktopConnectionChoice.Access>] {
+    private var choices: [DesktopRadioChoice<DesktopGrantChoice.Access>] {
         let replace = DesktopRadioChoice(
-            value: DesktopConnectionChoice.Access.replace, title: "The same as a connection you already have",
+            value: DesktopGrantChoice.Access.replace, title: "The same as a connection you already have",
             detail: "For an assistant that is signing in again."
         )
         let levels = overview.levels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }.map { level in
-            let fits = DesktopConnectionChoice.fits(level.rules, requiresAnswer: requiresAnswer)
+            let fits = DesktopGrantChoice.fits(level.rules, requiresAnswer: requiresAnswer)
             return DesktopRadioChoice(
-                value: DesktopConnectionChoice.Access.level(level.id), title: level.name,
-                detail: fits ? "Access level · \(DesktopLevelEditor.usage(level))" : DesktopConnectionChoice.needsAnswer,
+                value: DesktopGrantChoice.Access.level(level.id), title: level.name,
+                detail: fits ? "Access level · \(DesktopLevelEditor.usage(level))" : DesktopGrantChoice.needsAnswer,
                 available: fits
             )
         }
         let new = DesktopRadioChoice(
-            value: DesktopConnectionChoice.Access.new, title: "A new access level", detail: "Choose its permissions here."
+            value: DesktopGrantChoice.Access.new, title: "A new access level", detail: "Choose its permissions here."
         )
         return (connections.isEmpty ? [] : [replace]) + levels + [new]
     }
