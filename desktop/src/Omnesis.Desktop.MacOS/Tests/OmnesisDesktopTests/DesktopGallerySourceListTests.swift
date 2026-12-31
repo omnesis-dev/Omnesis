@@ -131,6 +131,7 @@ final class DesktopGallerySourceListTests: XCTestCase {
         } prepare: { page, _ in
             try await page.shows("1 source needs you")
             try await page.shows(id: "source-problem-mail:maya")
+            try await page.shows(id: "source-problem-try")
         }
     }
 
@@ -152,6 +153,26 @@ final class DesktopGallerySourceListTests: XCTestCase {
         } prepare: { page, _ in
             try await page.shows("2 sources need you")
             try await page.shows("Sign in to Calendar again")
+        }
+    }
+
+    func testASignInRunsOutSoon() async throws {
+        try await photographList(
+            "list-sign-in-soon", [Gallery.report("mail:maya", "auth-expiring"), Gallery.report("notes:local")],
+            says: "Omnesis still collects maya@example.com, and stops when the sign-in runs out."
+        )
+    }
+
+    func testOneAccountOfSeveralSourcesIsSignedInToOnce() async throws {
+        let kinds = [Gallery.mail(), Gallery.kind("calendar", "Calendar", ["hasAuthFlow": true, "provider": Gallery.example])]
+        let sources = ["mail", "calendar"].map { Gallery.source("\($0):maya", account: "maya@example.com") }
+        try await Gallery.photograph("list-sign-in-shared") {
+            try await Gallery.library(kinds: kinds, sources: sources, reports: sources.compactMap { $0["id"] as? String }.map {
+                Gallery.report($0, "needs-auth", ago: 86400, ["providerId": "example:maya@example.com"])
+            })
+        } prepare: { page, _ in
+            try await page.shows("2 sources need you")
+            try await page.shows("Omnesis can’t collect Calendar and Mail until you do.")
         }
     }
 
@@ -256,6 +277,17 @@ final class DesktopGallerySourceListTests: XCTestCase {
         }
     }
 
+    func testNoComputerCollectsWhatIsLeft() async throws {
+        try await Gallery.photograph("uses-history") {
+            try await Gallery.library(
+                kinds: [Gallery.kind("notes", "Notes", on: [])], sources: [Gallery.source("notes:local", on: [], ["archived": true])],
+                devices: [], mode: "joined", collecting: false
+            )
+        } prepare: { page, _ in
+            try await page.shows("No computer collects these sources any more. What they collected stays searchable.")
+        }
+    }
+
     func testRecentItems() async throws {
         try await Gallery.photograph("recent") {
             try await Gallery.library(
@@ -268,6 +300,12 @@ final class DesktopGallerySourceListTests: XCTestCase {
             try await page.choose("Recent Items", from: "source-actions-notes:local")
             try await page.shows("Trail notes")
         }
+        try await photographNotes("recent-unavailable", [
+            "GET /sources/notes:local/recent": .status(503, #"{"error":"unavailable"}"#),
+        ]) { page in
+            try await page.choose("Recent Items", from: "source-actions-notes:local")
+            try await page.shows(id: "source-recent-unavailable")
+        }
     }
 
     // MARK: Commands
@@ -279,6 +317,14 @@ final class DesktopGallerySourceListTests: XCTestCase {
         )]) { page in
             try await page.choose("Collect Now", from: "source-actions-notes:local")
             try await page.shows("Couldn’t collect Notes now")
+        }
+        try await photographNotes("command-closed", ["POST /admin/sources/notes:local/sync": .status(
+            500,
+            #"{"error":"unavailable"}"#
+        )]) { page in
+            try await page.choose("Collect Now", from: "source-actions-notes:local")
+            try await page.press("source-failure-close")
+            try await page.hides("Couldn’t collect Notes now")
         }
     }
 

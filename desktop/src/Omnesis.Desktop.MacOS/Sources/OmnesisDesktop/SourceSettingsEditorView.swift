@@ -5,7 +5,7 @@ import DesktopCore
 import Omnesis
 import SwiftUI
 
-/// The "Omnesis settings" section of a source's page: each setting the gateway offers for the source,
+/// The settings of a source's page: each one the gateway offers for the source, in a section for whose it is,
 /// where its value comes from and what changing it does. Edits stay drafts until Save; only Save and
 /// resync reads the source again. `saved` runs after a save that stored something.
 struct DesktopSourceSettingsEditorView: View {
@@ -14,32 +14,23 @@ struct DesktopSourceSettingsEditorView: View {
     var saved: () async -> Void = {}
 
     var body: some View {
-        let grouped = editor.group
-        if let group = grouped.group {
-            DesktopSection(title: group.title) {
-                SourceFieldGroup {
-                    hint(DesktopSourceSettingsEditor.sectionHint)
-                    if let note = editor.note { hint(note).accessibilityIdentifier("source-settings-omnesis-note") }
-                    let problems = editor.problems
-                    ForEach(group.fields) { field in
-                        DesktopSourceSettingRow(
-                            field: field,
-                            current: group.values[field.name],
-                            scope: group.scope,
-                            draft: editor.drafts[group.scope]?[field.name],
-                            problem: problems[group.scope]?[field.name],
-                            disabled: disabled || editor.saving
-                        ) { editor.edit(group.scope, field.name, $0) }
-                    }
-                    // An advanced setting with an unsaved edit stays in view, so the toggle that would hide it waits.
-                    if grouped.hidden > 0 || editor.showAdvanced,
-                       !(editor.view.map { SourceSettingsEditing.advancedDrafted(editor.drafts, settings: $0) } ?? false) {
-                        let title = editor.showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(grouped.hidden)
-                        Button(title.asButtonTitle) { editor.showAdvanced.toggle() }
-                        .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-settings-advanced")
-                    }
-                    if let banner = editor.banner { bannerView(banner) }
-                    if editor.hasDrafts { actions }
+        let grouped = editor.grouped
+        if editor.unsupported {
+            DesktopStatusCard(
+                kind: .off,
+                title: editor.askedElsewhere.isEmpty
+                    ? "These settings can’t be changed here yet" : "Some settings can’t be changed here yet",
+                message: "Update Omnesis on the computer that keeps your library first."
+            ).accessibilityIdentifier("source-settings-outdated")
+        } else if !grouped.groups.isEmpty {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                ForEach(grouped.groups) { group in
+                    section(
+                        group,
+                        first: group.id == grouped.groups.first?.id,
+                        last: group.id == grouped.groups.last?.id,
+                        hidden: grouped.hidden
+                    )
                 }
             }
             .accessibilityElement(children: .contain)
@@ -51,6 +42,37 @@ struct DesktopSourceSettingsEditorView: View {
                     .accessibilityIdentifier("source-settings-omnesis-error")
                 Button("Try Again") { Task { await editor.load() } }
                     .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-settings-omnesis-retry")
+            }
+        }
+    }
+
+    /// What saves every section stands in the last one.
+    private func section(_ group: SettingGroup, first: Bool, last: Bool, hidden: Int) -> some View {
+        DesktopSection(title: editor.title(of: group)) {
+            SourceFieldGroup {
+                if let about = editor.hint(for: group) { hint(about) }
+                if first, let note = editor.note { hint(note).accessibilityIdentifier("source-settings-omnesis-note") }
+                let problems = editor.problems
+                ForEach(group.fields) { field in
+                    DesktopSourceSettingRow(
+                        field: field,
+                        current: group.values[field.name],
+                        scope: group.scope,
+                        draft: editor.drafts[group.scope]?[field.name],
+                        problem: problems[group.scope]?[field.name],
+                        disabled: disabled || editor.saving,
+                        local: group.scope.deviceId.map { $0 == editor.localDeviceId } ?? false
+                    ) { editor.edit(group.scope, field.name, $0) }
+                }
+                // An advanced setting with an unsaved edit stays in view, so the toggle that would hide it waits.
+                if last, hidden > 0 || editor.showAdvanced,
+                   !(editor.view.map { SourceSettingsEditing.advancedDrafted(editor.drafts, settings: $0) } ?? false) {
+                    let title = editor.showAdvanced ? SourceSettingsCopy.hideAdvanced : SourceSettingsCopy.showAdvanced(hidden)
+                    Button(title.asButtonTitle) { editor.showAdvanced.toggle() }
+                        .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-settings-advanced")
+                }
+                if last, let banner = editor.banner { bannerView(banner) }
+                if last, editor.hasDrafts { actions }
             }
         }
     }
@@ -115,6 +137,8 @@ struct DesktopSourceSettingRow: View {
     let draft: SettingDraft?
     var problem: String?
     let disabled: Bool
+    /// The value is this Mac's own, so a path can be chosen on it.
+    var local = false
     let onDraft: (SettingDraft?) -> Void
 
     private typealias Editing = SourceSettingsEditing
@@ -139,7 +163,7 @@ struct DesktopSourceSettingRow: View {
             if let problem {
                 Label(problem, systemImage: "exclamationmark.circle").font(DesktopDesignTokens.Typography.metadata)
                     .foregroundStyle(DesktopTheme.danger).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("source-setting-problem-\(field.name)")
+                    .accessibilityIdentifier("source-setting-problem-\(key)")
             }
             if let help = field.help, !help.isEmpty {
                 Text(help).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
@@ -148,7 +172,19 @@ struct DesktopSourceSettingRow: View {
             meta
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("source-setting-\(field.name)")
+        .accessibilityIdentifier("source-setting-\(key)")
+    }
+
+    /// The same setting shows once for each device that keeps its own.
+    private var key: String {
+        field.name + (scope.deviceId.map { "-\($0)" } ?? "")
+    }
+
+    private func choose() {
+        let chosen = DesktopFilePanel.choose(DesktopFilePanel(purpose: .open(
+            files: field.mustExist != "directory", folders: field.mustExist != "file", multiple: false
+        )))
+        if let path = chosen.first?.path { set(.text(path)) }
     }
 
     @ViewBuilder private var input: some View {
@@ -171,15 +207,21 @@ struct DesktopSourceSettingRow: View {
                 TextEditor(text: textBinding).font(.system(size: 13, design: .monospaced))
                     .frame(minHeight: 64).desktopTextArea(invalid: problem != nil)
                     .accessibilityLabel(field.label).disabled(disabled)
-                    .accessibilityIdentifier("source-setting-input-\(field.name)")
+                    .accessibilityIdentifier("source-setting-input-\(key)")
             case "secret":
                 SecureField(placeholder, text: textBinding).desktopField(invalid: problem != nil)
                     .accessibilityLabel(field.label).disabled(disabled)
-                    .accessibilityIdentifier("source-setting-input-\(field.name)")
+                    .accessibilityIdentifier("source-setting-input-\(key)")
             default:
-                TextField(placeholder, text: textBinding).desktopField(invalid: problem != nil, short: field.takesShortValue)
-                    .accessibilityLabel(field.label).disabled(disabled)
-                    .accessibilityIdentifier("source-setting-input-\(field.name)")
+                HStack {
+                    TextField(placeholder, text: textBinding).desktopField(invalid: problem != nil, short: field.takesShortValue)
+                        .accessibilityLabel(field.label)
+                        .accessibilityIdentifier("source-setting-input-\(key)")
+                    if field.kind == "path", local {
+                        Button("Choose…", action: choose).buttonStyle(DesktopButtonStyle())
+                            .accessibilityIdentifier("source-choose-\(key)")
+                    }
+                }.disabled(disabled)
             }
         }
     }
@@ -191,7 +233,7 @@ struct DesktopSourceSettingRow: View {
                 .font(DesktopDesignTokens.Typography.caption)
                 .foregroundStyle(draft == nil ? DesktopTheme.tertiary : DesktopTheme.accent)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("source-setting-status-\(field.name)")
+                .accessibilityIdentifier("source-setting-status-\(key)")
             if Editing.isEditable(field) {
                 if draft != nil {
                     Button(SourceSettingsCopy.undo.asButtonTitle) { onDraft(nil) }.desktopTextLink().disabled(disabled)
@@ -199,7 +241,7 @@ struct DesktopSourceSettingRow: View {
                 } else if Editing.canReset(field, current: current, scope: scope) {
                     Button(SourceSettingsCopy.reset.asButtonTitle) { onDraft(.unset) }.desktopTextLink().disabled(disabled)
                         .font(DesktopDesignTokens.Typography.caption)
-                        .accessibilityIdentifier("source-setting-reset-\(field.name)")
+                        .accessibilityIdentifier("source-setting-reset-\(key)")
                 }
             }
         }

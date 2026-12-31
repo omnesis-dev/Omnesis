@@ -447,10 +447,11 @@ export class SourceScreen extends Screen {
     const report = known.find(({ deviceId }) => deviceId === id);
     const several = policy.members.length > 1;
     const here = hereOrThere(app, id) === "here";
-    const phone = isPhone(app.library.devices?.find((device) => device.id === id)?.kind ?? "");
+    const kind = app.library.devices?.find((device) => device.id === id)?.kind ?? "";
+    const phone = isPhone(kind);
     const menu: (MenuItem | false)[] = [
-      several &&
-        policy.canReadAgain && {
+      policy.readsAgainAlone &&
+        kind === "collector" && {
           id: "again",
           title: here ? "Read Again Here…" : "Read Again There…",
           symbol: "history",

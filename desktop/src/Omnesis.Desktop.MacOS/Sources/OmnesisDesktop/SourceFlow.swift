@@ -38,6 +38,14 @@ final class DesktopSourceFlow {
         }
     }
 
+    /// The values chosen under More settings, by name. One left alone has none.
+    var settings: [String: String] = [:] {
+        didSet { forgetProblems(oldValue, settings) }
+    }
+
+    /// Whether the selected computer applies settings while it adds a source.
+    private var appliesSettings = false
+
     var credentials: [String: String] = [:] {
         didSet { forgetProblems(oldValue, credentials) }
     }
@@ -93,6 +101,11 @@ final class DesktopSourceFlow {
     var notices: [AuthSnapshot.Notice] = []
     var pendingMove: DesktopSourceSettingsSnapshot?
     var keptPausedAfterMove = false
+    /// It finished by moving a source here and added none.
+    var moved: Bool {
+        complete && addedAccounts.isEmpty && (movingSource != nil || !moveAttemptedAccounts.isEmpty)
+    }
+
     /// The accounts this setup brought into the library.
     var addedAccounts: [String] = []
     /// The accounts that were there before and are collected with a new sign-in.
@@ -178,6 +191,24 @@ final class DesktopSourceFlow {
         try check(current)
     }
 
+    /// The settings a new source can be given before its first item, where the computer supports it.
+    var addTimeSettings: [DesktopAddTimeSetting] {
+        guard appliesSettings, targetHostId == nil, movingSource == nil, !isRepair else { return [] }
+        return DesktopAddTimeSetting.offered(by: descriptor)
+    }
+
+    /// Whether the form holds anything to change after a sign-in that stopped.
+    var asksForDetails: Bool {
+        descriptor.params?.isEmpty == false || !addTimeSettings.isEmpty
+    }
+
+    private var chosenSettings: [(setting: DesktopAddTimeSetting, value: String)] {
+        addTimeSettings.compactMap { item in
+            let value = (settings[item.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : (item, value)
+        }
+    }
+
     private var selectedParams: [String: String] {
         let names = Set((descriptor.params ?? []).map(\.name))
         return params.filter { names.contains($0.key) }
@@ -198,7 +229,8 @@ final class DesktopSourceFlow {
         let selected = deviceId
         let roster = try await api.devices()
         try check(current)
-        guard selected == deviceId, roster.contains(where: { $0.id == selected && $0.revokedAt == nil && $0.needsPairing != true }) else {
+        guard selected == deviceId,
+              let host = roster.first(where: { $0.id == selected && $0.revokedAt == nil && $0.needsPairing != true }) else {
             throw DesktopAPIError
                 .message("The selected computer can’t collect this source right now. Make sure it’s on and connected.")
         }
@@ -207,6 +239,7 @@ final class DesktopSourceFlow {
         guard selected == deviceId else { throw CancellationError() }
         // Only the next setup needs the current guide; a sign-in that is under way goes on without it.
         let same = requireUnchanged ? descriptor.withoutCredentialsGuide == fresh.withoutCredentialsGuide : descriptor == fresh
+        appliesSettings = host.capabilities?.sourceSettings == true
         let changed = !same || (descriptorDeviceId != nil && descriptorDeviceId != selected)
         let wasBound = descriptorDeviceId != nil
         if changed {
@@ -300,6 +333,9 @@ final class DesktopSourceFlow {
             fieldProblems = try await api.problems(
                 in: params, for: askedParams, descriptorId: descriptor.id, deviceId: deviceId
             ) { try check(current) }
+            for (item, value) in chosenSettings {
+                fieldProblems[item.id] = item.problem(with: value)
+            }
             guard fieldProblems.isEmpty else { return }
             guard try await checkCollectionAccess(current, account: existingAccountId) else { return }
             if try await collectCredentialsIfNeeded(current) { return }
@@ -446,6 +482,9 @@ final class DesktopSourceFlow {
         }
         next.merge(pathDrafts.removeValue(forKey: id) ?? [:]) { _, restored in restored }
         params = next
+        for item in addTimeSettings where item.setting.kind == "path" || item.setting.of?.kind == "path" {
+            settings[item.id] = nil
+        }
         deviceId = id
         credentials = [:]
         credentialsCollected = false
@@ -618,9 +657,15 @@ final class DesktopSourceFlow {
             } else {
                 if movingSource !=
                     nil { throw DesktopAPIError.message("This source was removed in the meantime. Add it again from Sources.") }
-                try await api.mutate("POST", "admin/sources/add", body: [
-                    "descriptorId": descriptor.id, "deviceId": deviceId, "accountIds": [account], "params": selectedParams,
-                ])
+                var params = selectedParams, kept: [String: Any] = [:]
+                for (item, value) in chosenSettings {
+                    if item.omnesis { kept[item.id] = item.wireValue(value) } else { params[item.id] = value }
+                }
+                var body: [String: Any] = [
+                    "descriptorId": descriptor.id, "deviceId": deviceId, "accountIds": [account], "params": params,
+                ]
+                if !kept.isEmpty { body["settings"] = kept }
+                try await api.mutate("POST", "admin/sources/add", body: body)
                 addedAccounts.append(account)
             }
         }
@@ -754,6 +799,11 @@ final class DesktopSourceFlow {
         let parts = [said, remedy.flatMap { said?.contains($0) == true ? nil : $0 }].compactMap { $0 }.filter { !$0.isEmpty }
         guard !parts.isEmpty else { return "The provider didn’t accept the details you entered." }
         return parts.map { ".!?…".contains($0.suffix(1)) ? $0 : "\($0)." }.joined(separator: " ")
+    }
+
+    /// The sign-in is over, whether or not the source could be added with it.
+    var signInEnded: Bool {
+        ["error", "completed"].contains(auth?.state ?? "")
     }
 
     /// The person turned the request down at the provider.
@@ -1068,6 +1118,18 @@ final class DesktopSourceFlow {
         await begin()
     }
 
+    /// Back to the form with what was typed, once a sign-in stopped.
+    func startOver() async {
+        guard isCurrentAPI?() != false else { return }
+        let expected = generation + 1
+        await leave()
+        guard generation == expected else { return }
+        needsCredentials = false
+        accounts = []
+        selectedAccounts = []
+        error = nil
+    }
+
     /// Leaves the page: a sign-in under way ends, and what was typed is there when the page opens again.
     func leave() async {
         credentialsCollected = false
@@ -1096,6 +1158,9 @@ final class DesktopSourceFlow {
         if clearCredentials { credentials = [:]
             for field in descriptor.params ?? [] where field.type == "secret" {
                 params.removeValue(forKey: field.name)
+            }
+            for item in addTimeSettings where item.setting.kind == "secret" {
+                settings[item.id] = nil
             }
             credentialsCollected = false
         }

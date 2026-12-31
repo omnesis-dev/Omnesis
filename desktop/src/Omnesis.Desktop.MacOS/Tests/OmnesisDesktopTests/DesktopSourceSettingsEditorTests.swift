@@ -34,7 +34,8 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         providerSettings: String = "declared",
         names: [String] = ["folder", "syncInterval", "maxAge", "extractAttachments", "attachmentMaxSizeBytes", "cache"],
         readOnly: Bool = false,
-        sync: String = #"{"value":"2h","origin":"source"}"#
+        sync: String = #"{"value":"2h","origin":"source"}"#,
+        members: String = #"{"deviceId":"mac-a","name":"Example Mac","online":true,"values":{}}"#
     ) throws
         -> SourceSettings {
         let extra = readOnly ? #","readOnly":"unavailable""# : ""
@@ -42,7 +43,7 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         let json = #"{"sourceId":"notes-example:main","type":"notes-example","accountId":"main","revision":"r1","#
             + #""providerSettings":"\#(providerSettings)","fields":[\#(fields)],"#
             + #""shared":{"syncInterval":\#(sync),"maxAge":{"value":"1y","origin":"all-sources"}},"#
-            + #""members":[{"deviceId":"mac-a","name":"Example Mac","online":true,"values":{}}]}"#
+            + #""members":[\#(members)]}"#
         return try JSONDecoder().decode(SourceSettings.self, from: Data(json.utf8))
     }
 
@@ -57,15 +58,21 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         }
     }
 
-    private func makeEditor(_ gateway: Gateway, canResync: Bool = true) async -> DesktopSourceSettingsEditor {
+    /// The editor of a page whose form already asks for the folders, unless `asked` says otherwise.
+    private func makeEditor(
+        _ gateway: Gateway, canResync: Bool = true, asked: Set<String> = ["folder", "cache"]
+    ) async
+        -> DesktopSourceSettingsEditor {
         let editor = DesktopSourceSettingsEditor(
             canResync: canResync,
+            localDeviceId: "mac-a",
             read: { gateway.view },
             patch: { change in
                 gateway.requests.append(change)
                 return try gateway.answer(change, gateway.view)
             }
         )
+        editor.askedElsewhere = asked
         await editor.load()
         return editor
     }
@@ -74,19 +81,59 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
 
     func testOnlyTheOmnesisSettingsTheGatewayOffersAreShown() async throws {
         let editor = try await makeEditor(Gateway(Self.view()))
-        let shown = editor.group
-        XCTAssertEqual(shown.group?.title, "Omnesis settings")
-        XCTAssertEqual(shown.group?.fields.map(\.name), ["syncInterval", "maxAge", "extractAttachments"])
+        let shown = editor.grouped
+        XCTAssertEqual(shown.groups.map { editor.title(of: $0) }, ["Omnesis settings"])
+        XCTAssertEqual(shown.groups.first?.fields.map(\.name), ["syncInterval", "maxAge", "extractAttachments"])
         XCTAssertEqual(shown.hidden, 1, "the advanced attachment limit waits behind Show Advanced Settings")
         XCTAssertNil(editor.note)
         editor.showAdvanced = true
-        XCTAssertEqual(editor.group.group?.fields.map(\.name), ["syncInterval", "maxAge", "extractAttachments", "attachmentMaxSizeBytes"])
+        XCTAssertEqual(
+            editor.grouped.groups.first?.fields.map(\.name),
+            ["syncInterval", "maxAge", "extractAttachments", "attachmentMaxSizeBytes"]
+        )
 
         // A push-only source the gateway offers no interval or attachment settings for shows only what it sends.
         let pushed = try await makeEditor(Gateway(Self.view(names: ["maxAge"])))
-        XCTAssertEqual(pushed.group.group?.fields.map(\.name), ["maxAge"])
+        XCTAssertEqual(pushed.grouped.groups.first?.fields.map(\.name), ["maxAge"])
         let none = try await makeEditor(Gateway(Self.view(names: ["folder"])))
-        XCTAssertNil(none.group.group, "a source with only its own settings has no Omnesis section")
+        XCTAssertTrue(none.grouped.groups.isEmpty, "the page's form asks for its only setting")
+    }
+
+    func testASourcesOwnSettingsAndEachComputersStandInTheirOwnSections() async throws {
+        let editor = try await makeEditor(Gateway(Self.view()), asked: [])
+        let groups = editor.grouped.groups
+        XCTAssertEqual(groups.map { editor.title(of: $0) }, ["What to collect", "Omnesis settings", "On this Mac"])
+        XCTAssertEqual(groups.map { $0.fields.map(\.name) }, [["folder"], ["syncInterval", "maxAge", "extractAttachments"], ["cache"]])
+        XCTAssertEqual(groups.map { editor.hint(for: $0) }, [nil, DesktopSourceSettingsEditor.sectionHint, nil])
+        XCTAssertEqual(groups.last?.scope.deviceId, "mac-a")
+
+        let asked = try await makeEditor(Gateway(Self.view()), asked: ["cache"])
+        XCTAssertEqual(asked.grouped.groups.first.map { asked.title(of: $0) }, "More settings", "the form above asks for the rest")
+    }
+
+    func testEachComputersOwnValueIsSavedForItAlone() async throws {
+        let gateway = try Gateway(Self.view(
+            members: #"{"deviceId":"mac-a","name":"Example Mac","online":true,"values":{}},"#
+                + #"{"deviceId":"studio","name":"Studio","online":true,"values":{"cache":{"value":"/there","origin":"device"}}}"#
+        ))
+        let editor = await makeEditor(gateway, asked: ["folder"])
+        let members = editor.grouped.groups.filter { $0.scope.deviceId != nil }
+        XCTAssertEqual(members.map { editor.title(of: $0) }, ["On this Mac", "On Studio"])
+        XCTAssertEqual(
+            members.map { editor.hint(for: $0) },
+            [DesktopSourceSettingsEditor.memberHint, DesktopSourceSettingsEditor.memberHint]
+        )
+        let studio = try XCTUnwrap(members.last?.scope)
+        editor.edit(studio, "cache", .edit(.text("/elsewhere")))
+        let saved = await editor.save(resync: false)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(gateway.requests.map(\.deviceId), ["studio"])
+        XCTAssertEqual(gateway.requests.first?.set?["cache"], .string("/elsewhere"))
+    }
+
+    func testAnOlderCollectorIsSaidToDescribeOnlySomeSettings() async throws {
+        let editor = try await makeEditor(Gateway(Self.view(providerSettings: "legacy", names: ["syncInterval"])))
+        XCTAssertEqual(editor.note, DesktopSourceSettingsEditor.legacyNote)
     }
 
     func testTheListingSaysWhetherASourceHasSettingsAndCanBeReadAgain() throws {
@@ -104,12 +151,12 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
     func testAnOfflineCollectorsSettingsAreShownAsItLastDescribedThem() async throws {
         let offline = try await makeEditor(Gateway(Self.view(providerSettings: "unavailable")))
         XCTAssertEqual(offline.note, DesktopSourceSettingsEditor.offlineNote)
-        let interval = try XCTUnwrap(offline.group.group?.fields.first)
+        let interval = try XCTUnwrap(offline.grouped.groups.first?.fields.first)
         XCTAssertTrue(SourceSettingsEditing.isEditable(interval), "Omnesis settings can be changed while it is offline")
 
         let undescribed = try await makeEditor(Gateway(Self.view(providerSettings: "unavailable", readOnly: true)))
         XCTAssertEqual(undescribed.note, DesktopSourceSettingsEditor.undescribedNote)
-        XCTAssertTrue(undescribed.group.group?.fields.allSatisfy { !SourceSettingsEditing.isEditable($0) } == true)
+        XCTAssertTrue(undescribed.grouped.groups.first?.fields.allSatisfy { !SourceSettingsEditing.isEditable($0) } == true)
     }
 
     func testAGatewayWithoutTheSettingsViewShowsNothing() async {
@@ -121,7 +168,7 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         await editor.load()
         XCTAssertTrue(editor.unsupported)
         XCTAssertNil(editor.loadError)
-        XCTAssertNil(editor.group.group)
+        XCTAssertTrue(editor.grouped.groups.isEmpty)
     }
 
     // MARK: - Checks before a save
@@ -147,8 +194,10 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         let editor = try await makeEditor(Gateway(Self.view()))
         editor.edit(.shared, "attachmentMaxSizeBytes", .edit(.text("0")))
         XCTAssertEqual(editor.problems[.shared]?["attachmentMaxSizeBytes"], "Largest attachment to read (bytes) must be at least 1")
-        XCTAssertTrue(editor.group.group?.fields.contains { $0.name == "attachmentMaxSizeBytes" } == true,
-                      "an edited advanced setting stays in view")
+        XCTAssertTrue(
+            editor.grouped.groups.first?.fields.contains { $0.name == "attachmentMaxSizeBytes" } == true,
+            "an edited advanced setting stays in view"
+        )
         editor.edit(.shared, "attachmentMaxSizeBytes", .edit(.text("2.5")))
         XCTAssertEqual(editor.problems[.shared]?["attachmentMaxSizeBytes"], "Largest attachment to read (bytes) must be a whole number")
     }

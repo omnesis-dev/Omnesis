@@ -83,6 +83,7 @@
         "macos": [
           "OmnesisDesktop/AddSourcePage.swift",
           "OmnesisDesktop/SourceFlow*.swift",
+          "OmnesisDesktop/SourceAddTimeSettings.swift",
           "OmnesisDesktop/SourceWidgetView.swift",
           "DesktopCore/SignIn*.swift"
         ],
