@@ -110,7 +110,7 @@ struct DesktopLevelChanges {
     private static func accounts(
         _ id: String, _ title: String, _ before: DesktopGrantDraft.Reading?, _ after: DesktopGrantDraft.Reading?, _ sources: [String]
     )
-        -> Data? {
+        -> Accounts? {
         let changed = sources.compactMap { source -> Source? in
             let (was, will) = (term(before, source), term(after, source))
             if was != will { return Source(id: source, change: "\(was) → \(will)") }
