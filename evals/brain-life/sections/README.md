@@ -228,3 +228,10 @@ It uses the updated exports and leaves the eligibility rules unchanged.
 [Sharing repeated timestamps](REPEAT.md) tests how much can be saved
 while keeping every record, and checks whether source edits, local
 updates and calendar times remain distinguishable.
+
+[Choosing sources on a known page](ORIGINALS.md) holds the subject
+fixed and scores the actual original pointers in the owner's response.
+It includes two-record questions and plausible requests for missing
+details on pages with up to 24 originals. It follows the whole response
+through a fixed character budget, then tests whether the agent can find
+and quote the right originals after that delivery.

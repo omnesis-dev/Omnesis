@@ -281,3 +281,84 @@ for a schema that makes omissions and accidental reassignment impossible.
 It does not force a particular decision or supply any answer. Measure
 against the same thresholds. Read every state change against its cited
 records and record every decline.
+
+### Recheck the evidence for a resolved task
+
+The run with fixed slots stopped on date three, after three drafts
+and 41,986 input and 2,327 output tokens. An edit invalidated evidence
+for a task already marked done. The editor saw only open tasks, so
+the controller had no new decision authorizing it to repair that
+task's proof. The gateway left work pending for retry. No quality score.
+
+In the next commitments experiment, keep the last explicit outcome
+and citations under the task's stable key even if its page slot goes
+away. Only a revision or withdrawal of cited evidence sends a closed
+task back for review. Include that history in the same editor request
+as the page. For each challenged key require an explicit decision
+backed by current originals, or an explanation that the outcome is
+unsupported. The editor may select different evidence. Missing answers,
+contradictions or uncertainty must stop the run without another call.
+
+The controller can reaffirm only the same completion or dismissal.
+Read the selected originals and fetch the existing suggestion. Check
+the original owner ID, title, state and previous contents. Update the
+description and attachments without sending a state change. On an
+offered review, read the evidence again before saving the new proof.
+Count each requested reassessment once in planned task installations.
+Credit it only when the independent snapshot contains that same task,
+its exact current claim and attachments, and positive links to the
+selected source revisions. Unchanged closed tasks add no requests or
+installations. Keep the original criteria, including declined starts
+in the denominator, and restart from empty state.
+
+### Put each disputed decision beside its surviving evidence
+
+The first reassessment run stopped on date three (41,806 input and
+2,175 output tokens, no quality score). The editor said the handover
+was no longer evidenced. The repair note had indeed changed, but a
+separate intake receipt still recorded who delivered the equipment,
+what came with it and when. It was in the same request. The controller
+correctly declined to write again after a negative judgment.
+
+Test whether arranging the same input by decision helps. Move the
+current versions of the challenged tasks' citations to the end beside
+their decision keys, marking which records have changed. Send each
+original only once, including when two decisions share it. Ask for
+the decision before editing the page. No change to the set of available
+evidence or the success criteria. An unchanged document can be inadequate
+or contradicted. Do not presume it proves anything. This tests a specific
+position effect motivated by [Lost in the Middle](https://arxiv.org/abs/2307.03172).
+
+The grouped attempt stopped before a changed citation arrived. Two
+claims on the first date proposed the same action with an identical
+title and a common source. One stated a condition and the other a
+direct request. No task or page was installed. This cost 12,274 input
+and 696 output tokens and had no quality score. For one further trial
+give the editor a rule for choosing between claims about a single
+action. Place the proposal only on the one that can establish the
+assignment on its own. Keep the same rejection rules. Begin again
+from empty state and report any failure.
+
+The last inline attempt ended on date three, after 41,880 input and
+2,319 output tokens. An addition reused a prior claim's ID. The draft
+was rejected and has no quality score. Its proposed reassessment also
+cited the later repair for a task about delivering the equipment. The
+separate intake receipt was still available. In another decision the
+editor marked a request for initials open even as the prose reported
+the signature. Fixing just the duplicate identifier could have obscured
+both substantive errors. Keep this editor out of normal maintenance.
+
+### How much space do operation definitions take?
+
+The six-date scripted commitments run with the shorter save and edit
+instructions installed six drafts and nine task decisions. It sent
+389 requests containing 18,275,592 bytes of tool definitions, including
+316 offers of save and 100 of edit. With the earlier descriptions
+those same offers would take another 1,171,776 bytes, about 6.0% of
+the original definition volume. This estimate holds the menu and
+number of requests fixed. The earlier run used 384 requests, so a
+direct difference would confound the two. This is the serialized tool
+interface in the controller, with no real model or token cache. The
+requests do not establish whether a model understands the shorter
+instructions as well. [Adaptive procedural knowledge](https://arxiv.org/abs/2606.12203)
+motivates measuring the size of the text offered at each step.

@@ -3,7 +3,20 @@
 
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { prepareSeasons, attachQuestions } from "../../../brain-life/sections/seasons.mts";
+import {
+  collect,
+  coverage,
+  openSnapshot,
+  reader,
+} from "../../../brain-life/sections/originals.mts";
+import { assessRead } from "../../../brain-life/sections/follow.mts";
+import {
+  almanac,
+  winter,
+  solstice,
+  prepareSeasons,
+  attachQuestions,
+} from "../../../brain-life/sections/seasons.mts";
 import { evaluateHint } from "../../../brain-life/sections/focus.mts";
 import { catalog, choose, openVolume } from "../../../brain-life/sections/catalog.mts";
 import { books, collection, prepare, join } from "../../../brain-life/sections/cases.mts";
@@ -196,5 +209,151 @@ it("keeps independent proof keys and three distinct observations per page in eve
   const records = raw[0].pages[0].records;
   const present = records.find((r) => r.overview);
   delete present.overview;
-  expect(() => prepareSeasons(raw)).toThrow("Expected three observations");
+  expect(() => prepareSeasons(raw)).toThrow("Unexpected number of observations");
+});
+
+it.each([
+  ["Almanac", almanac, 3, 40, 12, 8],
+  ["Winter", winter, 2, 40, 12, 8],
+  ["Solstice", solstice, 2, 48, 14, 12],
+])(
+  "keeps %s questions apart from their pages and overviews",
+  (_title, load, n, count, overview, joins) => {
+    const perChapter = count + joins + 4;
+    const chapters = load();
+    expect(chapters).toHaveLength(n);
+    const keys = new Set();
+    for (const {
+      collection: { rows, edition, requests },
+    } of chapters) {
+      expect(rows.size).toBe(count);
+      expect(edition.pages).toHaveLength(2);
+      expect(edition.overview).toHaveLength(overview);
+      const blind = JSON.stringify([edition, ...rows.values()]);
+      expect(requests).toHaveLength(perChapter);
+      expect(requests.filter((r) => r.kind === "missing")).toHaveLength(4);
+      expect(requests.filter((r) => r.kind === "bridge")).toHaveLength(joins);
+      for (const r of requests) {
+        keys.add(r.id);
+        expect(blind).not.toContain(r.q);
+        for (const part of r.proof) expect(rows.get(part.doc).body).toContain(part.quote);
+      }
+    }
+    expect(keys.size).toBe(perChapter * n);
+  },
+);
+
+it("needs both originals inside the first three distinct pointers for a complete join", () => {
+  const { collection: c } = almanac()[0];
+  const q = c.requests.find((r) => r.kind === "bridge");
+  const page = c.edition.pages.find((p) => p.id === q.page);
+  const pointer = ({ id, doc }) => ({ claimId: id, documentId: doc });
+  const [a, b] = q.proof.map((part) => pointer(page.claims.find((p) => p.doc === part.doc)));
+  const [x, y] = page.claims
+    .map(pointer)
+    .filter((p) => !q.proof.some((part) => p.documentId === part.doc));
+  const score = (...items) => coverage(items, page, q.proof);
+  expect(score(a, a, x, b)).toMatchObject({
+    first: true,
+    topThree: true,
+    complete: true,
+    necessary: 2,
+    other: 1,
+  });
+  expect(score(x, a, y, b)).toMatchObject({
+    first: false,
+    topThree: false,
+    complete: true,
+    necessary: 2,
+    other: 2,
+  });
+  expect(score(a)).toMatchObject({ first: true, topThree: false, complete: false, necessary: 1 });
+  expect(score()).toMatchObject({ first: false, topThree: false, complete: false, necessary: 0 });
+  expect(coverage([x, x], page, [])).toMatchObject({
+    first: false,
+    topThree: false,
+    complete: false,
+    other: 1,
+  });
+  expect(() => score({ ...a, documentId: b.documentId })).toThrow("Wrong original");
+  expect(() => coverage([], page, [q.proof[0], q.proof[0]])).toThrow("Invalid proof");
+});
+
+it("keeps the actual owner read independent of the grader's key on a twenty-record page", async () => {
+  const { collection, now } = almanac()[0];
+  const r = collection.requests[0];
+  const [a, b] = await collect(now, {
+    ...collection,
+    requests: [r, { ...r, proof: [], answer: "" }],
+  });
+  expect(a.docs.length).toBeGreaterThan(0);
+  expect(a.docs).toEqual(b.docs);
+  expect(a.bytes).toBe(b.bytes);
+  expect(b.complete).toBe(false);
+  expect(b.other).toBe(a.docs.length);
+});
+
+it("requires the right quote on each actual original and counts abstentions separately", () => {
+  const { collection: c } = winter()[0];
+  const { proof, answer } = c.requests.find((r) => r.kind === "bridge");
+  const documents = proof.map((p) => c.rows.get(p.doc));
+  const citations = proof.map((p) => ({ documentId: p.doc, quote: p.quote }));
+  expect(assessRead(proof, documents, { answer, citations })).toMatchObject({
+    complete: true,
+    grounded: true,
+  });
+  expect(assessRead(proof, documents.slice(1), { answer, citations })).toMatchObject({
+    complete: false,
+    grounded: false,
+    invalidQuote: true,
+  });
+  expect(
+    assessRead(proof, documents, { answer, citations: [...citations, citations[0]] }).grounded,
+  ).toBe(false);
+  expect(
+    assessRead(proof, documents, {
+      answer,
+      citations: citations.map((c, i) => ({ ...c, quote: citations[1 - i].quote })),
+    }),
+  ).toMatchObject({ invalidQuote: true, grounded: false });
+  expect(assessRead([], documents, { answer: "", citations: [] })).toMatchObject({
+    abstained: true,
+    grounded: false,
+    extra: 2,
+  });
+  expect(assessRead([], documents, { answer, citations: [] })).toMatchObject({
+    abstained: false,
+    grounded: false,
+    extra: 2,
+  });
+});
+
+it("keeps one chapter clock across full and capped owner deliveries", async () => {
+  const { now, collection } = solstice()[0];
+  const source = await openSnapshot(now, collection);
+  try {
+    const request = collection.requests[0];
+    const ids = new Set();
+    for (const capped of [false, true]) {
+      const read = reader(source.gatewayDb, now, capped);
+      const result = await read(request.page, request.q);
+      const { document } = JSON.parse(result.text).items[0];
+      ids.add(document.id);
+      expect(document.updatedAt.split(" ")[0]).toBe(new Date(now).toISOString());
+    }
+    expect(ids.size).toBe(1);
+  } finally {
+    source.close();
+  }
+});
+
+it("uses the owner tool, the actual character limit and receipt checks on a dense library", async () => {
+  const { now, collection } = winter()[0];
+  const results = await collect(now, collection, true);
+  expect(results.map((r) => r.id)).toEqual(collection.requests.map((r) => r.id));
+  for (const r of results) {
+    expect(r.bytes).toBeGreaterThan(0);
+    if (r.cut) expect(r.docs).toEqual([]);
+    if (r.proofComplete) expect(r.complete).toBe(true);
+  }
 });

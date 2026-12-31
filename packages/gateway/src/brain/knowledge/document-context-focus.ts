@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readCaptionVisibility } from "../../data/document-captions.js";
 import { isRoutingReference, routingReferences, routingTerms } from "./cue-index.js";
 import { claimWindow, scopedClaimWindow } from "./evidence-chronology.js";
 import { placementOnlySql } from "./nested-claims.js";
+import type { KnowledgeProvenance } from "./document-context.js";
 import type Database from "better-sqlite3";
 
 export const MAX_KNOWLEDGE_FOCUS_CHARS = 640;
@@ -59,23 +61,7 @@ interface Candidate {
 
 const fold = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Score only the bounded text of a page that has already passed its read
- * fence. A rare matching word should beat several generic ones. Scope and
- * disputes break ties. An explicit date prioritizes applicable groups before
- * text overlap. A match is a lead and never confers verification. */
-export function focusClaimGroups(
-  db: Database.Database,
-  nodeId: string,
-  question: string | undefined,
-  at: number,
-  limit: number,
-  historical = question === undefined,
-  minimumOverlap = 1,
-  check?: () => void,
-) {
-  const dateOnly = question === undefined;
-  const maxClaims = dateOnly ? limit : FOCUS_LIMIT;
-  const query = question?.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS) ?? "";
+function questionTerms(query: string) {
   const tokens = routingTerms(query);
   const codes = new Set(tokens.filter(isRoutingReference));
   const terms = new Set(tokens.filter((term) => !codes.has(term)).map(fold));
@@ -92,6 +78,194 @@ export function focusClaimGroups(
         ? term
         : ` ${term} `,
     );
+  return { codes, words };
+}
+
+function hits(input: string, words: string[]) {
+  const text = ` ${fold(input).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  return words.filter((term) => text.includes(term));
+}
+
+/** Preserve the original three's coverage and break ties by input order.
+ * With at most eight pointers, at most 56 triples compete. */
+function coverQuestion(ids: string[], matches: ReadonlyMap<string, ReadonlySet<string>>) {
+  const terms = (group: string[]) => new Set(group.flatMap((id) => [...matches.get(id)!]));
+  let best = ids.slice(0, 3);
+  const needed = terms(best);
+  let covered = needed.size;
+  for (let i = 0; i < ids.length - 2; i++) {
+    for (let j = i + 1; j < ids.length - 1; j++) {
+      for (let k = j + 1; k < ids.length; k++) {
+        const group = [ids[i]!, ids[j]!, ids[k]!];
+        const found = terms(group);
+        if (found.size <= covered || !needed.isSubsetOf(found)) continue;
+        covered = found.size;
+        best = group;
+      }
+    }
+  }
+  return best;
+}
+
+function independentOriginals(page: KnowledgeProvenance, focus: KnowledgeProvenance) {
+  const pairs = new Map(page.items.map((item) => [item.claimId, item.documentId]));
+  if (
+    page.truncated ||
+    page.claims.length !== page.items.length ||
+    pairs.size !== page.items.length ||
+    new Set(pairs.values()).size !== pairs.size ||
+    focus.claims.length !== focus.items.length ||
+    new Set(focus.claims.map((c) => c.id)).size !== focus.claims.length ||
+    focus.claims.some(
+      (claim, index) =>
+        focus.items[index]!.claimId !== claim.id ||
+        pairs.get(claim.id) !== focus.items[index]!.documentId,
+    )
+  )
+    return false;
+  return page.claims.every((claim, index) => {
+    const item = page.items[index]!;
+    return (
+      item.claimId === claim.id &&
+      !item.stale &&
+      item.relation === "supports" &&
+      item.ref === `source:${item.documentId}` &&
+      !claim.parentId &&
+      !claim.incomplete &&
+      !claim.truncated &&
+      claim.validFrom === null &&
+      claim.validUntil === null &&
+      claim.verification === "verified" &&
+      claim.verificationScope === "page_context" &&
+      claim.epistemicStatus === "asserted" &&
+      claim.modality === "observation" &&
+      claim.attribution === null
+    );
+  });
+}
+
+/** Only literal overlap survives the ordinary proof read. An original can
+ * suggest a place to look, never change which assertions qualify. */
+export function originalCues(
+  db: Database.Database,
+  question: string,
+  pointers: ReadonlyMap<string, { title: string | null }>,
+) {
+  const { words, codes } = questionTerms(question.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS));
+  if (codes.size || !words.length) return;
+  const bodies = new Map<string, string[]>();
+  return {
+    observe(id: string, body: string) {
+      if (words.length < 2) return;
+      const pointer = pointers.get(id);
+      if (!pointer || (pointer.title?.length ?? 0) >= 300 || bodies.size >= 32 || bodies.has(id))
+        return;
+      if (typeof body === "string" && body.length + (pointer.title?.length ?? 0) <= 512) {
+        const found = hits(body, words);
+        if (found.length) bodies.set(id, found);
+      }
+    },
+    order(
+      page: KnowledgeProvenance,
+      focus: KnowledgeProvenance,
+      qualified: (id: string) => boolean,
+    ) {
+      if (!independentOriginals(page, focus)) return;
+      // A single word can use compact delivery without changing the order.
+      if (words.length < 2) return { ordinary: undefined };
+      // A device description in stored text may have been replaced in
+      // the visible original. Check only qualifying bodies that matched.
+      const matchesBody = page.items.filter(
+        (item) => bodies.has(item.documentId) && qualified(item.claimId),
+      );
+      if (matchesBody.length) {
+        for (const id of readCaptionVisibility(
+          db,
+          matchesBody.map((item) => item.documentId),
+        ).keys())
+          bodies.delete(id);
+      }
+      const frequency = new Map<string, number>();
+      const entries = [];
+      for (const [index, claim] of page.claims.entries()) {
+        const item = page.items[index]!;
+        // The title preview may end in the middle of a word at its cap.
+        const title = item.title && item.title.length < 300 ? item.title : "";
+        const summary = new Set(hits(claim.excerpt, words));
+        const source = new Set([
+          ...hits(title, words),
+          ...(qualified(claim.id) ? (bodies.get(item.documentId) ?? []) : []),
+        ]);
+        const shared = new Set([...summary, ...source]);
+        for (const term of shared) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+        entries.push({ claim, item, summary, source, shared });
+      }
+      if (!entries.some((e) => e.source.size > 0)) return { ordinary: undefined };
+      const scores = new Map<string, number>();
+      for (const { claim, summary, source, shared } of entries) {
+        let score = 0;
+        for (const term of shared) {
+          const weight = Math.log1p(entries.length / frequency.get(term)!);
+          score += summary.has(term) && source.has(term) ? 1.2 * weight : weight;
+        }
+        scores.set(claim.id, score);
+      }
+      const compare = (a: string, b: string) => scores.get(b)! - scores.get(a)!;
+      const selected = new Set(focus.claims.map((claim) => claim.id));
+      // Require two terms unique to this original before suggesting an
+      // additional lead. It never enters the set of qualified assertions.
+      let ordinary: KnowledgeProvenance | undefined;
+      if (selected.size < FOCUS_LIMIT) {
+        const extra = entries
+          .filter(
+            ({ claim, source }) =>
+              !selected.has(claim.id) &&
+              qualified(claim.id) &&
+              [...source].filter((term) => frequency.get(term) === 1).length >= 2,
+          )
+          .sort((a, b) => compare(a.claim.id, b.claim.id))[0];
+        if (extra) {
+          ordinary = { ...focus, claims: focus.claims.slice(), items: focus.items.slice() };
+          focus.claims.push({ ...extra.claim, verification: "unverified" });
+          focus.items.push(extra.item);
+        }
+      }
+      const matches = new Map(entries.map((e) => [e.claim.id, e.shared]));
+      // If a cap displaces the extra pointer, rank the surviving
+      // evidence exactly as it would have been ranked on its own.
+      function order(view: KnowledgeProvenance) {
+        const best = coverQuestion(
+          view.claims.map((c) => c.id),
+          matches,
+        ).sort(compare);
+        const rank = (id: string) => (best.includes(id) ? best.indexOf(id) : best.length);
+        view.claims.sort((a, b) => rank(a.id) - rank(b.id));
+        view.items.sort((a, b) => rank(a.claimId) - rank(b.claimId));
+      }
+      order(focus);
+      if (ordinary) order(ordinary);
+      return { ordinary };
+    },
+  };
+}
+
+/** Score only the bounded text of a page that has already passed its read
+ * fence. A rare matching word should beat several generic ones. Scope and
+ * disputes break ties. An explicit date prioritizes applicable groups before
+ * text overlap. A match is a lead and never confers verification. */
+export function focusClaimGroups(
+  db: Database.Database,
+  nodeId: string,
+  question: string | undefined,
+  at: number,
+  limit: number,
+  historical = question === undefined,
+  minimumOverlap = 1,
+  check?: () => void,
+) {
+  const dateOnly = question === undefined;
+  const maxClaims = dateOnly ? limit : FOCUS_LIMIT;
+  const { words, codes } = questionTerms(question?.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS) ?? "");
   // One node, bounded by the parser's 1,024 claims and 64 references each.
   // Count before fetching pointers so the cutoff never splits a joint proof.
   const claims = db
@@ -123,8 +297,7 @@ export function focusClaimGroups(
         codes.size && /\p{N}/u.test(claim.excerpt) ? routingReferences(claim.excerpt) : undefined;
       const exact = refs ? [...refs.keys()].filter((key) => codes.has(key)) : [];
       if (refs?.size && !exact.length) return [];
-      const text = ` ${fold(claim.excerpt).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
-      const shared = words.filter((term) => text.includes(term));
+      const shared = hits(claim.excerpt, words);
       if (!exact.length && shared.length < minimumOverlap) return [];
       for (const word of shared) frequency.set(word, (frequency.get(word) ?? 0) + 1);
       return [{ claim, exact, shared, scope: scopeAt(claim) }];

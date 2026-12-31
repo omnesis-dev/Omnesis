@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { labFeatureEnabled } from "../../lab/store.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { cognitionSpendDay } from "../storage/spend.js";
@@ -28,7 +29,7 @@ import { knowledgeCueTicket } from "./cue-index.js";
 import { replyTicketsCurrent, type ReplyTicket } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
-import { KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
+import { KNOWLEDGE_OFFER_BACKOFF, KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
 import type Database from "better-sqlite3";
 import type { MaintenanceTier } from "./planner.js";
 
@@ -47,7 +48,11 @@ export interface EnqueueKnowledgeWork {
    * marks routine work scheduled without a usable urgency verdict; the planner
    * judges it again while it waits and runs it as routine if no verdict comes.
    */
-  readinessReason?: "pending_content" | "derivation" | typeof KNOWLEDGE_AWAITING_URGENCY;
+  readinessReason?:
+    | "pending_content"
+    | "derivation"
+    | typeof KNOWLEDGE_AWAITING_URGENCY
+    | typeof KNOWLEDGE_OFFER_BACKOFF;
 }
 /** `last_error` of pending source work scheduled without an urgency verdict. */
 export const KNOWLEDGE_AWAITING_URGENCY = "awaiting_urgency";
@@ -68,6 +73,11 @@ const projection = `id, subject_id AS subjectId, subject_kind AS subjectKind, re
   input_revision AS inputRevision, input_changed_at AS inputChangedAt,generation, tier, due_at AS dueAt, created_at AS createdAt,
   updated_at AS updatedAt, status, batch_id AS batchId, attempts,failures,last_error AS lastError`;
 const ranks: Record<MaintenanceTier, number> = { immediate: 0, soon: 1, routine: 2 };
+
+/** Uncharged preparation cooldowns must also hold inside shared regions. */
+export function waitingForKnowledgeRetry(work: KnowledgeWork, now: number) {
+  return work.lastError === KNOWLEDGE_OFFER_BACKOFF && work.dueAt > now;
+}
 
 export function getKnowledgeWork(db: Database.Database, id: string): KnowledgeWork | null {
   return (
@@ -164,19 +174,26 @@ export function enqueueKnowledgeWork(
       .get(input.subjectKind, input.subjectId, input.reason);
     if (pending) {
       const tier = ranks[input.tier] < ranks[pending.tier] ? input.tier : pending.tier;
-      const generation =
-        pending.generation + (pending.inputRevision === input.inputRevision ? 0 : 1);
+      const same = pending.inputRevision === input.inputRevision;
+      const generation = pending.generation + (same ? 0 : 1);
+      const waiting = same && waitingForKnowledgeRetry(pending, now);
+      const dueAt =
+        input.readinessReason === KNOWLEDGE_OFFER_BACKOFF
+          ? Math.max(input.dueAt, waiting ? pending.dueAt : 0)
+          : waiting
+            ? pending.dueAt
+            : Math.min(pending.dueAt, input.dueAt);
       db.prepare(
         `UPDATE knowledge_work SET input_revision=?,input_changed_at=?,generation=?,tier=?,due_at=?,updated_at=?,last_error=?,failures=? WHERE id=?`,
       ).run(
         input.inputRevision,
-        pending.inputRevision === input.inputRevision ? pending.inputChangedAt : now,
+        same ? pending.inputChangedAt : now,
         generation,
         tier,
-        Math.min(pending.dueAt, input.dueAt),
+        dueAt,
         now,
-        input.readinessReason ?? null,
-        pending.inputRevision === input.inputRevision ? pending.failures : 0,
+        waiting ? KNOWLEDGE_OFFER_BACKOFF : (input.readinessReason ?? null),
+        same ? pending.failures : 0,
         pending.id,
       );
       return finish(getKnowledgeWork(db, pending.id)!);
@@ -607,6 +624,7 @@ export function createKnowledgeBatch(
       if (
         !work ||
         work.status !== "pending" ||
+        waitingForKnowledgeRetry(work, now) ||
         work.generation !== expected.generation ||
         work.inputRevision !== expected.inputRevision
       ) {
@@ -694,7 +712,7 @@ export function appendKnowledgeFrontier(
     const insert =
       db.prepare(`INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
       VALUES(?,?,?,?,?,'pending') ON CONFLICT(batch_id,node_id,input_fingerprint)
-      DO UPDATE SET status='pending'
+      DO UPDATE SET status='pending',attempts=0
       WHERE knowledge_frontier.depth=0 AND excluded.depth=0
         AND knowledge_frontier.status='unchanged' AND knowledge_frontier.result_revision IS NULL
         AND EXISTS(SELECT 1 FROM knowledge_nodes WHERE id=knowledge_frontier.node_id AND kind='root')`);
@@ -747,6 +765,8 @@ export interface SetKnowledgeFrontierOutcome {
   nodeId: string;
   inputFingerprint: string;
   status: KnowledgeFrontierItem["status"];
+  /** The runtime may still shorten or withhold this offer. */
+  preparing?: boolean;
   resultRevision?: number;
 }
 
@@ -771,12 +791,13 @@ export function setKnowledgeFrontierOutcome(
     settleClaimMaintenance(db, input);
     const result = db
       .prepare(
-        `UPDATE knowledge_frontier SET status=?,result_revision=?,attempts=attempts+1
+        `UPDATE knowledge_frontier SET status=?,result_revision=?,attempts=attempts+?
       WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status IN ('pending','offered','deferred')`,
       )
       .run(
         input.status,
         input.resultRevision ?? null,
+        input.status === "offered" && input.preparing ? 0 : 1,
         input.batchId,
         input.nodeId,
         input.inputFingerprint,
@@ -789,6 +810,45 @@ export function setKnowledgeFrontierOutcome(
     db.prepare(
       "UPDATE knowledge_batches SET status='running',revision=revision+1,updated_at=? WHERE id=?",
     ).run(now, input.batchId);
+  })();
+}
+
+/** A screening pass can authorize the runtime to construct a frontier
+ * without actually putting an item in a response. Record the first
+ * inclusion of each exact entry in a fitted response. This is scheduling
+ * metadata, never evidence delivery or progress on the batch. */
+export function countKnowledgeOffers(
+  db: Database.Database,
+  input: {
+    batchId: string;
+    runId: string;
+    items: readonly { id: string; inputFingerprint: string }[];
+    tasksEnabled: boolean;
+    erasureGeneration: number;
+  },
+): void {
+  if (input.items.length > 256)
+    throw new KnowledgeStorageError("claim_invalid", "Too many frontier items");
+  db.transaction(() => {
+    assertKnowledgeRunFence(db, input);
+    if (
+      input.tasksEnabled !== labFeatureEnabled(db, "tasks") ||
+      input.erasureGeneration !== decisionPayloadErasureGeneration(db)
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "Maintenance scope changed before presentation",
+      );
+    const count = db.prepare(
+      "UPDATE knowledge_frontier SET attempts=MAX(attempts,1) WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status='offered'",
+    );
+    for (const item of input.items) {
+      if (count.run(input.batchId, item.id, item.inputFingerprint).changes !== 1)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Frontier changed before presentation",
+        );
+    }
   })();
 }
 
@@ -1060,6 +1120,7 @@ export function appendKnowledgeBatchWork(
       if (
         !work ||
         work.status !== "pending" ||
+        waitingForKnowledgeRetry(work, now) ||
         work.generation !== expected.generation ||
         work.inputRevision !== expected.inputRevision
       )

@@ -1,0 +1,6 @@
+diff --git a/packages/gateway/src/brain/knowledge/document-context.ts b/packages/gateway/src/brain/knowledge/document-context.ts
+--- a/packages/gateway/src/brain/knowledge/document-context.ts
++++ b/packages/gateway/src/brain/knowledge/document-context.ts
+@@ -172 +172 @@
+-          ? originalCues(db, focus.question, pointers)
++          ? (undefined as ReturnType<typeof originalCues>)

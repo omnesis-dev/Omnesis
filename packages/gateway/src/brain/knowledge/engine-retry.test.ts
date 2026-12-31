@@ -7,6 +7,7 @@ import { createLogger, type DecisionCapability } from "@omnesis/core";
 import { createTemporalAnnotationTables } from "../../enrichment/temporal-annotations/storage.js";
 import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { resolveBrainSettings } from "../config.js";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import {
   claimDueCognitionRuns,
@@ -18,6 +19,8 @@ import { createKnowledgeWorkTables } from "./work-schema.js";
 import { createKnowledgeDecisionTable } from "./decision-storage.js";
 import { directKnowledgeGate } from "./writer.js";
 import { KnowledgeService } from "./service.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
+import { buildKnowledgeTools } from "./tools.js";
 import { KnowledgeQueryService } from "./query-service.js";
 import { KnowledgeEngine, type KnowledgeEngineDeps } from "./engine.js";
 import { listKnowledgeDiscoveryBacklog } from "./discovery.js";
@@ -405,9 +408,185 @@ it("offers a retry inputs not yet offered before ones an earlier attempt left", 
   // Within one attempt the order is stable; a retry turns to the unreached input.
   expect((await engine.next(batch.id, batch.runId)).items.map((item) => item.id)).toEqual(first);
   db.prepare("UPDATE cognition_runs SET attempts=2 WHERE id=?").run(batch.runId);
+  // In production a discarded readiness probe precedes the tool call.
+  const preview = (await engine.next(batch.id, batch.runId, { preflight: true })).items.map(
+    (item) => item.id,
+  );
   const second = (await engine.next(batch.id, batch.runId)).items.map((item) => item.id);
+  expect(second).toEqual(preview);
   const missed = ids.map((id) => `source:${id}`).find((id) => !first.includes(id))!;
   expect(second[0]).toBe(missed);
+});
+
+it("charges only the original that fit the final tool response", async () => {
+  const ids = ["case-a", "case-b", "case-c"];
+  for (const id of ids) source(id);
+  await sharedPage(ids);
+  await engine.tick();
+  const batch = activeBatch("case-a")!;
+  const probe = await engine.next(batch.id, batch.runId, { preflight: true });
+  expect(probe.items).toHaveLength(3);
+  const attempts = () =>
+    db
+      .prepare("SELECT attempts FROM knowledge_frontier WHERE batch_id=? ORDER BY node_id")
+      .pluck()
+      .all(batch.id);
+  expect(attempts()).toEqual([0, 0, 0]);
+  const read = buildKnowledgeTools(service, { engine, batchId: batch.id, runId: batch.runId }).find(
+    (t) => t.name === "knowledge_next_frontier",
+  )!;
+  const offer = () =>
+    read.invoke(
+      {},
+      {
+        sessionId: "limited",
+        messageId: "page",
+        abortSignal: new AbortController().signal,
+        structuredReadDelivery: { maxCharacters: 1160, stage: () => {} },
+      },
+    );
+  const result = await offer();
+  expect(result).toMatchObject({ kind: "structured", data: { items: [{ id: "source:case-a" }] } });
+  expect(attempts()).toEqual([1, 0, 0]);
+  expect(await offer()).toEqual(result);
+  expect(attempts()).toEqual([1, 0, 0]);
+
+  db.prepare("UPDATE cognition_runs SET status='failed' WHERE id=?").run(batch.runId);
+  await engine.tick();
+  expect(work("case-a")).toMatchObject({ status: "pending", failures: 1 });
+  for (const id of ids.slice(1)) expect(work(id)).toMatchObject({ status: "pending", failures: 0 });
+});
+
+it("withholds a response cancelled by a scope change during optional selection", async () => {
+  source("ticket");
+  db.prepare("UPDATE documents SET title='Ceramics workshop BK-0741' WHERE id='ticket'").run();
+  await engine.tick();
+  const batch = activeBatch("ticket")!;
+  const reads = directKnowledgeSelectionReads(db);
+  engine.deps.selectionReads = reads;
+  const find = vi.spyOn(reads, "knowledgeLaterEvidence").mockImplementationOnce(async () => {
+    service.deps.tasksEnabled = () => false;
+    return null;
+  });
+  const count = vi.spyOn(engine, "countOffers");
+  const tool = buildKnowledgeTools(service, { engine, batchId: batch.id, runId: batch.runId }).find(
+    (t) => t.name === "knowledge_next_frontier",
+  )!;
+  const response = await tool.invoke(
+    {},
+    { sessionId: "test", messageId: "read", abortSignal: new AbortController().signal },
+  );
+  expect(find).toHaveBeenCalledOnce();
+  expect(response).toMatchObject({ kind: "error", code: "revision_conflict" });
+  expect(count).not.toHaveBeenCalled();
+  expect(
+    db
+      .prepare(
+        "SELECT attempts FROM knowledge_frontier WHERE batch_id=? AND node_id='source:ticket'",
+      )
+      .pluck()
+      .get(batch.id),
+  ).toBe(0);
+});
+
+it("keeps prepared work out of a due neighbour's plan and late adoption", async () => {
+  const ids = Array.from({ length: 9 }, (_, i) => `panel-${i}`);
+  for (const id of ids) source(id);
+  await sharedPage(ids);
+  await engine.tick();
+  const first = activeBatch(ids[0]!)!;
+  const preview = await engine.next(first.id, first.runId, { preflight: true });
+  expect(preview.items).toHaveLength(8);
+  const pending = ids.filter((id) => !preview.items.some((item) => item.id === `source:${id}`));
+  expect(pending).toHaveLength(1);
+  db.prepare("UPDATE cognition_runs SET status='failed' WHERE id=?").run(first.runId);
+  await engine.tick();
+  const fresh = pending[0]!;
+  const waiting = ids.filter((id) => id !== fresh);
+  const dueAt = now + 2 * HOUR;
+  for (const id of waiting)
+    expect(work(id)).toMatchObject({ dueAt, failures: 0, status: "pending" });
+  now += 60_000;
+  await engine.tick();
+  const next = activeBatch(fresh)!;
+  expect(next.seeds).toBe(1);
+  const result = await engine.next(next.id, next.runId);
+  expect(result.items.map((item) => item.id)).toEqual([`source:${fresh}`]);
+  for (const id of waiting)
+    expect(work(id)).toMatchObject({ dueAt, failures: 0, status: "pending" });
+  // Once the deadline passes, overlap can bring the work in normally.
+  now = dueAt;
+  await engine.next(next.id, next.runId);
+  expect(activeBatch(fresh)?.seeds).toBe(9);
+});
+
+it.each(["tasks", "erasure"])(
+  "rejects an offer if %s changes while the count is queued",
+  async (change) => {
+    source("ticket");
+    await engine.tick();
+    const batch = activeBatch("ticket")!;
+    const gate = engine.deps.writeGate;
+    const write = gate["knowledge.countOffers"];
+    const count = vi.spyOn(gate, "knowledge.countOffers").mockImplementationOnce((input) => {
+      if (change === "tasks") {
+        setLabFlag(db, "tasks", false);
+        service.deps.tasksEnabled = () => false;
+      } else db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1 WHERE id=1");
+      return write(input);
+    });
+    const tool = buildKnowledgeTools(service, {
+      engine,
+      batchId: batch.id,
+      runId: batch.runId,
+    }).find((t) => t.name === "knowledge_next_frontier")!;
+    const response = await tool.invoke(
+      {},
+      { sessionId: "test", messageId: "read", abortSignal: new AbortController().signal },
+    );
+    expect(count).toHaveBeenCalledOnce();
+    expect(response).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(
+      db
+        .prepare(
+          "SELECT attempts FROM knowledge_frontier WHERE batch_id=? AND node_id='source:ticket'",
+        )
+        .pluck()
+        .get(batch.id),
+    ).toBe(0);
+  },
+);
+
+it("rejects a replaced offer atomically and cannot charge work from an abandoned batch", async () => {
+  const ids = ["east", "west"];
+  for (const id of ids) source(id);
+  await sharedPage(ids);
+  await engine.tick();
+  const batch = activeBatch("east")!;
+  const packet = await engine.next(batch.id, batch.runId, { preflight: true });
+  expect(packet.items).toHaveLength(2);
+  const gate = engine.deps.writeGate["knowledge.countOffers"];
+  const items = packet.items.map(({ id, inputFingerprint }) => ({ id, inputFingerprint }));
+  const scope = { tasksEnabled: true, erasureGeneration: decisionPayloadErasureGeneration(db) };
+  const submit = (runId: string) => gate({ batchId: batch.id, runId, items, ...scope });
+  await expect(submit("earlier")).rejects.toMatchObject({ code: "revision_conflict" });
+  const old = items[1]!.inputFingerprint;
+  items[1]!.inputFingerprint = "other";
+  await expect(submit(batch.runId)).rejects.toMatchObject({ code: "revision_conflict" });
+  items[1]!.inputFingerprint = old;
+  await expect(
+    gate({
+      batchId: batch.id,
+      runId: batch.runId,
+      ...scope,
+      items: Array.from({ length: 257 }, () => items[0]!),
+    }),
+  ).rejects.toMatchObject({ code: "claim_invalid" });
+  db.prepare("UPDATE cognition_runs SET status='failed' WHERE id=?").run(batch.runId);
+  await engine.tick();
+  await expect(submit(batch.runId)).rejects.toMatchObject({ code: "revision_conflict" });
+  for (const id of ids)
+    expect(work(id)).toMatchObject({ status: "pending", failures: 0, dueAt: now + 2 * HOUR });
 });
 
 /** Claim the batch's run for every attempt it has, each one dying before it settles. */

@@ -57,11 +57,15 @@ function save(
     },
   }));
   publishPage(db, input, now - 180000);
-  if (
-    kind === "wiki" &&
-    readQualifiedKnowledgeSupport(db, id, { now }).verifiedSupport.length !== evidence.length
-  )
-    throw Error("Page proof did not qualify");
+  if (kind !== "wiki") return;
+  // This checks the fixture, outside the reader. Larger pages take several
+  // reads. The owner's normal per-call limit still applies in the experiment.
+  for (let i = 0; i < evidence.length; i += 8) {
+    const capturedRefs = evidence.slice(i, i + 8).map((e) => "wiki:" + id + "#claim:" + e.id);
+    const { verifiedSupport } = readQualifiedKnowledgeSupport(db, id, { now, capturedRefs });
+    const checked = new Set(verifiedSupport.map((r) => r.ref));
+    if (capturedRefs.some((ref) => !checked.has(ref))) throw Error("Page proof did not qualify");
+  }
 }
 
 export interface Edition {

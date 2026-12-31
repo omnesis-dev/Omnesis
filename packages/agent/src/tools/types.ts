@@ -157,6 +157,9 @@ export interface SearchPort {
 // ─── fetch_document ───────────────────────────────────────────────────────
 
 export interface DocumentPortResult {
+  /** Host-only alternatives for a single focused maintained page. These
+   * preserve the body. A partial selection must give up every focused proof. */
+  smallerKnowledgeViews?: () => Iterable<{ context: object; keepFocusedProof: boolean }>;
   /** Internal authorized snapshot identity; never a claim-support guarantee. */
   readSnapshot?: {
     documentId: string;

@@ -107,6 +107,30 @@ export function serializeToolResultForModel(
   return JSON.stringify(project(result), annotate);
 }
 
+/** A focused wiki answer occupies one document in a one-item batch.
+ * Only knowledgeContext changes between candidates. Serialize the
+ * constant envelope (including the localized body) once. Its null slot
+ * is replaced by a plain JSON object using the same per-value rules.
+ * No receipt or authority depends on a partial serialization. */
+export function fitKnowledgeContext(
+  item: Extract<ToolResult, { kind: "document" }>,
+  limit: number,
+  timeZone?: string,
+) {
+  const fixed = serializeToolResultForModel(
+    {
+      kind: "document.batch",
+      items: [{ ...item, document: { ...item.document, knowledgeContext: null } }],
+    },
+    { timeZone },
+  );
+  const remaining = limit - fixed.length + "null".length;
+  if (remaining < 2) return;
+  const zone = resolvedZone(timeZone);
+  const annotate = zone ? formatInZone(zone) : undefined;
+  return (context: object) => JSON.stringify(context, annotate).length <= remaining;
+}
+
 const resolvedZones = new Map<string, string | undefined>();
 
 /** `normalizeTimeZone`, remembered: a whole history is re-serialized each model request. */

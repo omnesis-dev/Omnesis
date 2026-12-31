@@ -7312,6 +7312,7 @@ describe("unrelated routine source changes", () => {
     expect(offeredSources(await engine.next(pack.id, pack.runId, { preflight: true }))).toEqual(
       ids,
     );
+    expect(offeredSources(await engine.next(pack.id, pack.runId))).toEqual(ids);
     db.prepare("UPDATE cognition_runs SET status='failed' WHERE id=?").run(pack.runId);
     await engine.tick();
     expect(db.prepare("SELECT status FROM knowledge_batches WHERE id=?").get(pack.id)).toEqual({

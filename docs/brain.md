@@ -340,6 +340,27 @@ the action (`check_updates` or `check_dates`) and the selected claims it
 `affects`. An omitted `documentId` means this page. The agent can batch
 the listed pages with `fetch_many` and check the originals for updates.
 
+When the owner asks a question about a current wiki page, a summary
+can miss the words the owner remembers. In a page of independent,
+undated, unattributed observations with one direct source each, the
+reader can rank links by matches in titles and short originals already
+opened by its proof check. A new set of three must cover every matched
+word in the old three and add another. A strong match can also add one
+link outside the selected claims. The link carries no proof of its own.
+This skips historical reads, explicit claim links and reference codes.
+
+When a single owner read has a transport budget, the reader tries to
+keep the whole document and its support within that budget. It can omit
+the extra link, omit a redundant chronology for undated observations,
+or state identical qualifications once. Apply `sharedClaimFields` to
+each provenance claim and `verifiedSupportScope` to every verified
+statement. An omitted excerpt is the exact statement text identified
+by its claim ID. Timestamps and versions stay with each original. If
+the whole proof still cannot fit, the reader can return complete
+groups as leads with `source_checks`. It grants no focused proof in
+that case. A cut document grants no full read. See the
+[owner reading study](../evals/brain-life/sections/ORIGINALS.md).
+
 To follow one wiki premise in owner chat, copy the provenance item's
 `documentId` and `targetClaimId` into `knowledge_fetch({id, claimId})`.
 A page suggestion from the life overview supplies a page reference
@@ -604,6 +625,22 @@ frontier offers sources in bounded chunks, a context handoff continues it, and
 it completes only when every source in it settles. A failed pack charges only
 the sources its run was offered, and each is then retried alone.
 
+The preflight checks whether work needs an agent. It can prepare an offer
+without including it in a tool response. For a row in the `offered` state,
+zero attempts means no fitted response included that exact input yet. The
+first response containing it records one attempt, even across a retry or
+repeated reads. A retry prefers those unseen inputs at the current depth.
+A terminal failure before any packet can impose a cooldown without spending
+an individual record's failure allowance. While that delay holds, another
+record sharing a subject cannot pull it into a new batch or adopt it
+into ongoing work. A changed page revision gets a fresh chance even
+when it was carried over from a different seed. The writer checks
+ownership, the offer fingerprint, the Tasks setting and the erasure
+generation before it records the selection. A later change of fingerprint
+starts with its own count. Older outstanding offers keep their existing
+counts. This records selection for the response. It conveys no evidence
+receipt and cannot confirm transport or model comprehension.
+
 When a worker publishes a new wiki page, the same transaction reserves it for
 the publishing batch and queues a placement review. This prevents a planner
 tick from assigning the page to another worker before the first worker
@@ -630,6 +667,14 @@ until the library and candidate lists have been read, a page has been
 proposed or fetched, or the work expands beyond sources. New page publication
 still requires the inventory receipts. Existing owners get the general save
 as soon as they appear on the frontier.
+
+`knowledge_save` and `knowledge_edit` each describe their own revision and
+evidence requirements, since a request can offer just one of them. The edit
+list explains heading selection once for every operation. Each operation
+keeps its own inline argument schema. The provider sees the same field
+names the gateway validates, including `ref` for a batch of references.
+Serialized definition size measures repeated input bytes. Token usage,
+cache hits and the model's choice of tools need separate measurements.
 
 When parallel maintenance requires reconciliation reads, the corresponding
 write tools appear after their lookup. Fetching a loop exposes changes to

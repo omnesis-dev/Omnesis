@@ -8,6 +8,7 @@ import { followsCurrentReply } from "./reply-follow-up.js";
 import { assertKnowledgeRunFence, type KnowledgeRunFence } from "./run-fence.js";
 import { enqueueKnowledgeWork, findParkedKnowledgeWork, type KnowledgeWork } from "./work.js";
 import {
+  KNOWLEDGE_OFFER_BACKOFF,
   KNOWLEDGE_WORK_PARKED,
   knowledgeRetryDelayMs,
   type KnowledgeRetryPolicy,
@@ -67,6 +68,7 @@ const SETTLED = new Set(["changed", "unchanged", "skipped"]);
 const UNRESOLVED = new Set(["pending", "offered", "deferred"]);
 
 interface AbandonedFrontierRow {
+  attempts: number;
   nodeId: string;
   status: string;
   depth: number;
@@ -157,9 +159,20 @@ export function abandonKnowledgeBatch(
     // Bounded by the batch's own frontier, which the engine caps before offering.
     const frontier = db
       .prepare<[string], AbandonedFrontierRow>(
-        "SELECT node_id AS nodeId,status,depth,input_versions_json AS inputVersionsJson FROM knowledge_frontier WHERE batch_id=?",
+        "SELECT node_id AS nodeId,status,depth,attempts,input_versions_json AS inputVersionsJson FROM knowledge_frontier WHERE batch_id=?",
       )
       .all(input.batchId);
+    // A terminal failure before a first packet deserves a cooldown,
+    // without burning an individual record's retries. Once any response
+    // fit, its unseen siblings remain eligible for normal rescheduling.
+    const presented = (item: AbandonedFrontierRow) =>
+      item.status === "offered" && item.attempts > 0;
+    const noPacketUntil =
+      input.failure &&
+      frontier.some((r) => r.status === "offered") &&
+      !frontier.some((r) => presented(r) || (SETTLED.has(r.status) && r.attempts > 1))
+        ? now + knowledgeRetryDelayMs(1, input.failure)
+        : null;
     const byNode = new Map<string, AbandonedFrontierRow[]>();
     for (const item of frontier) {
       const items = byNode.get(item.nodeId);
@@ -183,10 +196,7 @@ export function abandonKnowledgeBatch(
           !nodeId.startsWith("source:") &&
           items.some((item) => UNRESOLVED.has(item.status)),
       )
-      .map(([nodeId, items]) => ({
-        nodeId,
-        offered: items.some((item) => item.status === "offered"),
-      }));
+      .map(([nodeId, items]) => ({ nodeId, items }));
     const keepProgress = carried.length <= MAX_CARRIED_FRONTIER_NODES;
     const decisionOwed = db.prepare(
       `SELECT 1 FROM knowledge_candidate_decision_work cw JOIN knowledge_candidates c ON c.id=cw.candidate_id
@@ -206,8 +216,8 @@ export function abandonKnowledgeBatch(
       });
       // Unfinished dependents, including the source's own discovery targets,
       // are carried below as their own work; they do not hold the source open.
-      const owesMore =
-        items.some((item) => UNRESOLVED.has(item.status)) || !!decisionOwed.get(work.id);
+      const unfinished = items.some((item) => UNRESOLVED.has(item.status));
+      const owesMore = unfinished || !!decisionOwed.get(work.id);
       if (keepProgress && settled && !owesMore) {
         db.prepare("UPDATE knowledge_work SET status='completed',updated_at=? WHERE id=?").run(
           now,
@@ -217,7 +227,9 @@ export function abandonKnowledgeBatch(
       }
       const revision = currentWorkRevision(db, work.subjectKind, work.subjectId);
       if (!revision) continue;
-      const attempted = settled || items.some((item) => item.status === "offered");
+      // Replacing an obsolete fingerprint can settle the old input at
+      // the same revision. It cannot spend the replacement's retry.
+      const attempted = items.some(presented) || (settled && !unfinished);
       const sameRevision = revision === work.inputRevision;
       const failures = sameRevision ? charge(work.failures, attempted) : 0;
       const charged = !!input.failure && sameRevision && failures > work.failures;
@@ -229,7 +241,11 @@ export function abandonKnowledgeBatch(
         parkKnowledgeWork(db, work, Math.max(failures, parked?.failures ?? 0), now);
         continue;
       }
-      const retryAt = charged ? now + knowledgeRetryDelayMs(failures, input.failure!) : null;
+      const retryAt = charged
+        ? now + knowledgeRetryDelayMs(failures, input.failure!)
+        : sameRevision && items.some((item) => item.status === "offered")
+          ? noPacketUntil
+          : null;
       const next = enqueueKnowledgeWork(
         db,
         {
@@ -240,9 +256,11 @@ export function abandonKnowledgeBatch(
           inputRevision: revision,
           tier: work.tier,
           dueAt: Math.max(input.notBefore, retryAt ?? work.dueAt),
-          ...(work.lastError === "pending_content" || work.lastError === "derivation"
-            ? { readinessReason: work.lastError }
-            : {}),
+          ...(!charged && retryAt !== null
+            ? { readinessReason: KNOWLEDGE_OFFER_BACKOFF }
+            : work.lastError === "pending_content" || work.lastError === "derivation"
+              ? { readinessReason: work.lastError }
+              : {}),
         },
         now,
         work.id,
@@ -280,7 +298,15 @@ export function abandonKnowledgeBatch(
             AND reason=? AND input_revision=?`,
           )
           .get(item.nodeId, reason, String(node.revision))?.failures ?? 0;
-      const failures = input.failure && item.offered ? previous + 1 : 0;
+      // A page can change while its seed is being processed. The
+      // replacement still needs review but owes nothing for the old offer.
+      const prepared = item.items.filter((row) => {
+        if (row.status !== "offered") return false;
+        const versions = JSON.parse(row.inputVersionsJson) as Record<string, unknown>;
+        return versions["node:" + item.nodeId] === node.revision;
+      });
+      const failures = input.failure && prepared.some(presented) ? previous + 1 : 0;
+      const cooldown = prepared.length ? noPacketUntil : null;
       const next = enqueueKnowledgeWork(
         db,
         {
@@ -290,9 +316,10 @@ export function abandonKnowledgeBatch(
           reason,
           inputRevision: String(node.revision),
           tier: batch.tier,
+          ...(!failures && cooldown !== null ? { readinessReason: KNOWLEDGE_OFFER_BACKOFF } : {}),
           dueAt: failures
             ? Math.max(input.notBefore, now + knowledgeRetryDelayMs(failures, input.failure!))
-            : input.notBefore,
+            : Math.max(input.notBefore, cooldown ?? 0),
         },
         now,
       );
@@ -538,9 +565,11 @@ export function refreshKnowledgeWork(db: Database.Database, ids: string[], now: 
       } else if (current.revision !== work.input_revision) {
         changed += db
           .prepare(
-            "UPDATE knowledge_work SET input_revision=?,input_changed_at=?,generation=generation+1,failures=0,updated_at=? WHERE id=?",
+            `UPDATE knowledge_work SET input_revision=?,input_changed_at=?,generation=generation+1,failures=0,
+            due_at=CASE WHEN last_error='${KNOWLEDGE_OFFER_BACKOFF}' THEN MIN(due_at,?) ELSE due_at END,
+            last_error=NULLIF(last_error,'${KNOWLEDGE_OFFER_BACKOFF}'),updated_at=? WHERE id=?`,
           )
-          .run(current.revision, now, now, id).changes;
+          .run(current.revision, now, now, now, id).changes;
       }
     }
     return changed;

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { convertHistoryToOpenAI } from "./http-backend.js";
 import { convertHistoryToResponsesInput } from "./openai-responses-backend.js";
-import { serializeToolResultForModel } from "./tool-result-text.js";
+import { fitKnowledgeContext, serializeToolResultForModel } from "./tool-result-text.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import type { ChatMessage } from "./backend.js";
 import type { ToolResult } from "@omnesis/core";
@@ -53,6 +53,37 @@ const enriched: Extract<ToolResult, { kind: "search.results" }> = {
 };
 
 describe("model tool-result presentation", () => {
+  it.each(["Pacific/Auckland", "Europe/Paris", "invalid", undefined])(
+    "matches a complete focused delivery to the character in %s",
+    (timeZone) => {
+      const instant = "2026-12-31T23:59:50Z";
+      const item = {
+        kind: "document" as const,
+        ref: { documentId: "leaf", sourceType: "sample", sourceId: "shelf", snippet: instant },
+        document: {
+          id: "leaf",
+          content: 'A line\n"citron" 🍋 ' + instant,
+          knowledgeContext: { original: true },
+        },
+        neighborsTruncated: false,
+      };
+      const cases = [
+        { verifiedSupport: [{ text: instant }], at: Date.parse(instant) },
+        { title: "", path: "\\", fields: ["🌔", null] },
+        {},
+      ];
+      for (const context of cases) {
+        const candidate = { ...item, document: { ...item.document, knowledgeContext: context } };
+        const actual = serializeToolResultForModel(
+          { kind: "document.batch", items: [candidate] },
+          { timeZone },
+        ).length;
+        expect(fitKnowledgeContext(item, actual, timeZone)?.(context)).toBe(true);
+        expect(fitKnowledgeContext(item, actual - 1, timeZone)?.(context)).toBeFalsy();
+      }
+      expect(fitKnowledgeContext(item, 20, timeZone)).toBeUndefined();
+    },
+  );
   it("bounds unopened hits again after local-time labels, without relabelling them as reads", () => {
     const stamp = "2026-06-05T17:28:00Z";
     const result: ToolResult = {

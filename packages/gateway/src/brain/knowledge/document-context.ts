@@ -8,8 +8,10 @@ import {
   CLAIM_EXCERPT_CHARS,
   focusClaimGroups,
   linkedClaimGroup,
+  originalCues,
   PROVENANCE_CHARS,
 } from "./document-context-focus.js";
+import { shareSupportScope } from "./shared-support.js";
 import { readFocusedKnowledgeSupport, readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import {
   knowledgeAnswerGuidance,
@@ -156,10 +158,21 @@ export function readKnowledgeDocumentViews(
   if (!node) return undefined;
   return withKnowledgeLookups(db, () => {
     const allow = options.allowVerifiedAnswers !== false;
-    const inputs: ContextInputs | undefined =
-      db.inTransaction && focus && (node.kind === "wiki" || node.kind === "root")
-        ? { proofs: new KnowledgeProofInputs(db), pointers: new Map() }
-        : undefined;
+    let inputs: ContextInputs | undefined;
+    if (db.inTransaction && focus && (node.kind === "wiki" || node.kind === "root")) {
+      const pointers: ContextInputs["pointers"] = new Map();
+      const cues =
+        allow &&
+        options.asOf === undefined &&
+        node.kind === "wiki" &&
+        node.validity === "current" &&
+        focus.question &&
+        focus.claimId === undefined &&
+        focus.asOf === undefined
+          ? originalCues(db, focus.question, pointers)
+          : undefined;
+      inputs = { proofs: new KnowledgeProofInputs(db, cues?.observe), pointers, cues };
+    }
     const context = buildKnowledgeDocumentContext(db, node, options, inputs);
     const focused = focus && focusKnowledgeDocumentContext(db, context, focus, allow, inputs);
     return { context, focused };
@@ -169,6 +182,7 @@ export function readKnowledgeDocumentViews(
 interface ContextInputs {
   proofs: KnowledgeProofInputs;
   pointers: Map<string, NonNullable<ReturnType<typeof pointer>>>;
+  cues: ReturnType<typeof originalCues>;
 }
 
 function pointer(db: Db, id: string) {
@@ -189,6 +203,8 @@ function pointer(db: Db, id: string) {
       .get(id) ?? null
   );
 }
+
+export type KnowledgeProvenance = ReturnType<typeof readProvenance>;
 
 function readProvenance(
   db: Db,
@@ -252,6 +268,9 @@ function readProvenance(
       return [];
     }
   });
+  // The preview can suppress an entire group with an unavailable
+  // dependency. Do not infer independence from what happens to remain.
+  if (inputs && !focus && dependencies.length !== provenance.length) inputs.cues = undefined;
   const claims: Array<
     Pick<
       KnowledgeClaim,
@@ -525,19 +544,26 @@ function focusKnowledgeDocumentContext(
   // only, including when every premise still verifies.
   const verifiedSupport = link ? [] : checkedSupport;
   const authorities = link ? undefined : qualified?.authorities;
-  const policy = {
-    asOf: focus.asOf,
-    allowVerifiedAnswers: authorities !== undefined,
-  };
-  return {
-    authorities,
-    context: {
+  const ranked =
+    inputs?.cues && selected && selected.ids.length === provenance.claims.length && !rows.length
+      ? inputs.cues.order(context.provenance, provenance, (id) =>
+          context.verifiedSupport.some((view) => view.ref === `wiki:${context.nodeId}#claim:${id}`),
+        )
+      : undefined;
+  function buildView(provenance: KnowledgeProvenance, mode: "full" | "undated" | "leads") {
+    const support = mode === "leads" ? [] : verifiedSupport;
+    const policy = {
+      asOf: focus.asOf,
+      allowVerifiedAnswers: authorities !== undefined && mode !== "leads",
+    };
+    return {
       ...context,
-      answerPolicy: knowledgeAnswerPolicy(verifiedSupport, policy),
-      verifiedSupport,
+      answerPolicy: knowledgeAnswerPolicy(support, policy),
+      verifiedSupport: support,
       supportCoverage: {
         ...context.supportCoverage,
         truncated:
+          mode === "leads" ||
           context.supportCoverage.truncated ||
           provenance.truncated ||
           qualified?.truncated === true,
@@ -545,7 +571,10 @@ function focusKnowledgeDocumentContext(
       provenance,
       ...(link ? { linkedClaim: link.linkedClaim } : {}),
       ...(rows.length ? { rechecks: rows } : {}),
-      chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined, reasons),
+      chronology:
+        mode === "full"
+          ? selectKnowledgeChronology(provenance, at, focus.asOf !== undefined, reasons)
+          : undefined,
       guidance:
         (link
           ? "Follow this claim and its enclosing conditions. Compare linkedClaim.currentVersion with observedVersion. "
@@ -561,9 +590,90 @@ function focusKnowledgeDocumentContext(
           : "") +
         (link
           ? "Reopen originals and check later evidence."
-          : knowledgeAnswerGuidance(verifiedSupport, policy)) +
+          : knowledgeAnswerGuidance(support, policy)) +
         " " +
-        chronologyGuidance,
-    },
+        (mode === "full"
+          ? chronologyGuidance
+          : "These observations have no event bounds. Source dates do not establish event dates."),
+    };
+  }
+  // Try the ordinary read first if an optional pointer caused a cut.
+  // For independent undated claims the timeline only repeats the
+  // claim-to-document mapping. Drop that duplication before giving up
+  // any qualified support. Never keep a partial set of focused proofs.
+  // All inputs are materialized before the read transaction ends.
+  function* shorter() {
+    if (ranked?.ordinary)
+      yield { context: buildView(ranked.ordinary, "full"), keepFocusedProof: true };
+    yield { context: buildView(provenance, "undated"), keepFocusedProof: true };
+    if (ranked?.ordinary)
+      yield { context: buildView(ranked.ordinary, "undated"), keepFocusedProof: true };
+    const choices = ranked?.ordinary ? [provenance, ranked.ordinary] : [provenance];
+    if (authorities)
+      for (const pointers of choices) {
+        const excerpts = new Map(
+          pointers.claims.map((claim) => [
+            `wiki:${context.nodeId}#claim:${claim.id}`,
+            claim.excerpt,
+          ]),
+        );
+        const shared = shareSupportScope(verifiedSupport, excerpts);
+        // Only share identical fields. Keep the verification verdict,
+        // logic, source timestamps and both revisions beside each item.
+        const groups = pointers.claims.map(
+          ({ id, excerpt, verification, supportLogic, ...common }) => ({
+            claim: { id, excerpt, verification, supportLogic },
+            common,
+          }),
+        );
+        const constraints = groups[0]?.common;
+        if (
+          shared &&
+          constraints &&
+          groups.every((row) => JSON.stringify(row.common) === JSON.stringify(constraints))
+        ) {
+          // Keep each verified statement intact. Its copy in provenance
+          // can be recovered by exact claim ID, regardless of order.
+          const text = new Map(shared.verifiedSupport.map((s) => [s.ref, s.text]));
+          const claims = groups.map(({ claim: { excerpt, ...claim } }) =>
+            claim.verification === "verified" &&
+            text.get("wiki:" + context.nodeId + "#claim:" + claim.id) === excerpt
+              ? claim
+              : { ...claim, excerpt },
+          );
+          yield {
+            context: {
+              ...buildView(pointers, "undated"),
+              ...shared,
+              provenance: { ...pointers, sharedClaimFields: constraints, claims },
+              guidance:
+                "Apply sharedClaimFields per claim and verifiedSupportScope per statement. " +
+                "Missing excerpts match verifiedSupport by #claim:id. Omission cannot establish absence. " +
+                "Check leads via fetch_many. No event bounds. Source dates do not establish event dates. " +
+                knowledgeAnswerGuidance(verifiedSupport),
+            },
+            keepFocusedProof: true,
+          };
+        }
+      }
+    // A long optional lead can make even one complete group too
+    // large. Give the original order the same chance at each size.
+    for (let count = provenance.claims.length; count > 0; count--) {
+      for (const pointers of choices) {
+        if (pointers.claims.length < count) continue;
+        const prefix = {
+          ...pointers,
+          claims: pointers.claims.slice(0, count),
+          items: pointers.items.slice(0, count),
+          truncated: pointers.truncated || count < pointers.claims.length,
+        };
+        yield { context: buildView(prefix, "leads"), keepFocusedProof: false };
+      }
+    }
+  }
+  return {
+    authorities,
+    context: buildView(provenance, "full"),
+    smaller: ranked ? shorter : undefined,
   };
 }

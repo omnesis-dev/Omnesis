@@ -9,6 +9,7 @@ import {
   recordSourceInventoryDocument,
   recordSourceInventoryPage,
 } from "../../data/repositories/SourceInventoryRepository.js";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { createTemporalAnnotationTables } from "../../enrichment/temporal-annotations/storage.js";
 import { resolveBrainSettings } from "../config.js";
 import { createBrainSourceFence } from "../source-exclusion.js";
@@ -67,7 +68,10 @@ function configure(excludedSources: string[], bootstrap = true) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
+  createLabTable(db);
+  setLabFlag(db, "tasks", true);
   db.pragma("foreign_keys=ON");
   db.exec(
     `CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,content_hash TEXT NOT NULL,content TEXT NOT NULL,title TEXT NOT NULL,source_created_at TEXT,source_updated_at TEXT)`,
@@ -118,7 +122,10 @@ beforeEach(() => {
   } satisfies KnowledgeEngineDeps;
   engine = new KnowledgeEngine(deps);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  db.close();
+  vi.unstubAllEnvs();
+});
 
 /** A source document arriving now (a live change) unless `history` backdates it. */
 function source(id: string, sourceId: string, at = now) {

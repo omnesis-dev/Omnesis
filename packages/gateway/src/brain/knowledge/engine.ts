@@ -3,6 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { taskDocumentHidden } from "../../lab/document-policy.js";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { cognitionBudgetVerdict } from "../cognition/budget.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { unreadablePendingClaimIds } from "./unreadable-support.js";
@@ -637,7 +638,7 @@ export class KnowledgeEngine {
   async next(
     batchId: string,
     runId: string,
-    opts: { preflight?: boolean } = {},
+    opts: { preflight?: boolean; unpresented?: Map<string, string> } = {},
   ): Promise<KnowledgeFrontierView> {
     // A shutdown can leave the run pending after its batch committed completion.
     // Settle that queue receipt without reopening work or resolving a backend.
@@ -646,18 +647,56 @@ export class KnowledgeEngine {
     if (!ownsCandidateTurn(this.deps.db, batchId)) return { batchId, done: false, items: [] };
     if (!(await this.organization.current(batchId)))
       return { batchId, done: true, interrupted: true, items: [] };
-    const result = await this.nextMaintenance(batchId, runId, opts.preflight === true);
+    const unpresented = opts.unpresented ?? new Map<string, string>();
+    const result = await this.nextMaintenance(batchId, runId, opts.preflight === true, unpresented);
     if (!(await this.organization.current(batchId)))
       return { batchId, done: true, interrupted: true, items: [] };
     if (!ownsCandidateTurn(this.deps.db, batchId)) return { batchId, done: false, items: [] };
     const organization = this.organization.view(batchId);
     const maxChars = this.deps.getSettings().knowledge.maxFrontierChars;
-    return fitCandidateDecisions(organization ? { ...result, organization } : result, maxChars);
+    const view = fitCandidateDecisions(
+      organization ? { ...result, organization } : result,
+      maxChars,
+    );
+    if (!opts.preflight && !opts.unpresented)
+      // Direct reads use the refreshed result. The tool fences its
+      // additional asynchronous selection from the start of the call.
+      await this.countOffers(batchId, runId, view.items, unpresented, this.offerScope());
+    return view;
+  }
+
+  offerScope() {
+    return {
+      tasksEnabled: this.deps.service.tasksEnabled(),
+      erasureGeneration: decisionPayloadErasureGeneration(this.deps.db),
+    };
+  }
+
+  /** The tool can displace items while adding temporal context. Only
+   * count identities that fit. No excerpt or verdict is cached here. */
+  async countOffers(
+    batchId: string,
+    runId: string,
+    fitted: KnowledgeFrontierView["items"],
+    unpresented: ReadonlyMap<string, string>,
+    scope: ReturnType<KnowledgeEngine["offerScope"]>,
+  ) {
+    const items = fitted.filter(
+      ({ id, inputFingerprint }) => unpresented.get(id) === inputFingerprint,
+    );
+    if (!items.length) return;
+    await this.deps.writeGate["knowledge.countOffers"]({
+      batchId,
+      runId,
+      ...scope,
+      items: items.map(({ id, inputFingerprint }) => ({ id, inputFingerprint })),
+    });
   }
   private async nextMaintenance(
     batchId: string,
     runId: string,
     preflight: boolean,
+    unpresented: Map<string, string>,
   ): Promise<KnowledgeFrontierView> {
     if (this.batch(batchId, runId).status === "abandoned")
       return { batchId, done: true, interrupted: true, items: [] };
@@ -724,15 +763,17 @@ export class KnowledgeEngine {
       // On a retry, inputs not yet offered come first, so an input an earlier
       // attempt left pending cannot hold the offer window and starve the rest
       // of the batch. A first attempt keeps the stable order it is working in.
+      // A readiness probe can prepare the exact same inputs before
+      // the real request. Zero attempts means no packet included it.
+      const seen = (item: KnowledgeFrontierItem) =>
+        Number(item.status === "offered" && item.attempts > 0);
       const retrying =
         (this.deps.db
           .prepare<[string], { attempts: number }>("SELECT attempts FROM cognition_runs WHERE id=?")
           .get(runId)?.attempts ?? 0) > 1;
       for (const item of unresolved
         .filter((row) => row.depth === depth)
-        .sort((a, b) =>
-          retrying ? Number(a.status === "offered") - Number(b.status === "offered") : 0,
-        )
+        .sort((a, b) => (retrying ? seen(a) - seen(b) : 0))
         .slice(0, cfg.maxFrontierNodes)) {
         // Bound the presented source chunk, not batch membership or independent regions.
         // Complete reads and per-source settlement need room within the run tool budget.
@@ -1037,6 +1078,7 @@ export class KnowledgeEngine {
               nodeId: item.nodeId,
               inputFingerprint: item.inputFingerprint,
               status: "offered",
+              preparing: true,
             },
             this.deps.clock(),
           );
@@ -1053,7 +1095,7 @@ export class KnowledgeEngine {
             inputFingerprint: item.inputFingerprint,
             excluded,
           });
-        // Preflight consumes a first offer without showing it to the model.
+        // Preflight screens the input without showing it to the model.
         // A new page can turn a weak lead into a required repair while the
         // run waits. Persist those new obligations on delivery and resume.
         if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:")) {
@@ -1204,6 +1246,7 @@ export class KnowledgeEngine {
         );
         if (!fitted) break;
         offered.push(fitted);
+        if (item.attempts === 0) unpresented.set(item.nodeId, item.inputFingerprint);
         if (item.nodeId.startsWith("source:")) offeredSources++;
         remainingChars -= JSON.stringify(fitted).length + progressChars + 1;
       }
@@ -1330,7 +1373,8 @@ export class KnowledgeEngine {
         // A dependent a failed batch could not finish keeps its obligation in
         // its own isolated retry, or is parked; repeating it here would hold
         // this batch open on the same input.
-        if (node && isolatedKnowledgeRetry(this.deps.db, node.id, node.revision)) return [];
+        if (node && isolatedKnowledgeRetry(this.deps.db, node.id, node.revision, this.deps.clock()))
+          return [];
         const dependencies = getKnowledgeDependencies(this.deps.db, arc.dependent);
         const refs = dependencies.filter(
           (dep) =>

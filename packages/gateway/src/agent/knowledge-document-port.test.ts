@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  fitToolResultForModel,
   createFetchDocumentTool,
   CitationReads,
   buildBuiltinTools,
@@ -1857,6 +1858,408 @@ function interactivePageReader(documentReadChars?: number) {
   const fetchMany = tools.find((entry) => entry.name === "fetch_many")!;
   return { adapter, reads, annotate, port, fetchMany };
 }
+
+function lampLibrary(extraTitle?: string) {
+  const records = [
+    [
+      "apricot",
+      "Crate of enamel lamps, wrapped in newsprint.",
+      "The apricot crate holds enamel lamps.",
+    ],
+    ["topaz", "Linen covers for the lamps at the winter hall.", "Topaz. Lamps wear linen covers."],
+    ["opal", "Hang lamps in pairs at the door.", "Opal. Hang lamps by the door."],
+    [
+      "mica",
+      "The folded shades for the balcony came from the music room.",
+      "Mica. Shades for the balcony.",
+    ],
+    [
+      "pearl",
+      "Bring the amber ladder when collecting the last crate. Spare lamps inside.",
+      "Pearl. Portable lights.",
+    ],
+  ] as const;
+  for (const [id, body] of records) document(id, "notes", body);
+  if (extraTitle) db.prepare("UPDATE documents SET title=? WHERE id='pearl'").run(extraTitle);
+  const node = saveKnowledgeNode(
+    db,
+    {
+      id: "lighting",
+      kind: "wiki",
+      title: "Lighting",
+      expectedRevision: 0,
+      markdown: records
+        .map(([id, , text]) => `<claim id="${id}" refs="source:${id}">${text}</claim>`)
+        .join("\n"),
+      inputVersions: Object.fromEntries(
+        records.map(([id]) => ["source:" + id, readKnowledgeSourceRevision(db, id)!]),
+      ),
+    },
+    10,
+  ).node;
+  const projection = buildKnowledgeDocumentInput(node);
+  document(
+    "projection-lighting",
+    projection.sourceId,
+    projection.content,
+    projection.metadata,
+    node.id,
+  );
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='lighting'",
+  ).run(CONTEXTUAL_VERIFIER);
+}
+
+it("ranks an omitted original as a lead without granting a source read or a new proof", async () => {
+  lampLibrary();
+  const { adapter, port, reads } = interactivePageReader();
+  const question = "lamps amber ladder";
+  const result = await adapter.invoke({ id: "lighting", question }, context);
+  const view = JSON.parse(serializeToolResultForModel(result)).items[0].document.knowledgeContext;
+  expect(view.answerPolicy.mode).toBe("verified_support");
+  expect(view.provenance.items[0]).toMatchObject({ claimId: "pearl", documentId: "pearl" });
+  expect(view.provenance.claims[0]).toMatchObject({ id: "pearl", verification: "unverified" });
+  expect(view.chronology.timeline).toContainEqual(
+    expect.objectContaining({ claimId: "pearl", supportItems: [0] }),
+  );
+  const ordinary = await port.fetch("wiki:lighting", { knowledgeFocus: { question: "lamps" } });
+  const expanded = await port.fetch("wiki:lighting", { knowledgeFocus: { question } });
+  const authorities = expanded?.readSnapshot?.focusedAuthorities;
+  expect(authorities?.size).toBe(3);
+  expect(authorities).toEqual(ordinary?.readSnapshot?.focusedAuthorities);
+  expect(view.verifiedSupport.map((row: { ref: string }) => row.ref)).toEqual([
+    ...authorities!.keys(),
+  ]);
+  expect(reads.snapshot(context).map((r) => r.documentId)).toEqual(["projection-lighting"]);
+  expect(reads.resolveDetailed(context, (await port.fetch("pearl"))!)).toMatchObject({
+    ok: false,
+    reason: "unread",
+  });
+  const only = await adapter.invoke({ id: "lighting", question: "amber ladder" }, context);
+  expect(only).toMatchObject({
+    items: [
+      {
+        document: {
+          knowledgeContext: {
+            answerPolicy: { mode: "source_checks" },
+            verifiedSupport: [],
+            provenance: { items: [{ documentId: "pearl" }] },
+          },
+        },
+      },
+    ],
+  });
+});
+
+it("drops an optional original before it costs a complete page on a capped transport", async () => {
+  lampLibrary();
+  const { adapter, reads } = interactivePageReader();
+  const options = { timeZone: "Asia/Tokyo" };
+  const invoke = (question: string, ctx: ToolContext) =>
+    adapter.invoke({ id: "lighting", question }, ctx);
+  const ordinary = await invoke("lamps", { ...context, ...options });
+  const size = serializeToolResultForModel(ordinary, options).length;
+  const query = "lamps amber ladder";
+  const rich = await invoke(query, { ...context, ...options });
+  const cap = serializeToolResultForModel(rich, options).length;
+  expect(cap).toBeGreaterThan(size);
+  const limited = (maxCharacters: number) => ({
+    ...context,
+    ...options,
+    messageId: "bounded",
+    structuredReadDelivery: { maxCharacters, stage: () => {} },
+  });
+  const reduced = await invoke(query, limited(size));
+  const fitted = fitToolResultForModel(reduced, size, options);
+  expect(fitted.shrink).toBeUndefined();
+  expect(fitted.text).toEqual(serializeToolResultForModel(ordinary, options));
+  expect(reads.snapshot(limited(size)).map((r) => r.documentId)).toEqual(["projection-lighting"]);
+  expect(serializeToolResultForModel(await invoke(query, limited(cap)), options)).toEqual(
+    serializeToolResultForModel(rich, options),
+  );
+});
+
+it("can still return a short lead when the new top pointer alone would force a cut", async () => {
+  lampLibrary("Bright ".repeat(36));
+  const { adapter, reads } = interactivePageReader();
+  const limited = (maxCharacters: number, messageId: string): ToolContext => ({
+    ...context,
+    messageId,
+    structuredReadDelivery: { maxCharacters, stage: () => {} },
+  });
+  const read = (question: string, ctx: ToolContext) =>
+    adapter.invoke({ id: "lighting", question }, ctx);
+  const full = await read("lamps linen", context);
+  for (let cap = serializeToolResultForModel(full).length - 1; cap > 0; cap -= 240) {
+    const result = await read("lamps linen", limited(cap, "short-" + cap));
+    const baseline = serializeToolResultForModel(result);
+    expect(result.kind).toBe("document.batch");
+    const doc = JSON.parse(baseline).items[0].document;
+    if (doc.knowledgeContext.provenance.items.length !== 1) continue;
+    expect(doc.knowledgeContext.answerPolicy.mode).toBe("source_checks");
+    expect(doc.knowledgeContext.provenance.items[0].documentId).toBe("topaz");
+    const ctx = limited(baseline.length, "one-lead");
+    const rich = await read("lamps linen amber ladder", ctx);
+    const fitted = fitToolResultForModel(rich, baseline.length);
+    expect(fitted.shrink).toBeUndefined();
+    expect(fitted.text).toBe(baseline);
+    expect(reads.snapshot(ctx).map((r) => r.documentId)).toEqual([doc.id]);
+    expect(reads.focusedReferences(ctx)?.(doc.id)).toBeUndefined();
+    return;
+  }
+  throw Error("Could not fit a one-group page");
+});
+
+it("packs a single-word owner question without enabling any new ranking", async () => {
+  lampLibrary();
+  const { adapter, reads } = interactivePageReader();
+  const args = { id: "lighting", question: "lamps" };
+  const raw = serializeToolResultForModel(await adapter.invoke(args, context));
+  const limit = raw.length - 1;
+  const limited: ToolContext = {
+    ...context,
+    messageId: "one-word",
+    structuredReadDelivery: { maxCharacters: limit, stage: () => {} },
+  };
+  const fitted = fitToolResultForModel(await adapter.invoke(args, limited), limit);
+  expect(fitted.shrink).toBeUndefined();
+  const doc = JSON.parse(fitted.text).items[0].document;
+  const before = JSON.parse(raw).items[0].document;
+  expect(doc.content).toEqual(before.content);
+  expect(doc.knowledgeContext.provenance).toEqual(before.knowledgeContext.provenance);
+  expect(doc.knowledgeContext.chronology).toBeUndefined();
+  expect(reads.focusedReferences(limited)?.(doc.id)).toHaveLength(3);
+});
+
+it("preserves a factored proof if an optional original would push it over the cap", async () => {
+  lampLibrary();
+  const { adapter, reads } = interactivePageReader();
+  const invoke = (question: string, ctx: ToolContext) =>
+    adapter.invoke({ id: "lighting", question }, ctx);
+  const full = serializeToolResultForModel(await invoke("lamps linen", context));
+  for (let cap = full.length - 1; cap > 0; cap -= 100) {
+    const limited: ToolContext = {
+      ...context,
+      messageId: "ordinary-" + cap,
+      structuredReadDelivery: { maxCharacters: cap, stage: () => {} },
+    };
+    const base = fitToolResultForModel(await invoke("lamps linen", limited), cap);
+    expect(base.shrink).toBeUndefined();
+    const doc = JSON.parse(base.text).items[0].document;
+    if (!doc.knowledgeContext.verifiedSupportScope) continue;
+    const smaller: ToolContext = {
+      ...limited,
+      messageId: "extra-" + cap,
+      structuredReadDelivery: { maxCharacters: base.text.length, stage: () => {} },
+    };
+    const extra = fitToolResultForModel(
+      await invoke("lamps linen amber ladder", smaller),
+      base.text.length,
+    );
+    expect(extra.text).toBe(base.text);
+    expect(reads.focusedReferences(smaller)?.(doc.id)).toHaveLength(3);
+    return;
+  }
+  throw Error("Could not fit a shared scope");
+});
+
+it("keeps the entire proof when removing a redundant timeline is enough", async () => {
+  lampLibrary();
+  const { adapter, port, reads } = interactivePageReader();
+  const options = { timeZone: "Asia/Tokyo" };
+  const args = { id: "lighting", question: "lamps linen" };
+  const initial = await adapter.invoke(args, { ...context, ...options });
+  const full = serializeToolResultForModel(initial, options);
+  const cap = full.length - 1;
+  expect(fitToolResultForModel(initial, cap, options).shrink?.cut).toBe(true);
+  const callbacks: Array<() => void> = [];
+  const limited: ToolContext = {
+    ...context,
+    ...options,
+    messageId: "fitted",
+    structuredReadDelivery: {
+      maxCharacters: cap,
+      stage: () => {
+        throw Error("Unexpected receipt");
+      },
+    },
+    deliverDocumentRead: (id, commit, index) => {
+      expect([id, index]).toEqual(["projection-lighting", 0]);
+      callbacks.push(commit);
+    },
+  };
+  const fitted = fitToolResultForModel(await adapter.invoke(args, limited), cap, options);
+  expect(fitted.shrink).toBeUndefined();
+  const doc = JSON.parse(fitted.text).items[0].document;
+  const original = JSON.parse(full).items[0].document;
+  expect(doc.content).toBe(original.content);
+  expect(doc.content).toContain("balcony");
+  const view = doc.knowledgeContext;
+  const prior = original.knowledgeContext;
+  expect(prior.verifiedSupport).toHaveLength(3);
+  expect(view.provenance).toEqual(prior.provenance);
+  expect(view.answerPolicy.mode).toBe("verified_support");
+  expect(view.verifiedSupport).toEqual(prior.verifiedSupport);
+  expect(view.chronology).toBeUndefined();
+  const refs = view.provenance.items
+    .map(({ claimId }: { claimId: string }) => "wiki:lighting#claim:" + claimId)
+    .sort();
+  expect(refs).toContain("wiki:lighting#claim:topaz");
+  expect(view.verifiedSupport.map((p: { ref: string }) => p.ref).sort()).toEqual(refs);
+  expect(callbacks).toHaveLength(1);
+  expect(reads.snapshot(limited)).toEqual([]);
+  expect(reads.focusedReferences(limited)?.(doc.id)).toEqual([]);
+  callbacks[0]!();
+  expect(reads.focusedReferences(limited)?.(doc.id)?.sort()).toEqual(refs);
+  expect(reads.snapshot(limited).map((r) => [r.documentId, r.full])).toEqual([[doc.id, true]]);
+  const check = () => port.fetch(doc.id, { focusedReferences: reads.focusedReferences(limited) });
+  const again = (await check())!;
+  expect(reads.resolveDetailed(limited, again)).toEqual({ ok: true });
+  expect(
+    reads.resolveDetailed(limited, {
+      ...again,
+      readSnapshot: { ...again.readSnapshot!, focusedAuthorities: undefined },
+    }),
+  ).toMatchObject({ ok: false, reason: "changed" });
+  db.exec("UPDATE documents SET content='moved', content_hash='v2' WHERE id='topaz'");
+  expect(await check()).toBeNull();
+});
+
+it("requires original reads when even one real question match is removed to fit the cap", async () => {
+  lampLibrary();
+  const { adapter, reads } = interactivePageReader();
+  const args = { id: "lighting", question: "lamps enamel" };
+  const raw = await adapter.invoke(args, context);
+  const full = serializeToolResultForModel(raw);
+  const original = JSON.parse(full).items[0].document;
+  const prior = original.knowledgeContext;
+  expect(prior.provenance.items).toHaveLength(3);
+  expect(prior.verifiedSupport).toHaveLength(3);
+  let factored = false;
+  for (let maxCharacters = full.length - 1; maxCharacters > 0; maxCharacters -= 160) {
+    const limited: ToolContext = {
+      ...context,
+      messageId: "smaller-" + maxCharacters,
+      structuredReadDelivery: { maxCharacters, stage: () => {} },
+    };
+    const result = await adapter.invoke(args, limited);
+    const fitted = fitToolResultForModel(result, maxCharacters);
+    expect(fitted.shrink).toBeUndefined();
+    const doc = JSON.parse(fitted.text).items[0].document;
+    const view = doc.knowledgeContext;
+    if (view.verifiedSupportScope) {
+      factored = true;
+      expect(view.guidance).toContain("verifiedSupport by #claim:id");
+      expect(view.provenance.claims.every((claim: object) => !("excerpt" in claim))).toBe(true);
+      const { semantics, ...scope } = view.verifiedSupportScope;
+      expect(
+        view.verifiedSupport.map((row: { text: string }) => ({
+          ...row,
+          text: JSON.stringify({
+            statement: JSON.stringify({ claim: row.text, ...scope }),
+            semantics,
+          }),
+        })),
+      ).toEqual(prior.verifiedSupport);
+      expect(view.answerPolicy.mode).toBe("verified_support");
+      expect(reads.focusedReferences(limited)?.(doc.id)?.length).toBe(3);
+      expect(view.provenance.items).toEqual(prior.provenance.items);
+      expect(
+        view.provenance.claims.map((claim: { id: string; excerpt?: string }) => ({
+          ...claim,
+          excerpt:
+            claim.excerpt ??
+            view.verifiedSupport.find(
+              (row: { ref: string }) => row.ref === "wiki:lighting#claim:" + claim.id,
+            )?.text,
+          ...view.provenance.sharedClaimFields,
+        })),
+      ).toEqual(prior.provenance.claims);
+    }
+    if (view.provenance.items.length === 3) continue;
+    expect(factored).toBe(true);
+    expect(doc.content).toBe(original.content);
+    expect(view.provenance.items).toEqual(prior.provenance.items.slice(0, 2));
+    expect(view.provenance.claims).toEqual(prior.provenance.claims.slice(0, 2));
+    expect(view.provenance.truncated).toBe(true);
+    expect(view.supportCoverage.truncated).toBe(true);
+    expect(view.answerPolicy.mode).toBe("source_checks");
+    expect(view.guidance).toContain("source_checks");
+    expect(view.guidance).not.toContain("answer directly");
+    expect(view.verifiedSupport).toEqual([]);
+    expect(reads.focusedReferences(limited)?.(doc.id)).toBeUndefined();
+    expect(reads.snapshot(limited).map((r) => [r.documentId, r.full])).toEqual([[doc.id, true]]);
+    return;
+  }
+  throw Error("Could not fit a two-group page");
+});
+
+it("cannot squeeze a body or split a combined proof for the sake of delivery", async () => {
+  lampLibrary();
+  const { adapter, reads, port } = interactivePageReader();
+  const question = "lamps enamel";
+  const capped: ToolContext = {
+    ...context,
+    messageId: "too-small",
+    structuredReadDelivery: { maxCharacters: 180, stage: () => {} },
+    deliverDocumentRead: () => {},
+  };
+  const raw = await adapter.invoke({ id: "lighting", question }, capped);
+  expect(fitToolResultForModel(raw, 180).shrink?.cut).toBe(true);
+  expect(reads.snapshot(capped)).toEqual([]);
+  expect(reads.focusedReferences(capped)?.("projection-lighting")).toEqual([]);
+  expect(
+    (await port.fetch("wiki:lighting", { knowledgeFocus: { question } }))?.smallerKnowledgeViews,
+  ).toBeDefined();
+  db.exec(
+    "UPDATE knowledge_dependencies SET ref='source:opal' WHERE node_id='lighting' AND claim_id='topaz'",
+  );
+  expect(
+    (await port.fetch("wiki:lighting", { knowledgeFocus: { question } }))?.smallerKnowledgeViews,
+  ).toBeUndefined();
+});
+
+it("excludes hidden caption text and skips uncertain, dated, exact-link and restricted reads", async () => {
+  lampLibrary();
+  const { adapter } = interactivePageReader();
+  const question = "amber ladder";
+  const invoke = (fields: object = {}) =>
+    adapter.invoke({ id: "lighting", question, ...fields }, context);
+  const empty = { items: [{ document: { knowledgeContext: { provenance: { items: [] } } } }] };
+  expect(await invoke({ asOf: 35 })).toMatchObject(empty);
+  expect(await invoke({ question: "amber ladder BK-0741" })).toMatchObject(empty);
+  expect(await adapter.invoke({ id: "lighting", claimId: "mica" }, context)).toMatchObject({
+    items: [
+      { document: { knowledgeContext: { provenance: { items: [{ documentId: "mica" }] } } } },
+    ],
+  });
+  const restricted = createGatewayDocumentPort(db, undefined, { allowVerifiedAnswers: false });
+  expect(await restricted.fetch("wiki:lighting", { knowledgeFocus: { question } })).toMatchObject({
+    document: { knowledgeContext: { provenance: { items: [] } } },
+  });
+  db.exec(
+    "INSERT INTO document_captions VALUES('pearl','A light fixture.','etag','stub',1,'2026-01-01',1)",
+  );
+  expect(await invoke()).toMatchObject(empty);
+  db.exec("DELETE FROM document_captions WHERE document_id='pearl'");
+  for (const change of [
+    "valid_until=10",
+    "attribution='Another speaker'",
+    "verification='unverified'",
+    "modality='question'",
+  ]) {
+    const original = db
+      .prepare(
+        "SELECT valid_until,attribution,verification,modality FROM knowledge_claims WHERE id='pearl'",
+      )
+      .get()!;
+    db.exec("UPDATE knowledge_claims SET " + change + " WHERE id='pearl'");
+    expect(await invoke()).toMatchObject(empty);
+    db.prepare(
+      "UPDATE knowledge_claims SET valid_until=@valid_until,attribution=@attribution,verification=@verification,modality=@modality WHERE id='pearl'",
+    ).run(original);
+  }
+});
 
 it("follows exact cross-page premises through repeated timetables in the owner's reader", async () => {
   // Four lines share a timetable. The overview links particular services.

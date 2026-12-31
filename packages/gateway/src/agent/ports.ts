@@ -972,6 +972,7 @@ export function createGatewayDocumentPort(
           const focus = view.focused;
           result.document = { ...document, knowledgeContext: focus.context };
           if (focus.authorities) result.readSnapshot.focusedAuthorities = focus.authorities;
+          if ("smaller" in focus && focus.smaller) result.smallerKnowledgeViews = focus.smaller;
         } else if (
           knowledgeContext &&
           options?.allowVerifiedAnswers !== false &&

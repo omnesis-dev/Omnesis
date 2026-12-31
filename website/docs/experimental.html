@@ -1358,6 +1358,13 @@
           Until then the agent needs the originals.
         </p>
         <p>
+          If you remember a phrase that the wiki left out, the agent can use matching words in short
+          originals already checked during a page read to put useful links first. A link gives the
+          agent somewhere to look. It still needs evidence to answer. When the whole result would be
+          too long, the reader can share repeated qualifications across statements. If the proof
+          will not fit, the agent gets links to check against the originals.
+        </p>
+        <p>
           For a focused question in your own chat, the agent can search for two parts together and
           read up to eight original records at once. It can follow a reply or use two records cited
           together on a page to find a missing detail. It can also follow a name in one record and a
@@ -2168,12 +2175,14 @@
         </p>
         <p>
           The synthesis agent receives successive dependency frontiers through tools. The engine
-          checks input versions and decides when work is complete. An unchanged claim stops its
-          propagation path. New evidence also gets a discovery pass to find existing context or
-          propose a useful page; a document does not automatically become a wiki. A late-arriving
-          old message is still considered, with its original time and attribution. Proposed pages
-          receive a bounded curation review; publication still requires useful, grounded content,
-          and explicit deferrals retain their reconsideration date.
+          checks input versions and decides when work is complete. A retry gives priority to inputs
+          that did not fit earlier responses. Preparing work before the agent starts no longer
+          counts as showing it to the agent. An unchanged claim stops its propagation path. New
+          evidence also gets a discovery pass to find existing context or propose a useful page; a
+          document does not automatically become a wiki. A late-arriving old message is still
+          considered, with its original time and attribution. Proposed pages receive a bounded
+          curation review; publication still requires useful, grounded content, and explicit
+          deferrals retain their reconsideration date.
         </p>
         <p>
           Brain runs read documents in pages: unless a run asks for a range, each

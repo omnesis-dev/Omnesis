@@ -13,13 +13,56 @@
 
 import { z } from "zod";
 
+import { fitKnowledgeContext } from "../tool-result-text.js";
 import { instantSafeEnd } from "../local-times.js";
 import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 import type { CitationReads } from "./citation-reads.js";
-import type { DocumentPort } from "./types.js";
+import type { DocumentPort, DocumentPortResult } from "./types.js";
+
+type DocumentResult = Extract<ToolResult, { kind: "document" }>;
+
+/** A focused owner read is exactly one slot of fetch_many. Choose a
+ * smaller authorized overlay before staging its proof. Keep the body and
+ * the original full/partial receipt intact. Local time affects the fit. */
+function fitFocusedRead(ctx: ToolContext, read: DocumentPortResult, item: DocumentResult) {
+  const limit = ctx.structuredReadDelivery?.maxCharacters;
+  if (
+    !ctx.knowledgeFocus ||
+    !item.document.knowledgeContext ||
+    typeof item.document.knowledgeContext !== "object" ||
+    !read.smallerKnowledgeViews ||
+    !read.readSnapshot ||
+    limit === undefined ||
+    !Number.isFinite(limit) ||
+    (item.document.content?.length ?? 0) > limit
+  )
+    return { read, item };
+  const fits = fitKnowledgeContext(item, limit, ctx.timeZone);
+  if (!fits || fits(item.document.knowledgeContext)) return { read, item };
+  for (const choice of read.smallerKnowledgeViews()) {
+    if (!fits(choice.context)) continue;
+    const document = { ...item.document, knowledgeContext: choice.context };
+    const reduced = { ...item, document };
+    // The complete set of qualified statements survives together or the
+    // reduced view is navigation only. Never grant a partial selection.
+    const snapshot = choice.keepFocusedProof
+      ? read.readSnapshot
+      : { ...read.readSnapshot, focusedAuthorities: undefined };
+    return {
+      item: reduced,
+      read: {
+        ...read,
+        document,
+        readSnapshot: snapshot,
+      },
+    };
+  }
+  // The ordinary transport will cut this read and discard its receipt.
+  return { read, item };
+}
 
 export const fetchDocumentArgsSchema = z.object({
   documentId: z
@@ -191,13 +234,24 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
               },
             };
         }
+        // Port's `document` is typed as `unknown` so adapters can return
+        // any shape; the protocol's `docBodySchema` is permissive
+        // (passthrough on extra fields, every field optional except `id`).
+        // We cast at this boundary; the schema validates at the wire side.
+        const { read, item } = fitFocusedRead(ctx, r, {
+          kind: "document",
+          ref: r.ref,
+          document: document as DocumentResult["document"],
+          neighbors: r.neighbors ? [...r.neighbors] : undefined,
+          neighborsTruncated: r.neighborsTruncated,
+        });
         const recorded = deps.citationReads?.record(
           ctx,
-          r,
+          read,
           full,
           full ? undefined : { offset, length: observed?.length ?? 0 },
         );
-        if (r.readSnapshot?.focusedAuthorities && !recorded)
+        if (read.readSnapshot?.focusedAuthorities && !recorded)
           return {
             kind: "error",
             code: "focus_unavailable",
@@ -210,21 +264,7 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
             message:
               "Could not record an authorized recall read. Fetch this document with fetch_many.",
           };
-        // Port's `document` is typed as `unknown` so adapters can return
-        // any shape; the protocol's `docBodySchema` is permissive
-        // (passthrough on extra fields, every field optional except `id`).
-        // We cast at this boundary; the schema validates at the wire side.
-        return {
-          kind: "document",
-          ref: r.ref,
-          document: document as ToolResult & { kind: "document" } extends {
-            document: infer D;
-          }
-            ? D
-            : never,
-          neighbors: r.neighbors ? [...r.neighbors] : undefined,
-          neighborsTruncated: r.neighborsTruncated,
-        };
+        return item;
       } catch (err) {
         return {
           kind: "error",

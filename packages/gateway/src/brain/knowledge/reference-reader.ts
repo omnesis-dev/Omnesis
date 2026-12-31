@@ -95,7 +95,10 @@ export class KnowledgeProofInputs {
   private readonly targets = new Map<string, ReturnType<typeof resolveKnowledgeReference>>();
   private readonly contents = new Map<string, Omit<KnowledgeNode, "validity">>();
 
-  constructor(private readonly db: Database.Database) {}
+  constructor(
+    private readonly db: Database.Database,
+    readonly observeOriginal?: (id: string, body: string) => void,
+  ) {}
 
   content(id: string) {
     const prior = this.contents.get(id);
@@ -314,6 +317,16 @@ export class KnowledgeReferenceReader {
       const evidence = ref.selector ? getKnowledgeEvidence(this.db, ref.selector.id) : null;
       const doc = readKnowledgeSourceEvidence(this.db, ref.id, evidence ?? undefined);
       if (!doc || (ref.selector && !evidence)) throw unavailableKnowledgeReference(ref);
+      // Only the ordinary page walk can lend a whole, direct source to
+      // navigation. Keep the focused proof walk completely independent.
+      if (
+        depth === 1 &&
+        !this.captureAuthority &&
+        !ref.selector &&
+        doc.authorityAvailable &&
+        !doc.authorityScope
+      )
+        evaluation.inputs?.observeOriginal?.(ref.id, doc.content);
       return {
         ...(this.captureAuthority
           ? {

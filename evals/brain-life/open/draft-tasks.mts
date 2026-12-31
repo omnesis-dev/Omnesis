@@ -41,31 +41,42 @@ export function taskPlans(
   draft: Draft,
   docs: ReadonlyMap<string, { id: string; removed: boolean }>,
 ) {
-  return (draft.tasks ?? []).map((task) => {
+  const decisions = (draft.tasks ?? []).map((task) => {
     const claim = draft.claims.find((c) => c.id === task.claimId);
     if (!claim) throw Error("Task lacks a current claim");
-    const ids = claim.refs.map((key) => {
+    return { ...task, ...claim };
+  });
+  const reviews = draft.closedTasks?.filter((t) => t.reviewed) ?? [];
+  return [...reviews, ...decisions].map((task) => {
+    const ids = task.refs.map((key) => {
       const doc = docs.get(key);
-      if (!doc || doc.removed) throw Error("Task lacks a current source");
+      if (!doc || doc.removed || !/^[\w-]+$/.test(doc.id))
+        throw Error("Task lacks a current source");
       return doc.id;
     });
     return {
       key: task.key,
       title: task.title,
-      description: claim.text,
+      description: task.text,
       state: task.state,
       docs: ids,
+      ...("reviewed" in task && task.reviewed ? { reviewed: true as const } : {}),
     };
   });
 }
 
 type Plan = ReturnType<typeof taskPlans>[number];
+type Review = { prior: Plan; surviving: string[] };
 type Pending = {
   plan: Plan;
   digest: string;
   id?: string;
+  review?: Review;
   submitted?: { run: string; inputs: string; before: string; declined?: boolean };
 };
+const same = (actual: string[], expected: string[]) =>
+  actual.length === expected.length && expected.every((ref) => actual.includes(ref));
+const source = (id: string) => "source:" + id;
 const action = (name: string, args: Record<string, unknown>): NextTurn => ({
   kind: "tool",
   name,
@@ -77,6 +88,8 @@ const action = (name: string, args: Record<string, unknown>): NextTurn => ({
 export function taskController() {
   const saved = new Map<string, { id: string; digest: string }>();
   const receipts = new Map<string, { plan: Plan; versions: Map<string, string> }>();
+  // Only accepted rechecks from this date may replace a stale projection.
+  const reviews = new Map<string, Review>();
   let queue: Pending[] = [];
   let start: { run: string; offset: number } | undefined;
   return {
@@ -87,9 +100,12 @@ export function taskController() {
       const node = item.node;
       if (!node || node.kind !== "loop" || !node.ownerId) return;
       const record = receipts.get(node.ownerId);
-      if (!record || node.validity !== "current") return;
+      const review = reviews.get(node.ownerId);
+      if (!record) return;
       const { plan, versions } = record;
-      const state = z.object({ state: z.string() }).safeParse(node.canonicalFields);
+      const state = z
+        .object({ state: z.string(), withdrawn: z.boolean().optional() })
+        .safeParse(node.canonicalFields);
       const read = z
         .object({
           claims: z
@@ -101,41 +117,68 @@ export function taskController() {
                 verification: z.string(),
               }),
             )
-            .length(1),
+            .max(1),
         })
         .safeParse(node.readOnly);
       const prior = read.data?.claims[0];
       if (
-        !prior ||
-        prior.verification === "stale" ||
-        prior.verification === "rejected" ||
+        (node.validity !== "current" && !(review && node.validity === "stale")) ||
+        !read.success ||
+        prior?.verification === "rejected" ||
         !state.success ||
+        state.data.withdrawn ||
         state.data.state !== plan.state ||
-        node.title !== plan.title ||
-        prior.text !== plan.description ||
-        prior.refs.length !== versions.size ||
-        [...versions].some(
-          ([ref, version]) => !prior.refs.includes(ref) || item.inputVersions[ref] !== version,
-        )
-      )
+        node.title !== plan.title
+      ) {
+        if (review) throw Error("Unexpected closed task projection");
         return;
+      }
+      // The canonical tool can leave the offered mirror at its old
+      // revision for this save. Deletion can also remove its last citation.
+      // Accept only that projection or the one just read back.
+      const matches = (description: string, docs: string[]) =>
+        prior
+          ? prior.text === description && same(prior.refs, docs.map(source))
+          : !docs.length && node.markdown === description;
+      let refs: string[];
+      if (review) {
+        if (
+          !matches(plan.description, plan.docs) &&
+          !matches(review.prior.description, review.prior.docs) &&
+          !matches(review.prior.description, review.surviving)
+        )
+          throw Error("Unexpected closed task projection");
+        refs = [...versions.keys()];
+      } else {
+        if (!prior || prior.verification === "stale" || !matches(plan.description, plan.docs))
+          return;
+        refs = prior.refs;
+      }
+      if (
+        refs.some(
+          (ref) =>
+            (!review || ref in item.inputVersions) && item.inputVersions[ref] !== versions.get(ref),
+        )
+      ) {
+        if (review) throw Error("Task proof changed before review");
+        return;
+      }
       // The plan consists of one batch read immediately followed by
       // its save. A prior item's receipt in this frontier is unrelated.
       const seen = steps.at(-1);
       if (seen?.name === "knowledge_reference") {
         const reads = sources.parse(structuredData(seen.result)).items;
         if (
-          reads.length !== prior.refs.length ||
+          reads.length !== refs.length ||
           reads.some(
-            ({ value }, i) =>
-              value.ref !== prior.refs[i] || value.revision !== versions.get(value.ref),
+            ({ value }, i) => value.ref !== refs[i] || value.revision !== versions.get(value.ref),
           )
         )
           throw Error("Task proof changed before review");
       }
       return {
         calls: [
-          call("knowledge_reference", { ref: prior.refs }),
+          call("knowledge_reference", { ref: refs }),
           call("knowledge_save", {
             inputFingerprint: item.inputFingerprint,
             node: {
@@ -143,14 +186,16 @@ export function taskController() {
               kind: "loop",
               ownerId: node.ownerId,
               title: node.title,
-              markdown: node.markdown,
+              markdown: review
+                ? `<claim id="legacy" refs="${refs.join(" ")}">${plan.description}</claim>`
+                : node.markdown,
               expectedRevision: node.revision,
-              inputVersions: item.inputVersions,
+              inputVersions: review ? Object.fromEntries(versions) : item.inputVersions,
               metadata: node.metadata,
               claims: [
                 {
-                  id: prior.id,
-                  relations: Object.fromEntries(prior.refs.map((ref) => [ref, "supports"])),
+                  id: "legacy",
+                  relations: Object.fromEntries(refs.map((ref) => [ref, "supports"])),
                 },
               ],
             },
@@ -159,12 +204,22 @@ export function taskController() {
       };
     },
     arm(draft: Draft, originals: ReadonlyMap<string, Original>) {
-      const generations = new Map([...originals.values()].map((r) => [r.id, r.documentHash]));
-      queue = taskPlans(draft, originals).flatMap((plan) => {
-        const digest = hash([plan, plan.docs.map((id) => generations.get(id))]);
+      reviews.clear();
+      const records = new Map([...originals.values()].map((r) => [r.id, r]));
+      queue = taskPlans(draft, originals).flatMap<Pending>((plan) => {
+        const digest = hash([plan, plan.docs.map((id) => records.get(id)?.documentHash)]);
         const prior = saved.get(plan.key);
         if (!prior && plan.state !== "open") throw Error("No existing obligation to close");
-        return prior?.digest === digest ? [] : [{ plan, digest, id: prior?.id }];
+        if (prior?.digest === digest) return [];
+        const previous = prior && receipts.get(prior.id)?.plan;
+        if (plan.reviewed) {
+          if (!prior || !previous || previous.state !== plan.state || previous.title !== plan.title)
+            throw Error("No matching closed task");
+          const surviving = previous.docs.filter((id) => records.get(id)?.removed !== true);
+          return [{ plan, digest, id: prior.id, review: { prior: previous, surviving } }];
+        }
+        if (previous && previous.state !== "open") throw Error("Cannot change a closed task");
+        return [{ plan, digest, id: prior?.id }];
       });
       start = undefined;
     },
@@ -193,26 +248,43 @@ export function taskController() {
       // must read it back. Only an explicit refusal permits a retry.
       if (start && start.run !== ctx.runId) start = undefined;
       if (!start) {
-        // The queue belongs to the incoming records. A separate review
-        // of a stale owner can finish before a proposed change is even
-        // executed. Let that review finish under its own policy.
+        // Source work normally drives this queue. A withdrawal may offer
+        // only the stale owner. Work that exact challenged owner first.
         const frontier = steps.at(-1);
         if (frontier?.name !== "knowledge_next_frontier") return;
         const result = z
           .object({
-            items: z.array(z.object({ source: z.object({ id: z.string().min(1) }).nullish() })),
+            items: z.array(
+              z.object({
+                source: z.object({ id: z.string().min(1) }).nullish(),
+                node: z.object({ kind: z.string(), ownerId: z.string().nullish() }).nullish(),
+                fetchRequired: z.object({ kind: z.string(), id: z.string() }).optional(),
+              }),
+            ),
           })
           .safeParse(structuredData(frontier.result));
-        if (!result.data?.items.some((item) => item.source)) return;
+        const items = result.data?.items;
+        if (!items) return;
+        const offered = queue.findIndex(
+          ({ id, review }) =>
+            review &&
+            items.some(
+              ({ node, fetchRequired }) =>
+                (node?.kind === "loop" && node.ownerId === id) ||
+                (fetchRequired?.kind === "loop" && fetchRequired.id === id),
+            ),
+        );
+        if (offered > 0 && !queue[0]?.submitted) queue.unshift(...queue.splice(offered, 1));
+        else if (offered !== 0 && !items.some((item) => item.source)) return;
         start = { run: ctx.runId, offset: steps.length };
       }
       const job = queue[0]!;
-      const { plan, id, digest, submitted } = job;
+      const { plan, id, digest, submitted, review } = job;
       const interrupted = submitted && submitted.run !== ctx.runId;
       const retry = interrupted && submitted.declined;
       const resume = interrupted && !retry;
       const since = steps.slice(start.offset);
-      const refs = plan.docs.map((doc) => "source:" + doc);
+      const refs = plan.docs.map(source);
       if (!since.length) return action("knowledge_reference", { ref: refs });
       const reads = sources.parse(structuredData(since[0]!.result)).items;
       if (
@@ -236,7 +308,10 @@ export function taskController() {
           prior.id !== id ||
           prior.title !== plan.title ||
           (retry && submitted.before !== hash(receipt)) ||
-          (!resume && prior.state !== "open")
+          (!resume && prior.state !== (review ? plan.state : "open")) ||
+          (review &&
+            !resume &&
+            (prior.description !== review.prior.description || !same(prior.docs, review.surviving)))
         )
           throw Error("Task owner changed");
       } else {
@@ -254,7 +329,7 @@ export function taskController() {
         return action(
           write,
           id
-            ? { id, state: plan.state, ...fields }
+            ? { id, ...(review ? {} : { state: plan.state }), ...fields }
             : { title: plan.title, ...fields, confidence: 0.8, importance: 0.6 },
         );
       }
@@ -269,8 +344,7 @@ export function taskController() {
         accepted.title !== plan.title ||
         accepted.description !== plan.description ||
         accepted.state !== plan.state ||
-        plan.docs.length !== accepted.docs.length ||
-        plan.docs.some((doc) => !accepted.docs.includes(doc))
+        !same(accepted.docs, plan.docs)
       )
         throw Error("Task write did not land");
       receipts.set(accepted.id, {
@@ -278,6 +352,7 @@ export function taskController() {
         versions: new Map(reads.map(({ value }) => [value.ref, value.revision])),
       });
       saved.set(plan.key, { id: accepted.id, digest });
+      if (review) reviews.set(accepted.id, review);
       queue.shift();
       // Changing a canonical owner can change the input versions of
       // other work in this very frontier. Read the current offers before
@@ -287,7 +362,7 @@ export function taskController() {
         return action("knowledge_next_frontier", {});
       }
       start.offset = steps.length;
-      return action("knowledge_reference", { ref: queue[0]!.plan.docs.map((d) => "source:" + d) });
+      return action("knowledge_reference", { ref: queue[0]!.plan.docs.map(source) });
     },
   };
 }
@@ -315,6 +390,21 @@ export function taskReceipts(draft: Draft, step: Snapshot, ids: Map<string, stri
       !owner ||
       owner.validity !== "current" ||
       owner.canonicalFields.withdrawn === true ||
+      (task.reviewed &&
+        (owner.title !== task.title ||
+          owner.canonicalFields.state !== task.state ||
+          owner.claims.length !== 1 ||
+          !owner.claims.every(
+            (claim) =>
+              claim.id === "legacy" &&
+              claim.nodeId === owner.id &&
+              claim.text === task.description &&
+              claim.verification !== "stale" &&
+              claim.verification !== "rejected" &&
+              same(claim.refs, task.docs.map(source)),
+          ) ||
+          owner.dependencies.length !== task.docs.length ||
+          step.loopEvidence.filter((l) => l.loop_id === row.id).length !== task.docs.length)) ||
       !task.docs.every((doc) => {
         const version = step.documents.find((d) => d.id === doc)?.version;
         return (
@@ -323,6 +413,7 @@ export function taskReceipts(draft: Draft, step: Snapshot, ids: Map<string, stri
           owner.dependencies.some(
             (dep) =>
               dep.nodeId === owner.id &&
+              (!task.reviewed || dep.claimId === "legacy") &&
               dep.ref === "source:" + doc &&
               dep.targetKind === "source" &&
               dep.targetId === doc &&

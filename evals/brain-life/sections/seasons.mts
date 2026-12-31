@@ -19,29 +19,58 @@ const record = z.strictObject({
   claim: text.min(44).max(130),
   overview: text.min(28).max(64).optional(),
 });
-const episodes = z
-  .array(
-    z.strictObject({
-      chapter: title,
-      at: z.iso.datetime(),
-      pages: z.array(z.strictObject({ title, records: z.array(record).length(6) })).length(4),
-    }),
-  )
-  .length(5);
-const question = z.strictObject({
-  q: text.min(12).max(256),
-  answer: z.union([text.max(520), z.literal("")]),
-  ids: z.array(z.int().min(1).max(6)).max(2),
-  quotes: z.array(text.min(12).max(420)).max(2),
-});
-const questions = z
-  .array(
-    z.strictObject({
-      chapter: title,
-      pages: z.array(z.strictObject({ title, asks: z.array(question).length(8) })).length(4),
-    }),
-  )
-  .length(5);
+export const seasonsShape = {
+  chapters: 5,
+  pages: 4,
+  count: 6,
+  overview: 3,
+  joins: 1,
+  controls: 1,
+} as const;
+export const almanacShape = {
+  chapters: 3,
+  pages: 2,
+  count: 20,
+  overview: 6,
+  joins: 4,
+  controls: 2,
+} as const;
+export const winterShape = { ...almanacShape, chapters: 2 } as const;
+export const solsticeShape = { ...winterShape, count: 24, overview: 7, joins: 6 } as const;
+type Shape = typeof seasonsShape | typeof almanacShape | typeof winterShape | typeof solsticeShape;
+
+function schemas({ chapters, pages, count, joins, controls }: Shape) {
+  const episodes = z
+    .array(
+      z.strictObject({
+        chapter: title,
+        at: z.iso.datetime(),
+        pages: z
+          .array(z.strictObject({ title, records: z.array(record).length(count) }))
+          .length(pages),
+      }),
+    )
+    .length(chapters);
+  const question = z.strictObject({
+    q: text.min(12).max(256),
+    answer: z.union([text.max(520), z.literal("")]),
+    ids: z.array(z.int().min(1).max(count)).max(2),
+    quotes: z.array(text.min(12).max(420)).max(2),
+  });
+  const questions = z
+    .array(
+      z.strictObject({
+        chapter: title,
+        pages: z
+          .array(
+            z.strictObject({ title, asks: z.array(question).length(count + joins + controls) }),
+          )
+          .length(pages),
+      }),
+    )
+    .length(chapters);
+  return { episodes, questions };
+}
 
 const opaque = (s: string) => hash("seasons/" + s).slice(0, 24);
 const order = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
@@ -53,7 +82,8 @@ function once(seen: Set<string>, s: string) {
   if (!key || seen.has(key)) throw Error("Duplicate material in Seasons");
   seen.add(key);
 }
-export function prepareSeasons(raw: unknown) {
+export function prepareSeasons(raw: unknown, shape: Shape = seasonsShape) {
+  const { episodes } = schemas(shape);
   const seen = new Set<string>();
   let previous = 0;
   return episodes.parse(raw).map(({ at, chapter, pages }) => {
@@ -65,8 +95,8 @@ export function prepareSeasons(raw: unknown) {
     const overview: Collection["edition"]["overview"] = [];
     const topics = pages.map(({ title, records }) => {
       const pageId = opaque(chapter + "/" + title);
-      if (records.filter((r) => r.overview).length !== 3)
-        throw Error("Expected three observations per topic");
+      if (records.filter((r) => r.overview).length !== shape.overview)
+        throw Error("Unexpected number of observations per topic");
       const claims = records.map(({ heading, body, claim, overview: label }) => {
         once(seen, body);
         once(seen, claim);
@@ -99,7 +129,13 @@ export function prepareSeasons(raw: unknown) {
     };
   });
 }
-export function attachQuestions(prepared: ReturnType<typeof prepareSeasons>, raw: unknown) {
+export function attachQuestions(
+  prepared: ReturnType<typeof prepareSeasons>,
+  raw: unknown,
+  shape: Shape = seasonsShape,
+) {
+  const { count, joins } = shape;
+  const { questions } = schemas(shape);
   const seen = new Set<string>();
   return questions.parse(raw).map(({ chapter, pages }, i) => {
     const current = prepared[i]!;
@@ -111,9 +147,9 @@ export function attachQuestions(prepared: ReturnType<typeof prepareSeasons>, raw
       return asks.map(({ q, answer, ids, quotes }, k): Collection["requests"][number] => {
         once(seen, q);
         if (
-          ids.length !== (k < 6 ? 1 : k === 6 ? 2 : 0) ||
+          ids.length !== (k < count ? 1 : k < count + joins ? 2 : 0) ||
           quotes.length !== ids.length ||
-          (k < 6 && ids[0] !== k + 1) ||
+          (k < count && ids[0] !== k + 1) ||
           !!answer.trim() !== !!ids.length
         )
           throw Error("Misaligned question");
@@ -129,7 +165,8 @@ export function attachQuestions(prepared: ReturnType<typeof prepareSeasons>, raw
           return { doc, quote };
         });
         const linked = edition.overview.some((o) => o.reference === page.claims[k]?.id);
-        const kind = k === 7 ? "missing" : k === 6 ? "bridge" : linked ? "simple" : "detail";
+        const kind =
+          k >= count + joins ? "missing" : k >= count ? "bridge" : linked ? "simple" : "detail";
         return { id: opaque(q), page: page.id, kind, q, answer, proof };
       });
     });
@@ -142,6 +179,18 @@ function read(name: string): unknown {
 export function seasons() {
   const prepared = prepareSeasons(read("seasons"));
   return attachQuestions(prepared, read("seasons-questions"));
+}
+export function almanac() {
+  const prepared = prepareSeasons(read("almanac"), almanacShape);
+  return attachQuestions(prepared, read("almanac-questions"), almanacShape);
+}
+export function winter() {
+  const prepared = prepareSeasons(read("winter"), winterShape);
+  return attachQuestions(prepared, read("winter-questions"), winterShape);
+}
+export function solstice() {
+  const prepared = prepareSeasons(read("solstice"), solsticeShape);
+  return attachQuestions(prepared, read("solstice-questions"), solsticeShape);
 }
 if (import.meta.main) {
   if (process.argv.length !== 2) throw Error("Use no arguments");

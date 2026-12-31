@@ -281,8 +281,11 @@ it("continues a clean early stop after durable progress but retries a read-only 
   expect(discoveries[0]!.args.targets).toHaveLength(2);
   expect(saved).toHaveLength(1);
   const firstSave = saved[0]!.args.inputFingerprint;
-  const frontier = b.sql.prepare<[string], { fingerprint: string; settled: number }>(
-    `SELECT input_fingerprint AS fingerprint,status IN ('changed','unchanged','skipped') AS settled
+  const frontier = b.sql.prepare<
+    [string],
+    { fingerprint: string; settled: number; attempts: number }
+  >(
+    `SELECT input_fingerprint AS fingerprint,attempts,status IN ('changed','unchanged','skipped') AS settled
      FROM knowledge_frontier WHERE batch_id=?`,
   );
   const offered = frontier.all(retry.batchId);
@@ -291,6 +294,8 @@ it("continues a clean early stop after durable progress but retries a read-only 
   );
   const left = offered.filter((row) => !row.settled);
   expect(left).toHaveLength(1);
+  // A probe, a read and a retry still represent just one presented input.
+  expect(left[0]!.attempts).toBe(1);
   const readOnly = await b.obs.executedTools(retry.id, 1);
   expect(readOnly.map((step) => step.tool)).toEqual(["knowledge_next_frontier"]);
   expect(readOnly[0]!.result?.data?.items).toEqual([
@@ -357,6 +362,9 @@ it("continues a clean early stop after durable progress but retries a read-only 
   ).toEqual([left[0]!.fingerprint]);
   expect(frontier.all(retry.batchId)).toHaveLength(offered.length);
   expect(frontier.all(retry.batchId).every((row) => row.settled)).toBe(true);
+  expect(
+    frontier.all(retry.batchId).find((row) => row.fingerprint === left[0]!.fingerprint)?.attempts,
+  ).toBe(2);
   expect(
     b.sql.prepare("SELECT run_id,status FROM knowledge_batches WHERE id=?").get(retry.batchId),
   ).toEqual({ run_id: retry.id, status: "completed" });

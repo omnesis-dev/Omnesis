@@ -3,7 +3,11 @@
 
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { convertToolsToCodexDynamicTools, convertToolsToResponses } from "@omnesis/agent";
+import {
+  convertToolsToCodexDynamicTools,
+  convertToolsToResponses,
+  toolInputJsonSchema,
+} from "@omnesis/agent";
 import { convertToolsToMcp } from "@omnesis/agent/src/claude-code-backend.js";
 import { convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { createLogger } from "@omnesis/core";
@@ -144,6 +148,46 @@ it("describes canonical operations and fresh reads before a terminal maintenance
   );
   expect(save.description).toContain("Every nonblank synthesis text span must be covered by tags");
 });
+
+it.each(["knowledge_save", "knowledge_edit"])(
+  "keeps %s compact and explains its own revisions even when offered alone",
+  (name) => {
+    const handle = buildKnowledgeTools(service, { runId: "run" }).find((t) => t.name === name)!;
+    const schema = toolInputJsonSchema(handle.schema);
+    const definition = convertToolsToOpenAI([handle])[0]!;
+    // A default definition is sent on every turn that offers the operation.
+    expect(Buffer.byteLength(JSON.stringify(definition))).toBeLessThanOrEqual(12 * 1024);
+    expect(definition.function.parameters).toEqual(schema);
+    expect(convertToolsToCodexDynamicTools([handle])[0]!.inputSchema).toEqual(schema);
+    expect(convertToolsToMcp([handle])[0]!.inputSchema).toEqual(schema);
+    expect(convertToolsToResponses([handle])[0]!.parameters).toEqual(schema);
+    const node = schema.properties!.node!;
+    const fields = node.properties!;
+    expect(node.additionalProperties).toBe(false);
+    expect(fields.inputVersions?.description).toContain("knowledge_reference({ref:[");
+    expect(fields.inputVersions?.description).toContain("fetch_many grants no dependency receipt");
+    expect(schema.properties!.inputFingerprint?.description).toContain("editing:true");
+    expect(fields.expectedRevision).toMatchObject({ type: "integer", minimum: 0 });
+    if (name === "knowledge_save") {
+      expect(node.required).toEqual(["id", "kind", "title", "markdown", "expectedRevision"]);
+      expect(fields.expectedRevision?.description).toContain("0 for creation");
+      return;
+    }
+    expect(node.required).toEqual(["id", "edits"]);
+    expect(fields.expectedRevision?.description).toContain("latest complete editing read");
+    expect(fields.expectedRevision?.description).not.toContain("creation");
+    const edits = fields.edits!;
+    expect(edits.description).toContain("heading, after and before");
+    expect(edits.maxItems).toBe(64);
+    expect(edits.items!.anyOf!.map((op) => [op.properties!.op!.enum![0], op.required])).toEqual([
+      ["replace_claim", ["op", "claimId", "markdown"]],
+      ["replace_section", ["op", "heading", "markdown"]],
+      ["insert_section", ["op", "markdown"]],
+      ["delete_section", ["op", "heading"]],
+      ["replace_text", ["op", "old", "new"]],
+    ]);
+  },
+);
 
 it("exposes only owner-specific saves within narrowed artifact grants, without wiki/root mutation", () => {
   const scoped = buildKnowledgeTools(service, { runId: "run", scopedOwnersOnly: true });
