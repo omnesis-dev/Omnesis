@@ -48,8 +48,8 @@ enum DesktopWatchRequestCopy {
     static func subtitle(_ detail: PrivacySubscriptionApprovalDetail) -> String {
         let assistant = detail.integration.displayName.isEmpty ? "An assistant" : detail.integration.displayName
         return detail.status == "pending"
-            ? "\(assistant) wants a watch on your private index."
-            : "\(assistant) asked for a watch on your private index."
+            ? "\(assistant) wants a watch on your private library."
+            : "\(assistant) asked for a watch on your private library."
     }
 
     /// Where the request stands: waiting, or who decided it and how.

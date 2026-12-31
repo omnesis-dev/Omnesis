@@ -52,7 +52,7 @@ final class DesktopWatchRequestCopyTests: XCTestCase {
     func testAWaitingRequestAsksAndNamesItsRevision() {
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(), reviewed: false), "Approve this watch?")
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(revision: 3), reviewed: false), "Approve watch revision 3?")
-        XCTAssertEqual(DesktopWatchRequestCopy.subtitle(detail()), "Invented assistant wants a watch on your private index.")
+        XCTAssertEqual(DesktopWatchRequestCopy.subtitle(detail()), "Invented assistant wants a watch on your private library.")
     }
 
     func testACheckThatReachedNoAnswerWaitsForTheOwner() {
@@ -81,7 +81,7 @@ final class DesktopWatchRequestCopyTests: XCTestCase {
         XCTAssertEqual(DesktopWatchRequestCopy.title(detail(status: "expired"), reviewed: false), "Expired without a decision")
         XCTAssertEqual(
             DesktopWatchRequestCopy.subtitle(detail(status: "denied")),
-            "Invented assistant asked for a watch on your private index."
+            "Invented assistant asked for a watch on your private library."
         )
     }
 
