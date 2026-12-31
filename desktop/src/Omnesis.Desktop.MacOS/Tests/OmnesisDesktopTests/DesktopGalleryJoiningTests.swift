@@ -58,6 +58,7 @@ final class DesktopGalleryJoiningTests: XCTestCase {
             try await page.shows(id: "settings-library-status")
             page.store.presentSettings = false
             try await page.shows(id: "setup-settings")
+            try await page.waits(for: "the window's own name") { page.window.title == "Omnesis" }
         }
         try await DesktopGallery.photograph("gallery-setup-did-not-start") {
             let background = try DesktopGalleryBackground(#"{"phase":"waiting","mode":"home"}"#, setUp: true)

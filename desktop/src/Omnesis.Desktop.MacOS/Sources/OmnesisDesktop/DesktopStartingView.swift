@@ -102,6 +102,8 @@ struct DesktopStartingView: View {
             delayed = true
         }
         .background(DesktopTheme.canvas)
+        // Settings opened from here names the window; this names it again afterwards.
+        .navigationTitle("Omnesis")
         .omnesisTheme()
     }
 
