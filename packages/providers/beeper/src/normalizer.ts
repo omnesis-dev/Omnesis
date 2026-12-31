@@ -20,10 +20,12 @@ import { createHash } from "node:crypto";
 import {
   cleanPersonName,
   computeContentHash,
+  describeChatPicture,
   formatLid,
   htmlToMarkdown,
   isNonIdentifyingEmail,
   normalizePhone,
+  transcriptionPlaceholderNote,
 } from "@omnesis/core";
 import { DOCUMENT_ITEM_LIMITS, personIdentifiers, renderItemizedParts } from "@omnesis/types";
 import { chatDayExternalId, utcDay } from "./types.js";
@@ -297,10 +299,11 @@ function attachmentPlaceholder(a: BeeperAttachment): string {
   const parts = [attachmentKind(a)];
   if (typeof a.duration === "number" && a.duration > 0) parts.push(formatDuration(a.duration));
   const label = a.fileName?.trim() ? `${parts.join(" ")}: ${a.fileName.trim()}` : parts.join(" ");
-  return `[${label}]`;
+  const note = a.placeholder ? ` — ${transcriptionPlaceholderNote(a.placeholder)}` : "";
+  return `[${label}${note}]`;
 }
 
-/** What a voice note says, where Beeper transcribed it. */
+/** What a voice note says, transcribed by Beeper or by Omnesis. */
 function spokenText(a: BeeperAttachment): string {
   return a.transcription?.transcription.trim() ?? "";
 }
@@ -325,7 +328,7 @@ function reactionSummary(reactions: string[]): string {
 }
 
 /** Whether a message is something a person said that is still there to read. */
-function isContent(message: BeeperMessage): boolean {
+export function isContent(message: BeeperMessage): boolean {
   return !message.isDeleted && !message.isHidden && !NON_CONTENT_TYPES.has(message.type ?? "");
 }
 
@@ -409,6 +412,25 @@ function writeMessage(w: ItemWriter, r: RenderedMessage): void {
 /** Everything a message says: its text and every voice note's transcript. */
 function wordsOf(r: RenderedMessage): string[] {
   return [r.text, ...r.message.attachments.map(spokenText)].filter((piece) => piece.length > 0);
+}
+
+/** The line a picture without text is found by; `parent` is its day's document. */
+export function describeBeeperPicture(
+  chat: BeeperChat,
+  parent: DocumentInput,
+  message: BeeperMessage,
+): string {
+  const named = String(parent.metadata.extra?.chatName ?? "");
+  const listed = chat.participants.find((user) => user.id === message.senderID);
+  const sender =
+    personName(message.senderName) ?? (listed ? displayName(listed) : undefined) ?? "someone";
+  return describeChatPicture({
+    chat: named,
+    isGroup: chat.isGroup,
+    ...(message.isSender ? {} : { sender }),
+    date: utcDay(message.time),
+    time: formatTime(message.time),
+  });
 }
 
 /** A name short enough to declare, unless it is a stand-in for no name. */

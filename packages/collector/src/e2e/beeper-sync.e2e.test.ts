@@ -19,6 +19,9 @@
  *     problem, that keeps the cursor;
  *   - a later sync re-renders the changed chat's days in place and duplicates
  *     nothing;
+ *   - a voice note sent in a chat is transcribed into its day (the replay
+ *     transcriber reads the audio bytes back as text: no model), and a file
+ *     becomes an attachment document of that day, both searchable;
  *   - nothing but read requests ever reached Beeper.
  *
  * People are read from the universe's cast, never spelled out here. The
@@ -163,6 +166,8 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
     harness = new SyntheticE2EHarness({
       gatewayMode: "stable",
       universe: "e2e-minimal",
+      transcriberBackend: "replay",
+      sourceMediaProcessing: true,
       extraGatewayConfig: {
         // The install-level operator: the self person an `isSelf` mention resolves to.
         self: { name: SELF.name, emails: [SELF.emails![0]] },
@@ -289,6 +294,63 @@ describe("Beeper wraps-real: chats per day across networks, people, a closed app
     expect(docs()).toEqual(after.map((row) => doc(row.external_id)));
     expect(docs().map((d) => d.id)).toEqual(after.map((d) => d.id));
   });
+
+  test("a voice note becomes words in its day, and a file a searchable attachment", async () => {
+    const { server } = await controller();
+    const chat = server.chats.get(JANE_CHAT)!;
+    const sender = chat.participants.find((p) => !p.isSelf)!;
+    const day = `${JANE_CHAT}:2026-11-20`;
+    const voice = "mxc://beeper.example/voice";
+    const file = "mxc://beeper.example/agenda";
+    const agenda = new TextEncoder().encode("Agenda: quarterly kayak inventory review.");
+    server.files.set(voice, new TextEncoder().encode("Please bring the turquoise lantern."));
+    server.files.set(file, agenda);
+    chat.messages.push({
+      id: "with-files",
+      senderID: sender.id,
+      senderName: sender.fullName,
+      timestamp: "2026-11-20T17:00:00.000Z",
+      type: "TEXT",
+      attachments: [
+        { type: "audio", id: voice, isVoiceNote: true, mimeType: "audio/ogg", duration: 4 },
+        {
+          type: "unknown",
+          id: file,
+          fileName: "agenda.txt",
+          mimeType: "text/plain",
+          fileSize: agenda.byteLength,
+        },
+      ],
+    });
+    await harness.triggerSyncAndWait(SOURCE_ID, 60_000);
+    const attachment = await waitFor(
+      () => docs().find((d) => d.external_id.startsWith(`${day}/att/`)),
+      "the attachment",
+    );
+    expect(attachment).toMatchObject({ title: "agenda.txt" });
+    expect(attachment.content).toContain("quarterly kayak inventory");
+    expect(doc(day).content).toContain("Please bring the turquoise lantern.");
+
+    await harness.refreshSearchSnapshot();
+    for (const [query, title] of [
+      ["turquoise lantern", doc(day).title],
+      ["kayak inventory", "agenda.txt"],
+    ]) {
+      const res = (await harness.gatewayJson(
+        `/documents/search?q=${encodeURIComponent(query!)}&limit=50`,
+      )) as { results?: Array<{ source_id: string; title: string }> };
+      expect(res.results ?? []).toContainEqual(
+        expect.objectContaining({ source_id: SOURCE_ID, title }),
+      );
+    }
+
+    // Read once: a later sync of the same chat downloads nothing again.
+    const downloads = () => server.requests.filter((r) => r.path === "/v1/assets/serve").length;
+    expect(downloads()).toBe(2);
+    await harness.triggerSyncAndWait(SOURCE_ID, 60_000);
+    expect(downloads()).toBe(2);
+    // Two syncs of about ten seconds each.
+  }, 90_000);
 
   test("nothing but read requests ever reached Beeper", async () => {
     const ctrl = await controller();
