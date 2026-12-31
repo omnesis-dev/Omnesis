@@ -156,7 +156,7 @@ struct AskComposer: View {
             Text("Editing as a new message. The original exchange stays in this conversation.")
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             Spacer(minLength: 0)
-            Button("Cancel edit") { chat.cancelEditing() }.buttonStyle(.borderless).font(DesktopDesignTokens.Typography.metadata)
+            Button("Cancel Edit") { chat.cancelEditing() }.buttonStyle(.borderless).font(DesktopDesignTokens.Typography.metadata)
         }.padding(.horizontal, DesktopDesignTokens.Space.small)
     }
 }
@@ -217,7 +217,7 @@ private struct AskQueuedMessages: View {
                 Text("Sends when this answer finishes").font(DesktopDesignTokens.Typography.metadata)
                     .foregroundStyle(DesktopTheme.tertiary)
                 if controls.capabilities?.queueSendNow == true {
-                    Button("Send now") { chat.requestSendQueuedNow(in: context) }.buttonStyle(DesktopButtonStyle())
+                    Button("Send Now") { chat.requestSendQueuedNow(in: context) }.buttonStyle(DesktopButtonStyle())
                         .disabled(chat.engine.submitting).accessibilityIdentifier("chat-send-now")
                 }
             }

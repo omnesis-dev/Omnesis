@@ -157,7 +157,7 @@ struct DesktopSharedItems: View {
                         unavailable = false
                         revision += 1
                     }
-                    .buttonStyle(.link).accessibilityIdentifier("notes-shared-retry")
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("notes-shared-retry")
                 }
             } else if receipt == nil {
                 Label("Loading shared items…", systemImage: "paperclip")

@@ -77,7 +77,7 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         let shown = editor.group
         XCTAssertEqual(shown.group?.title, "Omnesis settings")
         XCTAssertEqual(shown.group?.fields.map(\.name), ["syncInterval", "maxAge", "extractAttachments"])
-        XCTAssertEqual(shown.hidden, 1, "the advanced attachment limit waits behind Show advanced settings")
+        XCTAssertEqual(shown.hidden, 1, "the advanced attachment limit waits behind Show Advanced Settings")
         XCTAssertNil(editor.note)
         editor.showAdvanced = true
         XCTAssertEqual(editor.group.group?.fields.map(\.name), ["syncInterval", "maxAge", "extractAttachments", "attachmentMaxSizeBytes"])
@@ -254,7 +254,7 @@ final class DesktopSourceSettingsEditorTests: XCTestCase {
         ) { hosting in
             _ = try DesktopAccessibilityDriver.element("source-settings-omnesis", in: hosting)
             _ = try DesktopAccessibilityDriver.element("source-setting-problem-syncInterval", in: hosting)
-            // "Sync every" takes effect at the next sync, so changing only it offers no Save and resync.
+            // "Sync every" takes effect at the next sync, so changing only it offers no Save and Resync.
             XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first {
                 $0.accessibilityIdentifier() == "source-settings-omnesis-save-resync"
             })

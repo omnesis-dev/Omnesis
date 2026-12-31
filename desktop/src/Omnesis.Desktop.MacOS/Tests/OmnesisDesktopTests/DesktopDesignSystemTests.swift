@@ -132,7 +132,7 @@ final class DesktopDesignSystemTests: XCTestCase {
         let observation = Observation()
         let host = NSHostingView(rootView: Probe(observation: observation)
             .navigationTitle("Library")
-            .toolbar { Button("New conversation", systemImage: "square.and.pencil") {} }
+            .toolbar { Button("New Conversation", systemImage: "square.and.pencil") {} }
             .omnesisTheme(sceneManaged: true)
             .defaultAppStorage(defaults)
             .onPreferenceChange(PreferredColorSchemeKey.self) { value in

@@ -157,7 +157,7 @@ struct DesktopCollectionAccessCard: View {
                 message: "Choose a folder this Mac lets Omnesis read.",
                 icon: icon
             ) {
-                Button("Choose another folder", action: chooseFolder).buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Choose Another Folder", action: chooseFolder).buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("collection-access-folder")
             }
         } else {
@@ -181,7 +181,7 @@ struct DesktopCollectionAccessCard: View {
 
     @ViewBuilder private var tryAnyway: some View {
         if canTryAnyway, let continueUnverified {
-            DesktopActionButton(title: "Continue anyway", workingTitle: "Continuing…", primary: true, identifier: "collection-access-try") {
+            DesktopActionButton(title: "Continue Anyway", workingTitle: "Continuing…", primary: true, identifier: "collection-access-try") {
                 await continueUnverified()
             }
         }
@@ -375,7 +375,7 @@ struct DesktopAccessCoach: View {
                     title: "Couldn’t start a sync for \(store.sourceIdentity(type: target.descriptorId).name)",
                     message: "Check that this source is enabled and its computer is connected."
                 ) {
-                    Button("Retry sync") { Task { await resume(flow, retry: true) } }
+                    Button("Retry Sync") { Task { await resume(flow, retry: true) } }
                         .buttonStyle(DesktopButtonStyle(primary: true))
                         .disabled(!flow.allowsCollection)
                 }

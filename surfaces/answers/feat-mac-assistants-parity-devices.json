@@ -1,0 +1,8 @@
+{
+  "journeys": ["devices"],
+  "notNeeded": {
+    "portal": "Each already shows the code of a device that asks to join, to compare before allowing it, and drops an answered request at once.",
+    "phones": "Each already shows the code of a device that asks to join, to compare before allowing it, and drops an answered request at once.",
+    "linux-windows": "Each already shows the code of a device that asks to join, to compare before allowing it, and drops an answered request at once."
+  }
+}

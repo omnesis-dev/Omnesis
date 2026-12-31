@@ -131,7 +131,7 @@ final class DesktopSourceFilterEditorRenderTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        try await waitForText("Who can read this?", in: host)
+        try await waitForText("Who Can Read This?", in: host)
         let server = try XCTUnwrap(api.connection.url.host)
         XCTAssertFalse(SourceRenderLibrary.received(server).contains { $0.path == "/admin/documents/entry/access" })
         try DesktopAccessibilityDriver.press("document-access", in: host)

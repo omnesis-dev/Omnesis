@@ -51,7 +51,8 @@ struct DesktopMemoryView: View {
                             detail: "Searching, answering and keeping your information.",
                             automatic: $automatic,
                             value: $budget,
-                            label: "Library limit (MiB)"
+                            label: "Library limit (MiB)",
+                            identifier: "memory-library-size"
                         )
                         DesktopRowSeparator()
                         limitRow(
@@ -59,13 +60,14 @@ struct DesktopMemoryView: View {
                             detail: "Health, activity and other measurements.",
                             automatic: $analyticsAutomatic,
                             value: $analyticsBudget,
-                            label: "Charts limit (MiB)"
+                            label: "Charts limit (MiB)",
+                            identifier: "memory-charts-size"
                         )
                     }
                     .disabled(!loaded || working || store.busy)
                     if !valid { DesktopInlineNotice(tone: .error, text: "Enter at least 256 MiB, or choose Automatic.") }
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
-                        Button(working ? "Saving…" : "Save limits") { context?.run { _ in await save() } }
+                        Button(working ? "Saving…" : "Save Limits") { context?.run { _ in await save() } }
                             .buttonStyle(DesktopButtonStyle(primary: !saved))
                             .disabled(working || store.busy || !loaded || !valid)
                             .accessibilityIdentifier("memory-save")
@@ -89,7 +91,7 @@ struct DesktopMemoryView: View {
             context?.run { _ in await load(preserveSaved: true) }
         }
         .confirmationDialog("Restart your library now?", isPresented: $restartConfirmation) {
-            Button("Restart library") {
+            Button("Restart Library") {
                 guard context?.isCurrent == true else { return }
                 awaitingRestart = true
                 restarted = false
@@ -143,7 +145,8 @@ struct DesktopMemoryView: View {
         detail: String,
         automatic: Binding<Bool>,
         value: Binding<String>,
-        label: String
+        label: String,
+        identifier: String
     ) -> some View {
         DesktopSettingsRow(title: title, detail: detail) {
             HStack(spacing: DesktopDesignTokens.Space.small) {
@@ -152,6 +155,7 @@ struct DesktopMemoryView: View {
                         .desktopField().frame(width: 80).multilineTextAlignment(.trailing)
                         // Outside a form the title is only a placeholder; name the field for VoiceOver.
                         .accessibilityLabel(label)
+                        .accessibilityIdentifier(identifier)
                     Text("MiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
                 Picker(title, selection: automatic) {

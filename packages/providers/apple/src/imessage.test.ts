@@ -715,10 +715,11 @@ describe("AppleIMessageSource", () => {
     function insertAudioMessage(
       audioPath: string,
       type: { mimeType?: string; uti?: string } = { mimeType: "audio/x-caf" },
+      text: string | null = null,
     ): void {
       writeFileSync(audioPath, Buffer.from("fake-audio-bytes"));
       insertMessage(testDb, 1, 1, {
-        text: null,
+        text,
         handleId: 1,
         date: DATE_2024_03_08_10AM,
         hasAttachments: true,
@@ -750,6 +751,22 @@ describe("AppleIMessageSource", () => {
         expect.anything(),
       );
       expect(result.documents[0].content).toContain("[Audio, 0:07]: Back by six");
+    });
+
+    test("marks a voice clip Messages stored with a placeholder for text as transcribed", async () => {
+      const audioPath = join(tmpDir, "clip.caf");
+      insertAudioMessage(audioPath, { mimeType: "audio/x-caf" }, "\uFFFC");
+      const src = createSource(provider, {
+        sourceId: "apple-imessage:test@icloud.com",
+        providerId: "apple:test@icloud.com",
+        transcribeAudio: async () => ({ text: "Back by six", durationSec: 7 }),
+        configDir: tmpDir,
+      });
+
+      const [doc] = (await src.sync(null)).documents;
+      expect(doc.content).not.toContain("\uFFFC");
+      expect(doc.items?.items.map((item) => item.transcribed)).toEqual([true]);
+      src.dispose();
     });
 
     test("transcribes a voice clip and renders it inline in the conversation", async () => {

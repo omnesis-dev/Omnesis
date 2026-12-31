@@ -339,8 +339,8 @@ final class RecoveryCopiesCleanupTests: XCTestCase {
             name: "recovery-copy-confirmation",
             size: CGSize(width: 700, height: 560)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("This newer recovery copy stays kept", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Remove copy", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("A newer copy stays", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Remove Copy", in: view))
         }
         let pending = try DesktopRecoveryCopiesFlow(catalog: catalog(list(pending: "deleting"))) { _, _ in
             throw DesktopRecoveryCopiesFlow.Failure("Fixture refused")

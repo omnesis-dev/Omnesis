@@ -164,6 +164,8 @@ final class PortalFixture: @unchecked Sendable {
         case login(cookie: String, csrf: String)
         case json(String)
         case picture(Data)
+        /// A saved backup or export.
+        case archive(Data)
         case status(Int, String = "{}")
         /// Server-sent events: what has been sent so far, on an answer that stays open.
         case events(String)
@@ -263,6 +265,7 @@ private final class PortalFixtureProtocol: URLProtocol {
             )
         case .json(let text): (status, body, headers) = (200, Data(text.utf8), [:])
         case .picture(let png): (status, body, headers) = (200, png, ["Content-Type": "image/png"])
+        case .archive(let tar): (status, body, headers) = (200, tar, ["Content-Type": "application/x-tar"])
         case .status(let code, let text): (status, body, headers) = (code, Data(text.utf8), [:])
         }
         let response = HTTPURLResponse(

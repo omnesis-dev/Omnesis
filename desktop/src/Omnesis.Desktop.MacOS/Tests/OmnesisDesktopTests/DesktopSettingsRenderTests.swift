@@ -150,8 +150,8 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let store = try store()
         let overview = try Self.overview(chatGPTSignedIn: false, answering: false)
         try await render(DesktopSetupChecklist(loadStatus: false, initialOverview: overview), store: store, name: "setup-chatgpt") { view in
-            XCTAssertTrue(try self.text("Sign in with ChatGPT", in: view))
-            XCTAssertTrue(try self.text("Other options", in: view))
+            XCTAssertTrue(try self.text("Sign In with ChatGPT", in: view))
+            XCTAssertTrue(try self.text("Other Options", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("setup-models", in: view))
             XCTAssertFalse(try self.text("Codex", in: view))
         }
@@ -285,7 +285,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
             ),
             store: store, name: "ai-no-model"
         ) { view in
-            XCTAssertTrue(try self.text("Sign in with ChatGPT", in: view))
+            XCTAssertTrue(try self.text("Sign In with ChatGPT", in: view))
             XCTAssertTrue(try self.text("No API key needed", in: view))
             XCTAssertTrue(try self.text("relevant information from your library", in: view))
             for action in ["ai-hero-sign-in", "ai-provider-preset-openai", "ai-provider-credential-anthropic",
@@ -605,7 +605,9 @@ final class DesktopSettingsRenderTests: XCTestCase {
         let missing = try DesktopModelCapabilityPage(role: "transcriber", model: model(issue: "tools-missing"))
         try await render(missing, store: store(), name: "ai-capability-native-setup") { view in
             XCTAssertTrue(try self.text("Apple Speech can’t run yet", in: view))
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("model-native-command-apple-speech", in: view))
             XCTAssertTrue(try self.text("xcode-select --install", in: view))
+            XCTAssertTrue(try self.text("Copy Command", in: view))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("model-choice-transcriber-apple-speech", in: view))
         }
     }
@@ -705,7 +707,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         """)
         try await render(DesktopBackupsView(initialArtifacts: artifacts), store: store, name: "backups") { view in
             XCTAssertTrue(try self.text("Backed up", in: view))
-            XCTAssertTrue(try self.text("Save copy of Backup", in: view))
+            XCTAssertTrue(try self.text("Save Copy of Backup", in: view))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("backup-create", in: view))
             XCTAssertTrue(try self.text("Recovery copies", in: view))
             XCTAssertTrue(try self.text("Restore from a backup", in: view))
@@ -778,7 +780,7 @@ final class DesktopSettingsRenderTests: XCTestCase {
         ) { view in
             XCTAssertTrue(try self.text("External AI services", in: view))
             XCTAssertFalse(try self.text("Other apps", in: view))
-            XCTAssertFalse(try self.text("Privacy policies", in: view))
+            XCTAssertFalse(try self.text("Privacy Policies", in: view))
             let elements = try DesktopAccessibilityDriver.elements(in: view)
             @MainActor func titleFrame(_ provider: String) throws -> NSRect {
                 let title = "May send information to \(provider)"

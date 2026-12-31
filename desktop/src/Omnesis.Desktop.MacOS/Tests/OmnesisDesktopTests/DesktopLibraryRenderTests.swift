@@ -13,7 +13,9 @@ import XCTest
 @MainActor
 final class DesktopLibraryRenderTests: XCTestCase {
     private let size = CGSize(width: 1080, height: 740)
-    private let now = Int64(Date().timeIntervalSince1970 * 1000)
+    /// Read when a test first asks for it: XCTest creates every test before running the first one, and a
+    /// long run would reach these with their requests already expired.
+    private lazy var now = Int64(Date().timeIntervalSince1970 * 1000)
 
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(json.utf8))
@@ -341,7 +343,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
         try await render(DesktopNotesView(model: history), "library-notes-history-retry") { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("notes-load-more", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Try Again", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show older notes", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Show Older Notes", in: view))
         }
     }
 
@@ -407,7 +409,7 @@ final class DesktopLibraryRenderTests: XCTestCase {
             }
         }
         try await render(DesktopCodePairingView(kind: .collector), "library-pair-computer") { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In to Omnesis", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("same Omnesis account", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Get Omnesis", in: view))
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("pairing-without-app", in: view))

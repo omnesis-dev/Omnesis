@@ -54,11 +54,11 @@ struct DesktopDocumentBody: View {
     private func parts(_ series: DocumentContinuation) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if series.part > 1, let previous = series.previous, navigator != nil {
-                Button("Previous part") { open(previous) }.accessibilityIdentifier("document-previous-part")
+                Button("Previous Part") { open(previous) }.accessibilityIdentifier("document-previous-part")
             }
             Text("Part \(series.part) of \(series.parts)").foregroundStyle(DesktopTheme.secondary)
             if series.part < series.parts, let next = series.next, navigator != nil {
-                Button("Next part") { open(next) }.accessibilityIdentifier("document-next-part")
+                Button("Next Part") { open(next) }.accessibilityIdentifier("document-next-part")
             }
         }
         .font(DesktopDesignTokens.Typography.secondary)
@@ -138,14 +138,14 @@ struct DesktopDocumentBody: View {
             Button { show(anchor) } label: {
                 Text(excerpt.map { "\(title) · \($0)" } ?? title).lineLimit(2).multilineTextAlignment(.leading)
             }
-            .buttonStyle(.link).accessibilityIdentifier("document-item-reply")
+            .desktopTextLink().accessibilityIdentifier("document-item-reply")
         case .elsewhere(let route, _) where navigator != nil:
             Button(title) {
                 navigator?.open(.document(.init(
                     id: route.documentId, title: route.title ?? "Document", originalURL: nil, itemId: route.itemId
                 )))
             }
-            .buttonStyle(.link).accessibilityIdentifier("document-item-other-reply")
+            .desktopTextLink().accessibilityIdentifier("document-item-other-reply")
         case .elsewhere, .unavailable:
             Text(title).foregroundStyle(DesktopTheme.secondary)
         }

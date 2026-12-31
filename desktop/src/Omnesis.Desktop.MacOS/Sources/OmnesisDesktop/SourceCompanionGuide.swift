@@ -135,7 +135,7 @@ struct SourceCompanionGuideView: View {
                     ForEach(Array(guide.links.enumerated()), id: \.offset) { index, link in
                         Button {
                             if let url = SourceCompanionGuide.safeURL(link.url) { openLink(url) }
-                        } label: { Text(verbatim: link.label) }
+                        } label: { Text(verbatim: link.label.asButtonTitle) }
                             .buttonStyle(DesktopButtonStyle(primary: index == 0))
                             .accessibilityIdentifier("source-guide-link-\(index)")
                     }
@@ -152,7 +152,7 @@ struct SourceCompanionGuideView: View {
                 message: "This source is connected from its own app. Your browser shows the steps."
             ) {
                 if let openPortal {
-                    Button("Open in browser", action: openPortal).buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Open in Browser", action: openPortal).buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("source-guide-portal")
                 }
             }.accessibilityIdentifier("source-guide-unavailable")
@@ -168,7 +168,7 @@ struct SourceCompanionGuideView: View {
             Text("Open its settings and enter your library’s address and the code shown here. The code works once, for a few minutes.")
                 .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            DesktopInlineCodePairing(kind: pairing.deviceKind, buttonTitle: "Show a pairing code", pairing: pairingModel)
+            DesktopInlineCodePairing(kind: pairing.deviceKind, buttonTitle: "Show a Pairing Code", pairing: pairingModel)
         }
         .padding(.top, DesktopDesignTokens.Space.small)
     }

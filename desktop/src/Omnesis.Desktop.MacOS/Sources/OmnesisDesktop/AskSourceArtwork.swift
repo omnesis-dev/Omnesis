@@ -60,6 +60,12 @@ final class DesktopSourceArtwork {
         catalog.identity(sourceId: sourceId, sourceType: sourceType).art
     }
 
+    /// The colour of a source's stretch of a timeline.
+    func accent(sourceId: String?) -> Color {
+        guard let sourceId, let hex = art(sourceId: sourceId).color else { return DesktopTheme.decorative }
+        return Color(desktopHex: hex) ?? DesktopTheme.decorative
+    }
+
     /// Reads the AI provider's mark from the library's cached logo route, once per provider.
     func loadProviderMark(_ providerId: String, from api: DesktopAPI) async {
         guard !providerMarks.contains(providerId),

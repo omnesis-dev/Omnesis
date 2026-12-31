@@ -189,7 +189,7 @@ final class DesktopSourceHealthTests: XCTestCase {
             name: "source-status-unknown-access-recovery", size: CGSize(width: 480, height: 220)
         ) { hosting in
             let review = try DesktopAccessibilityDriver.element("source-access-invented:example-local", in: hosting)
-            XCTAssertEqual(review.accessibilityLabel(), "Give access on This Mac")
+            XCTAssertEqual(review.accessibilityLabel(), "Give Access on This Mac")
             let before = reviews
             XCTAssertTrue(review.accessibilityPerformPress())
             XCTAssertEqual(reviews, before + 1)
@@ -296,7 +296,7 @@ final class DesktopSourceHealthTests: XCTestCase {
             for source in sources {
                 let control = try DesktopAccessibilityDriver.element("source-reauth-\(source.id)-local", in: hosting)
                 XCTAssertEqual(control.accessibilityRole(), .button)
-                XCTAssertEqual(control.accessibilityLabel(), "Sign in again for \(source.accountId) on Example desktop")
+                XCTAssertEqual(control.accessibilityLabel(), "Sign In Again for \(source.accountId) on Example desktop")
                 XCTAssertTrue(control.isAccessibilityEnabled())
                 XCTAssertGreaterThan(control.accessibilityFrame().width, 0)
                 XCTAssertGreaterThan(control.accessibilityFrame().height, 0)
@@ -345,7 +345,7 @@ final class DesktopSourceHealthTests: XCTestCase {
             let control = try XCTUnwrap(repairActions.first)
             XCTAssertEqual(control.accessibilityIdentifier(), "source-reauth-invented:ambiguous-other")
             XCTAssertEqual(control.accessibilityRole(), .button)
-            XCTAssertEqual(control.accessibilityLabel(), "Sign in again for Example shared account on Example second computer")
+            XCTAssertEqual(control.accessibilityLabel(), "Sign In Again for Example shared account on Example second computer")
             XCTAssertTrue(control.isAccessibilityEnabled())
             XCTAssertGreaterThan(control.accessibilityFrame().width, 0)
             XCTAssertGreaterThan(control.accessibilityFrame().height, 0)

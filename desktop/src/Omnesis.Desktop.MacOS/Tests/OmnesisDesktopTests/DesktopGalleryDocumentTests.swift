@@ -61,7 +61,7 @@ final class DesktopGalleryDocumentTests: XCTestCase {
     """)
 
     /// Links from and to the document, so that its page shows how it connects.
-    private static let connected: Library.Answers = [
+    static let connected: DesktopGalleryLibrary.Answers = [
         "GET /documents/doc-7": document(content: budget),
         "GET /documents/doc-7/refs/outbound": .json("""
         {"items":[{"linkType":"reference","rawTarget":"doc-9","normalizedTarget":"doc-9","targetDocId":"doc-9",
@@ -84,7 +84,7 @@ final class DesktopGalleryDocumentTests: XCTestCase {
             try await page.shows(id: "document-inspector")
         }
         try await Self.photograph("document-missing", ["GET /documents/doc-7": .status(404, #"{"error":"not_found"}"#)]) { page in
-            try await page.shows(id: "chat-document-error")
+            try await page.shows(id: "document-retry")
         }
         try await Self.photograph("document-empty", ["GET /documents/doc-7": Self.document(content: "")]) { page in
             try await page.shows("This document has no text.")
@@ -142,28 +142,35 @@ final class DesktopGalleryDocumentTests: XCTestCase {
 
     // MARK: Connections in time
 
-    func testTheTimeline() async throws {
-        func event(_ id: String, _ title: String, _ source: String, _ kind: String, _ at: String) -> String {
-            #"{"eventId":"\#(id)","at":"\#(at)","kind":"\#(kind)","doc":{"documentId":"\#(id)","title":"\#(title)","sourceId":"\#(source)"},"#
-                + #""attachments":[],"people":[],"related":[]}"#
+    /// The documents connected to the budget review, from four sources over five days.
+    static let trail: PortalFixture.Reply = {
+        func event(_ id: String, _ title: String, _ source: String, _ type: String, _ at: String, kind: String = "document") -> String {
+            #"{"eventId":"\#(id)","at":"\#(at)","kind":"\#(kind)","doc":{"documentId":"\#(id)","title":"\#(title)","#
+                + #""sourceId":"\#(source)","documentType":"\#(type)"},"attachments":[],"people":[],"related":[]}"#
         }
         let events = [
-            event("doc-4", "Planning meeting notes", "notes:local", "document", "2026-11-27T14:00:00Z"),
-            event("doc-7", "Q4 budget review", "mail:maya", "seed", "2026-11-30T09:15:00Z"),
-            event("doc-9", "Travel policy", "notes:local", "document", "2026-12-02T11:30:00Z"),
-        ].joined(separator: ",")
-        var answers = Self.connected
-        answers["GET /documents/doc-7/trail"] = .json(#"{"seeds":["doc-7"],"events":[\#(events)],"truncated":false}"#)
+            event("doc-4", "Planning meeting notes", "notes:local", "note", "2026-11-27T14:00:00Z"),
+            event("doc-5", "Budget review with the planning group", "calendar:maya", "event", "2026-11-27T15:30:00Z"),
+            event("doc-7", "Q4 budget review", "mail:maya", "email", "2026-11-30T09:15:00Z", kind: "seed"),
+            event("doc-8", "budget-2027.xlsx", "files:projects", "file", "2026-11-30T16:40:00Z"),
+            event("doc-9", "Travel policy", "notes:local", "note", "2026-12-02T11:30:00Z"),
+        ]
+        return .json(#"{"seeds":["doc-7"],"events":[\#(events.joined(separator: ","))],"truncated":false}"#)
+    }()
+
+    func testTheTimeline() async throws {
+        var answers = Self.connected.merging(Library.colours) { $1 }
+        answers["GET /documents/doc-7/trail"] = Self.trail
         try await Self.photograph("timeline", answers) { page in
             try await page.press(titled: "Timeline")
-            try await page.shows("Planning meeting notes")
+            try await page.shows("budget-2027.xlsx")
             try await page.reveal("document-timeline")
         }
         answers["GET /documents/doc-7/trail"] = .status(500, #"{"error":"unavailable"}"#)
         try await Self.photograph("timeline-failed", answers) { page in
             try await page.press(titled: "Timeline")
             try await page.shows("timeline could not be built")
-            try await page.reveal("document-timeline")
+            try await page.reveal("document-timeline-retry")
         }
     }
 
@@ -221,13 +228,13 @@ final class DesktopGalleryDocumentTests: XCTestCase {
     func testDeleting() async throws {
         try await Self.photograph("document-delete", Self.ordinary) { page in
             try await page.choose("Delete…", from: "document-more")
-            try await page.shows("Delete for good")
+            try await page.shows("Delete for Good")
         }
         var refused = Self.ordinary
         refused["DELETE /documents/doc-7"] = .status(500, #"{"error":"unavailable"}"#)
         try await Self.photograph("document-delete-failed", refused) { page in
             try await page.choose("Delete…", from: "document-more")
-            try await page.press(titled: "Delete for good")
+            try await page.press(titled: "Delete for Good")
             try await page.shows("could not be deleted")
         }
     }

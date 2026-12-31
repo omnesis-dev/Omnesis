@@ -35,18 +35,27 @@ enum DesktopGallery {
     /// Opens the window on a state, lets `prepare` bring it to what the picture shows, and photographs it.
     ///
     /// `helpDelay` is how long a wait stays quiet before it explains itself: `.zero` photographs the explanation.
+    /// `size` is for a page that looks different in a window made smaller, and `activityHeld` stops what an answer's
+    /// tools find on its first line, which otherwise rolls past.
     static func photograph(
         _ name: String,
+        size: CGSize = DesktopGallery.size,
         helpDelay: Duration = .seconds(30),
+        activityHeld: Bool = false,
         open: @MainActor () async throws -> Scene,
         prepare: @MainActor (DesktopGalleryPage) async throws -> Void
     ) async throws {
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        let scrollers = OverlayScrollers()
+        defer { scrollers.end() }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let scene = try await open()
             let suite = "dev.omnesis.gallery." + UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            let page = DesktopGalleryPage(name: name, store: scene.store, appearance: appearance, helpDelay: helpDelay, defaults: defaults)
+            let page = DesktopGalleryPage(
+                name: name, store: scene.store, size: size, appearance: appearance, helpDelay: helpDelay,
+                activityHeld: activityHeld, defaults: defaults
+            )
             do {
                 try await page.settle()
                 try await prepare(page)
@@ -67,28 +76,54 @@ enum DesktopGallery {
     }
 }
 
+/// Scroll bars over the page, shown only while scrolling, as on a Mac with a trackpad. A Mac without one, such as a
+/// build machine, keeps them beside the page, which moves the page's right edge.
+@MainActor
+private struct OverlayScrollers {
+    private let method = class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle))
+    private let original: IMP?
+
+    init() {
+        let overlay: @convention(block) (AnyObject) -> Int = { _ in NSScroller.Style.overlay.rawValue }
+        original = method.map { method_setImplementation($0, imp_implementationWithBlock(overlay)) }
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+
+    func end() {
+        if let method, let original { method_setImplementation(method, original) }
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+}
+
 /// The window being photographed, and what a person can do in it.
 @MainActor
 final class DesktopGalleryPage {
     let store: DesktopStore
     let window: NSWindow
     private let name: String
+    private let frame: NSRect
     private let appearance: NSAppearance.Name
 
-    fileprivate init(name: String, store: DesktopStore, appearance: NSAppearance.Name, helpDelay: Duration, defaults: UserDefaults) {
+    fileprivate init(
+        name: String, store: DesktopStore, size: CGSize, appearance: NSAppearance.Name, helpDelay: Duration, activityHeld: Bool,
+        defaults: UserDefaults
+    ) {
         self.name = name
         self.store = store
         self.appearance = appearance
         let root = GalleryRoot(store: store)
-            .frame(minWidth: 860, minHeight: 600)
+            .frame(minWidth: 860, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
             .omnesisTheme()
             .defaultAppStorage(defaults)
             .environment(\.desktopHelpDelay, helpDelay)
+            .environment(\.askActivityFrozen, activityHeld)
+            // A hosted runner has Reduce Transparency on, and most Macs do not.
+            .environment(\.desktopReduceTransparency, false)
             .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark)
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         hosting.autoresizingMask = [.width, .height]
-        hosting.frame = NSRect(origin: .zero, size: DesktopGallery.size)
+        hosting.frame = NSRect(origin: .zero, size: size)
         window = GalleryWindow(
             contentRect: hosting.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
@@ -98,7 +133,8 @@ final class DesktopGalleryPage {
         window.appearance = NSAppearance(named: appearance)
         window.contentView = hosting
         // Below the top of the screen, where a resting pointer would light the window's buttons.
-        window.setFrame(NSRect(origin: NSPoint(x: 0, y: -80), size: DesktopGallery.size), display: true)
+        frame = NSRect(origin: NSPoint(x: 0, y: -80), size: size)
+        window.setFrame(frame, display: true)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -160,10 +196,14 @@ final class DesktopGalleryPage {
     }
 
     /// Opens a button's menu and chooses an entry of it. An open menu holds the main thread, so the entry is chosen
-    /// from within the menu's own loop, and a menu without it closes again.
+    /// from within the menu's own loop, and a menu without it closes again. A button without an identifier is found by
+    /// its label.
     func choose(_ title: String, from id: String) async throws {
-        try await shows(id: id)
-        let button = try XCTUnwrap(elements().first { $0.accessibilityIdentifier() == id })
+        let opens: (DesktopAccessibilityDriver.Element) -> Bool = {
+            $0.accessibilityIdentifier() == id || $0.accessibilityLabel() == id
+        }
+        try await wait(id) { $0.contains(where: opens) }
+        let button = try XCTUnwrap(elements().first(where: opens))
         let chosen = Locked<Bool?>(nil)
         let offered = Locked<[String]>([])
         let opening = NotificationCenter.default.addObserver(
@@ -282,6 +322,8 @@ final class DesktopGalleryPage {
     }
 
     fileprivate func photograph() async throws {
+        // A page that brings its own title bar can leave a hosted window at the smallest size it allows.
+        if window.frame.size != frame.size { window.setFrame(frame, display: true) }
         // Pictures are decoded, and transitions end, after the page has what it needs.
         try await Task.sleep(for: .milliseconds(400))
         try await settle()
@@ -296,7 +338,7 @@ final class DesktopGalleryPage {
             try Data("The screen gave no pixels; the picture has no title bar.".utf8)
                 .write(to: output.appendingPathComponent("\(name)-capture-unavailable-\(appearance.rawValue).txt"))
         }
-        XCTAssertEqual(window.contentView?.bounds.width, DesktopGallery.size.width, "\(name) changed the width of the window")
+        XCTAssertEqual(window.contentView?.bounds.width, frame.size.width, "\(name) changed the width of the window")
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: output.appendingPathComponent("\(name)-\(appearance.rawValue).png"))
     }

@@ -11,7 +11,7 @@ struct DesktopDocumentAccessLink: View {
     @State private var showing = false
 
     var body: some View {
-        Button("Who can read this?") { showing = true }
+        Button("Who Can Read This?") { showing = true }
             .buttonStyle(DesktopButtonStyle())
             .accessibilityIdentifier("document-access")
             .desktopPage(isPresented: $showing) {

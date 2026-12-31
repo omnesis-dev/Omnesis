@@ -90,7 +90,7 @@ final class DesktopSourceContentPassTests: XCTestCase {
         XCTAssertEqual(posts(library), [])
         try await DrawnPage.confirm(
             page(library), library.store, "source-read-again-plain", press: "source-settings-read-again",
-            says: "Updating keeps everything and search keeps working.", answer: "Update what’s here"
+            says: "Updating keeps everything and search keeps working.", answer: "Update What’s Here"
         ) { !self.posts(library).isEmpty }
         let sent = try XCTUnwrap(library.fixture.requests.last { $0.httpMethod == "POST" })
         XCTAssertEqual(

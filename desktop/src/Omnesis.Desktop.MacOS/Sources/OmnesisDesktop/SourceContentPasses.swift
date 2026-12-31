@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -55,7 +56,7 @@ struct DesktopSourceContentPasses: View {
             message: (pass.lines(paused: paused) + [failure].compactMap(\.self)).joined(separator: "\n")
         ) {
             if let title = pass.buttonTitle {
-                Button(title) { press(pass) }
+                Button(title.asButtonTitle) { press(pass) }
                     .buttonStyle(DesktopButtonStyle()).disabled(runner.isWorking(key))
                     .accessibilityLabel(pass.buttonLabel(source: name))
                     .accessibilityIdentifier("source-settings-reading-\(key)-\(pass.canStop ? "stop" : "retry")")

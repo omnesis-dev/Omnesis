@@ -76,13 +76,15 @@ struct DesktopActionButton: View {
     var primary = false
     var role: ButtonRole?
     var showsFailure = true
+    /// The edge the button and the failure under it share.
+    var alignment = HorizontalAlignment.trailing
     /// The accessibility identifier of the button itself, not of the failure text under it.
     var identifier: String?
     let action: @MainActor () async throws -> Void
     @StateObject private var runner = DesktopActionRunner()
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: DesktopDesignTokens.Space.xSmall) {
+        VStack(alignment: alignment, spacing: DesktopDesignTokens.Space.xSmall) {
             Button(role: role) { runner.run("", action) } label: { label }
                 .buttonStyle(DesktopButtonStyle(primary: primary))
                 .disabled(runner.isWorking())
@@ -92,7 +94,7 @@ struct DesktopActionButton: View {
                 Text(message).font(DesktopDesignTokens.Typography.secondary)
                     .foregroundStyle(DesktopTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
             }
         }
     }
@@ -104,7 +106,9 @@ struct DesktopActionButton: View {
                 DesktopActivityIndicator().controlSize(.small)
                 Text(workingTitle ?? title)
             case .done:
-                Image(systemName: "checkmark").foregroundStyle(DesktopTheme.success)
+                // On a filled button the tick takes the colour of its words.
+                if primary { Image(systemName: "checkmark") }
+                else { Image(systemName: "checkmark").foregroundStyle(DesktopTheme.success) }
                 Text(doneTitle ?? title)
             case .idle, .failed:
                 if let systemImage { Image(systemName: systemImage) }

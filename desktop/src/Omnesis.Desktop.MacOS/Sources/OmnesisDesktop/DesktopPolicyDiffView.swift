@@ -32,10 +32,10 @@ struct DesktopPolicyDiffView: View {
             .accessibilityIdentifier("policy-diff")
             if diff.totalPages > 1 {
                 HStack(spacing: DesktopDesignTokens.Space.small) {
-                    Button("Previous changes") { page = max(0, diff.page - 1) }.disabled(diff.page == 0)
+                    Button("Previous Changes") { page = max(0, diff.page - 1) }.disabled(diff.page == 0)
                     Text("Page \(diff.page + 1) of \(diff.totalPages)")
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
-                    Button("Next changes") { page = min(diff.totalPages - 1, diff.page + 1) }
+                    Button("Next Changes") { page = min(diff.totalPages - 1, diff.page + 1) }
                         .disabled(diff.page + 1 >= diff.totalPages)
                 }
                 .buttonStyle(DesktopButtonStyle())
