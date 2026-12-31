@@ -205,7 +205,6 @@ export async function npmCi(
     version = process.versions.node,
     nodePath = process.execPath,
     output = (message) => process.stderr.write(message),
-    headerRetryDelayMs,
   } = {},
 ) {
   const attempts = positiveInteger(env.NPM_CI_ATTEMPTS, 3, "NPM_CI_ATTEMPTS");
@@ -245,7 +244,7 @@ export async function npmCi(
         arch,
         run,
         options: { env: childEnv, cwd, signal, timeoutMs: 180_000, completion: "root" },
-        retryDelayMs: headerRetryDelayMs,
+        retryDelayMs: retrySeconds * 1000,
         report: (line) => output(`${line}\n`),
       });
     childEnv.npm_package_config_node_gyp_nodedir = headers;

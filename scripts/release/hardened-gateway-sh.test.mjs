@@ -30,6 +30,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { HEADER_INSTALL_ATTEMPTS } from "../ci/node-headers.mjs";
 import { npmCiFixture } from "../test-fixtures/npm-ci-fixture.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -171,7 +172,9 @@ test.skipIf(!LINUX).each(["current", "legacy", "broken-helper"])(
     if (mode === "broken-helper") {
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain("Could not prepare complete headers");
-      expect(events.map((event) => event.stage)).toEqual(["headers"]);
+      expect(events.map((event) => event.stage)).toEqual(
+        Array(HEADER_INSTALL_ATTEMPTS).fill("headers"),
+      );
       return;
     }
     expect(result.status, result.stderr).toBe(0);

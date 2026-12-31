@@ -147,7 +147,6 @@ describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
         nodePath: f.nodePath,
         cwd: f.root,
         env: { ...process.env, npm_execpath: f.npmCli, NPM_CI_RETRY_SECONDS: "0" },
-        headerRetryDelayMs: 0,
         output: (message) => messages.push(message),
         run: async (args, options) => {
           if (args[1] !== "install") return execute(args, options);
@@ -181,8 +180,7 @@ describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
         arch: "x64",
         nodePath: f.nodePath,
         cwd: f.root,
-        env: { ...process.env, npm_execpath: f.npmCli },
-        headerRetryDelayMs: 0,
+        env: { ...process.env, npm_execpath: f.npmCli, NPM_CI_RETRY_SECONDS: "0" },
         output: (message) => messages.push(message),
         run,
       }),
