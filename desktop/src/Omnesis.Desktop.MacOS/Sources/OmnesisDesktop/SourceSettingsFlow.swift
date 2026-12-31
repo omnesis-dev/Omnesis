@@ -81,8 +81,16 @@ final class DesktopSourceSettingsFlow {
 
     private var requiredDeviceId: String?
     private(set) var selectedDeviceId: String
-    var sharedValues: [String: String] = [:]
-    var localValues: [String: String] = [:]
+    var sharedValues: [String: String] = [:] {
+        didSet { forgetProblems(oldValue, sharedValues) }
+    }
+
+    var localValues: [String: String] = [:] {
+        didSet { forgetProblems(oldValue, localValues) }
+    }
+
+    /// What is wrong with the values that were not saved, by the name of the field, until they change.
+    private(set) var fieldProblems: [String: String] = [:]
     var busy = false
     var error: String?
     var message: String?
@@ -107,6 +115,11 @@ final class DesktopSourceSettingsFlow {
         let members = Set(DesktopSourceActionPolicy(source: source, devices: []).members)
         selectedDeviceId = focusDeviceId ?? api.connection.collectorDeviceId.flatMap { members.contains($0) ? $0 : nil } ?? members.sorted()
             .first ?? ""
+    }
+
+    private func forgetProblems(_ old: [String: String], _ new: [String: String]) {
+        guard !fieldProblems.isEmpty, old != new else { return }
+        fieldProblems = fieldProblems.filter { old[$0.key] == new[$0.key] }
     }
 
     var memberParamNames: Set<String> {
@@ -218,6 +231,7 @@ final class DesktopSourceSettingsFlow {
             selectedDeviceId = selected
             sharedValues = shared
             self.localValues = localValues
+            fieldProblems = [:]
             descriptorReady = true
         } catch {
             try check(current)
@@ -271,10 +285,11 @@ final class DesktopSourceSettingsFlow {
             try check(current)
             let fields = local ? localParams : sharedParams
             let values = local ? localValues : sharedValues
+            // Nothing is saved until every value is right, so the form stays open for them.
             do {
-                try await checkValues(fields, values: values, current: current)
+                fieldProblems = try await problems(fields, values: values, current: current)
+                guard fieldProblems.isEmpty else { return }
             } catch where current == generation {
-                // Nothing was saved, so the form stays open for the value to be put right.
                 self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
                 return
             }
@@ -320,32 +335,19 @@ final class DesktopSourceSettingsFlow {
         }
     }
 
-    /// Whether the collecting computer accepts each value.
-    private func checkValues(_ fields: [DesktopDescriptor.Param], values: [String: String], current: Int) async throws {
+    /// What the collecting computer does not accept, by the name of the field.
+    private func problems(
+        _ fields: [DesktopDescriptor.Param], values: [String: String], current: Int
+    ) async throws
+        -> [String: String] {
         guard let descriptor = selectedDescriptor, descriptorReady, descriptorDeviceId == selectedDeviceId else {
             throw DesktopAPIError.message("This computer’s settings for the source aren’t loaded yet. Omnesis keeps trying.")
         }
-        for field in fields {
-            guard ["string", "path", "select", "secret"].contains(field.type) else {
-                throw DesktopAPIError.message("Update Omnesis before editing this source's new setting type.")
-            }
-            let value = values[field.name] ?? ""
-            guard field.required != true || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw DesktopAPIError.message("Enter \(field.label.lowercased()).")
-            }
-            if value.isEmpty, field.validateWhenEmpty != true { continue }
-            try SourceValidation.pattern(value, pattern: field.pattern, hint: field.patternHint, label: field.label)
-            if field.type == "select", field.options?.contains(where: { $0.value == value }) != true {
-                throw DesktopAPIError.message("Choose an available \(field.label.lowercased()).")
-            }
-            struct Validation: Decodable { let valid: Bool
-                let error: String?
-            }
-            let result: Validation = try await api.request("POST", "admin/sources/validate-param", body: [
-                "descriptorId": descriptor.id, "deviceId": selectedDeviceId, "paramName": field.name, "value": value,
-            ])
+        guard fields.allSatisfy({ ["string", "path", "select", "secret"].contains($0.type) }) else {
+            throw DesktopAPIError.message("Update Omnesis before editing this source's new setting type.")
+        }
+        return try await api.problems(in: values, for: fields, descriptorId: descriptor.id, deviceId: selectedDeviceId) {
             try check(current)
-            if !result.valid { throw DesktopAPIError.message(result.error ?? "Check \(field.label.lowercased()).") }
         }
     }
 

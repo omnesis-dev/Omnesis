@@ -55,6 +55,7 @@ struct DesktopSourcesView: View {
     @State private var importing: DesktopSource?
     @State private var detaching: DesktopSourceMember?
     @State private var repairing: DesktopSourceRepair?
+    @State private var reconnecting: DesktopDeviceRow?
     @State private var opened: DesktopSource?
     @State private var openedDeviceId: String?
     @State private var health: DesktopSourceHealthMonitor
@@ -135,6 +136,9 @@ struct DesktopSourcesView: View {
         .desktopPage(item: $opened, onDismiss: { openedDeviceId = nil }) { source in
             DesktopSourceDetailDestination(source: source, focusDeviceId: openedDeviceId, health: health, live: live)
                 .environment(store)
+        }
+        .desktopPage(item: $reconnecting, onDismiss: { healthRevision += 1 }) { device in
+            DesktopReconnectDeviceView(device: device).environment(store)
         }
         .desktopPage(item: $repairing) { repair in
             if let api = store.api, let descriptor = store.descriptors.first(where: { $0.id == repair.source.type }) {
@@ -292,6 +296,12 @@ struct DesktopSourcesView: View {
         let art = AnyView(DesktopIdentityIcon(art: row.art, size: 28))
         let problem = group.problem
         switch row.status?.problem {
+        case .reconnect(let device):
+            DesktopSourceReconnectCard(
+                device: computer(device), name: group.name, icon: art, identifier: "source-fix-\(row.source.id)"
+            ) {
+                store.reconnect(device) { reconnecting = $0 }
+            }.accessibilityIdentifier("source-problem-\(row.source.id)")
         case .access(let device) where collects(device):
             let computer = DesktopSourceText.computer(device, devices: store.devices, localId: store.api?.connection.collectorDeviceId)
             DesktopStatusCard(

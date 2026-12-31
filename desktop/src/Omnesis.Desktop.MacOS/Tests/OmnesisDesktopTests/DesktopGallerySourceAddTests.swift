@@ -37,6 +37,13 @@ final class DesktopGallerySourceAddTests: XCTestCase {
         }
     }
 
+    func testWhatOnlyAnotherDeviceCanCollect() async throws {
+        try await photographCatalog("add-elsewhere") { page in
+            try await page.reveal("add-source-devices")
+            try await page.shows("Looking for something else?")
+        }
+    }
+
     func testSeveralAccountsOfOneKind() async throws {
         try await photographCatalog("add-accounts", sources: Self.accounts) { page in
             try await page.press("add-source-mail")

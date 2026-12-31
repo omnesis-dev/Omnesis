@@ -144,6 +144,25 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(DesktopSourceStatus.make(source: paused, health: nil, devices: devices)?.label, "Paused")
     }
 
+    func testADeviceThatMustConnectAgainComesBeforeWhatItLastReported() throws {
+        let source = try decode(
+            DesktopSource.self,
+            #"{"id":"s","type":"t","accountId":"a","enabled":true,"deviceId":"d1","members":["d1","d2"],"multiDeviceMode":"replicated"}"#
+        )
+        let devices = try decode([DesktopDevice].self, """
+        [{"id":"d1","name":"Example Mac","kind":"collector","online":true},
+         {"id":"d2","name":"Studio","kind":"collector","online":false,"needsPairing":true}]
+        """)
+        func status(_ json: String) throws -> DesktopSourceStatus? {
+            try DesktopSourceStatus.make(source: source, health: decode(DesktopSourceHealth.self, json), devices: devices)
+        }
+        let lost = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d2","state":"unavailable"}"#))
+        XCTAssertEqual(lost.label, "Needs reconnecting")
+        XCTAssertEqual(lost.kind, .attention)
+        XCTAssertEqual(lost.problem, .reconnect(deviceId: "d2"))
+        XCTAssertNotEqual(try status(#"{"sourceId":"s","deviceId":"d1","state":"synced"}"#)?.label, "Needs reconnecting")
+    }
+
     func testSuggestionsHideConnectedDevicesAndRetainedSources() throws {
         let descriptors = try decode([DesktopDescriptor].self, SourceRenderFixtures.descriptorsJSON())
         func options(
@@ -446,6 +465,8 @@ final class DesktopSourcesPageTests: XCTestCase {
             for group in ["On your computer", "Online accounts", "Apps and devices", "Experimental"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(group, in: hosting))
             }
+            try DesktopAccessibilityDriver.press("add-source-devices", in: hosting)
+            XCTAssertEqual(store.destination, .devices, "What this library has no device for begins with connecting one")
         }
         try await DesktopSnapshotRenderer.render(
             NavigationStack { DesktopAddSourceFilteredFixture() }.environment(store),
