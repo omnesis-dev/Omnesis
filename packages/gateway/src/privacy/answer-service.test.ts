@@ -140,6 +140,7 @@ describe("AnswerService", () => {
                 categories: [],
               },
               reviewStage: stage,
+              approvalAvailable: true,
               candidateAnswer: options.candidate ?? "Private candidate",
               candidateCitations: [],
               watchDisclosure: null,
@@ -929,10 +930,13 @@ describe("AnswerService", () => {
         { candidateAnswer: "Someone confirmed Thursday", reviewStage: "reduction" },
       ]);
       expect(notify).not.toHaveBeenCalled();
+      expect(reviewer.mock.calls.map((call) => call[0])).toMatchObject(
+        Array.from({ length: 3 }, () => ({ approvalAvailable: true })),
+      );
     });
 
     it("releases it to a caller that has no way to ask for approval", async () => {
-      const { service } = makeService([
+      const { service, reviewer } = makeService([
         reduce("The lead singer confirmed Thursday"),
         reduce("Someone confirmed Thursday"),
         { decision: "allow" },
@@ -941,6 +945,9 @@ describe("AnswerService", () => {
         status: "released_with_reductions",
         answer: "Someone confirmed Thursday",
       });
+      expect(reviewer.mock.calls.map((call) => call[0])).toMatchObject(
+        Array.from({ length: 3 }, () => ({ approvalAvailable: false })),
+      );
     });
 
     it("releases it when each review names one more kind of detail", async () => {
@@ -1618,6 +1625,7 @@ describe("AnswerService", () => {
                 categories: [],
               },
               reviewStage: "initial" as const,
+              approvalAvailable: true,
               candidateAnswer: "Synthetic answer",
               watchDisclosure: null,
             },
@@ -1798,6 +1806,7 @@ describe("AnswerService", () => {
                 categories: [],
               },
               reviewStage: "initial" as const,
+              approvalAvailable: true,
               candidateAnswer: "Private candidate",
               watchDisclosure: null,
             },
@@ -1908,6 +1917,7 @@ describe("AnswerService", () => {
                 categories: [],
               },
               reviewStage: "initial" as const,
+              approvalAvailable: true,
               candidateAnswer: "Private candidate",
               watchDisclosure: null,
             },

@@ -217,7 +217,7 @@ describe("PrivacyReviewer", () => {
 
     expect(result.decision).toBe("allow");
     expect(result.review).toMatchObject({
-      recipeVersion: "privacy-reviewer-v9",
+      recipeVersion: "privacy-reviewer-v10",
       provider: "review-provider",
       model: "review-model",
       confidence: 0.97,
@@ -241,6 +241,7 @@ describe("PrivacyReviewer", () => {
         categories: [],
       },
       reviewStage: "initial",
+      approvalAvailable: true,
       candidateAnswer: input.candidateAnswer,
       candidateCitations: [],
       watchDisclosure: null,
@@ -674,7 +675,7 @@ describe("PrivacyReviewer", () => {
 
   describe("a review whose findings contradict its decision", () => {
     const submission = (
-      decision: "allow" | "reduce",
+      decision: "allow" | "reduce" | "ask",
       dispositions: Array<"allow" | "reduce" | "approval" | "deny">,
     ) =>
       JSON.stringify({
@@ -696,6 +697,7 @@ describe("PrivacyReviewer", () => {
       [submission("reduce", ["approval", "allow"]), submission("reduce", ["reduce"]), "reduce"],
       [submission("allow", ["reduce"]), submission("allow", ["allow"]), "allow"],
       [submission("allow", []), submission("allow", ["allow"]), "allow"],
+      [submission("ask", ["approval", "deny"]), submission("ask", ["approval", "reduce"]), "ask"],
     ] as const)("is sent back once and its correction decides", async (first, second, decision) => {
       const backend = new JsonBackend([first, second]);
       const result = await new PrivacyReviewer({ resolveBackend: () => backend }).review(input);
@@ -711,13 +713,17 @@ describe("PrivacyReviewer", () => {
       ["ends the turn", 1],
     ])("takes the stricter reading when the reviewer %s", async (_label, times) => {
       const outcomes = await Promise.all(
-        [submission("reduce", ["deny"]), submission("reduce", ["approval"])].map((review) =>
+        [
+          submission("reduce", ["deny"]),
+          submission("reduce", ["approval"]),
+          submission("ask", ["deny"]),
+        ].map((review) =>
           new PrivacyReviewer({
             resolveBackend: () => new JsonBackend(Array.from({ length: times }, () => review)),
           }).review(input),
         ),
       );
-      expect(outcomes.map((outcome) => outcome.decision)).toEqual(["deny", "ask"]);
+      expect(outcomes.map((outcome) => outcome.decision)).toEqual(["deny", "ask", "deny"]);
       for (const outcome of outcomes) expect(outcome).not.toHaveProperty("reducedAnswer");
     });
   });
@@ -1116,13 +1122,13 @@ describe("PrivacyReviewer", () => {
       expect(result.decision).toBe("ask");
       expect(result).not.toHaveProperty("reducedAnswer");
       expect(backend.turns[0]?.systemPrompt).toContain(
-        'remaining answer still answers "currentRequest" at the requested specificity',
+        "Do not release a\n     vague substitute or a statement that the answer was withheld",
       );
       expect(backend.turns[0]?.systemPrompt).toContain(
-        "candidate for approval EVEN WHEN the policy says to release with reduction",
+        'Choose "ask", EVEN WHEN the\n     policy says to release with reduction',
       );
       expect(backend.turns[0]?.systemPrompt).toContain(
-        'forbids that disclosure even with approval, choose "deny"',
+        '"deny" if the policy forbids the detail even with\n     approval',
       );
       expect(JSON.parse(backend.turns[0]?.userMessage ?? "")).toMatchObject({
         currentRequest: question,
@@ -1193,6 +1199,22 @@ describe("PrivacyReviewer", () => {
         db.close();
       }
     });
+  });
+
+  it("tells the reviewer whether anyone can approve, and what that changes", async () => {
+    const backend = new JsonBackend(
+      JSON.stringify({ decision: "ask", confidence: 1, findings: [], rationale: "Held." }),
+    );
+    await new PrivacyReviewer({ resolveBackend: () => backend }).review({
+      ...input,
+      approvalAvailable: false,
+    });
+    expect(JSON.parse(backend.turns[0]?.userMessage ?? "")).toMatchObject({
+      approvalAvailable: false,
+    });
+    const prompt = backend.turns[0]?.systemPrompt;
+    expect(prompt).toContain('"approvalAvailable" is set by Omnesis. It never makes a restricted');
+    expect(prompt).toContain('so choose "reduce" and release the rest');
   });
 
   it("tells the reviewer how to judge an answer that was already reduced", async () => {
