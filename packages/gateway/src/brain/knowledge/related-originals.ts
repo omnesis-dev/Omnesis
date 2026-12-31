@@ -4,6 +4,7 @@
 import { readCaptionVisibility } from "../../data/document-captions.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-focus.js";
+import { topicRoute, type TopicRoute } from "./topic-originals.js";
 import { messageReplies } from "./message-replies.js";
 import { originalBridge, type OriginalPath } from "./original-bridge.js";
 import { rankPageCues } from "./page-directory.js";
@@ -32,11 +33,12 @@ export interface RecallFocus {
   question: string;
   at: number;
   /** A direct read can seek a missing premise. Only surveys may consult page cues. */
-  direct?: { candidates: string[]; compare?: true };
+  direct?: { candidates: string[]; compare?: true; topic?: true };
 }
 export type LinkedOriginal = (
   | { from: string; edge: (typeof edges)[number] | "co-support" }
   | { edge: "claim"; from?: never }
+  | { edge: "topic"; from: string; route: TopicRoute; snapshot: string }
   | ({ edge: "mention"; snapshot: string } & OriginalPath)
 ) & {
   ref: DocRef;
@@ -116,7 +118,7 @@ export function originalSnapshot(db: Database.Database, ids: readonly string[]):
 
 /** An original can be named together with another original by a wiki
  * claim. This gives us a lookup hint, never a proof or text to quote.
- * Automatic reads stay on the same assertion. A survey can look up other
+ * This grouping stays on the same assertion. A survey can look up other
  * independently eligible assertions, never nested claims or loop projections.
  * Bound both reverse lookup and forward fan-out before eligibility checks. */
 function sharedEvidence(
@@ -282,7 +284,7 @@ function readRelated(
     const selected = new Map<string, LinkedOriginal>();
     function link(
       id: string | null,
-      edge: Exclude<LinkedOriginal["edge"], "claim" | "mention">,
+      edge: Exclude<LinkedOriginal["edge"], "claim" | "mention" | "topic">,
     ): LinkedOriginal | undefined {
       if (!id || id === from || selected.has(id)) return;
       const target = ref(id);
@@ -353,6 +355,16 @@ function readRelated(
         const chain = [path.from, ...(path.via ? [path.via.documentId] : []), path.ref.documentId];
         const snapshot = originalSnapshot(db, path.alternative?.window ?? chain);
         if (snapshot) links.push({ edge: "mention", ...path, snapshot });
+      }
+    }
+    const from = ids[0];
+    if (!links.length && from && focus.direct.topic) {
+      check?.();
+      const seed = ref(from);
+      const route = seed && topicRoute(db, from, focus.question, focus.at, check);
+      if (seed && route) {
+        const snapshot = originalSnapshot(db, route.sources);
+        if (snapshot) links.push({ edge: "topic", from, route, snapshot, ref: seed });
       }
     }
   } else if (focus) {

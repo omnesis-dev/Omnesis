@@ -20,7 +20,7 @@ import type { Collection } from "./cases.mjs";
 type Ask = Collection["requests"][number];
 type Source = { id: string; body: string };
 const choose = z.strictObject({ documents: z.array(z.string()).max(3) });
-const answer = z.strictObject({
+export const answer = z.strictObject({
   answer: z.string(),
   citations: z.array(z.strictObject({ documentId: z.string(), quote: z.string() })).max(3),
 });
@@ -29,7 +29,7 @@ const instruction =
 const select =
   instruction +
   " You are looking for original evidence. Given the delivered knowledge_fetch result (possibly truncated), select zero to three distinct original documentIds whose contents could answer the question. A documentId on a source pointer is an opaque ID, not the page, a claim ID or a source: reference. Copy each ID exactly. This is the only batch you can read. If you see no plausible original, return an empty documents array.";
-const reply =
+export const reply =
   instruction +
   " Answer the whole question concisely in its language using only these original documents. Cite every needed document by its exact documentId and one exact supporting quote of at least 12 characters. Do not cite unrelated records. If the evidence is insufficient, return an empty answer and empty citations.";
 

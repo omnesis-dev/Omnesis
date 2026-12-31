@@ -1,0 +1,90 @@
+diff --git a/packages/gateway/src/brain/knowledge/page-directory.ts b/packages/gateway/src/brain/knowledge/page-directory.ts
+--- a/packages/gateway/src/brain/knowledge/page-directory.ts
++++ b/packages/gateway/src/brain/knowledge/page-directory.ts
+@@ -290,0 +291,16 @@ export function rankPageCues(
++  return cueMatches(db, message, named, check).map(({ id }) => id);
++}
++
++interface CueMatch {
++  id: string;
++  score: number;
++  anchor: boolean;
++  terms: { term: string; weight: number }[];
++}
++
++function cueMatches(
++  db: Database.Database,
++  message: string,
++  named: readonly MaintainedPage[],
++  check?: () => void,
++): CueMatch[] {
+@@ -302 +318 @@ export function rankPageCues(
+-  const scores = new Map<string, { score: number; count: number; identifier: boolean }>();
++  const scores = new Map<string, CueMatch>();
+@@ -310,0 +327 @@ export function rankPageCues(
++    const cue = { term, weight: identifier ? 12 : 1 / Math.sqrt(rows.length) };
+@@ -312,4 +329,4 @@ export function rankPageCues(
+-      const hit = scores.get(id) ?? { score: 0, count: 0, identifier: false };
+-      hit.count++;
+-      hit.identifier ||= identifier;
+-      hit.score += identifier ? 12 : 1 / Math.sqrt(rows.length);
++      const hit: CueMatch = scores.get(id) ?? { id, score: 0, terms: [], anchor: false };
++      hit.terms.push(cue);
++      hit.anchor ||= identifier;
++      hit.score += cue.weight;
+@@ -327 +343,0 @@ export function rankPageCues(
+-  const exact = new Set<string>();
+@@ -347 +363 @@ export function rankPageCues(
+-        exact.add(id);
++        scores.get(id)!.anchor = true;
+@@ -350 +366 @@ export function rankPageCues(
+-  return [...scores]
++  return [...scores.values()]
+@@ -352,3 +368,3 @@ export function rankPageCues(
+-      ([id, hit]) =>
+-        !named.some((p) => p.ref === "wiki:" + id) &&
+-        (hit.identifier || exact.has(id) || (hit.count >= 2 && hit.score >= 1)),
++      (hit) =>
++        !named.some((p) => p.ref === "wiki:" + hit.id) &&
++        (hit.anchor || (hit.terms.length >= 2 && hit.score >= 1)),
+@@ -356,3 +372,13 @@ export function rankPageCues(
+-    .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
+-    .slice(0, 12)
+-    .map(([id]) => id);
++    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
++    .slice(0, 12);
++}
++
++// Rereading a few of the same words on a distant runner-up can send
++// the agent to an unrelated subject. Leave close alternatives and codes
++// alone. A distinct subject can contribute its own full point of support.
++function redundant(first: CueMatch, second: CueMatch) {
++  if (second.anchor || first.score < 2 * second.score) return false;
++  const covered = new Set(first.terms.map((cue) => cue.term));
++  let extra = 0;
++  for (const cue of second.terms) if (!covered.has(cue.term)) extra += cue.weight;
++  return extra < 1;
+@@ -370 +396,2 @@ export function suggestedPages(
+-  const ids = rankPageCues(db, message, named, check);
++  const matches = cueMatches(db, message, named, check);
++  const ids = matches.map(({ id }) => id);
+@@ -387 +414 @@ export function suggestedPages(
+-  return rows
++  const leads = rows
+@@ -389,5 +416,11 @@ export function suggestedPages(
+-    .slice(0, Math.min(2, Math.max(0, NAMED_PAGE_LIMIT - named.length)))
+-    .map((row) => ({
+-      ref: `wiki:${row.id}`,
+-      title: row.title.replace(/\s+/g, " ").trim(),
+-    }));
++    .slice(0, Math.min(2, Math.max(0, NAMED_PAGE_LIMIT - named.length)));
++  // Compare only visible leads. Do not let a hidden first choice
++  // suppress anything, or disturb explicit titles and their repeats.
++  if (!named.length && leads.length === 2) {
++    const [first, second] = leads.map((row) => matches.find((hit) => hit.id === row.id)!);
++    if (redundant(first!, second!)) leads.pop();
++  }
++  return leads.map((row) => ({
++    ref: `wiki:${row.id}`,
++    title: row.title.replace(/\s+/g, " ").trim(),
++  }));

@@ -306,6 +306,7 @@ export function focusClaimGroups(
       claim,
       exact,
       scope,
+      shared,
       score: shared.reduce(
         (score, term) => score + Math.log1p(claims.length / frequency.get(term)!),
         0,
@@ -365,6 +366,9 @@ export function focusClaimGroups(
   }
   return {
     ids: [...selected],
+    multiple: ranked
+      .filter(({ claim, shared }) => selected.has(claim.id) && shared.length >= 2)
+      .map(({ claim }) => claim.id),
     truncated: selected.size < claims.length,
     missingReference: missing.size > 0,
     omittedMatch: ranked.some(({ claim }) => !selected.has(claim.id)),

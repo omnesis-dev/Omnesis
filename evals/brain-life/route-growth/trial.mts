@@ -20,6 +20,12 @@ function code(tree: string) {
     "judge.mts",
     "study.mts",
     "trial.mts",
+    "inlet/pages.jsonl",
+    "inlet/requests.jsonl",
+    "outer/pages.jsonl",
+    "outer/requests.jsonl",
+    "tide/pages.jsonl",
+    "tide/requests.jsonl",
     "sealed/pages.jsonl",
     "sealed/requests.jsonl",
     "../awareness/replay.mts",
@@ -50,9 +56,9 @@ function freeze(tree: string, sha: string) {
 
 /** One short-lived process per arm. Pair scores privately over IPC. No
  * questions, page contents, references or individual outcomes on disk. */
-function worker(tree: string, sha: string): Promise<Arm> {
+function worker(tree: string, sha: string, split: Arm["split"]): Promise<Arm> {
   return new Promise((accept, reject) => {
-    const child = fork(join(tree, folder, "trial.mts"), ["worker", sha], {
+    const child = fork(join(tree, folder, "trial.mts"), ["worker", sha, split], {
       cwd: tree,
       execArgv: ["--import", "tsx"],
       timeout: 180000,
@@ -81,17 +87,25 @@ export function comparison(a: Arm, b: Arm) {
   )
     throw Error("Mismatched trials");
   const report = compare(a.rows, b.rows);
+  const keepControl = split !== "inlet" || a.controlOrder === b.controlOrder;
   // Treat any change to the experimental population as a protocol change,
   // including a skipped question or a different index batch boundary.
-  if (
-    split === "sealed" &&
-    (report.all.n !== 1182 ||
-      report.pair.n !== 259 ||
-      report.control.partial.n !== 591 ||
-      report.control.final.required !== 284 ||
-      report.control.growth.repeated !== 205)
-  )
-    throw Error("Unexpected transfer population");
+  if (split !== "demo") {
+    const [all, final, partial, required, repeated] = {
+      sealed: [1182, 259, 591, 284, 205],
+      tide: [720, 144, 288, 156, 144],
+      outer: [960, 192, 384, 208, 192],
+      inlet: [960, 192, 384, 208, 192],
+    }[split];
+    if (
+      report.all.n !== all ||
+      report.pair.n !== final ||
+      report.control.partial.n !== partial ||
+      report.control.final.required !== required ||
+      report.control.growth.repeated !== repeated
+    )
+      throw Error("Unexpected transfer population");
+  }
   return {
     version,
     split,
@@ -102,6 +116,16 @@ export function comparison(a: Arm, b: Arm) {
     controlSize: a.size,
     treatmentSize: b.size,
     ...report,
+    ...(split === "outer" || split === "inlet"
+      ? {
+          passes: report.passes && !report.all.lostTwo && keepControl,
+          checks: {
+            ...report.checks,
+            protectTwo: !report.all.lostTwo,
+            ...(split === "inlet" ? { keepControl } : {}),
+          },
+        }
+      : {}),
   };
 }
 export async function demo() {
@@ -109,20 +133,31 @@ export async function demo() {
   return { ...manifest, report: summarize(rows) };
 }
 export async function rehearsal() {
-  return comparison(await worker(root, "demo"), await worker(root, "demo"));
+  return comparison(await worker(root, "demo", "demo"), await worker(root, "demo", "demo"));
 }
 
 async function command(args: string[]) {
   const [action, other, base, candidate] = args;
   if (action === "demo" && args.length === 1) return demo();
   if (action === "rehearse" && args.length === 1) return rehearsal();
-  if (action === "worker" && args.length === 2 && process.send && other) {
-    const arm = other === "demo" ? await study("demo") : await study("sealed", other);
+  if (action === "worker" && args.length === 3 && process.send && other) {
+    if (
+      base !== "inlet" &&
+      base !== "outer" &&
+      base !== "tide" &&
+      base !== "sealed" &&
+      base !== "demo"
+    )
+      throw Error("Invalid worker");
+    const arm = await study(base, other);
     process.send({ kind: "route-growth-private", arm });
     return;
   }
   if (
-    action !== "pair" ||
+    (action !== "pair-inlet" &&
+      action !== "pair" &&
+      action !== "pair-tide" &&
+      action !== "pair-outer") ||
     args.length !== 4 ||
     !other ||
     !base ||
@@ -133,7 +168,7 @@ async function command(args: string[]) {
     other === root ||
     candidate === base
   )
-    throw Error("Expected demo, rehearse or pair");
+    throw Error("Expected demo, rehearse, pair, pair-tide, pair-outer or pair-inlet");
   const expected = code(root);
   const verify = () => {
     freeze(other, base);
@@ -141,8 +176,15 @@ async function command(args: string[]) {
     if (code(other) !== expected || code(root) !== expected) throw Error("Different harness");
   };
   verify();
-  const a = await worker(other, base);
-  const b = await worker(root, candidate);
+  const split = {
+    pair: "sealed",
+    "pair-outer": "outer",
+    "pair-tide": "tide",
+    "pair-inlet": "inlet",
+  } as const;
+  const group = split[action];
+  const a = await worker(other, base, group);
+  const b = await worker(root, candidate, group);
   verify();
   return { base, candidate, code: expected, ...comparison(a, b) };
 }

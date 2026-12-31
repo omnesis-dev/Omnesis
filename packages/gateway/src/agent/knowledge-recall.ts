@@ -262,6 +262,7 @@ export async function recallDocuments(
   const focused: string[] = [];
   const linkedSeeds = new Set<string>();
   let bridge: Extract<LinkedOriginal, { edge: "mention" }> | undefined;
+  let topic: Extract<LinkedOriginal, { edge: "topic" }> | undefined;
   if (related && enabled() && (ranked.length || request.survey) && limit > 1) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
     const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
@@ -270,6 +271,15 @@ export async function recallDocuments(
       !request.survey && !request.alreadyRead?.length && limit >= 3 && port.originalSnapshot
         ? {
             candidates: ranked.slice(0, 16).map((hit) => hit.ref.documentId),
+            ...(limit === 6 &&
+            ranked.length >= 6 &&
+            queries.length === 1 &&
+            !showHits &&
+            !protectedIds.size &&
+            !routingReferences(question).size &&
+            port.recallPageCurrent
+              ? { topic: true as const }
+              : {}),
             ...(queries.length === 1 && limit >= 4 && port.indexedReferencePairs
               ? { compare: true as const }
               : {}),
@@ -294,6 +304,10 @@ export async function recallDocuments(
     for (const pointer of bounded) {
       const { from, edge, ref } = pointer;
       if (isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
+      if (edge === "topic") {
+        if (direct?.topic && bounded.length === 1 && ids[0] === from) topic = pointer;
+        continue;
+      }
       // Hold the entire proposal outside the ordinary ranking. Never
       // nudge a single record independently of its live witnesses.
       if (edge === "mention") {
@@ -306,7 +320,7 @@ export async function recallDocuments(
           bridge = pointer;
         continue;
       }
-      // A page match never changes the automatic reads. Surface only
+      // The broader survey never changes automatic reads. Surface only
       // original pointers among the optional choices for a survey.
       if (edge === "claim") {
         if (request.survey && focused.length < MAX_CLAIM_LEADS) {
@@ -348,6 +362,35 @@ export async function recallDocuments(
     prior,
   );
   ctx.abortSignal?.throwIfAborted();
+  if (topic && selected[0] === topic.from && selected.length === 6) {
+    // A second, independently matched fact can displace a weak match
+    // only after the ordinary selection, never a structural connection.
+    const { route, snapshot } = topic;
+    const missing = route.strong.find((id) => !selected.includes(id));
+    const from = topic.from;
+    const indexed = () => !!port.recallPageCurrent?.(from, route.nodeId, route.revision);
+    if (
+      missing &&
+      indexed() &&
+      port.originalSnapshot?.(route.sources) === snapshot &&
+      completeBridge(
+        selected,
+        [topic.from, missing],
+        limit,
+        groups,
+        seen,
+        new Set([...protectedIds, ...selected.slice(0, 4)]),
+        joint,
+      )
+    ) {
+      captured.push({
+        ids: route.sources,
+        revision: snapshot,
+        direct: true,
+        indexed,
+      });
+    }
+  }
   if (bridge) {
     const path = [...(bridge.via ? [bridge.via] : []), bridge.ref];
     const chain = [bridge.from, ...path.map((r) => r.documentId)];

@@ -142,6 +142,25 @@ subject coverage and existing proof groups. The extra labels stay out
 of semantic search. These matches locate records. They do not establish
 that the records are about the same thing.
 
+A direct lookup for one question can also use a page to find a second
+original. It needs a full six-record batch, no supplied prior IDs, no
+previews or question codes, and no other relationship or matching
+reference pair. Only the winning record can suggest a topic. It must support a single claim on one
+current, readable wiki with a current projection and no pending cue
+work. A current unresolved correction from a different record closes
+this route. The same applies to more than 24 pending or conditional
+links, counting older versions toward that limit. That wiki must
+contain two to 24 independent verified statements,
+each with a distinct original and no time, attribution or other
+qualifiers. Of the six best matching statements, one must point to
+the winner and another must match at least two question terms.
+The latter can supply one missing original within the automatic
+read limit in place of a weak tail match. The first four reads, search winner and coded references are
+protected. Both the page and all its originals are checked before
+using the route and again before delivery. A page that changed can
+no longer justify that choice. Only the original records reach the
+agent and count as reads. See the [paired evaluation](../evals/brain-life/sections/NEIGHBORS.md).
+
 With a single question and four or more slots on the first direct
 lookup, two closely matched titles can each point to an untitled
 answer. If the title lookup found no path, the reader can check two

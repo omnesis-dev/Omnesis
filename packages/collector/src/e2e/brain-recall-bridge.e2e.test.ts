@@ -34,7 +34,7 @@ const keyword = "Vellbirch";
 const arrival = email({
   externalId: "cabinet-delivery",
   title: "Vellbirch intake",
-  content: "Vellbirch received the porcelain nightjar on Monday.",
+  content: "Vellbirch received the porcelain nightjar on Monday. It arrived by van.",
 });
 const packing = note({
   externalId: "nightjar-cradle",
@@ -155,9 +155,10 @@ const draft = "Unsent preview-only draft.";
 const reply = "Checked the available records.";
 function plan({ history, message }: ConversationContext) {
   const survey = !message.includes("Ordinary");
-  const calls = [
-    call("knowledge_recall", { question: keyword, ...(survey ? { survey: true } : {}) }),
-  ];
+  const question = message.includes("Detailed")
+    ? `${keyword} intake arrived Monday. Move cushioned samples, spools, cans, labels or bookplates?`
+    : keyword;
+  const calls = [call("knowledge_recall", { question, ...(survey ? { survey: true } : {}) })];
   if (message.includes("Inspect")) {
     const result = hits.safeParse(collectToolSteps(history)[0]?.result);
     const hit = result.data?.results.find((row) => row.title === packing.title);
@@ -221,7 +222,7 @@ async function ask(stage: string) {
   return { recall, steps, citations, sessionId: session.sessionId };
 }
 
-it("bridges independent wiki claims only in a survey and drops the lead when the anchor changes", async () => {
+it("follows independent wiki claims for a survey or focused read and drops a changed anchor", async () => {
   const [seed, sibling] = z
     .tuple([z.string(), z.string()])
     .parse(await bench.pushAndSettle([arrival, packing]));
@@ -301,6 +302,48 @@ it("bridges independent wiki claims only in a survey and drops the lead when the
   expect(last?.parts).toContainEqual(expect.objectContaining({ kind: "text", text: reply }));
   expect(JSON.stringify(saved)).not.toContain(draft);
 
+  // Six search matches fill a direct batch. The packing note contains
+  // none of these query terms. The page can supply a route only once its
+  // own independent statements have current proofs and a readable mirror.
+  const programs = (
+    [
+      ["Glass painting", "Blue samples on the top shelf of the stockroom."],
+      ["Sewing supplies", "Spools are in the main stockroom."],
+      ["Garden beds", "Watering cans are by the stockroom."],
+      ["Flower sale", "Pick up labels from the stockroom."],
+      ["Library", "The stockroom cupboard holds extra bookplates."],
+    ] as const
+  ).map(([name, content], i) => note({ externalId: `poster-${i}`, title: name, content }));
+  const posters = await bench.pushAndSettle(programs);
+  await bench.drainUntilQuiet();
+  await bench.harness.refreshSearchSnapshot();
+  for (const doc of programs) await waitForComplementaryEvidence(bench, doc.title);
+  await waitFor(
+    "all independent claims and their projection",
+    () =>
+      bench.sql
+        .prepare(
+          `SELECT n.id FROM knowledge_nodes n JOIN documents d ON n.id=d.external_id
+    WHERE n.id=? AND n.validity='current'
+    AND json_extract(d.metadata,'$.extra.knowledgeRevision')=n.revision
+    AND 3=(SELECT COUNT(*) FROM knowledge_claims c WHERE c.node_id=n.id AND c.verification='verified')
+    AND NOT EXISTS(SELECT 1 FROM knowledge_cue_pending WHERE node_id=n.id)`,
+        )
+        .get(page) ?? null,
+    90_000,
+  );
+  const batch = z.object({
+    kind: z.literal("document.batch"),
+    items: z.array(z.object({ ref: z.object({ documentId: z.string() }) })),
+  });
+  const detailed = async () =>
+    batch.parse((await ask("Ordinary/Detailed")).recall).items.map((i) => i.ref.documentId);
+  const connected = await detailed();
+  expect(connected).toHaveLength(6);
+  expect(connected[0]).toBe(seed);
+  expect(connected[5]).toBe(sibling);
+  expect(connected.filter((id) => posters.includes(id))).toHaveLength(4);
+
   holdRepair = true;
   await bench.update(arrival, "Vellbirch received a brass heron instead.");
   await waitFor(
@@ -312,4 +355,5 @@ it("bridges independent wiki claims only in a survey and drops the lead when the
   await bench.harness.refreshSearchSnapshot();
   await waitForComplementaryEvidence(bench, packing.title);
   expect(ids((await ask("Recheck")).recall)).toEqual([seed]);
+  expect((await detailed()).sort()).toEqual([seed, ...posters].sort());
 }, 300_000);

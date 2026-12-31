@@ -126,6 +126,8 @@ export interface CitationSourceRead {
 export interface SearchPort {
   /** Internal owner recall only. Null invalidates the entire pending batch. */
   originalSnapshot?(ids: readonly string[]): string | null;
+  /** Internal owner recall only. Recheck the page that led to other originals. */
+  recallPageCurrent?(seed: string, nodeId: string, revision: number): boolean;
   /** Internal owner recall only. Allow a pending two-record association
    * only when the local index agrees with both original IDs. */
   indexedReferencePairs?(

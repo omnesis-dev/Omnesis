@@ -51,6 +51,189 @@ The primary denominator is 259 questions, 209 with required pages and 284 requir
 - `pair` covers primary changes and `all` covers all matched reads. `protectedSolo` counts the incumbent's clean one-page successes. `growth` counts repeated questions once. `alwaysClean` requires success or harmless withholding on a question with no required pages at each settled wave. `displaced` counts a loss anywhere among stable questions the incumbent got right initially, with unchanged targets and no revisions to those targets. `partialReady` includes turns whose listed pages have all been indexed during partial publication.
 - Bytes are UTF-8 bytes of the complete optional message note. SQL counts are executed statements on a separate traced SQLite handle, including transaction work. The observed note must match byte for byte. Timings are median-of-three warm reads per question in forward, reverse, forward order. They exclude tracing, session orchestration, validation and scoring. They do not predict end-user latency or measure saved tool calls.
 
+## Independent transfer after development
+
+The original `sealed/` comparison is now development history. For a new
+test use the same protocol with `pair-tide`. Three more fictional owners
+share no pages with that set. One author wrote the pages, a second wrote
+the questions against them, and a third checked every target set and
+edited ten questions. A target set is an editorial judgment. There are
+108 pages plus 12 edits in English, French and Spanish. All 144 questions
+recur at every wave, even before a matching page exists. The first 12
+pages fit in one index batch. Subsequent waves each contain 12 new pages
+and two revisions per owner. This gives 432 settled and 288 partial
+reads per build. Final gold has 156 required page occurrences. Apply the
+same six acceptance criteria below. With only three lives, the result
+is a transfer check, not a population estimate.
+
+A request that explicitly opts out of owner context remains in the
+denominator. Check the actual backend input, require zero calls to both
+automatic lookups, and charge zero SQL and note cost. Do not query a
+counterfactual directory on that turn. A missing or delayed read on an
+ordinary question still invalidates the comparison.
+
+The challenger changes only the second _optional_ suggestion after
+visibility checks. Keep names, codes, exact headings and the first
+readable suggestion. If the first scores at least twice as much and
+the second's words outside the first score less than the usual one-point
+floor, withhold the second without promoting a third. The two cutoffs
+were chosen on the earlier material. Sharing words alone removed
+useful rivals. Neither scores nor agreement can authorize an answer.
+This tests [when redundancy matters](https://arxiv.org/abs/2610.09412)
+and [coverage of separate needs](https://arxiv.org/abs/2610.40314)
+while avoiding the assumption that [raw scores measure confidence](https://arxiv.org/abs/2609.15578).
+
+### What went wrong on Tide
+
+On the earlier material, the second-suggestion rule passed the six
+tests. Clean final turns rose from 86 to 92 of 259 and misleading
+suggestions fell from 74 to 65. Required hits stayed at 171 of 284.
+Current owner context rules suppress automatic lookups on two final
+opt-outs. The historical comparison used an earlier version of the
+reader, so its figures differ.
+
+Tide improved from 45 to 56 clean final turns out of 144 and from 66
+to 51 misleading turns. Both arms found 112 of 156 required pages.
+But earlier in publication, two reads of one question lost the only
+right page. One other read lost a complete two-page set. The second
+page in each failure added a word from its own title. The original
+rule failed protection. Development continued on this revealed set.
+
+### One more transfer
+
+For `pair-outer`, retain a second suggestion with its own matching
+title word even when the word also appears elsewhere in the index.
+Do not suppress it when any title is named explicitly. Keep the same
+score conditions, other gates and all six decision criteria. No
+promotion of a third suggestion. Before inspecting the results, require
+in addition that no complete two-page success be lost during growth.
+
+There are 144 additional pages with 16 replacements across four new
+fictional lives in German, English, Portuguese and Japanese. Separate
+authors wrote the pages and the questions, and independent editors
+reviewed all 576 wave labels. They changed 44 questions and no labels.
+The 192 final requests require 208 page hits. As on Tide the first
+wave fits in one index batch, yielding 576 settled reads and 384 reads
+during publication. A wrong or missing hint can still be repaired by
+search. This score does not measure the resulting answer.
+
+### Decision on the second suggestion
+
+The title exception helped on the known sets. It repeated the 92 clean
+turns on the earlier 259 questions. On Tide it gave 55 clean and 52
+misleading turns out of 144 and kept all the previous two-page successes
+during publication. Both are development results for this variant.
+
+On the four new lives it failed. Even though precision rose from 58.5%
+to 60.5%, three complete answers lost their second page. One ambiguous
+question acquired a misleading one-sided hint. A reader can recover
+by searching, but withholding a necessary page defeats the purpose.
+Across all 960 reads including publication, six complete pairs were
+lost. Leave the two visible suggestions in place.
+
+| Final wave, 192 requests | Existing | Withhold second |
+| ------------------------ | -------: | --------------: |
+| Clean hints              |       62 |              67 |
+| Misleading turns         |       92 |              82 |
+| Required hits out of 208 |      147 |             144 |
+| Unnecessary suggestions  |      115 |             104 |
+| Wholly wrong lists       |       25 |              25 |
+| Note bytes               |   85,206 |          84,186 |
+| SQL statements           |    7,325 |           7,325 |
+| Warm p95, milliseconds   |     1.23 |            1.22 |
+
+There was no clear speed benefit. In fixture order the incumbent had
+21, 25, 14 and 2 clean turns out of 48. The last library deserves
+separate investigation. One library per language cannot distinguish a
+language effect from the subjects, naming and rival pages in that life.
+
+To reproduce either diagnostic, apply just one of the two patches in
+a separate clean challenger worktree with
+`git apply --unidiff-zero evals/brain-life/route-growth/distinct.patch`
+and commit the change locally. Use `overlap.patch` for the first rule
+instead. Run the paired command above with `pair-tide` or `pair-outer`.
+These are archival comparisons. All three sets are now public development
+material. The original Outer comparison used harness digest
+`bb2a97fca76bdcd7f930e1a44c88bc666b930f1f1b3b4ba6eb37a3d73d672c24`
+and data digest
+`7b78936723ab343e40846e5a384a8593859c9bb0167e91c42a11ad8085994ae0`.
+
+### When short words form a misleading match
+
+In the last library 45 of 48 questions had an indexed match for
+`の`. In a small collection even a grammatical particle can appear on
+fewer than 33 pages and count toward the two-word minimum. On the
+revealed 240 reads, simply removing one- and two-character hiragana
+raised clean hints from 4 to 53. Four reads gained wholly wrong lists.
+Keeping one-character kanji and longer kana words matters, and short
+hiragana can still be part of a name.
+
+For a new transfer test, keep the indexed words, normal ranking and
+eligible shortlist. For optional suggestions only, also score the
+same matches without one- and two-character hiragana if at least two
+other query words remain. Use the usual score and count thresholds in
+both views. Preserve direct titles and distinctive reference numbers.
+After checking visibility, take up to two results from the second
+view. If that list has a result but misses the original winner, keep
+both winners. The existing capacity for suggestions still applies.
+An empty second list supplies no suggestions. This gets 51 clean
+reads on the known 240 and keeps the old complete successes. It
+still leaves 120 misleading turns. No Japanese dictionary or new
+index is involved.
+
+The motivation is related to [filtering Japanese grammatical particles](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-kuromoji-speech).
+[Lucene's exclusions](https://github.com/apache/lucene/blob/main/lucene/analysis/kuromoji/src/resources/org/apache/lucene/analysis/ja/stoptags.txt)
+use grammatical categories. The script and length approximation here
+is cruder. Combining complementary rankings draws on
+[reciprocal rank fusion](https://doi.org/10.1145/1571941.1572114).
+The disagreement rule and thresholds are local choices, without
+reciprocal rank arithmetic.
+
+The four new lives contain 144 distinct pages plus 16 replacements,
+359 statements across all versions and 192 questions. Separate
+authors wrote the libraries and user questions. Independent editors
+checked all 576 wave labels, changed 68 questions and no labels.
+Every slot is a target at least once in each wave where it exists.
+
+Use `pair-inlet` with the pinned new material. Require every original
+gate plus no lost complete two-page successes in any wave. The first
+three libraries use Japanese. The last uses simplified Chinese as a
+comparison, with no expected change. Require no change in its offered
+page IDs or order across all reads. Keep the same 960-read design
+and 208 final targets. Use Outer only for development. Apply the
+breadth requirement on Inlet, since the targeted pattern is present
+in just one of the original Outer libraries.
+
+### Result on Inlet
+
+Keep the existing reader. On fresh material the new rule gained 19
+clean final turns but lost four complete two-page answers. Two turns
+became one-sided suggestions. Seven of the ten gates passed, including
+unchanged order on all Chinese reads. The protection and two-page
+criteria failed, as did the separate reach criterion.
+
+| Final wave                | Existing | Two readings |
+| ------------------------- | -------: | -----------: |
+| Clean turns out of 192    |       27 |           42 |
+| Misleading turns          |      162 |          130 |
+| Required pages out of 208 |      170 |          170 |
+| Extra suggestions         |      203 |          144 |
+| Note bytes                |  106,857 |       96,969 |
+| SQL statements            |   15,310 |       15,310 |
+| Warm p95, milliseconds    |     1.38 |         1.33 |
+
+Across all 960 turns, 113 became clean, 12 lost clean two-page
+answers, 11 became misleading and one gained a list of only wrong
+pages. The three Japanese libraries went from 7, 5 and 9 clean
+turns to 16, 8 and 12. The Chinese library stayed at 6 of 48.
+This is a warning about relying on these automatic leads, even with
+real citation checks and good coverage of required pages.
+
+The diagnostic is preserved in `kana.patch` for the same comparison
+procedure. Inlet and all earlier material can now be used for
+development. The held comparison used data digest
+`40bc4f37236d9b22dca011d9c189f69576bd93b77999cb28ab1fc51c2f2475c0`.
+
 ## Preregistered decision
 
 A challenger must pass every condition. Counts refer to the primary wave unless specified otherwise.

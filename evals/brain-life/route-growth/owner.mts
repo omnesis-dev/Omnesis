@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { z } from "zod";
 import { AgentSession, dispatchContext } from "@omnesis/agent";
 import { createGatewayDocumentPort } from "@omnesis/gateway/src/agent/ports.js";
+import { withoutOwnerContext } from "@omnesis/gateway/src/agent/optional-context.js";
 import { prepareTurnContext } from "@omnesis/gateway/src/agent/turn-context.js";
 import { prepareDecisionPayloadErasureReader } from "@omnesis/gateway/src/brain/decision-payload.js";
 import {
@@ -77,6 +78,7 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
   async function dispatch(question: string) {
     let observed: { note: string; system: string } | undefined;
     let materialized: string | undefined;
+    let requested = false;
     const session = new AgentSession({
       sessionId: "owner",
       caller: owner,
@@ -121,9 +123,13 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
         ownerOrientation: {
           dataVersion: () => Number(db.prepare("PRAGMA data_version").pluck().get()),
           settings: () => ({ rootMaxChars: 2000, excludedSources: [] }),
-          read: (request, signal) => readOwnerOrientation(reads, request, signal),
+          read: (request, signal) => {
+            requested = true;
+            return readOwnerOrientation(reads, request, signal);
+          },
         },
         namedPagesNote: async (text, suggest, signal) => {
+          requested = true;
           if (text !== question || !suggest) throw Error("Unexpected audience");
           materialized = await readPageNote(reads, text.slice(0, 8192), suggest, signal);
           return materialized;
@@ -135,9 +141,13 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
       "UTC",
     );
     const end = await session.send(question, { prepareContext }).completion;
-    if (end.stopReason !== "end_turn" || !observed || observed.note !== materialized)
-      throw Error("Failed owner read");
+    if (end.stopReason !== "end_turn" || !observed) throw Error("Failed owner read");
     const { note, system } = observed;
+    if (withoutOwnerContext(question)) {
+      if (requested || note || refs(system).length) throw Error("Unexpected personal context");
+      return { note, standing: [], offered: [] };
+    }
+    if (note !== materialized) throw Error("Missing materialized note");
     const chosen = refs(note);
     const standing = [...new Set(refs(system))].map(slot);
     if (
@@ -176,6 +186,21 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
     const notes: string[] = [];
     for (const q of questions) {
       const { note, standing, offered } = await dispatch(q);
+      // An intentional opt-out has no directory, query, timing pass or note.
+      // Don't let a withheld read masquerade as an opt-out on other messages.
+      if (!standing.length) {
+        results.push({
+          offered,
+          named: [],
+          standing,
+          noteBytes: 0,
+          sql: 0,
+          namedSql: 0,
+          readMs: 0,
+        });
+        notes.push(note);
+        continue;
+      }
       count = 0;
       const check = await readPageNote(trace, q, true, new AbortController().signal);
       const sql = count;
@@ -208,6 +233,7 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < questions.length; i++) {
         const j = pass === 1 ? questions.length - i - 1 : i;
+        if (!results[j]!.sql) continue;
         const signal = new AbortController().signal;
         const start = performance.now();
         const note = await readPageNote(reads, questions[j]!, true, signal);
@@ -215,7 +241,8 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
         if (note !== notes[j]) throw Error("Unstable route");
       }
     }
-    for (const [i, t] of times.entries()) results[i]!.readMs = t.sort((a, b) => a - b)[1]!;
+    for (const [i, t] of times.entries())
+      if (t.length) results[i]!.readMs = t.sort((a, b) => a - b)[1]!;
     return results;
   } finally {
     traced.close();

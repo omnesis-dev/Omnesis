@@ -12,7 +12,7 @@ const targets = (q: Request, wave: Wave) => q[3 + wave] as number[] | null;
 export async function study(split: Split, sha?: string) {
   // Guard against accidentally evaluating the transfer split in CI or
   // while exploring public cases. Only the paired command starts workers.
-  if (split === "sealed") {
+  if (split !== "demo") {
     if (
       !sha ||
       !process.send ||
@@ -27,6 +27,7 @@ export async function study(split: Split, sha?: string) {
   const rows: Row[] = [];
   const size = [];
   const layout = createHash("sha256");
+  const controlOrder = createHash("sha256");
   let next = 0;
   for (const [owner, { rows: pages, asks }] of owners.entries()) {
     const lib = library();
@@ -64,6 +65,8 @@ export async function study(split: Split, sha?: string) {
                 );
               });
             layout.update(JSON.stringify([index, observed.standing]));
+            if (split === "inlet" && q[0] === "x")
+              controlOrder.update(JSON.stringify([index, observed.offered]));
             rows.push({
               owner,
               index,
@@ -83,7 +86,7 @@ export async function study(split: Split, sha?: string) {
     }
     next += asks.length;
   }
-  if (split === "sealed") requireCandidate(sha!);
+  if (split !== "demo") requireCandidate(sha!);
   return {
     version: "route-growth-v1",
     split,
@@ -91,6 +94,7 @@ export async function study(split: Split, sha?: string) {
     icu: process.versions.icu,
     digest,
     layout: layout.digest("hex"),
+    controlOrder: controlOrder.digest("hex"),
     size,
     rows,
   };

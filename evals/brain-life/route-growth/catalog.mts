@@ -6,6 +6,9 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 const pins = {
+  inlet: "40bc4f37236d9b22dca011d9c189f69576bd93b77999cb28ab1fc51c2f2475c0",
+  outer: "7b78936723ab343e40846e5a384a8593859c9bb0167e91c42a11ad8085994ae0",
+  tide: "095476b0dd4b92fa369abc65f335a588df5db7878cc9d7a7c88721c12430df5c",
   demo: "814c2446a0d7c54f77c2e650c31df0b06e1b0a39d50d2663f42d392a9a0ea2cc",
   sealed: "2fe8921ae2c9a73a8cd8e8c3f6a34f7819c936d0e47d475dec6a0cbfe783b939",
 };
@@ -89,7 +92,7 @@ export function validate(pages: Page[], questions: Request[]) {
 export function catalog(split: Split) {
   const load = (which: string) =>
     readFileSync(
-      new URL((split === "sealed" ? "sealed/" : "demo-") + which + ".jsonl", import.meta.url),
+      new URL((split === "demo" ? "demo-" : split + "/") + which + ".jsonl", import.meta.url),
       "utf8",
     );
   const prefix = load("pages"),

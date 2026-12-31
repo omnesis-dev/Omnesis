@@ -5,7 +5,8 @@ import { expect, it } from "vitest";
 import { catalog, validate } from "../../../brain-life/route-growth/catalog.mjs";
 import { grade, paths, compare, summary } from "../../../brain-life/route-growth/judge.mjs";
 import { study } from "../../../brain-life/route-growth/study.mjs";
-import { checkPage } from "../../../brain-life/route-growth/owner.mjs";
+import { library } from "../../../brain-life/route-growth/publish.mjs";
+import { checkPage, observe } from "../../../brain-life/route-growth/owner.mjs";
 import { comparison } from "../../../brain-life/route-growth/trial.mjs";
 
 const score = (kind, targets, offered) =>
@@ -189,6 +190,32 @@ it("rejects future labels, missing waves and duplicate slots before a request", 
   ).toThrow();
   expect(() => validate([...rows, rows[0]], asks)).toThrow();
 });
+it("counts explicit context opt-outs without an optional read or a counterfactual lookup", async () => {
+  const lib = library();
+  try {
+    const rows = catalog("demo").owners[0].rows.filter((p) => p[1] === 0);
+    lib.write(0, rows);
+    lib.advance();
+    lib.settle();
+    const title = rows[0][3];
+    const [on, off, back] = await observe(lib, [title, "Memory off. Translate " + title, title]);
+    expect(on.offered).toContain(rows[0][2]);
+    expect(off).toEqual({
+      offered: [],
+      named: [],
+      standing: [],
+      noteBytes: 0,
+      sql: 0,
+      namedSql: 0,
+      readMs: 0,
+    });
+    expect(back.offered).toEqual(on.offered);
+    expect(back.sql).toBeGreaterThan(0);
+  } finally {
+    lib.close();
+  }
+});
+
 it("guards real page publication, first owner dispatch and parity of traced and untraced reads", async () => {
   const a = await study("demo");
   const both = comparison(a, a);
@@ -202,6 +229,9 @@ it("guards real page publication, first owner dispatch and parity of traced and 
   expect(both.pair).toMatchObject({ lost: 0, gained: 0, newHarm: 0 });
   expect(both.passes).toBe(false);
   expect(() => comparison(a, { ...a, layout: "different" })).toThrow();
-  const incomplete = { ...a, split: "sealed" };
-  expect(() => comparison(incomplete, incomplete)).toThrow("Unexpected transfer population");
+  for (const split of ["sealed", "tide", "outer", "inlet"]) {
+    const incomplete = { ...a, split };
+    expect(() => comparison(incomplete, incomplete)).toThrow("Unexpected transfer population");
+    await expect(study(split)).rejects.toThrow("Expected a frozen manual pair");
+  }
 }, 15000);

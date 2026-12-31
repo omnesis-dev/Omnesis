@@ -33,8 +33,13 @@ import {
   parseSourceKey,
   recordReference,
 } from "@omnesis/core";
+import { topicCurrent } from "../brain/knowledge/topic-originals.js";
 import { originalSnapshot, liveOriginals } from "../brain/knowledge/related-originals.js";
-import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
+import {
+  isCognitionAuthoredDocument,
+  MAX_AUTO_READ_BYTES,
+  storedDocumentBytesSql,
+} from "../brain/cognition-authored.js";
 import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
 import { labFeatureEnabled } from "../lab/store.js";
@@ -305,6 +310,12 @@ export function createGatewaySearchPort(
     ...(db && !authorization
       ? {
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
+          ...(knowledgeReads
+            ? {
+                recallPageCurrent: (seed: string, nodeId: string, revision: number) =>
+                  topicCurrent(db, seed, nodeId, revision),
+              }
+            : {}),
           originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),
           originalsCurrent: (reads: readonly CitationSourceRead[]) =>
             citationSourcesCurrent(db, reads, knowledgeReads),
@@ -744,11 +755,6 @@ function extraMimeType(metadata: Record<string, unknown> | undefined): string | 
 
 // ─── DocumentPort ──────────────────────────────────────────────────────────
 
-// Recall may choose eight originals without a second user or agent action.
-// Bound total synchronous materialization and hashing to 1 MiB per batch.
-// An explicit read can page a larger file using its ordinary permissions.
-const MAX_AUTO_READ_BYTES = 128 * 1024;
-
 /** The same authorized view supplies the original receipt and the publication
  * check. In particular an exact effective view may precede its search mirror.
  * Keep both the assembled view and any selected proofs in the caller's snapshot. */
@@ -769,7 +775,7 @@ function documentView(
     const size = db
       .prepare<[string], { source_id: string; stored_bytes: number }>(
         `SELECT source_id,
-                    octet_length(content) + octet_length(metadata) + octet_length(title) AS stored_bytes
+                    ${storedDocumentBytesSql} AS stored_bytes
                FROM documents WHERE id=?`,
       )
       .get(documentId);

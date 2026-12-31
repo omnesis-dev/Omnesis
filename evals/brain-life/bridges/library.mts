@@ -106,6 +106,7 @@ export async function openLibrary(rows: Rows) {
       extend?: Extend,
       includeLeads = false,
       subjects?: string[],
+      withTopic = true,
     ) {
       const queries: string[] = [];
       const hits = new Set<string>();
@@ -129,6 +130,9 @@ export async function openLibrary(rows: Rows) {
           return result;
         },
       };
+      // The comparison withholds only the optional page capability.
+      // Every search, structural link and delivery check still runs.
+      if (!withTopic) delete counted.recallPageCurrent;
       let failure: unknown;
       let relatedMs = 0;
       let proposal: string[] = [];
