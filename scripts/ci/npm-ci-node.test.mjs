@@ -16,8 +16,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { completeNodeHeaders, HEADER_INSTALL_ATTEMPTS } from "./node-headers.mjs";
 import {
-  completeNodeHeaders,
   droppedOptionalPackages,
   hasCleanupFailure,
   npmCi,
@@ -127,6 +127,73 @@ describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
       arch: "x64",
       version: process.versions.node,
     });
+  });
+
+  test.each(["win32", "linux"])(
+    "a %s header download that ends early is installed again from an empty directory",
+    async (platform) => {
+      const f = fixture();
+      const installs = [];
+      const messages = [];
+      const execute = (args, options) =>
+        new Promise((resolve, reject) =>
+          execFile(process.execPath, args, { env: options.env, cwd: options.cwd }, (error) =>
+            error ? reject(error) : resolve(0),
+          ),
+        );
+      const code = await npmCi([], {
+        platform,
+        arch: "x64",
+        nodePath: f.nodePath,
+        cwd: f.root,
+        env: { ...process.env, npm_execpath: f.npmCli, NPM_CI_RETRY_SECONDS: "0" },
+        headerRetryDelayMs: 0,
+        output: (message) => messages.push(message),
+        run: async (args, options) => {
+          if (args[1] !== "install") return execute(args, options);
+          const devdir = args.find((arg) => arg.startsWith("--devdir=")).slice(9);
+          installs.push({ startedWithLeftovers: existsSync(devdir) });
+          if (installs.length > 1) return execute(args, options);
+          // node-gyp's "Completion callback never invoked!": the tarball stopped
+          // partway, leaving some headers extracted and the version header missing.
+          const include = join(devdir, args[2], "include", "node");
+          mkdirSync(include, { recursive: true });
+          writeFileSync(join(include, "node.h"), "header");
+          return 6;
+        },
+      });
+      expect(code, messages.join("")).toBe(0);
+      expect(installs).toEqual([{ startedWithLeftovers: false }, { startedWithLeftovers: false }]);
+      expect(messages).toContain(
+        `node-gyp install attempt 1 of ${HEADER_INSTALL_ATTEMPTS} exited with code 6\n`,
+      );
+      expect(records(f.events).map(({ stage }) => stage)).toEqual(["headers", "ci"]);
+    },
+  );
+
+  test("gives up on headers that stay incomplete, without running npm ci", async () => {
+    const f = fixture();
+    const messages = [];
+    const run = vi.fn(async () => 0);
+    await expect(
+      npmCi([], {
+        platform: "win32",
+        arch: "x64",
+        nodePath: f.nodePath,
+        cwd: f.root,
+        env: { ...process.env, npm_execpath: f.npmCli },
+        headerRetryDelayMs: 0,
+        output: (message) => messages.push(message),
+        run,
+      }),
+    ).rejects.toThrow(
+      `Could not prepare complete headers for the running Node version and architecture after ${HEADER_INSTALL_ATTEMPTS} attempts`,
+    );
+    expect(run).toHaveBeenCalledTimes(HEADER_INSTALL_ATTEMPTS);
+    expect(run.mock.calls.every(([args]) => args[1] === "install")).toBe(true);
+    expect(messages.at(-1)).toBe(
+      `node-gyp install attempt ${HEADER_INSTALL_ATTEMPTS} of ${HEADER_INSTALL_ATTEMPTS} left incomplete headers\n`,
+    );
   });
 
   test.each([

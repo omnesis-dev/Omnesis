@@ -7,12 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as platformBootstrap from "../lib/bootstrap-platform.mjs";
+import { HEADER_INSTALL_ATTEMPTS } from "./node-headers.mjs";
 import {
   BUILD_HEARTBEAT_MS,
   BUILD_TREE_LEAD_MS,
   describeBuildStep,
   formatProcessTree,
-  HEADER_INSTALL_ATTEMPTS,
   prepareWindowsNodeBuild,
   runWindowsBuildNode,
   windowsProcessTree,
