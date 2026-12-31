@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
@@ -108,21 +109,25 @@ private fun AgentGuidePage(
     }
 }
 
-/** What happened since the guide opened: an agent asking to connect, or one that now is. */
+/** What happened since the guide opened: an agent asking to connect, one that may but has yet to sign in, or one that has. */
 @Composable
 private fun AgentArrivalGroup(arrival: AgentArrival, onReview: (String?) -> Unit) {
     val request = arrival.request
+    val allowed = arrival.allowed
     val connection = arrival.connection
     val (icon, text) = when {
         request != null -> Icons.Outlined.Key to stringResource(R.string.access_guide_arrival_request, request.clientName)
+        allowed != null -> Icons.Outlined.HourglassEmpty to stringResource(R.string.access_guide_arrival_allowed, allowed)
         connection != null -> Icons.Outlined.CheckCircle to stringResource(R.string.access_guide_arrival_connected, connection)
         else -> return
     }
+    val waiting = request == null && allowed != null
     GroupedSection {
         GroupedRow(
             text,
+            if (waiting) stringResource(R.string.access_guide_arrival_finish) else null,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            leading = { Icon(icon, contentDescription = null, tint = OmTheme.colors.success, modifier = Modifier.size(22.dp)) },
+            leading = { Icon(icon, contentDescription = null, tint = if (waiting) OmTheme.colors.textSecondary else OmTheme.colors.success, modifier = Modifier.size(22.dp)) },
         )
         if (request != null) ActionRow(stringResource(R.string.access_guide_review_request)) { onReview(request.id) }
     }

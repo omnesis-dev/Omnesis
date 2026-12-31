@@ -20,6 +20,7 @@ extension PreviewMocks {
         at location: AgentLocation,
         homeAllowed: Bool = true,
         arrival: Bool = false,
+        allowed: Bool = false,
         oauth: Bool = true,
         addresses: AccessOAuthAddresses? = nil
     )
@@ -34,8 +35,23 @@ extension PreviewMocks {
         let model = AgentConnectModel(service: nil)
         if arrival { model.apply(before, relay: cloudRelayConnected) }
         model.apply(overview, relay: cloudRelayConnected)
+        if allowed { model.apply(allowing("Codex", in: overview), relay: cloudRelayConnected) }
         model.location = location
         return model
+    }
+
+    /// The overview once the owner allowed an agent that has not signed in yet.
+    private static func allowing(_ name: String, in overview: AccessOverview) -> AccessOverview {
+        var after = AccessOverview(
+            principals: overview.principals + [
+                .init(id: "principal-allowed", name: name, kind: "interactive", grants: [], revokedAt: nil),
+            ],
+            sources: overview.sources,
+            policyFamilies: overview.policyFamilies,
+            levels: overview.levels
+        )
+        after.oauth = overview.oauth
+        return after
     }
 
     static func agentAddresses(homeAllowed: Bool = true) -> AccessOAuthAddresses {

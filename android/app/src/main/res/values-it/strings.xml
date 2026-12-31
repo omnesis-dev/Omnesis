@@ -781,7 +781,9 @@
     <string name="access_guide_another">Connetti un\'altra macchina</string>
     <string name="access_guide_another_detail">Un dispositivo agente separato, per una macchina non ancora connessa.</string>
     <string name="access_guide_antigravity_note">Poi esegui /mcp nella CLI di Antigravity, seleziona omnesis e scegli Authenticate. Dopo aver approvato nel browser, copia il codice mostrato e incollalo in Antigravity.</string>
+    <string name="access_guide_arrival_allowed">Autorizzazione salvata per %1$s.</string>
     <string name="access_guide_arrival_connected">%1$s è connesso.</string>
+    <string name="access_guide_arrival_finish">Torna alla sua finestra di accesso per completare l’accesso.</string>
     <string name="access_guide_arrival_request">%1$s chiede di connettersi.</string>
     <string name="access_guide_block_home">%1$s non può connettersi sulla tua rete domestica.</string>
     <string name="access_guide_block_home_only_away">Raggiungi questo gateway da fuori casa, tramite un indirizzo configurato in %1$s.</string>

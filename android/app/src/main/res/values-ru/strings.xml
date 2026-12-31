@@ -815,7 +815,9 @@
     <string name="access_guide_another">Подключить другую машину</string>
     <string name="access_guide_another_detail">Отдельное устройство агента для машины, которая ещё не подключена.</string>
     <string name="access_guide_antigravity_note">Затем выполните /mcp в Antigravity CLI, выберите omnesis и нажмите Authenticate. После подтверждения в браузере скопируйте показанный код и вставьте его в Antigravity.</string>
+    <string name="access_guide_arrival_allowed">Разрешение для %1$s сохранено.</string>
     <string name="access_guide_arrival_connected">%1$s: подключено.</string>
+    <string name="access_guide_arrival_finish">Вернитесь в окно входа агента, чтобы завершить вход.</string>
     <string name="access_guide_arrival_request">%1$s запрашивает подключение.</string>
     <string name="access_guide_block_home">%1$s не может подключиться по домашней сети.</string>
     <string name="access_guide_block_home_only_away">Подключайтесь к этому gateway извне, по адресу, настроенному в разделе %1$s.</string>

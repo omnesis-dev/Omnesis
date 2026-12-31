@@ -247,16 +247,35 @@ private val SHELL_SAFE = Regex("^[A-Za-z0-9_./:@%+=,-]+$")
 internal fun shellQuoted(value: String): String =
     if (SHELL_SAFE.matches(value)) value else "'" + value.replace("'", "'\\''") + "'"
 
-/** What changed on the overview since the guide opened: a sign-in waiting for the owner, or a connection that is new. */
-internal data class AgentArrival(val request: AccessPendingRequest? = null, val connection: String? = null) {
+/** What changed on the overview since the guide opened: a sign-in waiting for the owner, or the newest agent they let in. */
+internal data class AgentArrival(
+    val request: AccessPendingRequest? = null,
+    /** An agent that may connect, but has not finished signing in. */
+    val allowed: String? = null,
+    /** An agent that signed in. */
+    val connection: String? = null,
+) {
     companion object {
         fun since(baseline: AccessOverview, now: AccessOverview): AgentArrival {
             val waited = baseline.pendingRequests.map { it.id }.toSet()
-            val known = baseline.principals.filter { it.revokedAt == null }.map { it.id }.toSet()
+            val known = signIns(baseline).map { it.id to it.pending }.toSet()
+            // One that had its permission before and signs in now has arrived too; one still waiting has not changed.
+            val newest = signIns(now).filter { (it.id to it.pending) !in known }.maxByOrNull { it.createdAt }
             return AgentArrival(
                 now.pendingRequests.firstOrNull { it.id !in waited },
-                now.principals.lastOrNull { it.revokedAt == null && it.kind == "interactive" && it.id !in known }?.name,
+                allowed = newest?.takeIf { it.pending }?.name,
+                connection = newest?.takeUnless { it.pending }?.name,
             )
         }
+
+        private class SignIn(val id: String, val name: String, val pending: Boolean, val createdAt: Long)
+
+        /** The gateway lists a sign-in from the moment the owner allows it, pending until the agent finishes. */
+        private fun signIns(overview: AccessOverview): List<SignIn> =
+            overview.principals.filter { it.revokedAt == null && it.kind == "interactive" }.flatMap { principal ->
+                val listed = principal.grants.filter { it.revokedAt == null }.flatMap { it.credentials }
+                if (listed.isEmpty()) listOf(SignIn(principal.id, principal.name, pending = true, createdAt = 0))
+                else listed.filter { it.revokedAt == null }.map { SignIn(it.id, principal.name, it.status == "pending", it.createdAt ?: 0) }
+            }
     }
 }
