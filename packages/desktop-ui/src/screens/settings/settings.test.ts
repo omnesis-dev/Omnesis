@@ -155,6 +155,46 @@ describe("the general section", () => {
     expect(label("settings-room")).toBe("Checking");
   });
 
+  const lid = "Your library pauses while the lid is closed or this computer sleeps.";
+  it.each([
+    [
+      "stays awake while plugged in",
+      { sleeps: false, onBattery: false },
+      { kind: "ready", label: "Ready" },
+      "Sleep is off while plugged in. Keep the lid open.",
+    ],
+    [
+      "runs from its battery",
+      { sleeps: false, onBattery: true },
+      { kind: "attention", label: "On battery" },
+      "Plug in this computer and keep the lid open so your phone and assistants can reach your library.",
+    ],
+    [
+      "runs from its battery and sleeps by itself",
+      { sleeps: true, onBattery: true },
+      { kind: "attention", label: "On battery" },
+      "Plug in this computer and keep the lid open. In Power settings, prevent automatic sleep while plugged in.",
+    ],
+    [
+      "is plugged in and sleeps by itself",
+      { sleeps: true, onBattery: false },
+      { kind: "paused", label: "Can sleep" },
+      lid,
+    ],
+    [
+      "sleeps by itself and does not say what it runs from",
+      { sleeps: true },
+      { kind: "paused", label: "Can sleep" },
+      lid,
+    ],
+  ])("says what a laptop that %s needs", async (_laptop, reading, status, subtitle) => {
+    const { ui, app } = await tests.open("general", home);
+    ui.results.set("readComputer", { portable: true, ...reading });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(ui.get("settings-awake").props).toMatchObject({ status, subtitle });
+  });
+
   it("does not call the library reachable once the connection can’t be checked", async () => {
     stopClock();
     tests.library.on("GET", "/admin/cloud-relay", relay);

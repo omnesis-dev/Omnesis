@@ -1,0 +1,8 @@
+{
+  "journeys": ["checklist", "settings"],
+  "notNeeded": {
+    "macos": "The Mac already says this in the same words, and the portal and the phones do not know what the library's computer runs from.",
+    "phones": "The Mac already says this in the same words, and the portal and the phones do not know what the library's computer runs from.",
+    "portal": "The Mac already says this in the same words, and the portal and the phones do not know what the library's computer runs from."
+  }
+}

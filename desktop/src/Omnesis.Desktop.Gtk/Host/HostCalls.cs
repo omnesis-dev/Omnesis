@@ -138,6 +138,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
     {
         OpenAtLogin = OpensAtLogin(),
         Portable = Power.HasBattery(),
+        OnBattery = Power.OnBattery(),
         Sleeps = Power.SleepsPluggedIn(),
         Notifications = Notices.Shown(),
     });

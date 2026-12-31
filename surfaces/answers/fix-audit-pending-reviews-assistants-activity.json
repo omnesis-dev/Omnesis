@@ -1,6 +1,0 @@
-{
-  "journeys": ["assistants/activity"],
-  "notNeeded": {
-    "linux-windows": "Audit already lists what waits from the gateway's own list of waiting approvals (waitingGroup), however old it is."
-  }
-}

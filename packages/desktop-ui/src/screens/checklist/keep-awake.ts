@@ -91,7 +91,9 @@ export class KeepAwakeScreen extends Screen {
     // A system that does not say what kind of computer this is gets the steps of both.
     const portable = readiness.portable !== false;
     return [
-      ...(portable ? [{ text: "Plug in its power adapter." }] : []),
+      ...(portable
+        ? [{ text: "Plug in its power adapter.", done: readiness.onBattery === false }]
+        : []),
       { text: open, done: awake },
       { text: change, done: awake },
       ...(portable
