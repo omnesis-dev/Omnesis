@@ -7,7 +7,7 @@
  * inside the late-arrival window (so an unchanged chat there is not read
  * again), and how many documents each day too long for one was written as;
  * and, while a cycle is running, where its walk's listing stands and
- * which chats it has still to read.
+ * which chats it has still to read, then which chat-days' files.
  *
  * `rebootstrap` is the answer to a value this build cannot read. Beeper keeps
  * the chats, and a re-walk re-renders the same chat-days under the same ids,
@@ -48,6 +48,8 @@ const walkSchema = z.object({
   searched: z.record(z.string(), z.number()).optional(),
   /** Whether the chat list still has pages to walk. */
   listing: z.boolean(),
+  /** Whether this walk also enrols the files of the chats it reads. */
+  files: z.boolean().optional(),
   /** The cursor for the next (older) page of the chat list. */
   listCursor: z.string().optional(),
   /** Chats listed or found by the search and still to read. */
@@ -64,6 +66,13 @@ const passSchema = z.object({
   queue: z.array(z.string()).optional(),
   /** The walk in progress; absent before it starts and once it is done. */
   walk: walkSchema.optional(),
+  /**
+   * The chat-days whose files are read next. Named before they are read, so a
+   * page that never reached the gateway is rendered again from what was read.
+   */
+  filesOf: z.object({ chatId: z.string().min(1), days: z.array(z.string()).min(1) }).optional(),
+  /** Files read this cycle after its walk, for the cycle's cap. */
+  filesRead: z.number().int().nonnegative().optional(),
   /** Whether this cycle's walk has finished. */
   walked: z.boolean().optional(),
   /** Rows and messages this cycle could not read, for the cycle's report. */
@@ -76,6 +85,12 @@ const passSchema = z.object({
 const accountStateSchema = z.object({
   /** Newest chat activity a finished walk of this account covered. */
   watermark: z.number().optional(),
+  /**
+   * Whether a walk of the whole history window has enrolled the files sent in
+   * these chats. Absent from a cursor that predates them, or that was walked
+   * while the host read none: the next walk then goes over the window again.
+   */
+  files: z.boolean().optional(),
   /** Activity of the chats inside the late-arrival window when that walk finished. */
   recent: z.record(z.string(), z.number()).optional(),
   /**

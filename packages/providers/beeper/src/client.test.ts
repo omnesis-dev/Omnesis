@@ -73,6 +73,7 @@ describe("BeeperClient", () => {
       "/v1/chats/x/archive",
       "/v1/chats/x/read",
       "/v1/assets/upload",
+      "/v1/assets/download",
       "/v1/focus",
       "/v1/bridges/x/logins/y/remove",
     ];
@@ -84,6 +85,8 @@ describe("BeeperClient", () => {
     );
     expect(methods.sort()).toEqual(
       [
+        "downloadFile",
+        "failure",
         "get",
         "getChat",
         "getMessage",
@@ -92,6 +95,7 @@ describe("BeeperClient", () => {
         "listMessages",
         "page",
         "readInfo",
+        "request",
         "searchMessages",
       ].sort(),
     );
@@ -108,6 +112,64 @@ describe("BeeperClient", () => {
     expect(await client.getChat("../../oauth/revoke", 10)).toBeNull();
     expect(fake.requests.map((r) => r.method)).toEqual(["GET"]);
     expect(fake.requests[0].path).toMatch(/^\/v1\/chats\/[^/]+$/);
+  });
+
+  test("a file is streamed from Beeper, and each refusal is told apart", async () => {
+    const { fake, client } = setup();
+    const url = "mxc://beeper.example/photo?key=a b&x=1";
+    const limits = { maxBytes: 4, timeoutMs: 5_000 };
+    fake.files.set(url, new Uint8Array([1, 2, 3, 4]));
+    expect(await client.downloadFile(url, limits)).toEqual({
+      kind: "data",
+      data: new Uint8Array([1, 2, 3, 4]),
+    });
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: "GET",
+      path: "/v1/assets/serve",
+      query: { url },
+      redirect: "error",
+    });
+    // The limit counts the bytes that arrive, whatever size was announced.
+    expect(await client.downloadFile(url, { ...limits, maxBytes: 3 })).toEqual({
+      kind: "too-large",
+    });
+    expect(await client.downloadFile("mxc://beeper.example/none", limits)).toEqual({
+      kind: "gone",
+    });
+    for (const [status, kind] of [
+      [403, "refused"],
+      [422, "gone"],
+      [429, "slow-down"],
+      [502, "failed"],
+    ] as const) {
+      fake.fileStatus.set(url, status);
+      expect((await client.downloadFile(url, limits)).kind).toBe(kind);
+    }
+    fake.down = true;
+    expect((await client.downloadFile(url, limits)).kind).toBe("failed");
+    fake.down = false;
+    fake.revokeAll();
+    expect((await failure(client.downloadFile(url, limits))).kind).toBe("auth");
+  });
+
+  test("a file that never arrives times out, and a cancelled sync stops waiting for it", async () => {
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        if (init!.signal!.aborted) reject(init!.signal!.reason as Error);
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason as Error));
+      });
+    const client = new BeeperClient(new MemoryTokens({ accessToken: "t" }), { fetchImpl: hanging });
+    expect(await client.downloadFile("mxc://a/b", { maxBytes: 1, timeoutMs: 5 })).toEqual({
+      kind: "timed-out",
+    });
+    const stop = new AbortController();
+    const waiting = client.downloadFile(
+      "mxc://a/b",
+      { maxBytes: 1, timeoutMs: 60_000 },
+      stop.signal,
+    );
+    stop.abort(new Error("stopped"));
+    await expect(waiting).rejects.toThrow("stopped");
   });
 
   test("server info needs no token and names the OAuth endpoints", async () => {
