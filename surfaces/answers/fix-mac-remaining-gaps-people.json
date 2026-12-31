@@ -1,0 +1,9 @@
+{
+  "journeys": ["people"],
+  "notNeeded": {
+    "portal": "Only the Mac's row for a merged person changes, from a box of its own to the card its page uses for every other list. person.ts already draws it in the shared group.",
+    "ios": "Only the Mac's row for a merged person changes, from a box of its own to the card its page uses for every other list. person.ts already draws it in the shared group.",
+    "android": "Only the Mac's row for a merged person changes, from a box of its own to the card its page uses for every other list. person.ts already draws it in the shared group.",
+    "linux-windows": "Only the Mac's row for a merged person changes, from a box of its own to the card its page uses for every other list. person.ts already draws it in the shared group."
+  }
+}

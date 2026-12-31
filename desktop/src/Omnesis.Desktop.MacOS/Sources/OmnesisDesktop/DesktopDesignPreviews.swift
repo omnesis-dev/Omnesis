@@ -52,7 +52,7 @@ private struct DesktopDesignPreview: View {
                 HStack {
                     Toggle("Enabled", isOn: $enabled)
                     Spacer()
-                    Button("Focus input") { inputFocused = true }
+                    Button("Focus Input") { inputFocused = true }
                 }
                 List(selection: $selected) {
                     Label("Ask", systemImage: "bubble.left").tag("Ask")

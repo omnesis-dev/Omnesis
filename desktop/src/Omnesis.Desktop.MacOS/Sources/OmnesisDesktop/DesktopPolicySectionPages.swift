@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import DesktopCore
 import Omnesis
 import SwiftUI
 
@@ -77,7 +78,7 @@ struct DesktopPolicyParts: View {
             message: aligned == nil ? "\(standing) \(PrivacyPolicyCredentialWording.cannotAlign)" : standing
         ) {
             if let aligned {
-                Button("Make them agree") { model.edit(aligned) }.buttonStyle(DesktopButtonStyle())
+                Button("Make Them Agree") { model.edit(aligned) }.buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("policy-agree")
             }
         }
@@ -119,7 +120,7 @@ struct DesktopPolicyRulePage: View {
             isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } })
         ) {
             if let question {
-                Button(PrivacyPolicyCredentialWording.action(asks: question.asks)) { model.edit(question.policy) }
+                Button(PrivacyPolicyCredentialWording.action(asks: question.asks).asButtonTitle) { model.edit(question.policy) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -136,15 +137,13 @@ struct DesktopPolicyRulePage: View {
     )
         -> some View {
         DesktopSection(title: column.title, footnote: column.note) {
-            Picker(column.title, selection: Binding(get: { row[column] }, set: { choose($0, column, row, policy) })) {
-                ForEach(policy.choices(for: row, column)) { decision in
-                    Text(
-                        "\(Text(decision.title))\n\(Text(decision.note).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary))"
-                    )
-                    .tag(decision)
+            DesktopRadioGroup(
+                title: column.title,
+                selection: Binding(get: { row[column] }, set: { choose($0, column, row, policy) }),
+                choices: policy.choices(for: row, column).map {
+                    DesktopRadioChoice(value: $0, title: $0.title, detail: $0.note)
                 }
-            }
-            .pickerStyle(.radioGroup).labelsHidden()
+            )
             .accessibilityIdentifier("policy-rule-\(column.rawValue)")
         }
     }
@@ -239,7 +238,7 @@ struct DesktopPolicySectionPage: View {
             message: "\(consequence) \(together == nil ? PrivacyPolicyCredentialWording.cannotAlign : PrivacyPolicyCredentialWording.together)"
         ) {
             if let together {
-                Button(PrivacyPolicyCredentialWording.action(asks: asks)) {
+                Button(PrivacyPolicyCredentialWording.action(asks: asks).asButtonTitle) {
                     model.edit(together)
                     dismiss()
                 }

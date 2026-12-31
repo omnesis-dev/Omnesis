@@ -1,0 +1,9 @@
+{
+  "journeys": ["settings/storage"],
+  "notNeeded": {
+    "linux-windows": "storage.ts already has the bar, whose parts, order and colours the Mac now shares. The portal draws the space as a pie with a table, and the phones list what each source takes.",
+    "portal": "storage.ts already has the bar, whose parts, order and colours the Mac now shares. The portal draws the space as a pie with a table, and the phones list what each source takes.",
+    "ios": "storage.ts already has the bar, whose parts, order and colours the Mac now shares. The portal draws the space as a pie with a table, and the phones list what each source takes.",
+    "android": "storage.ts already has the bar, whose parts, order and colours the Mac now shares. The portal draws the space as a pie with a table, and the phones list what each source takes."
+  }
+}

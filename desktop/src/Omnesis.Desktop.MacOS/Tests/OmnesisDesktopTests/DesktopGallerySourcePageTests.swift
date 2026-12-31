@@ -89,7 +89,7 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         ])
         let source = Gallery.source("notes:local", on: ["studio", "local"], ["multiDeviceMode": "partitioned"])
         try await photograph("page-stop-computer", source, [report]) { page in
-            try await page.press(titled: "Stop collecting on Studio…")
+            try await page.press(titled: "Stop Collecting on Studio…")
             try await page.shows("Stop collecting on Studio?")
         }
     }

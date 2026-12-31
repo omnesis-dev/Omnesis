@@ -38,7 +38,11 @@ final class DesktopChat {
 
     private var sentDraft: SentDraft?
 
-    var busy = false
+    var busy = false {
+        didSet { answering.note(conversationId, busy: busy) }
+    }
+
+    let answering = DesktopAnswering()
     var failure: String?
     private(set) var historyRevision = 0
     /// Changes whenever the chat is attached to a different library connection.
@@ -141,6 +145,11 @@ final class DesktopChat {
 
     private var work: [UUID: Work] = [:]
     private var streamID: UUID?
+    /// The conversation whose events arrive here, so its answer is known without asking.
+    var followed: String? {
+        streamID == nil ? nil : conversationId
+    }
+
     private var cursor: String?
 
     private var currentBinding: Binding? {
@@ -403,6 +412,7 @@ final class DesktopChat {
         boundAPI = api
         boundContext = context
         engine.attachHosted(client: api.agent)
+        answering.reset()
         attachRevision += 1
         prepareLocalDraft(question: nil)
         model = nil

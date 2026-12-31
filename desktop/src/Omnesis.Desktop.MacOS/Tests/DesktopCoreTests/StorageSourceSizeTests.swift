@@ -42,6 +42,32 @@ final class StorageSourceSizeTests: XCTestCase {
         XCTAssertEqual(partial.sourceBytes()?["mail"], 1350)
     }
 
+    private func usage(_ used: Int64?, _ sizes: [String: Int64]?, physical: Int64? = nil) throws -> DesktopStorageSnapshot.Usage? {
+        let sources = sizes.map { sizes in
+            let rows = sizes.map { #"{"sourceId":"\#($0)","payloadBytes":\#($1)}"# }
+            return #","logical":{"sources":[\#(rows.joined(separator: ","))]}"#
+        }
+        let measured = used.map { #","usageBytes":\#($0)"# } ?? "", disk = physical.map { #","physical":{"totalBytes":\#($0)}"# } ?? ""
+        return try JSONDecoder().decode(DesktopStorageSnapshot.self, from: Data(
+            #"{"pressure":{"state":"normal"\#(measured)},"policy":{},"cleanupJobs":[],"retention":[]\#(sources ?? "")\#(disk)}"#.utf8
+        )).usage
+    }
+
+    func testTheSpaceIsSplitIntoTheLargestSourcesTheOthersAndTheRest() throws {
+        let sizes: [String: Int64] = ["a": 10, "b": 70, "c": 60, "d": 50, "e": 40, "f": 30, "g": 20, "h": 10, "empty": 0]
+        let split = try XCTUnwrap(usage(400, sizes))
+        XCTAssertEqual(split.parts.map(\.kind), ["b", "c", "d", "e", "f", "g"].map { .source($0) } + [.otherSources, .everythingElse])
+        XCTAssertEqual(split.parts.map(\.bytes), [70, 60, 50, 40, 30, 20, 20, 110])
+        XCTAssertEqual(split.total, 400)
+        // Sizes measured at different moments can add up to more than the files take.
+        let more = try XCTUnwrap(usage(50, ["a": 40, "b": 40]))
+        XCTAssertEqual(more.parts.map(\.kind), [.source("a"), .source("b")])
+        XCTAssertEqual([more.used, more.total], [50, 80])
+        XCTAssertEqual(try usage(90, nil)?.parts.map(\.kind), [.unmeasured])
+        XCTAssertEqual(try usage(nil, nil, physical: 90)?.used, 90)
+        XCTAssertNil(try usage(nil, ["a": 40]), "Nothing is drawn before the library is measured")
+    }
+
     func testRetentionEstimatesWholeMonthsAndIncludesTheLibraryWideIndexShare() throws {
         let measured = try snapshot("""
         ,"logical":{"sources":[{"sourceId":"mail","payloadBytes":1000,"months":[

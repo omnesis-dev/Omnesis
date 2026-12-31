@@ -152,9 +152,15 @@ func watchTaskActionFailure(_ error: Error?) -> String? {
     return String(localized: "Your decision could not be saved. Refresh and try again.")
 }
 
-struct WatchAskConnection: Decodable, Equatable, Sendable {
-    let grantId: String
-    let name: String
+/// A connection that may ask Omnesis about a watch's firings.
+public struct WatchAskConnection: Decodable, Equatable, Sendable {
+    public let grantId: String
+    public let name: String
+
+    public init(grantId: String, name: String) {
+        self.grantId = grantId
+        self.name = name
+    }
 }
 
 /// Read only the fields needed to identify an agent's Claude task. Other destinations

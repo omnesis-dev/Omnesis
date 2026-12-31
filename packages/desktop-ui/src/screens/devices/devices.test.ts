@@ -9,6 +9,7 @@ import {
   computer,
   HERE,
   joinedState,
+  kind,
   THERE,
   source,
 } from "../../testing/collecting-library.js";
@@ -410,6 +411,27 @@ describe("connecting something without the app", () => {
     expect(ui.get("pairing-code").props.text).toBe("CODE-1");
     await ui.act("pairing-code", "copy");
     expect(ui.calls).toContainEqual({ method: "copyText", params: { text: "CODE-1" } });
+  });
+
+  it("links a browser that has to reconnect to where its extension is installed from", async () => {
+    library.kinds = [
+      kind("pages", "Web pages", {
+        pushBased: true,
+        setupGuideContent: {
+          version: 1,
+          title: "Install the extension",
+          paragraphs: ["Add it to your browser."],
+          links: [{ label: "Install browser extension", url: "https://extension.example.com/" }],
+          pairing: { deviceKind: "browser", label: "Pair it" },
+        },
+      }),
+    ];
+    library.devices.push(
+      computer(THERE, "Firefox", { kind: "browser", needsPairing: true, revokedAt: 5 }),
+    );
+    await open();
+    await ui.act(`device-reconnect-${THERE}`);
+    expect(ui.get("pairing-install-extension").props.title).toBe("Install Browser Extension");
   });
 
   it("explains another computer first, and keeps the terminal behind it", async () => {

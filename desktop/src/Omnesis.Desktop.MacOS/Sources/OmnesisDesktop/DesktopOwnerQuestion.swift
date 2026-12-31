@@ -267,7 +267,9 @@ struct DesktopOwnerChooserView: View {
                 if !people.matches(query: query, context: context) {
                     DesktopLoadingRows(count: 5, style: .people)
                 } else if let failure = people.failure {
-                    DesktopInlineFailure(message: failure)
+                    DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
+                        context?.run { scope in await people.load(query: query, context: scope) }
+                    }
                 } else if candidates.isEmpty {
                     DesktopEmptyState(symbol: "person.crop.circle.badge.questionmark", title: "No one matches",
                                       message: "Try part of a name, an email address or a phone number, or enter yours above.")

@@ -835,7 +835,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                 if supported {
                     let link = try DesktopAccessibilityDriver.element("source-guide-link-0", in: root)
                     XCTAssertTrue(link.isAccessibilityEnabled())
-                    XCTAssertTrue(link.accessibilityLabel() == "Install companion" || link.accessibilityTextValue() == "Install companion")
+                    XCTAssertTrue(link.accessibilityLabel() == "Install Companion" || link.accessibilityTextValue() == "Install Companion")
                 }
                 XCTAssertFalse(flow.complete)
             }

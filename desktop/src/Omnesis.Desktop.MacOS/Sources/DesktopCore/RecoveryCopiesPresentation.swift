@@ -28,11 +28,11 @@ public struct DesktopRecoveryCopiesCatalog: Decodable, Sendable {
         public var protectionLabel: String {
             switch disposition {
             case .pinned: "Kept by your choice"
-            case .currentOperation: "Needed for the current update or restoration"
-            case .latest: "Latest recovery copy is kept"
-            case .redundantSnapshot: "An additional recovery copy is kept"
-            case .lastCopyOldEpoch: "Kept for an earlier copy of Omnesis"
-            case .unavailable: "Copy unavailable; its saved record is kept"
+            case .currentOperation: "Needed for the current update or restore"
+            case .latest: "The newest copy is always kept"
+            case .redundantSnapshot: "Can be removed"
+            case .lastCopyOldEpoch: "The last copy for an earlier Omnesis"
+            case .unavailable: "Its files can’t be found"
             }
         }
     }

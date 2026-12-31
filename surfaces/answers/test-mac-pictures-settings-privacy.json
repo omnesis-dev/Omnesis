@@ -1,0 +1,10 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "Its AI page turns outside services off and on already.",
+    "linux-windows": "Settings › Privacy there has this switch, with these words."
+  },
+  "owed": {
+    "phones": "A switch that turns AI services outside the library’s computer off and on again for every task at once, as Settings › Privacy has on a computer. The phones allow them only while a model is being set up (DecisionModelSetup.swift, DecisionSetup.kt)."
+  }
+}

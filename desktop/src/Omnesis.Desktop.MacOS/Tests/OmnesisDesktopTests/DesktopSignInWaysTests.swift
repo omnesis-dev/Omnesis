@@ -166,7 +166,7 @@ final class DesktopSignInWaysTests: XCTestCase {
             try await wait { flow.error != nil }
             XCTAssertEqual(flow.error, "Invented doesn’t know this key. Copy it again.")
             let recovery = SourceSetupRecovery(flow: flow)
-            XCTAssertEqual(recovery.primary?.label, "Enter them again")
+            XCTAssertEqual(recovery.primary?.label, "Enter Them Again")
             XCTAssertNil(recovery.secondary)
 
             await flow.reviewCredentials()

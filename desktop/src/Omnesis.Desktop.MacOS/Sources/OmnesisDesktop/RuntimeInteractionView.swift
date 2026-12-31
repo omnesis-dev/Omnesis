@@ -72,7 +72,7 @@ struct RuntimeInteractionView: View {
                 }
             }
             if interaction.kind == "chooseGateway", interaction.payload["canCreateSeparate"] == .bool(true) {
-                Button("Create a separate library instead…") { store.respond("createSeparate", interactionID: interaction.id) }
+                Button("Create a Separate Library Instead…") { store.respond("createSeparate", interactionID: interaction.id) }
                     .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                     .accessibilityIdentifier("create-separate-library")
             }
@@ -93,7 +93,7 @@ struct RuntimeInteractionView: View {
     private var comparison: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
             if let code = interaction.code {
-                Text(code).font(.system(size: 40, weight: .semibold, design: .monospaced)).tracking(4).textSelection(.enabled)
+                Text(code).font(.system(size: 40, design: .monospaced)).tracking(4).textSelection(.enabled)
                     .frame(maxWidth: .infinity).padding(.vertical, DesktopDesignTokens.Space.regular)
                     .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
                     .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))

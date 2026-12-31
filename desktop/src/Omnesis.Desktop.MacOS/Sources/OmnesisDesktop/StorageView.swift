@@ -68,6 +68,7 @@ struct DesktopStorageView: View {
                                 TextField("Library limit (GiB)", text: $quota)
                                     .desktopField().frame(width: 70).multilineTextAlignment(.trailing)
                                     .accessibilityLabel("Library limit (GiB)")
+                                    .accessibilityIdentifier("storage-limit-size")
                                 Text("GiB").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                             }
                             Picker("Library size", selection: $noQuota) {
@@ -81,11 +82,12 @@ struct DesktopStorageView: View {
                 if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
                     DesktopInlineNotice(tone: .error, text: "Enter a size in GiB, for example 50.")
                 }
-                DesktopActionButton(title: "Save limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, identifier: "storage-save-limit") {
+                DesktopActionButton(title: "Save Limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, alignment: .leading, identifier: "storage-save-limit") {
                     try await saveQuota()
                 }
                 .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
             }
+            if let usage = snapshot?.usage { DesktopStorageUsage(usage: usage, name: store.sourceDistinctName) }
             sourceRetention
             cleanupSection
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
@@ -105,7 +107,7 @@ struct DesktopStorageView: View {
             isPresented: Binding(get: { retentionChange != nil }, set: { if !$0 { retentionChange = nil } }),
             presenting: retentionChange
         ) { change in
-            Button(change.days == nil ? "Keep everything" : "Remove older history", role: change.days == nil ? nil : .destructive) {
+            Button(change.days == nil ? "Keep Everything" : "Remove Older History", role: change.days == nil ? nil : .destructive) {
                 retentionChange = nil
                 draft = nil
                 context?.run { _ in await saveRetention(change) }
@@ -117,7 +119,7 @@ struct DesktopStorageView: View {
                 : "Omnesis removes what it saved from \(change.name) older than \(Self.label(days: change.days)), now and from then on. The original app keeps its own copy. This can’t be undone.")
         }
         .confirmationDialog("Permanently remove older history?", isPresented: $confirmingCleanup) {
-            Button("Remove older history", role: .destructive) { context?.run { _ in await cleanup() } }
+            Button("Remove Older History", role: .destructive) { context?.run { _ in await cleanup() } }
                 .accessibilityIdentifier("storage-confirm-cleanup")
         } message: {
             Text("Removes \(targetName) from before \(before.formatted(date: .abbreviated, time: .omitted)). The original apps keep their own copies. This can’t be undone.")
@@ -247,7 +249,7 @@ struct DesktopStorageView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { draft = nil }.buttonStyle(DesktopButtonStyle())
-                Button("Review change…") { retentionChange = change }
+                Button("Review Change…") { retentionChange = change }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .disabled(working || current != change.previous || readProblem != nil)
                     .accessibilityIdentifier("storage-review-retention")
@@ -309,7 +311,7 @@ struct DesktopStorageView: View {
                     }
                 }
             }
-            Button(working ? "Working…" : "Review cleanup…", role: .destructive) { confirmingCleanup = true }
+            Button(working ? "Working…" : "Review Cleanup…", role: .destructive) { confirmingCleanup = true }
                 .disabled(working || snapshot == nil)
                 .accessibilityIdentifier("storage-review-cleanup")
         }

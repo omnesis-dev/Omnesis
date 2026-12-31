@@ -237,6 +237,13 @@ final class DesktopMergeCandidatesModel {
         guard current == generation, context.isCurrent else { return }
         clusters.removeAll { $0.id == cluster.id }
         ticks.forget(cluster.id)
+        if let counts {
+            let decided = cluster.candidateIds.count
+            self.counts = MergeCandidateCounts(
+                pending: max(0, counts.pending - decided), accepted: counts.accepted + (same ? decided : 0),
+                denied: counts.denied + (same ? 0 : decided)
+            )
+        }
         notice = same ? "Merged \(ids.count) people. It shows everywhere within a few seconds."
             : "Dismissed. These \(cluster.people.count) won’t be suggested as one person again."
     }

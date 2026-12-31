@@ -425,6 +425,8 @@ struct DesktopTileGrid<Content: View>: View {
 struct DesktopListRow<Trailing: View>: View {
     let title: String
     var detail: String?
+    /// A second line, for a row whose detail is a sentence of its own.
+    var moreDetail: String?
     var art: DesktopIdentityArt?
     /// The document the row is, whose picture stands in for `art` when there is one.
     var documentId: String?
@@ -440,8 +442,8 @@ struct DesktopListRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                if let detail {
-                    Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                ForEach([detail, moreDetail].compactMap(\.self), id: \.self) { line in
+                    Text(line).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
@@ -463,7 +465,7 @@ struct DesktopListRow<Trailing: View>: View {
         // Trailing controls stay separate elements so each can be reached and pressed on its own.
         .accessibilityElement(children: Trailing.self == EmptyView.self ? .combine : .contain)
         .accessibilityLabel(title)
-        .accessibilityValue([detail, status?.1].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityValue([detail, moreDetail, status?.1].compactMap { $0 }.joined(separator: " · "))
         .accessibilityAddTraits(action == nil ? [] : .isButton)
         .accessibilityAction { action?() }
     }
@@ -478,7 +480,7 @@ extension DesktopListRow where Trailing == EmptyView {
         status: (DesktopStatusKind, String)? = nil,
         action: (() -> Void)? = nil
     ) {
-        self.init(title: title, detail: detail, art: art, documentId: documentId, status: status, action: action, trailing: { EmptyView() })
+        self.init(title: title, detail: detail, moreDetail: nil, art: art, documentId: documentId, status: status, action: action, trailing: { EmptyView() })
     }
 }
 
@@ -566,11 +568,17 @@ extension View {
             }
     }
 
+    /// A button that names no style looks like the app's others. Set on a page, never around its navigation
+    /// stack or split view: the system's own Back and sidebar buttons would take the look too.
+    func desktopPageButtons() -> some View {
+        buttonStyle(DesktopButtonStyle())
+    }
+
     /// The look and Back keys every pushed page shares: Escape and Command-[ go back, beside the
     /// window's own back button. Only the page in front takes the keys; the stack keeps the pages
     /// under it alive, and their keys would otherwise answer first.
     func desktopPushedPage(inFront: Bool = true, back: @escaping () -> Void) -> some View {
-        omnesisTheme().buttonStyle(DesktopButtonStyle())
+        omnesisTheme().desktopPageButtons()
             .onExitCommand(perform: inFront ? back : nil)
             .background {
                 Button("Back", action: back).keyboardShortcut("[", modifiers: .command).disabled(!inFront)

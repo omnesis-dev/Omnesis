@@ -179,12 +179,14 @@ struct DesktopRecoveryView: View {
                 if revealed {
                     Text(draft.recoveryCode).font(.system(size: 15, design: .monospaced)).textSelection(.enabled).privacySensitive()
                         .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.medium)
-                        .padding(.leading, 32)
+                        // Under its row's title, which stands beside a 20-point mark.
+                        .padding(.leading, 20 + DesktopDesignTokens.Space.medium)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("recovery-protection-code")
                 }
                 DesktopRowSeparator()
                 DesktopChecklistRow(kind: keptSeparately ? .ready : .attention, title: "3. Keep them apart") {
-                    Toggle("I keep the code apart from the file", isOn: $keptSeparately).toggleStyle(.checkbox)
+                    Toggle("I keep the code apart from the file", isOn: $keptSeparately).toggleStyle(.desktopCheckbox)
                 }
             }
             HStack {
@@ -262,11 +264,7 @@ struct DesktopRecoveryView: View {
     }
 
     private func chooseRecoveryFile() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = DesktopFilePanel.open(type: .json) else { return }
         do {
             importFile = try DesktopRecoveryFile.read(url)
             importFileName = url.lastPathComponent
@@ -304,10 +302,7 @@ struct DesktopRecoveryView: View {
 
     /// Create only a new owner-readable file; never follow or overwrite another file.
     private func save(_ data: Data, name: String, type: UTType) throws -> Bool {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = name
-        panel.allowedContentTypes = [type]
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard let url = DesktopFilePanel.save(name: name, type: type) else { return false }
         let file = try PrivateSaveFile(url: url)
         do {
             try file.append(data)

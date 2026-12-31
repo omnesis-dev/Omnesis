@@ -43,7 +43,7 @@ struct DesktopNativeRuntimeNotes: View {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                     DesktopInlineNotice(tone: .info, text: DesktopNativeRuntimeCopy.setup(runtime))
                     if let command = runtime.setupCommand {
-                        Text(command).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                        DesktopCommandCard(command: command, identifier: "model-native-command-" + runtime.id)
                     }
                 }
             } else if runtime.id == selected, let about = DesktopNativeRuntimeCopy.about(runtime) {

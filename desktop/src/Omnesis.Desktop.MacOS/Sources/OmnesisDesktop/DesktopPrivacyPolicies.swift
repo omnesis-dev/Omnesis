@@ -86,7 +86,7 @@ struct DesktopPrivacyPoliciesView: View {
                     subtitle: "Before an answer leaves your library, Omnesis checks it against the policy its assistant uses.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
             if model.loaded, model.failure == nil, !model.listing.isEmpty {
-                Button { creating = true } label: { Label("New policy", systemImage: "plus") }
+                Button { creating = true } label: { Label("New Policy", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("policies-new")
             }
         } content: {
@@ -99,7 +99,7 @@ struct DesktopPrivacyPoliciesView: View {
             } else if model.listing.isEmpty {
                 DesktopEmptyState(symbol: "hand.raised", title: "No privacy policies yet",
                                   message: "An assistant can receive reviewed answers only once a policy exists.") {
-                    Button("New policy") { creating = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("New Policy") { creating = true }.buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("policies-new")
                 }
             } else {
@@ -115,7 +115,7 @@ struct DesktopPrivacyPoliciesView: View {
         .desktopPage(isPresented: $creating, onDismiss: reload) { DesktopPolicyCreateView().environment(store) }
         .alert("Rename \(renaming?.displayName ?? "policy")", isPresented: presented($renaming)) {
             TextField("Name", text: $newName)
-            Button("Save name") { if let family = renaming { rename(family) } }
+            Button("Save Name") { if let family = renaming { rename(family) } }
                 .disabled(DesktopPolicyLimits.validName(newName) == nil || newName.trimmingCharacters(in: .whitespaces) == renaming?.name)
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -123,7 +123,7 @@ struct DesktopPrivacyPoliciesView: View {
         }
         .alert("Make a copy of \(copying?.displayName ?? "this policy")", isPresented: presented($copying)) {
             TextField("Name", text: $copyName)
-            Button("Make a copy") { if let family = copying { copy(family) } }.disabled(DesktopPolicyLimits.validName(copyName) == nil)
+            Button("Make a Copy") { if let family = copying { copy(family) } }.disabled(DesktopPolicyLimits.validName(copyName) == nil)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The copy starts from this policy’s current version and changes independently. "
@@ -131,7 +131,7 @@ struct DesktopPrivacyPoliciesView: View {
         }
         .confirmationDialog("Delete \(deleting?.displayName ?? "this policy")?", isPresented: presented($deleting),
                             titleVisibility: .visible) {
-            Button("Delete policy", role: .destructive) { if let family = deleting { delete(family) } }
+            Button("Delete Policy", role: .destructive) { if let family = deleting { delete(family) } }
         } message: {
             Text("The policy leaves the library. Its version history and past audit records are kept.")
         }
@@ -164,7 +164,7 @@ struct DesktopPrivacyPoliciesView: View {
         Button("Rename…") { newName = family.name
             renaming = family
         }
-        Button("Make a copy…") { copyName = "\(family.displayName) copy"
+        Button("Make a Copy…") { copyName = "\(family.displayName) copy"
             copying = family
         }
         if blocked == nil {
