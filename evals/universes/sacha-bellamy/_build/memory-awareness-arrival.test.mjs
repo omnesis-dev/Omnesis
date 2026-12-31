@@ -10,6 +10,7 @@ import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/ow
 import { fixture, inventory, request } from "../../../brain-life/awareness/arrival-fixture.mts";
 import { history, snapshots, changes } from "../../../brain-life/awareness/arrival-story.mts";
 import { question } from "../../../brain-life/awareness/arrival-questions.mts";
+import { replayOpening } from "../../../brain-life/awareness/arrival-replay.mts";
 
 import { readKnowledgeNodeDocumentContext } from "@omnesis/gateway/src/brain/knowledge/document-context.js";
 import { prepareTurnContext } from "@omnesis/gateway/src/agent/turn-context.js";
@@ -86,6 +87,13 @@ it("restores the actual life overview, page routes, verified mirrored pages and 
     }
   });
 }, 30000);
+
+it("opens proposed highlights in the offline replay and verifies receipts for the originals", async () => {
+  const replay = await replayOpening("s1a");
+  expect(replay.proposed).toBeGreaterThan(0);
+  expect(replay.openingDocuments).toBe(replay.proposed);
+  expect(replay.openingFacts).toBeLessThanOrEqual(replay.required);
+});
 
 it("replaces only highlights in the real operator prompt and guards its entire context", async () => {
   const { blank, direct } = withImage("s1a", ({ blank, direct }) => ({ blank, direct }));

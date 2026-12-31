@@ -29,6 +29,64 @@ npx tsx evals/brain-life/run.mts live "$scratch" two
 
 Each seeded pass invokes Codex once in an ephemeral read-only session with user configuration, shell, plugins, apps, web search and hooks disabled. Each directory accepts one live attempt. Pass two requires a first result, an identical corpus digest and a different input digest. To score an existing output again on the matching checkout, use `rescore` instead of `live`. Never delete an attempt marker to retry an expensive pass.
 
+### Replaying the opening context
+
+Run the offline calendar, arrival and memory journeys from the repository root.
+These checks use scripted decisions and local fixtures. They require no chat model.
+
+```sh
+npm run test:unit:vitest -- evals/universes/sacha-bellamy/_build/memory-
+npx tsc --project evals/brain-life/tsconfig.json --noEmit
+NODE_ENV=test node --import tsx evals/brain-life/awareness/arrival-replay.mts
+```
+
+The last command replays twelve snapshots. It checks that every original opened
+from the highlights has a matching citation receipt at the expected revision.
+Proposed records, opened records and facts covered are separate counts.
+
+### Archived experiment patches
+
+The optional patches change earlier implementations. Several touch code that
+has since moved. For a historical comparison, start with the same clean base
+for both conditions. Each row below identifies a tree on which the listed
+patches apply. Paths are relative to `evals/brain-life/`. Use the study's
+commands for inputs and scoring. The table records patch compatibility only.
+
+If the revisions are missing from your clone, fetch the original branch history
+from the public repository first. A squash merge preserves the combined change
+but leaves the earlier study revisions out of the main branch.
+
+```sh
+git fetch origin refs/pull/2343/head:refs/remotes/origin/brain-study-history
+```
+
+| Study                                                     | Revision    | Patch order                                                                                                                                   |
+| --------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Follow-up lookup](companions/)                           | `e59703483` | `companions/follow-up.patch`                                                                                                                  |
+| [Noticing](noticing/)                                     | `d6e7f118d` | `noticing/reference-control.patch` alone                                                                                                      |
+| Noticing                                                  | `fbc0cc06d` | `noticing/optional.patch` alone                                                                                                               |
+| Noticing                                                  | `896d4286c` | `noticing/conditional.patch` alone                                                                                                            |
+| [Automatic originals](pockets/) and [passages](sections/) | `fb0cd8272` | Start with `pockets/automatic.patch`, then add `sections/passages.patch` and finally `sections/reach.patch` for the corresponding conditions. |
+| [Page links](sections/FOCUS.md)                           | `5130fe6a7` | In `sections/` apply `link-broad.patch`, `link-narrow.patch`, then `link-contrast.patch` with `--unidiff-zero`.                               |
+| [Reading originals](sections/ORIGINALS.md)                | `352d6b1fa` | In `sections/` apply `baseline.patch`, then `wording.patch` with `--unidiff-zero`.                                                            |
+| [Growing libraries](route-growth/)                        | `d211bd28a` | In `route-growth/` apply only one of `distinct.patch`, `overlap.patch`, `kana.patch`, `narrow.patch` or `voting.patch` with `--unidiff-zero`. |
+| [Shared names](referents/)                                | `7498c16c9` | Bring in the study directory as shown below. Apply only one of `phrase.patch`, `designation.patch`, `dated.patch` or `earlier.patch`.         |
+
+The shared names study landed alongside changes to the reader it evaluated.
+Keep the preceding reader intact by copying the study and its two evaluation
+helpers into a fresh worktree. The turn helper passes the experimental labels
+and comparison time to the reader. The manual helper prepares separate inputs.
+This example checks the patch without applying it or calling a model.
+
+```sh
+git worktree add --detach ../brain-names-replay 7498c16c9
+cd ../brain-names-replay
+scripts/setup-worktree.sh
+git archive d6e7f118d evals/brain-life/referents \
+  evals/brain-life/manual-replay.mts evals/brain-life/passages/turn.mts | tar -x
+git apply --check evals/brain-life/referents/dated.patch
+```
+
 ## What is in the corpus
 
 - 24,326 native fixture rows from the original universe. The loader takes outer arrays from source JSON, preserving nested records and skipping template clocks. This count differs from normalized gateway documents. All 16 original scenarios receive an evidence identifier lookup check. Some analytic or binary references have no matching literal ID in the text index.

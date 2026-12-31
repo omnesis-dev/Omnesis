@@ -48,8 +48,7 @@ export async function replayOpening(id: string) {
           createGatewayDocumentPort(db),
           reads,
           (rows) => !!fence(rows),
-          proposed.candidates,
-          proposed,
+          { reason: "current_highlights", view: proposed },
         ));
       const packet = delivery?.packet();
       const text = packet ? view.overview + packet.section : view.text;

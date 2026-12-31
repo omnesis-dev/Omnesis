@@ -91,8 +91,7 @@ export async function occurrences(reverse = false) {
                 createGatewayDocumentPort(db),
                 reads,
                 (rows) => !!fence(rows),
-                view.candidates,
-                view,
+                { reason: "current_highlights", view },
               )
             )?.packet();
           const section = packet?.section ?? owner.text.slice(owner.overview.length);
