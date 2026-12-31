@@ -29,6 +29,7 @@ import {
   createLogger,
   isLoopbackInferenceUrl,
   type ImageEmbedCapability,
+  type ModelReasonCode,
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { IMAGE_EMBEDDER_BACKEND_REASON } from "../inference/registry.js";
@@ -63,6 +64,8 @@ export interface ImageSearchStatus {
   failed: number;
   bytes: number;
   reason?: string;
+  /** Set beside `reason` when it is one that clients say in their own words. */
+  reasonCode?: ModelReasonCode;
   servingPrevious?: boolean;
 }
 
@@ -92,7 +95,7 @@ interface Model {
   retired: AbortController;
 }
 
-type Usable = { model: Model } | { reason: string } | null;
+type Usable = { model: Model } | { reason: string; reasonCode?: ModelReasonCode } | null;
 
 export interface ImageQueryResult {
   matches: ImageMatch[];
@@ -176,6 +179,7 @@ export class ImageSearchService {
         state: "unavailable",
         model: this.assignedLabel(),
         reason: assigned.reason,
+        ...(assigned.reasonCode ? { reasonCode: assigned.reasonCode } : {}),
       };
     }
     const { value: model, recipient } = assigned.model;
@@ -311,10 +315,16 @@ export class ImageSearchService {
 
   private usable(resolved: ResolvedAssignment, value: string | null): Usable {
     if (resolved.kind === "disabled") return null;
-    if (resolved.kind === "unresolved") return { reason: resolved.reason };
+    if (resolved.kind === "unresolved")
+      return { reason: resolved.reason, reasonCode: resolved.reasonCode };
     if (resolved.kind !== "http" || value === null)
       return { reason: IMAGE_EMBEDDER_BACKEND_REASON };
-    if (!resolved.model) return { reason: resolved.reason ?? "No image model is chosen." };
+    if (!resolved.model) {
+      return {
+        reason: resolved.reason ?? "No image model is chosen.",
+        reasonCode: resolved.reasonCode,
+      };
+    }
     const recipient = isLoopbackInferenceUrl(resolved.url) ? null : new URL(resolved.url).hostname;
     const apiKey = this.deps.getBackendApiKey?.(resolved.backendKey);
     const signature = JSON.stringify([

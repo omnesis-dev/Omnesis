@@ -2600,6 +2600,10 @@
     <string name="agent_failure_timeout">AI 모델이 답변하는 데 너무 오래 걸렸습니다. 다시 시도하거나 다른 모델을 선택하세요.</string>
     <string name="agent_failure_connection_cut">AI 모델과의 연결이 끊겼습니다. 다시 질문해 보세요.</string>
     <string name="agent_failure_other">Omnesis가 이 답변을 완료하지 못했습니다. 다시 질문해 보세요.</string>
+    <string name="model_reason_service_removed">여기에 사용하던 서비스가 제거되었습니다. 다른 모델을 선택하세요.</string>
+    <string name="model_reason_key_missing">이 서비스의 키가 없습니다. 키를 다시 추가하거나 다른 모델을 선택하세요.</string>
+    <string name="model_reason_not_downloaded">이 모델은 다운로드되지 않았습니다. 다운로드하거나 다른 모델을 선택하세요.</string>
+    <string name="model_reason_outside_off">외부 AI 서비스가 필요하지만 꺼져 있습니다. 켜거나 다른 모델을 선택하세요.</string>
     <string name="outside_ai_title">라이브러리 컴퓨터 외부의 AI 서비스 사용</string>
     <string name="outside_ai_on">선택한 서비스가 작업에 필요한 정보를 받습니다.</string>
     <string name="outside_ai_off">AI 서비스로 아무것도 전송하지 않습니다. AI 서비스가 필요한 작업은 건너뜁니다.</string>

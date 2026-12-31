@@ -889,6 +889,43 @@ describe("connecting a service", () => {
     expect(ui.get("model-choice-agent-none").props.title).toBe("Don’t use a model for this");
   });
 
+  it("says a reason the library names plainly, and what to do", async () => {
+    const gone = {
+      kind: "unresolved",
+      reason: 'Unknown backend "acme" in assignment "acme/acme-large"',
+      reasonCode: "service_removed",
+    };
+    const noKey = {
+      kind: "http",
+      backendKey: "acme",
+      model: "acme-large",
+      available: false,
+      reason: 'Acme needs an API key. Add it to the "acme" backend.',
+      reasonCode: "api_key_missing",
+    };
+    withModels({
+      ...modelsAnswer({ assignments: { agent: gone, embedder: noKey } }),
+      assignmentDisplays: {
+        embedder: { ...display("acme", "Acme AI", "acme-large"), available: false },
+      },
+    });
+    const { app, ui } = await tests.open("ai");
+    expect(ui.get("model-capability-embedder").props.status).toEqual({
+      kind: "attention",
+      label: "Unavailable",
+    });
+    await ui.act("model-capability-embedder");
+    expect(ui.get("model-current-embedder").props).toMatchObject({
+      title: "acme-large · Acme AI can’t be used right now",
+      message: "The key for this service is missing. Add it again, or choose another model.",
+    });
+    app.nav.back();
+    await ui.act("model-capability-agent");
+    expect(ui.get("model-current-agent").props.message).toBe(
+      "The service this used was removed. Choose another model.",
+    );
+  });
+
   it("connects a server of the owner’s own, and says which part is wrong", async () => {
     withModels(modelsAnswer());
     tests.library.on("POST", "/admin/inference/backends/den/probe", {

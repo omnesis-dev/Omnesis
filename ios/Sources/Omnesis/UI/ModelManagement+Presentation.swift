@@ -33,7 +33,7 @@ extension ModelManagement {
             state: state,
             model: model?.isEmpty == false ? model : nil,
             confidential: display?.confidential == true,
-            reason: state == .warn && assignment?.reason?.isEmpty == false ? assignment?.reason : nil
+            reason: state == .warn ? assignment?.plainReason : nil
         )
     }
 

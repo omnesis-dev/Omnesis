@@ -2630,6 +2630,10 @@
     <string name="agent_failure_timeout">Il tuo modello di IA ha impiegato troppo tempo a rispondere. Riprova o scegli un altro modello.</string>
     <string name="agent_failure_connection_cut">La connessione al tuo modello di IA si è interrotta. Ripeti la domanda.</string>
     <string name="agent_failure_other">Omnesis non è riuscito a completare questa risposta. Ripeti la domanda.</string>
+    <string name="model_reason_service_removed">Il servizio usato per questo è stato rimosso. Scegli un altro modello.</string>
+    <string name="model_reason_key_missing">Manca la chiave di questo servizio. Aggiungila di nuovo o scegli un altro modello.</string>
+    <string name="model_reason_not_downloaded">Questo modello non è stato scaricato. Scaricalo o scegli un altro modello.</string>
+    <string name="model_reason_outside_off">Serve un servizio di IA esterno, ma questi servizi sono disattivati. Attivali o scegli un altro modello.</string>
     <string name="outside_ai_title">Usa servizi di IA esterni al computer della tua libreria</string>
     <string name="outside_ai_on">I servizi che hai scelto ricevono ciò che serve al loro lavoro.</string>
     <string name="outside_ai_off">Non viene inviato nulla a un servizio di IA. Il lavoro che ne richiede uno viene saltato.</string>

@@ -2717,6 +2717,10 @@
     <string name="agent_failure_timeout">Ваша модель ИИ слишком долго отвечала. Повторите попытку или выберите другую модель.</string>
     <string name="agent_failure_connection_cut">Соединение с вашей моделью ИИ прервалось. Задайте вопрос снова.</string>
     <string name="agent_failure_other">Omnesis не удалось завершить этот ответ. Задайте вопрос снова.</string>
+    <string name="model_reason_service_removed">Сервис, который здесь использовался, удалён. Выберите другую модель.</string>
+    <string name="model_reason_key_missing">Ключ для этого сервиса отсутствует. Добавьте его снова или выберите другую модель.</string>
+    <string name="model_reason_not_downloaded">Эта модель не скачана. Скачайте её или выберите другую модель.</string>
+    <string name="model_reason_outside_off">Для этого нужен внешний сервис ИИ, а такие сервисы отключены. Включите их или выберите другую модель.</string>
     <string name="outside_ai_title">Использовать сервисы ИИ за пределами компьютера вашей библиотеки</string>
     <string name="outside_ai_on">Выбранные вами сервисы получают то, что нужно для их работы.</string>
     <string name="outside_ai_off">В сервисы ИИ ничего не отправляется. Работа, для которой они нужны, пропускается.</string>

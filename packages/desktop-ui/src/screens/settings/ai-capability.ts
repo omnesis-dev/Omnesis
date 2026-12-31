@@ -32,6 +32,7 @@ import { CHARGES, IMAGE_ROLE } from "./ai-images.js";
 import { pendingCard } from "./ai-pending.js";
 import { privateExplanation, privateMark, serviceIcon } from "./ai-marks.js";
 import { BUILT_IN, nativeNotes, nativeRuntimes, usesBuiltIn } from "./ai-native.js";
+import { knownReason } from "./ai-reason.js";
 import { unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { AiSettings } from "./ai-settings.js";
@@ -185,6 +186,7 @@ export class CapabilityScreen extends Screen {
     const display = overview.assignmentDisplays[this.#role];
     const follows = followsAgent(capability, overview);
     const reason = unresolvedReason(capability, overview);
+    const known = knownReason(overview.inference.assignments[this.#role]);
     if (reason !== undefined) {
       return ui.statusCard({
         name: `model-current-${this.#role}`,
@@ -192,7 +194,7 @@ export class CapabilityScreen extends Screen {
         title: follows
           ? "The Agent model can’t do this work"
           : "The chosen model can’t do this work",
-        message: `${reason.replace(/\.?$/, ".")} Choose another model below.`,
+        message: known ?? `${reason.replace(/\.?$/, ".")} Choose another model below.`,
       });
     }
     if (!display?.configured) return this.#setup(overview, follows);
@@ -212,9 +214,11 @@ export class CapabilityScreen extends Screen {
             ? `Using ${using}`
             : starting
               ? `Starting ${using}`
-              : native
-                ? `${plainName(display.modelName) || provider} can’t run yet`
-                : `${using} isn’t responding`,
+              : known
+                ? `${using} can’t be used right now`
+                : native
+                  ? `${plainName(display.modelName) || provider} can’t run yet`
+                  : `${using} isn’t responding`,
           message:
             [
               follows && `${USES_AGENT}.`,
@@ -222,9 +226,10 @@ export class CapabilityScreen extends Screen {
               this.#answered && display.available && "It answered the check.",
               !display.available &&
                 !starting &&
-                (native
-                  ? "Choose another model below, or set it up on your library’s computer."
-                  : `Choose another model below, or reconnect ${provider}.`),
+                (known ??
+                  (native
+                    ? "Choose another model below, or set it up on your library’s computer."
+                    : `Choose another model below, or reconnect ${provider}.`)),
             ]
               .filter(Boolean)
               .join(" ") || undefined,

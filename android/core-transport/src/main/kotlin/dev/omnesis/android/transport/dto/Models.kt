@@ -396,6 +396,8 @@ data class ResolvedAssignment(
     val kind: String = "",
     val available: Boolean? = null,
     val reason: String? = null,
+    /** Names [reason] when it is one the app says in its own words. */
+    val reasonCode: String? = null,
     /** The model id after the slash (a backend's decision API, or TypeSafe). */
     val model: String? = null,
     /** The backend's key, the part of a decision assignment before the slash. */

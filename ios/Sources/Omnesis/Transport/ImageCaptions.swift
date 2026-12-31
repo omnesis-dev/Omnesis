@@ -64,6 +64,8 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     /// The pictures the model had nothing to say about: read, and not waiting.
     public let nothing: Int
     public let reason: String?
+    /// Names `reason` when it is one the app says in its own words (`plainReason`).
+    public let reasonCode: String?
     /// The pictures still to describe.
     public let waiting: Int
     public let failed: Int
@@ -88,6 +90,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         images: Int = 0,
         nothing: Int = 0,
         reason: String? = nil,
+        reasonCode: String? = nil,
         model: String? = nil,
         recipient: String? = nil,
         describeExisting: Bool? = nil,
@@ -102,6 +105,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         self.images = images
         self.nothing = nothing
         self.reason = reason
+        self.reasonCode = reasonCode
         self.model = model
         self.recipient = recipient
         self.describeExisting = describeExisting
@@ -113,7 +117,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, described, images, nothing, reason, model, recipient, describeExisting, waiting, again, failed
+        case state, described, images, nothing, reason, reasonCode, model, recipient, describeExisting, waiting, again, failed
         case retriesFailed, sources
     }
 
@@ -126,6 +130,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         images = values.lenient(Int.self, forKey: .images) ?? 0
         nothing = values.lenient(Int.self, forKey: .nothing) ?? 0
         reason = values.lenient(String.self, forKey: .reason)
+        reasonCode = values.lenient(String.self, forKey: .reasonCode)
         model = values.lenient(String.self, forKey: .model)
         recipient = values.lenient(String.self, forKey: .recipient)
         describeExisting = values.lenient(Bool.self, forKey: .describeExisting)

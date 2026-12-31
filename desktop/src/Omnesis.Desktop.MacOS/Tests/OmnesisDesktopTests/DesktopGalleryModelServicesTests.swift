@@ -132,15 +132,34 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
     }
 
     func testWorkWhoseServiceIsGoneSaysSoAndCanBeGivenAnother() async throws {
-        let gone: Models.Json = ["kind": "unresolved", "available": false, "reason": "Unknown service: gone"]
+        let gone: Models.Json = [
+            "kind": "unresolved", "available": false, "reasonCode": "service_removed",
+            "reason": "Unknown backend \"acme\" in assignment \"acme/acme-large\"",
+        ]
         let answers = Models.models(["assignments": ["embedder": Models.search, "agent": gone] as Models.Json])
         try await Gallery.photograph("service-gone", answers) { page, _ in
             try await page.shows("Unavailable")
         }
         try await Gallery.photograph("service-gone-choice", answers) { page, _ in
             try await page.press("model-capability-agent")
-            try await page.shows("Unknown service: gone. Choose another model below.")
+            try await page.shows("The service this used was removed. Choose another model.")
             try await page.shows("Don’t use a model for this")
+        }
+    }
+
+    func testWorkWhoseServiceLostItsKeySaysWhatToDo() async throws {
+        let keyless: Models.Json = [
+            "kind": "http", "available": false, "backendKey": "acme", "model": "acme-large",
+            "reasonCode": "api_key_missing", "reason": "Acme needs an API key. Add it to the \"acme\" backend.",
+        ]
+        let answers = Models.models(
+            ["assignments": ["embedder": Models.search, "agent": keyless] as Models.Json],
+            ["assignmentDisplays": ["agent": Models.display("acme", "Acme AI", "acme-large", available: false)] as Models.Json]
+        )
+        try await Gallery.photograph("service-no-key", answers) { page, _ in
+            try await page.press("model-capability-agent")
+            try await page.shows("can’t be used right now")
+            try await page.shows("The key for this service is missing. Add it again, or choose another model.")
         }
     }
 

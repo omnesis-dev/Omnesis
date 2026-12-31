@@ -278,7 +278,7 @@ extension CapabilityMeta {
     /// Why the model chosen for this work can't be used at all, such as a service that was removed.
     func brokenModelReason(in overview: ModelsOverview) -> String? {
         guard let resolved = overview.inference.assignments[role], resolved.kind == "unresolved" else { return nil }
-        return resolved.reason
+        return resolved.plainReason
     }
 }
 

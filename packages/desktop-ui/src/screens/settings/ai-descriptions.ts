@@ -11,6 +11,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { CHARGES } from "./ai-images.js";
 import { listed } from "./ai-older-pictures.js";
 import { pendingText, waitingWork, type PendingWork } from "./ai-pending.js";
+import { modelReason } from "./ai-reason.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -26,6 +27,7 @@ const imageCaptions = pictureDescriptionStatus.extend({
   /** Pictures being described again, whose earlier descriptions still serve. */
   again: z.number().default(0),
   reason: z.string().nullish(),
+  reasonCode: z.string().nullish(),
   model: z.string().nullish(),
   /** Who receives the small copies, when the model runs outside the library's computer. */
   recipient: z.string().nullish(),
@@ -144,7 +146,7 @@ export class ImageDescriptions extends Model {
           name: "image-descriptions-reason",
           style: "caption",
           tone: "secondary",
-          text: state.reason ?? "The chosen model isn’t responding.",
+          text: modelReason(state) ?? "The chosen model isn’t responding.",
         }),
       );
     }

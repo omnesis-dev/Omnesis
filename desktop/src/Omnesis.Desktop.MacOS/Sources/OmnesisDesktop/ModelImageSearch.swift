@@ -136,7 +136,7 @@ struct DesktopImageSearchSection: View {
             if let waiting { DesktopModelPendingCard(pending: waiting) }
         case .unavailable:
             let title = "Pictures can’t be found by what they show right now"
-            let reason = search.status.reason ?? "The chosen model isn’t responding."
+            let reason = search.status.plainReason ?? "The chosen model isn’t responding."
             if let waiting {
                 DesktopModelPendingCard(pending: waiting, problem: (title, reason))
             } else {

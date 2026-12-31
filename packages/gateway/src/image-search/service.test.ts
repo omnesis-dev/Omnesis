@@ -212,6 +212,21 @@ describe("ImageSearchService", () => {
     expect(server.pictures).toHaveLength(1);
   });
 
+  it("says why the chosen model cannot be used, with the code clients put in words", async () => {
+    assigned = {
+      role: "image-embedder",
+      kind: "unresolved",
+      reason: 'Unknown backend "acme" in assignment "acme/acme-large"',
+      reasonCode: "service_removed",
+    };
+    begin();
+    expect(service.status()).toMatchObject({
+      state: "unavailable",
+      reason: assigned.reason,
+      reasonCode: "service_removed",
+    });
+  });
+
   it("keeps answering with the previous model until the new one has read every picture", async () => {
     keep("p-kite", 0);
     keep("p-lemon", 2);

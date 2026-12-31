@@ -119829,6 +119829,64 @@
         }
       }
     },
+    "The key for this service is missing. Add it again, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Schlüssel für diesen Dienst fehlt. Fügen Sie ihn erneut hinzu oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta la clave de este servicio. Vuelve a añadirla o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé de ce service est manquante. Ajoutez-la de nouveau ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manca la chiave di questo servizio. Aggiungila di nuovo o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサービスのキーがありません。もう一度追加するか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 서비스의 키가 없습니다. 키를 다시 추가하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave deste serviço está faltando. Adicione-a novamente ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ для этого сервиса отсутствует. Добавьте его снова или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少此服务的密钥。请重新添加，或选择其他模型。"
+          }
+        }
+      }
+    },
     "The PDFs already fetched are kept.": {
       "localizations": {
         "de": {
@@ -126611,6 +126669,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "该服务会在你批准之前收到拟披露的内容，并可决定所有待处理的隐私审批。"
+          }
+        }
+      }
+    },
+    "The service this used was removed. Choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der dafür verwendete Dienst wurde entfernt. Wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio que se usaba para esto se eliminó. Elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le service utilisé pour cela a été supprimé. Choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il servizio usato per questo è stato rimosso. Scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここで使っていたサービスは削除されました。別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기에 사용하던 서비스가 제거되었습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O serviço usado para isso foi removido. Escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервис, который здесь использовался, удалён. Выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此功能使用的服务已被移除。请选择其他模型。"
           }
         }
       }
@@ -134329,6 +134445,64 @@
         }
       }
     },
+    "This model isn’t downloaded. Download it, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Modell ist nicht heruntergeladen. Laden Sie es herunter oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo no está descargado. Descárgalo o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle n’est pas téléchargé. Téléchargez-le ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello non è stato scaricato. Scaricalo o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルはダウンロードされていません。ダウンロードするか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 모델은 다운로드되지 않았습니다. 다운로드하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo não foi baixado. Baixe-o ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта модель не скачана. Скачайте её или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此模型尚未下载。请下载，或选择其他模型。"
+          }
+        }
+      }
+    },
     "This model no longer offers some of the saved reasoning settings. Choose another value, or the default.": {
       "localizations": {
         "de": {
@@ -134441,6 +134615,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "此模型不再提供部分已保存的推理设置。重置为模型默认值即可清除。"
+          }
+        }
+      }
+    },
+    "This needs an outside AI service, and those are turned off. Turn them on, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür ist ein externer KI-Dienst nötig, und diese sind deaktiviert. Aktivieren Sie sie oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto necesita un servicio de IA externo, y están desactivados. Actívalos o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela nécessite un service d’IA externe, et ces services sont désactivés. Activez-les ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serve un servizio di IA esterno, ma questi servizi sono disattivati. Attivali o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部のAIサービスが必要ですが、オフになっています。オンにするか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외부 AI 서비스가 필요하지만 꺼져 있습니다. 켜거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso precisa de um serviço de IA externo, e eles estão desativados. Ative-os ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого нужен внешний сервис ИИ, а такие сервисы отключены. Включите их или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这需要外部 AI 服务，但外部服务已关闭。请将其打开，或选择其他模型。"
           }
         }
       }

@@ -32,6 +32,8 @@ data class ImageSearchStatus(
     val bytes: Long = 0,
     /** Why it cannot run, as a sentence, when [phase] is [Phase.UNAVAILABLE]. */
     val reason: String? = null,
+    /** Names [reason] when it is one the app says in its own words. */
+    val reasonCode: String? = null,
     /** Results still come from the previous model while the new one catches up. */
     val servingPrevious: Boolean = false,
 ) {

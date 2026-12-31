@@ -111,6 +111,21 @@ describe("image search", () => {
     });
   });
 
+  it("says a reason the library names in its own words", async () => {
+    withImages(
+      state({
+        state: "unavailable",
+        reason: 'Unknown backend "acme" in assignment "acme/acme-large"',
+        reasonCode: "service_removed",
+      }),
+    );
+    const { ui, page } = await open();
+    await page();
+    expect(ui.get("image-search-state").props.message).toBe(
+      "The service this used was removed. Choose another model.",
+    );
+  });
+
   it("follows the work more closely while it runs", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     withImages(state({ state: "indexing", embedded: 1 }));

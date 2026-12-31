@@ -400,7 +400,7 @@ private fun CapabilityRow(cap: CapabilityMeta, overview: ModelsOverview, pending
         // A role this app cannot configure is read as one thing, like the rows that are tapped.
         modifier = if (onTap == null) Modifier.semantics(mergeDescendants = true) {} else Modifier,
         captionMark = shieldMark(model != null && display.confidential),
-        note = assignment?.reason?.takeIf { warns && it.isNotBlank() },
+        note = modelReason(assignment?.reason, assignment?.reasonCode).takeIf { warns },
         enabled = enabled,
         opensPage = onTap != null,
         extra = {

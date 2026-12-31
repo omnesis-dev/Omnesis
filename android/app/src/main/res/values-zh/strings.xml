@@ -2600,6 +2600,10 @@
     <string name="agent_failure_timeout">您的 AI 模型回答用时过长。请重试，或选择其他模型。</string>
     <string name="agent_failure_connection_cut">与您的 AI 模型的连接中断了。请重新提问。</string>
     <string name="agent_failure_other">Omnesis 未能完成此回答。请重新提问。</string>
+    <string name="model_reason_service_removed">此功能使用的服务已被移除。请选择其他模型。</string>
+    <string name="model_reason_key_missing">缺少此服务的密钥。请重新添加，或选择其他模型。</string>
+    <string name="model_reason_not_downloaded">此模型尚未下载。请下载，或选择其他模型。</string>
+    <string name="model_reason_outside_off">这需要外部 AI 服务，但外部服务已关闭。请将其打开，或选择其他模型。</string>
     <string name="outside_ai_title">使用资料库所在电脑以外的 AI 服务</string>
     <string name="outside_ai_on">你选择的服务会收到其工作所需的信息。</string>
     <string name="outside_ai_off">不会向 AI 服务发送任何内容。需要 AI 服务的工作会被跳过。</string>

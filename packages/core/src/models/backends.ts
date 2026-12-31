@@ -286,6 +286,7 @@ export interface ResolvedLocal extends ResolvedBase {
   embedDim?: number;
   available: boolean;
   reason?: string;
+  reasonCode?: ModelReasonCode;
   /**
    * Set when this resolves to a built-in runtime rather than a catalog model
    * (`modelPath` is then empty). The role's loader dispatches on it.
@@ -333,8 +334,21 @@ export interface ResolvedHttp extends ResolvedBase {
   allowRemoteInference: boolean;
   available: boolean;
   reason?: string;
-  reasonCode?: "remote_inference_disabled";
+  reasonCode?: ModelReasonCode;
 }
+
+/**
+ * Why a model cannot be used, for clients to say in their own words and language. A reason without a
+ * code, or with one a client does not know, is shown as the `reason` beside it.
+ *
+ * - `service_removed` — the backend the assignment names is no longer configured.
+ * - `api_key_missing` — the backend needs an API key and has none that can be read.
+ * - `model_not_downloaded` — a local model's file is not on the gateway host.
+ * - `remote_inference_disabled` — the backend is off this host and `inference.allowRemoteInference`
+ *   is off.
+ */
+export type ModelReasonCode =
+  "service_removed" | "api_key_missing" | "model_not_downloaded" | "remote_inference_disabled";
 
 /**
  * Reason surfaced when a cloud chat backend (Anthropic, Codex, Claude Code) is
@@ -358,6 +372,7 @@ export interface ResolvedAnthropic extends ResolvedBase {
   allowRemoteInference: boolean;
   available: boolean;
   reason?: string;
+  reasonCode?: ModelReasonCode;
 }
 
 export interface ResolvedDisabled extends ResolvedBase {
@@ -367,6 +382,7 @@ export interface ResolvedDisabled extends ResolvedBase {
 export interface ResolvedUnresolved extends ResolvedBase {
   kind: "unresolved";
   reason: string;
+  reasonCode?: ModelReasonCode;
 }
 
 export interface ResolvedReplay extends ResolvedBase {
@@ -388,6 +404,7 @@ export interface ResolvedCodex extends ResolvedBase {
   modelBehavior?: ModelBehaviorValues;
   available: boolean;
   reason?: string;
+  reasonCode?: ModelReasonCode;
 }
 
 export interface ResolvedClaudeCode extends ResolvedBase {
@@ -404,6 +421,7 @@ export interface ResolvedClaudeCode extends ResolvedBase {
   modelBehavior?: ModelBehaviorValues;
   available: boolean;
   reason?: string;
+  reasonCode?: ModelReasonCode;
 }
 
 export interface ResolvedTypeSafe extends ResolvedBase {
@@ -429,6 +447,7 @@ export interface ResolvedTypeSafe extends ResolvedBase {
   hasApiKey: boolean;
   available: boolean;
   reason?: string;
+  reasonCode?: ModelReasonCode;
 }
 
 /**
@@ -453,6 +472,7 @@ export interface ResolvedDecisionBackend extends ResolvedBase {
   confidential?: ConfidentialInferenceConfig;
   available: boolean;
   reason?: string;
+  reasonCode?: ModelReasonCode;
 }
 
 export type ResolvedAssignment =
@@ -500,7 +520,7 @@ export interface BackendStatus {
   confidential?: ConfidentialAttestation;
   /** Why the last probe wasn't fully `ok` (e.g. `"HTTP 500"`); set for `reachable`/`unreachable`. */
   reason?: string;
-  reasonCode?: "remote_inference_disabled";
+  reasonCode?: ModelReasonCode;
   /**
    * Capability roles each candidate model can serve, keyed by model id —
    * covering both probed models and any provider-preset known-models for
