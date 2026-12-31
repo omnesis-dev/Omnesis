@@ -97,7 +97,9 @@ function rig() {
   const port: SearchPort = {
     search: vi.fn(async ({ query }) => ({ query, durationMs: 0, results: hits.slice(0, 6) })),
     originalSnapshot: (ids) => originalSnapshot(db, ids),
-    recallPageCurrent: vi.fn((from, id, revision) => topicCurrent(db, from, id, revision)),
+    recallPageCurrent: vi.fn((from, id, revision, candidate) =>
+      topicCurrent(db, from, id, revision, candidate),
+    ),
     originalPreviews: (h) => [...h],
   };
   const related: RelatedOriginals = vi.fn(async (ids, focus, signal) =>
@@ -132,7 +134,7 @@ it("finds one more original through the winning subject without reading or citin
       .map((r) => r.documentId)
       .sort(),
   ).toEqual([...expanded].sort());
-  expect(port.recallPageCurrent).toHaveBeenCalledWith("theatre", "stage", 1);
+  expect(port.recallPageCurrent).toHaveBeenCalledWith("theatre", "stage", 1, "pulley");
   expect(
     ledgerScans(db, trace.statements, [...LEDGERS, "knowledge_claims", "knowledge_routing_hints"]),
   ).toEqual([]);
@@ -171,6 +173,32 @@ it("does not demote a direct source when the strong hit already fits", async () 
   expect(port.recallPageCurrent).not.toHaveBeenCalled();
 });
 
+it("keeps a strong sixth original when a second page match is missing", async () => {
+  const { db, hits, choose } = rig();
+  hits.splice(5, 1);
+  const both = question + " Who needs gloves for folding props?";
+  expect(topicRoute(db, "theatre", both, Date.now())?.strong.sort()).toEqual(["helper", "pulley"]);
+  expect((await choose({ question: both })).ids).toEqual([
+    ...direct.slice(0, 4),
+    "pulley",
+    "helper",
+  ]);
+  hits[4]!.title = "Radio PP-73821";
+  expect((await choose({ question: both })).ids).toEqual(expanded);
+});
+
+it("does not bring back a repeated passage by a different ID through a page", async () => {
+  const { db, port, hits, choose } = rig();
+  const text = "Use the left pulley with its amber handle to lift the curtain.";
+  db.prepare("UPDATE documents SET title='Packing list', content=? WHERE id='journal'").run(text);
+  const batch = hits
+    .slice(0, 7)
+    .map((ref, i) => (i < 5 ? ref : { ...ref, title: "Packing list", snippet: text }));
+  port.search = vi.fn(async ({ query }) => ({ query, durationMs: 0, results: batch }));
+  expect((await choose()).ids.toSorted()).toEqual(direct.toSorted());
+  expect(port.recallPageCurrent).not.toHaveBeenCalled();
+});
+
 it("does not replace reference codes or an original supplying a direct match", async () => {
   const { hits, choose } = rig();
   hits[4]!.title = "Index PP-73821";
@@ -189,9 +217,11 @@ it("offers the page check only to unrestricted owner recall with knowledge reads
     createGatewaySearchPort(pipeline, undefined, db, undefined, false).recallPageCurrent,
   ).toBeUndefined();
   const check = createGatewaySearchPort(pipeline, undefined, db).recallPageCurrent!;
-  expect(check("theatre", "stage", 1)).toBe(true);
-  expect(check("theatre", "stage", 2)).toBe(false);
-  expect(check("theatre", "other", 1)).toBe(false);
+  expect(check("theatre", "stage", 1, "pulley")).toBe(true);
+  expect(check("theatre", "stage", 1, "radio")).toBe(false);
+  expect(check("theatre", "stage", 1, "theatre")).toBe(false);
+  expect(check("theatre", "stage", 2, "pulley")).toBe(false);
+  expect(check("theatre", "other", 1, "pulley")).toBe(false);
 });
 
 it.each([
@@ -264,6 +294,30 @@ it.each(["fetch", "publication"])(
     expect(reads.snapshot(ctx)).toEqual([]);
   },
 );
+
+it("keeps the ordinary batch if metadata alone pushes a proposed read over the limit", async () => {
+  const { db, port, related } = rig();
+  db.prepare("UPDATE documents SET content=? WHERE id='pulley'").run(
+    "é".repeat((128 * 1024 - Buffer.byteLength("Packing list{}")) / 2),
+  );
+  const proposal = await related(
+    direct.slice(0, 3),
+    { question, at: Date.now(), direct: { candidates: direct, topic: true } },
+    new AbortController().signal,
+  );
+  expect(proposal).toMatchObject([{ edge: "topic" }]);
+  db.exec(
+    "UPDATE documents SET metadata=json_set(metadata, '$.extra.tag','new') WHERE id='pulley'",
+  );
+  const selection = await recallDocuments(
+    port,
+    request,
+    ctx,
+    () => true,
+    async () => proposal,
+  );
+  expect(selection.ids).toEqual(direct);
+});
 
 it("keeps the sixth original when a proposed replacement would require an explicit read", async () => {
   const { db, choose } = rig();

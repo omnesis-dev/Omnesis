@@ -8,6 +8,23 @@ import { grade, type Row } from "./judge.mjs";
 import { observe } from "./owner.mjs";
 import { library } from "./publish.mjs";
 
+// These are stress cases, separate from independently authored requests.
+// Only combine questions for distinct live pages of the same owner.
+export function combinations(asks: Request[]) {
+  const singles = asks.filter((q) => q[1] === "single");
+  return asks.flatMap((a) =>
+    a[1] !== "single" && a[1] !== "anchor"
+      ? []
+      : singles.flatMap((b) => {
+          if (a[5].length !== 1 || b[5].length !== 1) throw Error("Invalid single question");
+          if (a[5][0] === b[5][0]) return [];
+          return [
+            { named: a[1] === "anchor", question: a[2] + "\n" + b[2], ids: [...a[5], ...b[5]] },
+          ];
+        }),
+  );
+}
+
 const targets = (q: Request, wave: Wave) => q[3 + wave] as number[] | null;
 export async function study(split: Split, sha?: string) {
   // Guard against accidentally evaluating the transfer split in CI or
@@ -25,6 +42,7 @@ export async function study(split: Split, sha?: string) {
   }
   const { owners, digest } = catalog(split);
   const rows: Row[] = [];
+  const combined: { named: Row[]; both: Row[] } = { named: [], both: [] };
   const size = [];
   const layout = createHash("sha256");
   const controlOrder = createHash("sha256");
@@ -65,7 +83,7 @@ export async function study(split: Split, sha?: string) {
                 );
               });
             layout.update(JSON.stringify([index, observed.standing]));
-            if (split === "inlet" && q[0] === "x")
+            if ((split === "inlet" && q[0] === "x") || (split === "lake" && q[0] === "d"))
               controlOrder.update(JSON.stringify([index, observed.offered]));
             rows.push({
               owner,
@@ -79,6 +97,31 @@ export async function study(split: Split, sha?: string) {
               rating: grade(q[1], ids, observed),
             });
           }
+        }
+      }
+      if (split === "lake") {
+        const mix = combinations(asks);
+        const inputs = await observe(
+          lib,
+          mix.map((q) => q.question),
+        );
+        if (!mix.length || mix.length !== inputs.length) throw Error("Missing combined questions");
+        for (const [i, observed] of inputs.entries()) {
+          const { named, question, ids } = mix[i]!;
+          const group = named ? combined.named : combined.both;
+          layout.update(JSON.stringify([owner, question, ids, observed.standing]));
+          if (asks[0]![0] === "d") controlOrder.update(JSON.stringify(observed.offered));
+          group.push({
+            owner,
+            index: group.length,
+            wave: 2,
+            partial: false,
+            kind: "join",
+            long: false,
+            stable: false,
+            ready: true,
+            rating: grade("join", ids, observed),
+          });
         }
       }
     } finally {
@@ -96,6 +139,7 @@ export async function study(split: Split, sha?: string) {
     layout: layout.digest("hex"),
     controlOrder: controlOrder.digest("hex"),
     size,
+    combined,
     rows,
   };
 }

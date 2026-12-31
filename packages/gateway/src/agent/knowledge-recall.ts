@@ -36,6 +36,7 @@ import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 import {
   chooseOriginals,
   completeBridge,
+  firstMissingOriginal,
   words,
   overlap,
   type Candidate,
@@ -364,11 +365,13 @@ export async function recallDocuments(
   ctx.abortSignal?.throwIfAborted();
   if (topic && selected[0] === topic.from && selected.length === 6) {
     // A second, independently matched fact can displace a weak match
-    // only after the ordinary selection, never a structural connection.
+    // only after ordinary selection. Keep structural connections and
+    // any strong page matches already found, even in the last slot.
     const { route, snapshot } = topic;
-    const missing = route.strong.find((id) => !selected.includes(id));
+    const missing = firstMissingOriginal(route.strong, selected, seen);
     const from = topic.from;
-    const indexed = () => !!port.recallPageCurrent?.(from, route.nodeId, route.revision);
+    const indexed = () =>
+      !!missing && !!port.recallPageCurrent?.(from, route.nodeId, route.revision, missing);
     if (
       missing &&
       indexed() &&
@@ -379,7 +382,7 @@ export async function recallDocuments(
         limit,
         groups,
         seen,
-        new Set([...protectedIds, ...selected.slice(0, 4)]),
+        new Set([...protectedIds, ...selected.slice(0, 4), ...route.strong]),
         joint,
       )
     ) {

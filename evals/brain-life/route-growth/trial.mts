@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { requireCandidate } from "../qualification-custody.mjs";
-import { compare, summarize } from "./judge.mjs";
+import { compare, paired, summary, summarize, type Row } from "./judge.mjs";
 import { study, type Arm } from "./study.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -20,6 +20,8 @@ function code(tree: string) {
     "judge.mts",
     "study.mts",
     "trial.mts",
+    "lake/pages.jsonl",
+    "lake/requests.jsonl",
     "inlet/pages.jsonl",
     "inlet/requests.jsonl",
     "outer/pages.jsonl",
@@ -75,6 +77,14 @@ function worker(tree: string, sha: string, split: Arm["split"]): Promise<Arm> {
     });
   });
 }
+export function stress(control: Row[], treatment: Row[]) {
+  if (!control.length) throw Error("Empty combined trial");
+  const pair = paired(control, treatment);
+  const a = summary(control),
+    b = summary(treatment);
+  const passes = !pair.lost && !pair.newWrongOnly && !pair.newHarm && b.hit >= a.hit;
+  return { pair, control: a, treatment: b, passes };
+}
 export function comparison(a: Arm, b: Arm) {
   const { version, split, node, icu, digest, layout } = a;
   if (
@@ -87,7 +97,8 @@ export function comparison(a: Arm, b: Arm) {
   )
     throw Error("Mismatched trials");
   const report = compare(a.rows, b.rows);
-  const keepControl = split !== "inlet" || a.controlOrder === b.controlOrder;
+  const multilingual = split === "inlet" || split === "lake";
+  const keepControl = !multilingual || a.controlOrder === b.controlOrder;
   // Treat any change to the experimental population as a protocol change,
   // including a skipped question or a different index batch boundary.
   if (split !== "demo") {
@@ -95,6 +106,7 @@ export function comparison(a: Arm, b: Arm) {
       sealed: [1182, 259, 591, 284, 205],
       tide: [720, 144, 288, 156, 144],
       outer: [960, 192, 384, 208, 192],
+      lake: [960, 192, 384, 208, 192],
       inlet: [960, 192, 384, 208, 192],
     }[split];
     if (
@@ -106,6 +118,16 @@ export function comparison(a: Arm, b: Arm) {
     )
       throw Error("Unexpected transfer population");
   }
+  const probes =
+    split === "lake"
+      ? {
+          named: stress(a.combined.named, b.combined.named),
+          both: stress(a.combined.both, b.combined.both),
+        }
+      : undefined;
+  if (probes && (probes.named.pair.n !== 300 || probes.both.pair.n !== 840))
+    throw Error("Unexpected combined population");
+  const preserve = !probes || (probes.named.passes && probes.both.passes);
   return {
     version,
     split,
@@ -116,13 +138,15 @@ export function comparison(a: Arm, b: Arm) {
     controlSize: a.size,
     treatmentSize: b.size,
     ...report,
-    ...(split === "outer" || split === "inlet"
+    ...(split === "outer" || multilingual
       ? {
-          passes: report.passes && !report.all.lostTwo && keepControl,
+          passes: report.passes && !report.all.lostTwo && keepControl && preserve,
+          ...(probes ? { probes } : {}),
           checks: {
             ...report.checks,
             protectTwo: !report.all.lostTwo,
-            ...(split === "inlet" ? { keepControl } : {}),
+            ...(multilingual ? { keepControl } : {}),
+            ...(probes ? { preserve } : {}),
           },
         }
       : {}),
@@ -142,6 +166,7 @@ async function command(args: string[]) {
   if (action === "rehearse" && args.length === 1) return rehearsal();
   if (action === "worker" && args.length === 3 && process.send && other) {
     if (
+      base !== "lake" &&
       base !== "inlet" &&
       base !== "outer" &&
       base !== "tide" &&
@@ -154,7 +179,8 @@ async function command(args: string[]) {
     return;
   }
   if (
-    (action !== "pair-inlet" &&
+    (action !== "pair-lake" &&
+      action !== "pair-inlet" &&
       action !== "pair" &&
       action !== "pair-tide" &&
       action !== "pair-outer") ||
@@ -168,7 +194,7 @@ async function command(args: string[]) {
     other === root ||
     candidate === base
   )
-    throw Error("Expected demo, rehearse, pair, pair-tide, pair-outer or pair-inlet");
+    throw Error("Expected demo, rehearse, pair, pair-tide, pair-outer, pair-inlet or pair-lake");
   const expected = code(root);
   const verify = () => {
     freeze(other, base);
@@ -180,6 +206,7 @@ async function command(args: string[]) {
     pair: "sealed",
     "pair-outer": "outer",
     "pair-tide": "tide",
+    "pair-lake": "lake",
     "pair-inlet": "inlet",
   } as const;
   const group = split[action];

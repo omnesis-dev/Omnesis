@@ -189,6 +189,28 @@ function recentConnection(
   return { candidate: next.c, slot: selected.indexOf(old.id) };
 }
 
+function signature(ref: DocRef) {
+  const passage = ref.snippet?.trim().replace(/\s+/g, " ").slice(0, 300);
+  return passage && passage.length >= 48
+    ? [ref.sourceId, ref.title, passage, ref.ts].join("\n")
+    : "";
+}
+
+/** Do not use a page to restore a copy that the ordinary ranking left out.
+ * No snippet is available for a source found only through the page. */
+export function firstMissingOriginal(
+  strong: readonly string[],
+  selected: readonly string[],
+  seen: ReadonlyMap<string, Candidate>,
+) {
+  const key = (id: string) => {
+    const candidate = seen.get(id);
+    return candidate && signature(candidate.ref);
+  };
+  const present = new Set(selected.map(key).filter(Boolean));
+  return strong.find((id) => !selected.includes(id) && !present.has(key(id)));
+}
+
 export function chooseOriginals(
   groups: DocRef[][],
   pool: Candidate[],
@@ -204,12 +226,6 @@ export function chooseOriginals(
   const selected: string[] = [];
   const prior = new Set(alreadyRead);
   const bodies = new Set<string>();
-  function signature(ref: DocRef) {
-    const passage = ref.snippet?.trim().replace(/\s+/g, " ").slice(0, 300);
-    return passage && passage.length >= 48
-      ? [ref.sourceId, ref.title, passage, ref.ts].join("\n")
-      : "";
-  }
   function available({ ref }: Candidate) {
     return !prior.has(ref.documentId) && !bodies.has(signature(ref));
   }

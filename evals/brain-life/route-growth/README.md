@@ -234,6 +234,68 @@ procedure. Inlet and all earlier material can now be used for
 development. The held comparison used data digest
 `40bc4f37236d9b22dca011d9c189f69576bd93b77999cb28ab1fc51c2f2475c0`.
 
+### Can we drop weak suggestions without replacing them?
+
+The Inlet comparison sometimes promoted another unrelated page. This
+trial keeps the same order and visible capacity. When the first 24
+uncovered search terms include short hiragana and at least two other
+terms, require a stronger signal before showing an optional result.
+Accept a reference number, an exact heading or a different term that
+appears on at most four indexed items. A later term with at least two
+UTF-16 code units can also qualify if it occurs as a word in the
+visible title. Neither kind of term can itself be one or two hiragana
+characters. Leave an empty slot empty. The method has the same
+linguistic limitation as the preceding study. It can leave a good
+third choice out even after discarding both higher-ranked choices.
+
+Freeze this version before opening Lake. Use `pair-lake` with the
+same gates as Inlet for 960 reads. Require identical offered page IDs
+and order for the fourth library in simplified Chinese. Also combine
+each final single-page question with every other single that requires
+a different page, in both orders. Separately put a direct title
+question before each such single, again excluding identical targets.
+Join with a line break. Use actual owner dispatch in a settled library.
+The 840 ordered pairs and 300 name-first combinations draw from
+192 questions on 144 pages, with 16 replacements and 415 statements.
+Authors worked separately on the pages and queries. Independent
+editors checked 576 wave labels, rewording 64 questions and changing
+no labels. The second group tests title matching and discovery in the same turn.
+Require both groups to retain every clean result and at least as many
+total required pages, with no new misleading or wholly wrong lists.
+Include these reads in the Chinese check. These combinations stress
+ordering, not new independent examples.
+
+### Lake result
+
+Keep the current reader. Both groups of combined questions cleared
+their additional check. On 300 name-first combinations, both versions
+recovered 483 of 600 required pointers. Clean turns rose from zero to 15. The 840 other pairs kept 880 of 1,680 pointers and all 84 clean
+turns. The order in Chinese was unchanged throughout.
+
+The independent questions revealed a problem these combinations
+missed. The filter gained 12 clean final turns but lost one previously
+complete pair. Across all publication states it gained 47 and lost four.
+It introduced no new misleading, wholly wrong or one-sided hint. A
+silent loss of coverage is still a loss. The reach and two-page
+requirements failed, even with the other nine checks passing.
+
+| Last wave              | Existing | Require another cue |
+| ---------------------- | -------: | ------------------: |
+| Clean turns out of 192 |       25 |                  36 |
+| Misleading turns       |      165 |                 141 |
+| Required pages of 208  |      165 |                 163 |
+| Extra suggestions      |      209 |                 162 |
+| Note bytes             |  108,155 |             101,629 |
+| SQL statements         |   14,933 |              14,933 |
+| Warm p95, milliseconds |     1.90 |                1.51 |
+
+Apply [the rejected change](narrow.patch) with
+`git apply --unidiff-zero` in a disposable candidate.
+The comparison used Node 24.24.0 and ICU 78.3, data digest
+`d6bce56bd9c3c33fcf0b94f7e5cc70254b3d8321f82929acc6c100c79d3a3382`
+and harness digest
+`aef3ad92311aa04f6d0651d7a5982237d2a901b7c0e07205d78b7fb7cc2a3d3d`.
+
 ## Preregistered decision
 
 A challenger must pass every condition. Counts refer to the primary wave unless specified otherwise.

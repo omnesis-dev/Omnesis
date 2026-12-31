@@ -4,10 +4,10 @@
 import { expect, it } from "vitest";
 import { catalog, validate } from "../../../brain-life/route-growth/catalog.mjs";
 import { grade, paths, compare, summary } from "../../../brain-life/route-growth/judge.mjs";
-import { study } from "../../../brain-life/route-growth/study.mjs";
+import { combinations, study } from "../../../brain-life/route-growth/study.mjs";
 import { library } from "../../../brain-life/route-growth/publish.mjs";
 import { checkPage, observe } from "../../../brain-life/route-growth/owner.mjs";
-import { comparison } from "../../../brain-life/route-growth/trial.mjs";
+import { comparison, stress } from "../../../brain-life/route-growth/trial.mjs";
 
 const score = (kind, targets, offered) =>
   grade(kind, targets, {
@@ -30,6 +30,26 @@ const point = (index, offered, ids = [1, 2], kind = "join", wave = 2) => ({
   ready: true,
   rating: score(kind, ids, offered),
 });
+it("checks every ordered pair of distinct single-page targets and keeps names separate", () => {
+  const item = (kind, id) => ["v", kind, "Ask for " + id, [id], [id], [id]];
+  const mix = combinations([item("anchor", 1), item("single", 1), item("single", 2)]);
+  expect(mix).toEqual([
+    { named: true, question: "Ask for 1\nAsk for 2", ids: [1, 2] },
+    { named: false, question: "Ask for 1\nAsk for 2", ids: [1, 2] },
+    { named: false, question: "Ask for 2\nAsk for 1", ids: [2, 1] },
+  ]);
+  expect(() => combinations([item("single", 1), ["v", "single", "Invalid", [], [], []]])).toThrow(
+    "Invalid single",
+  );
+  expect(() => stress([], [])).toThrow("Empty combined");
+  const prior = [point(0, [1, 2]), point(1, [1, 4])];
+  expect(stress(prior, prior).passes).toBe(true);
+  expect(stress(prior, [point(0, [1]), point(1, [1, 2])]).passes).toBe(false);
+  expect(stress(prior, [prior[0], point(1, [4])]).passes).toBe(false);
+  expect(stress(prior, [prior[0], point(1, [])]).passes).toBe(false);
+  expect(stress(prior, [prior[0], point(1, [1, 2])]).passes).toBe(true);
+});
+
 it("keeps genuine two-page evidence separate from distracting extras and repeated hints", () => {
   expect(score("join", [1, 2], [1, 2])).toMatchObject({
     hit: 2,
@@ -229,7 +249,7 @@ it("guards real page publication, first owner dispatch and parity of traced and 
   expect(both.pair).toMatchObject({ lost: 0, gained: 0, newHarm: 0 });
   expect(both.passes).toBe(false);
   expect(() => comparison(a, { ...a, layout: "different" })).toThrow();
-  for (const split of ["sealed", "tide", "outer", "inlet"]) {
+  for (const split of ["sealed", "tide", "outer", "inlet", "lake"]) {
     const incomplete = { ...a, split };
     expect(() => comparison(incomplete, incomplete)).toThrow("Unexpected transfer population");
     await expect(study(split)).rejects.toThrow("Expected a frozen manual pair");

@@ -6,6 +6,7 @@ import { unresolvedAnswerRoute } from "./cue-index.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { focusClaimGroups } from "./document-context-focus.js";
 import { resolveKnowledgeDocumentAlias, unwithdrawnNodeSql } from "./document-context.js";
+import { knowledgeLookup } from "./read-lookups.js";
 import { proofPolicyCurrentSql } from "./proof-policy.js";
 import { knowledgeDocumentsReadable } from "./retrieval-fence.js";
 import type Database from "better-sqlite3";
@@ -101,14 +102,28 @@ function topicPage(
   return { nodeId, revision: row.revision, sources, byClaim };
 }
 
+function fits(db: Database.Database, id: string) {
+  return knowledgeLookup<[string, number]>(
+    db,
+    `SELECT 1 FROM documents WHERE id=? AND ${storedDocumentBytesSql}<=?`,
+  ).get(id, MAX_AUTO_READ_BYTES);
+}
+
 /** Check before opening the new record and again before delivery. */
 export function topicCurrent(
   db: Database.Database,
   from: string,
   nodeId: string,
   revision: number,
+  candidate: string,
 ) {
-  return db.transaction(() => !!topicPage(db, from, { nodeId, revision }))();
+  // Metadata can grow without changing the revision used for the proof.
+  return db.transaction(() => {
+    const page = topicPage(db, from, { nodeId, revision });
+    return (
+      !!page && candidate !== from && page.sources.includes(candidate) && !!fits(db, candidate)
+    );
+  })();
 }
 
 /** Only the first search hit can suggest a subject. Match a different
@@ -131,12 +146,9 @@ export function topicRoute(
   if (!matches.includes(from)) return;
   // Do not trade a readable search hit for a guaranteed retry. The
   // fetch port still applies the cap to the actual document it opens.
-  const fits = db.prepare<[string, number]>(
-    `SELECT 1 FROM documents WHERE id=? AND ${storedDocumentBytesSql}<=?`,
-  );
   const strong = focus.multiple
     .map((id) => byClaim.get(id)!)
-    .filter((id) => id !== from && fits.get(id, MAX_AUTO_READ_BYTES));
+    .filter((id) => id !== from && fits(db, id));
   if (!strong.length) return;
   return { nodeId, revision, sources, strong };
 }

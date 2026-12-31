@@ -155,9 +155,12 @@ each with a distinct original and no time, attribution or other
 qualifiers. Of the six best matching statements, one must point to
 the winner and another must match at least two question terms.
 The latter can supply one missing original within the automatic
-read limit in place of a weak tail match. The first four reads, search winner and coded references are
-protected. Both the page and all its originals are checked before
-using the route and again before delivery. A page that changed can
+read limit in place of a weak tail match. Keep the first four reads,
+the search winner, coded references and strong page matches already
+chosen. A known duplicate passage cannot take the place of a distinct
+record. Both the page and all its originals are checked before using
+the route and again before delivery. Recheck the size of the proposed
+read as well. A metadata edit can change its cost. A page that changed can
 no longer justify that choice. Only the original records reach the
 agent and count as reads. See the [paired evaluation](../evals/brain-life/sections/NEIGHBORS.md).
 

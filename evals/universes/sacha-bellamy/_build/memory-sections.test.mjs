@@ -9,6 +9,7 @@ import {
   openSnapshot,
   reader,
 } from "../../../brain-life/sections/originals.mts";
+import { lookup } from "../../../brain-life/sections/neighbors.mts";
 import { assessRead } from "../../../brain-life/sections/follow.mts";
 import {
   almanac,
@@ -64,6 +65,40 @@ it("gives each reader a separate life without questions, keys or answers", () =>
       }
     }
     expect(requests.filter((r) => !r.proof.length)).toHaveLength(10);
+  }
+});
+
+it("shows the date alongside relative evidence, but grants citation rights only for actual reads", async () => {
+  const volume = openVolume("cirrus");
+  const request = volume.requests.find(
+    (q) => q.kind === "missing" && q.q.includes("Bento e a escada"),
+  );
+  expect(request.q).toContain("presilhas");
+  // A note saying 'today' has a visible creation date. Asking for its
+  // date had been an accidental answerable control in this library.
+  const record = [...volume.rows.values()].find((row) =>
+    row.body.includes("assinou hoje a adoção"),
+  );
+  const source = await openSnapshot(Date.parse("2026-12-20T22:05:00Z"), volume);
+  try {
+    const { text, records, verifyAnnotations } = await lookup(
+      source,
+      { ...request, q: record.title },
+      true,
+    );
+    expect(text).toContain(record.at);
+    expect(records.find((r) => r.id === record.id)?.body).toBe(record.body);
+    const quote = "A Mina assinou hoje a adoção";
+    expect(await verifyAnnotations([{ documentId: record.id, quote }])).toBe(true);
+    expect(await verifyAnnotations([{ documentId: record.id, quote: quote + " amanhã" }])).toBe(
+      false,
+    );
+    const other = [...volume.rows.values()].find((row) => !records.some((r) => r.id === row.id));
+    expect(
+      await verifyAnnotations([{ documentId: other.id, quote: other.body.slice(0, 52) }]),
+    ).toBe(false);
+  } finally {
+    source.close();
   }
 });
 

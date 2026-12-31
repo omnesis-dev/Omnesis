@@ -35,7 +35,7 @@
         "evals/brain-life/procedures/run.mts",
         "evals/brain-life/pockets/{run,forecast,future,writer,replay,first}.mts",
         "evals/brain-life/stages/{run,anchors,compact,proof,source-order,boundaries,premise}.mts",
-        "evals/brain-life/sections/{run,selection,anticipate,discriminate,trim,focus,surface,clock,views}.mts",
+        "evals/brain-life/sections/{run,selection,anticipate,discriminate,trim,focus,surface,clock,views,neighbors,excerpts}.mts",
         "evals/brain-life/interpretations/{run,associations,retrieval}.mts",
         "evals/brain-life/choice-calibration/manual.mts",
         "evals/brain-life/clarifying/run.mts",

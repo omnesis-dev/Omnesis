@@ -312,8 +312,12 @@ export function createGatewaySearchPort(
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
           ...(knowledgeReads
             ? {
-                recallPageCurrent: (seed: string, nodeId: string, revision: number) =>
-                  topicCurrent(db, seed, nodeId, revision),
+                recallPageCurrent: (
+                  seed: string,
+                  nodeId: string,
+                  revision: number,
+                  candidate: string,
+                ) => topicCurrent(db, seed, nodeId, revision, candidate),
               }
             : {}),
           originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),

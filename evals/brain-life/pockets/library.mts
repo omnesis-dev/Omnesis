@@ -100,7 +100,7 @@ export async function publishLibrary(
   linked = true,
   now = instant,
 ) {
-  const source = await openLibrary(originals);
+  const source = await openLibrary(originals, now);
   const db = source.gatewayDb;
   try {
     // The small lexical library bulk-loads raw rows. Restore the source counters

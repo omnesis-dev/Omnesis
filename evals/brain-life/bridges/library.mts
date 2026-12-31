@@ -10,6 +10,7 @@ import {
   type SearchPort,
   type ToolContext,
 } from "@omnesis/agent";
+import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
 import {
@@ -33,7 +34,6 @@ import { type inputs } from "./inputs.mjs";
 import { measureWork } from "./work.mjs";
 type Work = ReturnType<typeof measureWork>;
 type Rows = ReturnType<typeof inputs>["rows"];
-const clock = () => Date.parse("2026-10-03T11:00:00Z");
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
 type Extend = (
@@ -41,7 +41,8 @@ type Extend = (
   focus: RecallFocus | undefined,
   existing: LinkedOriginal[],
 ) => LinkedOriginal[];
-export async function openLibrary(rows: Rows) {
+export async function openLibrary(rows: Rows, at = Date.parse("2026-10-03T11:00:00Z")) {
+  const clock = () => at;
   const gatewayDb = createFreshTestMemoryDatabase();
   const indexDb = createIndexDatabase(":memory:");
   try {
@@ -236,6 +237,34 @@ export async function openLibrary(rows: Rows) {
         serialized,
         bytes: Buffer.byteLength(serialized),
         leads: result.unopened ?? [],
+        // Optional offline scoring of a proposed citation batch against
+        // exactly the receipts produced by this read. No inferred receipts
+        // from the key or a second document fetch.
+        async verifyAnnotations(annotations: Array<{ documentId: string; quote: string }>) {
+          if (!annotations.length) return false;
+          const cite = createAnnotateManyTool({
+            port,
+            citationReads: receipts,
+            checkOwnerQuotes: () => true,
+            originalsCurrent: counted.originalsCurrent,
+          });
+          const delivery: NonNullable<ToolContext["citationPublication"]> = {};
+          const checked = await cite.invoke(
+            { annotations },
+            { ...ctx, requireCitationRead: true, citationPublication: delivery },
+          );
+          if (!delivery.check || delivery.check() || checked.kind !== "annotate.batch")
+            return false;
+          return (
+            checked.items.length === annotations.length &&
+            checked.items.every(
+              (item, i) =>
+                item.kind === "annotate.recorded" &&
+                item.documentId === annotations[i]!.documentId &&
+                item.quote === annotations[i]!.quote,
+            )
+          );
+        },
       };
     }
 

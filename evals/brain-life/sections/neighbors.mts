@@ -57,7 +57,7 @@ export function assemble(transfer: boolean) {
   };
 }
 
-async function lookup(shelf: Shelf, request: Ask, withTopic: boolean) {
+export async function lookup(shelf: Shelf, request: Ask, withTopic: boolean) {
   const result = await shelf.run(request.q, 6, true, undefined, false, undefined, withTopic);
   const delivery = fitToolResultForModel(result.batch, 12000, {
     timeZone: "UTC",
@@ -73,6 +73,7 @@ async function lookup(shelf: Shelf, request: Ask, withTopic: boolean) {
   return {
     text,
     records,
+    verifyAnnotations: result.verifyAnnotations,
     metrics: {
       ids,
       ms: result.elapsed,

@@ -141,3 +141,40 @@ judge, with no estimate of agreement. Reader inputs lack the full chat
 prompt, prior turns and freedom to ask for more documents. The change
 in cache allocation does not imply a smaller prompt. These trials
 measure neither typical frequency nor accuracy on a real owner's data.
+
+### Rechecking the final replacement rule
+
+A wiki could previously replace an already selected strong sixth
+record to make room for a different strong one. A duplicate removed
+by ordinary ranking could get back into the result through its wiki.
+A metadata-only edit could also put a proposed read over the automatic
+size limit while leaving the original content revision intact.
+
+Keep every selected strong match. Respect ordinary passage
+deduplication for candidates with search snippets. Recheck the
+nominated original's size and membership with the live page on
+selection and delivery. The first four slots stay protected.
+Regression tests reproduce all three problems.
+
+The original paired benchmark used October 3 for search and December
+20 for the most recent page snapshot. Some chapters appeared to be in
+the future. Use the snapshot clock for both from now on. We also
+replaced one flawed absence question after [checking the visible
+timestamp](EXCERPTS.md). The replacement changed no other delivered
+batch. These are repeats on known cases, including the transfer set.
+
+| Updated lookup                |    Direct | With topic |
+| ----------------------------- | --------: | ---------: |
+| All necessary records, of 650 |       606 |        613 |
+| Both records, of 152          |       116 |        121 |
+| Pointers recovered, of 802    |       755 |        762 |
+| Bytes, 728 questions          | 4,444,236 |  4,443,925 |
+| Transfer complete, of 100     |        92 |         95 |
+| Both on transfer, of 43       |        36 |         39 |
+| Bytes, 120 questions          |   725,197 |    724,787 |
+
+The new rule kept every previously complete set in both comparisons.
+It changed 112 development and 38 transfer batches. The earlier model
+scores above apply only to the earlier inputs. Rerun both arms for
+every changed development batch. Include the title and visible
+timestamp with the body for the blind reader.
