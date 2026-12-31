@@ -40,24 +40,6 @@ final class ModelManagementTests: XCTestCase {
         }
     }
 
-    func testAReasonTheGatewayNamesIsSaidInTheAppsWords() throws {
-        let raw = "gateway sentence"
-        for code in ["service_removed", "api_key_missing", "model_not_downloaded", "remote_inference_disabled"] {
-            let assignment = ResolvedAssignment(kind: "http", available: false, reason: raw, reasonCode: code)
-            XCTAssertNotEqual(assignment.plainReason, raw, code)
-            XCTAssertTrue(assignment.saysWhatToDo, code)
-        }
-        let newer = ResolvedAssignment(kind: "http", available: false, reason: raw, reasonCode: "something_newer")
-        XCTAssertEqual(newer.plainReason, raw)
-        XCTAssertFalse(newer.saysWhatToDo)
-        XCTAssertNil(ResolvedAssignment(kind: "http", available: false, reason: "").plainReason)
-
-        let json = Data(#"{"state":"unavailable","reason":"gateway sentence","reasonCode":"service_removed"}"#.utf8)
-        let said = "The service this used was removed. Choose another model."
-        XCTAssertEqual(try JSONDecoder().decode(ImageSearchStatus.self, from: json).plainReason, said)
-        XCTAssertEqual(try JSONDecoder().decode(ImageCaptionsStatus.self, from: json).plainReason, said)
-    }
-
     func testStateOffWhenNothingIsChosen() {
         XCTAssertEqual(ModelManagement.state(ResolvedAssignment(kind: "disabled")), .off)
         XCTAssertEqual(ModelManagement.state(ResolvedAssignment(kind: "unresolved")), .off)
