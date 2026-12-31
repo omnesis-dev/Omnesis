@@ -2107,6 +2107,14 @@
     <string name="search_pictures_show_only">Show only pictures</string>
     <string name="search_pictures_only">Showing only pictures</string>
     <string name="search_pictures_show_all">Show all results</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s result</item>
+        <item quantity="other">%1$s results</item>
+    </plurals>
+    <string name="search_results_first">First %1$s results</string>
+    <string name="search_results_loading_more">Loading more results…</string>
+    <string name="search_results_more_failed">More results could not be loaded.</string>
+    <string name="search_owner_unknown">Omnesis doesn’t know which person is you yet. Tell it in People.</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">If each device keeps its own data by the time this runs, what this device sent is deleted.</string>

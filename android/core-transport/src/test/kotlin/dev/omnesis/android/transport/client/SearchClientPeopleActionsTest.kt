@@ -200,4 +200,14 @@ class SearchClientPeopleActionsTest {
         assertTrue(client().documentPeople(emptyList()).isEmpty())
         assertEquals(1, server.requestCount)
     }
+
+    @Test
+    fun people_on_more_documents_than_one_request_takes_are_asked_for_in_turns() = runTest {
+        server.enqueue(MockResponse().setBody("""{"docs":{"d0":{"total":1}}}"""))
+        server.enqueue(MockResponse().setBody("""{"docs":{"d209":{"total":2}}}"""))
+        val people = client().documentPeople((0 until 210).map { "d$it" })
+        assertEquals(setOf("d0", "d209"), people.keys)
+        assertEquals(200, server.takeRequest().body.readUtf8().split(",").size)
+        assertEquals(10, server.takeRequest().body.readUtf8().split(",").size)
+    }
 }

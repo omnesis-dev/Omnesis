@@ -7,6 +7,7 @@
     "portal": [
       "views/search.js",
       "views/document.js",
+      "lib/search-paging.js",
       "lib/search-provenance.js",
       "lib/search-source-filter.js",
       "lib/document-*.js",

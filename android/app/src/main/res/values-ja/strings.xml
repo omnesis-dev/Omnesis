@@ -2071,6 +2071,13 @@
     <string name="search_pictures_show_only">画像だけを表示</string>
     <string name="search_pictures_only">画像だけを表示しています</string>
     <string name="search_pictures_show_all">すべての結果を表示</string>
+    <plurals name="search_results_count">
+        <item quantity="other">%1$s件の結果</item>
+    </plurals>
+    <string name="search_results_first">最初の%1$s件の結果</string>
+    <string name="search_results_loading_more">さらに結果を読み込み中…</string>
+    <string name="search_results_more_failed">これ以上の結果を読み込めませんでした。</string>
+    <string name="search_owner_unknown">どの人物があなたなのか、Omnesisはまだ把握していません。「人物」で指定してください。</string>
     <string name="source_admin_details">詳細</string>
     <string name="source_admin_device_offline">オフライン</string>
     <string name="source_admin_detach_shared_details">実行時に各デバイスが自分のデータを別々に持つ設定になっていた場合、このデバイスが送ったデータは削除されます。</string>

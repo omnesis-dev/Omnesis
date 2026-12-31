@@ -36,6 +36,21 @@ public struct SearchResponse: Decodable, Sendable {
     /// How many pictures match, listed or not. Nil when image search did not
     /// run, and from a gateway that does not count them.
     public var imageMatches: Int?
+    /// What the gateway could not do with the query as it was written.
+    var notices: [SearchNotice]?
+
+    /// Nothing was found because the gateway does not know which person `me` is.
+    var ownerUnknown: Bool {
+        notices?.contains { notice in
+            notice.filter == "person" && notice.level == "error" && notice.token?.lowercased().hasSuffix(":me") == true
+        } == true
+    }
+
+    struct SearchNotice: Decodable {
+        let filter: String?
+        let level: String?
+        let token: String?
+    }
 
     public struct SearchModels: Decodable, Sendable {
         public let embedding: String?

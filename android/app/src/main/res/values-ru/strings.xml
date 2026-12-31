@@ -2179,6 +2179,16 @@
     <string name="search_pictures_show_only">Показать только изображения</string>
     <string name="search_pictures_only">Показаны только изображения</string>
     <string name="search_pictures_show_all">Показать все результаты</string>
+    <plurals name="search_results_count">
+        <item quantity="one">Результатов: %1$s</item>
+        <item quantity="few">Результатов: %1$s</item>
+        <item quantity="many">Результатов: %1$s</item>
+        <item quantity="other">Результатов: %1$s</item>
+    </plurals>
+    <string name="search_results_first">Первые результаты: %1$s</string>
+    <string name="search_results_loading_more">Загрузка результатов…</string>
+    <string name="search_results_more_failed">Не удалось загрузить ещё результаты.</string>
+    <string name="search_owner_unknown">Omnesis пока не знает, кто из людей — вы. Укажите это в разделе «Люди».</string>
     <string name="source_admin_details">Подробности</string>
     <string name="source_admin_device_offline">Не в сети</string>
     <string name="source_admin_detach_shared_details">Если к этому моменту каждое устройство хранит собственные данные, отправленное этим устройством будет удалено.</string>

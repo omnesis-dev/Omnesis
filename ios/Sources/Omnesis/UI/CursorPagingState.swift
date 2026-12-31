@@ -364,7 +364,9 @@ struct ListPagingFooter: View {
     let loadingLabel: String
     let loadKey: PagingLoadKey?
     let isLoading: Bool
-    let error: Error?
+    /// What to say when the last request failed.
+    let failure: String?
+    let retryTitle: String
     let isTruncated: Bool
     let automaticLoadingEnabled: Bool
     let action: () -> Void
@@ -377,7 +379,8 @@ struct ListPagingFooter: View {
         label: String,
         loadingLabel: String = "Loading more…",
         isLoading: Bool,
-        error: Error?,
+        failure: String?,
+        retryTitle: String = String(localized: "Retry"),
         isTruncated: Bool = false,
         automaticLoadingEnabled: Bool = true,
         retry: @escaping () -> Void
@@ -386,10 +389,33 @@ struct ListPagingFooter: View {
         self.loadingLabel = loadingLabel
         self.loadKey = loadKey
         self.isLoading = isLoading
-        self.error = error
+        self.failure = failure
+        self.retryTitle = retryTitle
         self.isTruncated = isTruncated
         self.automaticLoadingEnabled = automaticLoadingEnabled
         self.action = retry
+    }
+
+    init(
+        loadKey: PagingLoadKey?,
+        label: String,
+        loadingLabel: String = "Loading more…",
+        isLoading: Bool,
+        error: Error?,
+        isTruncated: Bool = false,
+        automaticLoadingEnabled: Bool = true,
+        retry: @escaping () -> Void
+    ) {
+        self.init(
+            loadKey: loadKey,
+            label: label,
+            loadingLabel: loadingLabel,
+            isLoading: isLoading,
+            failure: error.map { GatewayErrorView.classify($0).title },
+            isTruncated: isTruncated,
+            automaticLoadingEnabled: automaticLoadingEnabled,
+            retry: retry
+        )
     }
 
     init(
@@ -412,19 +438,16 @@ struct ListPagingFooter: View {
     }
 
     var body: some View {
-        if loadKey != nil || isLoading || error != nil || isTruncated {
+        if loadKey != nil || isLoading || failure != nil || isTruncated {
             VStack(spacing: Theme.Spacing.xs) {
-                if let error {
-                    Label(
-                        GatewayErrorView.classify(error).title,
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .scaledFont(size: 11)
-                    .foregroundStyle(Theme.warning)
+                if let failure {
+                    Label(failure, systemImage: "exclamationmark.triangle")
+                        .scaledFont(size: 11)
+                        .foregroundStyle(Theme.warning)
                 }
-                if error != nil {
+                if failure != nil {
                     Button(action: action) {
-                        Text("Retry")
+                        Text(retryTitle)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -471,7 +494,7 @@ struct ListPagingFooter: View {
     private func requestNextPageIfVisible() {
         guard shouldAutomaticallyLoadPage(
             automaticLoadingEnabled: automaticLoadingEnabled,
-            hasError: error != nil,
+            hasError: failure != nil,
             isLoading: isLoading,
             loadKey: loadKey,
             lastRequested: lastAutomaticallyRequested,

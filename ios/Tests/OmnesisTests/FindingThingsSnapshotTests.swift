@@ -54,6 +54,30 @@ extension PreviewSnapshotTests {
         }, name: "11f-search-facets", size: CGSize(width: 393, height: 300))
     }
 
+    func testSearchHasMoreResults() {
+        let store = AppStore.preview()
+        let states: [(SearchPaging.More, String)] = [(.idle, "idle"), (.loading, "loading"), (.failed, "failed")]
+        for (more, name) in states {
+            let list = SearchResultsList(
+                results: Array(PreviewMocks.searchResults.prefix(3)),
+                response: nil,
+                paging: .preview(more: more),
+                store: store
+            )
+            .background(Theme.bgPrimary.ignoresSafeArea())
+            .environment(store)
+            snapshot(list, name: "11m-search-more-\(name)", size: CGSize(width: 393, height: 700))
+        }
+    }
+
+    func testSearchFindsNothing() {
+        for unknown in [false, true] {
+            let page = SearchNothingFound(query: "from:me", ownerUnknown: unknown).background(Theme.bgPrimary.ignoresSafeArea())
+            let size = CGSize(width: 393, height: 400)
+            snapshot(page, name: unknown ? "11n-search-owner-unknown" : "11n-search-nothing", size: size)
+        }
+    }
+
     func testSearchIndexerNotices() {
         snapshot(
             panel {
