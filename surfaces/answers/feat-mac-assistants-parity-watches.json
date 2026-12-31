@@ -3,8 +3,5 @@
   "notNeeded": {
     "portal": "They have the list, the page of one watch and the choice of where its matches go.",
     "phones": "They have the list, the page of one watch and the choice of where its matches go."
-  },
-  "owed": {
-    "linux-windows": "Offer Pause and Resume, Change… for where matches go, and the decision about a waiting task on the page of a watch only when GET /status says the library supports them (watchOwnerPause, ownerActions, watchTaskConfirm), as DesktopWatchPage.swift does. On an older library these buttons end in an error."
   }
 }

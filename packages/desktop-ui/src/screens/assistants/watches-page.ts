@@ -15,9 +15,10 @@ import { Loaded, plural, quoted, Trouble } from "./shared.js";
 import { WatchDestinationScreen } from "./watch-destination.js";
 import { describeInstructions, instructionsState } from "./watch-request.js";
 import {
-  canResume,
   firingStatus,
+  isStopped,
   keeperOf,
+  offersPause,
   readFirings,
   readHook,
   readWatch,
@@ -156,15 +157,15 @@ export class WatchesScreen extends Screen {
       subtitle: [request, [keeper, matches].filter(Boolean).join(" · ")].filter(Boolean).join("\n"),
       maxLines: 3,
       icon: iconFor(app, watch),
-      status: watchStatus(watch),
+      status: watchStatus(app, watch),
       busy: this.#working === watch.id,
       onActivate: () => app.nav.push(new WatchScreen(app, watch)),
       menu: [
-        ...(watch.status === "active"
-          ? [{ id: "pause", title: "Pause", symbol: "pause" as const }]
-          : canResume(watch)
-            ? [{ id: "resume", title: "Resume", symbol: "play" as const }]
-            : []),
+        ...(!offersPause(app, watch)
+          ? []
+          : watch.status === "active"
+            ? [{ id: "pause", title: "Pause", symbol: "pause" as const }]
+            : [{ id: "resume", title: "Resume", symbol: "play" as const }]),
         {
           id: "remove",
           title: "Remove…",
@@ -220,6 +221,8 @@ export class WatchScreen extends Screen {
       ),
     );
     this.every(REFRESH_MS, () => this.#read());
+    // What the library offers here is read with what waits for its owner.
+    this.own(library.approvals.subscribe(() => this.changed()));
   }
 
   override shown(): void {
@@ -331,7 +334,7 @@ export class WatchScreen extends Screen {
         subtitle: this.#keeper ? `Kept by ${this.#keeper}` : "Keeps an eye out for you",
         icon: iconFor(app, watch),
         actions: [
-          (watch.status === "active" || canResume(watch)) &&
+          offersPause(app, watch) &&
             ui.button({
               name: "watch-pause",
               title: paused ? "Resume" : "Pause",
@@ -376,7 +379,7 @@ export class WatchScreen extends Screen {
     const { app } = this;
     const waiting = app.library.approvals.of("watchChange");
     const change = waiting.find(({ request }) => request.watchId === watch.id);
-    const stopped = watch.status === "paused" && !canResume(watch);
+    const stopped = isStopped(app, watch);
     return [
       change &&
         ui.statusCard({
@@ -396,23 +399,25 @@ export class WatchScreen extends Screen {
           kind: "failed",
           title: "Omnesis stopped this watch because it can no longer read what it needs",
           message: "Ask its assistant to make it again, or repair it on your library’s web page.",
-          actions: ui.button({
-            name: "watch-repair",
-            title: "Open the Web Page",
-            symbol: "external",
-            onActivate: () =>
-              app.run(
-                app.call("openUrl", {
-                  url: app.library.api.webPage(`/portal/watches/${encodeURIComponent(watch.id)}`),
-                }),
-              ),
-          }),
+          actions: this.#webPage("watch-repair"),
         }),
     ];
   }
 
+  #webPage(name: string): UiNode {
+    const { app } = this;
+    const path = `/portal/watches/${encodeURIComponent(this.from.id)}`;
+    return ui.button({
+      name,
+      title: "Open the Web Page",
+      symbol: "external",
+      onActivate: () => app.run(app.call("openUrl", { url: app.library.api.webPage(path) })),
+    });
+  }
+
   #about(watch: WatchDetail): Children {
     const { app } = this;
+    const { features } = app.library.approvals;
     const keeper = this.#keeper;
     const { request, disclosure, delivery } = watch;
     const readAs = disclosure?.condition || disclosure?.interpretation;
@@ -442,12 +447,15 @@ export class WatchScreen extends Screen {
             {
               name: "watch-delivery",
               title: "Where its matches go",
-              actions: ui.button({
-                name: "watch-destination-change",
-                title: "Change…",
-                busy: this.#working === "destination",
-                onActivate: () => void this.#destination(watch),
-              }),
+              // A library that takes this only on its web page does not offer it here.
+              actions:
+                features.has("ownerActions") &&
+                ui.button({
+                  name: "watch-destination-change",
+                  title: "Change…",
+                  busy: this.#working === "destination",
+                  onActivate: () => void this.#destination(watch),
+                }),
             },
             ui.text({
               name: "watch-route",
@@ -489,21 +497,23 @@ export class WatchScreen extends Screen {
         kind: "attention",
         title: `${name} receives nothing until you confirm it`,
         message: "The assistant asked for each match to start this task.",
-        actions: [
-          ui.button({
-            name: "watch-task-decline",
-            title: "Remove Task",
-            busy: this.#working === "decline-task",
-            onActivate: () => this.#declineTask(watch, hook),
-          }),
-          ui.button({
-            name: "watch-task-confirm",
-            title: "Confirm Task",
-            style: "suggested",
-            busy: this.#working === "confirm-hook",
-            onActivate: () => this.#confirmTask(watch, hook),
-          }),
-        ],
+        actions: this.app.library.approvals.features.has("watchTaskConfirm")
+          ? [
+              ui.button({
+                name: "watch-task-decline",
+                title: "Remove Task",
+                busy: this.#working === "decline-task",
+                onActivate: () => this.#declineTask(watch, hook),
+              }),
+              ui.button({
+                name: "watch-task-confirm",
+                title: "Confirm Task",
+                style: "suggested",
+                busy: this.#working === "confirm-hook",
+                onActivate: () => this.#confirmTask(watch, hook),
+              }),
+            ]
+          : this.#webPage("watch-task-open"),
       });
     }
     return ui.row({
