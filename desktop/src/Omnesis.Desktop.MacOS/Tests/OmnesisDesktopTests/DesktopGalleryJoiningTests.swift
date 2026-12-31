@@ -54,6 +54,9 @@ final class DesktopGalleryJoiningTests: XCTestCase {
             try DesktopGalleryBackground.scene(#"{"phase":"ready","mode":"home","encrypted":false}"#, setUp: true)
         } prepare: { page in
             try await page.shows("Checking that your library is protected")
+            try await page.press("setup-settings")
+            try await page.shows(id: "settings-library-status")
+            page.store.presentSettings = false
             try await page.shows(id: "setup-settings")
         }
         try await DesktopGallery.photograph("gallery-setup-did-not-start") {

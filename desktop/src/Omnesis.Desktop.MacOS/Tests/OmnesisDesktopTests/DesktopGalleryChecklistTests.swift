@@ -123,6 +123,7 @@ final class DesktopGalleryChecklistTests: XCTestCase {
             try await page.shows("Your library can’t be reached")
             try await page.shows("Can’t reach Studio")
             try await page.shows(id: "setup-out-of-reach")
+            try await page.hides("Library connected and protected")
             try await page.hides("Optional steps")
         }
         try await photograph("library-only") { try await Library(mode: "joined", collecting: false) } prepare: { page in
