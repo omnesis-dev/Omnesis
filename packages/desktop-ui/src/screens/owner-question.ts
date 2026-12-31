@@ -173,7 +173,16 @@ export class OwnerChooserScreen extends Screen {
 
   #results(): Children {
     if (this.#failure !== undefined) {
-      return ui.statusCard({ key: "people-failure", kind: "failed", title: this.#failure });
+      return ui.statusCard({
+        key: "people-failure",
+        kind: "failed",
+        title: this.#failure,
+        actions: ui.button({
+          name: "owner-people-retry",
+          title: "Try Again",
+          onActivate: () => this.#find(this.#query),
+        }),
+      });
     }
     if (!this.#people) return ui.skeleton({ shape: "rows", count: 5 });
     const people = this.#people.filter(({ id }) => id !== this.#current);

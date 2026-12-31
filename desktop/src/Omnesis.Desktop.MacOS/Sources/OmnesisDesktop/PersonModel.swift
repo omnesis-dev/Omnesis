@@ -51,6 +51,8 @@ final class DesktopPersonModel {
     var person: PersonDetail?
     var documents: [DesktopPersonDocument] = []
     var documentsLoaded = false
+    /// Why the documents, or the rest of them, are missing.
+    private(set) var documentsFailure: String?
     var annotations: [Annotation] = []
     var annotationsPage: PageInfo?
     var rules: [MergeRule] = []
@@ -103,6 +105,7 @@ final class DesktopPersonModel {
             loaded = true
             documents = []
             documentsLoaded = false
+            documentsFailure = nil
             nextCursor = nil
             await loadDocuments(id: id, cursor: nil, context: context)
         } catch {
@@ -116,11 +119,13 @@ final class DesktopPersonModel {
         }
     }
 
+    /// The next page of documents, or the first one again when that could not be read.
     func loadMore(id: String, context: DesktopAPIContext) async {
-        guard let cursor = nextCursor, !loadingMore else { return }
+        guard nextCursor != nil || !documentsLoaded, !loadingMore else { return }
         loadingMore = true
+        documentsFailure = nil
         defer { loadingMore = false }
-        await loadDocuments(id: id, cursor: cursor, context: context)
+        await loadDocuments(id: id, cursor: nextCursor, context: context)
     }
 
     func loadMoreAnnotations(id: String, context: DesktopAPIContext) async throws {
@@ -233,9 +238,9 @@ final class DesktopPersonModel {
                 let page = try await client.getPersonDocumentsPage(id: id, limit: 30, cursor: cursor)
                 let ids = page.items.map(\.id)
                 guard !ids.isEmpty else { return (page, Rows?.none, People?.none) }
-                async let rows = Self.optional { () -> Rows in try await api.request("POST", "documents/bulk", body: ["ids": ids]) }
+                async let rows: Rows = api.request("POST", "documents/bulk", body: ["ids": ids])
                 async let people = Self.optional { () -> People in try await api.request("POST", "documents/people-bulk", body: ["ids": ids]) }
-                return await (page, rows, people)
+                return try await (page, rows, people)
             }
             guard !Task.isCancelled else { return }
             let known = Set(documents.map(\.id))
@@ -253,8 +258,8 @@ final class DesktopPersonModel {
             nextCursor = page.pageInfo.nextCursor
             documentsLoaded = true
         } catch {
-            guard !DesktopPlainFailure.isCancellation(error) else { return }
-            documentsLoaded = true
+            guard !DesktopPlainFailure.isCancellation(error), context.isCurrent else { return }
+            documentsFailure = DesktopPlainFailure.message(error, fallback: "Documents could not be loaded.")
             desktopLibraryLog.error("Person documents could not be loaded: \(String(describing: error), privacy: .private)")
         }
     }

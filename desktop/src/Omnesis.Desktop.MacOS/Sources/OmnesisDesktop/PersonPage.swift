@@ -83,9 +83,10 @@ struct DesktopPersonView: View {
 
     @ViewBuilder private func sections(_ person: PersonDetail) -> some View {
         if person.mergedInto != nil {
-            DesktopPersonMergedIntoCard(person: person, rules: model.rules, remove: removeRule) { id, name in
+            DesktopPersonMergedIntoCard(person: person) { id, name in
                 navigator?.open(.person(DesktopPersonSelection(id: id, name: name)))
             }
+            decisions("Why they were merged")
         }
         if !model.annotations.isEmpty {
             DesktopSection(title: person.isSelf ? "Profile" : "What Omnesis has learned about \(person.canonicalName)") {
@@ -103,9 +104,23 @@ struct DesktopPersonView: View {
                 navigator?.open(.person(DesktopPersonSelection(id: id, name: name)))
             }
         }
-        if person.mergedInto == nil, !model.rules.isEmpty {
-            DesktopSection(title: "Merge decisions",
-                           footnote: "Each says two identities are one person. Removing one splits them again.") {
+        if person.mergedInto == nil { decisions("Merge decisions") }
+        DesktopPersonDocumentsSection(
+            person: person, documents: model.documents, loaded: model.documentsLoaded, hasMore: model.hasMoreDocuments,
+            loadingMore: model.loadingMore, failure: model.documentsFailure,
+            open: { document in
+                navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
+            },
+            openPerson: { id, name in navigator?.open(.person(DesktopPersonSelection(id: id, name: name))) },
+            loadMore: {
+                if let context { context.run { scope in await model.loadMore(id: selection.id, context: scope) } }
+            }
+        )
+    }
+
+    @ViewBuilder private func decisions(_ title: String) -> some View {
+        if !model.rules.isEmpty {
+            DesktopSection(title: title, footnote: "Each says two identities are one person. Removing one splits them again.") {
                 DesktopPersonRuleList(rules: model.rules, remove: removeRule)
                 if model.rulesPage?.nextCursor != nil {
                     DesktopActionButton(title: "Load More Decisions", workingTitle: "Loading…") {
@@ -116,17 +131,6 @@ struct DesktopPersonView: View {
             }
             .accessibilityIdentifier("person-rules")
         }
-        DesktopPersonDocumentsSection(
-            person: person, documents: model.documents, loaded: model.documentsLoaded, hasMore: model.hasMoreDocuments,
-            loadingMore: model.loadingMore,
-            open: { document in
-                navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
-            },
-            openPerson: { id, name in navigator?.open(.person(DesktopPersonSelection(id: id, name: name))) },
-            loadMore: {
-                if let context { context.run { scope in await model.loadMore(id: selection.id, context: scope) } }
-            }
-        )
     }
 
     private func removeRule(_ rule: MergeRule) async throws {

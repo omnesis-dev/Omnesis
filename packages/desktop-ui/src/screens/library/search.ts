@@ -343,6 +343,8 @@ export class SearchScreen extends Screen {
         tooltip: "Show how the search was read and why each result ranks where it does",
         onActivate: () => {
           this.#diagnostics = !this.#diagnostics;
+          // Results found without them carry no explanation.
+          if (this.#diagnostics && this.#shown) void this.#search(this.#shown.imagesOnly);
           this.changed();
         },
       }),

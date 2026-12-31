@@ -560,10 +560,19 @@ enum DesktopAIProviderCatalog {
     /// "Google AI (Gemini)" reads as "Google AI"; a name without a parenthesis is unchanged. The service a
     /// ChatGPT plan answers through is "ChatGPT" to the person, who signed in with ChatGPT and never chose the
     /// program the library runs for it.
+    /// A label that only says how the library reaches a model reads as whose model it is.
     static func plainProviderName(_ name: String) -> String {
         let base = withoutQualifier(name)
-        return base.lowercased().hasPrefix("codex") ? "ChatGPT" : base
+        return switch base.lowercased() {
+        case "local": privateModel
+        case "http": ownServer
+        case let label where label.hasPrefix("codex"): "ChatGPT"
+        default: base
+        }
     }
+
+    static let privateModel = "Private model"
+    static let ownServer = "Your own server"
 
     /// "Claude Sonnet 4.6 (Anthropic API)" reads as "Claude Sonnet 4.6".
     static func plainModelName(_ name: String) -> String {

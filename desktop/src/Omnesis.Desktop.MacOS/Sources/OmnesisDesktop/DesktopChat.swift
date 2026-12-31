@@ -471,16 +471,27 @@ final class DesktopChat {
         openingSelection = request.token
     }
 
-    /// The question asked from Spotlight or Siri that this draft sends once a model can answer it. It stops waiting
-    /// when the person changes the words or starts another conversation.
+    /// The question this draft sends once a model can answer it. It stops waiting when the person changes the words
+    /// or starts another conversation.
     private(set) var heldQuestion: String?
 
-    /// True while a question asked elsewhere is still in the composer, waiting for Omnesis to be able to send it.
+    /// True while a question is still in the composer, waiting for Omnesis to be able to send it.
     var waitingToSend: Bool {
         heldQuestion != nil && heldQuestion == input
     }
 
-    /// Sends the prepared draft as soon as the model check allows it, as if the person had pressed Send. Starting
+    /// Only the AI model stands in the way of the question in the composer.
+    var canHold: Bool {
+        !question.isEmpty && !waitingToSend && !opening && !sendingFirst && !busy && terminalFailure == nil &&
+            (needsModel || checkingModel || modelCheckFailure != nil)
+    }
+
+    /// The composer's words, without the spaces around them.
+    var question: String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Sends the draft as soon as the model check allows it, as if the person had pressed Send then. Starting
     /// another conversation, or editing the words first, leaves the draft unsent.
     @discardableResult func sendPreparedDraft(in context: DesktopAPIContext?) -> Task<Void, Never>? {
         guard let snapshot = action(in: context),
@@ -816,8 +827,40 @@ final class DesktopChat {
                 return
             }
             // Never resend on the person's behalf: the library may already have the message.
-            failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
+            failure = refusal(of: error)
         }
+    }
+
+    /// Why a message in a conversation did not go out. Only a library that said nothing leaves a doubt about whether
+    /// it has the message.
+    private func refusal(of error: Error) -> String? {
+        guard Self.answered(error) else { return Self.unconfirmed }
+        switch error as? GatewayClient.Error {
+        case .decoding?:
+            // An answer this version cannot read may be the library accepting it.
+            return Self.unconfirmed
+        case .serverError(status: 503, _)?:
+            // No model can answer. The page says so itself once the check ends.
+            if let binding = currentBinding { ensureModelCheck(binding) }
+        case .some(let refused) where refused.gatewayCode?.lowercased() == "context_window_exceeded":
+            terminalFailure = Self.terminalSentence("context_window_exceeded")
+            return nil
+        case .serverError(status: 409, _)?:
+            return Self.stillAnswering
+        default: break
+        }
+        return Self.notSent
+    }
+
+    static let unconfirmed =
+        "Omnesis may not have received your message. Check the conversation, then send it again if it’s missing."
+    static let stillAnswering = "This conversation is still working on another question. Try again in a moment."
+    static let notSent = "Omnesis couldn’t send your message. Try again."
+    static let earlierFailure = "Earlier messages couldn’t be loaded. Scroll up to try again."
+
+    /// The failure shown is not one Omnesis is already putting right, so the person may close it.
+    var canDismissFailure: Bool {
+        failure != nil && modelCheckFailure == nil && failure != Self.interrupted && failure != Self.openFailure
     }
 
     private func follow(_ snapshot: ActionSnapshot, up question: String, deepResearch: Bool) async {
@@ -830,7 +873,7 @@ final class DesktopChat {
             returnDraft(sent)
             if let error = engine.submissionError {
                 if Self.isGone(error), let id = conversationId, await open(id) == nil { return }
-                failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
+                failure = refusal(of: error)
             }
             return
         }

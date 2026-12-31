@@ -171,7 +171,7 @@ struct DesktopSetupChecklist: View {
 
     private var modelDetail: String {
         guard let model else { return "Choose a model for Ask" }
-        if model.configured, model.available { return "\(DesktopAIProviderCatalog.plainProviderName(model.providerLabel)) · \(model.modelName)" }
+        if model.configured, model.available { return AskModelHeader.line(model, next: false) }
         if model.configured { return "Your model needs you" }
         return "Choose a model for Ask"
     }

@@ -392,7 +392,11 @@ describe("notes told before", () => {
     const { ui } = await open();
     await ui.act("notes-note-n1", "menu", "edit");
     expect(ui.get("notes-edit").props.value).toBe("Note n1");
+    await ui.act("notes-edit", "change", "a".repeat(8193));
+    expect(ui.get("notes-edit").props.error).toContain("This one has 8,193.");
+    expect(ui.get("notes-edit-save").props.disabled).toBe(true);
     await ui.act("notes-edit", "change", "Better words");
+    expect(ui.get("notes-edit").props.error).toBeUndefined();
     await ui.act("notes-edit-save");
     expect(ui.get("notes-change-failed").props.text).toBe("Your change was not saved. Try again.");
     expect(ui.find("notes-edit")).toBeDefined();

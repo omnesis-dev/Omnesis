@@ -35,6 +35,12 @@ struct DesktopDocumentContent {
         itemLayout = DocumentBodyLayout.make(content: document.content, items: document.items)
     }
 
+    init(record: DesktopDocumentRecord) {
+        self.init(document: record.document)
+        deviceName = record.deviceName
+        streamId = record.streamId
+    }
+
     var facts: DesktopDocumentFacts { DesktopDocumentFacts(document) }
 
     /// Takes `list` as `other` has it, leaving every other list as it is.
@@ -46,8 +52,50 @@ struct DesktopDocumentContent {
         case .annotations: (annotations, annotationsPage) = (other.annotations, other.annotationsPage)
         }
     }
-    var linkedDocuments: [OutboundRef] { outbound.filter { $0.targetDocId != nil } }
+    /// The documents this one refers to. Its own files are left out: they are listed as what it contains.
+    var linkedDocuments: [OutboundRef] { linked.filter { $0.linkType != Self.contains } }
+    /// The document a file came with, which the file links to.
+    var wholes: [OutboundRef] { linked.filter { $0.linkType == Self.contains } }
     var externalLinks: [OutboundRef] { outbound.filter { $0.targetDocId == nil } }
+    /// The documents that refer to this one, without its own files.
+    var linkingDocuments: [InboundRef] {
+        let files = files
+        return inbound.filter { !files.contains($0.sourceDocId) }
+    }
+
+    private static let contains = "contains"
+    private var files: Set<String> { Set(attachments.map(\.id)) }
+    private var linked: [OutboundRef] {
+        let files = files
+        return outbound.filter { ref in ref.targetDocId.map { !files.contains($0) } ?? false }
+    }
+
+    /// The document a link in the text leads to, when the library has it.
+    func document(linkedAs url: URL) -> OutboundRef? {
+        outbound.first { $0.targetDocId != nil && [$0.rawTarget, $0.normalizedTarget].contains(url.absoluteString) }
+    }
+
+    /// The text to read. The page already shows the title, which many sources also write above their text.
+    var text: String { Self.text(document.content, without: document.title) }
+
+    /// The text cut along its items, without the title above them.
+    var segments: [DocumentBodyLayout.Segment] {
+        guard let segments = itemLayout?.segments, case .text(let id, let markdown)? = segments.first else {
+            return itemLayout?.segments ?? []
+        }
+        let rest = Self.text(markdown, without: document.title)
+        return (rest.isEmpty ? [] : [.text(id: id, markdown: rest)]) + segments.dropFirst()
+    }
+
+    static func text(_ markdown: String, without title: String) -> String {
+        let title = title.trimmingCharacters(in: .whitespaces)
+        let body = markdown.drop { $0.isWhitespace }
+        let line = body.prefix { !$0.isNewline }
+        let marks = line.prefix { $0 == "#" }
+        guard !title.isEmpty, (1 ... 6).contains(marks.count), line.dropFirst(marks.count).first == " ",
+              line.dropFirst(marks.count).trimmingCharacters(in: .whitespaces) == title else { return markdown }
+        return String(body.dropFirst(line.count).drop { $0.isWhitespace })
+    }
 }
 
 /// The three paged lists of connections, each continued from its own cursor.
@@ -90,22 +138,22 @@ enum DesktopDocumentLoader {
         return original
     }
 
-    static func load(id requestedId: String, itemId: String?, api: DesktopAPI) async throws -> DesktopDocumentContent {
+    /// The document itself, with nothing beside it: the text can be read before the rest is there.
+    static func read(id requestedId: String, itemId: String?, api: DesktopAPI) async throws -> DesktopDocumentRecord {
         func read(_ id: String) async throws -> DesktopDocumentRecord {
             let record: DesktopDocumentRecord = try await api.request("GET", "documents/" + pathPart(id))
             guard record.document.id == id else { throw DesktopAPIError.message("This document could not be opened. Go back and try again.") }
             return record
         }
-        // Resolve an item link before loading any side panels. Ordinary reads still load in parallel.
-        let resolved: DesktopDocumentRecord?
-        if let itemId {
-            let original = try await read(requestedId)
-            resolved = try await resolveItem(itemId, in: original, read: read)
-        } else {
-            resolved = nil
-        }
+        let original = try await read(requestedId)
+        guard let itemId else { return original }
+        return try await resolveItem(itemId, in: original, read: read)
+    }
+
+    /// `loaded` with everything the library knows about it.
+    static func surroundings(of loaded: DesktopDocumentRecord, api: DesktopAPI) async throws -> DesktopDocumentContent {
         try Task.checkCancellation()
-        let id = resolved?.document.id ?? requestedId
+        let id = loaded.document.id
         let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
         let path = try "documents/" + pathPart(id)
         // Everything beside the document itself is optional, as on the portal: a list a library
@@ -127,11 +175,7 @@ enum DesktopDocumentLoader {
             let reply: Status = try await api.request("GET", "status")
             return reply.developer == true
         }
-        let loaded: DesktopDocumentRecord
-        if let resolved { loaded = resolved } else { loaded = try await read(id) }
-        var content = DesktopDocumentContent(document: loaded.document)
-        content.deviceName = loaded.deviceName
-        content.streamId = loaded.streamId
+        var content = DesktopDocumentContent(record: loaded)
         content.people = await people ?? []
         content.attachments = await attachments ?? []
         content.dates = await dates ?? []

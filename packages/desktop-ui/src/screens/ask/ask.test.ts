@@ -685,6 +685,14 @@ describe("the sources of an answer", () => {
     expect(kinds("page")).toHaveLength(2);
   });
 
+  it("fill in from what an answer reports as its sources", async () => {
+    await begin();
+    await say("In May.");
+    library.emit("agent.citations.update", { added: [document("reported")], removed: [] });
+    await finish();
+    expect(ui.find("chat-document-reported")).toBeDefined();
+  });
+
   it("follow one line in the colours of their sources, with who said what", async () => {
     await begin("Who is bringing what to the garden party?");
     await say("Maya brings the lanterns, Jamie the salads, and the list has the rest.");
@@ -937,6 +945,28 @@ describe("a stored conversation", () => {
     expect(ui.get("chat-transcript").props.conversation).toBe("c2");
     expect(library.to("POST", "/agent/conversations/c2/seen")).toHaveLength(1);
     expect(app.library.conversations.open).toBe("c2");
+  });
+
+  it("counts as read only while the owner has the window in front of them", async () => {
+    await begin();
+    const looks = () =>
+      library
+        .to("POST", `/agent/conversations/${app.library.conversations.open}/seen`)
+        .map(({ body }) => (body as { viewing: boolean }).viewing);
+    const tell = async (name: "focus" | "visibility", value: boolean): Promise<void> => {
+      ui.runtime.receive({ type: "app", name, value });
+      await ui.settle();
+    };
+    expect(looks()).toEqual([true]);
+    await tell("focus", false);
+    await tell("visibility", false);
+    expect(looks()).toEqual([true, false]);
+    await say("In May.");
+    await finish();
+    expect(looks()).toEqual([true, false]);
+    await tell("visibility", true);
+    await tell("focus", true);
+    expect(looks()).toEqual([true, false, true]);
   });
 
   it("reads earlier messages when the reader reaches the start", async () => {

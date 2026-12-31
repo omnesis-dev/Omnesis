@@ -200,11 +200,11 @@ export class Conversations extends Model {
     this.changed();
   }
 
-  /** The conversation is open, so its answers count as read. */
-  async markSeen(id: string): Promise<void> {
-    if (this.#find(id)?.unread) this.#update(id, { unread: false });
+  /** The owner is looking at the conversation, so its answers count as read, or has stopped looking. */
+  async markSeen(id: string, viewing = true): Promise<void> {
+    if (viewing && this.#find(id)?.unread) this.#update(id, { unread: false });
     await this.#api.send("POST", `/agent/conversations/${pathPart(id)}/seen`, {
-      body: { viewing: true },
+      body: { viewing },
     });
   }
 

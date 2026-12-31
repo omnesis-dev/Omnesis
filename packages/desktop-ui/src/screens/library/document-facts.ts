@@ -172,9 +172,13 @@ const FILE_STATES: Readonly<Record<string, string>> = {
   skipped: "Skipped",
 };
 
-/** Why a file's text can’t be searched. Undefined when it can. */
-export const fileState = (file: ListedFile): string | undefined =>
-  file.extracted ? undefined : (FILE_STATES[file.reason ?? "skipped"] ?? "Not indexed");
+/** Whether a file's text can be searched, on its own when it became a document, and why not. */
+export const fileState = (file: ListedFile, hasDocument: boolean): string =>
+  file.extracted
+    ? hasDocument
+      ? "Indexed"
+      : "Extracted"
+    : (FILE_STATES[file.reason ?? "skipped"] ?? "Not indexed");
 
 export interface DocumentFile {
   readonly listed: ListedFile | undefined;

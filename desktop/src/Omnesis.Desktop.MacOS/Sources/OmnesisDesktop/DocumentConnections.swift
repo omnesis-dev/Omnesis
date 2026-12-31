@@ -71,6 +71,14 @@ struct DesktopDocumentConnections: View {
                 }
             }
         }
+        let wholes = content.wholes
+        if !wholes.isEmpty {
+            group("Part of", hint: "the document this file came with") {
+                ForEach(wholes) { ref in
+                    documentRow(id: ref.targetDocId ?? "", title: ref.targetTitle, sourceId: ref.targetSourceId, extra: nil)
+                }
+            }
+        }
         let linked = content.linkedDocuments
         if !linked.isEmpty {
             group("Links to", hint: "documents this one references") {
@@ -80,9 +88,10 @@ struct DesktopDocumentConnections: View {
                 }
             }
         }
-        if !content.inbound.isEmpty || content.inboundPage?.hasMore == true {
+        let linking = content.linkingDocuments
+        if !linking.isEmpty || content.inboundPage?.hasMore == true {
             group("Linked from", hint: "documents that reference this one") {
-                ForEach(content.inbound) { ref in
+                ForEach(linking) { ref in
                     documentRow(id: ref.sourceDocId, title: ref.sourceTitle, sourceId: ref.sourceSourceId,
                                 extra: Self.relationship(ref.linkType))
                 }
@@ -170,8 +179,7 @@ struct DesktopDocumentConnections: View {
                 navigator?.open(.document(DesktopDocumentSelection(id: child.id, title: child.title, originalURL: nil)))
             } label: { label }
                 .buttonStyle(.plain).foregroundStyle(DesktopTheme.ink)
-        } else if info.reason == "reference-only", let address = info.url, let url = URL(string: address),
-                  DesktopAnswerBlock.allowsLink(url) {
+        } else if info.reason == "reference-only", let address = info.url, let url = ItemAddress.original(address) {
             Link(destination: url) { label }.buttonStyle(.plain).foregroundStyle(DesktopTheme.ink).help(address)
         } else {
             label
@@ -180,7 +188,7 @@ struct DesktopDocumentConnections: View {
 
     @ViewBuilder private func externalRow(_ ref: OutboundRef) -> some View {
         let isAddress = ref.linkType.isEmpty || ref.linkType == "url"
-        if isAddress, let url = URL(string: ref.rawTarget), DesktopAnswerBlock.allowsLink(url) {
+        if isAddress, let url = URL(string: ref.rawTarget), ItemAddress.isFollowed(url) {
             Link(destination: url) {
                 Text(ref.rawTarget).font(DesktopDesignTokens.Typography.secondary).lineLimit(1).truncationMode(.middle)
             }
@@ -272,7 +280,7 @@ struct DesktopDocumentTimeline: View {
         AskTimeline(
             events: events, annotations: AgentTrailAnnotations(), accent: store.sourceArtwork.accent, open: open,
             openSource: { store.open($0) }, context: context, current: documentId,
-            sourceName: { store.sourceIdentity($0).name }, backdrop: DesktopTheme.elevated
+            sourceName: { store.sourceIdentity($0).name }, namesSources: true, backdrop: DesktopTheme.elevated
         )
         .environment(store.sourceArtwork)
         .documentPictures(for: events.compactMap(\.openedDocumentId), context: context)

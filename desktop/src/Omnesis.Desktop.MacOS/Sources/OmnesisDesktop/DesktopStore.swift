@@ -472,6 +472,8 @@ final class DesktopStore {
 
     private(set) var sourcesLoaded = false
     var sources: [DesktopSource] = []
+    /// Documents deleted here, which lists read before that leave out at once.
+    private(set) var deletedDocuments: Set<String> = []
     var sourceRemovals: [DesktopPendingSourceRemoval] = []
     var devices: [DesktopDevice] = []
     var descriptors: [DesktopDescriptor] = []
@@ -1638,6 +1640,10 @@ final class DesktopStore {
             cleaningUpdateInstaller = false
         }
         command(name, params: params)
+    }
+
+    func forgetDocument(_ id: String) {
+        deletedDocuments.insert(id)
     }
 
     /// Opens a web page after checking it is HTTPS (or plain HTTP on this Mac); false if refused.
