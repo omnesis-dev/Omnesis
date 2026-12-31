@@ -86,7 +86,8 @@ final class DesktopAPI: @unchecked Sendable {
         _ method: String,
         _ path: String,
         body: [String: Any]? = nil,
-        expectedRevision: String? = nil
+        expectedRevision: String? = nil,
+        timeout: TimeInterval = 70
     ) async throws
         -> T {
         var request = try authorizedRequest(path, method: method)
@@ -96,7 +97,7 @@ final class DesktopAPI: @unchecked Sendable {
             }
             request.setValue("\"\(expectedRevision)\"", forHTTPHeaderField: "If-Match")
         }
-        request.timeoutInterval = 70
+        request.timeoutInterval = timeout
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

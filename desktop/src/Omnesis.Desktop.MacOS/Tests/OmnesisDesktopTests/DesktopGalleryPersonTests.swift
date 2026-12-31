@@ -62,6 +62,13 @@ final class DesktopGalleryPersonTests: XCTestCase {
         }
     }
 
+    func testDocumentsThatDidNotLoadAreReadAgain() async throws {
+        try await photograph("person-documents-failed", ["GET /people/p1/documents": People.refused]) { page in
+            try await page.shows(id: "person-documents-failure")
+            try await page.reveal("person-documents-failure")
+        }
+    }
+
     func testAPersonWhoIsGoneCanBeAskedForAgain() async throws {
         try await photograph("person-gone", ["GET /people/p1": .status(404, #"{"error":"not_found"}"#)]) { page in
             try await page.shows("This person is no longer in your library.")

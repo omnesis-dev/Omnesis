@@ -203,6 +203,8 @@ struct DesktopSettingsRow<Trailing: View>: View {
     var mark: DesktopProviderMark?
     var value: String?
     var status: (DesktopStatusKind, String)?
+    /// Whether the service the row names cannot read what it receives.
+    var confidential = false
     /// Names the button of a row that opens a page, for tests and assistive tools.
     var identifier: String?
     var open: (() -> Void)?
@@ -234,7 +236,7 @@ struct DesktopSettingsRow<Trailing: View>: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text(title))
-            .accessibilityValue(Text([value, status?.1, detail].compactMap { $0 }.joined(separator: ", ")))
+            .accessibilityValue(Text([confidential ? "Private" : nil, value, status?.1, detail].compactMap { $0 }.joined(separator: ", ")))
             .accessibilityAddTraits(.isButton)
     }
 
@@ -256,6 +258,7 @@ struct DesktopSettingsRow<Trailing: View>: View {
                 }
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
+            if confidential { DesktopPrivateMark() }
             if let value {
                 Text(value).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .lineLimit(1).truncationMode(.middle)
@@ -278,11 +281,12 @@ extension DesktopSettingsRow where Trailing == EmptyView {
         mark: DesktopProviderMark? = nil,
         value: String? = nil,
         status: (DesktopStatusKind, String)? = nil,
+        confidential: Bool = false,
         identifier: String? = nil,
         open: (() -> Void)? = nil
     ) {
         self.init(
-            title: title, detail: detail, symbol: symbol, mark: mark, value: value, status: status,
+            title: title, detail: detail, symbol: symbol, mark: mark, value: value, status: status, confidential: confidential,
             identifier: identifier, open: open, trailing: { EmptyView() }
         )
     }

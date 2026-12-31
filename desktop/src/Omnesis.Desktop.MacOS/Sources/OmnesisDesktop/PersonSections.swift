@@ -11,19 +11,17 @@ struct DesktopPersonMergedIntoCard: View {
     let open: (String, String) -> Void
 
     var body: some View {
-        Group {
-            DesktopStatusCard(
-                kind: .off,
-                title: "Now part of \(person.mergedIntoCanonicalName ?? "another person")",
-                message: "Everything about this identity shows on that person’s page."
-            ) {
-                if let target = person.mergedInto {
-                    Button("Open \(person.mergedIntoCanonicalName ?? "Person")") {
-                        open(target, person.mergedIntoCanonicalName ?? "")
-                    }
-                    .buttonStyle(DesktopButtonStyle(primary: true))
-                    .accessibilityIdentifier("person-merged-into-open")
+        DesktopStatusCard(
+            kind: .off,
+            title: "Now part of \(person.mergedIntoCanonicalName ?? "another person")",
+            message: "Everything about this identity shows on that person’s page."
+        ) {
+            if let target = person.mergedInto {
+                Button("Open \(person.mergedIntoCanonicalName ?? "Person")") {
+                    open(target, person.mergedIntoCanonicalName ?? "")
                 }
+                .buttonStyle(DesktopButtonStyle(primary: true))
+                .accessibilityIdentifier("person-merged-into-open")
             }
         }
         .accessibilityIdentifier("person-merged-into")

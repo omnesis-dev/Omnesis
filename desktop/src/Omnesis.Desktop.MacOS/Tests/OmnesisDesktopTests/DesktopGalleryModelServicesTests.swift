@@ -14,8 +14,8 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
 
     // MARK: Services with a key
 
-    private static func refusal(_ models: [String] = []) -> PortalFixture.Reply {
-        Models.json(["ok": false, "status": "unreachable", "models": models])
+    private static func refusal(_ reason: String = "connect ECONNREFUSED") -> PortalFixture.Reply {
+        Models.json(["ok": false, "status": "unreachable", "models": [String](), "reason": reason])
     }
 
     func testEveryService() async throws {
@@ -44,7 +44,7 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             try await page.press("model-credential-save-claude-key")
             try await page.shows("couldn’t connect Claude")
         }
-        let refused: DesktopGalleryLibrary.Answers = [Self.sealedCheck: Self.refusal()]
+        let refused: DesktopGalleryLibrary.Answers = [Self.sealedCheck: Self.refusal("401 Unauthorized")]
         try await Gallery.photograph("key-refused", Models.answering(), refused) { page, _ in
             try await page.press("ai-provider-more")
             try await page.press("ai-provider-preset-sealed")
@@ -52,6 +52,18 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             try await page.press("model-credential-save-sealed")
             try await page.shows("didn’t accept that key")
         }
+    }
+
+    /// Only a refusal is about the key: a service that does not answer says nothing of it.
+    func testAServiceThatDoesNotAnswer() async throws {
+        try await Gallery.photograph("service-silent", Models.answering(), [Self.sealedCheck: Self.refusal()]) { page, _ in
+            try await self.connectSealed(page)
+            try await page.shows("Sealed AI didn’t answer.")
+        }
+        XCTAssertEqual(DesktopAISettingsModel.failure("HTTP 403"), .keyRefused)
+        XCTAssertEqual(DesktopAISettingsModel.failure("Invalid API key"), .keyRefused)
+        XCTAssertEqual(DesktopAISettingsModel.failure("fetch failed"), .unreachable)
+        XCTAssertEqual(DesktopAISettingsModel.failure(nil), .unreachable)
     }
 
     private static let sealedCheck = "POST /admin/inference/backends/sealed/probe"
@@ -152,6 +164,28 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
         }
     }
 
+    /// A server that does not say which models it has is kept, and the name of one is typed.
+    func testAServerWithoutAList() async throws {
+        let den = Models.server("http://den.example.com:11434/v1", [:])
+        let connected = Models.models(["backends": ["den": den]])
+        let check = "POST /admin/inference/backends/den/verify"
+        try await Gallery.photograph("server-unlisted", connected, [check: Models.json(["supported": true])]) { page, library in
+            try await page.press("model-capability-agent")
+            try await page.type("fictional-7b", into: "model-typed-agent")
+            try await page.shows("This server doesn’t list its models.")
+            try await page.waits(for: "Use") { try page.enabled("model-typed-use-agent") }
+            XCTAssertFalse(library.wasAsked(check))
+        }
+        let adding = try await DesktopGalleryLibrary(Models.usual.merging([
+            Models.overview: Models.answering(),
+            "POST /admin/inference/backends/den/probe": Models.json(["ok": true, "status": "ok", "models": [String]()]),
+        ]) { $1 })
+        let model = try DesktopAISettingsModel(context: XCTUnwrap(adding.store.apiContext))
+        await model.load()
+        try await model.connectServer(name: "den", address: "http://den.example.com:11434", apiKey: "", preset: nil)
+        XCTAssertEqual(Self.changes(adding).count, 1, "The server stays")
+    }
+
     // MARK: Plans
 
     private static let signIn: Models.Json = [
@@ -238,6 +272,15 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
         }
     }
 
+    /// The program on the library's computer that signs in to ChatGPT can be too old for it.
+    func testAnOldChatGPTProgram() async throws {
+        let old = Models.chatGPT().merging(["runtime": ["source": "system", "command": "codex", "supported": false] as Models.Json]) { $1 }
+        try await Gallery.photograph("chatgpt-unsupported", Models.answering(["codex": old])) { page, _ in
+            try await page.press("ai-provider-chatgpt")
+            try await page.shows(id: "chatgpt-unsupported")
+        }
+    }
+
     // MARK: Standing instructions
 
     func testStandingInstructions() async throws {
@@ -268,6 +311,46 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             library.answer("GET /admin/instructions", Models.instructions("Answer in French.", at: 7))
             try await page.press("instructions-save")
             try await page.shows("changed somewhere else")
+        }
+    }
+
+    func testStandingInstructionsThatCannotBeUsed() async throws {
+        try await Gallery.photograph("instructions-unreadable", Models.answering(), [
+            "GET /admin/instructions": .status(500, #"{"error":"unavailable"}"#),
+        ]) { page, _ in
+            try await page.reveal("ai-instructions")
+            try await page.press("ai-instructions")
+            try await page.shows(id: "instructions-retry")
+            XCTAssertFalse(try page.enabled("instructions-editor"), "Nothing can be written over what is there")
+        }
+        let limited = Models.json(["exists": true, "content": "Keep answers short.", "updatedAt": 5, "maxBytes": 24])
+        try await Gallery.photograph("instructions-too-long", Models.answering(), ["GET /admin/instructions": limited], set: { store in
+            store.unsentInstructions = .init(text: "Keep answers short. I live in Lisbon.", saved: "Keep answers short.")
+        }) { page, _ in
+            try await page.reveal("ai-instructions")
+            try await page.press("ai-instructions")
+            try await page.shows("Shorten it by about 13 characters.")
+            XCTAssertFalse(try page.enabled("instructions-save"))
+        }
+        XCTAssertEqual(DesktopStandingInstructionsPage.excess("é", limit: 1), 1, "The library counts bytes")
+        XCTAssertNil(DesktopStandingInstructionsPage.excess("anything", limit: nil))
+    }
+
+    func testClearedInstructionsAreDeleted() async throws {
+        try await Gallery.photograph(
+            "instructions-cleared",
+            Models.answering(),
+            ["DELETE /admin/instructions": .json("{}")],
+            set: { store in
+                store.unsentInstructions = .init(text: " ", saved: "Keep answers short.")
+            }
+        ) { page, library in
+            try await page.reveal("ai-instructions")
+            try await page.press("ai-instructions")
+            try await page.press("instructions-save")
+            try await page.shows("Saved. Omnesis uses these from the next answer.")
+            XCTAssertTrue(library.wasAsked("DELETE /admin/instructions"))
+            XCTAssertFalse(library.wasAsked("PUT /admin/instructions"))
         }
     }
 }

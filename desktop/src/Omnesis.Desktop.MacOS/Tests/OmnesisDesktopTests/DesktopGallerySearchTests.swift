@@ -275,10 +275,21 @@ final class DesktopGallerySearchTests: XCTestCase {
         }
     }
 
+    /// A source chosen without words lists what it holds.
+    func testASourceWithoutWords() async throws {
+        try await photograph("source-only") { page in
+            try await page.press("library-search-sources")
+            try await page.press("search-source-option-notes")
+            try await page.press(titled: "Done")
+            try await page.shows("Results")
+        }
+    }
+
     func testAFailedSearch() async throws {
         try await photograph("search-failed", ["POST /search": .status(500, #"{"error":"unavailable"}"#)]) { page in
             try await search("budget", on: page)
             try await page.shows(id: "library-search-error")
+            try await page.shows(id: "search-retry")
         }
     }
 

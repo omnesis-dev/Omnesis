@@ -23,7 +23,7 @@ struct DesktopPrivacySettingsView: View {
 
     /// Only some assignment kinds carry onHost. Include services for roles that the
     /// Mac cannot edit, too. A configured service may be unavailable or turned off.
-    static func services(_ overview: ModelsOverview) -> [(title: String, detail: String)] {
+    static func services(_ overview: ModelsOverview) -> [(title: String, detail: String, confidential: Bool)] {
         let assignments = overview.inference.assignments
         let visible = DesktopAIRolePresentation.visible(overview).map(\.role)
         let roles = visible + assignments.keys.filter { !visible.contains($0) }.sorted()
@@ -39,9 +39,9 @@ struct DesktopPrivacySettingsView: View {
                 DesktopAIRolePresentation.presentation(for: $0).title
             } ?? "Other AI tasks"
             let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
-            if overview.inference.allowRemoteInference == false { return (title, "\(provider) · Remote AI is off") }
-            if assignment.available == false { return (title, "\(provider) · Unavailable") }
-            return (title, "May send information to \(provider)")
+            if overview.inference.allowRemoteInference == false { return (title, "\(provider) · Remote AI is off", display.confidential) }
+            if assignment.available == false { return (title, "\(provider) · Unavailable", display.confidential) }
+            return (title, "May send information to \(provider)", display.confidential)
         }
     }
 
@@ -64,7 +64,10 @@ struct DesktopPrivacySettingsView: View {
                             ForEach(details, id: \.self) { detail in
                                 if detail != details.first { DesktopRowSeparator() }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(detail).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                                    HStack(spacing: DesktopDesignTokens.Space.small) {
+                                        Text(detail).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                                        if groups[detail, default: []].contains(where: \.confidential) { DesktopPrivateMark() }
+                                    }
                                     Text(groups[detail, default: []].map(\.title).joined(separator: " · "))
                                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                                 }
@@ -92,7 +95,7 @@ struct DesktopPrivacySettingsView: View {
         }
     }
 
-    private func remoteSwitch(_ allowed: Bool, services: [(title: String, detail: String)]) -> some View {
+    private func remoteSwitch(_ allowed: Bool, services: [(title: String, detail: String, confidential: Bool)]) -> some View {
         let shown = choosing ?? allowed
         return DesktopRowGroup {
             DesktopSettingsRow(

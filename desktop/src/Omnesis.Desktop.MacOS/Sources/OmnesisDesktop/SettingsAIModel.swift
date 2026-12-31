@@ -29,6 +29,8 @@ final class DesktopAISettingsModel: Identifiable {
     private var generation = UUID()
     /// When each kind of work last got another model.
     private var chosen: [String: Date] = [:]
+    /// The private models being downloaded for a kind of work, by role.
+    var awaited: [String: DesktopModelChoice] = [:]
     /// How long a model just chosen may take to load before it counts as not responding.
     private static let startLimit: TimeInterval = 60
     /// Called with every fresh overview, so the rest of the app learns about the change.
@@ -50,6 +52,11 @@ final class DesktopAISettingsModel: Identifiable {
         self.roleProviders = roleProviders
         self.imageSearch = imageSearch
         self.imageDescriptions = imageDescriptions
+    }
+
+    /// The services offered for one kind of work alone, whichever it is.
+    var servicesOfOneWork: [ProviderPreset] {
+        roleProviders.sorted { $0.key < $1.key }.flatMap(\.value)
     }
 
     /// The sources whose older pictures can be fetched.
@@ -110,6 +117,7 @@ final class DesktopAISettingsModel: Identifiable {
             credentials = result.1
             loadProblem = nil
             observe(result.0.overview)
+            await useDownloaded()
             await loadPictures()
         } catch is CancellationError {} catch {
             guard generation == mark, context.isCurrent else { return }
@@ -124,18 +132,19 @@ final class DesktopAISettingsModel: Identifiable {
     /// `describeExisting` says whether a model that describes pictures starts with those already kept.
     func apply(_ choice: DesktopModelChoice?, for role: String, describeExisting: Bool? = nil) async throws {
         guard let context else { throw CancellationError() }
+        awaited[role] = nil
         if let choice {
-            if !choice.onHost, overview?.inference.allowRemoteInference != true { try await allowRemoteServices() }
+            let allows = !choice.onHost && overview?.inference.allowRemoteInference != true
             switch choice.apply {
             case .assign(let value):
-                try await context.perform { api in
-                    if let describeExisting {
-                        try await api.admin.assignDescriber(value, describeExisting: describeExisting)
-                    } else {
-                        try await api.admin.assignCapability(role: role, assignment: value)
-                    }
-                }
+                // In one change, so the permission is not left behind when the library refuses the model.
+                var inference: [String: Any] = ["assignments": [role: value]]
+                if allows { inference["allowRemoteInference"] = true }
+                if let describeExisting { inference["imageCaptions"] = ["describeExisting": describeExisting] }
+                // The library shows a model that describes pictures a test picture before it answers.
+                try await context.mutate("PATCH", "admin/config", body: ["inference": inference], timeout: 120)
             case .activate(let id, let catalogRole):
+                if allows { try await allowRemoteServices() }
                 try await context.perform { try await $0.admin.activateModel(catalogId: id, role: catalogRole, capability: role) }
             }
         } else {
@@ -157,6 +166,7 @@ final class DesktopAISettingsModel: Identifiable {
             overview = fresh.overview
             localSetup = fresh.localSetup
             observe(fresh.overview)
+            await useDownloaded()
             if let keys = try? await context.perform({ try await $0.admin.listModelCredentials() }), generation == mark, context.isCurrent {
                 credentials = keys
             }
@@ -248,6 +258,8 @@ final class DesktopAISettingsModel: Identifiable {
     enum ConnectFailure: Error, Equatable {
         /// The service refused the key.
         case keyRefused
+        /// The service did not answer.
+        case unreachable
         /// The key worked but the service offers no model that answers questions.
         case noModels
     }
@@ -263,30 +275,54 @@ final class DesktopAISettingsModel: Identifiable {
         overview?.inference.allowRemoteInference != true && !DesktopModelSelection.isOnHost(address)
     }
 
-    private func allowRemoteServices() async throws {
-        try await context?.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": true]])
+    func allowRemoteServices(_ allowed: Bool = true) async throws {
+        try await context?.mutate("PATCH", "admin/config", body: ["inference": ["allowRemoteInference": allowed]])
+    }
+
+    /// Saves a service with `change`, then has the library reach it. One that does not work and was not there
+    /// before is taken away again, with the permission `allowing` gave it.
+    private func reach(
+        _ key: String, existed: Bool, allowing: Bool, change: @escaping @MainActor (DesktopAPI) async throws -> Void
+    ) async throws
+        -> ProbeResult {
+        guard let context else { throw CancellationError() }
+        if allowing { try await allowRemoteServices() }
+        try await context.perform(change)
+        let probe = try await context.perform { try await $0.admin.probeBackend(key: key) }
+        if !probe.ok, !existed {
+            _ = try? await context.perform { try await $0.admin.removeHttpBackend(key: key) }
+            if allowing { try? await allowRemoteServices(false) }
+        }
+        await reloadAfterWrite()
+        guard probe.ok else { throw Self.failure(probe.reason) }
+        return probe
+    }
+
+    /// Why a service that was reached did not work: only a refusal is about the key.
+    static func failure(_ reason: String?) -> ConnectFailure {
+        let refusal = #"\b40[13]\b|key|auth|forbidden|denied"#
+        return reason?.range(of: refusal, options: [.regularExpression, .caseInsensitive]) == nil ? .unreachable : .keyRefused
+    }
+
+    /// Replaces the key of a connected service, leaving the rest of it as it is.
+    func replaceKey(of key: String, with apiKey: String, allowing: Bool = false) async throws {
+        _ = try await reach(key, existed: true, allowing: allowing) {
+            try await $0.mutate("PATCH", "admin/config", body: ["inference": ["backends": [key: ["apiKey": apiKey]]]])
+        }
     }
 
     /// Connects an OpenAI-compatible service with `apiKey`. Returns the models it offers for answers;
     /// the backend is removed again when the service refuses the key. `allowing` saves the permission
     /// the owner just gave, before the library reaches the service.
     func connect(preset: ProviderPreset, apiKey: String, allowing: Bool = false) async throws -> [String] {
-        guard let context, let url = preset.defaultUrl else { throw CancellationError() }
-        if allowing { try await allowRemoteServices() }
+        guard let url = preset.defaultUrl else { throw CancellationError() }
         let key = overview.flatMap { DesktopAIProviderCatalog.backendKey(for: preset, in: $0) } ?? preset.id
         let existed = overview?.inference.backends[key] != nil
-        try await context.perform {
+        let probe = try await reach(key, existed: existed, allowing: allowing) {
             try await $0.admin.addHttpBackend(NewHttpBackend(
                 key: key, url: url, apiKey: apiKey, apiPathPrefix: preset.apiPathPrefix, preset: preset.id
             ))
         }
-        let probe = try await context.perform { try await $0.admin.probeBackend(key: key) }
-        guard probe.ok else {
-            if !existed { _ = try? await context.perform { try await $0.admin.removeHttpBackend(key: key) } }
-            await reloadAfterWrite()
-            throw ConnectFailure.keyRefused
-        }
-        await reloadAfterWrite()
         let models = DesktopAIProviderCatalog.answerModels(backend: overview?.inference.backends[key], preset: preset)
         let offered = models.isEmpty ? probe.models : models
         guard !offered.isEmpty else { throw ConnectFailure.noModels }
@@ -294,26 +330,21 @@ final class DesktopAISettingsModel: Identifiable {
     }
 
     /// Connects a server whose models the person then chooses for a kind of work; nothing is assigned.
-    /// A server that does not answer is not kept.
+    /// A server that does not answer is not kept; one that lists no models is, since a model's name can be typed.
     func connectServer(name: String, address: String, apiKey: String, preset: ProviderPreset?, allowing: Bool = false) async throws {
-        guard let context else { throw CancellationError() }
-        if allowing { try await allowRemoteServices() }
-        try await context.perform {
+        _ = try await reach(name, existed: false, allowing: allowing) {
             try await $0.admin.addHttpBackend(NewHttpBackend(
                 key: name, url: address, apiKey: apiKey.isEmpty ? nil : apiKey, apiPathPrefix: preset?.apiPathPrefix, preset: preset?.id
             ))
         }
-        let probe = try await context.perform { try await $0.admin.probeBackend(key: name) }
-        if !probe.ok { _ = try? await context.perform { try await $0.admin.removeHttpBackend(key: name) } }
-        await reloadAfterWrite()
-        guard probe.ok else { throw ConnectFailure.keyRefused }
-        guard !probe.models.isEmpty else { throw ConnectFailure.noModels }
     }
 
-    /// Uses `model` from the connected `preset` for answers.
-    func useForAnswers(preset: ProviderPreset, model: String) async throws {
-        guard let overview, let key = DesktopAIProviderCatalog.backendKey(for: preset, in: overview) else { return }
-        let choice = DesktopModelChoice(id: key + "/" + model, title: model, onHost: preset.isLocal, apply: .assign(key + "/" + model))
+    /// Uses `model` of the connected service `key` for answers.
+    func useForAnswers(backend key: String, model: String) async throws {
+        let choice = DesktopModelChoice(
+            id: key + "/" + model, title: model,
+            onHost: DesktopModelSelection.isOnHost(overview?.inference.backends[key]?.url), apply: .assign(key + "/" + model)
+        )
         try await apply(choice, for: "agent")
     }
 
