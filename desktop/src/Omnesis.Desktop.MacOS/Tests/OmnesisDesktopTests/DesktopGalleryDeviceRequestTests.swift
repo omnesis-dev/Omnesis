@@ -105,6 +105,7 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
             "GET /admin/devices": DesktopGalleryDevicesTests.roster(DesktopGalleryDevicesTests.desk),
         ]
         try await Access.photograph("devices-join-" + name, known, at: .devices) { store in
+            store.approvals.features.tailscale = true
             try store.approvals.apply(joinRequests: [Access.decode(DesktopTailscaleJoinRequest.self, Self.computer)])
         } prepare: { page, library in
             try await page.press("tailscale-join-join-1")

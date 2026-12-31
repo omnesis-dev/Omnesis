@@ -186,7 +186,10 @@ struct DesktopDeviceRequestView: View {
             title: "\(request.name) wants to use your library", subtitle: DesktopDeviceRequestCopy.subtitle(request),
             icon: DesktopDeviceRequestCopy.icon(request, size: 34), width: DesktopDesignTokens.Layout.readingWidth
         ) {
-            if let failure { DesktopInlineFailure(message: failure).accessibilityIdentifier("device-request-failure") }
+            // Once it no longer waits there is nothing to try again.
+            if let failure, listed != nil || deciding {
+                DesktopInlineFailure(message: failure).accessibilityIdentifier("device-request-failure")
+            }
             if listed == nil, !deciding {
                 DesktopRequestGoneCard()
             } else {
@@ -371,7 +374,8 @@ struct DesktopTailscaleJoinView: View {
             icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: "desktopcomputer"), size: 34)),
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
-            if let failure { DesktopInlineFailure(message: failure).accessibilityIdentifier("decision-failure") }
+            // Once it no longer waits there is nothing to try again.
+            if let failure, !gone { DesktopInlineFailure(message: failure).accessibilityIdentifier("decision-failure") }
             DesktopFactsCard(items: [("Computer", request.computer), ("Asks through Tailscale as", request.login)]) { EmptyView() }
             if gone {
                 DesktopRequestGoneCard()
