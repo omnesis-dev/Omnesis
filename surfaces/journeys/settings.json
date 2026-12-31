@@ -80,10 +80,15 @@
     "privacy": {
       "title": "Using AI services outside the library's computer, and installation reports",
       "where": {
-        "phones": "no: The phones explain what is reported; the choice is made in the portal or on the library's computer."
+        "phones": "simpler: The switch for AI services stands on the Models page; what is reported is explained, and chosen in the portal or on the library's computer."
       },
       "files": {
         "portal": ["components/telemetry.js"],
+        "ios": [
+          "Omnesis/Transport/OutsideAIServices.swift",
+          "Omnesis/UI/OutsideAIServicesSection.swift"
+        ],
+        "android": ["ui/models/OutsideServices.kt"],
         "macos": ["OmnesisDesktop/DesktopInstallationReporting.swift"],
         "linux-windows": ["screens/settings/privacy.ts", "screens/settings/reports.ts"]
       }

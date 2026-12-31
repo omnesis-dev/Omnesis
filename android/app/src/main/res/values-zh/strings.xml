@@ -2591,4 +2591,13 @@
     <string name="agent_failure_timeout">您的 AI 模型回答用时过长。请重试，或选择其他模型。</string>
     <string name="agent_failure_connection_cut">与您的 AI 模型的连接中断了。请重新提问。</string>
     <string name="agent_failure_other">Omnesis 未能完成此回答。请重新提问。</string>
+    <string name="outside_ai_title">使用资料库所在电脑以外的 AI 服务</string>
+    <string name="outside_ai_on">你选择的服务会收到其工作所需的信息。</string>
+    <string name="outside_ai_off">不会向 AI 服务发送任何内容。需要 AI 服务的工作会被跳过。</string>
+    <string name="outside_ai_section">外部 AI 服务</string>
+    <string name="outside_ai_footer">搜索无需任何 AI 服务即可使用。</string>
+    <string name="outside_ai_confirm_title">要向 AI 服务发送信息吗？</string>
+    <string name="outside_ai_confirm_message">你选择的 AI 服务会从你的资料库中收到其工作所需的信息。</string>
+    <string name="outside_ai_allow">允许</string>
+    <string name="outside_ai_save_failed">Omnesis 无法保存此选择。请重试。</string>
 </resources>

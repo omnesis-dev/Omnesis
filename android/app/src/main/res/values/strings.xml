@@ -2630,4 +2630,13 @@
     <string name="agent_failure_timeout">Your AI model took too long to answer. Try again, or choose another model.</string>
     <string name="agent_failure_connection_cut">The connection to your AI model was cut off. Try asking again.</string>
     <string name="agent_failure_other">Omnesis couldn’t finish this answer. Try asking again.</string>
+    <string name="outside_ai_title">Use AI services outside your library’s computer</string>
+    <string name="outside_ai_on">The services you chose receive what their work needs.</string>
+    <string name="outside_ai_off">Nothing is sent to an AI service. Work that needs one is skipped.</string>
+    <string name="outside_ai_section">External AI services</string>
+    <string name="outside_ai_footer">Search works without any AI service.</string>
+    <string name="outside_ai_confirm_title">Send information to AI services?</string>
+    <string name="outside_ai_confirm_message">The AI services you chose will receive what their work needs from your library.</string>
+    <string name="outside_ai_allow">Allow</string>
+    <string name="outside_ai_save_failed">Omnesis couldn’t save this choice. Try again.</string>
 </resources>

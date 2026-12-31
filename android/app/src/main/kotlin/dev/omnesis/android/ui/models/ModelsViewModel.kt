@@ -67,6 +67,9 @@ class ModelsViewModel @Inject constructor(
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
 
+    private val _outside = MutableStateFlow(OutsideServicesChoice())
+    val outside = _outside.asStateFlow()
+
     /** The capability whose picker sheet is open (null = closed). */
     private val _picker = MutableStateFlow<String?>(null)
     val picker = _picker.asStateFlow()
@@ -215,10 +218,31 @@ class ModelsViewModel @Inject constructor(
         if (generation != overviewGeneration || session.session !== owner) return
         _state.update { current ->
             if (current is Loadable.Content) {
-                Loadable.Content(current.value.copy(inference = current.value.inference.copy(health = fresh.inference.health)))
+                Loadable.Content(current.value.copy(inference = current.value.inference.copy(
+                    health = fresh.inference.health,
+                    allowRemoteInference = fresh.inference.allowRemoteInference,
+                )))
             } else current
         }
         session.refreshStatus()
+    }
+
+    /** Let AI services outside the library's computer receive information, or stop them. */
+    fun allowOutsideServices(allow: Boolean) {
+        if (_outside.value.saving) return
+        _outside.update { OutsideServicesChoice(saving = true) }
+        viewModelScope.launch {
+            val saved = runCatching { session.requireSession().admin.setOutsideAiServices(allow) }
+            saved.onSuccess {
+                _state.update { current ->
+                    if (current is Loadable.Content) {
+                        Loadable.Content(current.value.copy(inference = current.value.inference.copy(allowRemoteInference = allow)))
+                    } else current
+                }
+                refresh()
+            }
+            _outside.update { OutsideServicesChoice(failed = saved.isFailure) }
+        }
     }
 
     /** Start a gateway-side GGUF download for [id], then reload + poll progress. */
