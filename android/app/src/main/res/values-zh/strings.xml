@@ -382,6 +382,12 @@
     <string name="document_access_cannot_read">无法读取</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s：%2$s。%3$s</string>
+    <string name="page_unavailable_person_title">此人已不在你的资料库中</string>
+    <string name="page_unavailable_person_detail">可能已被移除或合并。请在“人物”中重新查找。</string>
+    <string name="page_unavailable_document_title">此文档已不在你的资料库中</string>
+    <string name="page_unavailable_document_detail">它可能已被删除，或其来源已被移除。</string>
+    <string name="page_unavailable_owner_title">只有资料库的所有者可以查看此项</string>
+    <string name="page_unavailable_owner_detail">请在保存资料库的电脑上打开此文档，查看谁可以读取它。</string>
     <string name="document_filter_details_title">过滤详情</string>
     <string name="document_filter_none">无</string>
     <string name="document_filter_not_recorded">未记录</string>

@@ -337,7 +337,8 @@ private struct AskTimelineCard: View {
                 // The space is kept while the system draws the icon, so the title does not move when it arrives.
                 Group {
                     if let icon = DesktopSystemIcons.shared.image(.fileType(type)) {
-                        Image(nsImage: icon).resizable()
+                        // Most file icons are a white sheet: the shadow draws its edge on a light card.
+                        Image(nsImage: icon).resizable().shadow(color: .black.opacity(0.55), radius: 0.6)
                     } else {
                         Color.clear
                     }
@@ -508,8 +509,8 @@ enum AskTimelineFormat {
     }
 
     /// The time of day as this Mac writes it: "08:00" or "8:00 AM".
-    static func time(_ iso: String?) -> String? {
-        date(iso)?.formatted(date: .omitted, time: .shortened)
+    static func time(_ iso: String?, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String? {
+        date(iso)?.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
     }
 
     private static func format(_ pattern: String, _ date: Date) -> String {

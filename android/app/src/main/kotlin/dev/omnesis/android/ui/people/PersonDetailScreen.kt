@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +79,8 @@ import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.PageUnavailable
+import dev.omnesis.android.ui.common.PageUnavailableView
 import dev.omnesis.android.ui.common.annotationsSectionItems
 import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import java.util.Locale
@@ -183,7 +186,9 @@ fun PersonDetailContent(
     ) { padding ->
         when (state) {
             Loadable.Loading -> HeaderLoading(presetName, Modifier.padding(padding))
-            is Loadable.Error -> GatewayErrorView(
+            is Loadable.Error -> PageUnavailable.readingPerson(state.throwable)?.let {
+                PageUnavailableView(it, onBack, Modifier.padding(padding).fillMaxSize())
+            } ?: GatewayErrorView(
                 context = "load this person",
                 error = state.throwable,
                 onRetry = onRetry,

@@ -41,6 +41,11 @@ describe("the time of day", () => {
     expect(new Formats("en-US", "UTC", true).date(evening)).toBe("Mar 2, 2026");
   });
 
+  it("is the time in the system's own zone", () => {
+    expect(new Formats("en-US", "America/New_York", true).time(evening)).toBe("15:55");
+    expect(new Formats("en-US", "America/New_York", false).time(evening)).toMatch(/^0?3:55\sPM$/);
+  });
+
   it("follows the language on a system that does not say", () => {
     expect(new Formats("en-US", "UTC").time(evening)).toMatch(/^8:55\sPM$/);
     expect(new Formats("en-GB", "UTC").time(evening)).toBe("20:55");

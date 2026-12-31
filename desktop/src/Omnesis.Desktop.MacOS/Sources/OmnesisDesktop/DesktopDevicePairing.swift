@@ -423,7 +423,6 @@ struct DesktopCodePairingView: View {
                 DesktopStatusCard(kind: .failed, title: failure) {
                     if repairsHere {
                         Button("Open Setup") {
-                            pairing.closePresentation()
                             store.destination = .setup
                         }.buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("phone-pairing-setup")
                     }

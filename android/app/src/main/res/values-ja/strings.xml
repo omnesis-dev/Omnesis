@@ -382,6 +382,12 @@
     <string name="document_access_cannot_read">閲覧不可</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s。%3$s</string>
+    <string name="page_unavailable_person_title">この人物はライブラリにはもうありません</string>
+    <string name="page_unavailable_person_detail">削除または統合された可能性があります。「人物」でもう一度探してください。</string>
+    <string name="page_unavailable_document_title">このドキュメントはライブラリにはもうありません</string>
+    <string name="page_unavailable_document_detail">削除されたか、ソースが取り除かれた可能性があります。</string>
+    <string name="page_unavailable_owner_title">確認できるのはライブラリの所有者だけです</string>
+    <string name="page_unavailable_owner_detail">誰が読めるかを確認するには、ライブラリを保管しているコンピュータでこのドキュメントを開いてください。</string>
     <string name="document_filter_details_title">フィルターの詳細</string>
     <string name="document_filter_none">なし</string>
     <string name="document_filter_not_recorded">記録なし</string>

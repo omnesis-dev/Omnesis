@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.dto.*
 import dev.omnesis.android.ui.access.*
@@ -193,6 +194,10 @@ class AccessGalleryScreenshotTest {
     fun documentAccessDark() = render("document_access", dark = true) { documentAccess(Loadable.Content(DocumentFixtures.audit)) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h1080dp-xxhdpi")
     fun documentAccessLight() = render("document_access", dark = false) { documentAccess(Loadable.Content(DocumentFixtures.audit)) }
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h600dp-xxhdpi")
+    fun documentAccessOwnerOnlyDark() = render("document_access_owner_only", dark = true) { documentAccess(Loadable.Error(GatewayException.Forbidden())) }
+    @Test @Config(sdk = [34], qualifiers = "w393dp-h600dp-xxhdpi")
+    fun documentAccessOwnerOnlyLight() = render("document_access_owner_only", dark = false) { documentAccess(Loadable.Error(GatewayException.Forbidden())) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h600dp-xxhdpi")
     fun documentAccessLoadingDark() = render("document_access_loading", dark = true) { documentAccess(Loadable.Loading) }
     @Test @Config(sdk = [34], qualifiers = "w393dp-h600dp-xxhdpi")

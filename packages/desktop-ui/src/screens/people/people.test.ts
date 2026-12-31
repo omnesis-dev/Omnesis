@@ -542,12 +542,24 @@ describe("a person", () => {
     expect(ui.get("merge-failed").props.title).toBe("These two could not be merged. Try again.");
   });
 
-  it("says when the person is gone, and tries again after a failure", async () => {
+  it("says when the person is gone, with the way back and nothing to try again", async () => {
     library.on("GET", "/people/p1", () => {
       throw refusal(404);
     });
     const { ui } = await openMaya();
-    expect(ui.get("person-failed").props.title).toBe("This person is no longer in your library.");
+    expect(ui.get("person-gone").props.title).toContain(
+      "This person is no longer in your library.",
+    );
+    expect(ui.find("person-retry")).toBeUndefined();
+    await ui.act("page-unavailable-back");
+    expect(ui.page.props.title).toBe("People");
+  });
+
+  it("tries again after a failure", async () => {
+    library.on("GET", "/people/p1", () => {
+      throw refusal(500);
+    });
+    const { ui } = await openMaya();
     library.on("GET", "/people/p1", record);
     await ui.act("person-retry");
     expect(ui.page.props.title).toBe("Maya Reeves");

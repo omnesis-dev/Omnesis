@@ -41,6 +41,14 @@ extension PreviewSnapshotTests {
         .environment(AppStore.preview())
     }
 
+    func testPagesThatAnotherTryWouldNotChange() {
+        for (reason, name) in zip(PageUnavailable.allCases, ["person-gone", "document-gone", "owner-only"]) {
+            snapshot(page("Maya Reeves") {
+                PageUnavailableView(reason: reason).frame(maxHeight: .infinity)
+            }, name: "20u-page-unavailable-\(name)")
+        }
+    }
+
     func testPeopleSelfCandidate() {
         let offer = SelfCandidate(email: "maya.reeves@example.com")
         snapshot(panel {

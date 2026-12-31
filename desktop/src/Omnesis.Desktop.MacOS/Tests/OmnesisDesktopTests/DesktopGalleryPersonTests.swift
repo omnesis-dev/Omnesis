@@ -69,10 +69,11 @@ final class DesktopGalleryPersonTests: XCTestCase {
         }
     }
 
-    func testAPersonWhoIsGoneCanBeAskedForAgain() async throws {
+    func testAPersonWhoIsGoneOffersTheWayBack() async throws {
         try await photograph("person-gone", ["GET /people/p1": .status(404, #"{"error":"not_found"}"#)]) { page in
             try await page.shows("This person is no longer in your library.")
-            try await page.shows("Try Again")
+            try await page.shows("Go Back")
+            try await page.hides("Try Again")
         }
     }
 

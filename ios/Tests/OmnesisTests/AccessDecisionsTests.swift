@@ -365,6 +365,30 @@ final class AccessDecisionsTests: XCTestCase {
         XCTAssertEqual(inspectorTimestamp("yesterday", timeZone: zone), "yesterday")
     }
 
+    func testTimesFollowTheClockAndTheZoneOfThePhone() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        var clock = Locale.Components(identifier: "en_US")
+        for (cycle, expected) in [(Locale.HourCycle.oneToTwelve, "2:05 PM"), (.zeroToTwentyThree, "14:05")] {
+            clock.hourCycle = cycle
+            let locale = Locale(components: clock)
+            for shown in [
+                inspectorTimestamp("2026-03-14T18:05:00Z", timeZone: zone, locale: locale),
+                TrailTimelineFormat.timeLabel("2026-03-14T18:05:00Z", timeZone: zone, locale: locale),
+            ] {
+                XCTAssertTrue(shown.replacingOccurrences(of: "\u{202F}", with: " ").hasSuffix(expected), shown)
+            }
+        }
+    }
+
+    func testAnswersThatAnotherTryWouldNotChange() {
+        XCTAssertEqual(PageUnavailable(readingPerson: GatewayClient.Error.notFound), .personGone)
+        XCTAssertNil(PageUnavailable(readingPerson: GatewayClient.Error.forbidden))
+        XCTAssertNil(PageUnavailable(readingPerson: URLError(.timedOut)))
+        XCTAssertEqual(PageUnavailable(readingDocumentAccess: GatewayClient.Error.notFound), .documentGone)
+        XCTAssertEqual(PageUnavailable(readingDocumentAccess: GatewayClient.Error.forbidden), .ownerOnly)
+        XCTAssertNil(PageUnavailable(readingDocumentAccess: GatewayClient.Error.serverError(status: 500, body: "")))
+    }
+
     func testAPickerSearchNamesEveryLevelOfATreeWithNamedLevels() {
         let repositories = FilterEditorField(
             field: "extra.repositoryIds",

@@ -220,8 +220,14 @@ final class DesktopAskRenderTests: XCTestCase {
         XCTAssertEqual(AskTimelineFormat.dayKey("2025-09-13T10:10:00.000Z"), "2025-09-13")
         XCTAssertEqual(AskTimelineFormat.dayLabel(nil), "—")
         XCTAssertNil(AskTimelineFormat.time("not a date"))
-        let noon = try XCTUnwrap(DesktopFriendlyDate.parse("2025-09-13T12:00:00Z"))
-        XCTAssertEqual(AskTimelineFormat.time("2025-09-13T12:00:00Z"), noon.formatted(date: .omitted, time: .shortened))
+        // One moment, in a zone away from UTC, on a 12-hour and a 24-hour clock of the same language.
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        var clock = Locale.Components(identifier: "en_US")
+        for (cycle, expected) in [(Locale.HourCycle.oneToTwelve, "2:05 PM"), (.zeroToTwentyThree, "14:05")] {
+            clock.hourCycle = cycle
+            let shown = AskTimelineFormat.time("2026-03-14T18:05:00Z", timeZone: zone, locale: Locale(components: clock))
+            XCTAssertEqual(shown?.replacingOccurrences(of: "\u{202F}", with: " "), expected)
+        }
     }
 
     func testDeepResearchReport() async throws {
