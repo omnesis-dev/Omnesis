@@ -597,6 +597,22 @@ describe("--all", () => {
     expect(status).toBe(0);
   });
 
+  it("reads a file list longer than a megabyte", () => {
+    const { status, out } = scanRepo((root, git) => {
+      writeFileSync(join(root, "notes.md"), "Nothing personal here.\n");
+      git("add", "-A");
+      const blob = execFileSync("git", ["rev-parse", ":notes.md"], { cwd: root, encoding: "utf8" });
+      // Listed but absent from the working tree, so only their names cost anything.
+      const entries = Array.from(
+        { length: 6000 },
+        (_, i) => `100644 ${blob.trim()}\t${"a".repeat(200)}-${i}.md\n`,
+      );
+      execFileSync("git", ["update-index", "--index-info"], { cwd: root, input: entries.join("") });
+    });
+    expect(out).toContain("scanned 1 tracked files");
+    expect(status).toBe(0);
+  });
+
   it("fails when it lists nothing to scan", () => {
     const { status, out } = scanRepo(() => {});
     expect(out).toContain("listed no files to scan");

@@ -561,7 +561,11 @@ function runCli(args) {
 
 function runAll() {
   const allowSets = buildAllowSets();
-  const tracked = execFileSync("git", ["ls-files"], { cwd: REPO_ROOT, encoding: "utf8" })
+  const tracked = execFileSync("git", ["ls-files"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  })
     .split("\n")
     .filter(Boolean);
   const files = tracked.filter((f) => !isGeneratedOrBinaryPath(f));
