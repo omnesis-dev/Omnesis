@@ -296,16 +296,18 @@ struct DesktopAICapabilityRow: View {
         overview.assignmentDisplays[capability.role].flatMap { $0.configured ? $0 : nil }
     }
 
+    private var broken: Bool { capability.brokenModelReason(in: overview) != nil }
+
     private var value: String? {
         if let assigned {
             let model = DesktopAIProviderCatalog.plainModelName(assigned.modelName)
             return model + " · " + DesktopAIProviderCatalog.plainProviderName(assigned.providerLabel)
         }
-        return setup?.setup.settingUp == true ? nil : "Not set up"
+        return broken || setup?.setup.settingUp == true ? nil : "Not set up"
     }
 
     private var status: (DesktopStatusKind, String)? {
-        if capability.unresolvedModelReason(in: overview) != nil { return (.attention, "Unavailable") }
+        if broken { return (.attention, "Unavailable") }
         if starting { return (.working, "Starting") }
         if let assigned { return assigned.available && !failing ? nil : (.attention, "Not responding") }
         return setup?.setup.settingUp == true ? (.working, "Setting up") : nil

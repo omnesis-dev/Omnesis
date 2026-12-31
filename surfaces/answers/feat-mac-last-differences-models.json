@@ -1,6 +1,7 @@
 {
   "journeys": ["models"],
-  "notNeeded": {
-    "linux-windows": "It already asks before outside services are used, keeps the model that answers, and frees the jobs of a service it removes."
+  "owed": {
+    "portal": "Work whose service was removed (an assignment of kind unresolved) reads as not configured. Say that its model is unavailable, with the reason and the way to choose another, as brokenModelReason in ModelSelection.swift and unresolvedReason in ai-choices.ts do. Keep the assignment as it is.",
+    "phones": "Work whose service was removed (an assignment of kind unresolved) reads as not configured, except the work that uses the Agent model by default. Say that its model is unavailable for the rest too, as brokenModelReason in ModelSelection.swift does. Keep the assignment as it is."
   }
 }

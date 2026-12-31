@@ -336,13 +336,11 @@ final class DesktopAISettingsModel: Identifiable {
         await reloadAfterWrite()
     }
 
-    /// Forgets a service, and every choice of one of its models with it.
+    /// Forgets a service. The work its models were chosen for keeps that choice and stops: with no choice
+    /// saved it would go to the model for answers, and so its information to a service nobody chose for it.
     func removeBackend(key: String) async throws {
         guard let context else { throw CancellationError() }
-        var inference: [String: Any] = ["backends": [key: NSNull()]]
-        let roles = (overview?.inference.assignments ?? [:]).filter { $0.value.backendKey == key }.keys
-        if !roles.isEmpty { inference["assignments"] = Dictionary(uniqueKeysWithValues: roles.map { ($0, NSNull()) }) }
-        try await context.mutate("PATCH", "admin/config", body: ["inference": inference])
+        try await context.perform { try await $0.admin.removeHttpBackend(key: key) }
         await reloadAfterWrite()
     }
 
