@@ -98,7 +98,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
         window.setContentSize(NSSize(width: 1080, height: 720))
         window.makeKeyAndOrderFront(nil)
         try await DesktopAccessibilityDriver.materializeOwnedApplication()
-        try await wait { try DesktopAccessibilityDriver.contains("Review this backup", in: hosting) }
+        try await wait { try DesktopAccessibilityDriver.contains("In this backup", in: hosting) }
         let stamp = try XCTUnwrap(flow.preview?.createdAt)
         let formatted = try XCTUnwrap(DesktopSourceText.date(stamp)).formatted(date: .abbreviated, time: .shortened)
         XCTAssertTrue(try DesktopAccessibilityDriver.contains(formatted, in: hosting))
@@ -110,10 +110,10 @@ final class DesktopRestoreFlowTests: XCTestCase {
         try await wait { !store.state.canOpenLibrary }
         // The library's Settings stack disappears while the bridge is still applying the archive.
         hosting.rootView = AnyView(DesktopRootView().environment(store))
-        try await wait { try DesktopAccessibilityDriver.contains("Keep Omnesis open while it checks your library.", in: hosting) }
+        try await wait { try DesktopAccessibilityDriver.contains("Replacing your library", in: hosting) }
         fixture.holdApply = false
         await idle(flow)
-        try await wait { try DesktopAccessibilityDriver.contains("Backup applied", in: hosting) }
+        try await wait { try DesktopAccessibilityDriver.contains("Your backup is in place", in: hosting) }
         XCTAssertEqual(flow.status?.status, .pending)
         XCTAssertFalse(flow.startupVerified)
         XCTAssertFalse(fixture.calls.contains("connect"), "Applying a backup cannot start the library")
@@ -227,7 +227,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
             size: CGSize(width: 720, height: 700)
         ) { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in with your existing Omnesis account.", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect account for restoration", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect My Account", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create an account", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Invitation code or link", in: view))
         }
@@ -255,9 +255,9 @@ final class DesktopRestoreFlowTests: XCTestCase {
             size: CGSize(width: 680, height: 540)
         ) { view in
             try self.assertVisibleStart(in: view)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Choices saved before restoring", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Backup applied", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis still needs to check", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your choices before the restore", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your backup is in place", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Start Omnesis so it can check", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your backup is restored", in: view))
         }
         XCTAssertFalse(flow.startupVerified)
@@ -270,7 +270,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
             name: "restore-committed-account-required",
             size: CGSize(width: 680, height: 540)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect your account before starting", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Connect your account to finish the restore", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.element("restore-start-and-verify", in: view).isAccessibilityEnabled())
         }
         XCTAssertFalse(fixture.calls.contains("connect"))
@@ -292,9 +292,9 @@ final class DesktopRestoreFlowTests: XCTestCase {
             name: "restore-previous-awaiting-startup",
             size: CGSize(width: 720, height: 700)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Previous library recovered", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis still needs to check", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Backup applied", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Your previous library is back in place", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Start Omnesis so it can check", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your backup is in place", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your backup has been applied", in: view))
         }
     }
@@ -446,7 +446,7 @@ final class DesktopRestoreFlowTests: XCTestCase {
                 size: CGSize(width: 720, height: 700)
             ) { view in
                 let choose = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: view).first {
-                    $0.accessibilityLabel() == "Choose another backup…"
+                    $0.accessibilityIdentifier() == "restore-choose"
                 })
                 XCTAssertTrue(choose.isAccessibilityEnabled())
             }

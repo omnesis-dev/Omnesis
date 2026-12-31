@@ -6,7 +6,7 @@ import ServiceManagement
 import SwiftUI
 
 /// The optional guide that turns Safari capture on, one step at a time. Each step ticks itself off
-/// when the app sees it done, and the next appears only then. "Not now" leaves everything as it was
+/// when the app sees it done, and the next appears only then. "Not Now" leaves everything as it was
 /// and is never shown as a problem.
 struct DesktopSafariCaptureGuide: View {
     let capture: DesktopSafariCapture
@@ -45,7 +45,7 @@ struct DesktopSafariCaptureGuide: View {
                 if !progress.skipped {
                     HStack {
                         Spacer()
-                        Button("Not now") {
+                        Button("Not Now") {
                             capture.skip()
                             dismiss?()
                         }

@@ -132,14 +132,15 @@ private struct DesktopAskContent: View {
             .onChange(of: layout.showsReading, initial: true) { composerFocused = layout.showsReading }
             .onChange(of: layout.docked, initial: true) { navigation.sourcesDocked = layout.docked }
             .toolbar {
+                // The system draws these, not the look a page gives its own buttons.
                 ToolbarItemGroup(placement: .primaryAction) {
                     if chat.sidebarRequest == nil, !layout.docked, !engine.citations.isEmpty || !engine.recordCitations.isEmpty {
                         Button("Sources", systemImage: "doc.text.magnifyingglass") { navigation.showsSources.toggle() }
                             .accessibilityIdentifier("chat-evidence").help("Read the documents this conversation cites")
-                            .disabled(chat.opening)
+                            .disabled(chat.opening).buttonStyle(.automatic)
                     }
-                    Button("New conversation", systemImage: "square.and.pencil") { startConversation() }
-                        .accessibilityIdentifier("chat-new").help("New conversation")
+                    Button("New Conversation", systemImage: "square.and.pencil") { startConversation() }
+                        .accessibilityIdentifier("chat-new").help("New Conversation").buttonStyle(.automatic)
                 }
             }
             .onChange(of: DesktopDraftObservation(
@@ -234,7 +235,7 @@ private struct DesktopAskContent: View {
                 .padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
             if chat.hasTranscript {
                 // The stored answers do not say which model wrote each one, so the line names only who answers next.
-                Group {
+                VStack(spacing: 0) {
                     if let model = chat.model, model.configured, model.available { AskModelHeader(model: model, next: true) }
                 }
                 .padding(.top, DesktopDesignTokens.Space.small)
@@ -255,7 +256,7 @@ private struct DesktopAskContent: View {
 
     @ViewBuilder private var emptyState: some View {
         if chat.needsModel {
-            AskChooseModelCard().padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
+            AskChooseModelCard(chosen: chat.model).padding(.horizontal, DesktopDesignTokens.Layout.pageMargin)
                 .padding(.bottom, DesktopDesignTokens.Space.section)
         } else {
             VStack(spacing: 26) {
@@ -341,7 +342,7 @@ private struct DesktopAskContent: View {
             HStack {
                 Spacer()
                 if !followingLatest {
-                    Button("Jump to latest", systemImage: "arrow.down") { scroller.jumpToLatest()
+                    Button("Jump to Latest", systemImage: "arrow.down") { scroller.jumpToLatest()
                     }.buttonStyle(DesktopButtonStyle())
                         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityIdentifier("chat-jump-latest")
@@ -402,7 +403,7 @@ private struct DesktopAskContent: View {
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .accessibilityIdentifier("chat-held-question")
             } else if chat.needsModel, chat.hasTranscript {
-                AskChooseModelCard(compact: true)
+                AskChooseModelCard(chosen: chat.model, compact: true)
             } else if let failure = chat.modelCheckFailure ?? chat.failure {
                 Label(failure, systemImage: "wifi.exclamationmark")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -423,13 +424,15 @@ private struct DesktopAskContent: View {
 /// No AI model can answer yet. One sentence and one way to fix it; Ask notices the new model by itself.
 private struct AskChooseModelCard: View {
     @Environment(DesktopStore.self) private var store
+    let chosen: ModelDisplay?
     var compact = false
 
     var body: some View {
+        let silent = chosen.flatMap(AskModelHeader.notResponding)
         if compact {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 Image(systemName: "sparkles").foregroundStyle(DesktopTheme.accent)
-                Text("Choose an AI model to keep asking. You can still read this conversation.")
+                Text((silent ?? "Choose an AI model to keep asking.") + " You can still read this conversation.")
                     .font(DesktopDesignTokens.Typography.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 button
@@ -442,11 +445,12 @@ private struct AskChooseModelCard: View {
                 Image(systemName: "sparkles").font(.system(size: 26, weight: .medium)).foregroundStyle(DesktopTheme.accent)
                     .frame(width: 56, height: 56).background(DesktopTheme.accent.opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
-                Text("Choose an AI model to get answers")
+                Text(silent == nil ? "Choose an AI model to get answers" : "Omnesis can’t answer right now")
                     .font(DesktopDesignTokens.Typography.pageTitle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("chat-empty-title").accessibilityAddTraits(.isHeader)
                 Text(
-                    "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations."
+                    silent.map { $0 + " Until it does, or you choose another model, you can still search your library and read past conversations." } ??
+                        "Omnesis uses an AI model to answer questions about your information. Until you choose one, you can still search your library and read past conversations."
                 )
                 .font(DesktopDesignTokens.Typography.body).lineSpacing(4).foregroundStyle(DesktopTheme.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 400)
@@ -461,7 +465,7 @@ private struct AskChooseModelCard: View {
     }
 
     private var button: some View {
-        Button("Choose a model") { store.openSettings("ai") }
+        Button("Choose a Model") { store.openSettings("ai") }
             .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("chat-setup-model")
     }
 }
@@ -481,6 +485,17 @@ struct AskModelHeader: View {
         let name = DesktopAIProviderCatalog.plainModelName(model.modelName)
         let who = provider.isEmpty ? name : "\(provider) · \(name)"
         return next ? "Next answer: \(who)" : who
+    }
+
+    /// "gpt-6.2-sol from ChatGPT isn’t responding." for a model that was chosen and does not answer; nil when none was
+    /// chosen, or it answers. A label that only says how the library reaches the model is left out.
+    static func notResponding(_ model: ModelDisplay) -> String? {
+        guard model.configured, !model.available else { return nil }
+        let provider = DesktopAIProviderCatalog.plainProviderName(model.providerLabel)
+        let name = DesktopAIProviderCatalog.plainModelName(model.modelName)
+        if name.isEmpty { return "\(provider.isEmpty ? "The chosen model" : provider) isn’t responding." }
+        let unnamed = ["", "http", "local"].contains(provider.lowercased())
+        return "\(name)\(unnamed ? "" : " from \(provider)") isn’t responding."
     }
 
     var body: some View {
@@ -576,7 +591,7 @@ private struct AskOriginCard: View {
 
 /// Same three layers as the portal's new conversation page, confined to the reading pane.
 private struct AskLandingBackground: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.desktopReduceTransparency) private var reduceTransparency
     @Environment(\.desktopContrast) private var contrast
 
     var body: some View {

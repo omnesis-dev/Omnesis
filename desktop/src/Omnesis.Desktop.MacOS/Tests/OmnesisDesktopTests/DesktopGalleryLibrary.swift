@@ -172,6 +172,12 @@ final class DesktopGalleryLibrary {
      "catalog":[],"installed":[]}
     """
 
+    /// The colours of the sources, where a page draws with them.
+    static let colours: Answers = ["GET /portal/source-meta.json": .json(##"""
+    {"mail":{"accentColor":"#3B82F6"},"notes":{"accentColor":"#F59E0B"},"calendar":{"accentColor":"#EF4444"},
+     "files":{"accentColor":"#10B981"},"messages":{"accentColor":"#A855F7"}}
+    """##)]
+
     /// The answers of a library in which no AI model is chosen.
     static let withoutModel: Answers = [
         "GET /agent/model": .json(#"{"providerId":"","providerLabel":"","modelName":"","available":false,"configured":false}"#),

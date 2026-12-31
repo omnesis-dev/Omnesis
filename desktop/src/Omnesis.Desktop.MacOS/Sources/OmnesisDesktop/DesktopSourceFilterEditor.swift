@@ -132,17 +132,19 @@ struct DesktopSourceFilterEditor: View {
         .onChange(of: draft.ready) { _, ready in if !ready { step = .mode } }
     }
 
-    @ViewBuilder private var modeOptions: some View {
-        Picker("Content to share", selection: $draft.mode) {
-            Text("All content").tag(ScopeFilterMode.all)
-            if draft.ready {
-                Text("Only matching content").tag(ScopeFilterMode.only)
-                Text("Everything except matching content").tag(ScopeFilterMode.except)
-            } else if draft.mode != .all {
-                Text("Keep the saved filter").tag(draft.mode)
-            }
+    private var modeChoices: [DesktopRadioChoice<ScopeFilterMode>] {
+        var choices = [DesktopRadioChoice(value: ScopeFilterMode.all, title: "All content")]
+        if draft.ready {
+            choices.append(DesktopRadioChoice(value: .only, title: "Only matching content"))
+            choices.append(DesktopRadioChoice(value: .except, title: "Everything except matching content"))
+        } else if draft.mode != .all {
+            choices.append(DesktopRadioChoice(value: draft.mode, title: "Keep the saved filter"))
         }
-        .labelsHidden().pickerStyle(.radioGroup)
+        return choices
+    }
+
+    @ViewBuilder private var modeOptions: some View {
+        DesktopRadioGroup(title: "Content to share", selection: $draft.mode, choices: modeChoices)
         .accessibilityIdentifier("source-filter-mode")
         if draft.initial != nil, draft.mode == .all {
             Text("This removes the saved filter. The entire account will be shared.").foregroundStyle(DesktopTheme.warning)

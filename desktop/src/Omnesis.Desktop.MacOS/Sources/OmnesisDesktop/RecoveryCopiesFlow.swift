@@ -14,6 +14,8 @@ final class DesktopRecoveryCopiesFlow {
     private(set) var catalog: DesktopRecoveryCopiesCatalog?
     private(set) var preview: DesktopRecoveryCleanupPreview?
     private(set) var busy = false
+    /// The list is being read again, which changes nothing.
+    private(set) var refreshing = false
     private(set) var stopping = false
     private(set) var catalogCurrent = true
     private(set) var progress = "Checking recovery copies…"
@@ -32,7 +34,10 @@ final class DesktopRecoveryCopiesFlow {
     func refresh() async {
         guard !busy else { return }
         begin("Checking recovery copies…")
-        defer { busy = false }
+        refreshing = true
+        defer { busy = false
+            refreshing = false
+        }
         do { catalog = try await callCatalog("recoveryCopies")
             catalogCurrent = true
         } catch is CancellationError {} catch { self.error = error.localizedDescription

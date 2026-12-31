@@ -107,7 +107,11 @@ final class DesktopPersonModel {
             await loadDocuments(id: id, cursor: nil, context: context)
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
-            failure = DesktopPlainFailure.message(error, fallback: "This person could not be loaded.")
+            if case .refusal(404, _, _)? = error as? DesktopAPIError {
+                failure = "This person is no longer in your library."
+            } else {
+                failure = DesktopPlainFailure.message(error, fallback: "This person could not be loaded.")
+            }
             loaded = true
         }
     }

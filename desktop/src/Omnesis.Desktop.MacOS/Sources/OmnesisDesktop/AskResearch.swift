@@ -8,7 +8,7 @@ enum AskResearch {
     /// A researcher's state in plain words.
     static func status(_ status: String?, documents: Int) -> String {
         switch status {
-        case "completed", "done": documents == 1 ? "Done · 1 document" : "Done · \(documents) documents"
+        case "complete", "completed", "done": documents == 1 ? "Done · 1 document" : "Done · \(documents) documents"
         case "failed": "Couldn't finish"
         case "budget_exhausted": "Stopped at its limit"
         case "canceled", "cancelled": "Stopped"

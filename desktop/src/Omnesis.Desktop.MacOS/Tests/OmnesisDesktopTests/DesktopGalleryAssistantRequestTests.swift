@@ -27,7 +27,7 @@ final class DesktopGalleryAssistantRequestTests: XCTestCase {
         try await Access.photograph("assistants-" + name, answers(client, origin: origin), at: .approvals) { store in
             try store.approvals.apply(connections: [Access.decode(AccessPendingRequest.self, Access.request(client))])
         } prepare: { page, library in
-            try await page.press("approval-connection-request-1")
+            try await page.press("approval-connection-approval-1")
             try await page.shows("\(client) wants to use your library")
             try await prepare(page, library)
         }

@@ -1,0 +1,16 @@
+{
+  "journeys": [
+    "lifecycle",
+    "lifecycle/backups",
+    "lifecycle/updates",
+    "checklist",
+    "shell/window",
+    "setup",
+    "library",
+    "assistants/levels",
+    "shell"
+  ],
+  "notNeeded": {
+    "linux-windows": "The Mac app takes the layout, wording and button looks these pages already have."
+  }
+}

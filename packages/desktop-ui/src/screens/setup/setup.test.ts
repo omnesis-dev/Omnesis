@@ -506,7 +506,7 @@ describe("setup", () => {
   it("asks for the second sign-in, which lets this computer collect", async () => {
     const { ui } = await open({ phase: "waiting", mode: "joined", pendingSignIn: "collector" });
     expect(ui.text()).toContain("You’ve approved access to your library.");
-    expect(ui.get("resume-library-sign-in")).toBeDefined();
+    expect(ui.get("resume-library-sign-in").props.title).toBe("Continue Sign-In");
   });
 
   it("lets the owner go on without collecting, or leave, before the second sign-in", async () => {

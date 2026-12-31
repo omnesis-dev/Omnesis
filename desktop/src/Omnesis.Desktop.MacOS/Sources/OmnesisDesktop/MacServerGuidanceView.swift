@@ -149,7 +149,7 @@ struct DesktopMacServerGuidanceView: View {
                 DesktopStatusCard(kind: .attention, title: "Open System Settings from the Apple menu", message: "Then follow the steps above.")
             }
             restart
-            Link("Apple’s guide to sleep settings", destination: DesktopMacServerGuidance.appleGuide).desktopButtonLink()
+            Link("Apple’s Guide to Sleep Settings", destination: DesktopMacServerGuidance.appleGuide).desktopButtonLink()
                 .accessibilityIdentifier("mac-server-apple-guide")
         }
     }

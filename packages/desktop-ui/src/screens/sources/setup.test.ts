@@ -1502,6 +1502,7 @@ describe("a source that an app or the browser sends", () => {
     expect(ui.get("source-guide-title").props.text).toBe("Install the phone app");
     expect(ui.text()).toContain("It can only add what it collects.");
     expect(ui.get("source-guide-link-0").props.style).toBe("suggested");
+    expect(ui.get("source-guide-link-0").props.title).toBe("Get the App");
     expect(ui.get("source-guide-pairing").props.text).toBe("Connect the phone");
     expect(ui.text()).toContain("The code works once, for a few minutes.");
     expect(ui.find("inline-pairing-create")).toBeDefined();

@@ -25,7 +25,7 @@ public struct DesktopRecoveryCopySummary: Decodable, Sendable {
     }
 
     public var label: String {
-        let reason = purpose == .update ? "Before an update" : "Before a restoration"
+        let reason = purpose == .update ? "Before an update" : "Before a restore"
         return "Copy \(order.formatted()) · \(reason) · Omnesis \(oldVersion) · \(date?.formatted(date: .abbreviated, time: .shortened) ?? "Date unavailable")"
     }
 }

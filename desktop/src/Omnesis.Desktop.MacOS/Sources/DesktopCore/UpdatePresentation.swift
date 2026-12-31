@@ -95,6 +95,12 @@ public struct DesktopUpdateProgress: Equatable, Sendable {
         }
     }
 
+    /// How far the download is, once its size is known.
+    public var download: (bytes: Int64, total: Int64)? {
+        guard stage == .download, let totalBytes, totalBytes > 0 else { return nil }
+        return (min(bytes ?? 0, totalBytes), totalBytes)
+    }
+
     private static func count(_ value: BridgeValue?) -> Int64? {
         guard case .number(let number)? = value, number >= 0, number < Double(Int64.max) else { return nil }
         return Int64(number)

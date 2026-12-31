@@ -354,6 +354,18 @@ function messageItemFacts(
   };
 }
 
+/** Messages puts one of these in a message's text where each attachment sits. */
+const ATTACHMENT_PLACEHOLDERS = /\uFFFC/g;
+
+/**
+ * The text someone wrote in a message. One sent as attachments alone still
+ * carries a placeholder per attachment for text, which is nobody's words.
+ */
+function writtenText(msg: ParsedIMessage): string {
+  if (msg.attachments.length === 0) return msg.text;
+  return msg.text.replace(ATTACHMENT_PLACEHOLDERS, "").trim() ? msg.text : "";
+}
+
 /**
  * Write what a message says after its speaker: its text, then one line per
  * attachment. The message's words are its text; a voice clip sent without
@@ -361,10 +373,11 @@ function messageItemFacts(
  * transcript beside written text — is part of the message, not of its words.
  */
 function writeMessageWords(writer: ItemWriter, msg: ParsedIMessage): void {
-  let wordsWritten = msg.text.length > 0;
+  const text = writtenText(msg);
+  let wordsWritten = text.length > 0;
   let first = true;
-  if (msg.text) {
-    writer.text(msg.text);
+  if (text) {
+    writer.text(text);
     first = false;
   }
   for (const att of msg.attachments) {
@@ -688,10 +701,11 @@ export function normalizeDayChatParts(
                   if (!msg.isFromMe || msg.isSystemMessage) return [];
                   // Attachment ASR remains searchable, but only original written body
                   // can provide independent vocabulary evidence.
-                  return msg.text
+                  const text = writtenText(msg);
+                  return text
                     ? [
                         {
-                          text: msg.text,
+                          text,
                           recordedAt: msg.date.toISOString(),
                           origin: "written" as const,
                         },

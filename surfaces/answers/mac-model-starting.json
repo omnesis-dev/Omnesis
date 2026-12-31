@@ -1,0 +1,7 @@
+{
+  "journeys": ["models"],
+  "owed": {
+    "portal": "Say that a model just chosen is starting while the library loads it: for its first minute models.js shows it as unavailable.",
+    "phones": "Say that a model just chosen is starting while the library loads it: for its first minute it shows as unavailable (ModelPickerSheet.swift, ui/models)."
+  }
+}

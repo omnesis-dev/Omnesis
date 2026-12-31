@@ -133,7 +133,7 @@ struct DesktopUpdatesView: View {
         case .complete:
             DesktopStatusCard(kind: .ready, title: "Updated to \(update.targetVersion ?? update.currentVersion)", message: "Your library is running on the new version.") {
                 if store.state.canOpenLibrary {
-                    Button("Free up space…") { store.command("updateCleanupPreview") }.disabled(store.busy)
+                    Button("Free Up Space…") { store.command("updateCleanupPreview") }.disabled(store.busy)
                         .accessibilityIdentifier("update-cleanup-preview")
                 }
                 goBackMenu(update)
@@ -146,7 +146,7 @@ struct DesktopUpdatesView: View {
                 message: "Go back to the previous version to keep using your library."
             ) {
                 if update.canGoBack {
-                    Button("Go back…") { confirmGoBack(update) }
+                    Button("Go Back…") { confirmGoBack(update) }
                         .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
                         .accessibilityIdentifier("update-primary")
                 }
@@ -165,7 +165,7 @@ struct DesktopUpdatesView: View {
     private func goBackMenu(_ update: DesktopUpdatePresentation) -> some View {
         if update.canGoBack {
             Menu {
-                Button("Go back to the previous version…") { confirmGoBack(update) }
+                Button("Go Back to the Previous Version…") { confirmGoBack(update) }
             } label: { DesktopMoreIcon().font(.system(size: 16)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .disabled(store.busy)
@@ -176,7 +176,7 @@ struct DesktopUpdatesView: View {
 
     private func confirmGoBack(_ update: DesktopUpdatePresentation) {
         confirmation = Action(
-            command: "updateRestore", title: "Go back",
+            command: "updateRestore", title: "Go Back",
             question: "Go back to Omnesis \(update.currentVersion)?",
             explanation: update.recovery == .resume
                 ? "The previous version will reopen your library. Your data stays in place."
@@ -203,7 +203,7 @@ struct DesktopUpdatesView: View {
                 if let token = cleanup.confirmation {
                     Button("Remove…") {
                         confirmation = Action(
-                            command: "updateCleanup", title: "Remove older files",
+                            command: "updateCleanup", title: "Remove Older Files",
                             question: "Remove older app files?",
                             explanation: "Only older copies of Omnesis are removed. The running version and the previous one stay, and so do your library and backups.",
                             token: token
@@ -211,7 +211,7 @@ struct DesktopUpdatesView: View {
                     }
                     .buttonStyle(DesktopButtonStyle(primary: true)).disabled(store.busy)
                 }
-                Button("Not now") { store.command("updateStatus") }.disabled(store.busy)
+                Button("Not Now") { store.command("updateStatus") }.disabled(store.busy)
             }
             .accessibilityIdentifier("update-cleanup")
         } else {

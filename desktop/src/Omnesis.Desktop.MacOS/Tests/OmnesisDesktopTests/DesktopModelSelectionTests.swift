@@ -265,8 +265,8 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertEqual(groups[0].recommended?.model, "chat", "Only a suggested model is recommended")
         XCTAssertEqual(groups[0].matching(" visiON ").others.map(\.model), ["Vision"])
         XCTAssertTrue(groups[0].matching("embed").choices.isEmpty)
-        XCTAssertEqual(DesktopModelOtherChoices.showTitle(1), "Show 1 other model")
-        XCTAssertEqual(DesktopModelOtherChoices.showTitle(2), "Show 2 other models")
+        XCTAssertEqual(DesktopModelOtherChoices.showTitle(1), "Show 1 Other Model")
+        XCTAssertEqual(DesktopModelOtherChoices.showTitle(2), "Show 2 Other Models")
         XCTAssertEqual(DesktopModelSelection.allChoices(for: "speech-to-speech", overview: overview), [], "No other model can hold a call")
     }
 }

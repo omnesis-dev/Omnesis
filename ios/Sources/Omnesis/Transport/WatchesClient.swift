@@ -206,6 +206,12 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
     /// Why Omnesis itself stopped it, when it did: `drifted` when what it reads
     /// changed. Nil otherwise, and on a gateway that predates the field.
     public let stoppedCause: String?
+    /// Who paused it: `owner` or `agent`. Nil while it runs, when Omnesis
+    /// stopped it, and on a gateway that does not say.
+    public let pausedBy: String?
+    /// The connected app the watch belongs to. Nil for one that wakes nobody
+    /// or wakes a paired device.
+    public let externalAgent: PrivacyExternalAgent?
 
     public init(
         id: String,
@@ -220,7 +226,9 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         instructionsChange: WatchInstructionsChangeRef? = nil,
         label: String? = nil,
         awaitingTaskConfirmation: Bool? = nil,
-        stoppedCause: String? = nil
+        stoppedCause: String? = nil,
+        pausedBy: String? = nil,
+        externalAgent: PrivacyExternalAgent? = nil
     ) {
         self.id = id
         self.name = name
@@ -235,6 +243,35 @@ public struct WatchRecord: Decodable, Equatable, Sendable, Identifiable {
         self.awaitingTaskConfirmation = awaitingTaskConfirmation
         self.label = label
         self.stoppedCause = stoppedCause
+        self.pausedBy = pausedBy
+        self.externalAgent = externalAgent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, status, firings, note, request, delivery, disclosure, verdict, instructionsChange
+        case awaitingTaskConfirmation, label, stoppedCause, pausedBy
+    }
+
+    private enum DisclosureKeys: String, CodingKey { case externalAgent }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        status = try values.decode(String.self, forKey: .status)
+        firings = try values.decode(Int.self, forKey: .firings)
+        note = try values.decodeIfPresent(String.self, forKey: .note)
+        request = try values.decodeIfPresent(String.self, forKey: .request)
+        delivery = try values.decodeIfPresent(String.self, forKey: .delivery)
+        disclosure = try values.decodeIfPresent(WatchDisclosure.self, forKey: .disclosure)
+        verdict = try values.decodeIfPresent(WatchVerdict.self, forKey: .verdict)
+        instructionsChange = try values.decodeIfPresent(WatchInstructionsChangeRef.self, forKey: .instructionsChange)
+        awaitingTaskConfirmation = try values.decodeIfPresent(Bool.self, forKey: .awaitingTaskConfirmation)
+        label = try values.decodeIfPresent(String.self, forKey: .label)
+        stoppedCause = try values.decodeIfPresent(String.self, forKey: .stoppedCause)
+        pausedBy = values.lenient(String.self, forKey: .pausedBy)
+        externalAgent = (try? values.nestedContainer(keyedBy: DisclosureKeys.self, forKey: .disclosure))?
+            .lenient(PrivacyExternalAgent.self, forKey: .externalAgent)
     }
 }
 

@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell", "library", "assistants/levels", "setup"],
+  "notNeeded": {
+    "portal": "Only the look of the Mac app's own buttons, links, strips and update steps; what they do is unchanged.",
+    "ios": "Only the look of the Mac app's own buttons, links, strips and update steps; what they do is unchanged.",
+    "android": "Only the look of the Mac app's own buttons, links, strips and update steps; what they do is unchanged."
+  }
+}

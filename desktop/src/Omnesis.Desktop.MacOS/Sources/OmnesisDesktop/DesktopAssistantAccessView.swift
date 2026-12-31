@@ -203,11 +203,10 @@ struct DesktopAssistantApprovalPicker: View {
                 if approvals.asksInAgentApp {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
                         Text("What to show").font(DesktopDesignTokens.Typography.body.weight(.medium))
-                        Picker("What to show", selection: setting(\.show)) {
-                            Text("The answer, with buttons to share it or not").tag(AccessAgentAppApprovals.Show.answer)
-                            Text("A link to review and approve the answer in Omnesis").tag(AccessAgentAppApprovals.Show.link)
-                        }
-                        .pickerStyle(.radioGroup).labelsHidden()
+                        DesktopRadioGroup(title: "What to show", selection: setting(\.show), choices: [
+                            DesktopRadioChoice(value: .answer, title: "The answer, with buttons to share it or not"),
+                            DesktopRadioChoice(value: .link, title: "A link to review and approve the answer in Omnesis"),
+                        ])
                         .accessibilityIdentifier("assistant-access-approval-show")
                     }
                     .padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
@@ -344,7 +343,7 @@ struct DesktopAssistantPermissionsEditor: View {
             DesktopSection(title: "Which sources") {
                 if both {
                     Toggle("Choose sources separately for asking and reading", isOn: $model.separateSources)
-                        .toggleStyle(.checkbox)
+                        .toggleStyle(.desktopCheckbox)
                         .disabled(model.separateSources && !model.canShareSources)
                         .accessibilityIdentifier("assistant-access-separate-sources")
                 }
@@ -408,6 +407,13 @@ struct DesktopAssistantMoveView: View {
     @State private var selection: Selection?
     @State private var newName = ""
 
+    private var levelChoices: [DesktopRadioChoice<Selection?>] {
+        model.otherLevels.map { level in
+            let assistants = level.connectionCount == 1 ? "1 assistant" : "\(level.connectionCount) assistants"
+            return DesktopRadioChoice(value: .existing(level.id), title: "\(level.name) (\(assistants))")
+        } + [DesktopRadioChoice(value: .newLevel, title: "A new access level")]
+    }
+
     private var chosen: AccessLevelSummary? {
         guard case .existing(let id) = selection else { return nil }
         return model.otherLevels.first { $0.id == id }
@@ -421,14 +427,7 @@ struct DesktopAssistantMoveView: View {
         ) {
             Text("Current level · \(model.connection?.level?.name ?? "Unassigned")")
                 .font(DesktopDesignTokens.Typography.body).foregroundStyle(DesktopTheme.secondary)
-            Picker("Access level", selection: $selection) {
-                ForEach(model.otherLevels) { level in
-                    Text("\(level.name) (\(level.connectionCount == 1 ? "1 assistant" : "\(level.connectionCount) assistants"))")
-                        .tag(Optional(Selection.existing(level.id)))
-                }
-                Text("A new access level").tag(Optional(Selection.newLevel))
-            }
-            .pickerStyle(.radioGroup).labelsHidden()
+            DesktopRadioGroup(title: "Access level", selection: $selection, choices: levelChoices)
             .accessibilityIdentifier("assistant-move-choice")
             if selection == .newLevel {
                 TextField("Access level name", text: $newName).desktopField().frame(maxWidth: 320)

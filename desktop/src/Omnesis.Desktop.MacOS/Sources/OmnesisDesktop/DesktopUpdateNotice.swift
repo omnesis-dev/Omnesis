@@ -24,6 +24,7 @@ struct DesktopUpdateNotice: View {
                 .accessibilityIdentifier("available-update-dismiss")
                 .help("Dismiss this version")
         }
+        .fixedSize()
         .padding(DesktopDesignTokens.Space.regular)
         .foregroundStyle(DesktopTheme.ink)
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))

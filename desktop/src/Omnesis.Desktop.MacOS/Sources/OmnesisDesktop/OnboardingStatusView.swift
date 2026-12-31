@@ -81,24 +81,13 @@ struct DesktopPreparingStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
             if let connected = store.accountConnected { DesktopAccountConnectedNote(progress: connected) }
-            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                if let model = store.state.searchModel, let downloaded = model.downloadedBytes, let total = model.totalBytes, total > 0 {
-                    HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
-                        Text("Downloading search").font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                        Spacer(minLength: 0)
-                        Text("\(Self.size(downloaded)) of \(Self.size(total))").monospacedDigit()
-                            .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    }
-                    ProgressView(value: Double(min(downloaded, total)), total: Double(total))
-                        .accessibilityLabel("Downloading search")
-                } else {
-                    DesktopActivityIndicator("Getting ready…").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                }
+            if let model = store.state.searchModel, let downloaded = model.downloadedBytes, let total = model.totalBytes, total > 0 {
+                DesktopDownloadCard(title: "Downloading search", bytes: downloaded, total: total)
+            } else {
+                DesktopActivityIndicator("Getting ready…").font(DesktopDesignTokens.Typography.secondary)
+                    .foregroundStyle(DesktopTheme.secondary)
+                    .modifier(DesktopProgressSurface())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(DesktopDesignTokens.Space.regular)
-            .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-            .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
             if patient {
                 Text("You can close this window. Omnesis keeps going.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -109,10 +98,6 @@ struct DesktopPreparingStep: View {
             do { try await Task.sleep(for: helpDelay) } catch { return }
             patient = true
         }
-    }
-
-    static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 
@@ -163,7 +148,7 @@ struct DesktopWaitingStep: View {
                     : "Sign in to finish connecting this Mac to your library.")
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: DesktopDesignTokens.Space.medium) {
-                    Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
+                    Button("Continue Sign-In") { store.command("connect", params: ["intent": .string("existing")]) }
                         .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                         .accessibilityIdentifier("resume-library-sign-in")
                     if role == "collector" {
@@ -198,7 +183,7 @@ struct DesktopWaitingStep: View {
                         .foregroundStyle(DesktopTheme.accent))
                 ).accessibilityIdentifier("waiting-disconnected-summary")
                 if store.state.canChangeUnpreparedChoice {
-                    Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                    Button("Change Setup Choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .font(DesktopDesignTokens.Typography.secondary)
                 } else {
                     DesktopLeaveLibraryLink()

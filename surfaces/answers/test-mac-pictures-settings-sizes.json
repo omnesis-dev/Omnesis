@@ -1,0 +1,8 @@
+{
+  "journeys": ["settings/storage", "lifecycle/performance"],
+  "notNeeded": {
+    "linux-windows": "Only names for the fields of the Mac app that hold a size, as the shared pages have them; nothing changes for the owner.",
+    "portal": "Only names for the fields of the Mac app that hold a size; nothing changes for the owner.",
+    "phones": "Only names for the fields of the Mac app that hold a size; nothing changes for the owner."
+  }
+}

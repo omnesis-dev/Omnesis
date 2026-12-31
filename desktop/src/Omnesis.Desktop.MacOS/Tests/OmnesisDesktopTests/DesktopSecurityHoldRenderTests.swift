@@ -34,8 +34,8 @@ final class DesktopSecurityHoldRenderTests: XCTestCase {
                 NavigationStack { page }.environment(DesktopStore.preview()), name: "security-hold-page-" + name, size: size
             ) { hosting in
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(hold.summary, in: hosting))
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy details", in: hosting))
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Go back to automatic approval", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Copy Details", in: hosting))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Go Back to Automatic Approval", in: hosting))
                 for forbidden in ["gateway", "CAA", "relay", "Check Again", "Refresh"] {
                     XCTAssertFalse(try DesktopAccessibilityDriver.contains(forbidden, in: hosting), "\(forbidden) must not reach the page")
                 }

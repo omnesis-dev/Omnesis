@@ -45,17 +45,49 @@ struct DesktopUpdateProgressRow: View {
     @Environment(DesktopStore.self) private var store
 
     var body: some View {
-        HStack(spacing: DesktopDesignTokens.Space.medium) {
-            DesktopActivityIndicator().controlSize(.small)
-            Text(store.updateProgress?.description ?? "Working…")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+        if let download = store.updateProgress?.download {
+            DesktopDownloadCard(title: "Downloading the new version", bytes: download.bytes, total: download.total) { cancel }
                 .accessibilityIdentifier("update-progress")
-            Spacer()
-            if store.updateProgress.map({ [.download, .verify, .prepare].contains($0.stage) }) ?? true {
-                Button("Cancel") { store.command("cancel") }
-                    .accessibilityIdentifier("update-cancel")
+        } else {
+            HStack(spacing: DesktopDesignTokens.Space.medium) {
+                DesktopActivityIndicator().controlSize(.small)
+                Text(store.updateProgress?.description ?? "Working…")
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .accessibilityIdentifier("update-progress")
+                Spacer()
+                cancel
             }
         }
+    }
+
+    @ViewBuilder private var cancel: some View {
+        if store.updateProgress.map({ [.download, .verify, .prepare].contains($0.stage) }) ?? true {
+            Button("Cancel") { store.command("cancel") }
+                .accessibilityIdentifier("update-cancel")
+        }
+    }
+}
+
+/// The whole window while an update leaves nothing else to do, laid out as the setup screens are: the
+/// mark, a title, and what is next.
+struct DesktopUpdateStanding<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                DesktopBrandMark(size: 56).padding(.bottom, DesktopDesignTokens.Space.small)
+                Text(title).font(DesktopDesignTokens.Typography.display).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) { content() }
+        }
+        .frame(maxWidth: DesktopOnboardingView.width, alignment: .leading)
+        .padding(DesktopDesignTokens.Layout.wideMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DesktopTheme.canvas)
+        .navigationTitle("Omnesis")
     }
 }
 

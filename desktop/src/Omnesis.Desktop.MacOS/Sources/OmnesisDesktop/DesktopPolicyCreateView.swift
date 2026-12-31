@@ -82,7 +82,7 @@ struct DesktopPolicyCreateView: View {
                 .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             Spacer()
             if let context = store.apiContext, let valid = DesktopPolicyLimits.validName(name), let templateId {
-                DesktopActionButton(title: "Create policy", workingTitle: "Creating…", primary: true) {
+                DesktopActionButton(title: "Create Policy", workingTitle: "Creating…", primary: true) {
                     try await create(name: valid, templateId: templateId, context: context)
                 }
                 .accessibilityIdentifier("policy-create")

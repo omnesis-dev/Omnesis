@@ -320,12 +320,31 @@ struct DesktopInlineFailure: View {
     }
 }
 
+/// A command to run elsewhere exactly as it is, with a button that copies it.
+struct DesktopCommandCard: View {
+    let command: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: DesktopDesignTokens.Space.regular) {
+            Text(verbatim: command).font(.system(size: 17, design: .monospaced)).textSelection(.enabled)
+                .accessibilityIdentifier(identifier)
+            Spacer()
+            DesktopCopyButton(title: "Copy Command", value: command)
+        }
+        .padding(DesktopDesignTokens.Space.regular)
+        .omnesisCard()
+    }
+}
+
 /// Copies `value` to the clipboard and shows a check for a moment.
 struct DesktopCopyButton: View {
     let title: String
     let value: String
     /// Reads the value out with the title, for a place that offers several.
     var speaksValue = false
+    /// Asks clipboard managers not to keep the value.
+    var secret = false
     @State private var copied = false
 
     var body: some View {
@@ -333,6 +352,7 @@ struct DesktopCopyButton: View {
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(value, forType: .string)
+            if secret { NSPasteboard.general.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")) }
             copied = true
             Task { try? await Task.sleep(for: .seconds(2))
                 copied = false

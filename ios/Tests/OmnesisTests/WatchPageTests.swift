@@ -58,6 +58,34 @@ final class WatchPageTests: XCTestCase {
         )
     }
 
+    func testPageReadsItsDefinitionAndItsHook() throws {
+        let watch = try page("""
+        {"id":"w","name":"invoice-due","status":"active",
+         "dsl":{"watch":{"nl_query":"Tell me when an invoice is due","delivery":{"kind":"omnesis-notify","label":"Invoice due"}}},
+         "delivery":{"grantId":"g1","hook":{"id":"h1","format":"signed","host":"hooks.example.com"}}}
+        """)
+        XCTAssertEqual(
+            watch.definition,
+            WatchDefinition(request: "Tell me when an invoice is due", label: "Invoice due", reaction: "omnesis-notify")
+        )
+        XCTAssertEqual(watch.delivery?.hook?.host, "hooks.example.com")
+        XCTAssertEqual(watch.delivery?.grantId, "g1")
+        XCTAssertNil(try page(#"{"id":"w","dsl":{"watch":{"delivery":null}}}"#).definition?.reaction)
+    }
+
+    func testARowSaysWhoKeepsItAndWhoPausedIt() throws {
+        func row(_ agent: String) throws -> WatchRecord {
+            try decode(WatchRecord.self, """
+            {"id":"w","name":"n","status":"paused","firings":0,"pausedBy":"owner",
+             "disclosure":{"authoredBy":"integration","subscriptionId":"s","status":"active","externalAgent":\(agent)}}
+            """)
+        }
+        let watch = try row(#"{"displayName":"Assistant","source":"principal"}"#)
+        XCTAssertEqual(watch.externalAgent?.displayName, "Assistant")
+        XCTAssertEqual(watch.pausedBy, "owner")
+        XCTAssertNil(try row("7").externalAgent, "An agent this build cannot read does not cost the list its row")
+    }
+
     func testPageFromAGatewayThatSaysAlmostNothing() throws {
         let watch = try page(#"{"id":"w","name":"n","status":"active","delivery":"agent-wake","drift":7,"addedAt":1900000000000}"#)
         XCTAssertNil(watch.delivery)

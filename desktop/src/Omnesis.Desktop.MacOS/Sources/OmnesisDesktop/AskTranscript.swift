@@ -50,7 +50,7 @@ struct AskQuestionBubble: View {
                 ))
                 .contextMenu {
                     Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) }
-                    Button("Edit and resend", systemImage: "pencil") { chat.beginEditing(text) }
+                    Button("Edit and Resend", systemImage: "pencil") { chat.beginEditing(text) }
                         .disabled(chat.sendingFirst)
                 }
         }
