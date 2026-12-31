@@ -564,6 +564,7 @@ test("a fact change during reviewer work prevents both automatic and held releas
           categories: [],
         },
         reviewStage: "initial",
+        approvalAvailable: true,
         candidateAnswer: "Fictional candidate",
         candidateCitations: [],
         watchDisclosure: null,
