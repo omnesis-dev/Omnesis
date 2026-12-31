@@ -1689,6 +1689,13 @@ export function createServer(
   // One experiment gates everything that reads pictures; asked at each use,
   // since the owner switches it while the gateway runs.
   const imageUnderstanding = () => labFeatureEnabled(db, "imageUnderstanding");
+  /** A source's `attachmentPreviews` setting as it applies; undefined when nothing sets it. */
+  const attachmentPreviews = (sourceId: string) =>
+    resolveSourceSettings(opts?.configStore?.get() ?? opts?.config ?? {}, sourceId)
+      .attachmentPreviews;
+  /** Whether any source saves previews of its attachments, or did: those it saved stay. */
+  const keepsAttachmentPreviews = () =>
+    statusCache.listSources.some(({ id }) => attachmentPreviews(String(id)) !== undefined);
   const sourceService = new SourceService({
     db,
     writeGate: w,
@@ -1915,6 +1922,7 @@ export function createServer(
     getWatchCaptureStatus: () => watchRouting.status(),
     getCaptureStatus: () => captureRouting.status(),
     getNoteAgentStatus: opts?.getNoteAgentStatus,
+    keepsAttachmentPreviews,
     getTranscriptionVocabularyEnabled: () =>
       opts?.transcriptionVocabularyService?.enabled() ?? false,
     getDiskUsage: opts?.getDiskUsage,
@@ -2376,12 +2384,15 @@ export function createServer(
           db,
           descriptors: collectorDescriptors,
           imageUnderstanding,
+          attachmentPreviews,
         }),
       })
     : undefined;
   const linkedPreviews: PreviewLookup | undefined = previewService && {
     refsFor: (documentIds) =>
-      imageUnderstanding() ? previewService.refsFor(documentIds) : new Map(),
+      imageUnderstanding() || keepsAttachmentPreviews()
+        ? previewService.refsFor(documentIds)
+        : new Map(),
   };
 
   // Before the document core, whose `/documents/:id` would take `/documents/previews`.

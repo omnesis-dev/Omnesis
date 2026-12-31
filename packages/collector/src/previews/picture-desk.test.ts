@@ -5,7 +5,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { MAX_DOCUMENTS_PER_FILE, PictureDesk, type PictureDeskOptions } from "./picture-desk.js";
+import {
+  MAX_DOCUMENTS_PER_FILE,
+  PictureDesk,
+  type KeptCopies,
+  type PictureDeskOptions,
+} from "./picture-desk.js";
 import { PictureLedger } from "./picture-ledger.js";
 import { PreviewOutbox } from "./preview-outbox.js";
 import type { PictureRendering, PictureShape } from "@omnesis/attachments";
@@ -18,6 +23,8 @@ import type {
 
 const PHOTO: PictureShape = { width: 1600, height: 1200, animated: false };
 const COPY_BYTES = 1000;
+const NOTHING: KeptCopies = { pictures: false, stills: false };
+const EVERYTHING: KeptCopies = { pictures: true, stills: true };
 
 /** Decodes everything to the shape it is told, and counts. */
 function fakeRenderer(answer: PictureShape | "undecodable" | "unavailable" | Error = PHOTO) {
@@ -349,7 +356,7 @@ describe("PictureDesk", () => {
   test("switched off, nothing new is kept and what has a document keeps it", async () => {
     const { desk: pictures, sink, renderer } = desk();
     await pictures.consider(picture("a"));
-    pictures.setSaving(false);
+    pictures.setSaving(NOTHING);
     expect(await pictures.consider(picture("a"))).toBe(true);
     expect(pictures.isDescribed("a")).toBe(true);
     expect(await pictures.consider(picture("b"))).toBe(false);
@@ -359,10 +366,63 @@ describe("PictureDesk", () => {
   });
 
   test("switched off from the start, it leaves nothing on disk", async () => {
-    const { desk: pictures } = desk({ saving: false });
+    const { desk: pictures } = desk({ saving: NOTHING });
     pictures.beginSync(true);
     expect(await pictures.consider(picture("a"))).toBe(false);
     expect(existsSync(ledgerPath)).toBe(false);
+  });
+
+  describe("videos and PDFs", () => {
+    const pdf = (id: string, over: Parameters<typeof picture>[1] = {}) =>
+      picture(id, { mimeType: "application/pdf", ...over });
+
+    test("are kept only when the owner asked for them, whatever holds for pictures", async () => {
+      const { desk: pictures, sink } = desk({ saving: EVERYTHING });
+      expect(await pictures.consider(pdf("a", { read: "text" }))).toBe(false);
+      expect(await pictures.consider(pdf("b", { mimeType: "video/mp4" }))).toBe(true);
+      expect(sink.offers.map((offer) => offer.externalId)).toEqual(["a", "b"]);
+
+      pictures.setSaving({ pictures: true, stills: false });
+      expect(await pictures.consider(pdf("c"))).toBe(false);
+      expect(await pictures.consider(picture("d"))).toBe(true);
+      // The video already has a document, and keeps it.
+      expect(await pictures.consider(pdf("b", { mimeType: "video/mp4" }))).toBe(true);
+      expect(sink.offers.map((offer) => offer.externalId)).toEqual(["a", "b", "d"]);
+    });
+
+    test("are never taken for decoration, however small or often sent", async () => {
+      const { desk: pictures, sink, renderer } = desk({ saving: EVERYTHING });
+      renderer.state.answer = { width: 60, height: 40, animated: false };
+      const ids = Array.from({ length: MAX_DOCUMENTS_PER_FILE + 2 }, (_, n) => `copy-${n}`);
+      for (const id of ids) {
+        expect(await pictures.consider(pdf(id, { fill: 7, bytes: 900, inline: true }))).toBe(true);
+      }
+      expect(sink.offers).toHaveLength(ids.length);
+    });
+
+    test.each(["undecodable", "unavailable"] as const)(
+      "that are %s here get no document, since a preview is all it would be for",
+      async (answer) => {
+        const { desk: pictures, sink, renderer } = desk({ saving: EVERYTHING });
+        renderer.state.answer = answer;
+        expect(await pictures.consider(pdf("a"))).toBe(false);
+        expect(await pictures.consider(pdf("a"))).toBe(false);
+        expect(sink.offers).toHaveLength(0);
+        // A picture is worth one all the same.
+        expect(await pictures.consider(picture("photo"))).toBe(true);
+      },
+    );
+
+    test("stop waiting once the owner turns them off, and pictures go on", async () => {
+      const { desk: pictures, sink } = desk({ saving: EVERYTHING });
+      await pictures.consider(pdf("a"));
+      await pictures.consider(picture("photo"));
+      for (const offer of sink.offers) offer.settle("deferred");
+      await settle();
+      expect(pictures.unsent()).toEqual(["a", "photo"]);
+      pictures.setSaving({ pictures: true, stills: false });
+      expect(pictures.unsent()).toEqual(["photo"]);
+    });
   });
 
   test("a record that cannot be opened costs memory of it, not pictures", async () => {
@@ -404,7 +464,7 @@ describe("PictureDesk", () => {
     });
 
     test("does not matter once small copies are switched off", async () => {
-      const { desk: pictures } = desk({ saving: false });
+      const { desk: pictures } = desk({ saving: NOTHING });
       expect(await pictures.consider(picture("chat/1500/att/photo"))).toBe(false);
     });
 
@@ -430,7 +490,7 @@ describe("PictureDesk", () => {
       sourceId: "acme-chat:maya@example.com",
       providerId: "acme:maya@example.com",
       ledgerPath,
-      saving: true,
+      saving: { pictures: true, stills: false },
     };
     const pictures = outbox.picturesFor(source);
     expect(outbox.picturesFor(source)).toBe(pictures);
@@ -465,7 +525,7 @@ describe("PictureDesk", () => {
       sourceId: "acme-chat:maya@example.com",
       providerId: "acme:maya@example.com",
       ledgerPath,
-      saving: true,
+      saving: { pictures: true, stills: false },
     };
     for (let i = 0; i < 3; i++) {
       const outbox = new PreviewOutbox({
@@ -497,7 +557,7 @@ describe("PictureDesk", () => {
       sourceId: "acme-chat:maya@example.com",
       providerId: "acme:maya@example.com",
       ledgerPath,
-      saving: true,
+      saving: { pictures: true, stills: false },
     };
     const pictures = outbox.picturesFor(source);
     const signal = new AbortController().signal;

@@ -158,6 +158,7 @@ export default defineProvider<ImapContext>({
       unitName: "emails",
       frontier: { vouches: true },
       readsAttachments: true,
+      attachmentPreviews: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       icon: genericImapIcon,
@@ -193,6 +194,7 @@ export default defineProvider<ImapContext>({
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
           includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
         });
         const source = new ImapEmailSource(
           sourceId,

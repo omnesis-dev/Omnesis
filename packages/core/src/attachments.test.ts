@@ -1181,6 +1181,26 @@ describe("the line that stands for a picture", () => {
     );
   });
 
+  test("says what was sent when it is a video or a PDF", () => {
+    const from = { ...sent, isGroup: false, sender: "Maya Reeves" };
+    const line = (mimeType: string) => describeChatPicture({ ...from, mimeType });
+    const when = "sent by Maya Reeves on 2026-03-10 at 09:30";
+    expect(line("video/quicktime")).toBe(`Video ${when}`);
+    expect(line("application/pdf")).toBe(`PDF ${when}`);
+    expect(line("image/heic")).toBe(`Photo ${when}`);
+  });
+
+  test("videos pass a source's type filter only where stills are saved of them", () => {
+    const types = (defaults: Parameters<typeof resolveAttachmentConfig>[1]) =>
+      resolveAttachmentConfig(undefined, defaults).allowedTypes;
+    expect(types({ defaultEnabled: true })).not.toContain("video/mp4");
+    expect(types({ defaultEnabled: true, includeVideoTypes: true })).toContain("video/mp4");
+    expect(
+      resolveAttachmentConfig({ attachmentTypes: ["application/pdf"] }, { includeVideoTypes: true })
+        .allowedTypes,
+    ).toEqual(["application/pdf"]);
+  });
+
   test("on a message names it, its people and its day, leaving out what is unknown", () => {
     const parent = (
       over: Pick<DocumentInput, "sourceCreatedAt" | "metadata"> = {
@@ -1198,6 +1218,7 @@ describe("the line that stands for a picture", () => {
       ...over,
     });
     expect(describeMessagePicture(parent())).toBe('Picture attached to "Garden plans"');
+    expect(describeMessagePicture(parent(), "video/mp4")).toBe('Video attached to "Garden plans"');
     const recipient = (box: string) => ({
       identifiers: [{ kind: "email" as const, value: `${box}@example.org` }],
       role: "recipient" as const,

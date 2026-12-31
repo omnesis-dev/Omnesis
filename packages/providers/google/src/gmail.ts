@@ -2226,7 +2226,7 @@ export class GmailSource {
         : [
             buildMediaAttachmentDocument(mail, filename, {
               ...meta,
-              description: describeMessagePicture(mail),
+              description: describeMessagePicture(mail, meta.mimeType),
             }),
           ],
     );

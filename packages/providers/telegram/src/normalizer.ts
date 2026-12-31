@@ -150,16 +150,18 @@ function formatTime(ts: number): string {
   return new Date(ts * 1000).toTimeString().slice(0, 5);
 }
 
-/** The line that stands for a picture without text; see `describeChatPicture`. */
+/** The line that stands for a picture, video or PDF without text; see `describeChatPicture`. */
 export function describeTelegramPicture(
   m: StoredMessage,
   chat: StoredChat,
   users: ReadonlyMap<number, StoredUser>,
   selfId: number,
+  mimeType: string,
 ): string {
   const fromSelf = m.outgoing || m.senderId === selfId;
   const user = m.senderId !== undefined ? users.get(m.senderId) : undefined;
   return describeChatPicture({
+    mimeType,
     chat: chat.title,
     isGroup: chat.kind !== "private",
     ...(fromSelf ? {} : { sender: personName(user?.displayName) ?? chat.title }),

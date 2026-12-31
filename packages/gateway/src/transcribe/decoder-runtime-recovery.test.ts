@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { resolveFfmpegPath } from "./audio-decode.js";
+import { resolveFfmpegPath } from "@omnesis/attachments";
 
 const execFileAsync = promisify(execFile);
 

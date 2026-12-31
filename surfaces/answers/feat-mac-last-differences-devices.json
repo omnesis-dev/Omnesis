@@ -1,8 +1,0 @@
-{
-  "journeys": ["devices"],
-  "notNeeded": {
-    "portal": "A code to type there comes with the address it is used at, or with a named place for it.",
-    "phones": "A code to type there comes with the address it is used at, or with a named place for it.",
-    "linux-windows": "A code to type there comes with the address it is used at, or with a named place for it."
-  }
-}

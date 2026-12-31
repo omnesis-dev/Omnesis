@@ -24,6 +24,7 @@ import { allDefinitions, extractDescriptors } from "./source-descriptors.js";
 const SCHEDULED = ["syncInterval", "maxAge"];
 const ATTACHMENTS = [
   "extractAttachments",
+  "attachmentPreviews",
   "attachmentTypes",
   "attachmentMaxSizeBytes",
   "attachmentMaxTextLength",
@@ -33,6 +34,7 @@ const ATTACHMENTS = [
 const PICTURES = [
   "extractAttachments",
   "documentPreviews",
+  "attachmentPreviews",
   "describePictures",
   "attachmentTypes",
   "attachmentMaxSizeBytes",
@@ -44,7 +46,8 @@ const EXPECTED: Record<string, string[]> = {
   "apple-calendar": SCHEDULED,
   "apple-call-log": SCHEDULED,
   "apple-contacts": ["syncInterval"],
-  "apple-imessage": [...SCHEDULED, ...PICTURES],
+  // It makes its own previews of its attachments, with a setting of their own.
+  "apple-imessage": [...SCHEDULED, ...PICTURES.filter((name) => name !== "attachmentPreviews")],
   "apple-notes": SCHEDULED,
   "apple-reminders": SCHEDULED,
   "apple-voicemail": SCHEDULED,
@@ -125,6 +128,9 @@ describe("Omnesis's settings for every source", () => {
     // previews only for one that makes them.
     expect(offered.includes("syncInterval")).toBe(isDrivenByHost(descriptor));
     expect(offered.includes("extractAttachments")).toBe(descriptor.readsAttachments === true);
+    expect(offered.includes("attachmentPreviews")).toBe(
+      descriptor.readsAttachments === true && descriptor.documentPreviews !== true,
+    );
     expect(offered.includes("documentPreviews")).toBe(keepsPictureCopies(descriptor, true));
     expect(offered.includes("describePictures")).toBe(keepsPictureCopies(descriptor, true));
     expect(offered.includes("maxAge")).toBe(descriptor.maxAgeApplies !== false);

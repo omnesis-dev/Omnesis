@@ -36,6 +36,7 @@ import {
   deriveAttachmentStableId,
   formatAttachmentMarkers,
   isFileOfContent,
+  isVideoMimeType,
   resolveEffectiveMimeType,
   shouldExtractAttachment,
   toErrorMessage,
@@ -47,7 +48,7 @@ import {
 } from "@omnesis/source-sdk";
 import { TelegramError } from "./client/types.js";
 import { VOICE_NOTE_MAX_BYTES } from "./limits.js";
-import { classifyDownloadFailure, type MediaOutcome } from "./media-retry.js";
+import { classifyDownloadFailure, isVideoKind, type MediaOutcome } from "./media-retry.js";
 import { describeTelegramPicture, telegramPersonIdentifiers } from "./normalizer.js";
 import type {
   AttachmentExtractFn,
@@ -77,14 +78,18 @@ export interface MediaPassDeps {
   extractAttachment?: AttachmentExtractFn;
   /** Where pictures are handed for their small copies; see `SourcePictures`. */
   pictures?: SourcePictures;
+  /** Whether videos are downloaded for the still the host saves of each. */
+  readsVideos?: boolean;
   attachmentConfig: AttachmentExtractionConfig;
 }
 
 /** Which media this page can process, from what the host offers. */
 export function mediaScopeOf(deps: MediaPassDeps, minTs?: number): MediaScope {
+  const attachments = deps.attachmentConfig.enabled && !!deps.extractAttachment;
   return {
     voiceNotes: !!deps.transcribeAudio,
-    attachments: deps.attachmentConfig.enabled && !!deps.extractAttachment,
+    attachments,
+    videos: attachments && deps.readsVideos === true,
     ...(minTs !== undefined ? { minTs } : {}),
   };
 }
@@ -138,20 +143,36 @@ interface AttachmentIdentity {
   externalId: string;
 }
 
-/** The day's photos and documents, each with the document it has or would have. */
+/**
+ * What the day document lists a message's file as, or null when it lists none.
+ * A video counts while videos are read, and once it has been.
+ */
+function listedAs(m: StoredMessage, readsVideos: boolean) {
+  if (!m.media?.fileId) return null;
+  const { kind } = m.media;
+  if (kind === "photo") return { filename: "photo.jpg", mimeType: "image/jpeg" };
+  if (kind === "document") return { filename: "document", mimeType: "application/octet-stream" };
+  if (!isVideoKind(kind) || m.mediaState === undefined) return null;
+  return readsVideos || m.mediaState !== "pending"
+    ? { filename: "video.mp4", mimeType: "video/mp4" }
+    : null;
+}
+
+/** The day's photos, documents and videos, each with the document it has or would have. */
 function* attachmentsOf(
   parentId: string,
   messages: readonly StoredMessage[],
+  readsVideos: boolean,
 ): Generator<[StoredMessage, AttachmentIdentity]> {
   // Seqs depend only on which attachments the day holds, never on how far
   // their processing got, so an id changes only when an earlier twin is deleted.
   const seqByBase = new Map<string, number>();
   for (const m of messages) {
-    const media = m.media;
-    if (!media?.fileId || (media.kind !== "photo" && media.kind !== "document")) continue;
-    const filename = media.fileName ?? (media.kind === "photo" ? "photo.jpg" : "document");
-    const fallbackMime = media.kind === "photo" ? "image/jpeg" : "application/octet-stream";
-    const mimeType = resolveEffectiveMimeType(filename, media.mimeType ?? fallbackMime);
+    const unnamed = listedAs(m, readsVideos);
+    if (!unnamed) continue;
+    const media = m.media!;
+    const filename = media.fileName ?? unnamed.filename;
+    const mimeType = resolveEffectiveMimeType(filename, media.mimeType ?? unnamed.mimeType);
     const size = media.size ?? null;
     const baseId = deriveAttachmentStableId(filename, size, mimeType);
     const seq = seqByBase.get(baseId) ?? 0;
@@ -171,6 +192,10 @@ type Download = { ok: true; data: Uint8Array } | { ok: false; reason: "terminal"
 
 export class MediaPass {
   constructor(private readonly deps: MediaPassDeps) {}
+
+  private attachmentsOf(parentId: string, messages: readonly StoredMessage[]) {
+    return attachmentsOf(parentId, messages, this.deps.readsVideos === true);
+  }
 
   /**
    * Give every voice note of the day its transcript or the reason it has
@@ -242,7 +267,7 @@ export class MediaPass {
   /**
    * The day's attachment documents: every photo and document with a kept
    * extraction, plus the ones extracted now while the budget lasts, and every
-   * picture the host keeps though it held no text. Adds the attachment markers
+   * picture, video or PDF the host keeps though it held no text. Adds the attachment markers
    * and `extra.attachments` to `parent`.
    */
   async extractAttachments(parent: DocumentInput, day: DayContext): Promise<DocumentInput[]> {
@@ -253,7 +278,7 @@ export class MediaPass {
     const docs: DocumentInput[] = [];
     const described: DocumentInput[] = [];
     const published = new Set(day.ledger);
-    for (const [m, identity] of attachmentsOf(parent.externalId, day.messages)) {
+    for (const [m, identity] of this.attachmentsOf(parent.externalId, day.messages)) {
       const { filename, mimeType, size, attachmentId, externalId } = identity;
       const childMeta = childMetaOf(m, identity);
       const info = (reason?: AttachmentInfo["reason"], ownDocument = false): void => {
@@ -273,16 +298,23 @@ export class MediaPass {
       // No text to show: the picture keeps the document it has without any.
       const withoutText = (reason: AttachmentInfo["reason"]): void => {
         // The host's record of pictures can be lost, or no longer lent; a
-        // picture the day was published with and holds no text for was
-        // described too.
+        // picture or video the day was published with and holds no text for
+        // was described too.
         const keeps =
           this.deps.pictures?.isDescribed(externalId) === true ||
-          (published.has(externalId) && isFileOfContent(mimeType, "pictures"));
+          (published.has(externalId) &&
+            (isFileOfContent(mimeType, "pictures") || isVideoMimeType(mimeType)));
         if (keeps) {
           described.push(
             buildMediaAttachmentDocument(parent, filename, {
               ...childMeta,
-              description: describeTelegramPicture(m, day.chat, day.users, this.deps.selfId),
+              description: describeTelegramPicture(
+                m,
+                day.chat,
+                day.users,
+                this.deps.selfId,
+                mimeType,
+              ),
             }),
           );
         }
@@ -381,7 +413,7 @@ export class MediaPass {
 
   /** The messages of a day whose attachment is a picture, or a PDF. */
   wanted(parentId: string, messages: readonly StoredMessage[], content: ResyncContent) {
-    return [...attachmentsOf(parentId, messages)].filter(([, { mimeType }]) =>
+    return [...this.attachmentsOf(parentId, messages)].filter(([, { mimeType }]) =>
       isFileOfContent(mimeType, content),
     );
   }
@@ -433,7 +465,13 @@ export class MediaPass {
       },
     );
     if (describe) {
-      const description = describeTelegramPicture(m, day.chat, day.users, this.deps.selfId);
+      const description = describeTelegramPicture(
+        m,
+        day.chat,
+        day.users,
+        this.deps.selfId,
+        mimeType,
+      );
       return [buildMediaAttachmentDocument(parent, filename, { ...childMeta, description })];
     }
     if (content === "pictures") return [];

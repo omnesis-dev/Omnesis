@@ -13,6 +13,7 @@ import {
 import {
   computeContentHash,
   describeChatPicture,
+  resolveEffectiveMimeType,
   createLogger,
   normalizePhone,
   extractEmailsFromText,
@@ -331,7 +332,7 @@ export function whatsappChatLabel(
 }
 
 /**
- * The line that stands for a picture without text, named as the day document
+ * The line that stands for a picture, video or PDF without text, named as the day document
  * that carries it names its chat and its senders.
  */
 export function describeWhatsAppPicture(
@@ -344,6 +345,7 @@ export function describeWhatsAppPicture(
 ): string {
   const suffix = ` — ${day.date}`;
   return describeChatPicture({
+    mimeType: resolveEffectiveMimeType(msg.media?.filename ?? "", msg.media?.mimetype ?? ""),
     chat: day.title.endsWith(suffix) ? day.title.slice(0, -suffix.length) : day.title,
     isGroup: chat?.isGroup === true,
     ...(msg.fromMe

@@ -49,6 +49,9 @@ const packages = readdirSync(providersRoot)
       name,
       reads: text.some((t) => /\bextractAttachment\b/.test(t)),
       declares: text.some((t) => /\breadsAttachments:\s*true\b/.test(t)),
+      savesPreviews: text.some((t) => /\battachmentPreviews:\s*true\b/.test(t)),
+      makesPreviews: text.some((t) => /\bdocumentPreviews:\s*true\b/.test(t)),
+      handsOver: text.some((t) => /\breadAttachmentWithPicture\b|pictures\?\.consider\b/.test(t)),
       readsContentAlone: text.some((t) => /\bsyncContent\b/.test(t)),
       declaresPasses: text.some((t) => /\bcontentPasses:/.test(t)),
     };
@@ -63,6 +66,21 @@ describe("readsAttachments", () => {
     "%s declares it exactly when it reads attachments",
     (_name, p) => {
       expect(p.declares).toBe(p.reads);
+    },
+  );
+});
+
+/**
+ * A source that reads attachments can save previews of them: it declares
+ * `attachmentPreviews` and hands each file to the host, or makes its own
+ * (`documentPreviews`). Per package, as above.
+ */
+describe("attachmentPreviews", () => {
+  test.each(packages.filter((p) => p.reads).map((p) => [p.name, p] as const))(
+    "%s can save previews of the attachments it reads",
+    (_name, p) => {
+      expect(p.savesPreviews || p.makesPreviews).toBe(true);
+      if (p.savesPreviews) expect(p.handsOver).toBe(true);
     },
   );
 });

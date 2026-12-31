@@ -330,7 +330,7 @@ describe("extractMessage", () => {
     expect(imageMsg!.media?.mediaKeyTimestamp).toBe(1709900000);
   });
 
-  test("does NOT preserve download keys for video (no extractor)", () => {
+  test("preserves download keys for video (needed for its still)", () => {
     const videoMsg = extractMessage(
       makeWAMessage({
         message: {
@@ -338,12 +338,18 @@ describe("extractMessage", () => {
             caption: "Video",
             mimetype: "video/mp4",
             url: "https://mmg.whatsapp.net/vid/abc",
+            directPath: "/v/t62.7161-24/vid",
+            mediaKey: new Uint8Array([1, 2, 3]),
           },
         },
       }),
     );
     expect(videoMsg!.type).toBe("video");
-    expect(videoMsg!.media?.url).toBeUndefined();
+    expect(videoMsg!.media).toMatchObject({
+      url: "https://mmg.whatsapp.net/vid/abc",
+      directPath: "/v/t62.7161-24/vid",
+      mediaKey: "AQID",
+    });
   });
 
   test("preserves download keys for voice notes (needed for transcription)", () => {

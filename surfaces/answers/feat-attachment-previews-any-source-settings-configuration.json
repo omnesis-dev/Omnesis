@@ -1,0 +1,7 @@
+{
+  "journeys": ["settings/configuration"],
+  "notNeeded": {
+    "ios": "Both draw the setting from the gateway's description; the portal alone lists the ones a phone's own source ignores.",
+    "android": "Both draw the setting from the gateway's description; the portal alone lists the ones a phone's own source ignores."
+  }
+}

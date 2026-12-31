@@ -108,7 +108,7 @@ interface DocumentPictures {
     suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean): Map<String, DocumentSummary>
 }
 
-/** Null outside a paired app and while the gateway's Image Understanding is off, where no document shows a picture. */
+/** Null outside a paired app and on a gateway that has no pictures to show (`StatusSnapshot.documentPictures`). */
 val LocalDocumentPictures = staticCompositionLocalOf<DocumentPictures?> { null }
 
 /** Whether documents show their pictures, and rows keep room for them. */

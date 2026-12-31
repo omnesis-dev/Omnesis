@@ -97,6 +97,8 @@ export interface TelegramMessagesSourceOptions {
   extractAttachment?: AttachmentExtractFn;
   /** Where pictures are handed for their small copies; without it none get one. */
   pictures?: SourcePictures;
+  /** Whether videos are downloaded for the still the host saves of each. */
+  readsVideos?: boolean;
   attachmentConfig?: AttachmentExtractionConfig;
   /** Media downloads per page; tests raise it. */
   mediaAttemptsPerPage?: number;
@@ -212,6 +214,7 @@ export class TelegramMessagesSource {
       ...(options.transcribeAudio ? { transcribeAudio: options.transcribeAudio } : {}),
       ...(options.extractAttachment ? { extractAttachment: options.extractAttachment } : {}),
       ...(options.pictures ? { pictures: options.pictures } : {}),
+      readsVideos: options.readsVideos === true,
     };
     this.media = new MediaPass(mediaDeps);
     this.mediaScope = mediaScopeOf(mediaDeps, this.cutoffTs);
@@ -492,7 +495,10 @@ export class TelegramMessagesSource {
     // The retry sweep: re-arm the days of media whose backoff ended, only as
     // many as this page can attempt, for each lane on its own so the most
     // recent photos never displace a voice note.
-    archive.markDueMediaDirty({ ...this.mediaScope, attachments: false }, this.mediaAttempts);
+    archive.markDueMediaDirty(
+      { ...this.mediaScope, attachments: false, videos: false },
+      this.mediaAttempts,
+    );
     archive.markDueMediaDirty({ ...this.mediaScope, voiceNotes: false }, this.mediaAttempts);
 
     // Asked before the archive is drained: what arrives later is the next sync's.

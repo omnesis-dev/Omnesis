@@ -172,6 +172,23 @@ export const STT_AUDIO_TYPES = [
 ];
 
 /**
+ * Video types let through for the still a source saves of each. Added only when
+ * a source's `resolveAttachmentConfig({ includeVideoTypes })` opts in, which
+ * the collector does while the owner has the source save attachment previews.
+ * No text is read from a video, so otherwise none is downloaded.
+ */
+const VIDEO_TYPES = [
+  "video/mp4",
+  "video/quicktime",
+  "video/x-m4v",
+  "video/3gpp",
+  "video/3gpp2",
+  "video/webm",
+  "video/x-matroska",
+  "video/x-msvideo",
+];
+
+/**
  * Default ceiling on the text read from one attachment, in characters. No
  * plain-text file within {@link DEFAULT_MAX_SIZE_BYTES} decodes to more, so
  * only a format that expands as it is read (a compressed spreadsheet, a PDF)
@@ -243,6 +260,14 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   bmp: "image/bmp",
   heic: "image/heic",
   heif: "image/heif",
+  // Video (a still is kept when the source saves attachment previews).
+  mp4: "video/mp4",
+  m4v: "video/x-m4v",
+  mov: "video/quicktime",
+  "3gp": "video/3gpp",
+  webm: "video/webm",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
 };
 
 /**
@@ -402,6 +427,19 @@ export function isPictureMimeType(mimeType: string): boolean {
   return base.startsWith("image/") && base !== "image/svg+xml";
 }
 
+/** Whether a MIME type is a video. */
+export function isVideoMimeType(mimeType: string): boolean {
+  return baseMimeType(mimeType).startsWith("video/");
+}
+
+/**
+ * Whether a file holds no picture of its own but has one to show for it: the
+ * first page of a PDF, the first frame of a video.
+ */
+export function isStillMimeType(mimeType: string): boolean {
+  return isVideoMimeType(mimeType) || isFileOfContent(mimeType, "pdfs");
+}
+
 /**
  * Whether a file is one a resync limited to `content` reads again: a picture
  * made of pixels, or a PDF.
@@ -446,7 +484,7 @@ export function isShownInline(contentId: string | undefined, html: string | unde
 }
 
 /**
- * The line that stands for a picture sent in a chat, when no text was read
+ * The line that stands for a photo, video or PDF sent in a chat, when no text was read
  * from it: who sent it, where and when. A picture the owner sent names the
  * conversation it went to, and one sent to a group names the group.
  */
@@ -458,22 +496,33 @@ export function describeChatPicture(picture: {
   /** The day and the time, as the conversation's own document writes them. */
   date: string;
   time: string;
+  /** What was sent; a photo unless it says otherwise. */
+  mimeType?: string;
 }): string {
-  const { chat, isGroup, sender, date, time } = picture;
+  const { chat, isGroup, sender, date, time, mimeType } = picture;
+  const what = stillKind(mimeType) ?? "Photo";
   const when = `on ${date} at ${time}`;
-  if (sender === undefined) return `Photo sent by you to ${chat} ${when}`;
-  return isGroup ? `Photo sent by ${sender} in ${chat} ${when}` : `Photo sent by ${sender} ${when}`;
+  if (sender === undefined) return `${what} sent by you to ${chat} ${when}`;
+  return isGroup
+    ? `${what} sent by ${sender} in ${chat} ${when}`
+    : `${what} sent by ${sender} ${when}`;
+}
+
+/** What a file whose preview is a still is called in the line that stands for it. */
+function stillKind(mimeType: string | undefined): string | undefined {
+  if (mimeType === undefined || !isStillMimeType(mimeType)) return undefined;
+  return isVideoMimeType(mimeType) ? "Video" : "PDF";
 }
 
 /** Recipients named in a picture's description; the rest are counted. */
 const DESCRIBED_RECIPIENTS = 3;
 
 /**
- * The line that stands for a picture attached to a message, when no text was
- * read from it: which message, who sent it to whom, and the day. Everything
+ * The line that stands for a picture, video or PDF attached to a message, when no
+ * text was read from it: which message, who sent it to whom, and the day. Everything
  * comes from the message's own document, so it reads the same on every sync.
  */
-export function describeMessagePicture(parentDoc: DocumentInput): string {
+export function describeMessagePicture(parentDoc: DocumentInput, mimeType?: string): string {
   const people = parentDoc.metadata.people ?? [];
   const named = (role: PersonMention["role"]): string[] =>
     people
@@ -487,7 +536,7 @@ export function describeMessagePicture(parentDoc: DocumentInput): string {
   const shown = recipients.slice(0, DESCRIBED_RECIPIENTS).join(", ");
   const more = recipients.length - DESCRIBED_RECIPIENTS;
   return [
-    `Picture attached to "${parentDoc.title}"`,
+    `${stillKind(mimeType) ?? "Picture"} attached to "${parentDoc.title}"`,
     sender ? ` sent by ${sender}` : "",
     shown ? ` to ${shown}${more > 0 ? ` and ${more} more` : ""}` : "",
     parentDoc.sourceCreatedAt ? ` on ${parentDoc.sourceCreatedAt.slice(0, 10)}` : "",
@@ -507,6 +556,9 @@ export function describeMessagePicture(parentDoc: DocumentInput): string {
  * into a child doc. The collector sets it for non-conversational sources when
  * the `stt` feature is on (see `source-instantiator.ts`); conversation sources
  * leave it off and transcribe inline instead.
+ *
+ * `defaults.includeVideoTypes` adds video MIME types, for a source that saves
+ * a still of each video.
  */
 export function resolveAttachmentConfig(
   sourceConfig?: {
@@ -515,17 +567,22 @@ export function resolveAttachmentConfig(
     attachmentTypes?: string[];
     attachmentMaxTextLength?: number;
   },
-  defaults?: { defaultEnabled?: boolean; includeAudioTypes?: boolean },
+  defaults?: {
+    defaultEnabled?: boolean;
+    includeAudioTypes?: boolean;
+    includeVideoTypes?: boolean;
+  },
 ): AttachmentExtractionConfig {
   // Image types are in the default allow-set so image / scanned attachments get
   // downloaded and OCR'd. Audio types join when the caller opts in via
   // `includeAudioTypes` (a document source whose audio attachments should be
-  // transcribed). An explicit per-source `attachmentTypes` always wins (the
+  // transcribed), and video types via `includeVideoTypes`. An explicit per-source `attachmentTypes` always wins (the
   // operator opted into an exact set).
   const defaultTypes = [
     ...DEFAULT_ATTACHMENT_TYPES,
     ...OCR_IMAGE_TYPES,
     ...(defaults?.includeAudioTypes ? STT_AUDIO_TYPES : []),
+    ...(defaults?.includeVideoTypes ? VIDEO_TYPES : []),
   ];
 
   return {

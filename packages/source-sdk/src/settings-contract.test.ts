@@ -201,6 +201,24 @@ describe("Omnesis's own settings", () => {
     expect(copies({ pictureCopies: "opt-in" }, false)).toBeUndefined();
   });
 
+  test("previews of attachments are offered where declared, off until turned on", () => {
+    const previews = (subject: Parameters<typeof frameworkSettingsFor>[0], experiment = false) =>
+      frameworkSettingsFor(subject, experiment).find(({ name }) => name === "attachmentPreviews");
+    expect(previews({ readsAttachments: true })).toBeUndefined();
+    expect(previews({ attachmentPreviews: true })).toMatchObject({
+      label: "Save attachment previews",
+      default: false,
+      change: "resync",
+    });
+    const help = (subject: Parameters<typeof frameworkSettingsFor>[0], experiment: boolean) =>
+      previews(subject, experiment)?.help;
+    // Photos have a setting of their own only while the experiment is on.
+    const mail = { attachmentPreviews: true, pictureCopies: true };
+    expect(help(mail, false)).toContain("each photo, video and PDF");
+    expect(help(mail, true)).toContain('Photos follow "Keep small image copies"');
+    expect(help({ attachmentPreviews: true }, true)).toContain("each photo, video and PDF");
+  });
+
   test("a source's own interval is the interval's default", () => {
     const interval = frameworkSettingsFor({ defaultSyncInterval: "12h" }, false).find(
       (setting) => setting.name === "syncInterval",

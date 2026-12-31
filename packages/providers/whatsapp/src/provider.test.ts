@@ -61,6 +61,24 @@ describe("buildMediaDownloadMessage", () => {
     expect(Array.from(audio.mediaKey as Buffer)).toEqual([1, 2, 3]);
   });
 
+  test("reconstructs a videoMessage for a video — NOT a documentMessage", () => {
+    const inner = buildMediaDownloadMessage(
+      base({
+        type: "video",
+        media: {
+          mimetype: "video/mp4",
+          seconds: 5,
+          fileLength: 90_000,
+          directPath: "/v/t62/vid",
+          mediaKey: "AQID",
+        },
+      }),
+    );
+    expect(inner.documentMessage).toBeUndefined();
+    expect(inner.videoMessage).toMatchObject({ mimetype: "video/mp4", directPath: "/v/t62/vid" });
+    expect(Array.from(inner.videoMessage!.mediaKey as Buffer)).toEqual([1, 2, 3]);
+  });
+
   test("reconstructs a documentMessage for a document — NOT an audioMessage", () => {
     const msg = base({
       type: "document",

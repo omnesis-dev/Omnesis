@@ -185,6 +185,13 @@ export interface SourceHost extends ProviderHost {
    */
   readonly includeAudioTypes: boolean;
 
+  /**
+   * Whether video types join this source's attachment allow-list. True only
+   * while the owner has the source save attachment previews; no text is read
+   * from a video, so without them there is nothing to download one for.
+   */
+  readonly includeVideoTypes?: boolean;
+
   /** Analytics access, for a source that declares tables. */
   readonly analytics?: SourceAnalyticsAccess;
 
@@ -203,11 +210,12 @@ export interface SourceHost extends ProviderHost {
   readonly renderPicture?: PictureRenderFn;
 
   /**
-   * Where a source hands over the pictures attached to its items. Present
-   * only for a source that declares `pictureCopies` (or `documentPreviews`),
-   * once the Image Understanding experiment has been on; without it a source
-   * makes no small copy and no document for a picture that held no text.
-   * Once the owner switches the experiment or the source's setting off it keeps
+   * Where a source hands over the pictures, videos and PDFs attached to its
+   * items. Present while the owner has the source save attachment previews
+   * (`attachmentPreviews`), and, for a source that declares `pictureCopies`
+   * (or `documentPreviews`), once the Image Understanding experiment has been
+   * on; without it a source makes no small copy and no document for a file that
+   * held no text. Once the owner switches these off it keeps
    * nothing new, and only the pictures that have such a document already go on
    * having it.
    */
@@ -231,7 +239,7 @@ export type PictureRenderFn = (
   mimeType: string,
 ) => Promise<RenderedDocumentPreview | null>;
 
-/** A picture attached to one of a source's items. */
+/** A picture, video or PDF attached to one of a source's items. */
 export interface AttachedPicture {
   /** The id its document has, or would have. */
   externalId: string;
@@ -253,7 +261,9 @@ export interface AttachedPicture {
  * source: decoration is left out (`isDecorativePicture`), and the same file
  * sent again and again keeps its first few documents only. It makes the small
  * copy of the ones it keeps, and sends it once the page carrying the document
- * is written.
+ * is written. The copy of a video or a PDF is its first frame or page, made
+ * only while the owner has the source save attachment previews; a file it can
+ * make none of gets no document for it.
  */
 export interface SourcePictures {
   /**

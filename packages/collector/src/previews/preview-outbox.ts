@@ -32,7 +32,7 @@
 
 import { createLogger, toErrorMessage } from "@omnesis/core";
 import { PictureRenderer } from "@omnesis/attachments";
-import { PictureDesk } from "./picture-desk.js";
+import { PictureDesk, type KeptCopies } from "./picture-desk.js";
 import type {
   DocumentPreviewOffer,
   DocumentPreviewOutcome,
@@ -69,8 +69,8 @@ export interface PictureSource {
   sourceId: string;
   providerId: string;
   ledgerPath: string;
-  /** Whether the owner's settings keep copies now. */
-  saving: boolean;
+  /** What the owner's settings keep copies of now. */
+  saving: KeptCopies;
   storedDocuments?: (externalIds: readonly string[]) => Promise<readonly string[]>;
 }
 

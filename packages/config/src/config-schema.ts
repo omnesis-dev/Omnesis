@@ -2478,6 +2478,12 @@ const sourceSettings = z
         "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
       )
       .optional(),
+    attachmentPreviews: z
+      .boolean()
+      .describe(
+        "Save a preview image (a thumbnail) of each photo, video and PDF this source reads as an attachment. Default false. Turning it off keeps the previews already saved.",
+      )
+      .optional(),
     describePictures: z
       .boolean()
       .describe(
@@ -4790,6 +4796,7 @@ export const SOURCE_SETTINGS_KEYS = [
   "attachmentTypes",
   "attachmentMaxTextLength",
   "documentPreviews",
+  "attachmentPreviews",
   "describePictures",
   "maxAge",
 ] as const;

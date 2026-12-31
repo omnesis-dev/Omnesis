@@ -198,6 +198,7 @@ export default defineProvider<MicrosoftContext>({
       frontier: { vouches: true },
       catalogRank: 100,
       readsAttachments: true,
+      attachmentPreviews: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [
@@ -234,6 +235,7 @@ export default defineProvider<MicrosoftContext>({
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
           includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
         });
         const source = new OutlookEmailSource(
           (opts) => ctx.provider.getAccessToken(opts),
@@ -262,6 +264,7 @@ export default defineProvider<MicrosoftContext>({
       unitName: "files",
       frontier: { vouches: true },
       readsAttachments: true,
+      attachmentPreviews: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
@@ -312,6 +315,7 @@ export default defineProvider<MicrosoftContext>({
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
           includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
         });
         const source = new OneDriveSource(
           (opts) => ctx.provider.getAccessToken(opts),

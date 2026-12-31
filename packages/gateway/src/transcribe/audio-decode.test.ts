@@ -8,13 +8,12 @@ import { readFileSync, readdirSync, mkdtempSync, writeFileSync, chmodSync, rmSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
+import { resolveFfmpegPath } from "@omnesis/attachments";
 import { inspectWindowsPrivatePathSync } from "@omnesis/core";
 import {
   audioDecoderAvailable,
   decodeToPcm16kMono,
   AudioDecodeError,
-  emulatedFfmpegPath,
-  resolveFfmpegPath,
   needsSeekableInput,
   PCM_SAMPLE_RATE,
 } from "./audio-decode.js";
@@ -730,17 +729,5 @@ test("decoder startup preserves unconfirmed cleanup receipts", async () => {
     });
   } finally {
     launcher.setProcessLauncher(previous);
-  }
-});
-
-test("Windows on ARM takes the x64 ffmpeg beside the package, when it is there", () => {
-  const folder = mkdtempSync(join(tmpdir(), "omnesis-emulated-ffmpeg-"));
-  try {
-    const entry = join(folder, "index.js");
-    expect(emulatedFfmpegPath(entry)).toBeNull();
-    writeFileSync(join(folder, "ffmpeg.exe"), "program");
-    expect(emulatedFfmpegPath(entry)).toBe(join(folder, "ffmpeg.exe"));
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
   }
 });

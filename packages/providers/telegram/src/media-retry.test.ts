@@ -18,9 +18,11 @@ describe("media retry rules", () => {
     expect(downloadRetryDelaySec(MEDIA_MAX_ATTEMPTS)).toBeNull();
   });
 
-  it("downloads only voice notes, photos and documents", () => {
-    expect(["voice", "photo", "document"].every((k) => isProcessableKind(k as never))).toBe(true);
-    for (const kind of ["audio", "video", "video_note", "sticker", "animation"] as const) {
+  it("can download voice notes, photos, documents and videos, and nothing else", () => {
+    for (const kind of ["voice", "photo", "document", "video", "video_note"] as const) {
+      expect(isProcessableKind(kind)).toBe(true);
+    }
+    for (const kind of ["audio", "sticker", "animation"] as const) {
       expect(isProcessableKind(kind)).toBe(false);
     }
   });

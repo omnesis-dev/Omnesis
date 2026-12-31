@@ -67,6 +67,7 @@ export default defineSource({
   },
   unitName: "emails",
   readsAttachments: true,
+  attachmentPreviews: true,
   pictureCopies: true,
   contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
   icon: maildirIcon,
@@ -180,6 +181,7 @@ export default defineSource({
     const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
       defaultEnabled: true,
       includeAudioTypes: host?.includeAudioTypes,
+      includeVideoTypes: host?.includeVideoTypes,
     });
     const source = new MaildirSource({
       sourceId,

@@ -13,7 +13,7 @@ import {
   sourceSavesPreviews,
 } from "./source-host-builder.js";
 import type { GatewayClient } from "@omnesis/source-sdk";
-import type { PictureDesk } from "./previews/picture-desk.js";
+import type { KeptCopies, PictureDesk } from "./previews/picture-desk.js";
 
 function tempConfigDir(): string {
   return mkdtempSync(join(tmpdir(), "omnesis-host-"));
@@ -67,8 +67,39 @@ describe("what a source is lent for its pictures", () => {
     ["copies left to the owner, experiment off", optIn, asked, false, false, "if-kept"],
     ["neither", {}, undefined, true, false, false],
   ] as const)("%s", (_, declared, config, on, declaresPreviews, declaresPictures) => {
-    expect(pictureLending(declared, config, on)).toEqual({ declaresPreviews, declaresPictures });
+    expect(pictureLending(declared, config, on)).toEqual({
+      declaresPreviews,
+      declaresPictures,
+      keptCopies: { pictures: declaresPreviews, stills: false },
+      includeVideoTypes: false,
+    });
   });
+
+  const mail = { pictureCopies: true, attachmentPreviews: true };
+  const files = { attachmentPreviews: true };
+  const wanted = { attachmentPreviews: true };
+  it.each([
+    ["mail, not asked for", mail, undefined, false, "if-kept", false, false],
+    ["mail, turned off again", mail, { attachmentPreviews: false }, false, "if-kept", false, false],
+    ["mail, asked for", mail, wanted, false, true, true, true],
+    ["mail, not asked for, experiment on", mail, undefined, true, true, true, false],
+    ["mail, asked for, experiment on", mail, wanted, true, true, true, true],
+    ["mail, asked for, small copies refused", mail, { ...wanted, ...off }, true, true, false, true],
+    ["files, not asked for", files, undefined, true, "if-kept", false, false],
+    ["files, asked for", files, wanted, false, true, true, true],
+    // Set for every source, it reaches only those that can save them.
+    ["a source that makes its own previews", previews, wanted, false, "if-kept", true, false],
+    ["a source without attachments", {}, wanted, false, false, false, false],
+  ] as const)(
+    "attachment previews: %s",
+    (_, declared, config, on, declaresPictures, pictures, stills) => {
+      expect(pictureLending(declared, config, on)).toMatchObject({
+        declaresPictures,
+        keptCopies: { pictures, stills },
+        includeVideoTypes: stills,
+      });
+    },
+  );
 });
 
 describe("what a source is lent", () => {
@@ -380,12 +411,12 @@ describe("document previews", () => {
   });
 
   it("lends pictures while they are declared, and a renderer only while copies are saved", () => {
-    const desks: Array<{ sourceId: string; saving: boolean; ledgerPath: string }> = [];
+    const desks: Array<{ sourceId: string; saving: KeptCopies; ledgerPath: string }> = [];
     const pictures = { consider: () => Promise.resolve(false), isDescribed: () => false };
     const renderPicture = () => Promise.resolve(null);
     const outbox = {
       ...outboxSpy().outbox,
-      picturesFor: (source: { sourceId: string; saving: boolean; ledgerPath: string }) => {
+      picturesFor: (source: { sourceId: string; saving: KeptCopies; ledgerPath: string }) => {
         desks.push(source);
         return pictures as unknown as PictureDesk;
       },
@@ -411,7 +442,10 @@ describe("document previews", () => {
     expect(switchedOff.pictures).toBe(pictures);
     expect(switchedOff.renderPicture).toBeUndefined();
     expect(switchedOff.previews).toBeUndefined();
-    expect(desks.map((desk) => desk.saving)).toEqual([true, false]);
+    expect(desks.map((desk) => desk.saving)).toEqual([
+      { pictures: true, stills: false },
+      { pictures: false, stills: false },
+    ]);
     expect(desks[0]!.ledgerPath).toBe(
       join("/cfg", "acme", "person@example.com", "pictures-acme-mail.db"),
     );

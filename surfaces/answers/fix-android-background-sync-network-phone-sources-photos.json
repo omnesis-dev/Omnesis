@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/photos"],
-  "notNeeded": {
-    "ios": "Android only: it takes the network from an app whose background work runs outside a system job. iOS background tasks and URLSession are not cut off that way, and the iPhone app schedules none of this work through WorkManager"
-  }
-}

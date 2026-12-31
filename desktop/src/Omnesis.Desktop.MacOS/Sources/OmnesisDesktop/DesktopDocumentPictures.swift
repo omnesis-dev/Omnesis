@@ -19,12 +19,18 @@ extension EnvironmentValues {
 extension DesktopStore {
     /// Whether the owner turned on Image Understanding in Omnesis Lab; false until the library says so.
     var imageUnderstanding: Bool { approvals.features.imageUnderstanding }
+
+    /// Whether documents have pictures for a row to show: Image Understanding is on, or a source saves previews
+    /// of its attachments. False until the library says so.
+    var showsDocumentPictures: Bool {
+        imageUnderstanding || approvals.features.capabilities?.hasAttachmentPreviews == true
+    }
 }
 
 /// Looks up the pictures of a list of documents and hands them to the rows below through the environment, one
 /// request for the whole list. Each document is asked about once; a lookup that failed is repeated when the
-/// list next changes, since the rows read well without it. While Image Understanding is off nothing is asked
-/// and the rows have no pictures.
+/// list next changes, since the rows read well without it. While the library has no pictures to show nothing is
+/// asked and the rows have none.
 private struct DesktopDocumentPicturesModifier: ViewModifier {
     @Environment(DesktopStore.self) private var store: DesktopStore?
     @Environment(\.documentPictures) private var given
@@ -35,7 +41,7 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
     @State private var asked: Set<String> = []
 
     func body(content: Content) -> some View {
-        let shown = store?.imageUnderstanding == true
+        let shown = store?.showsDocumentPictures == true
         return content
             .environment(\.documentPictures, shown ? given.merging(found) : DocumentPictures())
             // Not tied to the view's task: a document that arrives while a lookup runs must not cancel it.
@@ -59,13 +65,13 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
     }
 }
 
-/// Hands the rows below the pictures their list already came with, while Image Understanding is on.
+/// Hands the rows below the pictures their list already came with, while the library has pictures to show.
 private struct DesktopKnownPicturesModifier: ViewModifier {
     @Environment(DesktopStore.self) private var store: DesktopStore?
     let known: DocumentPictures
 
     func body(content: Content) -> some View {
-        content.environment(\.documentPictures, store?.imageUnderstanding == true ? known : DocumentPictures())
+        content.environment(\.documentPictures, store?.showsDocumentPictures == true ? known : DocumentPictures())
     }
 }
 

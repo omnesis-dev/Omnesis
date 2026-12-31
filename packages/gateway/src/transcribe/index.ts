@@ -50,5 +50,5 @@ export type { HttpTranscriberOptions } from "./http-transcriber.js";
 export { SyntheticTranscriber } from "./synthetic-transcriber.js";
 export { loadTranscriberFromResolved } from "./loader.js";
 export type { LoadTranscriberDeps } from "./loader.js";
-export { decodeToPcm16kMono, resolveFfmpegPath, AudioDecodeError } from "./audio-decode.js";
+export { decodeToPcm16kMono, AudioDecodeError } from "./audio-decode.js";
 export type { AudioDecoder } from "./audio-decode.js";

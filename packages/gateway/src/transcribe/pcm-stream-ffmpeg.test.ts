@@ -7,13 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { MAX_TRANSCRIBE_AUDIO_BYTES } from "@omnesis/core";
+import { resolveFfmpegPath } from "@omnesis/attachments";
 import {
   directProcessLauncher,
   HostedProcessLauncher,
   processLauncher,
   setProcessLauncher,
 } from "../process-launcher/index.js";
-import { resolveFfmpegPath, PCM_SAMPLE_RATE } from "./audio-decode.js";
+import { PCM_SAMPLE_RATE } from "./audio-decode.js";
 import { decodePcmChunks } from "./pcm-stream.js";
 import { MAX_CHUNK_SAMPLES } from "./chunks.js";
 import { HttpTranscriber } from "./http-transcriber.js";

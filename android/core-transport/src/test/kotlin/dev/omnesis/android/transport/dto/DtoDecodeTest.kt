@@ -42,6 +42,15 @@ class DtoDecodeTest {
         assertFalse(selected.labAvailable)
     }
 
+    @Test fun documents_have_pictures_with_image_understanding_or_saved_attachment_previews() {
+        fun shown(status: String) = OmnesisJson.decodeFromString<StatusSnapshot>(status).documentPictures
+        assertTrue(shown("""{"lab":{"imageUnderstanding":true}}"""))
+        assertTrue(shown("""{"capabilities":{"attachmentPreviews":{"min":1,"max":1}}}"""))
+        assertFalse(shown("""{"capabilities":{"attachmentPreviews":{"min":2,"max":2}}}"""))
+        assertFalse(shown("""{"lab":{"imageUnderstanding":false},"capabilities":{"modelPending":{"min":1,"max":1}}}"""))
+        assertFalse(shown("{}"))
+    }
+
     @Test fun image_understanding_is_on_only_where_the_gateway_says_so() {
         fun on(status: String) = OmnesisJson.decodeFromString<StatusSnapshot>(status).effectiveLabFlags.imageUnderstanding
         assertTrue(on("""{"lab":{"imageUnderstanding":true}}"""))

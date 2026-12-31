@@ -19,9 +19,10 @@
  * no thumbnail.
  */
 
-import { chmod, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { drawWithQuickLook } from "@omnesis/core";
 import {
   THUMBNAIL_TOOL_TIMEOUT_MS,
   ThumbnailTimeoutError,
@@ -64,12 +65,11 @@ export async function renderNativeThumbnail(
     await chmod(dir, 0o700);
     let source = filePath;
     if (kind !== "image") {
-      await run("qlmanage", ["-t", "-s", String(THUMBNAIL_SIZE), "-o", dir, filePath], {
-        timeoutMs,
-      });
-      const rendered = (await readdir(dir)).find((name) => name.toLowerCase().endsWith(".png"));
-      if (!rendered) return null;
-      source = join(dir, rendered);
+      const drawn = await drawWithQuickLook(filePath, dir, THUMBNAIL_SIZE, (command, args) =>
+        run(command, args, { timeoutMs }),
+      );
+      if (!drawn) return null;
+      source = drawn;
     }
     // Always with `--out`: without it sips rewrites its input in place, and
     // the input is the user's own file in the Messages library.

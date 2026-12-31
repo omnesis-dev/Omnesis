@@ -608,6 +608,9 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
   /** See `SourceDefinition.documentPreviews`. */
   documentPreviews?: boolean;
 
+  /** See `SourceDefinition.attachmentPreviews`. */
+  attachmentPreviews?: boolean;
+
   /** See `SourceDefinition.pictureCopies`. */
   pictureCopies?: boolean | "opt-in";
 
@@ -808,6 +811,12 @@ export interface SerializedDescriptor {
    */
   documentPreviews?: boolean;
   /**
+   * Present and true only for a source that can save previews of its
+   * attachments once the owner asks. The setting is offered, and such an
+   * upload accepted, only where it is. See `SourceDefinition.attachmentPreviews`.
+   */
+  attachmentPreviews?: boolean;
+  /**
    * Present only for a source that keeps small copies of its pictures, which
    * counts while Image Understanding is on: `true`, or `"opt-in"` when the
    * owner has to turn them on. See `SourceDefinition.pictureCopies`.
@@ -924,6 +933,7 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     widgetOrigins: d.widgetOrigins,
     conversational: d.conversational ?? false,
     ...(d.documentPreviews === true ? { documentPreviews: true } : {}),
+    ...(d.attachmentPreviews === true ? { attachmentPreviews: true } : {}),
     ...(d.pictureCopies ? { pictureCopies: d.pictureCopies } : {}),
     readsAttachments: d.readsAttachments === true,
     ...(d.resyncContents?.length ? { resyncContents: d.resyncContents } : {}),

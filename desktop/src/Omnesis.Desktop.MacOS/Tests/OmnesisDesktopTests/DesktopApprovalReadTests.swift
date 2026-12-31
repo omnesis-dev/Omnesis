@@ -165,6 +165,20 @@ final class DesktopApprovalReadTests: XCTestCase {
         }
     }
 
+    func testRowsShowPicturesOnceASourceSavesPreviewsOfItsAttachments() throws {
+        let store = DesktopStore.preview()
+        for (status, expected) in [
+            ("{}", false), (#"{"lab":{"imageUnderstanding":true}}"#, true),
+            (#"{"capabilities":{"attachmentPreviews":{"min":1,"max":1}}}"#, true),
+            (#"{"capabilities":{"attachmentPreviews":{"min":2,"max":2}}}"#, false),
+        ] {
+            store.approvals.features = try DesktopApprovalFeatures(
+                JSONDecoder().decode(DesktopApprovalFeatures.Status.self, from: Data(status.utf8))
+            )
+            XCTAssertEqual(store.showsDocumentPictures, expected, status)
+        }
+    }
+
     func testASignalReadsOnlyItsTopic() async throws {
         ApprovalLibraryProtocol.serve(library(watches: true, tailscale: true))
         let center = DesktopApprovalCenter()

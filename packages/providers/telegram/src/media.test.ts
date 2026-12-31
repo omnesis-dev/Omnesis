@@ -411,6 +411,70 @@ describe("pictures no text was read from", () => {
   });
 });
 
+describe("videos", () => {
+  const video = (fileId: string): TgMediaRef => ({
+    kind: "video",
+    fileId,
+    mimeType: "video/mp4",
+    size: 64,
+    durationSec: 5,
+    isViewOnce: false,
+  });
+  const children = (pages: SyncResult<TelegramSyncCursor>[]) =>
+    [...latestDocs(pages).values()].filter((d) => d.metadata.documentType === "attachment");
+  const reading = {
+    extractAttachment: echoExtractor(),
+    readsVideos: true,
+    attachmentConfig: resolveAttachmentConfig(undefined, {
+      defaultEnabled: true,
+      includeVideoTypes: true,
+    }),
+  };
+
+  it("stay placeholders, never downloaded, unless the source reads them", async () => {
+    const pictures = fakePictures();
+    const r = await mediaRig(
+      [from(1, T0, video("v1"))],
+      { v1: "frames" },
+      { extractAttachment: echoExtractor(), pictures },
+    );
+    const { pages } = await syncAll(r.source, null);
+    expect(children(pages)).toEqual([]);
+    expect(dayDoc(pages).metadata.extra?.attachments).toBeUndefined();
+    expect(pictures.considered).toEqual([]);
+    expect(downloads(r)).toBe(0);
+  });
+
+  it("get a document saying what they are once read, and keep it when turned off again", async () => {
+    const pictures = fakePictures();
+    const r = await mediaRig(
+      [from(1, T0, video("v1"))],
+      { v1: "frames" },
+      { ...reading, pictures },
+    );
+    const boot = await syncAll(r.source, null);
+    const [child] = children(boot.pages);
+    expect(child!.title).toBe("video.mp4");
+    expect(child!.content).toMatch(/^Video sent by Jamie Lopez on 2026-03-10 at /u);
+    expect(pictures.considered).toEqual([
+      expect.objectContaining({ externalId: child!.externalId, mimeType: "video/mp4" }),
+    ]);
+
+    r.remake({ extractAttachment: echoExtractor(), readsVideos: false, pictures });
+    r.sim.pushNew(CHAT.id, { date: T0 + 600, text: "See you there" });
+    const later = await syncAll(r.source, boot.cursor);
+    expect(children(later.pages).map((d) => d.externalId)).toEqual([child!.externalId]);
+    expect(downloads(r)).toBe(1);
+  });
+
+  it("archived before are read once the source reads videos", async () => {
+    const pictures = fakePictures();
+    const r = await mediaRig([from(1, T0, video("v1"))], { v1: "frames" }, {});
+    const cursor = await archiveThenEnable(r, { ...reading, pictures });
+    expect(children((await syncAll(r.source, cursor)).pages)).toHaveLength(1);
+  });
+});
+
 describe("the media lifecycle", () => {
   it("treats a download flood wait as transient and stops every download until it ends", async () => {
     const r = await mediaRig(

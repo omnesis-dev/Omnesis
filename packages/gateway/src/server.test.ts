@@ -9878,6 +9878,28 @@ describe("GET /status", () => {
     }
   });
 
+  test("tells apps, and only them, once a source has been asked to save attachment previews", async () => {
+    const device = createDevice(db, { name: "collector-previews", kind: "collector" });
+    createSource(db, {
+      type: SourceType("mail-synth"),
+      accountId: AccountId("maya@example.com"),
+      deviceId: device.id,
+    });
+    const { token } = mintToken([SCOPE_READ]);
+    const capabilities = async (path: string, config: OmnesisConfig) => {
+      const res = await createServer(db, dbPath, { config }).request(path, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return ((await res.json()) as { capabilities: Record<string, unknown> }).capabilities;
+    };
+    const saving = { sources: { "mail-synth": { attachmentPreviews: true } } };
+    expect(await capabilities("/status", {})).not.toHaveProperty("attachmentPreviews");
+    expect(await capabilities("/status", saving)).toMatchObject({
+      attachmentPreviews: { min: 1, max: 1 },
+    });
+    expect(await capabilities("/health", saving)).not.toHaveProperty("attachmentPreviews");
+  });
+
   test("advertises phone capture with manual actions when no decision model is assigned", async () => {
     const body = await (await req("/status")).json();
     expect(body.capture).toMatchObject({ supported: true, enabled: true, active: false });

@@ -26,8 +26,21 @@ import type { TgMediaKind } from "./client/types.js";
  */
 export type MediaState = "pending" | "done" | "empty" | "unavailable" | "skipped";
 
-/** The media kinds Omnesis downloads; everything else stays a placeholder. */
-const PROCESSABLE_KINDS: ReadonlySet<TgMediaKind> = new Set(["voice", "photo", "document"]);
+/**
+ * The media kinds Omnesis can download; everything else stays a placeholder.
+ * Videos wait in the archive until the source reads them (`MediaScope.videos`).
+ */
+const PROCESSABLE_KINDS: ReadonlySet<TgMediaKind> = new Set([
+  "voice",
+  "photo",
+  "document",
+  "video",
+  "video_note",
+]);
+
+export function isVideoKind(kind: TgMediaKind): boolean {
+  return kind === "video" || kind === "video_note";
+}
 
 export function isProcessableKind(kind: TgMediaKind): boolean {
   return PROCESSABLE_KINDS.has(kind);

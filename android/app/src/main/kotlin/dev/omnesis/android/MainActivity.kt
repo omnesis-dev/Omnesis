@@ -131,8 +131,8 @@ class MainActivity : ComponentActivity() {
                         window.isNavigationBarContrastEnforced = false
                     }
                 }
-                val lab by sessionManager.lab.collectAsStateWithLifecycle()
-                CompositionLocalProvider(LocalDocumentPictures provides documentPictures.takeIf { lab.imageUnderstanding }) { RootScreen() }
+                val showsPictures by sessionManager.documentPicturesAvailable.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalDocumentPictures provides documentPictures.takeIf { showsPictures }) { RootScreen() }
             }
         }
     }

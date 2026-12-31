@@ -639,12 +639,25 @@ describe("TelegramArchive media lifecycle", () => {
     isViewOnce: false,
   });
 
-  it("enrols downloadable voice notes, photos and documents, and nothing else", () => {
+  it("a waiting video is due only where videos are read", () => {
+    live(withMedia(1, T0, { kind: "video", fileId: "m", isViewOnce: false }));
+    expect(archive.nextMediaDue(ALL)).toBeUndefined();
+    expect(archive.hasDueMedia(ALL, new Set())).toBe(false);
+    expect(archive.mediaHealthStats(ALL).attachments.pending).toBe(0);
+    const videos = { ...ALL, videos: true };
+    expect(archive.nextMediaDue(videos)).toBe(0);
+    expect(archive.hasDueMedia(videos, new Set())).toBe(true);
+    expect(archive.mediaHealthStats(videos).attachments.pending).toBe(1);
+  });
+
+  it("enrols downloadable voice notes, photos, documents and videos, and nothing else", () => {
     live(withMedia(1, T0, { kind: "voice", fileId: "v", isViewOnce: false }));
     live(withMedia(2, T0, pdf("d")));
     live(withMedia(3, T0, { kind: "video", fileId: "m", isViewOnce: false }));
     live(withMedia(4, T0, { kind: "photo", isViewOnce: false }));
-    expect([1, 2, 3, 4].map((id) => read(id).mediaState)).toEqual([
+    live(withMedia(5, T0, { kind: "sticker", fileId: "s", isViewOnce: false }));
+    expect([1, 2, 3, 4, 5].map((id) => read(id).mediaState)).toEqual([
+      "pending",
       "pending",
       "pending",
       undefined,

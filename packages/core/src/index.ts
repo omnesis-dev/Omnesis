@@ -946,6 +946,8 @@ export {
   isInlineDecorationImage,
   isFileOfContent,
   isPictureMimeType,
+  isStillMimeType,
+  isVideoMimeType,
   isDecorativePicture,
   isRepeatableDecoration,
   isShownInline,
@@ -1705,3 +1707,5 @@ export {
   startFailureFromExitCode,
   type StartFailure,
 } from "./start-failure.js";
+
+export { drawWithQuickLook } from "./quick-look.js";
