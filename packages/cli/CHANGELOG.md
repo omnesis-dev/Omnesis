@@ -1,5 +1,33 @@
 # omnesis
 
+## 0.10.7
+
+### Patch Changes
+
+- 4223aaa: When an assistant's sign-in runs out while Omnesis is still working on its question, the assistant is now told that the answer is kept and how to collect it, instead of being told to check the gateway's models. Unexpected failures of an answer are also written to the gateway's log.
+- 8532549: Updates `ws` to 8.23.4 and `node-forge` to 1.5.0 for the security advisories published against the earlier versions.
+- 9ed96a2: The Mac app offers Sign in again directly on the Sources card when WhatsApp is unlinked, including when an older collector reports the problem. This change is in the source of 0.10.7 only: 0.10.7 has no new Mac installer, so it reaches the Mac app with the next one.
+- be5b830: A privacy review that asks again for a detail the reduced answer no longer contains is sent back once to say what is still there, instead of the answer being held or refused. A privacy policy that says in your own words not to hold an answer once it is reduced is now followed even when the agent asked for one of the removed details: the reduced answer is released and says something was left out. A reviewer that allows an answer and repeats its unchanged text is no longer made to decide again. The reviewer is told to remove everything restricted in one pass, and an answer it still needs several passes for is held only after six reductions instead of three.
+- 97211d5: When the privacy review of a reduced answer asks for one more detail to be removed, Omnesis now removes it, reviews the answer again and shares it, instead of holding the earlier text for your approval. If the review keeps asking for changes, the answer is held, and its review notes say that the last change was not applied.
+- be5b830: When the privacy review asks for a detail to be removed but is not fully confident, Omnesis now removes it and reviews the answer again. It used to hold or refuse the answer with the detail still in it, beside review notes that described the removal as made. An answer is still shared only after a confident review of its final text.
+- 29d7c9c: The portal now says when a privacy check was not sure, and shows what it found, instead of saying the check was unavailable. A request that was refused because the check could not run says so instead of saying the check recommended approval.
+- be5b830: Privacy reviews no longer hold or refuse an answer for reasons that are not about its content. A reviewer whose findings contradict its own decision is asked once to correct them instead of having the answer held or denied over a label; a review that was accepted stands even when the model's turn then ends badly; and the reviewer is told that a citation's document reference reveals nothing and when to report low confidence. An answer held because earlier turns or the workflow's disclosures changed keeps its reductions and says the true reason, and one the reviewer denied stays denied. "Your password is expiring" is no longer mistaken for a password. Turning off credential approval removes the rule even when it was edited by hand. The audit log shows the draft of the latest attempt, what was removed from an answer that was later refused, and when a held answer was withdrawn because the agent lost access to a source.
+- 44ea885: When nobody can approve an agent's request, as with a scheduled brief, one detail that needs approval no longer blocks the whole answer. The privacy review leaves that detail out, sends what your policy allows, and says that something was left out. A policy that forbids shortened answers is still followed.
+- 29d7c9c: The privacy reviewer is told how to read a policy that says two things: a rule you wrote in words decides over the decision table for the detail it names, and the stricter of two written rules wins. A detail that needs approval but that the agent did not ask for, such as a venue beside a requested time, is removed instead of holding the whole answer.
+- 6ed533e: When the privacy reviewer removes a private detail from a long answer, it no longer replaces the rest with a sentence such as "the other entries are unchanged": a rewrite that drops most of a long answer is sent back once so the reviewer writes out everything that may be sent.
+- @omnesis/agent@0.10.7
+  - @omnesis/agent-integration@0.10.7
+  - @omnesis/cli-shared@0.10.7
+  - @omnesis/cloud-relay@0.10.7
+  - @omnesis/collector@0.10.7
+  - @omnesis/config@0.10.7
+  - @omnesis/core@0.10.7
+  - @omnesis/eval@0.10.7
+  - @omnesis/gateway@0.10.7
+  - @omnesis/gateway-client@0.10.7
+  - @omnesis/source-sdk@0.10.7
+  - @omnesis/types@0.10.7
+
 ## 0.10.6
 
 ### Patch Changes
