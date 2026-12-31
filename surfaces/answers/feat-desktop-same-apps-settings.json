@@ -1,8 +1,0 @@
-{
-  "journeys": ["settings"],
-  "owed": {
-    "portal": "Name the AI services that will receive information in the question asked before outside services are turned on for every task, as Settings › Privacy does on a computer: the Models page says “the configured remote providers” (models.js), OutsideAIServicesSection.swift and outside_ai_confirm_message say “the AI services you chose”. The rest of this change is about the computer itself: stopping Omnesis there, its recovery key and whether it reaches its library.",
-    "ios": "Name the AI services that will receive information in the question asked before outside services are turned on for every task, as Settings › Privacy does on a computer: the Models page says “the configured remote providers” (models.js), OutsideAIServicesSection.swift and outside_ai_confirm_message say “the AI services you chose”. The rest of this change is about the computer itself: stopping Omnesis there, its recovery key and whether it reaches its library.",
-    "android": "Name the AI services that will receive information in the question asked before outside services are turned on for every task, as Settings › Privacy does on a computer: the Models page says “the configured remote providers” (models.js), OutsideAIServicesSection.swift and outside_ai_confirm_message say “the AI services you chose”. The rest of this change is about the computer itself: stopping Omnesis there, its recovery key and whether it reaches its library."
-  }
-}
