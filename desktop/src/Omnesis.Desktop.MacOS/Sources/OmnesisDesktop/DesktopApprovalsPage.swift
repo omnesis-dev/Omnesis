@@ -11,13 +11,14 @@ struct DesktopApprovalsPage: View {
     @State private var openedAnswer: PrivacyApprovalSummary?
     @State private var openedConnection: AccessPendingRequest?
     @State private var openedWatch: DesktopWatchDecision?
+    @State private var openedDevice: DesktopDevicePage?
 
     var body: some View {
         DesktopPage(title: DesktopStore.Destination.approvals.rawValue) {
             DesktopApprovalsSection(
                 title: nil, openedAnswer: $openedAnswer, openedConnection: $openedConnection, openedWatch: $openedWatch
             )
-            DesktopWaitingDevices(showsFailure: false)
+            DesktopWaitingDevices(opened: $openedDevice, showsFailure: false)
             if store.approvals.unchecked {
                 DesktopStatusCard(kind: .attention, title: "Some requests could not be checked. Omnesis keeps trying.")
                     .accessibilityIdentifier("approvals-failure")
@@ -31,6 +32,7 @@ struct DesktopApprovalsPage: View {
         .desktopDecidesApprovals(
             answer: $openedAnswer, connection: $openedConnection, watch: $openedWatch, context: store.apiContext
         )
+        .desktopDecidesDevices($openedDevice)
     }
 }
 

@@ -551,8 +551,7 @@ struct DesktopAssistantConsentForm: View {
             )
             if let comparedCode {
                 DesktopSection(title: "Does the assistant’s sign-in page show this code?") {
-                    Text(comparedCode).font(.system(size: 24, design: .monospaced)).textSelection(.enabled)
-                        .accessibilityIdentifier("connection-code")
+                    DesktopComparisonCode(code: comparedCode, identifier: "connection-code")
                 }
             }
             DesktopSection(title: "What it can do") {

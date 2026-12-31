@@ -480,12 +480,14 @@ extension DesktopApprovalCenter {
         case failed
     }
 
-    /// Answers a device's request to join.
-    func decideDevice(_ request: GatewayPairingApprovalRequest, approve: Bool, context: DesktopAPIContext) async -> DeviceDecision {
+    /// Answers a device's request to join. `trustSignIn` also remembers the sign-in it used.
+    func decideDevice(
+        _ request: GatewayPairingApprovalRequest, approve: Bool, trustSignIn: Bool = false, context: DesktopAPIContext
+    ) async -> DeviceDecision {
         working.insert(request.requestId)
         defer { working.remove(request.requestId) }
         do {
-            try await context.perform { try await $0.admin.answerPairingRequest(request, approve: approve) }
+            try await context.perform { try await $0.admin.answerPairingRequest(request, approve: approve, trustSignIn: trustSignIn) }
             failure = nil
             answered(DesktopApprovalTarget(kind: .device, id: request.requestId))
             await refresh(context: context, topics: [.devices], readsFeatures: false)

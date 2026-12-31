@@ -167,6 +167,7 @@ struct DesktopCodePairingView: View {
     @State private var pairing: DesktopCodePairing
     @State private var connections = DesktopConnections()
     @State private var reviewingHold = false
+    @State private var openedDevice: DesktopDevicePage?
     /// Signing in on another Mac needs no pairing code. A code is for an explicitly chosen
     /// installation without the app, and that choice belongs to this library connection only.
     @State private var loadedEpoch: UInt64?
@@ -257,7 +258,7 @@ struct DesktopCodePairingView: View {
     var body: some View {
         DesktopPage(title: title, width: DesktopDesignTokens.Layout.formWidth) {
             if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
-            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $openedDevice) }
             DesktopRowGroup {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                     if index > 0 { DesktopRowSeparator() }
@@ -327,7 +328,8 @@ struct DesktopCodePairingView: View {
             }
             if pairing.code == nil { await pairing.create(kind: kind.rawValue, repairDeviceId: repairing?.id, context: context) }
         }
-        .onDisappear { if !reviewingHold { Task { await pairing.close() } } }
+        .onDisappear { if !reviewingHold, openedDevice == nil { Task { await pairing.close() } } }
+        .desktopDecidesDevices($openedDevice)
         .desktopPage(isPresented: $reviewingHold) {
             if let hold = connections.hold {
                 DesktopSecurityHoldPage(hold: hold, evidence: connections.holdEvidence, context: store.apiContext) {
@@ -524,6 +526,7 @@ struct DesktopPhonePairingView: View {
     @State private var connections = DesktopConnections()
     @State private var pairing = DesktopPhonePairing()
     @State private var reviewingHold = false
+    @State private var openedDevice: DesktopDevicePage?
     @State private var errorHeight: CGFloat = 0
     @State private var arrangement: Arrangement = .compact
 
@@ -550,7 +553,7 @@ struct DesktopPhonePairingView: View {
         let presentedPairing = pairing
         DesktopPage(title: repairing.map { "Reconnect \($0.name)" } ?? "Connect your \(phoneName)") {
             if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
-            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $openedDevice) }
             if let joined = pairing.joined {
                 DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected",
                                   message: "It can now ask, search and add notes from anywhere.")
@@ -596,8 +599,9 @@ struct DesktopPhonePairingView: View {
             pairing.repairDeviceId = repairing?.id
             if pairing.payload == nil, pairing.failure == nil { create(presentedPairing) }
         }
-        .onDisappear { if !reviewingHold { presentedPairing.closePresentation() } }
+        .onDisappear { if !reviewingHold, openedDevice == nil { presentedPairing.closePresentation() } }
         .onChange(of: pairing.joined?.id) { Task { await store.refresh() } }
+        .desktopDecidesDevices($openedDevice)
         .desktopPage(isPresented: $reviewingHold) {
             if let hold = connections.hold {
                 DesktopSecurityHoldPage(hold: hold, evidence: connections.holdEvidence, context: context) {

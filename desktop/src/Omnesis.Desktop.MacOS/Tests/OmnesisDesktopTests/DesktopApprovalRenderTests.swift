@@ -70,7 +70,9 @@ final class DesktopApprovalRenderTests: XCTestCase {
 
     func testDevicesWaitingShowAccountSignInsAndTailscaleJoins() async throws {
         let store = try waitingStore()
-        try await render(DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") { DesktopWaitingDevices() },
+        try await render(DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
+            DesktopWaitingDevices(opened: .constant(nil))
+        },
                          "approvals-devices-waiting", store: store) {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Maya's iPhone wants to use your library", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("studio-mac wants to collect for your library", in: $0))
