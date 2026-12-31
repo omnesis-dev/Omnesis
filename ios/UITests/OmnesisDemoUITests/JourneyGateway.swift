@@ -305,7 +305,7 @@ struct JourneyGateway {
         // A timeout says nothing about how far the request got. The phases separate a
         // simulator that never connected from a gateway that never answered (#2355).
         var failure: NSError?
-        if case .failure(let error)? = outcome { failure = error as NSError }
+        if finished, case .failure(let error)? = outcome { failure = error as NSError }
         if logPhases || !finished || failure != nil || elapsed >= 5 {
             let ending = !finished ? "had no completion" : failure.map { "failed with \($0.domain) \($0.code)" } ?? "answered"
             log("\(method) \(path) \(ending) after \(String(format: "%.2f", elapsed)) s: \(delegate.phases(within: 2))")
