@@ -115,6 +115,7 @@ export type {
   SyncCursor,
   SyncResult,
   SourceWatermark,
+  SyncFrontier,
   SyncProgress,
   ImportField,
   HistoryImportSpec,
@@ -1014,6 +1015,12 @@ export {
   type SyncErrorKind,
   type SyncErrorOptions,
 } from "./sync-error.js";
+export {
+  SOURCE_FRONTIER_LIMITS,
+  type SourceCurrencyView,
+  type SourceFrontierReport,
+  type SourceFrontierSupport,
+} from "@omnesis/types";
 
 export { pMap } from "./p-map.js";
 
@@ -1170,6 +1177,7 @@ export {
 } from "./agent-protocol.js";
 
 export type {
+  SourceCurrencyFact,
   KnownAgentErrorCode,
   DocBody,
   DocRef,

@@ -9810,11 +9810,14 @@ a.ext-promo-open { text-decoration: none; }
 .source-row-v2.state-auth-expiring { background: rgba(210, 153, 34, 0.035); }
 /* stale: the source syncs fine but its local feed has stopped delivering — same
    warning register as needs-auth, at the lightest tint, since the data on disk
-   is intact and the fix takes seconds */
-.sources-state.state-stale {
+   is intact and the fix takes seconds. behind: nothing recent enough was heard
+   from the source, so newer data may be missing */
+.sources-state.state-stale,
+.sources-state.state-behind {
   color: var(--warning);
 }
-.source-row-v2.state-stale {
+.source-row-v2.state-stale,
+.source-row-v2.state-behind {
   background: rgba(210, 153, 34, 0.035);
 }
 /* rate-limited: deferred + self-healing — blue/info chip + tinted row so it reads
@@ -10127,6 +10130,12 @@ div.source-activity-popover-link:hover {
   line-height: 1.4;
   color: var(--text-muted);
 }
+.source-currency-line {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
 .source-device-member-status.tone-warn { color: var(--warning); }
 .source-device-member-status.tone-error { color: var(--danger); }
 
@@ -10213,6 +10222,12 @@ div.source-activity-popover-link:hover {
   color: var(--text-secondary);
 }
 .source-notice-entry-steps li + li { margin-top: 2px; }
+.source-notice-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0 19px;
+}
 .source-notice-entry-since {
   margin: 4px 0 0 19px;
   font-size: 11px;
@@ -10517,32 +10532,33 @@ div.source-activity-popover-link:hover {
   padding: 0;
 }
 .sources-drawer-body { padding: 16px 20px; }
-.source-watermark {
+.source-currency {
   background: var(--bg-primary);
   border: 1px solid var(--border);
   border-radius: 6px;
   margin-bottom: 14px;
   padding: 14px;
-}
-.source-watermark h4 {
-  color: var(--text-primary);
-  font-size: 12px;
-  margin: 0 0 12px;
-}
-.source-watermark-grid {
-  display: grid;
-  grid-template-columns: minmax(130px, auto) 1fr;
-  font-size: 12px;
-  gap: 7px 12px;
-  margin: 0;
-}
-.source-watermark-grid dt { color: var(--text-muted); }
-.source-watermark-grid dd { color: var(--text-primary); margin: 0; }
-.source-watermark-meaning {
-  color: var(--text-muted);
   font-size: 12px;
   line-height: 1.45;
-  margin: 14px 0 0;
+}
+.source-currency h4 {
+  color: var(--text-primary);
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+.source-currency h5 {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0 0 2px;
+}
+.source-currency p { margin: 0; }
+.source-currency-date { color: var(--text-primary); }
+.source-currency-note { color: var(--text-muted); }
+.source-currency-device {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 10px;
 }
 .sources-debug-json {
   background: var(--bg-primary);

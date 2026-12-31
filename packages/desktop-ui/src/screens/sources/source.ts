@@ -2,12 +2,19 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Screen } from "../../app/navigator.js";
-import { CountsMonitor, type MemberHealth, type SourceHealth } from "../../library/health.js";
+import {
+  CountsMonitor,
+  type HealthNotice,
+  type MemberHealth,
+  type SourceCurrency,
+  type SourceHealth,
+} from "../../library/health.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { isPhone } from "../devices/kinds.js";
-import { policyOf, SourceActions } from "./actions.js";
+import { policyOf, SourceActions, type WaitingDecision } from "./actions.js";
 import { nextSetup, nextSetupTitles } from "./choices.js";
 import {
+  currencyFacts,
   problemKind,
   progressFraction,
   progressLabel,
@@ -41,6 +48,13 @@ const noticeKinds: Readonly<Record<string, Status["kind"]>> = {
   error: "failed",
   warning: "attention",
 };
+
+const waitingTitles: Readonly<Record<WaitingDecision, string>> = {
+  "keep-waiting": "Keep Waiting",
+  "stop-waiting": "Stop Waiting",
+};
+const isWaitingDecision = (action: string): action is WaitingDecision =>
+  Object.hasOwn(waitingTitles, action);
 
 /** One source: what it needs, what it holds, its settings, its computers, and what to do with it. */
 export class SourceScreen extends Screen {
@@ -176,6 +190,7 @@ export class SourceScreen extends Screen {
       this.#hero(source, policy),
       this.#stats(source, policy, health),
       this.#collection(source, policy, health),
+      !policy.historical && this.#currency(health),
       !policy.historical && contentReadings(this.#app, this.#actions, source),
       this.#recent.render("Recently collected"),
       source.hasSettings !== false && this.#settings.render(),
@@ -284,11 +299,16 @@ export class SourceScreen extends Screen {
           label: progressLabel(app, only),
           value: progressFraction(only),
         }),
-      // The card about a device's problem already speaks for that device.
-      all
-        .filter((report) => problemKind(report) === undefined)
-        .flatMap((report) =>
-          spokenNotices(report).map(({ severity, title, detail, steps }, index) => {
+      // The card about a device's problem already speaks for that device, except for what only the
+      // owner can answer.
+      all.flatMap((report) =>
+        spokenNotices(report)
+          .filter(
+            ({ actions }) =>
+              problemKind(report) === undefined || actions?.some(isWaitingDecision) === true,
+          )
+          .map((notice, index) => {
+            const { severity, title, detail, steps } = notice;
             const { deviceId } = report;
             return ui.statusCard({
               name: `source-settings-notice-${deviceId ?? source.deviceId}-${index}`,
@@ -298,10 +318,51 @@ export class SourceScreen extends Screen {
                   ? `On ${deviceInSentence(app, deviceId)}: ${title}`
                   : title,
               message: [detail, ...(steps ?? [])].filter(Boolean).join(" ") || undefined,
+              actions: this.#answers(source, deviceId ?? source.deviceId, notice),
             });
           }),
-        ),
+      ),
     ];
+  }
+
+  /** The answers a notice asks for, when this version knows how to give them. */
+  #answers(source: SourceRow, deviceId: string, { kind, actions }: HealthNotice): Children {
+    return actions?.filter(isWaitingDecision).map((decision) =>
+      ui.button({
+        name: `source-settings-${decision}-${deviceId}`,
+        // A device already set aside is not being waited for, so waiting starts again.
+        title: kind === "set-aside" ? "Wait for It Again" : waitingTitles[decision],
+        disabled: this.#actions.progress(source.id)?.busy,
+        onActivate: () => this.#actions.decideWaiting(source, deviceId, decision),
+      }),
+    );
+  }
+
+  /** How current the source is as a whole, and each device's part where several collect it. */
+  #currency(health: SourceHealth | undefined): UiNode | undefined {
+    const app = this.#app;
+    const line = (key: string, currency: SourceCurrency, device?: string): UiNode => {
+      const { dates, note } = currencyFacts(app, currency);
+      const [title = "", ...rest] = [device, ...dates, note].filter((text) => text !== undefined);
+      return ui.row({
+        name: `source-settings-currency-${key}`,
+        title,
+        subtitle: rest.join("\n") || undefined,
+      });
+    };
+    const parts = (health?.members ?? []).flatMap(({ deviceId, currency }) =>
+      deviceId && currency ? [{ deviceId, currency }] : [],
+    );
+    const whole = health?.currency;
+    if (!whole && parts.length === 0) return undefined;
+    return ui.group(
+      { name: "source-settings-currency", title: "How current it is" },
+      // With several devices, a whole that has no date says nothing its parts do not.
+      whole &&
+        (parts.length === 0 || currencyFacts(app, whole).dates.length > 0) &&
+        line("whole", whole),
+      parts.map(({ deviceId, currency }) => line(deviceId, currency, deviceName(app, deviceId))),
+    );
   }
 
   #devices(

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import dev.omnesis.android.designsystem.components.NoticeAnswer
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
@@ -31,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import dev.omnesis.android.transport.dto.SourceNotice
 import dev.omnesis.android.transport.dto.SourceSyncStatus
+import dev.omnesis.android.transport.dto.SourceWaitingDecision
 import dev.omnesis.android.ui.common.Loadable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -50,6 +52,19 @@ class SourceNoticesMappingTest {
 
     private fun member(deviceId: String, vararg notices: SourceNotice) =
         SourceSyncStatus(sourceId = "s", deviceId = deviceId, state = "synced", notices = notices.toList())
+
+    @Test
+    fun `waiting for a device set aside starts again`() {
+        val both = listOf(SourceWaitingDecision.KEEP_WAITING, SourceWaitingDecision.STOP_WAITING)
+        assertEquals(
+            listOf(NoticeAnswer.KEEP_WAITING, NoticeAnswer.STOP_WAITING),
+            SourceNotice(kind = "quiet-device", title = "t", actions = both).toNoticeUi().answers,
+        )
+        assertEquals(
+            listOf(NoticeAnswer.WAIT_AGAIN),
+            SourceNotice(kind = "set-aside", title = "t", actions = both.take(1)).toNoticeUi().answers,
+        )
+    }
 
     @Test
     fun `members place their notices beside their own device`() {

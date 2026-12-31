@@ -136,6 +136,16 @@ export const fr: Record<GatewayI18nKey, string> = {
     "Aucun contrôle d’autorisation récent pour {sourceName} n’est arrivé d’un appareil contributeur. Ouvrez Omnesis sur {deviceName} ou un autre appareil contributeur pour vérifier l’accès en arrière-plan. Si un appareil ne contribue plus à cette source, retirez-le des appareils appairés.",
   "push.sourcePerm.title": "Autorisation de source à vérifier",
   "push.sourcePerm.body": "{sourceName} sur {deviceName} — {label} : {impact} {remediation}",
+  "push.sourceStopped.title": "Une source ne répond plus",
+  "push.sourceStopped.body":
+    "Omnesis n’a pas pu vérifier entièrement {sources} sur {deviceName} depuis plus longtemps que d’habitude. Des données récentes peuvent manquer.",
+  "push.sourceStopped.holdingBody":
+    "Omnesis n’a pas pu vérifier entièrement {sources} sur {deviceName} depuis plus longtemps que d’habitude. En attente : {watches}.",
+  "push.quietDevice.title": "Utilisez-vous encore {deviceName} ?",
+  "push.quietDevice.body":
+    "Il n’a rien envoyé depuis deux semaines et Omnesis l’attend toujours. Ouvrez-y Omnesis pour qu’il se mette à jour, ou cessez de l’attendre dans Sources.",
+  "push.quietDevice.holdingBody":
+    "Il n’a rien envoyé depuis deux semaines et Omnesis l’attend toujours. En attente : {watches}. Ouvrez-y Omnesis pour qu’il se mette à jour, ou cessez de l’attendre dans Sources.",
   "push.privacy.title": "Examen de confidentialité requis",
   "push.privacy.body": "Ouvrez Omnesis pour examiner une réponse.",
   "push.tailscale.waitingTitle": "Appareil en attente",

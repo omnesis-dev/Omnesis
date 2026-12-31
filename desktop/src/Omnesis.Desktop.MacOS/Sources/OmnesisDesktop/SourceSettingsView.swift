@@ -247,6 +247,7 @@ struct DesktopSourceSettingsView: View {
                     )
                 }
             }
+            if !policy(source).historical { currency(source) }
             if !recent.isEmpty { recentItems }
             if flow.snapshot == nil {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
@@ -273,7 +274,7 @@ struct DesktopSourceSettingsView: View {
         guard health != nil, let report else { return false }
         let reports = report.members?.isEmpty == false ? report.members ?? [] : [report]
         if status?.kind == .working || reports.count > 1 { return true }
-        return status?.problem == nil && reports.contains { !$0.displayNotices.isEmpty }
+        return status?.problem == nil && reports.contains { !$0.collectionNotes.isEmpty }
     }
 }
 
@@ -360,6 +361,18 @@ extension DesktopSourceSettingsView {
         .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func currency(_ source: DesktopSource) -> some View {
+        let parts = DesktopSourceCurrencyView.parts(source: source, status: report, name: deviceName)
+        if !parts.isEmpty {
+            DesktopSourceCurrencyView(parts: parts) { decision, deviceId in
+                try await library(fallback: "Your answer wasn’t saved. Try again.") { context in
+                    try await context.decideWaiting(decision, sourceId: source.id, deviceId: deviceId)
+                    await health?.refresh(api: flow.api)
+                }
+            }
+        }
     }
 
     private var recentItems: some View {
@@ -628,13 +641,15 @@ extension DesktopSourceSettingsView {
     }
 
     /// Runs a library request in the current connection's scope, then reads the library again.
-    private func library(_ operation: @MainActor (DesktopAPIContext) async throws -> Void) async throws {
+    private func library(
+        fallback: String = DesktopSourceSettingsFlow.fallback, _ operation: @MainActor (DesktopAPIContext) async throws -> Void
+    ) async throws {
         guard let context = store.apiContext, context.api === flow.api else { throw CancellationError() }
         do {
             try await operation(context)
         } catch {
             guard context.isCurrent, !(error is CancellationError) else { throw CancellationError() }
-            throw DesktopAPIError.message(DesktopSourceText.plain(error, fallback: DesktopSourceSettingsFlow.fallback))
+            throw DesktopAPIError.message(DesktopSourceText.plain(error, fallback: fallback))
         }
         await store.refresh(reportFailure: false)
     }

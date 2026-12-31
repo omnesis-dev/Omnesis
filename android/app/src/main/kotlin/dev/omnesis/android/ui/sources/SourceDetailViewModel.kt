@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.designsystem.components.NoticeAnswer
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
@@ -17,10 +18,12 @@ import dev.omnesis.android.sources.SourceChange
 import dev.omnesis.android.sources.SourceChanges
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.client.cancelContentPass
+import dev.omnesis.android.transport.client.decideWaiting
 import dev.omnesis.android.transport.client.resyncSourceContent
 import dev.omnesis.android.transport.client.resyncSourceMember
 import dev.omnesis.android.transport.client.sourceWatermark
 import dev.omnesis.android.transport.dto.ContentPass
+import dev.omnesis.android.transport.dto.DeviceCurrency
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
@@ -30,7 +33,9 @@ import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceActionAnswer
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceSyncStatus
+import dev.omnesis.android.transport.dto.SourceWaitingDecision
 import dev.omnesis.android.transport.dto.SourceWatermark
+import dev.omnesis.android.transport.dto.currencyByDevice
 import dev.omnesis.android.transport.resyncOffer
 import dev.omnesis.android.transport.resyncSteps
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
@@ -110,6 +115,8 @@ data class SourceDetailUi(
     val setup: SourcePageSetup = SourcePageSetup(),
     /** How far the source's data is known to reach, read for the page about it. */
     val coverage: Loadable<SourceWatermark?>? = null,
+    /** How current each device leaves the source; empty on a gateway that does not say, where [coverage] stands in. */
+    val currency: List<DeviceCurrency> = emptyList(),
     /** The sign-in the source runs on, when it runs on one. */
     val signIn: SignInAgainGroup? = null,
     /** How the sources and devices of [signIn] are called. */
@@ -119,7 +126,7 @@ data class SourceDetailUi(
 }
 
 /** The rows of a source's page that act on it. */
-enum class SourceDetailAction { Sync, Pause, Resync, StopContentPass, RetryContentPass, Hosts, Remove }
+enum class SourceDetailAction { Sync, Pause, Resync, StopContentPass, RetryContentPass, Hosts, Waiting, Remove }
 
 /** What [action] left behind: a [note], or the [error] it ended with; neither when its row says enough. */
 data class SourceActionResult(val action: SourceDetailAction, val note: SourceActionNote? = null, val error: String? = null)
@@ -325,6 +332,7 @@ class SourceDetailViewModel @Inject constructor(
                 ?.pageSetup(snap.record.type, canMove = HostChange.Move in admin.hostChanges, hasSettings = settingsAvailable)
                 ?: SourcePageSetup(),
             coverage = current?.coverage,
+            currency = st?.currencyByDevice.orEmpty(),
             signIn = snap.signIn,
             signInNames = AttentionNames(snap.signIn?.sourceIds.orEmpty().associateWith(catalog::label), snap.deviceNames),
         )
@@ -506,6 +514,16 @@ class SourceDetailViewModel @Inject constructor(
         if (change == HostChange.Move) SourceActionNote.Kind.Moved(catalog.label(sourceId), deviceId) else null
     }
 
+    /** Whether Omnesis waits for a device that stopped reporting. */
+    fun answerWaiting(deviceId: String, answer: NoticeAnswer) = runAction(SourceDetailAction.Waiting) {
+        val decision = when (answer) {
+            NoticeAnswer.KEEP_WAITING, NoticeAnswer.WAIT_AGAIN -> SourceWaitingDecision.KEEP_WAITING
+            NoticeAnswer.STOP_WAITING -> SourceWaitingDecision.STOP_WAITING
+        }
+        session.requireSession().admin.decideWaiting(sourceId, deviceId, decision)
+        null
+    }
+
     /** A gateway-internal source has nothing to read again. */
     private fun resyncOfferFor(snap: Snapshot): ResyncOffer =
         if (snap.isInternal) ResyncOffer.Unavailable else resyncOffer(snap.record.resyncModes)
@@ -521,11 +539,11 @@ class SourceDetailViewModel @Inject constructor(
         null
     }
 
-    /** Read how far the source's data reaches, for the page about it. A gateway-internal source has no such record. */
+    /** Read how far the source's data reaches, for the page about it. A gateway-internal source has no such record, and one whose status says how current it is needs none. */
     fun loadCoverage() {
         viewModelScope.launch {
             state.first { it is Loadable.Content }
-            if (snapshot?.isInternal != false) return@launch
+            if (snapshot?.isInternal != false || snapshot?.sync?.currencyByDevice.orEmpty().isNotEmpty()) return@launch
             updateContent { it.copy(coverage = Loadable.Loading) }
             val coverage = runCatching { session.requireSession().admin.sourceWatermark(sourceId) }
                 .fold({ Loadable.Content(it) }, { Loadable.Error(it) })

@@ -106,6 +106,29 @@ test("--json reports the interval each source syncs at", async () => {
   });
 });
 
+test("--json carries how current a source and each of its devices is", async () => {
+  const fallback = vi.mocked(gatewayJson).getMockImplementation()!;
+  const currency = { standard: "read", checkedThrough: "2030-01-01T12:00:00.000Z", stopped: true };
+  const notices = [{ kind: "stopped", severity: "warning", title: "It has stopped reporting" }];
+  vi.mocked(gatewayJson).mockImplementation(async (path, init) => {
+    if (path === "/admin/devices")
+      return { items: [{ id: "dev-phone", name: "Pocket", kind: "ios" }] } as never;
+    if (path !== "/admin/sync/status") return fallback(path, init);
+    const member = { deviceId: "dev-phone", state: "synced", currency, notices };
+    return {
+      items: [{ sourceId: "invented:fixture", state: "synced", currency, members: [member] }],
+    } as never;
+  });
+  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  await runCommand(statusCommand, { rawArgs: ["--json"] });
+  const [status] = JSON.parse(String(output.mock.calls[0]![0])).statuses;
+  expect(status).toMatchObject({
+    state: "synced",
+    currency,
+    members: [{ deviceId: "dev-phone", deviceName: "Pocket", state: "synced", currency, notices }],
+  });
+});
+
 test("human status retains the spinner, FX and renderer path", async () => {
   const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
   await runCommand(statusCommand, { rawArgs: [] });

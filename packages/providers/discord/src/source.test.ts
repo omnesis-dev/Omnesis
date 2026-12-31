@@ -361,7 +361,18 @@ describe("DiscordSource failure scope", () => {
   it("skips a channel the bot cannot read and indexes the rest", async () => {
     const fake = world();
     fake.forbidden.add("10");
-    const { docs, cursor } = await drain(source(fake), null);
+    const { docs, cursor, results } = await drain(source(fake), null);
+    const last = results.at(-1)!;
+    expect(last.issues).toEqual([
+      expect.objectContaining({ code: "discord-unread", severity: "info", count: 1 }),
+    ]);
+    expect(last.frontier?.gaps).toEqual([expect.stringMatching(/^#.+ in .+/)]);
+
+    // Once the bot is let in, the report is withdrawn.
+    fake.forbidden.delete("10");
+    const healed = (await drain(source(fake), cursor)).results.at(-1)!;
+    expect(healed.issues).toEqual([]);
+    expect(healed.frontier).toBeUndefined();
     expect(docs.map((d) => d.externalId).sort()).toEqual(["30:2026-03-08", "31:2026-03-09"]);
     expect(cursor.channels["10"]).toBeUndefined();
   });
@@ -370,8 +381,9 @@ describe("DiscordSource failure scope", () => {
     const fake = world();
     fake.addGuild("2", "Riverside Estate");
     fake.forbiddenGuilds.add("2");
-    const { docs } = await drain(source(fake), null);
+    const { docs, results } = await drain(source(fake), null);
     expect(docs.length).toBe(4);
+    expect(results.at(-1)?.frontier).toEqual({ gaps: ["Riverside Estate"] });
   });
 
   it("reports a bot that can see servers but read no channel as a permission error with the grant to make", async () => {

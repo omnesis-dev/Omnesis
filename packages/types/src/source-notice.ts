@@ -32,9 +32,14 @@ export interface SourceNotice {
   detail?: string;
   /** What the operator can do about it, in order. Absent when nothing needs doing. */
   steps?: string[];
+  /** Answers the owner can give in place; a client that cannot offer them shows `steps`. */
+  actions?: SourceNoticeAction[];
   /** ISO 8601 time the condition was first observed, when the gateway knows it. */
   since?: string;
 }
+
+/** Sent as the `decision` of `POST /admin/sources/:id/devices/:deviceId/waiting`. */
+export type SourceNoticeAction = "keep-waiting" | "stop-waiting";
 
 export type SourceNoticeKind =
   | "error"
@@ -45,5 +50,11 @@ export type SourceNoticeKind =
   | "permission"
   | "sync-issue"
   | "replica-dispute"
+  | "stopped"
+  | "quiet-device"
+  | "set-aside"
+  | "holding-watches"
+  | "unread-parts"
+  | "waiting-to-send"
   | "coverage-partial"
   | "coverage-unknown";

@@ -138,7 +138,8 @@ public struct PhotosSource: OmnesisSource {
                 cursor: decoded.encode(),
                 hasMore: false,
                 deletedIds: [],
-                documents: []
+                documents: [],
+                reading: .unread
             )
         }
         var photosCursor = decoded.accessEpoch == accessEpoch
@@ -177,7 +178,8 @@ public struct PhotosSource: OmnesisSource {
                 cursor: photosCursor.encode(),
                 hasMore: false,
                 deletedIds: [],
-                documents: []
+                documents: [],
+                reading: .unread
             )
         }
 
@@ -204,7 +206,8 @@ public struct PhotosSource: OmnesisSource {
                 hasMore: false,
                 deletedIds: [],
                 documents: documents,
-                acknowledgmentId: acknowledgmentId
+                acknowledgmentId: acknowledgmentId,
+                reading: .unread
             )
         }
 
@@ -229,8 +232,18 @@ public struct PhotosSource: OmnesisSource {
             hasMore: backfill.cursor.phase != .steady || newPhotosRemain,
             deletedIds: [],
             documents: documents,
-            acknowledgmentId: acknowledgmentId
+            acknowledgmentId: acknowledgmentId,
+            reading: Task.isCancelled ? .unread : Self.reading(with: library.accessState)
         )
+    }
+
+    /// What a page read with `access` covers.
+    static func reading(with access: PhotosAccessState) -> SourceReading {
+        switch access {
+        case .full: .whole
+        case .limited: .partial(gap: "Photos this iPhone does not share with Omnesis")
+        case .notDetermined, .denied, .restricted: .unread
+        }
     }
 
     public func didBuffer(_ result: SyncResult) async throws {

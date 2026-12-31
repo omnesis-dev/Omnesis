@@ -1675,6 +1675,16 @@
     <string name="source_admin_coverage_snapshot">Die Quelle hat alles gelesen, was sie abdecken soll.</string>
     <string name="source_admin_coverage_best_effort">Die Quelle ist fertig, kann aber nicht sagen, ob etwas fehlt.</string>
     <string name="source_admin_coverage_observation">Damals wurde eine Synchronisierung abgeschlossen. Das beweist nicht, dass nichts fehlt.</string>
+    <string name="source_currency_everything_through">Alles bis %1$s</string>
+    <string name="source_currency_last_looked">Zuletzt nachgesehen: %1$s</string>
+    <string name="source_currency_read">Diese Quelle lässt sich lesen, kann aber nicht belegen, dass nichts fehlt.</string>
+    <string name="source_currency_clock">Auf dem Gerät, das diese Quelle liest, läuft eine Version, die nicht meldet, wie aktuell sie ist.</string>
+    <string name="source_currency_never">Noch kein Lesevorgang wurde abgeschlossen.</string>
+    <string name="source_currency_unconfirmed">Noch kein Lesevorgang hat bestätigt, dass alles angekommen ist.</string>
+    <string name="source_currency_set_aside">Omnesis wartet nicht auf dieses Gerät.</string>
+    <string name="source_waiting_keep">Weiter warten</string>
+    <string name="source_waiting_stop">Nicht mehr warten</string>
+    <string name="source_waiting_again">Wieder darauf warten</string>
     <string name="source_admin_capture_pause_title">Erfassung in allen gekoppelten Browsern pausieren</string>
     <string name="source_admin_capture_paused">Erfassung pausiert</string>
     <string name="source_admin_capture_paused_until">Wird um %1$s fortgesetzt.</string>

@@ -122,6 +122,9 @@ export function fenceTemporalResult(
       specialistSources: result.coverage.specialistSources.filter(
         (source) => !fence.excludesSource(source.sourceId),
       ),
+      ...(result.coverage.behind
+        ? { behind: result.coverage.behind.filter((s) => !fence.excludesSource(s.sourceId)) }
+        : {}),
     },
   };
 }

@@ -195,6 +195,7 @@ export default defineProvider<MicrosoftContext>({
       name: "Outlook Email",
       description: "Emails from your Outlook.com / Hotmail account",
       unitName: "emails",
+      frontier: { vouches: true },
       catalogRank: 100,
       readsAttachments: true,
       pictureCopies: true,
@@ -259,6 +260,7 @@ export default defineProvider<MicrosoftContext>({
       name: "OneDrive",
       description: "Files from your personal Microsoft OneDrive",
       unitName: "files",
+      frontier: { vouches: true },
       readsAttachments: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
@@ -333,6 +335,7 @@ export default defineProvider<MicrosoftContext>({
       name: "Outlook Calendar",
       description: "Events from your Outlook calendar",
       unitName: "events",
+      frontier: { vouches: true },
       urlPatterns: [
         // Outlook web calendar deep links carry the event in an `itemid` query
         // param, e.g. https://outlook.live.com/calendar/0/view/...?itemid=<id>

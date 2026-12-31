@@ -8,7 +8,7 @@ import { googleActivityIcon } from "./icons.js";
 import { PortabilityClient } from "./portability-api.js";
 import { googleActivityDocumentProfile } from "./profile.js";
 import { allSchemas } from "./schemas.js";
-import { GoogleActivitySource } from "./source.js";
+import { EXPORT_DELAY_MS, GoogleActivitySource } from "./source.js";
 import { googleActivityStateSpec } from "./state.js";
 import {
   AccessTokenSource,
@@ -116,6 +116,7 @@ export default defineProvider<GoogleActivityContext>({
         "playlists, Play purchases), exported through Google's Data Portability API. " +
         "Only for Google accounts in the EEA, Switzerland and the UK.",
       unitName: "records",
+      frontier: { vouches: true, normalDelayMs: EXPORT_DELAY_MS },
       primaryCount: "analytics",
       // Regional, on a consent that ends, and unproven against the range of
       // real accounts.

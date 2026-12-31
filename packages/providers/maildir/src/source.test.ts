@@ -108,6 +108,8 @@ function message(overrides: Partial<FixtureMessage> & { messageId?: string } = {
 const folder = (...segments: string[]) => createMailbox(join(root, ...segments));
 
 interface CycleResult {
+  /** What the final page said was not read. */
+  gaps: string[];
   emitted: DocumentInput[];
   present: string[] | undefined;
   pages: number;
@@ -148,6 +150,7 @@ class FakeGateway {
           present: page.presentExternalIds,
           pages,
           issues: page.issues ?? [],
+          gaps: page.frontier?.gaps ?? [],
           progress,
         };
       }
@@ -460,6 +463,7 @@ describe("a sync that runs long", () => {
     for (let sync = 0; sync < 20 && final === undefined; sync++) {
       const result = await gateway.cycle(source);
       emitted.push(...result.emitted.map((d) => d.externalId));
+      expect(result.gaps).toHaveLength(result.present === undefined ? 1 : 0);
       if (result.present === undefined) paused += 1;
       else final = result.present;
     }
@@ -1485,10 +1489,12 @@ describe("gaps withhold the snapshot", () => {
         ]);
         expect(first.present).toHaveLength(2);
         expect(first.issues).toEqual([]);
+        expect(first.gaps).toHaveLength(1);
       } finally {
         setFixtureMode(locked, 0o644);
       }
       const healed = await gateway.cycle(source);
+      expect(healed.gaps).toEqual([]);
       expect(healed.emitted.map((d) => d.title)).toEqual(["Locked"]);
       expect(gateway.docs.size).toBe(3);
     },

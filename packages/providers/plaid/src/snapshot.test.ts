@@ -507,6 +507,7 @@ describe("PlaidSyncSource — a snapshot leg that fails", () => {
     expect(rowsFor(b, plaidBalancesSchema.tableName)).toHaveLength(0);
     expect(b.cursor.phase).toBe("incremental");
     expect(b.cursor.lastSnapshotDate).toBeUndefined();
+    expect(b.frontier).toEqual({ gaps: ["Account balances"] });
 
     // The next tick on the same day tries the snapshot again.
     const retry = await source.syncStructured(b.cursor);

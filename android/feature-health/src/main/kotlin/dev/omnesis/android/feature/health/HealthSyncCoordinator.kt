@@ -10,6 +10,7 @@ import dev.omnesis.android.transport.DeliveryReporter
 import dev.omnesis.android.transport.GatewayFailureKind
 import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.RefusalRun
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.SyncPassReporter
 import dev.omnesis.android.transport.gatewayConnectionAdvice
 import dev.omnesis.android.transport.RetryOutcome
@@ -63,6 +64,8 @@ class HealthSyncCoordinator(
     private val clock: () -> Instant = Instant::now,
     private val livePass: LiveSyncPass = LiveSyncPass(),
     private val workDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Null where nothing is told how current the source is. */
+    private val frontier: SourceFrontierReporter? = SourceFrontierReporter(SOURCE_ID, analytics, clock),
 ) : DeliveryReporter {
     enum class FailureOrigin { GATEWAY, SOURCE_READ }
 
@@ -212,7 +215,7 @@ class HealthSyncCoordinator(
             persistCursor(cursor, writeEpoch)
             // A refused cursor leaves the old unit eligible for replay.
             for (skip in pendingSkips) {
-                val marker = settings.pushRefusals.recordSkipped(skip.description, skip.at, skip.run)
+                val marker = settings.pushRefusals.recordSkipped(skip.description, skip.at, skip.run, writeEpoch)
                 Log.w("Omnesis:health", "Skipped ${marker.unit} after ${marker.refusals} refusals")
             }
         }
@@ -232,6 +235,7 @@ class HealthSyncCoordinator(
             writeEpoch = existing?.wipeEpoch
             val loaded = HealthCursor.fromJsonElement(existing?.cursor)
 
+            val readStartedAt = clock()
             val outcome = sourceFactory().sync(loaded, reporter) { page ->
                 val resp = try {
                     analytics.ingest(
@@ -282,6 +286,14 @@ class HealthSyncCoordinator(
             }
 
             reporter.completed(processed)
+            if (outcome.skipped.size < HealthTypeCatalog.entries.size) {
+                val gaps = if (outcome.withheld.isEmpty()) {
+                    emptyList()
+                } else {
+                    listOf("Health Connect data this phone does not share with Omnesis")
+                }
+                frontier?.report(readStartedAt, gaps, undelivered = settings.pushRefusals.isMissing(writeEpoch))
+            }
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {
             throw e

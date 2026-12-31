@@ -5,6 +5,7 @@ package dev.omnesis.android.feature.activitysegments
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.RefusalPolicy
 import dev.omnesis.android.transport.PushHealth
 import dev.omnesis.android.transport.RetryOutcome
@@ -100,6 +101,7 @@ class ActivitySegmentsSyncCoordinatorTest {
         hasPermission: Boolean = true,
         availability: ActivitySegmentsAvailability = ActivitySegmentsAvailability.Available,
         nowMillis: Long = t0 + 3_600_000,
+        reportsFrontier: Boolean = false,
     ): ActivitySegmentsSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
         return ActivitySegmentsSyncCoordinator(
@@ -113,6 +115,13 @@ class ActivitySegmentsSyncCoordinatorTest {
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },
             livePass = livePass,
             clock = { Instant.ofEpochMilli(nowMillis) },
+            frontier = if (reportsFrontier) {
+                SourceFrontierReporter(ActivitySegmentsSyncCoordinator.SOURCE_ID, AnalyticsClient(http)) {
+                    Instant.ofEpochMilli(nowMillis)
+                }
+            } else {
+                null
+            },
         )
     }
 
@@ -181,6 +190,32 @@ class ActivitySegmentsSyncCoordinatorTest {
     }
 
 
+
+    @Test
+    fun `a delivered buffer moves the date and a refused one reports what waits`() = runTest {
+        buffer.insertAll(queuedPair())
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"refused"}"""))
+        enqueueOk()
+
+        val refused = coordinator(reportsFrontier = true).syncNow()
+
+        assertTrue(refused is ActivitySegmentsSyncCoordinator.SyncResult.Failed)
+        takeWriteRequest()
+        val backlog = takeWriteRequest()
+        assertEquals("/sync-state/${ActivitySegmentsSyncCoordinator.SOURCE_ID}/frontier", backlog.path)
+        val queued = body(backlog)["queued"]!!.jsonObject
+        assertEquals("1", queued["count"]!!.jsonPrimitive.content)
+        assertTrue("oldestAt" in queued)
+
+        buffer.deleteUpTo(Long.MAX_VALUE)
+        enqueueOk()
+        enqueueOk()
+        val delivered = coordinator(reportsFrontier = true).syncNow()
+
+        assertTrue(delivered is ActivitySegmentsSyncCoordinator.SyncResult.Success)
+        takeWriteRequest()
+        assertTrue("queued" !in body(takeWriteRequest()))
+    }
 
     @Test
     fun `an unreadable gateway cursor cannot drain or change the local history`() = runTest {
@@ -429,6 +464,32 @@ class ActivitySegmentsSyncCoordinatorTest {
 
         assertEquals(ActivitySegmentsSyncCoordinator.SyncResult.Success(2), result)
         assertTrue(buffer.readAll().isEmpty())
+    }
+
+    @Test
+    fun `quarantined events are a gap until the owner discards them`() = runTest {
+        buffer.insertAll(queuedPair())
+        val settings = enabledSettings()
+        val firstRefusalAt = t0 + 3_600_000
+        repeat(RefusalPolicy.MAX_REFUSALS) { refusedPass(settings, firstRefusalAt) }
+        val quarantinedAt = firstRefusalAt + RefusalPolicy.GRACE.toMillis()
+        refusedPass(settings, quarantinedAt)
+        while (server.takeRequest(0, TimeUnit.MILLISECONDS) != null) Unit
+
+        suspend fun reportedGaps(): List<String>? {
+            enqueueOk()
+            enqueueOk()
+            val coordinator = coordinator(settings, nowMillis = quarantinedAt + 1_000, reportsFrontier = true)
+            assertTrue(coordinator.syncNow() is ActivitySegmentsSyncCoordinator.SyncResult.Success)
+            takeWriteRequest()
+            val report = takeWriteRequest()
+            assertTrue(report.path!!.endsWith("/frontier"))
+            return body(report)["gaps"]?.jsonArray?.map { it.jsonPrimitive.content }
+        }
+
+        assertEquals(listOf("Data this phone could not deliver"), reportedGaps())
+        coordinator(settings).discardUndelivered()
+        assertEquals(null, reportedGaps())
     }
 
     @Test

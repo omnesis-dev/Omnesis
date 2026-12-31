@@ -37,6 +37,7 @@ on:
       - "scripts/ci/android-sign-in-e2e.sh"
       - "scripts/synth-gateway.sh"
       - "packages/collector/src/e2e/picture-stage.ts"
+      - "packages/collector/src/e2e/source-dates-stage.ts"
       - "packages/collector/src/e2e/native-live-pictures.ts"
       - "scripts/ci/xcodebuild-ui-tests.mjs"
       - "scripts/ci/wait-ios-destination.mjs"

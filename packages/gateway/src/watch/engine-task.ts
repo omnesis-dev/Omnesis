@@ -36,6 +36,7 @@ import {
   type ItemTextReader,
   type JudgeRequest,
   type Ontology,
+  type SilencePort,
   type WatchFailure,
   type WatchLiveState,
 } from "@omnesis/watch";
@@ -47,6 +48,7 @@ import {
   type DeliveryCaps,
   type EvaluationLatency,
   type EvaluationResult,
+  type HeldWatch,
   type SkipPlan,
   type WatchDeliveryPort,
   type WatchFireByHandResult,
@@ -166,6 +168,8 @@ export interface WatchV2EngineOptions {
    * it is read on `ontologyDb`.
    */
   readonly peopleDirectory?: PeopleDirectoryReader;
+  /** See `EngineHostDeps.silence`. */
+  readonly silence?: (ontology: Ontology) => SilencePort;
   readonly tunables?: WatchV2EngineTunables;
   readonly getEmbedder: () => { embedQuery(text: string): Promise<number[]> } | null;
   readonly getCompleter: () => CompleteCapability | null;
@@ -298,6 +302,8 @@ export interface WatchV2Engine {
   betweenPasses<T>(work: () => Promise<T>): Promise<T>;
   /** Whether the layer is evaluating, and what stopped whatever is not. */
   health(): WatchLayerHealth;
+  /** Watches whose deadline has passed and is not settled. */
+  heldWatches(): HeldWatch[];
   /** Let a watch run again after it was held. */
   reactivate(watchId: string): void;
   /** Resume from the journal's head, synchronously, inside the caller's write turn. */
@@ -606,6 +612,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     ...(options.tunables?.eventsPerWatch === undefined
       ? {}
       : { eventsPerWatch: options.tunables.eventsPerWatch }),
+    ...(options.silence ? { silence: options.silence } : {}),
     ...(options.delivery ? { delivery: options.delivery } : {}),
     ...(options.wake ? { wake: options.wake } : {}),
     ...(options.agentIntegration ? { agentIntegration: options.agentIntegration } : {}),
@@ -703,6 +710,7 @@ export function startWatchV2Engine(options: WatchV2EngineOptions): WatchV2Engine
     ontology: () => host.liveOntology(),
     betweenPasses: (work) => passes.run(work),
     health: () => host.health(),
+    heldWatches: () => host.heldWatches(),
     pending: (watchId) => host.pending(watchId),
     forget: (watchId) => host.forget(watchId),
     reactivate: (watchId) => host.reactivate(watchId),

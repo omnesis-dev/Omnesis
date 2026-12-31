@@ -285,6 +285,7 @@ export default defineSource<WhatsAppSyncCursor>({
         onConnectionError: (handler) => provider.onConnectionError(handler),
         offConnectionError: (handler) => provider.offConnectionError(handler),
         connectionFailure: () => provider.connectionFailure(),
+        isCaughtUp: () => provider.isCaughtUp(),
       });
 
       return withFilterLists(

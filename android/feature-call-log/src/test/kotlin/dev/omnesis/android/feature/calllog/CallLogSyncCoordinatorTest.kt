@@ -6,6 +6,7 @@ package dev.omnesis.android.feature.calllog
 import android.content.ContentValues
 import android.provider.CallLog
 import androidx.test.core.app.ApplicationProvider
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.RefusalPolicy
 import dev.omnesis.android.transport.SkippedPush
 import dev.omnesis.android.transport.client.AdminClient
@@ -75,6 +76,7 @@ class CallLogSyncCoordinatorTest {
         settings: CallLogSettings = enabledSettings(),
         hasPermission: Boolean = true,
         now: Instant = t0,
+        reportsFrontier: Boolean = false,
     ): CallLogSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
         return CallLogSyncCoordinator(
@@ -89,6 +91,11 @@ class CallLogSyncCoordinatorTest {
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },
             livePass = livePass,
             clock = { now },
+            frontier = if (reportsFrontier) {
+                SourceFrontierReporter(CallLogSyncCoordinator.SOURCE_ID, AnalyticsClient(http)) { now }
+            } else {
+                null
+            },
         )
     }
 
@@ -140,6 +147,23 @@ class CallLogSyncCoordinatorTest {
     }
 
 
+
+    @Test
+    fun `a delivered pass says last when it began reading`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+        enqueueOk("""{"deleted":0,"deletedIds":[]}""")
+        enqueueOk()
+        // The answer changes nothing about the pass.
+        server.enqueue(MockResponse().setResponseCode(500))
+
+        val result = coordinator(reportsFrontier = true).syncNow()
+
+        assertEquals(CallLogSyncCoordinator.SyncResult.Success(0), result)
+        assertEquals("completed", eventStates().last())
+        val requests = List(4) { server.takeRequest() }
+        assertEquals("/sync-state/android-call-log:local/frontier", requests.last().path)
+        assertEquals(t0.toString(), body(requests.last())["readStartedAt"]!!.jsonPrimitive.content)
+    }
 
     @Test
     fun `first sync pushes analytics rows then documents then reconciles, and persists the cursor`() = runTest {

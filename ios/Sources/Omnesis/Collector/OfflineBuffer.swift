@@ -544,13 +544,16 @@ public actor OfflineBuffer {
         }
     }
 
-    /// Age of a batch from its id's timestamp prefix
+    /// When a batch was made, from its id's timestamp prefix
     /// ("yyyyMMdd'T'HHmmssSSS-<8-hex>" → the first 18 chars). Matches
     /// `Batch.makeId` — keep them in lockstep.
-    private func age(ofBatchId id: String) -> TimeInterval? {
+    private func created(batchId id: String) -> Date? {
         guard id.count >= 18 else { return nil }
-        guard let created = Self.idFormatter.date(from: String(id.prefix(18))) else { return nil }
-        return Date().timeIntervalSince(created)
+        return Self.idFormatter.date(from: String(id.prefix(18)))
+    }
+
+    private func age(ofBatchId id: String) -> TimeInterval? {
+        created(batchId: id).map { Date().timeIntervalSince($0) }
     }
 
     private static let idFormatter: DateFormatter = {
@@ -662,5 +665,41 @@ public actor OfflineBuffer {
     private func sizeOf(_ url: URL) throws -> Int {
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
         return values.fileSize ?? 0
+    }
+}
+
+extension OfflineBuffer {
+    /// What one source has read and not delivered.
+    public struct SourceBacklog: Equatable, Sendable {
+        public let count: Int
+        public let oldestAt: Date?
+        /// Batches given up on are kept aside, out of the queue.
+        public let hasSetAside: Bool
+
+        public var isEmpty: Bool {
+            count < 1
+        }
+    }
+
+    public func backlog(forSourceId sourceId: String) throws -> SourceBacklog {
+        try lifetime.withActive {
+            ensureCacheLoaded()
+            let queued = fileURLs.filter { mayBelong($0, to: sourceId) }
+            return SourceBacklog(
+                count: queued.count,
+                oldestAt: queued.compactMap { created(batchId: QueuedBatchFile.batchId(of: $0)) }.min(),
+                hasSetAside: quarantined.retained().contains { mayBelong($0.url, to: sourceId) }
+            )
+        }
+    }
+
+    /// Whether a batch file is `sourceId`'s. An id without a source key says
+    /// nothing, so the batch is asked; one that cannot be read may be anyone's.
+    private func mayBelong(_ url: URL, to sourceId: String) -> Bool {
+        let key = Batch.sourceKey(fromId: QueuedBatchFile.batchId(of: url))
+        if !key.isEmpty { return key == Batch.sourceKey(for: sourceId) }
+        guard let data = try? Data(contentsOf: url),
+              let batch = try? decoder.decode(Batch.self, from: data) else { return true }
+        return batch.sourceId == sourceId
     }
 }

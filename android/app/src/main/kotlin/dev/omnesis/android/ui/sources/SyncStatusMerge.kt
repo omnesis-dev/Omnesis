@@ -148,6 +148,8 @@ fun mergeSyncStatus(
         providerId = existing?.providerId,
         // A fix describes the failure it came with; a source that is no longer failing has none.
         remediation = existing?.remediation?.takeIf { canonical == "error" },
+        // Only the gateway can say how current the source is, on a fetch.
+        currency = existing?.currency,
     )
 }
 

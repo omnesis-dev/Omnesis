@@ -1661,6 +1661,16 @@
     <string name="source_admin_coverage_snapshot">数据源已读取设定范围内的全部内容。</string>
     <string name="source_admin_coverage_best_effort">数据源已读取完毕，但无法判断是否有遗漏。</string>
     <string name="source_admin_coverage_observation">当时完成了一次同步。这并不能证明没有遗漏。</string>
+    <string name="source_currency_everything_through">%1$s 之前的全部内容</string>
+    <string name="source_currency_last_looked">上次查看：%1$s</string>
+    <string name="source_currency_read">这个数据源可以读取，但无法证明没有遗漏。</string>
+    <string name="source_currency_clock">读取此数据源的设备所用的版本不会报告它有多新。</string>
+    <string name="source_currency_never">还没有完成的读取。</string>
+    <string name="source_currency_unconfirmed">还没有任何一次读取确认内容已全部到达。</string>
+    <string name="source_currency_set_aside">Omnesis 不在等待此设备。</string>
+    <string name="source_waiting_keep">继续等待</string>
+    <string name="source_waiting_stop">不再等待</string>
+    <string name="source_waiting_again">重新等待</string>
     <string name="source_admin_capture_pause_title">暂停所有已配对浏览器的捕获</string>
     <string name="source_admin_capture_paused">捕获已暂停</string>
     <string name="source_admin_capture_paused_until">将于 %1$s 恢复。</string>

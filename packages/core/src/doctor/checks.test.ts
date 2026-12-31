@@ -179,6 +179,26 @@ test("successful syncs retain actionable nonfatal enumeration warnings", () => {
   );
 });
 
+test("a source whose dates stopped moving is named with the watches it holds up", () => {
+  const data = healthyData();
+  const row = data.syncStatus![0]!;
+  row.currency = {
+    standard: "vouched",
+    vouchedThrough: "2026-01-02T03:04:05.000Z",
+    stopped: true,
+    heldWatches: [{ id: "w1", name: "No reply to the quote", dueAt: "2026-01-03T00:00:00.000Z" }],
+  };
+  const check = findCheck(evaluateDoctor(data).checks, `sources.stopped.${row.sourceId}`);
+  expect(check).toMatchObject({ status: "warn" });
+  expect(JSON.stringify(check)).toContain("No reply to the quote");
+  expect(JSON.stringify(check)).toContain("2026-01-02T03:04:05.000Z");
+
+  // A lapsed sign-in already says what to do about the same silence.
+  row.state = "needs-auth";
+  const ids = evaluateDoctor(data).checks.map(({ id }) => id);
+  expect(ids.some((id) => id.startsWith("sources.stopped."))).toBe(false);
+});
+
 describe("evaluateDoctor — unreachable gateway and the config dir's lock", () => {
   test("names a live owner and points at the service logs", () => {
     const data = healthyData();

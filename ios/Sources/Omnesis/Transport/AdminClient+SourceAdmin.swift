@@ -120,6 +120,17 @@ extension SourceRecord {
 }
 
 extension AdminClient {
+    /// POST `/admin/sources/:id/devices/:deviceId/waiting`: whether to go on
+    /// waiting for a device that stopped reporting.
+    public func decideWaiting(sourceId: String, deviceId: String, decision: SourceWaitingDecision) async throws {
+        struct Body: Encodable { let decision: String }
+        _ = try await dispatch(
+            method: "POST",
+            path: "/admin/sources/\(percentEncode(sourceId))/devices/\(percentEncode(deviceId))/waiting",
+            body: encoder.encode(Body(decision: decision.rawValue))
+        )
+    }
+
     /// POST `/admin/sources/:id/resync` for one device of a shared source. An
     /// older gateway ignores the mode and deletes, so the source is read again
     /// first and an unconfirmed mode is not sent.

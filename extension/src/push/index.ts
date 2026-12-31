@@ -63,6 +63,7 @@ export {
   type DurableStore,
   type FetchLike,
   type FetchLikeResponse,
+  type FrontierPass,
   type PagePreviewUpload,
   type PageVisit,
   type QueueItem,

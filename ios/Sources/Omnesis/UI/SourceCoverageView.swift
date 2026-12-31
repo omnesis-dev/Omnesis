@@ -46,13 +46,18 @@ struct SourceAboutView: View {
             }
             .textSelection(.enabled)
             .groupedRows()
-            if let coverage { SourceCoverageSection(state: coverage).groupedRows() }
+            if let status = store.syncStatusesBySource[source.id], status.saysHowCurrent {
+                SourceCurrencySection(status: status).groupedRows()
+            } else if let coverage {
+                SourceCoverageSection(state: coverage).groupedRows()
+            }
         }
         .groupedPage()
         .navigationTitle(SourceDetailCopy.about)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard coverage == nil, !store.isInternalSource(source.id), let admin = store.admin else { return }
+            guard coverage == nil, !store.isInternalSource(source.id), let admin = store.admin,
+                  store.syncStatusesBySource[source.id]?.saysHowCurrent != true else { return }
             do {
                 coverage = try await .read(admin.sourceWatermark(sourceId: source.id))
             } catch is CancellationError {
@@ -64,7 +69,39 @@ struct SourceAboutView: View {
     }
 }
 
-/// How far the source's data is known to reach.
+/// Through when the source is known to be complete, or when it was last looked at, for each device that reads it.
+@available(iOS 17.0, *)
+private struct SourceCurrencySection: View {
+    @Environment(AppStore.self) private var store
+    let status: SourceSyncStatus
+
+    var body: some View {
+        Section {
+            let parts = status.currencyByDevice
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                let facts = SourceCurrencyFacts(part.currency)
+                VStack(alignment: .leading, spacing: 4) {
+                    if parts.count > 1 {
+                        Text(store.deviceDisplayName(part.deviceId).name)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    ForEach(facts.dates, id: \.self) { Text($0).foregroundStyle(Theme.textPrimary) }
+                    if let note = facts.note {
+                        Text(note).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text(SourceAdminCopy.coverageTitle)
+        }
+        .textCase(nil)
+    }
+}
+
+/// How far the source's data is known to reach, on a gateway that does not say how current it is.
 @available(iOS 17.0, *)
 private struct SourceCoverageSection: View {
     let state: SourceCoverageState

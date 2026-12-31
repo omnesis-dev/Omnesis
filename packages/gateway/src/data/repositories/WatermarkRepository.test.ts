@@ -42,11 +42,23 @@ describe("source watermarks", () => {
     expect(first.upstream_cut_digest).not.toContain("private-provider-token");
     expect(JSON.stringify(first)).not.toContain("private-provider-token");
 
-    upsertSourceWatermark(db, "mail:example", { guarantee: "observation" });
+    upsertSourceWatermark(db, "mail:example", { guarantee: "change-cut" });
     const row = getSourceWatermark(db, "mail:example")!;
     expect(row.stream_id).toBe("default");
     expect(row.generation).toBe(2);
     expect(row.upstream_cut_digest).toBeNull();
+  });
+
+  test("a plain read does not take back a stronger claim", () => {
+    upsertSourceWatermark(db, "mail:example", {
+      guarantee: "snapshot",
+      semanticTimeThrough: "2026-08-01T10:00:00.000Z",
+    });
+    upsertSourceWatermark(db, "mail:example", { guarantee: "observation" });
+    expect(getSourceWatermark(db, "mail:example")).toMatchObject({
+      guarantee: "snapshot",
+      generation: 1,
+    });
   });
 
   test("lists and removes a source's sole V1 coverage record", () => {

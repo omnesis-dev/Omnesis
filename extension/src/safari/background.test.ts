@@ -452,6 +452,27 @@ describe("capture", () => {
     expect(await safariHandoffStorage(storage).getKeys()).not.toContain(message.handoffKey);
   });
 
+  it("says through the app how current its pages are, and holds back while one is staged", async () => {
+    const reports = () =>
+      app.requests.filter((request) => request.path === "/sync-state/web/frontier");
+    await background.start();
+    await settled();
+    expect(reports(), "an app that refuses the question").toEqual([]);
+
+    app.takesFrontiers = true;
+    clock += 60 * 60_000;
+    storage.data.set(`${CAPTURE_PENDING_PREFIX}another-page`, "staged");
+    background.handleAlarm(SAFARI_DRAIN_ALARM);
+    await settled();
+    expect(reports(), "a page not yet queued").toEqual([]);
+
+    storage.data.delete(`${CAPTURE_PENDING_PREFIX}another-page`);
+    background.handleAlarm(SAFARI_DRAIN_ALARM);
+    await settled();
+    expect(reports()).toHaveLength(1);
+    expect(reports()[0].body).toMatchObject({ readStartedAt: new Date(clock).toISOString() });
+  });
+
   it("ignores another extension, a private tab and a malformed capture", async () => {
     const item = await emission("https://news.example.org/story", "Snow above the tree line.");
     const message = await captureMessage(item);

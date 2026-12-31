@@ -15,6 +15,8 @@ const DONE_MS = 3_000;
 const FALLBACK = "Omnesis couldn’t finish this. Check that the computer collecting it is on.";
 const revision = z.object({ revision: z.string() });
 
+export type WaitingDecision = "keep-waiting" | "stop-waiting";
+
 interface Progress {
   readonly label: string;
   readonly busy: boolean;
@@ -89,6 +91,22 @@ export class SourceActions extends Model {
       run: async ({ id }, policy) => {
         if (enabled && !policy.canResume) throw new OwnerError(this.#noComputer(source));
         await this.#send("PATCH", `/admin/sources/${pathPart(id)}`, { enabled });
+      },
+    });
+  }
+
+  /** Whether to go on waiting for a device that went quiet. */
+  decideWaiting(source: SourceRow, deviceId: string, decision: WaitingDecision): void {
+    const { library } = this.#app;
+    void this.#perform({
+      source,
+      working: "Saving…",
+      done: "Saved",
+      failure: `Couldn’t change whether Omnesis waits for ${deviceInSentence(this.#app, deviceId)}`,
+      run: async ({ id }) => {
+        const path = `/admin/sources/${pathPart(id)}/devices/${pathPart(deviceId)}/waiting`;
+        await this.#send("POST", path, { decision });
+        await library.health.refresh();
       },
     });
   }

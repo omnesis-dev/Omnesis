@@ -156,6 +156,7 @@ export default defineProvider<ImapContext>({
       name: "IMAP Email",
       description: "Email from any account that offers IMAP over TLS on port 993",
       unitName: "emails",
+      frontier: { vouches: true },
       readsAttachments: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],

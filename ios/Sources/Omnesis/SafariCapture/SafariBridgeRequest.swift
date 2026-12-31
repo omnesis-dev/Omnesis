@@ -4,9 +4,9 @@
 import Foundation
 
 /// The gateway requests the Safari extension may ask the app to make: the page
-/// uploads (the page, its visit and its screenshot) and the capture settings it
-/// shows and edits. The extension
-/// applies the same list before asking (`native-contract.ts`), and
+/// uploads (the page, its visit and its screenshot), what the gateway can do and
+/// how far the uploads reach, and the capture settings it shows and edits. The
+/// extension applies the same list before asking (`native-contract.ts`), and
 /// `Fixtures/safari-bridge-requests.json` holds the cases both are tested
 /// against. Anything else is refused here, whatever the extension sends.
 public enum SafariBridgeRequest {
@@ -14,6 +14,8 @@ public enum SafariBridgeRequest {
         "POST /documents",
         "POST /analytics/ingest",
         "PUT /documents/preview",
+        "GET /health",
+        "POST /sync-state/web/frontier",
         "GET /web-capture-policy",
         "PUT /web-capture-policy/pause",
         "DELETE /web-capture-policy/pause",

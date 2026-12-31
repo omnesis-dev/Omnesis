@@ -129,6 +129,16 @@ export const ru: Record<GatewayI18nKey, string> = {
     "Ни одно участвующее устройство давно не присылало проверку разрешений для {sourceName}. Откройте Omnesis на {deviceName} или другом участвующем устройстве, чтобы проверить фоновый доступ. Если устройство больше не участвует в этом источнике, удалите его из сопряжённых устройств.",
   "push.sourcePerm.title": "Проверьте разрешение источника",
   "push.sourcePerm.body": "{sourceName} на {deviceName} — {label}: {impact} {remediation}",
+  "push.sourceStopped.title": "Источник перестал отвечать",
+  "push.sourceStopped.body":
+    "Omnesis дольше обычного не удаётся полностью проверить {sources} на {deviceName}. Свежих данных может не хватать.",
+  "push.sourceStopped.holdingBody":
+    "Omnesis дольше обычного не удаётся полностью проверить {sources} на {deviceName}. Ждут данных: {watches}.",
+  "push.quietDevice.title": "{deviceName} ещё используется?",
+  "push.quietDevice.body":
+    "Устройство две недели ничего не отправляло, и Omnesis всё ещё его ждёт. Откройте на нём Omnesis, чтобы данные обновились, или перестаньте ждать его в разделе «Источники».",
+  "push.quietDevice.holdingBody":
+    "Устройство две недели ничего не отправляло, и Omnesis всё ещё его ждёт. Ждут данных: {watches}. Откройте на нём Omnesis, чтобы данные обновились, или перестаньте ждать его в разделе «Источники».",
   "push.privacy.title": "Нужна проверка конфиденциальности",
   "push.privacy.body": "Откройте Omnesis, чтобы проверить ответ.",
   "push.tailscale.waitingTitle": "Устройство ждёт подключения",

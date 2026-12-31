@@ -153,6 +153,7 @@ class HealthViewModelTest {
             availability = { HealthConnectAvailability.Available },
             sendEvent = { _, _ -> },
             livePass = livePass,
+            frontier = null,
         )
     }
 

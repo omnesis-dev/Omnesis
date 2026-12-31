@@ -366,7 +366,15 @@ describe("createLocalAgentSessionSource", () => {
     expect(first.presentExternalIds).toBeUndefined();
     expect(first.progress?.phase).toBe("bootstrap");
 
-    const second = await instance.sync(first.cursor);
+    const cycleStartedAt = (first.cursor as { cycleStartedAt?: string }).cycleStartedAt;
+    expect(cycleStartedAt).toEqual(expect.any(String));
+
+    vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ["Date"] });
+    const second = await instance.sync(first.cursor).finally(() => vi.useRealTimers());
+    // A session the first page read may have grown since, so the cycle has
+    // observed nothing later than its own start.
+    expect(second.watermark?.observedAt).toBe(cycleStartedAt);
+    expect(second.cursor).not.toHaveProperty("cycleStartedAt", expect.anything());
     expect(second.hasMore).toBe(false);
     expect(second.progress?.phase).toBe("bootstrap");
     expect(second.documents).toHaveLength(1);

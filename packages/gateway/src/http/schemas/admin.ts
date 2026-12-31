@@ -391,6 +391,11 @@ export const sourceSettingsChangeBody = z.object({
 export type SourceSettingsChangeBody = z.infer<typeof sourceSettingsChangeBody>;
 
 // PATCH /admin/sources/:id
+// POST /admin/sources/:id/devices/:deviceId/waiting
+export const sourceWaitingBody = z.object({
+  decision: z.enum(["keep-waiting", "stop-waiting"]),
+});
+
 export const patchSourceBody = z.object({
   expectedRevision: z
     .string()

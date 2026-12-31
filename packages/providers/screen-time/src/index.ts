@@ -8,6 +8,7 @@ import {
   expandHostPath,
   probeFileReadAccess,
   config as configSchema,
+  type SyncFrontier,
   type SyncProgress,
   type HistoryCoverage,
 } from "@omnesis/source-sdk";
@@ -62,6 +63,11 @@ function coverageFor(schemaOk: boolean): { coverage: HistoryCoverage; detail: st
     detail:
       "Screen Time's database has a layout this version does not recognise, so no app-usage history is being read at all. Updating Omnesis is what fixes it.",
   };
+}
+
+/** A store whose tables this version does not recognise answers nothing, so nothing was read. */
+function unreadStore(cur: ScreenTimeSyncCursor): { frontier?: SyncFrontier } {
+  return cur.schemaUnreadable ? { frontier: { upstreamRead: false } } : {};
 }
 
 export default defineStructuredSource({
@@ -241,6 +247,7 @@ export default defineStructuredSource({
         return {
           cursor: cur,
           hasMore: false,
+          ...unreadStore(cur),
           progress: {
             phase: "aggregate" as const,
             total: cur.sessionsProcessed,
@@ -283,6 +290,7 @@ export default defineStructuredSource({
         documents: buildDailyDigests(dailyRecords, providerId, sourceId),
         cursor: cur,
         hasMore: false,
+        ...unreadStore(cur),
         progress: {
           phase: "aggregate" as const,
           total: cur.sessionsProcessed,

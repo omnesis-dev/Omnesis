@@ -28,6 +28,7 @@ import { reconcileMissingRepos } from "./repo-selection.js";
 import { Repositories, inRepository } from "./repositories.js";
 import {
   gapRepo,
+  takeUnreadRepos,
   resumeRepoSnapshot,
   startRepoSnapshot,
   withRepoSnapshot,
@@ -237,6 +238,7 @@ export class GithubThreadsSource {
 
     // Cycle start.
     if (cur.discoveryQueue === undefined && !cur.lane && pending.length === 0) {
+      cur.cycleStartedAt = new Date(this.now()).toISOString();
       const repoList = (await this.repositories.list()).map((repo) => repo.full_name);
       cur.discoveryQueue = [...repoList];
       cur.snapshotMode = shouldEnterSnapshotMode(
@@ -304,6 +306,9 @@ export class GithubThreadsSource {
   ): SyncResult<GithubThreadsCursor> {
     const wasSnapshot = cur.snapshotMode === true;
     const enumeration = resumeRepoSnapshot(cur);
+    const frontier = takeUnreadRepos(cur);
+    const startedAt = cur.cycleStartedAt;
+    cur.cycleStartedAt = undefined;
     cur.discoveryQueue = undefined;
     cur.lane = undefined;
     cur.snapshotMode = false;
@@ -323,12 +328,14 @@ export class GithubThreadsSource {
         // rather than waiting on a repair that may never come.
         log.warn(enumeration.withheldReason() ?? "Snapshot withheld");
         const claims = enumeration.claims();
-        if (claims.length === 0) return syncPage(docs, cur, { hasMore: false, edges, issues });
+        if (claims.length === 0)
+          return syncPage(docs, cur, { hasMore: false, frontier, edges, issues });
         log.info(
           `Claiming ${claims.length} repositories read in full — deletions are detected inside them and deferred for the rest.`,
         );
         return syncPage(docs, cur, {
           hasMore: false,
+          frontier,
           edges,
           presentClaims: claims.map((claim) => ({
             ...claim,
@@ -348,14 +355,17 @@ export class GithubThreadsSource {
       log.info(`Snapshot complete: ${present?.length ?? 0} threads present`);
       return syncPage(docs, cur, {
         hasMore: false,
+        frontier,
         issues,
         presentExternalIds: present ?? [],
         membershipCoverage: "all-history",
         edges,
-        watermark: { guarantee: "snapshot", observedAt: cur.lastSnapshotAt },
+        // Dated from the start of the walk: what changed in a repository after
+        // the walk passed it is not in this enumeration.
+        watermark: { guarantee: "snapshot", observedAt: startedAt ?? cur.lastSnapshotAt },
       });
     }
-    return syncPage(docs, cur, { hasMore: false, edges });
+    return syncPage(docs, cur, { hasMore: false, frontier, edges });
   }
 
   // -------------------------------------------------------------------------

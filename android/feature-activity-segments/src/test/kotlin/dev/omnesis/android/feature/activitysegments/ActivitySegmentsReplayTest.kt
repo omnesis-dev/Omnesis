@@ -111,6 +111,7 @@ class ActivitySegmentsReplayTest {
             ActivitySegmentsSettings(InMemoryKeyValueStore()).apply { activitySegmentsEnabled = true },
             { true }, { ActivitySegmentsAvailability.Available }, { _, _ -> },
             { Instant.ofEpochMilli(start + 86_400_000L) },
+            frontier = null,
         )
     }
 
@@ -242,6 +243,7 @@ class ActivitySegmentsReplayTest {
             { true }, { ActivitySegmentsAvailability.Available }, { _, payload -> events += payload },
             // Every reading of the clock is a few seconds on, so no count is held back.
             { Instant.ofEpochMilli(now).also { now += 3_000L } },
+            frontier = null,
         )
 
         assertTrue(coordinator.syncNow() is ActivitySegmentsSyncCoordinator.SyncResult.Success)

@@ -7,12 +7,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.omnesis.android.transport.tls.LeafCertPinner
 import java.net.URI
 import java.net.URLEncoder
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -157,6 +159,23 @@ class JourneyGateway private constructor(
     fun hasSource(id: String): Boolean =
         request(Request.Builder().url("$url/admin/sources").get())["items"]?.jsonArray.orEmpty()
             .any { it.jsonObject["id"]?.jsonPrimitive?.content == id }
+
+    /** What the gateway warns of about a source and about each device that feeds it. */
+    fun noticeKinds(sourceId: String): List<String> {
+        val status = syncStatus(sourceId)
+        return (listOf(status) + status["members"]?.jsonArray.orEmpty().map { it.jsonObject })
+            .flatMap { it["notices"]?.jsonArray.orEmpty() }
+            .map { it.jsonObject.string("kind") }
+    }
+
+    /** When a source was last looked at, as the device that reads it reported; null before a first report. */
+    fun checkedThrough(sourceId: String): Instant? {
+        if (!hasSource(sourceId)) return null
+        return syncStatus(sourceId)["currency"]?.jsonObject?.get("checkedThrough")?.jsonPrimitive?.contentOrNull?.let(Instant::parse)
+    }
+
+    private fun syncStatus(sourceId: String): JsonObject =
+        request(Request.Builder().url("$url/admin/sync/status/${URLEncoder.encode(sourceId, "UTF-8")}").get())
 
     data class Pairing(val code: String, val payload: String)
 

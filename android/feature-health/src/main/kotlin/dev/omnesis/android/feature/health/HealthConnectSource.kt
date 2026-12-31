@@ -84,6 +84,8 @@ data class SyncOutcome(
     val skipped: List<String>,
     /** Provider reads that failed; these types retain their cursor for retry. */
     val failed: List<String> = emptyList(),
+    /** Those of [skipped] the user collects but Health Connect refused to serve: a permission is missing. */
+    val withheld: List<String> = emptyList(),
 )
 
 /**
@@ -168,14 +170,16 @@ class HealthConnectSource(
         var deleted = 0
         val skipped = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        val withheld = mutableListOf<String>()
 
         val enabledCategories = settings.enabledCategories
         val granted = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
-        fun readable(entry: CatalogEntry): Boolean {
+        fun collected(entry: CatalogEntry): Boolean {
             val category = HealthCategory.fromTableName(entry.tableName)
-            return (category == null || category in enabledCategories) &&
-                HealthTypeCatalog.readPermissionFor(entry) in granted
+            return category == null || category in enabledCategories
         }
+        fun readable(entry: CatalogEntry): Boolean =
+            collected(entry) && HealthTypeCatalog.readPermissionFor(entry) in granted
 
         val recovery = HealthPresenceRecovery(cursor, clock(), presenceMaxIds,
             HealthTypeCatalog.entries.filter(::readable), granted)
@@ -205,6 +209,7 @@ class HealthConnectSource(
                 // confirmed as a real revocation, drops the token.
                 if (!readable(entry)) {
                     skipped += entry.name
+                    if (collected(entry)) withheld += entry.name
                     continue
                 }
 
@@ -231,6 +236,7 @@ class HealthConnectSource(
                     // the type keeps its token for the next foreground pass.
                     recovery.invalidate(entry)
                     skipped += entry.name
+                    withheld += entry.name
                     val stillGranted = withRateLimitRetry { client.permissionController.getGrantedPermissions() }
                     if (HealthTypeCatalog.readPermissionFor(entry) !in stillGranted) {
                         current = current.withToken(entry.name, null)
@@ -326,7 +332,7 @@ class HealthConnectSource(
         if (failed.isEmpty() && skipped.size < HealthTypeCatalog.entries.size) {
             current = current.copy(lastFullSyncAt = HealthNormalizer.isoUtcMillis(clock()))
         }
-        return SyncOutcome(current, upserted, deleted, skipped, failed)
+        return SyncOutcome(current, upserted, deleted, skipped, failed, withheld)
     }
 
     /**

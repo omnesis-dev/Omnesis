@@ -187,6 +187,17 @@ public enum NativeHostedSourceRegistry {
     ]
 }
 
+/// How much of what it answers for a source could read for a page. Decides
+/// what the pass may tell the gateway about how current the source is.
+public enum SourceReading: Equatable, Sendable {
+    case whole
+    /// Part of it is out of this phone's reach, in the source's own words.
+    case partial(gap: String)
+    /// The source could not look: no permission, a locked phone, a pass
+    /// that was cut short.
+    case unread
+}
+
 /// A single page produced by a call to `Source.sync(cursor:)`.
 public struct SyncResult: Equatable, Sendable {
     /// Rows to ingest into `tableName`. Typically one row per HealthKit
@@ -232,6 +243,8 @@ public struct SyncResult: Equatable, Sendable {
     /// Local-only identity for a source's pending page acknowledgment. Never
     /// serialized into an upload batch or sent to the gateway.
     public let acknowledgmentId: UUID?
+    /// How much the source could read for this page. Never uploaded with it.
+    public let reading: SourceReading
 
     public init(
         records: [[String: JSONValue]],
@@ -241,7 +254,8 @@ public struct SyncResult: Equatable, Sendable {
         hasMore: Bool,
         deletedIds: [String] = [],
         documents: [DocumentInput] = [],
-        acknowledgmentId: UUID? = nil
+        acknowledgmentId: UUID? = nil,
+        reading: SourceReading = .whole
     ) {
         self.records = records
         self.tableName = tableName
@@ -251,6 +265,7 @@ public struct SyncResult: Equatable, Sendable {
         self.deletedIds = deletedIds
         self.documents = documents
         self.acknowledgmentId = acknowledgmentId
+        self.reading = reading
     }
 }
 

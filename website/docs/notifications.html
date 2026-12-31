@@ -212,6 +212,17 @@
                 <td>A phone-only source lost a permission, or its phone stopped reporting</td>
               </tr>
               <tr>
+                <td><strong>A source has stopped</strong></td>
+                <td>
+                  A source has not been fully read for three times its ordinary delay, and at least
+                  a day; sooner when it holds up a watch
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Is this device still in use?</strong></td>
+                <td>A phone or browser has sent nothing for two weeks</td>
+              </tr>
+              <tr>
                 <td>Test</td>
                 <td>You ran <code>omnesis push test</code></td>
               </tr>
@@ -246,6 +257,20 @@
           revoking the phone clears the reminder. Any of your phones can show it, but only the
           affected phone opens the repair controls; another phone names the device where Omnesis
           must be opened.
+        </p>
+
+        <p>
+          <strong>A source has stopped</strong> is sent once per outage. Sources that stopped for
+          the same reason, such as everything read by a computer that is off, share one
+          notification, and it names the watches waiting on them. A source whose sign-in lapsed, or
+          whose phone already has a permission reminder, gets no second notification unless a watch
+          waits on it.
+        </p>
+        <p>
+          When a phone or browser has been silent for two weeks, Omnesis asks whether you still use
+          it and keeps waiting for it until you answer. Open it to let it catch up, choose
+          <em>Stop waiting</em> beside the device on the Sources page, or unpair it. A device you
+          stopped waiting for counts again as soon as it reports.
         </p>
 
         <h2 id="privacy">The privacy boundary</h2>

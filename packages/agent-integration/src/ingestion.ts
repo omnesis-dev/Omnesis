@@ -3,6 +3,7 @@
 
 import { silentIntegrationLogger, type IntegrationLogger } from "./logger.js";
 import type { DurableIntegrationInbox } from "./inbox.js";
+import type { TranscriptRound } from "./source-frontier.js";
 
 export interface AgentConversationMessage {
   id: string;
@@ -25,6 +26,8 @@ export interface TranscriptPage {
   messages: AgentConversationMessage[];
   nextCursor: string;
   hasMore: boolean;
+  /** Parts the page should have covered but could not read, without naming anyone. */
+  gaps?: string[];
 }
 
 export interface TranscriptSource {
@@ -40,6 +43,8 @@ export interface DurableTranscriptIngestorOptions {
   state: DurableIntegrationInbox;
   source: TranscriptSource;
   sink: TranscriptSink;
+  /** Told how each round ended that read the transcripts. Must not reject. */
+  onRound?: (round: TranscriptRound, signal: AbortSignal) => Promise<void>;
   intervalMs?: number;
   maxPagesPerSweep?: number;
   logger?: IntegrationLogger;
@@ -78,6 +83,8 @@ export class DurableTranscriptIngestor {
 
   async runOnce(signal: AbortSignal = new AbortController().signal): Promise<number> {
     let cursor = this.opts.state.getCursor(this.opts.stream);
+    const startedAt = Date.now();
+    const gaps = new Set<string>();
     let uploaded = 0;
     const maxPages = this.opts.maxPagesPerSweep ?? 100;
     for (let pageNumber = 0; pageNumber < maxPages; pageNumber += 1) {
@@ -85,15 +92,28 @@ export class DurableTranscriptIngestor {
       if (page.nextCursor === cursor && page.hasMore) {
         throw new Error("transcript source returned a non-advancing cursor");
       }
+      for (const gap of page.gaps ?? []) gaps.add(gap);
       if (page.messages.length > 0) {
-        await this.opts.sink.push(page.messages, signal);
+        try {
+          await this.opts.sink.push(page.messages, signal);
+        } catch (error) {
+          const queued = {
+            count: page.messages.length,
+            oldestAt: Math.min(...page.messages.map((message) => message.occurredAt)),
+          };
+          await this.opts.onRound?.({ startedAt, uploaded, gaps: [...gaps], queued }, signal);
+          throw error;
+        }
         uploaded += page.messages.length;
       }
       // Advancing after a successful empty page is intentional: filtered
       // harness records are consumed even though nothing was uploaded.
       this.opts.state.setCursor(this.opts.stream, page.nextCursor);
       cursor = page.nextCursor;
-      if (!page.hasMore) return uploaded;
+      if (!page.hasMore) {
+        await this.opts.onRound?.({ startedAt, uploaded, gaps: [...gaps] }, signal);
+        return uploaded;
+      }
     }
     throw new Error(`transcript sweep exceeded ${maxPages} pages`);
   }

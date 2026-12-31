@@ -1,0 +1,6 @@
+{
+  "journeys": ["phone-setup"],
+  "notNeeded": {
+    "ios": "Android keeps the shared form of a gateway notice in its setup package. The answers it now carries appear on a source's own page; the iPhone shows the same ones in SourceNoticesView.swift, and setup itself is unchanged."
+  }
+}

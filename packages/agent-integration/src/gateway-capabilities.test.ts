@@ -46,6 +46,15 @@ describe("what the gateway says it can do", () => {
     ).toBe(false);
   });
 
+  test("offers source frontiers only when the range covers this runtime's report", () => {
+    const offers = (sourceFrontiers: unknown) =>
+      parseGatewayCapabilities({ ...HEALTH, capabilities: { sourceFrontiers } }).sourceFrontiers;
+    expect(offers({ min: 1, max: 2 })).toBe(true);
+    expect(offers({ min: 2, max: 3 })).toBeUndefined();
+    expect(offers(true)).toBeUndefined();
+    expect(parseGatewayCapabilities(HEALTH).sourceFrontiers).toBeUndefined();
+  });
+
   test("omits a version and contract it was not told", () => {
     expect(parseGatewayCapabilities({ status: "ok" })).toEqual({ subscriptions: false });
   });

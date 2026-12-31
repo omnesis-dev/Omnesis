@@ -170,6 +170,7 @@ export default defineProvider<GoogleContext>({
       name: "Gmail",
       description: "Emails from your Gmail account",
       unitName: "emails",
+      frontier: { vouches: true },
       catalogRank: 10,
       readsAttachments: true,
       pictureCopies: true,
@@ -282,6 +283,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Calendar",
       description: "Events from your Google Calendar",
       unitName: "events",
+      frontier: { vouches: true },
       catalogRank: 50,
       urlPatterns: [{ regex: "(?:calendar|www)\\.google\\.com/calendar/[^#]*[?&]eid=([^&#]+)" }],
       // One event is linked under many URLs: the invitation email's
@@ -346,6 +348,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Drive",
       description: "Files from your Google Drive",
       unitName: "files",
+      frontier: { vouches: true },
       catalogRank: 70,
       readsAttachments: true,
       pictureCopies: true,
@@ -423,6 +426,7 @@ export default defineProvider<GoogleContext>({
       name: "Google Contacts",
       description: "Contacts from your Google account",
       unitName: "contacts",
+      frontier: { vouches: true },
       // Contacts are kept however old they are, so an age limit skips none.
       maxAgeApplies: false,
       icon: {

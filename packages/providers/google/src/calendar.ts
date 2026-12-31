@@ -10,14 +10,23 @@ import {
   extractEmailsFromText,
   extractPhonesFromText,
 } from "@omnesis/core";
-import { makeCursorValidator, tableWrites, SnapshotEnumeration } from "@omnesis/source-sdk";
+import {
+  addCycleGaps,
+  makeCursorValidator,
+  openReadCycle,
+  readCycleFrontier,
+  tableWrites,
+  SnapshotEnumeration,
+} from "@omnesis/source-sdk";
 import { SourceId, ProviderId } from "@omnesis/types";
 import { CALENDAR_MAX_RESULTS } from "./constants.js";
 import { mapGoogleApiError } from "./api-error.js";
 import { GOOGLE_CALENDAR_EVENTS_TABLE, googleCalendarEventsSchema } from "./calendar-schema.js";
 import type {
+  ReadCycle,
   SyncCursor,
   SyncResult,
+  SyncFrontier,
   SyncProgress,
   StructuredSyncResult,
   TableWrite,
@@ -48,6 +57,14 @@ export interface CalendarSyncCursor extends SyncCursor {
    * a fresh one.
    */
   pendingCalendars?: string[];
+  /** When this cycle began and what it could not read; set while `pendingCalendars` is. */
+  cycle?: ReadCycle;
+  /**
+   * When the last completed cycle began. The claim of completeness reaches
+   * only this far: an event moved between two calendars while a cycle
+   * reads them can be seen in neither, and the next cycle finds it.
+   */
+  lastCycleStartedAt?: string;
   /** When set, the head of `pendingCalendars` is mid-paginate at this token. */
   resumePageToken?: string;
   /**
@@ -157,6 +174,7 @@ interface CalendarPage {
   hasMore: boolean;
   progress?: SyncProgress;
   issues?: SyncIssue[];
+  frontier?: SyncFrontier;
 }
 
 /**
@@ -264,6 +282,7 @@ export class GoogleCalendarSource {
       hasMore: page.hasMore,
       progress: page.progress,
       issues: page.issues,
+      frontier: page.frontier,
     };
   }
 
@@ -291,6 +310,7 @@ export class GoogleCalendarSource {
       hasMore: page.hasMore,
       progress: page.progress,
       issues: page.issues,
+      frontier: page.frontier,
     };
   }
 
@@ -316,6 +336,7 @@ export class GoogleCalendarSource {
 
   private async syncPage(cursor: SyncCursor | null): Promise<CalendarPage> {
     const state = validateCalendarSyncCursor(cursor) ?? {};
+    const cycle = openReadCycle(state.cycle, state.pendingCalendars !== undefined);
     const calendarSyncTokens: Record<string, string> = {
       ...(state.calendarSyncTokens ?? {}),
     };
@@ -458,6 +479,7 @@ export class GoogleCalendarSource {
           : {}),
         cursor: {
           calendarSyncTokens,
+          lastCycleStartedAt: cycle?.startedAt,
           occurrenceExpansion: expandsOccurrences,
           ...(expandsOccurrences ? window : {}),
         } satisfies CalendarSyncCursor,
@@ -470,6 +492,7 @@ export class GoogleCalendarSource {
         // it. An incremental cycle with no occurrences to vouch for is the
         // ordinary case that hit this.
         issues: issue ? [issue] : [],
+        frontier: readCycleFrontier(cycle),
       };
     }
 
@@ -609,6 +632,8 @@ export class GoogleCalendarSource {
         cursor: {
           calendarSyncTokens,
           pendingCalendars: cycleComplete ? undefined : nextPending,
+          cycle: cycleComplete ? undefined : cycle,
+          lastCycleStartedAt: cycleComplete ? cycle?.startedAt : state.lastCycleStartedAt,
           resumePageToken: nextResumePageToken,
           processedThisCycle: cycleComplete ? undefined : newCycleProcessed,
           // Carried while the cycle runs, cleared when it ends: the next cycle
@@ -628,6 +653,11 @@ export class GoogleCalendarSource {
         // retracts it seconds later. The operator sees a fault that is really
         // just work in progress.
         issues: cycleComplete ? verdict : undefined,
+        // Every calendar on the account was followed to the end of its changes,
+        // or listed in full, in this cycle and in the one before it.
+        frontier: cycleComplete
+          ? readCycleFrontier(cycle, mayVouch ? state.lastCycleStartedAt : undefined)
+          : undefined,
         progress: {
           phase: existingSyncToken && !resumePageToken ? "incremental" : "bootstrap",
           processed: newCycleProcessed,
@@ -641,6 +671,7 @@ export class GoogleCalendarSource {
         delete calendarSyncTokens[calendarId];
         const nextPending = pending.slice(1);
         const cycleComplete = nextPending.length === 0;
+        const gapped = addCycleGaps(cycle, [cal.summaryOverride || cal.summary || calendarId]);
         return {
           documents: [],
           records: [],
@@ -649,6 +680,8 @@ export class GoogleCalendarSource {
           cursor: {
             calendarSyncTokens,
             pendingCalendars: cycleComplete ? undefined : nextPending,
+            cycle: cycleComplete ? undefined : gapped,
+            lastCycleStartedAt: cycleComplete ? cycle?.startedAt : state.lastCycleStartedAt,
             resumePageToken: undefined,
             processedThisCycle: cycleComplete ? undefined : cycleProcessed,
             occurrenceExpansion: expandsOccurrences,
@@ -659,6 +692,7 @@ export class GoogleCalendarSource {
             // roll will attempt a fresh complete generation.
           } satisfies CalendarSyncCursor,
           hasMore: !cycleComplete,
+          frontier: readCycleFrontier(gapped),
           issues: !cycleComplete
             ? undefined
             : expandsOccurrences

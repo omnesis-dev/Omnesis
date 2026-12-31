@@ -117,6 +117,7 @@ class PhotosSetupStepTest {
             },
             analytics = AnalyticsClient(http), documents = DocumentsClient(http),
             settings = settings, hasPermission = { true }, sendEvent = { _, _ -> },
+            frontier = null,
         )
         val sessions = object : PhotosSessionProvider {
             override fun coordinator() = coordinator

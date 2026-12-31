@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, isTransientSyncError } from "@omnesis/core";
-import { syncPage } from "@omnesis/source-sdk";
+import { openReadCycle, readCycleFrontier, syncPage } from "@omnesis/source-sdk";
 import {
   BACKFILL_BATCH_SIZE,
   FULL_SELECT,
@@ -59,10 +59,16 @@ export async function bodyBackfillSync(
   const isComplete = endIdx >= ids.length;
   if (isComplete) {
     log.info(`Bootstrap pass 2 complete (backfilled ${ids.length} bodies)`);
-    return syncPage<OutlookEmailCursor>(documents, {
-      phase: "incremental",
-      folderDeltas: state.folderDeltas,
-    });
+    const cycle = openReadCycle(state.cycle, true);
+    return syncPage<OutlookEmailCursor>(
+      documents,
+      {
+        phase: "incremental",
+        folderDeltas: state.folderDeltas,
+        lastCycleStartedAt: cycle?.startedAt,
+      },
+      { frontier: readCycleFrontier(cycle) },
+    );
   }
 
   return syncPage<OutlookEmailCursor>(
