@@ -92,6 +92,9 @@ private class SessionDecisionGateway(private val session: SessionManager) : Deci
     override suspend fun verifyTypeSafe(model: String) = admin().verifyTypeSafeDecision(model)
 }
 
+/** What a saved change did to the Decision model. */
+enum class DecisionChange { CHOSEN, CLEARED, KEPT }
+
 /**
  * Drives the Decision model's setup: one config patch per save, then a test
  * decision; listing a local or custom server's models; and taking decision
@@ -108,8 +111,8 @@ class DecisionSetupViewModel internal constructor(
     private val _state = MutableStateFlow(DecisionUiState())
     val state: StateFlow<DecisionUiState> = _state.asStateFlow()
 
-    private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val changes: SharedFlow<Unit> = _changes.asSharedFlow()
+    private val _changes = MutableSharedFlow<DecisionChange>(extraBufferCapacity = 1)
+    val changes: SharedFlow<DecisionChange> = _changes.asSharedFlow()
 
     /** The setup sheet opened: read the TypeSafe key state. */
     fun opened() {
@@ -148,7 +151,7 @@ class DecisionSetupViewModel internal constructor(
             }
             _state.update { it.copy(saving = false, error = outcome.exceptionOrNull()?.let { e -> gatewayMessage(e) }) }
             if (outcome.isSuccess) {
-                _changes.tryEmit(Unit)
+                _changes.tryEmit(DecisionChange.CHOSEN)
                 onSaved()
                 verify(request.assignment)
             }
@@ -207,7 +210,7 @@ class DecisionSetupViewModel internal constructor(
                 )
             }
             if (outcome.isSuccess) {
-                _changes.tryEmit(Unit)
+                _changes.tryEmit(if (removal.clearAssignment) DecisionChange.CLEARED else DecisionChange.KEPT)
                 onRemoved()
             }
         }

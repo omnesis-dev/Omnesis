@@ -1,0 +1,7 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "ios": "The mark on a conversation being answered: on the iPhone the list is AgentConversationsListView, changed here, and the desktop apps already have the mark.",
+    "desktop": "The mark on a conversation being answered: on the iPhone the list is AgentConversationsListView, changed here, and the desktop apps already have the mark."
+  }
+}

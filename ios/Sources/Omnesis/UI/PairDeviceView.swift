@@ -291,7 +291,7 @@ struct PairingResultView: View {
             Section {
                 PageHeader(title: "") {
                     Text(verbatim: pending.pairingCode)
-                        .font(.system(.title, design: .monospaced).weight(.semibold))
+                        .font(.system(.title, design: .monospaced))
                         .foregroundStyle(Theme.textPrimary)
                         .textSelection(.enabled)
                         .accessibilityLabel(String(localized: "Pairing code \(pending.pairingCode)"))

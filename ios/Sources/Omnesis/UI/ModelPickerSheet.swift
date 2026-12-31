@@ -18,6 +18,8 @@ struct ModelPickerSheet: View {
     var pictureWork: PictureWork?
     /// The work waiting for this model (nil from a gateway that does not say).
     var pending: ModelPending?
+    /// The model in use was just chosen and is still loading.
+    var starting = false
     let currentlyConfigured: Bool
     var busy = false
     /// How the last change asked for on this sheet went.
@@ -61,6 +63,7 @@ struct ModelPickerSheet: View {
         imageDescriptions: ImageCaptionsStatus? = nil,
         pictureWork: PictureWork? = nil,
         pending: ModelPending? = nil,
+        starting: Bool = false,
         currentlyConfigured: Bool,
         busy: Bool = false,
         outcome: ActionOutcome? = nil,
@@ -81,6 +84,7 @@ struct ModelPickerSheet: View {
         self.imageDescriptions = imageDescriptions
         self.pictureWork = pictureWork
         self.pending = pending
+        self.starting = starting
         self.currentlyConfigured = currentlyConfigured
         self.busy = busy
         self.outcome = outcome
@@ -105,6 +109,7 @@ struct ModelPickerSheet: View {
         imageDescriptions: ImageCaptionsStatus? = nil,
         pictureWork: PictureWork? = nil,
         pending: ModelPending? = nil,
+        starting: Bool = false,
         currentlyConfigured: Bool,
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
@@ -120,6 +125,7 @@ struct ModelPickerSheet: View {
             imageDescriptions: imageDescriptions,
             pictureWork: pictureWork,
             pending: pending,
+            starting: starting,
             currentlyConfigured: currentlyConfigured,
             outcome: outcome
         )
@@ -286,9 +292,12 @@ struct ModelPickerSheet: View {
             }
         }
     }
+}
 
-    // MARK: - The groups
+// MARK: - The groups
 
+@available(iOS 17.0, *)
+extension ModelPickerSheet {
     @ViewBuilder
     private var inUse: some View {
         let assignment = overview.inference.assignments[cap.role]
@@ -302,6 +311,7 @@ struct ModelPickerSheet: View {
                     source: cap.modelChoiceLabel(in: overview),
                     unavailable: assignment?.available == false || display?.available == false,
                     unavailableReason: assignment?.reason,
+                    starting: starting && assignment?.kind != "unresolved",
                     onSave: onSaveBehavior
                 )
                 .id(behavior?.assignment ?? "")

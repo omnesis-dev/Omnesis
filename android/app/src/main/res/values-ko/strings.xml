@@ -1568,6 +1568,7 @@
     <string name="document_date_after">이후</string>
     <string name="document_date_since">부터</string>
     <string name="document_date_until">까지</string>
+    <string name="conversations_answering">답변 작성 중</string>
     <string name="conversations_search">대화 검색</string>
     <string name="conversations_search_clear">검색 지우기</string>
     <string name="conversations_searching">검색 중…</string>
@@ -2430,6 +2431,7 @@
     <string name="models_health_footer">요청이 성공하거나 모델이 바뀌면 이 경고가 사라집니다.</string>
     <string name="models_in_use">사용 중</string>
     <string name="models_unavailable">사용할 수 없음</string>
+    <string name="models_starting">시작 중</string>
     <string name="models_recently_used">최근 사용</string>
     <string name="models_providers">제공업체</string>
     <string name="models_no_providers">아직 이 작업을 할 수 있는 모델이 없습니다. 백엔드를 추가하거나 로컬 모델을 설치하세요.</string>
@@ -2624,4 +2626,5 @@
     <string name="outside_ai_confirm_many">다음 서비스가 작업에 필요한 정보를 라이브러리에서 받게 됩니다: %1$s.</string>
     <string name="outside_ai_allow">허용</string>
     <string name="outside_ai_save_failed">Omnesis가 이 선택을 저장하지 못했습니다. 다시 시도하세요.</string>
+    <string name="document_timeline_failed">타임라인을 불러오지 못했습니다</string>
 </resources>

@@ -259,7 +259,7 @@ private fun PairingCode(pending: PendingPairing) {
         Text(
             pending.pairingCode,
             style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Normal,
             color = c.textPrimary,
             modifier = Modifier.semantics { contentDescription = spoken },
         )

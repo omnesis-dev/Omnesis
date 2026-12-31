@@ -1568,6 +1568,7 @@
     <string name="document_date_after">以後</string>
     <string name="document_date_since">以降</string>
     <string name="document_date_until">まで</string>
+    <string name="conversations_answering">回答を作成中</string>
     <string name="conversations_search">会話を検索</string>
     <string name="conversations_search_clear">検索をクリア</string>
     <string name="conversations_searching">検索中…</string>
@@ -2430,6 +2431,7 @@
     <string name="models_health_footer">この警告は、リクエストが成功するか、モデルが変更されると消えます。</string>
     <string name="models_in_use">使用中</string>
     <string name="models_unavailable">利用不可</string>
+    <string name="models_starting">起動中</string>
     <string name="models_recently_used">最近使用したモデル</string>
     <string name="models_providers">プロバイダー</string>
     <string name="models_no_providers">まだ利用できるものがありません。バックエンドを追加するか、ローカルモデルをインストールしてください。</string>
@@ -2624,4 +2626,5 @@
     <string name="outside_ai_confirm_many">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
     <string name="outside_ai_allow">許可</string>
     <string name="outside_ai_save_failed">この選択を保存できませんでした。もう一度お試しください。</string>
+    <string name="document_timeline_failed">タイムラインを読み込めませんでした</string>
 </resources>

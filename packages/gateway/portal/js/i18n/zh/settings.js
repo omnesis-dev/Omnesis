@@ -438,6 +438,8 @@ export const settings = {
   "settings.models.enabled": "已启用",
   "settings.models.configuredUnavailable": "已配置但不可用",
   "settings.models.needsAttention": "需要处理",
+  "settings.models.starting": "正在启动",
+  "settings.models.startingModel": "正在启动 {using}",
   "settings.models.notConfigured": "未配置",
   "settings.models.localSetup.downloading": "正在设置 · {done}/{total}",
   "settings.models.localSetup.retrying": "正在设置 {model} · 稍后重试",

@@ -46,6 +46,7 @@ export const shell = {
   "shell.convos.empty": "Noch keine Unterhaltungen.",
   "shell.convos.untitled": "(ohne Titel)",
   "shell.convos.unreadSr": "Ungelesen. ",
+  "shell.convos.workingSr": "Antwort wird geschrieben. ",
   "shell.convos.pinned": "Angeheftet",
   "shell.convos.options": "Optionen zur Unterhaltung",
   "shell.convos.pin": "Anheften",

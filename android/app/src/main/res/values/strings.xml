@@ -1580,6 +1580,7 @@
     <string name="document_date_after">after</string>
     <string name="document_date_since">since</string>
     <string name="document_date_until">until</string>
+    <string name="conversations_answering">Answer being written</string>
     <string name="conversations_search">Search conversations</string>
     <string name="conversations_search_clear">Clear search</string>
     <string name="conversations_searching">Searching…</string>
@@ -2467,6 +2468,7 @@
     <string name="models_health_footer">This warning clears after a successful request or when the model changes.</string>
     <string name="models_in_use">In use</string>
     <string name="models_unavailable">Unavailable</string>
+    <string name="models_starting">Starting</string>
     <string name="models_recently_used">Recently used</string>
     <string name="models_providers">Providers</string>
     <string name="models_no_providers">Nothing can do this yet. Add a backend, or install a local model.</string>
@@ -2663,4 +2665,5 @@
     <string name="outside_ai_confirm_many">%1$s will receive what their work needs from your library.</string>
     <string name="outside_ai_allow">Allow</string>
     <string name="outside_ai_save_failed">Omnesis couldn’t save this choice. Try again.</string>
+    <string name="document_timeline_failed">Couldn’t load the timeline</string>
 </resources>
