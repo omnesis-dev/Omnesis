@@ -9,6 +9,8 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public let physical: Physical?
     public let policy: Policy
     public let cleanupJobs: [CleanupJob]
+    /// Older history being removed because of a source's own limit; an older library does not report it.
+    public let trimJobs: [TrimJob]?
     public let retention: [Retention]
     /// What each source's documents take, once the library has measured them.
     public let logical: Logical?
@@ -95,6 +97,25 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
         public let maxBytes: Int64?
     }
 
+    public struct TrimJob: Decodable, Sendable {
+        public let sourceId: String
+        public let state: String
+        public var active: Bool {
+            state == "queued" || state == "running"
+        }
+    }
+
+    /// Whether history of a source is being removed now.
+    public func trims(sourceId: String) -> Bool {
+        trimJobs?.contains { $0.sourceId == sourceId && $0.active } == true
+    }
+
+    /// Whether the next reading is likely to differ.
+    public var moving: Bool {
+        !["normal", "warning", "blocked"].contains(pressure.state) || logical == nil ||
+            cleanupJobs.contains(where: \.active) || trimJobs?.contains(where: \.active) == true
+    }
+
     public struct CleanupJob: Decodable, Sendable, Identifiable {
         public let id: String
         public let target: String
@@ -107,14 +128,24 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
             state == "queued" || state == "running"
         }
 
-        public var outcome: String {
-            if active { return "Removing history… \(removed) removed, \(protected) kept for safety." }
-            if hasPendingRemoval { return "Cleanup needs attention. Some removal work remains. \(removed) removed so far." }
-            switch state {
-            case "completed": return "Cleanup complete. \(removed) removed, \(protected) kept for safety."
-            case "cancelled": return "Cleanup cancelled. \(removed) already removed; these cannot be restored."
-            default: return "Cleanup failed. \(removed) removed before it stopped."
+        public var finished: Bool {
+            state == "completed" && !hasPendingRemoval
+        }
+
+        /// What it removes, in the words of the choice that started it.
+        public var title: String {
+            switch target {
+            case "backups": "Backups"
+            case "conversations": "Conversations"
+            case "brain-transcripts": "Background notes"
+            default: "Older history"
             }
+        }
+
+        /// How far it came, whether or not it goes on.
+        public var counts: String {
+            let counts = "\(removed.formatted()) removed, \(protected.formatted()) kept for safety"
+            return hasPendingRemoval && !active ? counts + ". Some items still have to go." : counts
         }
     }
 

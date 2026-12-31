@@ -60,6 +60,7 @@
           "OmnesisDesktop/DesktopStore.swift",
           "OmnesisDesktop/DesktopUnsent.swift",
           "OmnesisDesktop/DesktopUpdateNotice.swift",
+          "OmnesisDesktop/DesktopCommands.swift",
           "OmnesisDesktop/OmnesisDesktopApp.swift"
         ],
         "linux-windows": ["app/", "screens/*"]

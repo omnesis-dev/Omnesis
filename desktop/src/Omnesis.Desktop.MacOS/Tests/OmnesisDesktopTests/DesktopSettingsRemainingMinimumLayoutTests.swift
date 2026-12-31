@@ -236,12 +236,12 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                             return (try? DesktopAccessibilityDriver.element("backup-create", in: hosting).isAccessibilityEnabled()) == true &&
                                 artifactMenus.allSatisfy { (try? DesktopAccessibilityDriver.element($0, in: hosting)) != nil }
                         case "memory":
-                            return (try? DesktopAccessibilityDriver.element("memory-save", in: hosting).isAccessibilityEnabled()) == true &&
+                            return (try? DesktopAccessibilityDriver.element("memory-library-size", in: hosting).isAccessibilityEnabled()) == true &&
                                 (try? DesktopAccessibilityDriver.contains(
                                     ByteCountFormatter.string(fromByteCount: 314_572_800, countStyle: .memory), in: hosting
                                 )) == true
                         default:
-                            return (try? DesktopAccessibilityDriver.contains("Cleanup stopped", in: hosting)) == true &&
+                            return (try? DesktopAccessibilityDriver.contains("Not finished", in: hosting)) == true &&
                                 (try? DesktopAccessibilityDriver.element("storage-save-limit", in: hosting)) != nil
                         }
                     }
@@ -299,13 +299,13 @@ final class DesktopSettingsRemainingMinimumLayoutTests: XCTestCase {
                     } else if tab == "memory" {
                         XCTAssertTrue(try DesktopAccessibilityDriver.contains("when Omnesis restarts on your library computer", in: hosting))
                         let save = try DesktopAccessibilityDriver.element("memory-save", in: hosting)
-                        XCTAssertTrue(save.isAccessibilityEnabled())
+                        XCTAssertFalse(save.isAccessibilityEnabled(), "Nothing was changed, so there is nothing to save")
                         self.contains(save.accessibilityFrame(), in: endViewport, pixel: pixel)
                         XCTAssertFalse(try DesktopAccessibilityDriver.contains("Refresh memory reading", in: hosting))
                     } else {
-                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Cleanup finished", in: hosting))
-                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Cleanup stopped", in: hosting))
-                        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Removing history…", in: hosting))
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Done", in: hosting))
+                        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Not finished", in: hosting))
+                        XCTAssertFalse(try DesktopAccessibilityDriver.contains("Running", in: hosting))
                     }
                     self.contains(button.accessibilityFrame(), in: window.frame, pixel: pixel)
                     XCTAssertTrue(store.apiContext === context && context.isCurrent)

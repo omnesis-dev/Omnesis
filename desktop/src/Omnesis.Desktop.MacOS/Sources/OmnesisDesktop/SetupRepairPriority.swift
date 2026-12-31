@@ -41,10 +41,14 @@ enum DesktopSetupRepair: Equatable {
             if store.homeServices.storage == .unavailable { return "Free space couldn’t be checked" }
             if store.homeServices.route == .unavailable { return "Check remote access" }
         }
-        if store.sourceCheckFailed {
-            return "Check your library connection"
-        }
+        if store.awaitsOtherComputer { return outOfReach(store) }
+        if store.sourceCheckFailed { return "Check your library connection" }
         return "Review setup on this Mac"
+    }
+
+    /// Which computer does not answer.
+    static func outOfReach(_ store: DesktopStore) -> String {
+        "Can’t reach \(store.state.homeName ?? "the computer that keeps your library")"
     }
 
     /// The first repair in plain words, including while it is still being checked.
@@ -86,6 +90,7 @@ enum DesktopSetupRepair: Equatable {
             }
             return "Checking permissions…"
         case .sources:
+            if store.awaitsOtherComputer { return outOfReach(store) }
             if store.sourceCheckFailed { return "Check your library connection" }
             return store.sourceConnections == .needsAction
                 ? "A source needs you" : "Checking your sources…"

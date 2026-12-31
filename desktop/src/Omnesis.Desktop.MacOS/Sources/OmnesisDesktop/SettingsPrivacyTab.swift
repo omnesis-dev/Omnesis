@@ -23,7 +23,7 @@ struct DesktopPrivacySettingsView: View {
 
     /// Only some assignment kinds carry onHost. Include services for roles that the
     /// Mac cannot edit, too. A configured service may be unavailable or turned off.
-    static func services(_ overview: ModelsOverview) -> [(title: String, detail: String)] {
+    static func services(_ overview: ModelsOverview) -> [(title: String, provider: String, detail: String)] {
         let assignments = overview.inference.assignments
         let visible = DesktopAIRolePresentation.visible(overview).map(\.role)
         let roles = visible + assignments.keys.filter { !visible.contains($0) }.sorted()
@@ -39,10 +39,19 @@ struct DesktopPrivacySettingsView: View {
                 DesktopAIRolePresentation.presentation(for: $0).title
             } ?? "Other AI tasks"
             let provider = DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
-            if overview.inference.allowRemoteInference == false { return (title, "\(provider) · Remote AI is off") }
-            if assignment.available == false { return (title, "\(provider) · Unavailable") }
-            return (title, "May send information to \(provider)")
+            if overview.inference.allowRemoteInference == false { return (title, provider, "\(provider) · Remote AI is off") }
+            if assignment.available == false { return (title, provider, "\(provider) · Unavailable") }
+            return (title, provider, "May send information to \(provider)")
         }
+    }
+
+    /// Who receives information once the owner allows it, each named once.
+    static func question(_ providers: [String]) -> String {
+        var names: [String] = []
+        for provider in providers where !names.contains(provider) {
+            names.append(provider)
+        }
+        return "\(names.formatted(.list(type: .and))) will receive what \(names.count == 1 ? "its" : "their") work needs from your library."
     }
 
     var body: some View {
@@ -88,11 +97,11 @@ struct DesktopPrivacySettingsView: View {
             Button("Allow") { saveRemote(true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The AI services you chose will receive what their work needs from your library.")
+            Text(Self.question(overview.map(Self.services)?.map(\.provider) ?? []))
         }
     }
 
-    private func remoteSwitch(_ allowed: Bool, services: [(title: String, detail: String)]) -> some View {
+    private func remoteSwitch(_ allowed: Bool, services: [(title: String, provider: String, detail: String)]) -> some View {
         let shown = choosing ?? allowed
         return DesktopRowGroup {
             DesktopSettingsRow(

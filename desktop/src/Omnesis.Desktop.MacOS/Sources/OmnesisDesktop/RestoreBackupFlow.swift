@@ -164,6 +164,15 @@ final class DesktopRestoreBackupFlow {
         }
     }
 
+    /// Drops the backup that was read and makes room for another one.
+    func chooseAnother() {
+        guard !busy, !cancelling, !publicationRequested else { return }
+        Task {
+            await cancel()
+            if slot == nil { begin() }
+        }
+    }
+
     func unlockOrReview() {
         guard let slot, imported, recoveryCode.count <= 512 else { return }
         let code = recoveryCode

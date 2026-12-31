@@ -164,6 +164,8 @@ final class DesktopStore {
     private var metadataTask: Task<Void, Never>?
     private var metadataTaskID = UUID()
     private(set) var sourceMetadataFailure: String?
+    /// The last read of the library got no answer at all, rather than one that could not be used.
+    private var libraryUnanswered = false
     private(set) var retryingInitialMetadata = false
     // Applying a restore retires the API and its navigation stack before the runtime can reply.
     var activeRestore: DesktopRestoreBackupFlow? {
@@ -172,6 +174,13 @@ final class DesktopStore {
 
     var reviewModelsAfterRestore = false
     var interaction: RuntimeInteraction?
+    /// The setup operation whose question the person answered last.
+    private var answeredSetup: String?
+    /// The person answered a question of the running setup, which now finishes on its own.
+    var finishingSetup: Bool { answeredSetup != nil && answeredSetup == pendingSetup }
+    private var pendingSetup: String? {
+        ["connect", "prepare", "setCollecting"].compactMap { requests.pendingID(for: $0) }.first
+    }
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
     private(set) var accountProgress: DesktopAccountProgress?
     private var cancelledSignIn: (request: String, progress: String)?
@@ -328,6 +337,7 @@ final class DesktopStore {
                 metadataTask = nil
                 metadataTaskID = UUID()
                 sourceMetadataFailure = nil
+                libraryUnanswered = false
                 retryingInitialMetadata = false
                 localDescriptors = []
             }
@@ -441,6 +451,11 @@ final class DesktopStore {
 
     var sourceCheckFailed: Bool {
         sourceMetadataFailure != nil || (sourcesLoaded && !localCollectionSources.isEmpty && collectionHealth.failure != nil)
+    }
+
+    /// The library, kept on another computer, does not answer. Nothing on this Mac can put that right.
+    var awaitsOtherComputer: Bool {
+        state.mode == "joined" && sourceMetadataFailure != nil && libraryUnanswered
     }
 
     enum SourceConnections: Equatable { case checking, ready, needsAction }
@@ -984,7 +999,7 @@ final class DesktopStore {
     /// Stops setting up the library or getting search ready. What was already done stays done.
     func cancelSetup() {
         guard busy else { return }
-        let request = ["connect", "prepare", "setCollecting"].compactMap { requests.pendingID(for: $0) }.first
+        let request = pendingSetup
         command("cancel")
         if failure == nil { cancelledSetup = request }
     }
@@ -1546,6 +1561,7 @@ final class DesktopStore {
     func respond(_ value: String, interactionID: String) {
         guard let prompt = interaction, prompt.id == interactionID else { return }
         command("respond", params: ["interactionId": .string(prompt.id), "value": .string(value)])
+        answeredSetup = pendingSetup
         interaction = nil
     }
 
@@ -1762,6 +1778,7 @@ final class DesktopStore {
                 sourceContextRevision += 1
             }
             sourceMetadataFailure = nil
+            libraryUnanswered = false
             retryingInitialMetadata = false
         } catch {
             guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
@@ -1770,9 +1787,19 @@ final class DesktopStore {
             retryingInitialMetadata = !reportFailure && !sourcesLoaded && sourceMetadataFailure == nil && !retryingInitialMetadata
             sourcesLoaded = false
             if retryingInitialMetadata { return }
+            libraryUnanswered = error is URLError
             sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."
             if reportFailure { failure = error.localizedDescription }
         }
+    }
+
+    /// Reads everything in view again, as it does by itself in a while.
+    func refreshLibrary() {
+        guard let api, let context = apiContext else { return }
+        Task { await refreshPrerequisiteMetadata() }
+        Task { await collectionHealth.refresh(api: api) }
+        Task { await approvals.refresh(context: context) }
+        Task { await askChat(for: context).engine.refreshConversations() }
     }
 
     /// Shows Settings inside the one window, on `tab` when given.

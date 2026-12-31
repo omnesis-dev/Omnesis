@@ -7,6 +7,7 @@ import { Screen } from "../../app/navigator.js";
 import { isAbort } from "../../library/api.js";
 import { OwnerQuestion } from "../../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { accountConnectedNote } from "../account-connected.js";
 import { connectPhone, openCollecting, showAddSource, showSettings } from "../links.js";
 import { collectorRefused } from "../devices/kinds.js";
 import { ownerQuestionCard } from "../owner-question.js";
@@ -14,7 +15,7 @@ import { chatGptInvitation } from "../settings/ai-services.js";
 import { canOfferChatGpt } from "../settings/ai-choices.js";
 import { AiSettings } from "../settings/ai-settings.js";
 import { InstallationReports } from "../settings/reports.js";
-import { Connections, phones } from "../sources/connections.js";
+import { Connections, phones, type AssistantProgress } from "../sources/connections.js";
 import { sourceIcon } from "../sources/identity.js";
 import { SourceSetupScreen } from "../sources/setup.js";
 import { KeepAwakeScreen } from "./keep-awake.js";
@@ -47,6 +48,13 @@ interface Step {
 
 const DONE: Status = { kind: "ready" };
 const NEEDS_OWNER: Status = { kind: "attention", label: "Needs you" };
+
+const ASSISTANTS: Record<AssistantProgress, Pick<Step, "detail" | "status">> = {
+  none: { detail: "ChatGPT, Claude and others" },
+  finishing: { detail: "Finishing sign-in" },
+  connected: { detail: "Connected", status: DONE },
+  lapsed: { detail: "Needs signing in again", status: NEEDS_OWNER },
+};
 
 /** The rows about this computer. A matter stays at its place, whatever its state. */
 const rows = [
@@ -96,6 +104,7 @@ export class ChecklistScreen extends Screen {
     return ui.page(
       { name: "setup", title: "Setup", width: "reading" },
       this.#hero(),
+      this.#readiness.state !== "ready" && accountConnectedNote(this.#app),
       this.#computer(),
       this.#asksOwner && ownerQuestionCard(this.#app, this.#owner),
       this.#reports.notice(),
@@ -333,7 +342,7 @@ export class ChecklistScreen extends Screen {
     const { state } = app.session;
     const count = sources?.length ?? 0;
     const collects = state === undefined || !usesLibraryOnly(state);
-    const assistants = this.#connections.assistants ?? 0;
+    const assistants = ASSISTANTS[this.#connections.assistantProgress ?? "none"];
     const model = this.#model;
     const answers = model?.configured === true && model.available === true;
     return [
@@ -376,10 +385,10 @@ export class ChecklistScreen extends Screen {
       {
         name: "setup-link",
         title: "Connect an assistant",
-        detail: assistants > 0 ? "Connected" : "ChatGPT, Claude and others",
+        detail: assistants.detail,
         symbol: "link",
         tint: "rose",
-        status: assistants > 0 && DONE,
+        status: assistants.status,
         run: () => app.show("assistants"),
       },
     ];

@@ -60,6 +60,8 @@ final class DesktopGalleryRecoveryTests: XCTestCase {
                 try await photograph(step, answers) { page in
                     try await page.press(titled: "Create Recovery Key")
                     try await page.shows("1. Save the recovery file")
+                    try await page.shows("Whoever has both can open your backups.")
+                    try await page.hides("Your current key stays in place until you confirm.")
                     if step == "create" { return }
                     if step == "code" {
                         try await page.press("recovery-protection-reveal")
@@ -69,11 +71,20 @@ final class DesktopGalleryRecoveryTests: XCTestCase {
                     try await page.press(titled: "Save Code…")
                     try await page.press(titled: "I keep the code apart from the file")
                     try await page.waits(for: "a key to confirm") { try page.enabled("recovery-protection-confirm") }
+                    try await page.shows(id: "recovery-unconfirmed")
                     if step == "ready" { return }
                     try await page.press("recovery-protection-confirm")
                     try await page.shows("Your recovery key is saved")
                 }
             }
+        }
+    }
+
+    func testReplacingAKey() async throws {
+        try await photograph("replace", ["recoveryStatus": Self.status(saved: true), "recoveryPrepare": Self.draft]) { page in
+            try await page.press(titled: "Replace…")
+            try await page.press(titled: "Replace")
+            try await page.shows("Your current key stays in place until you confirm.")
         }
     }
 

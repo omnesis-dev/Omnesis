@@ -50,6 +50,37 @@ struct DesktopSetupCancelLink: View {
     }
 }
 
+/// Shows its content once a wait has lasted long enough to look wrong.
+struct DesktopAfterHelpDelay<Content: View>: View {
+    @Environment(\.desktopHelpDelay) private var delay
+    @ViewBuilder let content: () -> Content
+    @State private var prolonged = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if prolonged { content() } else { Color.clear.frame(height: 0).accessibilityHidden(true) }
+        }
+            .task {
+                do { try await Task.sleep(for: delay) } catch { return }
+                prolonged = true
+            }
+    }
+}
+
+/// The library was chosen or a code compared; the rest of the connection needs nothing from the person.
+struct DesktopFinishingStep: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                DesktopActivityIndicator()
+                Text("Finishing on this Mac. This can take a minute.").foregroundStyle(DesktopTheme.secondary)
+            }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("connecting-progress")
+            DesktopAfterHelpDelay { DesktopSetupCancelLink() }
+        }
+    }
+}
+
 /// Why the library on this Mac does not start, and what its owner can do about it.
 struct DesktopStartProblemStep: View {
     let problem: DesktopStartProblem
@@ -143,6 +174,11 @@ struct DesktopWaitingStep: View {
             }
         } else if let role = store.state.pendingSignIn {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+                if let failure = store.failure {
+                    DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false))
+                        .accessibilityIdentifier("runtime-error")
+                        .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
+                }
                 Text(role == "collector"
                     ? "You’ve approved access to your library. Sign in once more to collect from this Mac."
                     : "Sign in to finish connecting this Mac to your library.")
@@ -175,8 +211,8 @@ struct DesktopWaitingStep: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                 DesktopStatusCard(
                     kind: .working,
-                    title: "Waiting for the computer that keeps your library",
-                    message: "Make sure it’s on and connected to the same Omnesis account. This Mac connects by itself as soon as it finds it.",
+                    title: "Waiting for \(store.state.homeName ?? "the computer that keeps your library")",
+                    message: "Your library is kept there. Make sure it’s on, awake and connected to the same Omnesis account. This Mac connects by itself as soon as it finds it.",
                     // A still icon: this screen can stay up for hours, and an endless symbol animation keeps
                     // the main thread redrawing for as long as it is shown.
                     icon: AnyView(Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 20, weight: .medium))
@@ -369,6 +405,7 @@ struct DesktopOnboardingFailureStep: View {
                     if store.backgroundStartupBlock != .signedBuildRequired {
                         retry.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     }
+                    DesktopSetupSettingsLink()
                 }
             }
         }

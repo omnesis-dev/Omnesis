@@ -139,7 +139,8 @@ final class DesktopGalleryCollectingTests: XCTestCase {
             """#)]
         }
         for (name, tunnel, route, text) in [
-            ("ready", "online", "ready", "Remote access is ready"), ("blocked", "offline", "unavailable", "Check remote access"),
+            ("ready", "online", "ready", "Your devices can reach your library"),
+            ("blocked", "offline", "unavailable", "Other devices can’t reach your library"),
             ("reconnecting", "connecting", "checking", "Reconnecting…"),
         ] {
             try await DesktopGallery.photograph("gallery-away-" + name) {
@@ -148,6 +149,28 @@ final class DesktopGalleryCollectingTests: XCTestCase {
                 try await page.press(titled: "Access away from home")
                 try await page.shows(text)
             }
+        }
+    }
+
+    func testAccessAwayFromHomeThatCannotBeChecked() async throws {
+        func connection(_ name: String, _ answers: DesktopGalleryLibrary.Answers, then: @MainActor (DesktopGalleryPage) async throws -> Void) async throws {
+            try await DesktopGallery.photograph("gallery-away-" + name) {
+                try await DesktopGalleryLibrary(answers, route: "unavailable").at(.settings)
+            } prepare: { page in
+                try await page.press(titled: "Access away from home")
+                try await then(page)
+            }
+        }
+        try await connection("unanswered", ["GET /admin/cloud-relay": .status(503)]) { page in
+            try await page.shows("Omnesis couldn’t check the connection. It keeps trying.")
+        }
+        try await connection("reconnect-failed", [
+            "GET /admin/cloud-relay": .json(#"{"enabled":true,"account":{"linked":true},"tunnel":{"state":"offline"}}"#),
+            "POST /admin/cloud-relay/reconnect": .status(500),
+        ]) { page in
+            try await page.press("library-connection-reconnect")
+            try await page.shows("The connection couldn’t be renewed. Check that this Mac is online, then try again.")
+            try await page.shows("Other devices can’t reach your library")
         }
     }
 }

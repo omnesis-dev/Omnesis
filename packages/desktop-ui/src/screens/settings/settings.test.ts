@@ -107,6 +107,15 @@ describe("the general section", () => {
     expect(commands()).toContain("stop");
   });
 
+  it.each([
+    [home, "Your other devices can’t reach your library until"],
+    [joined, "Nothing is collected until"],
+    [useOnly, "Omnesis stops on this computer until"],
+  ])("says what stops with Omnesis, for each kind of computer", async (state, text) => {
+    const { ui } = await tests.open("general", state);
+    expect(ui.text()).toContain(text);
+  });
+
   it("leads from a full disk to the storage section", async () => {
     const { ui } = await tests.open("general", {
       ...home,

@@ -43,21 +43,7 @@ struct OmnesisDesktopApp: App {
                 .omnesisTheme(sceneManaged: true)
         }
             .defaultSize(width: initial.width, height: initial.height)
-            .commands {
-                CommandGroup(replacing: .appSettings) {
-                    Button("Settings…") {
-                        store.openSettings()
-                        openWindow(id: "main")
-                        NSApp.activate()
-                    }.keyboardShortcut(",")
-                }
-                CommandGroup(replacing: .newItem) {
-                    Button("New Conversation") {
-                        DesktopActionRouter.shared.enqueue(question: nil)
-                        openWindow(id: "main")
-                    }.keyboardShortcut("n")
-                }
-            }
+            .commands { DesktopCommands(store: store) }
     }
 }
 

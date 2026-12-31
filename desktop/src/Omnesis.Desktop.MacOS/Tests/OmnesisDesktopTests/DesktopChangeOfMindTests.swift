@@ -122,6 +122,29 @@ final class DesktopChangeOfMindTests: XCTestCase {
         }
     }
 
+    func testAnAnsweredQuestionShowsThatTheConnectionFinishesUntilItEnds() async throws {
+        try await withRuntime { fixture in
+            let store = fixture.store
+            store.state = try self.state(#"{"phase":"welcome"}"#)
+            store.command("connect")
+            let connect = try await fixture.request("connect")
+            XCTAssertFalse(store.finishingSetup, "Nothing was asked yet")
+            try fixture.publish(["event": "interaction", "interaction": ["id": "question-1", "kind": "compareCode", "code": "123456"]])
+            store.respond("yes", interactionID: "question-1")
+            XCTAssertTrue(store.finishingSetup)
+            try await DesktopSnapshotRenderer.render(
+                DesktopOnboardingView().environment(store), name: "setup-finishing", size: Self.size
+            ) { view in
+                XCTAssertTrue(try self.has("connecting-progress", in: view))
+            }
+            try self.refuse(connect, code: "OFFLINE", "The library could not be reached.", in: fixture)
+            XCTAssertFalse(store.finishingSetup, "A connection that ended is no longer finishing")
+            store.command("connect")
+            _ = try await fixture.request("connect", index: 1)
+            XCTAssertFalse(store.finishingSetup, "The next connection asks its own questions")
+        }
+    }
+
     func testWhatWasEnteredToConnectAnAccountIsKeptButNewTermsAreAcceptedAgain() throws {
         let terms = try XCTUnwrap(URL(string: "https://certificates.example.com/terms-1"))
         let changed = try XCTUnwrap(URL(string: "https://certificates.example.com/terms-2"))

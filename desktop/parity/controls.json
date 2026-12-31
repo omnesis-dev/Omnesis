@@ -2,6 +2,7 @@
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
     "device-request-failure": "waiting-devices-failure",
+    "setup-out-of-reach": "setup-requirement-*",
     "memory-library-size": "memory-library",
     "memory-charts-size": "memory-charts",
     "notes-shared-retry": "notes-shared-retry-*",
@@ -250,6 +251,10 @@
     {
       "reason": "A login item that has to be repaired before Omnesis can start is a macOS rule.",
       "controls": ["startup-repair-explanation"]
+    },
+    {
+      "reason": "A Reconnect that did not go through is told in a card above what is known about the connection; the shared page tells it in the notice every one of its pages has.",
+      "controls": ["library-connection-problem"]
     }
   ]
 }

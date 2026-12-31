@@ -285,8 +285,13 @@ export class RestoreFlow extends Model {
   /** Drops the backup that was read and makes room for another one. */
   async chooseAnother(): Promise<void> {
     if (this.busy || this.#replacing) return;
+    await this.stop();
+  }
+
+  /** Stops what is running and makes room for a backup again. */
+  async stop(): Promise<void> {
     await this.cancel();
-    if (!this.#slot && !this.disposed) await this.begin();
+    if (this.step === "checking" && !this.disposed) await this.begin();
   }
 
   async chooseRecoveryFile(): Promise<void> {

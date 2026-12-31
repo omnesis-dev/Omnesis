@@ -24,6 +24,7 @@ import {
   UpdateSteps,
   updatesScreen,
 } from "../lifecycle/index.js";
+import { accountConnectedNote } from "../account-connected.js";
 import { interactionContent, interactionTitle } from "../interaction.js";
 import { signInCode } from "./sign-in-code.js";
 import type { App } from "../../app/app.js";
@@ -852,7 +853,7 @@ class SetupScreen extends Screen {
       title: "Preparing your library",
       subtitle: `Omnesis is getting search ready on ${words.thisComputer}.`,
       body: [
-        this.#connectedNote(),
+        accountConnectedNote(this.#app),
         ui.card(
           { padded: true },
           ui.progress(
@@ -1073,7 +1074,7 @@ class SetupScreen extends Screen {
     return {
       title: search ? "Finish setting up search" : "Something needs your attention",
       body: [
-        this.#connectedNote(),
+        accountConnectedNote(this.#app),
         search && this.#inlineFailure(),
         ui.statusCard({
           name: "onboarding-error-explanation",
@@ -1143,19 +1144,6 @@ class SetupScreen extends Screen {
       ],
       leave: this.#settings(),
     };
-  }
-
-  #connectedNote(): Children {
-    const connected = this.#app.session.accountConnected;
-    return (
-      connected &&
-      ui.statusCard({
-        name: "account-connected",
-        kind: "ready",
-        title: "Connected to your Omnesis account",
-        message: connected.detail(this.#app.words),
-      })
-    );
   }
 
   #inlineFailure(again?: () => void): Children {

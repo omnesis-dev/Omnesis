@@ -84,6 +84,18 @@ describe("the tray", () => {
     expect(item("status")).toBeDefined();
   });
 
+  it("tells a library that can’t start from one that is still starting", async () => {
+    await open({ hasTray: true });
+    const waiting: LifecycleState = { phase: "waiting", mode: "home" };
+    app.session.accept(waiting);
+    await ui.settle();
+    expect(item("status")?.title).toBe("Connecting…");
+    app.session.accept({ ...waiting, startFailure: "damaged" });
+    await ui.settle();
+    expect(item("status")?.title).toBe("Can’t start");
+    expect(ui.get("tray").props.status).toEqual({ kind: "failed" });
+  });
+
   it("says how collecting goes and asks every source for what is new", async () => {
     await open({ hasTray: true });
     expect(item("status")?.title).toBe("Last sync complete · 1,200 items");

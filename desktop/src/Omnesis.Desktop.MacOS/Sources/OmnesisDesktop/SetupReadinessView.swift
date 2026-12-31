@@ -132,14 +132,22 @@ struct DesktopSetupReadinessView: View {
         }
     }
 
-    private var connectionFailure: some View {
-        DesktopChecklistRow(
-            kind: .attention, title: "Couldn’t check your sources",
-            detail: "Check your connection to the library. Omnesis will retry automatically."
-        ) {
-            Button("Open Sources") { store.destination = .sources }
-                .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .sources))
-                .accessibilityIdentifier("setup-source-connection")
+    @ViewBuilder private var connectionFailure: some View {
+        if store.awaitsOtherComputer {
+            DesktopChecklistRow(
+                kind: .attention, title: DesktopSetupRepair.outOfReach(store),
+                detail: "Make sure it’s on, awake and online. Omnesis keeps trying."
+            )
+            .accessibilityIdentifier("setup-out-of-reach")
+        } else {
+            DesktopChecklistRow(
+                kind: .attention, title: "Couldn’t check your sources",
+                detail: "Check your connection to the library. Omnesis will retry automatically."
+            ) {
+                Button("Open Sources") { store.destination = .sources }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .sources))
+                    .accessibilityIdentifier("setup-source-connection")
+            }
         }
     }
 

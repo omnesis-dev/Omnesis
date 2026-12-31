@@ -577,7 +577,7 @@ final class DesktopAPIContextTests: XCTestCase {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }
         try await pair.configureA([
-            "GET /admin/config": ["body": ["config": ["gateway": [:]]]],
+            "GET /admin/config": ["body": ["config": ["gateway": ["memoryLimitMb": 4096]]]],
             "GET /admin/process-vitals": ["body": ["memory": ["current": ["rssBytes": 2048]]]],
             "GET /admin/artifacts": ["body": ["items": []]],
             "GET /admin/backup/status": ["body": ["running": false]],
@@ -589,6 +589,12 @@ final class DesktopAPIContextTests: XCTestCase {
             store.api = pair.apiA
             let mounted = mount(screen, store: store)
             try await DesktopAccessibilityDriver.materializeOwnedApplication()
+            if screen == .memory {
+                try await wait {
+                    (try? DesktopAccessibilityDriver.element("memory-library-size", in: mounted.host).isAccessibilityEnabled()) == true
+                }
+                _ = try DesktopAccessibilityDriver.type("2048", into: "memory-library-size", in: mounted.host)
+            }
             try await wait { (try? DesktopAccessibilityDriver.element(identifier, in: mounted.host).isAccessibilityEnabled()) == true }
             let oldAction = try DesktopAccessibilityDriver.element(identifier, in: mounted.host)
             store.api = pair.apiB

@@ -94,7 +94,7 @@ struct DesktopStorageView: View {
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
         }
         .desktopSettingsKeepsCurrent(
-            every: { snapshot?.cleanupJobs.contains(where: \.active) == true ? .seconds(3) : .seconds(60) },
+            every: { readProblem != nil || snapshot?.moving != false ? .seconds(3) : .seconds(60) },
             id: context?.id
         ) { if !working { await refresh() } }
         .onChange(of: context?.id) {
@@ -207,7 +207,8 @@ struct DesktopStorageView: View {
         let account = store.sourceAccount(source)
         let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
         let size = sizes.map { ByteCountFormatter.string(fromByteCount: $0[source.id] ?? 0, countStyle: .file) }
-        let detail = [account, size].compactMap(\.self).joined(separator: " · ")
+        let removing = snapshot?.trims(sourceId: source.id) == true
+        let detail = [account, removing ? "Removing older history…" : size].compactMap(\.self).joined(separator: " · ")
         let selected = draft?.sourceId == source.id ? draft?.days : current
         let choices = Self.retentionChoices.contains(current) ? Self.retentionChoices : Self.retentionChoices + [current]
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -298,9 +299,9 @@ struct DesktopStorageView: View {
                 ForEach(snapshot?.cleanupJobs ?? []) { job in
                     DesktopRowSeparator()
                     DesktopSettingsRow(
-                        title: job.active ? "Removing history…" : job.error == nil && !job.hasPendingRemoval && job.state == "completed" ? "Cleanup finished" : "Cleanup stopped",
-                        detail: job.outcome,
-                        status: job.active ? (.working, "Running") : job.state == "completed" && !job.hasPendingRemoval ? (.ready, "Done") : (.attention, "Stopped")
+                        title: job.title,
+                        detail: job.counts,
+                        status: Self.status(job)
                     ) {
                         if job.active {
                             DesktopActionButton(title: "Stop", workingTitle: "Stopping…", identifier: "storage-stop-" + job.id) {
@@ -315,6 +316,12 @@ struct DesktopStorageView: View {
                 .disabled(working || snapshot == nil)
                 .accessibilityIdentifier("storage-review-cleanup")
         }
+    }
+
+    private static func status(_ job: DesktopStorageSnapshot.CleanupJob) -> (DesktopStatusKind, String) {
+        if job.active { return (.working, "Running") }
+        if job.finished { return (.ready, "Done") }
+        return job.state == "cancelled" ? (.off, "Stopped") : (.attention, "Not finished")
     }
 
     // MARK: Requests

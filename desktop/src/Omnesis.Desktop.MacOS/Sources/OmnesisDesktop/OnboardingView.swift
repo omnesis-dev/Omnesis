@@ -26,7 +26,7 @@ struct DesktopOnboardingView: View {
                     VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                         header
                         if current != .welcome || !showsProgress {
-                            step.disabled(store.busy && current != .recovery && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
+                            step.disabled(store.busy && ![.recovery, .connecting, .verifying].contains(current) && store.accountProgress == nil && store.interaction == nil && store.setupProgress == nil)
                         }
                         // Other work shows its progress in the button that started it.
                         if showsProgress { StartupProgress(step: store.startupStep) }
@@ -72,7 +72,7 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case cancelled, account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, keyMissing, error }
+    private enum Step { case cancelled, account, question, settingUp, recovery, connecting, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, keyMissing, error }
 
     /// A pending backup restore is finished from Backups; every other pending change from Updates.
     private var restoring: Bool {
@@ -89,6 +89,7 @@ struct DesktopOnboardingView: View {
         }
         if store.backgroundStartupBlock == .signedBuildRequired { return .failure }
         if store.startupRepairRequired { return .startupRepair }
+        if store.finishingSetup { return .connecting }
         if store.state.needsPairingRepair {
             if let failure = store.failure, failure != store.state.message { return .failure }
             return .pairingRepair
@@ -96,7 +97,8 @@ struct DesktopOnboardingView: View {
         // After an erase, setup starts again from its own page, which also says why it could not.
         if store.state.canStartFresh(after: store.removalOutcome) { return .waiting }
         // On the first screens the welcome stays readable and the failure sits above it.
-        if store.failure != nil, !store.stepWasRefused, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
+        // An unfinished sign-in says why the last one ended beside the button that continues it.
+        if store.failure != nil, !store.stepWasRefused, store.state.pendingSignIn == nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
         if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }
         switch store.state.phase {
         case .welcome: return choosingHome ? .home : .welcome
@@ -125,6 +127,7 @@ struct DesktopOnboardingView: View {
             if restoring { return "Your restore isn’t finished" }
             if store.checkingHeldUpdate || store.applyingReplacement { return "Finishing update…" }
             return store.update?.heldTitle ?? "Omnesis is finishing an update"
+        case .connecting: return "Connecting to your library…"
         case .startupRepair: return "Let Omnesis open at login"
         case .pairingRepair: return "Reconnect this Mac"
         case .failure: return store.backgroundStartupBlock == .signedBuildRequired ? "Install a signed copy of Omnesis" : "Omnesis couldn’t start"
@@ -192,6 +195,7 @@ struct DesktopOnboardingView: View {
             } else {
                 DesktopUpdateRecoveryStep()
             }
+        case .connecting: DesktopFinishingStep()
         case .startupRepair: DesktopStartupRepairStep()
         case .pairingRepair: DesktopPairingRepairStep()
         case .failure: DesktopOnboardingFailureStep()
@@ -228,14 +232,16 @@ struct DesktopOnboardingView: View {
             DesktopSignInStep(intent: $accountIntent, draft: $accountDraft)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()
-        case .verifying: DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")
+        case .verifying:
+            DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")
+            DesktopAfterHelpDelay { DesktopSetupSettingsLink() }
         case .keyMissing: DesktopMissingKeyStep()
         case .error: DesktopOnboardingErrorStep()
         }
     }
 
     private var showsProgress: Bool {
-        store.busy && store.launchingRuntime && ![.preparing, .account, .question, .settingUp, .startupRepair, .waiting, .verifying].contains(current)
+        store.busy && store.launchingRuntime && ![.preparing, .account, .question, .settingUp, .connecting, .startupRepair, .waiting, .verifying].contains(current)
     }
 }
 

@@ -130,7 +130,8 @@ final class DesktopConnectionsTests: XCTestCase {
             size: CGSize(width: 720, height: 540)
         ) { host in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Couldn’t secure this Mac’s address", in: host))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Remote access is ready", in: host))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Its secure address couldn’t be set up", in: host))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Your devices can reach your library", in: host))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Preparing your secure address", in: host))
             XCTAssertTrue(try DesktopAccessibilityDriver.element("library-connection-reconnect", in: host).isAccessibilityEnabled())
         }

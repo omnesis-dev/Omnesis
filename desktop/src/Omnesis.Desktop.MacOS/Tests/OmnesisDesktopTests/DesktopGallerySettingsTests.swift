@@ -30,6 +30,25 @@ final class DesktopGallerySettingsTests: XCTestCase {
         try await photograph("general-account") {
             try await DesktopGalleryLibrary(["GET /admin/cloud-relay": .json(relay)]).settings()
         } prepare: { try await $0.shows(id: "settings-manage-account") }
+        try await photograph("general-no-account") {
+            try await DesktopGalleryLibrary([
+                "GET /admin/cloud-relay": .json(#"{"enabled":true,"account":{"linked":false}}"#),
+            ]).settings()
+        } prepare: { try await $0.shows("Your Omnesis account isn’t connected.") }
+    }
+
+    func testGeneralWhileTheLibraryDoesNotAnswer() async throws {
+        try await photograph("general-unanswered") {
+            let library = try await DesktopGalleryLibrary(mode: "joined", collecting: true)
+            library.kept(on: "Studio")
+            library.answer("GET /admin/sources", .unreachable)
+            await library.store.refreshPrerequisiteMetadata()
+            await library.store.refreshPrerequisiteMetadata()
+            return library.settings()
+        } prepare: { page in
+            try await page.shows("Omnesis couldn’t check your library")
+            try await page.shows("Kept on Studio and encrypted. Omnesis keeps trying.")
+        }
     }
 
     func testGeneralOnAJoinedComputer() async throws {
@@ -177,6 +196,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
                 guard asks else { return }
                 try await page.press("privacy-remote")
                 try await page.shows("Send information to AI services?")
+                try await page.shows("Acme AI will receive what its work needs from your library.")
             }
         }
     }
@@ -280,6 +300,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
             return library.settings(.memory)
         } prepare: { page in
             try await page.shows("Measured on Studio.")
+            try await page.type("2048", into: "memory-library-size")
             try await page.press("memory-save")
             try await page.shows("Restart Omnesis on Studio")
         }

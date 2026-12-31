@@ -171,6 +171,10 @@ struct DesktopBackupsView: View {
 
     // MARK: Status
 
+    private var libraryComputer: String {
+        store.state.mode == "joined" ? store.state.homeName ?? "your library computer" : "this Mac"
+    }
+
     @ViewBuilder
     private var statusCard: some View {
         let latest = artifacts.filter { $0.kind == "backup" }.max { ($0.createdDate ?? .distantPast) < ($1.createdDate ?? .distantPast) }
@@ -198,7 +202,7 @@ struct DesktopBackupsView: View {
             ) { backUpButton("Back Up Now") }
                 .accessibilityIdentifier("backup-status")
         } else if loaded {
-            DesktopStatusCard(kind: .attention, title: "No backup yet", message: "Back up so you can restore your library if this computer fails.") {
+            DesktopStatusCard(kind: .attention, title: "No backup yet", message: "Back up so you can restore your library if \(libraryComputer) fails.") {
                 backUpButton("Back Up Now")
             }
             .accessibilityIdentifier("backup-status")

@@ -183,6 +183,11 @@ struct DesktopRestoreBackupView: View {
                 }.disabled(flow.cancelling).accessibilityIdentifier("restore-close")
             }
             Spacer()
+            if flow.preview != nil, flow.outcome == nil, interrupted == nil, !flow.needsRecoveryAttention, !flow.requiresAccount,
+               store.state.mode != "joined", !flow.busy, !flow.cancelling {
+                Button("Choose Another File") { flow.chooseAnother() }.buttonStyle(DesktopButtonStyle())
+                    .accessibilityIdentifier("restore-another")
+            }
             wayOn.buttonStyle(DesktopButtonStyle(primary: true)).disabled(flow.busy || flow.cancelling)
         }
     }
@@ -212,7 +217,10 @@ struct DesktopRestoreBackupView: View {
         } else if let preview = flow.preview {
             if preview.needsRecoveryCode {
                 Button("Open Backup") { flow.unlockOrReview() }
-                    .disabled(flow.recoveryCode.isEmpty || flow.recoveryCode.count > 512)
+                    .disabled(
+                        flow.recoveryCode.isEmpty || flow.recoveryCode.count > 512 ||
+                            (!preview.hasRecoveryEnvelope && flow.recoveryEnvelope == nil)
+                    )
                     .accessibilityIdentifier("restore-unlock")
             } else {
                 Button("Replace My Library…") { confirmApply = true }.disabled(!flow.canApply)
