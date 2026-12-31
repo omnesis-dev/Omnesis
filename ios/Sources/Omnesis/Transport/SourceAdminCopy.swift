@@ -112,6 +112,10 @@ enum SourceAdminCopy {
         String(localized: "syncing now")
     }
 
+    static var memberNeedsReconnecting: String {
+        String(localized: "needs reconnecting")
+    }
+
     static var memberNeedsSignIn: String {
         String(localized: "needs sign-in")
     }

@@ -18,7 +18,7 @@ struct AddSourceCatalogueView: View {
 
     /// What a row opens, by how many sources of its type there are.
     private enum Pick: Hashable {
-        case setup(String), source(String), accounts(String)
+        case setup(String), source(String), accounts(String), devices
 
         init(_ tile: SourceCatalogue.Tile) {
             self = switch tile.sources.count {
@@ -41,10 +41,15 @@ struct AddSourceCatalogueView: View {
                 await ComputerWatch.run(while: { hasNoComputer }, look: { await load() })
             }
             .onAppear { if isLeaving { onDone() } }
+            // What a device connected there can collect belongs in the list.
+            .onChange(of: picked) { before, now in
+                if before == .devices, now == nil { Task { await load() } }
+            }
             .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
             .phoneSetupCover(store.phoneSetup, presentations: [.addSource])
             .navigationDestination(item: $picked) { pick in
                 switch pick {
+                case .devices: DevicesView()
                 case .source(let id): SourceDetailView(sourceId: id)
                 case .setup(let type):
                     if let catalogue {
@@ -80,6 +85,7 @@ struct AddSourceCatalogueView: View {
                     { store.phoneSetup.presentFromAddSource(deviceId: pairing.deviceId) }
                 },
                 onConnect: { showsPairing = true },
+                onDevices: { picked = .devices },
                 onPick: { picked = Pick($0) }
             )
             .refreshable { await load() }
@@ -109,6 +115,8 @@ struct AddSourceCatalogueList: View {
     let phoneSources: (() -> Void)?
     /// Opens the pairing of a computer.
     let onConnect: () -> Void
+    /// Opens the devices, for a source none of the connected ones has.
+    let onDevices: () -> Void
     let onPick: (SourceCatalogue.Tile) -> Void
     @State private var isSearching = false
 
@@ -144,6 +152,24 @@ struct AddSourceCatalogueList: View {
                     if phoneSources != nil { Text(AddSourceCopy.moreSources) }
                 }
                 .textCase(nil)
+                .groupedRows()
+            }
+            if !catalogue.offers.isEmpty {
+                Section {
+                    Button {
+                        isSearching = false
+                        onDevices()
+                    } label: {
+                        opening {
+                            GroupedRow(
+                                title: AddSourceCopy.elsewhereTitle,
+                                caption: AddSourceCopy.elsewhereBody,
+                                symbol: "laptopcomputer.and.iphone"
+                            )
+                        }
+                    }
+                    .accessibilityIdentifier("addSource.devices")
+                }
                 .groupedRows()
             }
         }

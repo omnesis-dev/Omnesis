@@ -1614,6 +1614,7 @@
     <string name="source_admin_member_syncing">synchronisiert gerade</string>
     <string name="source_admin_member_needs_sign_in">Anmeldung nötig</string>
     <string name="source_admin_member_error">Fehler</string>
+    <string name="source_admin_member_needs_reconnecting">muss neu verbunden werden</string>
     <string name="source_admin_member_synced">synchronisiert %1$s</string>
     <string name="source_admin_member_offline">offline</string>
     <string name="source_admin_member_standby">Bereitschaft</string>
@@ -2125,6 +2126,8 @@
     <string name="add_source_copy_code">Code kopieren</string>
     <string name="add_source_connect_computer">Computer verbinden</string>
     <string name="add_source_more_sources">Weitere Quellen</string>
+    <string name="add_source_elsewhere_title">Suchen Sie etwas anderes?</string>
+    <string name="add_source_elsewhere_body">Manche Quellen gibt es nur auf einem Mac, einem iPhone oder einem Android-Telefon. Verbinden Sie eines davon, und was es erfassen kann, erscheint hier.</string>
     <string name="add_source_move_instead">Auf einen anderen Computer verschieben</string>
     <string name="add_source_not_back">Nicht zurückgekehrt?</string>
     <string name="add_source_other_way">Anderen Weg versuchen</string>
@@ -2178,6 +2181,10 @@
     <string name="source_state_syncing">Synchronisiert gerade</string>
     <string name="source_state_synced">Synchronisiert</string>
     <string name="source_state_error">Synchronisierung fehlgeschlagen</string>
+    <string name="source_reconnect">%1$s neu verbinden</string>
+    <string name="source_reconnect_body">Bis dahin kann Omnesis %1$s dort nicht erfassen.</string>
+    <string name="source_reconnect_device">Erneut verbinden</string>
+    <string name="source_state_needs_reconnecting">Muss neu verbunden werden</string>
     <string name="source_state_needs_sign_in">Anmeldung erforderlich</string>
     <string name="source_state_expiring">Anmeldung läuft bald ab</string>
     <string name="source_state_stale">Keine neuen Daten</string>

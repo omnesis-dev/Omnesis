@@ -338,6 +338,8 @@ export const sources = {
   "sources.add.filterLabel": "Фильтр источников",
   "sources.add.noMatch": "Нет источников по запросу «{filter}».",
   "sources.add.accountsHint": "Откройте аккаунт, чтобы увидеть, что он собирает.",
+  "sources.add.moreTitle": "Ищете что-то другое?",
+  "sources.add.moreBody": "Некоторые источники есть только на Mac, iPhone или телефоне Android. Подключите устройство, и здесь появится то, что оно может собирать.",
   "sources.add.configuredCount": {
     "one": "Добавлен {count} источник.",
     "few": "Добавлено {count} источника.",

@@ -46,6 +46,9 @@ data class DeviceRecord(
     val revocationImpact: DeviceRevocationImpact? = null,
 ) {
     val revoked: Boolean get() = revokedAt != null
+
+    /** Whether what this device collected waits for it to be paired again. An older gateway never says so. */
+    val isToPairAgain: Boolean get() = revoked && needsPairing && kind != "portal"
 }
 
 /** `method` is `automatic` or `approved`, `signIn` is `google` or `passkey`. See docs/device-enrollment.md. */

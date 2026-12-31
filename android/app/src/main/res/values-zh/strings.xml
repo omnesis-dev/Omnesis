@@ -1600,6 +1600,7 @@
     <string name="source_admin_member_syncing">正在同步</string>
     <string name="source_admin_member_needs_sign_in">需要登录</string>
     <string name="source_admin_member_error">错误</string>
+    <string name="source_admin_member_needs_reconnecting">需要重新连接</string>
     <string name="source_admin_member_synced">%1$s同步</string>
     <string name="source_admin_member_offline">离线</string>
     <string name="source_admin_member_standby">待命</string>
@@ -2088,6 +2089,8 @@
     <string name="add_source_copy_code">复制代码</string>
     <string name="add_source_connect_computer">连接电脑</string>
     <string name="add_source_more_sources">更多数据源</string>
+    <string name="add_source_elsewhere_title">在找别的数据源？</string>
+    <string name="add_source_elsewhere_body">有些数据源只存在于 Mac、iPhone 或 Android 手机上。连接其中一台设备后，它能收集的内容会显示在这里。</string>
     <string name="add_source_move_instead">移到另一台电脑</string>
     <string name="add_source_not_back">没有返回？</string>
     <string name="add_source_other_way">试试其他方式</string>
@@ -2141,6 +2144,10 @@
     <string name="source_state_syncing">正在同步</string>
     <string name="source_state_synced">已同步</string>
     <string name="source_state_error">同步失败</string>
+    <string name="source_reconnect">重新连接 %1$s</string>
+    <string name="source_reconnect_body">重新连接之前，Omnesis 无法从那里收集 %1$s。</string>
+    <string name="source_reconnect_device">重新连接</string>
+    <string name="source_state_needs_reconnecting">需要重新连接</string>
     <string name="source_state_needs_sign_in">需要登录</string>
     <string name="source_state_expiring">登录即将过期</string>
     <string name="source_state_stale">没有新数据</string>

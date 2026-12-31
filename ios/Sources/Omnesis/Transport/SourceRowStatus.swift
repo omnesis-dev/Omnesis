@@ -16,9 +16,13 @@ struct SourceRowStatus: Equatable {
     ]
 
     /// `state` is the source's own ("paused" and "historical" included), and `ago` how long ago it last synced.
-    init(state: String, ago: String?, notices: [SourceNotice], percentIndexed: Double?) {
+    /// `needsReconnecting` when a device that reads it has to be paired again, which is then the thing to say.
+    init(state: String, ago: String?, notices: [SourceNotice], percentIndexed: Double?, needsReconnecting: Bool = false) {
         let line: String
-        if Self.namedStates.contains(state) {
+        if needsReconnecting {
+            line = AddSourceCopy.needsReconnecting
+            noticeSeverity = .warning
+        } else if Self.namedStates.contains(state) {
             line = SourceDetailCopy.state(state)
         } else if let worst = sortedBySeverity(notices).first, worst.severity >= .warning {
             line = worst.title

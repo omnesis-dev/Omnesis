@@ -58,14 +58,28 @@ struct RemediationGroup: Equatable, Identifiable {
     }
 }
 
+/// A device that lost its access, with the sources that wait for it to be
+/// paired again.
+struct ReconnectGroup: Equatable, Identifiable {
+    var device: DeviceRecord
+    var sourceIds: [String]
+
+    var id: String {
+        "reconnect \(device.id)"
+    }
+}
+
 /// Reads what needs the person's attention out of the sources' statuses.
 struct SourceAttention: Equatable {
+    /// Nothing else can be fixed on these devices first, so their sources are
+    /// in no other group for them.
+    var reconnects: [ReconnectGroup] = []
     var lapsed: [SignInAgainGroup] = []
     var expiring: [SignInAgainGroup] = []
     var remediations: [RemediationGroup] = []
 
     var isEmpty: Bool {
-        lapsed.isEmpty && expiring.isEmpty && remediations.isEmpty
+        reconnects.isEmpty && lapsed.isEmpty && expiring.isEmpty && remediations.isEmpty
     }
 
     /// Whether a sign-in `sourceId` runs on has lapsed or is about to.
@@ -73,8 +87,16 @@ struct SourceAttention: Equatable {
         (lapsed + expiring).contains { $0.sourceIds.contains(sourceId) }
     }
 
-    init(sources: [ListedSource] = [], statuses: [String: SourceSyncStatus] = [:]) {
-        let entries = sources.flatMap { Entry.all(of: $0, status: statuses[$0.id]) }
+    /// The devices to pair again before `sourceId` is whole.
+    func devicesToReconnect(for sourceId: String) -> [DeviceRecord] {
+        reconnects.filter { $0.sourceIds.contains(sourceId) }.map(\.device)
+    }
+
+    /// `lostDevices` are the ones the gateway says to pair again.
+    init(sources: [ListedSource] = [], statuses: [String: SourceSyncStatus] = [:], lostDevices: [DeviceRecord] = []) {
+        let all = sources.flatMap { Entry.all(of: $0, status: statuses[$0.id]) }
+        reconnects = Self.reconnects(all, lostDevices)
+        let entries = Self.reachable(all, lostDevices)
         lapsed = Self.groups(entries, state: "needs-auth")
         let needed = Set(lapsed.map { "\($0.providerType):\($0.accountId)@\($0.deviceId)" })
         expiring = Self.groups(entries, state: "auth-expiring").filter {
@@ -88,10 +110,11 @@ struct SourceAttention: Equatable {
     static func signIn(
         behind source: ListedSource,
         sources: [ListedSource],
-        statuses: [String: SourceSyncStatus]
+        statuses: [String: SourceSyncStatus],
+        lostDevices: [DeviceRecord] = []
     )
         -> SignInAgainGroup? {
-        let entries = sources.flatMap { Entry.all(of: $0, status: statuses[$0.id]) }
+        let entries = reachable(sources.flatMap { Entry.all(of: $0, status: statuses[$0.id]) }, lostDevices)
         let own = entries.filter { $0.source.id == source.id && $0.provider != nil }
         let first = own.first { $0.status.state == "needs-auth" } ?? own.first { $0.status.state == "auth-expiring" }
             ?? own.first
@@ -122,6 +145,22 @@ struct SourceAttention: Equatable {
             let parts = (status.providerId ?? parent.providerId)?.split(separator: ":", maxSplits: 1) ?? []
             provider = parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
         }
+    }
+
+    private static func reachable(_ entries: [Entry], _ lostDevices: [DeviceRecord]) -> [Entry] {
+        let lost = Set(lostDevices.map(\.id))
+        return entries.filter { entry in entry.deviceId.map { !lost.contains($0) } ?? true }
+    }
+
+    private static func reconnects(_ entries: [Entry], _ lostDevices: [DeviceRecord]) -> [ReconnectGroup] {
+        lostDevices.compactMap { device in
+            let waiting = entries.filter {
+                $0.deviceId == device.id && ["error", "needs-auth", "auth-expiring"].contains($0.status.state)
+            }
+            guard !waiting.isEmpty else { return nil }
+            return ReconnectGroup(device: device, sourceIds: Set(waiting.map(\.source.id)).sorted())
+        }
+        .sorted { ($0.device.name, $0.device.id) < ($1.device.name, $1.device.id) }
     }
 
     private static func groups(_ entries: [Entry], state: String) -> [SignInAgainGroup] {

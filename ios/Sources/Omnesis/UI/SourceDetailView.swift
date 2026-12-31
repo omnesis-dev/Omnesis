@@ -30,6 +30,7 @@ struct SourceDetailView: View {
     @State private var hostChange: HostChange?
     @State private var importing = false
     @State private var signingIn: SignInAgainGroup?
+    @State private var reconnecting: DeviceRecord?
     @State private var admin: SourceAdminModel
     @State private var running: SourceDetailAction?
     @State private var outcomes: [SourceDetailAction: ActionOutcome]
@@ -88,9 +89,10 @@ struct SourceDetailView: View {
                 if let spec = adminOptions?.historyImport { importSheet(spec) }
             }
             .signInAgainSheet($signingIn)
-            .task(id: sourceId) {
-                guard let client = store.admin, !store.isInternalSource(sourceId) else { return }
-                await admin.load(sourceType: sourceType, client: client)
+            .reconnectSheet($reconnecting)
+            .task(id: sourceId) { await loadAdmin() }
+            .onChange(of: reconnecting) { _, now in
+                if now == nil { Task { await loadAdmin() } }
             }
             // Nothing announces how far a pass gets.
             .task(id: source?.contentPasses.contains { $0.state.underway }) {
@@ -108,8 +110,12 @@ struct SourceDetailView: View {
         if let source {
             Form {
                 SourceDetailHeader(source: source)
-                SourceProblemSection(source: source, onSignIn: problemSignIn(source).map { group in { signingIn = group } })
-                    .groupedRows()
+                SourceProblemSection(
+                    source: source,
+                    onSignIn: problemSignIn(source).map { group in { signingIn = group } },
+                    onReconnect: { reconnecting = $0 }
+                )
+                .groupedRows()
                 if !source.archived {
                     SourceContentPassSection(
                         source: source,
@@ -388,6 +394,12 @@ extension SourceDetailView {
                 return nil
             }
         }
+    }
+
+    /// Reads the devices, and what the source's type declares.
+    private func loadAdmin() async {
+        guard let client = store.admin, !store.isInternalSource(sourceId) else { return }
+        await admin.load(sourceType: sourceType, client: client)
     }
 
     private func changeHost(_ change: HostChange, to device: DeviceChoice) async throws -> ActionOutcome? {

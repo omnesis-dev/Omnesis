@@ -1782,10 +1782,25 @@ function Picker({ tiles, filter, onFilter, registeredSources, onPick, hasDescrip
             </div>
           `}
         `}
+      <${MoreSourcesLink} />
       ${configuredCount > 0 && html`
         <div class="add-source-footer-hint">${t("sources.add.configuredCount", { count: configuredCount })}</div>
       `}
     </div>
+  `;
+}
+
+/** Where to go for a source no connected device can collect: another device brings its own. */
+function MoreSourcesLink() {
+  return html`
+    <a class="add-source-more" href="/portal/settings/devices">
+      <${KindIcon} kind="collector" size=${18} class="add-source-more-icon" />
+      <span class="add-source-more-text">
+        <strong>${t("sources.add.moreTitle")}</strong>
+        <span>${t("sources.add.moreBody")}</span>
+      </span>
+      <${OpensArrow} class="add-source-more-arrow" />
+    </a>
   `;
 }
 
