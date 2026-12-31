@@ -161,7 +161,7 @@ struct WatchPendingApprovalCard: View {
             Button(action: onReview) {
                 Text(String(localized: "Review request")).frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .accessibilityIdentifier("watch-review-request")
         }
         .padding(.vertical, Theme.Spacing.xs)

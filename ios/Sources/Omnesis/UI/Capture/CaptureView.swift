@@ -613,7 +613,8 @@ extension CaptureView {
                 Text("Done")
                     .scaledFont(size: 17, weight: .semibold)
             }
-            .foregroundStyle(.white)
+            // A button that is off keeps white on its faded fill.
+            .foregroundStyle(canSave ? Theme.onAccent : .white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(

@@ -109,7 +109,7 @@ struct PrivacyWatchTaskSection: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .accessibilityIdentifier("privacy-watch-task-confirm")
             Button(role: .destructive) {
                 confirmingRemoval = true

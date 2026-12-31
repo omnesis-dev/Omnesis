@@ -440,7 +440,7 @@ struct PairingConfirmationSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Theme.Spacing.md)
                     .background(Theme.accent)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
             }
             .disabled(isPairing)

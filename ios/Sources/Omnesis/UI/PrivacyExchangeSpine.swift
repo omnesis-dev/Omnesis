@@ -411,7 +411,7 @@ struct PrivacyExchangeSpine: View {
             Text(busy == "approve" ? "Approving…" : "Share once")
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.prominent)
         .tint(Theme.accent)
         .disabled(busy != nil || exchange.candidateAwaitingReview == nil)
     }

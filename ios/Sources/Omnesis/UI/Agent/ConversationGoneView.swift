@@ -23,7 +23,7 @@ struct ConversationGoneView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, Theme.Spacing.lg)
             Button(String(localized: "New conversation"), action: onNewConversation)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .tint(Theme.accent)
                 .padding(.top, Theme.Spacing.sm)
                 .accessibilityIdentifier("agent-gone-new-conversation")

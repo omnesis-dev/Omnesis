@@ -1369,7 +1369,7 @@ private struct ContextWindowExceededCard: View {
 
             Button("New conversation", action: onNewConversation)
                 .scaledFont(size: 13, weight: .semibold)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .tint(Theme.accent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1411,7 +1411,7 @@ private struct ReadOnlyConversationCard: View {
 
             Button("Retry", action: onRetry)
                 .scaledFont(size: 13, weight: .semibold)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .tint(Theme.accent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1876,7 +1876,7 @@ struct AgentComposer: View {
                         .frame(width: 30, height: 30)
                     Image(systemName: "mic.fill")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                 }
             }
             .accessibilityLabel("Stop listening")

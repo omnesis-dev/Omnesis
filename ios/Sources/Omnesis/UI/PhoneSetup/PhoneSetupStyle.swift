@@ -155,7 +155,7 @@ struct PhoneSetupPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(isEnabled ? Color.white : PhoneSetupPalette.textMuted)
+            .foregroundStyle(isEnabled ? Theme.onAccent : PhoneSetupPalette.textMuted)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background {
                 if isEnabled {

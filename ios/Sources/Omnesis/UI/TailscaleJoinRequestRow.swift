@@ -66,7 +66,7 @@ struct TailscaleJoinRequestRow: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .tint(Theme.accent)
             .accessibilityIdentifier("tailscaleJoin.approve")
             Button(role: .destructive) { onDecide(false) } label: {

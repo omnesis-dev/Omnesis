@@ -148,7 +148,7 @@ struct ForgetDeviceConfirmation: View {
                         ? "Forget and delete data" : "Forget device")
                         .font(.subheadline.weight(.semibold))
                 }
-                .foregroundStyle(Theme.bgPrimary)
+                .foregroundStyle(Theme.onAccent)
                 .padding(.horizontal, Theme.Spacing.md)
                 .frame(minHeight: Theme.tapTarget)
                 .background(data == .delete ? Theme.danger : Theme.accent, in: Capsule())

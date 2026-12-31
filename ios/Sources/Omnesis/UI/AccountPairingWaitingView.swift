@@ -88,7 +88,7 @@ struct AccountPairingWaitingView: View {
                 Button(action: onApprovalPage) {
                     Label(PairingWaitingPresentation.approveWithFaceID, systemImage: "faceid").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .tint(Theme.accent)
                 .accessibilityIdentifier("pairing.account.approvalPage")
             }
@@ -98,7 +98,7 @@ struct AccountPairingWaitingView: View {
                     Text(pairing ? PairingWaitingPresentation.connecting : PairingWaitingPresentation.confirm)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .tint(Theme.accent)
                 .disabled(pairing)
                 .accessibilityIdentifier("pairing.account.confirm")

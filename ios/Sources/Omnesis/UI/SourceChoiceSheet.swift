@@ -56,11 +56,9 @@ struct SourceSheetActions: View {
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: Theme.tapTarget)
             Button(action: onConfirm) {
-                // The label takes the page background's colour, as Android's
-                // filled buttons do: white on the light theme, navy on the dark.
                 Text(confirm)
                     .scaledFont(size: 15, weight: .medium)
-                    .foregroundStyle(Theme.bgPrimary)
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, Theme.Spacing.xl)
                     .frame(minHeight: 40)
                     .background(destructive ? Theme.danger : Theme.accent, in: Capsule())

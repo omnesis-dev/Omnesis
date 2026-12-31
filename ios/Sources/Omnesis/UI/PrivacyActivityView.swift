@@ -116,7 +116,7 @@ struct PrivacyReviewCard: View {
             Text(shareLabel)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.prominent)
         .tint(Theme.accent)
         .disabled(busy != nil || !review.candidateAvailable)
     }

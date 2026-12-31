@@ -198,7 +198,7 @@ struct MainMenuDrawer: View {
                     Text("Ask")
                         .scaledFont(size: 16, weight: .semibold)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.vertical, Theme.Spacing.md)
                 .background(Capsule().fill(Theme.accent))
@@ -510,7 +510,7 @@ private struct MenuBadge: View {
         Text(count > 99 ? "99+" : "\(count)")
             .scaledFont(size: 13, weight: .semibold)
             .monospacedDigit()
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Capsule().fill(Theme.accent))

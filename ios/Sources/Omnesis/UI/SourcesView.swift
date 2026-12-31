@@ -249,7 +249,7 @@ struct SourcesView: View {
                 .foregroundStyle(Theme.textSecondary)
             Button(AddSourceCopy.title) { isAdding = true }
                 .tint(Theme.accent)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
             Button("Refresh") {
                 Task {
                     await store.refreshSources()

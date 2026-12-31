@@ -109,7 +109,7 @@ struct GroupedConfirmButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .multilineTextAlignment(.center)
-            .foregroundStyle(enabled ? Theme.bgPrimary : Theme.textMuted)
+            .foregroundStyle(enabled ? Theme.onAccent : Theme.textMuted)
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.vertical, Theme.Spacing.sm)
             .frame(maxWidth: .infinity, minHeight: 50)

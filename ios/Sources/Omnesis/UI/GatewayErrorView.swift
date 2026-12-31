@@ -115,7 +115,7 @@ struct GatewayErrorView: View {
         if kind == .agentNotConfigured, let openModelSettings {
             VStack(spacing: 6) {
                 Button("Set up agent model", action: openModelSettings)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
                     .tint(Theme.accent)
                     .controlSize(.regular)
                 Button("Retry", action: onRetry)
@@ -126,7 +126,7 @@ struct GatewayErrorView: View {
         } else {
             VStack(spacing: 6) {
                 Button("Retry", action: onRetry)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
                     .tint(Theme.accent)
                     .controlSize(.regular)
                 Button("Open settings", action: openSettings)

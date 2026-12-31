@@ -23,7 +23,7 @@ struct AccessControlMark: View {
                     .overlay {
                         if selected || partial {
                             Image(systemName: partial ? "minus" : "checkmark").font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.bgPrimary)
+                                .foregroundStyle(Theme.onAccent)
                         }
                     }
             case .radio:

@@ -51,7 +51,7 @@ struct AccessAuthorizationCodeEntry: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .tint(Theme.accent)
             .disabled(loading || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Spacer()
@@ -98,7 +98,7 @@ struct AccessAuthorizationOutcomeContent: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button("Done", action: onDone)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
         }
         .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -214,7 +214,7 @@ struct AccessAuthorizationStepIndicator: View {
             } else {
                 Text("\(index + 1)")
                     .font(.system(size: markerSize * 0.56, weight: .semibold))
-                    .foregroundStyle(isCurrent ? Color.white : Theme.textMuted)
+                    .foregroundStyle(isCurrent ? Theme.onAccent : Theme.textMuted)
             }
         }
         .frame(width: markerSize, height: markerSize)

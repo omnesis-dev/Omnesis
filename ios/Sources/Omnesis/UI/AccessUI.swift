@@ -236,7 +236,7 @@ struct AccessPrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .accessText(.button, color: enabled ? Theme.bgPrimary : AccessUI.muted)
+            .accessText(.button, color: enabled ? Theme.onAccent : AccessUI.muted)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 20)

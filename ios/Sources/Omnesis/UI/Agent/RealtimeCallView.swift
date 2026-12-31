@@ -112,7 +112,7 @@ struct RealtimeCallView: View {
                 } label: {
                     Image(systemName: "phone.down.fill")
                         .font(.title2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 64, height: 64)
                         .background(Theme.danger, in: Circle())
                 }

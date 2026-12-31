@@ -401,7 +401,7 @@ struct TaskSegmentBar: View {
                     Text(badge > 99 ? "99+" : "\(badge)")
                         .font(.caption2.weight(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onAccent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Theme.accent))

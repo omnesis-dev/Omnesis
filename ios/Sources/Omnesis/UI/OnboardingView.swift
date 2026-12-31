@@ -108,7 +108,7 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity)
                 .padding()
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.prominent)
         .controlSize(.large)
         .accessibilityIdentifier("onboarding.pair")
     }

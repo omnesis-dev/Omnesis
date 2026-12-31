@@ -74,6 +74,7 @@ let package = Package(
                 "OutsideAIServicesSnapshotTests.swift",
                 "SourceFilterCompatibilitySnapshotTests.swift",
                 "PeopleActionsSnapshotTests.swift",
+                "FilledButtonSnapshotTests.swift",
                 "FindingThingsSnapshotTests.swift",
                 "PrivacyHeldAnswerSnapshotTests.swift",
                 "PrivacyPolicySnapshotTests.swift",

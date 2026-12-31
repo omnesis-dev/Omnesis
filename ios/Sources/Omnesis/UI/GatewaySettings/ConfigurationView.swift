@@ -161,7 +161,7 @@ private struct ConfigurationSaveBar: View {
                     .foregroundStyle(draft.rejected.isEmpty ? Theme.textPrimary : Theme.danger)
                 Spacer()
                 Button("Review and save", action: review)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.prominent)
                     .tint(Theme.accent)
                     .disabled(!draft.canSave || model.saving)
             }
