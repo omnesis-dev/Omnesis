@@ -187,7 +187,7 @@ enum DesktopSourcesTableColumn: CaseIterable {
 
     var width: CGFloat {
         switch self {
-        case .state: 132
+        case .state: 154
         case .count: 96
         case .indexed: 76
         case .lastSync: 104

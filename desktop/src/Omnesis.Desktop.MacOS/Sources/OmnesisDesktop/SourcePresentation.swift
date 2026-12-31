@@ -83,6 +83,8 @@ extension DesktopAPI {
 /// What one source row says about its state: a badge and, when the person must act, the problem.
 struct DesktopSourceStatus: Equatable {
     enum Problem: Equatable {
+        /// The library no longer accepts what this device collects until it connects again.
+        case reconnect(deviceId: String)
         /// macOS (or another computer) does not let Omnesis read this source.
         case access(deviceId: String?)
         /// The account must be signed in again on this computer.
@@ -126,6 +128,11 @@ struct DesktopSourceStatus: Equatable {
         if !source.enabled { return Self(kind: .paused, label: "Paused") }
         guard let health else { return nil }
         let reports = health.collectionReports
+        let lost = policy.disconnectedMembers
+        if let device = reports.lazy.compactMap({ $0.deviceId ?? (policy.members.count == 1 ? policy.members.first : nil) })
+            .first(where: lost.contains) {
+            return Self(kind: .attention, label: "Needs reconnecting", problem: .reconnect(deviceId: device))
+        }
         if let access = reports.first(where: \.needsAccessRecovery) {
             let device = access.deviceId ?? (policy.members.count == 1 ? policy.members.first : nil)
             return Self(kind: .attention, label: "Needs permission", problem: .access(deviceId: device))
@@ -173,6 +180,12 @@ extension DesktopStore {
         return DesktopSourceText.account(source, among: sources, sourceName: name)
     }
 
+    /// Leads to connecting a device again: this Mac does it by itself, and another device needs a code, which `show` gives.
+    func reconnect(_ deviceId: String, show: (DesktopDeviceRow) -> Void) {
+        if state.mode == "joined", deviceId == api?.connection.collectorDeviceId { return openCollecting() }
+        if let device = devices.first(where: { $0.id == deviceId }) { show(DesktopDeviceRow(device)) }
+    }
+
     /// A source named inside a sentence, with whose it is: two of one kind can be meant.
     func sourceFullName(_ sourceId: String) -> String {
         let name = sourceIdentity(sourceId).name
@@ -210,6 +223,11 @@ enum DesktopSourceText {
         guard let id, !id.isEmpty else { return "Another computer" }
         if id == localId { return "This Mac" }
         return devices.first(where: { $0.id == id })?.name ?? hosts.first(where: { $0.id == id })?.name ?? "Another computer"
+    }
+
+    /// A device's name as it reads inside a sentence.
+    static func inSentence(_ name: String) -> String {
+        name == "This Mac" ? "this Mac" : name
     }
 
     static func count(_ value: Int, unitName: String?) -> String {

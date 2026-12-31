@@ -180,23 +180,18 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertTrue(descriptor.credentials?.perAccount == true)
         XCTAssertEqual(descriptor.credentials?.fields.first?.default, "prefix-")
         XCTAssertEqual(descriptor.credentials?.wizard?.steps.first?.kind, "open-url")
-        XCTAssertThrowsError(try SourceValidation.pattern(
-            "wrong",
-            pattern: descriptor.credentials?.fields.first?.pattern,
-            hint: nil,
-            label: "key"
-        ))
+        let pattern = descriptor.credentials?.fields.first?.pattern
+        XCTAssertEqual(SourceValidation.problem("wrong", pattern: pattern, hint: nil, label: "Key"), "Check key.")
+        XCTAssertEqual(SourceValidation.problem("wrong", pattern: pattern, hint: "Start with prefix-", label: "Key"), "Start with prefix-")
+        XCTAssertNil(SourceValidation.problem("prefix-1", pattern: pattern, hint: nil, label: "Key"))
     }
 
-    func testTypedSchemaAnswersPreserveBooleanNumberAndListValues() async throws {
+    func testAFormsAnswersAreSentAsTypedWithoutTheOnesLeftEmpty() async throws {
         let fixture = try fixture { request in
             XCTAssertEqual(request.url?.path, "/admin/auth-flows/flow-1/answer")
             let body = try Self.body(request)
             XCTAssertEqual(body["challengeId"] as? String, "question-1")
-            let values = try XCTUnwrap(body["answer"] as? [String: Any])
-            XCTAssertEqual(values["enabled"] as? Bool, true)
-            XCTAssertEqual(values["count"] as? Double, 3)
-            XCTAssertEqual(values["regions"] as? [String], ["north", "south"])
+            XCTAssertEqual(body["answer"] as? [String: String], ["host": "mail.example.com", "region": "north"])
             return "{}"
         }
         defer { fixture.close() }
@@ -204,15 +199,15 @@ final class DesktopSourceSetupTests: XCTestCase {
         flow.flowId = "flow-1"
         flow.auth = try decode(
             AuthSnapshot.self,
-            #"{"state":"awaiting-user","pendingChallenge":{"id":"question-1","expectsAnswer":true,"challenge":{"kind":"fields","title":"Choose options","schema":{"enabled":{"kind":"boolean","label":"Enabled","default":false},"count":{"kind":"number","label":"Count","min":1,"max":5,"integer":true},"regions":{"kind":"list","label":"Regions","of":{"kind":"select","label":"Region","options":[{"value":"north","label":"North"},{"value":"south","label":"South"}]},"maxItems":2}}}}}"#
+            #"{"state":"awaiting-user","pendingChallenge":{"id":"question-1","expectsAnswer":true,"challenge":{"kind":"fields","title":"Your server","fields":[{"name":"host","label":"Server","type":"string","required":true},{"name":"port","label":"Port","type":"string"},{"name":"region","label":"Region","type":"select","options":[{"value":"north","label":"North"}]}]}}}"#
         )
-        flow.answer = ["enabled": "true", "count": "3", "regions": "north,south"]
+        flow.answer = ["host": " mail.example.com ", "port": " ", "region": "north"]
         await flow.submitAnswer()
         XCTAssertNil(flow.error)
         XCTAssertEqual(fixture.script.operationRequests.count, 1)
     }
 
-    func testUnsupportedOrInvalidChallengeNeverSendsPartialAnswer() async throws {
+    func testAnAnswerWithSomethingWrongIsNotSentAndSaysWhatBesideEachField() async throws {
         let fixture = try fixture { _ in XCTFail("Invalid answers must not reach the gateway")
             return "{}"
         }
@@ -221,11 +216,18 @@ final class DesktopSourceSetupTests: XCTestCase {
         flow.flowId = "flow-1"
         flow.auth = try decode(
             AuthSnapshot.self,
-            #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"fields","title":"Count","schema":{"count":{"kind":"number","label":"Count","max":3,"integer":true}}}}}"#
+            #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"fields","title":"Your server","fields":[{"name":"host","label":"Server","type":"string","required":true},{"name":"port","label":"Port","type":"string","pattern":"^[0-9]+$","patternHint":"Digits only."},{"name":"region","label":"Region","type":"select","options":[{"value":"north","label":"North"}]}]}}}"#
         )
-        flow.answer = ["count": "4"]
+        flow.answer = ["port": "abc", "region": "west"]
         await flow.submitAnswer()
-        XCTAssertNotNil(flow.error)
+        XCTAssertEqual(flow.fieldProblems, [
+            "host": "Enter server.", "port": "Digits only.", "region": "Choose one of the options for region.",
+        ])
+        XCTAssertNil(flow.error)
+        XCTAssertNil(flow.answerFailure)
+        XCTAssertNotNil(flow.auth?.pendingChallenge, "The question stays open")
+        flow.answer["port"] = "993"
+        XCTAssertEqual(Set(flow.fieldProblems.keys), ["host", "region"], "Only the field that changed is no longer wrong")
         XCTAssertTrue(fixture.script.operationRequests.isEmpty)
     }
 
@@ -525,7 +527,8 @@ final class DesktopSourceSetupTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/admin/sources/validate-param")
             let body = try Self.body(request)
             XCTAssertEqual(body["deviceId"] as? String, "other")
-            XCTAssertEqual(body["value"] as? String, "/tmp/Remote, notes\n/tmp/Reports")
+            let values = ["folders": "/tmp/Remote, notes\n/tmp/Reports", "tags": "Blue\nGreen"]
+            XCTAssertEqual(body["value"] as? String, try values[XCTUnwrap(body["paramName"] as? String)])
             return #"{"valid":false,"error":"Fixture stopped after validation"}"#
         }
         defer { fixture.close() }
@@ -536,7 +539,7 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertEqual(flow.params["tags"], "Blue\nGreen")
         flow.params["folders"] = "/tmp/Remote, notes\n/tmp/Reports"
         await flow.begin()
-        XCTAssertEqual(fixture.script.operationRequests.count, 1)
+        XCTAssertEqual(Set(flow.fieldProblems.keys), ["folders", "tags"], "Every value is checked, not only up to the first refused one")
         flow.selectHost("local")
         XCTAssertEqual(flow.params["folders"], "/tmp/Local")
     }
@@ -576,10 +579,17 @@ final class DesktopSourceSetupTests: XCTestCase {
         let question = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
         question.auth = try decode(
             AuthSnapshot.self,
-            #"{"state":"awaiting-user","pendingChallenge":{"id":"question-1","expectsAnswer":true,"challenge":{"kind":"fields","title":"Choose the information to connect","instructions":"Choose a region and confirm your preferences.","schema":{"region":{"kind":"select","label":"Region","options":[{"value":"north","label":"North"},{"value":"south","label":"South"}]},"count":{"kind":"number","label":"History in months","min":1,"max":12},"includeArchived":{"kind":"boolean","label":"Include archived items"}}}}}"#
+            #"{"state":"awaiting-user","pendingChallenge":{"id":"question-1","expectsAnswer":true,"challenge":{"kind":"fields","title":"Choose the information to connect","instructions":"Choose a region and confirm your preferences.","fields":[{"name":"server","label":"Server","type":"string"},{"name":"region","label":"Region","type":"select","options":[{"value":"north","label":"North"},{"value":"south","label":"South"}]},{"name":"account","label":"Account","type":"string"}]}}}"#
         )
-        question.answer = ["region": "north", "count": "3", "includeArchived": "false"]
-        try await renderSource(question, name: "source-auth-question")
+        question.answer = ["region": "north"]
+        try await renderSource(question, name: "source-auth-question") { root in
+            let asked = ["Server", "Region", "Account"]
+            let elements = try DesktopAccessibilityDriver.elements(in: root)
+            let heights = try asked.map { label in
+                try XCTUnwrap(elements.first { $0.accessibilityLabel() == label }?.accessibilityFrame().midY, label)
+            }
+            XCTAssertEqual(heights, heights.sorted(by: >), "The fields stand in the order the source declares them")
+        }
         XCTAssertTrue(fixture.script.operationRequests.isEmpty)
     }
 

@@ -4958,7 +4958,8 @@ class OmnesisAdapter(BasePlatformAdapter):
                 _FRONTIER_TIMEOUT_SECONDS,
             )
         except GatewayHttpError as error:
-            if error.status in (400, 404, 405):
+            # 403: the gateway keeps this source under another device.
+            if error.status in (400, 403, 404, 405):
                 self._frontier_support = (False, now)
         except Exception as error:
             logger.debug("Omnesis source currency was not reported: %s", error)

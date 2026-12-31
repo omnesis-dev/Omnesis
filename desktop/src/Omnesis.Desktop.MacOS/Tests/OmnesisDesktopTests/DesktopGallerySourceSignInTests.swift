@@ -60,15 +60,21 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
 
     func testAnswering() async throws {
         let server: Gallery.Object = [
-            "kind": "fields", "title": "Your server", "schema": [
-                "host": ["kind": "string", "label": "Server", "required": true],
-                "password": ["kind": "secret", "label": "Password", "required": true],
-                "port": ["kind": "number", "label": "Port", "help": "Optional"],
+            "kind": "fields", "title": "Your server", "fields": [
+                ["name": "host", "label": "Server", "type": "string", "required": true],
+                ["name": "user", "label": "User name", "type": "string", "required": true],
+                ["name": "password", "label": "Password", "type": "secret", "required": true],
+                ["name": "port", "label": "Port", "type": "string", "pattern": "^[0-9]+$", "patternHint": "Digits only."],
             ], "prefill": ["host": "mail.example.com"],
         ]
         try await photograph("sign-in-questions", asked(server, answers: true)) { page in
             try await page.shows("Your server")
             try await page.shows("mail.example.com")
+        }
+        try await photograph("sign-in-questions-wrong", asked(server, answers: true)) { page in
+            try await page.press(titled: "Continue")
+            try await page.shows("Enter user name.")
+            try await page.shows("Enter password.")
         }
         let code: Gallery.Object = [
             "kind": "code", "title": "Enter the code we sent", "pattern": #"^\d{6}$"#, "patternHint": "Six digits.",
@@ -77,6 +83,13 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
             try await page.type("12", into: "source-auth-answer")
             try await page.press(titled: "Continue")
             try await page.shows("Six digits.")
+        }
+        try await photograph("sign-in-not-sent", asked(code, answers: true), [
+            "POST /admin/auth-flows/f1/answer": .status(500, #"{"error":"unavailable"}"#),
+        ]) { page in
+            try await page.type("123456", into: "source-auth-answer")
+            try await page.press(titled: "Continue")
+            try await page.shows("Omnesis couldn’t send that. Try again.")
         }
     }
 
@@ -148,6 +161,7 @@ final class DesktopGallerySourceSignInTests: XCTestCase {
             "identity-mismatch", remedy: "Sign in to the account being renewed, or add a separate connection."
         )) { page in
             try await page.shows("Sign in to the account being renewed")
+            try await page.shows(id: "source-recovery-sign-in")
         }
         try await photographAgain("sign-in-no-repair", failed("unsupported", remedy: "Your provider said no.")) { page in
             try await page.shows("Your provider said no.")

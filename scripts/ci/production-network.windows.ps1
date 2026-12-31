@@ -59,7 +59,17 @@ $proxyFile = Join-Path $PSScriptRoot 'production-dns-proxy.py'
 $tracking = $env:RUNNER_TRACKING_ID
 try {
   $env:RUNNER_TRACKING_ID = ''
-  $sink = Start-Process -FilePath $python -ArgumentList @('-u', ('"'+$proxyFile+'"'), ('"'+$configFile+'"')) -PassThru -RedirectStandardOutput $ready -RedirectStandardError $errors
+  # The proxy must not inherit this step's handles. Start-Process with redirection, and
+  # any CreateProcess that inherits handles, would hand it the runner's output pipes: the
+  # runner would then wait for them after this step exits and, five seconds later, kill
+  # every process tree under the exited step's stale process id. ShellExecute inherits
+  # no handles; the hidden cmd that holds the proxy opens its two output files itself
+  # and exits with it, carrying its exit code.
+  $command = '/d /s /c ""{0}" -u "{1}" "{2}" 1> "{3}" 2> "{4}""' -f $python, $proxyFile, $configFile, $ready, $errors
+  $info = [Diagnostics.ProcessStartInfo]::new($env:ComSpec, $command)
+  $info.UseShellExecute = $true
+  $info.WindowStyle = 'Hidden'
+  $sink = [Diagnostics.Process]::Start($info)
   # Opening the handle now keeps the exit code readable if the proxy ends early.
   $null = $sink.Handle
 } finally {

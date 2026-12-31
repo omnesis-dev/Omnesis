@@ -41,8 +41,8 @@ struct AuthSnapshot: Decodable {
         let instructions: String?
         let url: URL?
         let data: String?
+        /// What a sign-in of the kind `fields` asks, in the order the source declares.
         let fields: [DesktopDescriptor.Param]?
-        let schema: [String: SourceConfigField]?
         let prefill: [String: String]?
         let pattern: String?
         let patternHint: String?

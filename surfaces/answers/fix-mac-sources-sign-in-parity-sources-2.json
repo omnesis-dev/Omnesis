@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "The portal shows the gateway's steps for a device that must be paired again with links to pair it, reads a form's fields in the order the source declares, and shows a refused value beside its field."
+  }
+}
