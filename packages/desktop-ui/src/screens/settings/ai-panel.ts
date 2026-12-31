@@ -4,7 +4,6 @@
 import { notResponding, plainName, providerName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
-  aiServices,
   canOfferChatGpt,
   capabilities,
   chatGptModels,
@@ -106,7 +105,7 @@ export class AiPanel extends Panel {
     if (this.#invites(overview)) {
       return chatGptInvitation(this.#app, this.#ai);
     }
-    if (this.#keptServices(overview)) {
+    if (this.#keptServices()) {
       return ui.statusCard({
         name: "ai-hero",
         kind: "attention",
@@ -146,11 +145,8 @@ export class AiPanel extends Panel {
   }
 
   /** A restore keeps the services, and leaves the choice of what they may be used for. */
-  #keptServices(overview: ModelsOverview): boolean {
-    return (
-      this.#app.session.restored &&
-      aiServices(overview, this.#ai.credentials).some(({ connected }) => connected)
-    );
+  #keptServices(): boolean {
+    return this.#app.session.restored && this.#ai.services.some(({ connected }) => connected);
   }
 
   #useChatGpt(): void {
@@ -205,7 +201,7 @@ export class AiPanel extends Panel {
   }
 
   #services(overview: ModelsOverview): UiNode {
-    const services = aiServices(overview, this.#ai.credentials);
+    const services = this.#ai.services;
     const connected = services.filter((service) => service.connected);
     const invited = this.#invites(overview);
     // The likeliest ways to get answers are one step away.

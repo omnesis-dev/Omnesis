@@ -265,13 +265,13 @@ final class DesktopGallerySettingsTests: XCTestCase {
 
     func testPerformance() async throws {
         try await photograph("memory") { try await DesktopGalleryLibrary(Self.memory(library: 4096)).settings(.memory) } prepare: { page in
-            try await page.shows("Your library is using 2 GB")
+            try await page.shows("Your library is using 2 GiB")
             try await page.shows("4096", in: "memory-library-size")
         }
         try await photograph("memory-invalid") {
             try await DesktopGalleryLibrary(Self.memory(library: 4096)).settings(.memory)
         } prepare: { page in
-            try await page.shows("Your library is using 2 GB")
+            try await page.shows("Your library is using 2 GiB")
             try await page.type("100", into: "memory-library-size")
             try await page.shows("Enter at least 256 MiB, or choose Automatic.")
         }
@@ -282,7 +282,7 @@ final class DesktopGallerySettingsTests: XCTestCase {
             try await photograph(asks ? "memory-restart-question" : "memory-restart") {
                 try await DesktopGalleryLibrary(Self.memory(library: 4096)).settings(.memory)
             } prepare: { page in
-                try await page.shows("Your library is using 2 GB")
+                try await page.shows("Your library is using 2 GiB")
                 try await page.type("1024", into: "memory-library-size")
                 try await page.press("memory-save")
                 try await page.shows("Restart to use the new limits")

@@ -55,7 +55,7 @@ enum DesktopTheme {
     static let darkCanvas: UInt32 = 0x0D1117
     static let nativeCanvas = Palette.native(lightCanvas, darkCanvas)
 
-    // Window toolbar preferences are resolved outside the content's appearance environment.
+    /// Window toolbar preferences are resolved outside the content's appearance environment.
     static func toolbarCanvas(_ scheme: ColorScheme) -> Color {
         let hex = scheme == .dark ? darkCanvas : lightCanvas
         return Color(.sRGB, red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
@@ -70,6 +70,8 @@ enum DesktopTheme {
     static let violet = adaptive(0x6642AA, 0xBFA6F5)
     static let mint = adaptive(0x19734B, 0x86D9AB)
     static let rose = adaptive(0xAC395D, 0xF49BAD)
+    static let teal = adaptive(0x00838F, 0x3CC8D6)
+    static let magenta = adaptive(0xA21CAF, 0xEE82EE)
     static let hover = adaptive(0xE8EBEF, 0x253143)
     static let selected = adaptive(0xE0E5ED, 0x1D3552)
     static let pressed = adaptive(0xD7DDE7, 0x253950)
@@ -288,9 +290,11 @@ struct DesktopBlueMark: View {
 
     var body: some View {
         LinearGradient(
-            stops: [.init(color: Color(red: 0.447, green: 0.78, blue: 1), location: 0),
-                    .init(color: Color(red: 0.294, green: 0.608, blue: 1), location: 0.52),
-                    .init(color: Color(red: 0.22, green: 0.435, blue: 1), location: 1)],
+            stops: [
+                .init(color: Color(red: 0.447, green: 0.78, blue: 1), location: 0),
+                .init(color: Color(red: 0.294, green: 0.608, blue: 1), location: 0.52),
+                .init(color: Color(red: 0.22, green: 0.435, blue: 1), location: 1),
+            ],
             startPoint: .topLeading, endPoint: .bottomTrailing
         )
         .frame(width: size, height: size)

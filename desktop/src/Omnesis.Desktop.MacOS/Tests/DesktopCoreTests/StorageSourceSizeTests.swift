@@ -115,7 +115,18 @@ final class StorageSourceSizeTests: XCTestCase {
         let measured = try snapshot("")
         let rule = try XCTUnwrap(measured.diskRule)
         XCTAssertTrue(rule.contains("95% full"), rule)
-        XCTAssertTrue(rule.contains(ByteCountFormatter.string(fromByteCount: 2_147_483_648, countStyle: .file)), rule)
+        XCTAssertTrue(rule.contains("less than 2 GiB free"), rule)
         XCTAssertEqual(measured.pressure.volumes?.first?.availableBytes, 250_000_000)
+    }
+
+    func testAmountsAreInTheUnitsOfTheSizeLimit() {
+        let english = Locale(identifier: "en_GB")
+        for (bytes, words) in [
+            (0, "0 B"), (1023, "1,023 B"), (1536, "1.5 KiB"), (36_000_000, "34.3 MiB"),
+            (53_687_091_200, "50 GiB"), (4_000_000_000_000, "3.6 TiB"),
+        ] as [(Int64, String)] {
+            XCTAssertEqual(DesktopStorageSnapshot.size(bytes, locale: english), words)
+        }
+        XCTAssertEqual(DesktopStorageSnapshot.size(1536, locale: Locale(identifier: "de_DE")), "1,5 KiB")
     }
 }

@@ -214,6 +214,36 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConversationOpensAtAnAnswerStillToBeReadAndOtherwiseAtItsEnd(bool atAnswer)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        string beds = string.Join(',', Enumerable.Range(1, 60).Select(bed => $$$"""{"kind":"paragraph","spans":[{"text":"Bed {{{bed}}}"}]}"""));
+        tree.Apply(JsonNode.Parse($$$"""
+            [
+              {"op":"create","node":1,"kind":"transcript","parent":0,"slot":"children","index":0,"props":{"conversation":"a","atAnswer":{{{(atAnswer ? "true" : "false")}}}}},
+              {"op":"create","node":2,"kind":"userMessage","parent":1,"slot":"children","index":0,"props":{"text":"What grows where?"}},
+              {"op":"create","node":3,"kind":"answer","parent":1,"slot":"children","index":1,"props":{"blocks":[{{{beds}}}]}},
+              {"op":"create","node":4,"kind":"userMessage","parent":1,"slot":"children","index":2,"props":{"text":"And in winter?"}},
+              {"op":"create","node":5,"kind":"answer","parent":1,"slot":"children","index":3,"props":{"blocks":[{{{beds}}}]}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Widget messages = Assert.Single(All(kit.Window), widget => widget.HasCssClass("omn-transcript"));
+        Gtk.Viewport viewport = All(kit.Window).OfType<Gtk.Viewport>().First(messages.IsAncestor);
+        Gtk.Widget answer = messages.GetLastChild()!;
+        answer.ComputeBounds(viewport, out Graphene.Rect drawn);
+        Assert.True(drawn.GetHeight() > viewport.GetHeight());
+        if (atAnswer) Assert.InRange(drawn.GetY(), 0, 40);
+        else Assert.InRange(drawn.GetY() + drawn.GetHeight(), viewport.GetHeight() - 40, viewport.GetHeight());
+        kit.Window.Destroy();
+    }
+
     [Fact]
     public void AMessagePastedInSeveralLinesShowsWhole()
     {

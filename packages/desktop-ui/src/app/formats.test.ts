@@ -13,6 +13,24 @@ describe("times close to now", () => {
   });
 });
 
+describe("an amount in units of 1024", () => {
+  const formats = new Formats("en-GB", "UTC");
+
+  it.each([
+    [0, "0 B"],
+    [1023, "1,023 B"],
+    [1536, "1.5 KiB"],
+    [36_000_000, "34.3 MiB"],
+    [50 * 1024 ** 3, "50 GiB"],
+    [4e12, "3.6 TiB"],
+    [5000 * 1024 ** 4, "5,000 TiB"],
+  ])("writes %d as %s", (bytes, words) => expect(formats.binaryBytes(bytes)).toBe(words));
+
+  it("follows the numbers of the region", () => {
+    expect(new Formats("en-DE", "UTC").binaryBytes(1536)).toBe("1,5 KiB");
+  });
+});
+
 describe("the time of day", () => {
   const evening = Date.UTC(2026, 2, 2, 20, 55);
 
