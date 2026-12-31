@@ -693,6 +693,17 @@ describe("adding a watch", () => {
     expect(body.diagnostics.map((d) => d.code)).toContain("ONTOLOGY_FINGERPRINT_MISMATCH");
   });
 
+  test("records the surface the watch was validated against", async () => {
+    // On record from the moment it is stored, so the runtime's first pass can
+    // tell a source declaring itself elsewhere in the install from a change
+    // under this watch, rather than holding it as never recorded.
+    const id = await addWatch("on-record");
+
+    const stored = definitions.get(id)!;
+    expect(stored.referenceDigest, "a watch was stored with nothing on record").not.toBeNull();
+    expect(stored.referenceEntries?.length).toBeGreaterThan(0);
+  });
+
   test("starts a watch at the journal head when it says nothing", async () => {
     journal.commit({
       events: [

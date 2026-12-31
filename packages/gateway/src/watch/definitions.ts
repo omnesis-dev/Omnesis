@@ -37,6 +37,12 @@ export type WatchStatus =
 
 export const WATCH_STATUSES: readonly WatchStatus[] = ["active", "paused", "retired"];
 
+/** What one passing validation of a watch's document read, and its digest. */
+export interface ValidatedSurface {
+  readonly digest: string;
+  readonly entries: readonly RecordedSurfaceEntry[];
+}
+
 export interface StoredWatch {
   /** The runtime's identity for this watch. */
   readonly id: string;
@@ -324,13 +330,19 @@ export class WatchDefinitionStore {
    *
    * A replaced watch loses its revisions with its document: they say what the
    * gateway did to a definition that is no longer the one stored.
+   *
+   * The surface this document was validated against is recorded with it when
+   * the caller passes one, in the same transaction. A digest carried on
+   * `watch` itself is ignored, because a copy of a stored row with a new DSL
+   * would carry the surface the previous document read.
    */
-  put(watch: StoredWatch): void {
+  put(watch: StoredWatch, surface?: ValidatedSurface): void {
     this.db.transaction(() => {
       this.db
         .prepare<[string]>("DELETE FROM watch_definition_revisions WHERE watch_id = ?")
         .run(watch.id);
       this.upsert(watch);
+      if (surface) this.recordReferenceDigest(watch.id, surface.digest, surface.entries);
     })();
   }
 
@@ -614,7 +626,8 @@ export class WatchDefinitionStore {
    *
    * Every writer of `dsl_json` owes this a call or a clear, because a digest
    * describing the surface a *previous* document read would answer a later
-   * drift about a watch that no longer exists. {@link put} clears it; the two
+   * drift about a watch that no longer exists. {@link put} clears it unless
+   * handed the surface its own document was validated against; the two
    * routes that rewrite one field of a stored document record the surface they
    * validated against, which is also the operator's approval of it.
    */

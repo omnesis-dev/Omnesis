@@ -21,12 +21,12 @@ import { describe, expect, it } from "vitest";
 
 import { WatchPortError, type WatchPort } from "@omnesis/agent";
 
+import { Ontology } from "@omnesis/watch";
 import { InFlightRequests } from "../watch/in-flight-requests.js";
 import { createGatewayWatchPort, type WatchFiringRecord } from "./watch-port.js";
 
 import type { AuthorWatchDeps } from "../watch/authoring.js";
 import type { StoredWatch } from "../watch/definitions.js";
-import type { Ontology } from "@omnesis/watch";
 
 const PROPOSITION = "the message says a parcel has shipped";
 
@@ -53,7 +53,19 @@ function dsl(overrides: { name?: string; delivery?: unknown } = {}): unknown {
   };
 }
 
-const ontology = { fingerprint: "an-install-fingerprint" } as unknown as Ontology;
+const ontology = Ontology.parse({
+  fingerprint: "an-install-fingerprint",
+  sources: [
+    {
+      sourceId: "mailbox:someone@example.com",
+      providerId: "mailbox",
+      semanticallyIndexed: true,
+      profile: { documentTypes: [], personRoles: [], metadataFields: [] },
+    },
+  ],
+  analyticsTables: [],
+  people: [],
+});
 
 interface Harness {
   port: WatchPort;
