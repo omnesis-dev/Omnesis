@@ -121,19 +121,48 @@ final class AgentConnectGuideTests: XCTestCase {
         XCTAssertEqual(agentShellQuoted("a'; rm b"), #"'a'\''; rm b'"#)
     }
 
-    func testARequestOrAConnectionThatIsNewIsAnArrival() {
-        func overview(_ principals: [String], requests: [String] = []) -> AccessOverview {
-            .init(
-                principals: principals.map { .init(id: $0, name: $0.capitalized, kind: "interactive", grants: [], revokedAt: nil) },
-                sources: [],
-                policyFamilies: [],
-                pendingRequests: requests.map { .init(id: $0, clientName: "Codex", createdAt: 1, expiresAt: 2) }
-            )
-        }
-        let opened = overview(["desk"], requests: ["old"])
+    /// The overview with one connection per name, each with the sign-ins given as `id: status`, oldest first.
+    private func overview(_ connections: KeyValuePairs<String, KeyValuePairs<String, String>>, requests: [String] = []) -> AccessOverview {
+        .init(
+            principals: connections.map { name, signIns in
+                let credentials = signIns.enumerated().map { index, signIn in
+                    AccessCredentialSummary(
+                        id: signIn.key, label: name, status: signIn.value, revokedAt: nil, createdAt: Int64(index + 1)
+                    )
+                }
+                let grant = AccessGrantSummary(
+                    id: "grant-\(name)", name: name, revision: 1, rules: [], credentials: credentials, expiresAt: nil, revokedAt: nil
+                )
+                return .init(id: name, name: name, kind: "interactive", grants: [grant], revokedAt: nil)
+            },
+            sources: [],
+            policyFamilies: [],
+            pendingRequests: requests.map { .init(id: $0, clientName: "Codex", createdAt: 1, expiresAt: 2) }
+        )
+    }
+
+    func testARequestThatIsNewIsAnArrival() {
+        let opened = overview(["Desk": ["d1": "active"]], requests: ["old"])
         XCTAssertEqual(AgentArrival.since(opened, now: opened), .init())
-        XCTAssertEqual(AgentArrival.since(opened, now: overview(["desk"], requests: ["new", "old"])).request?.id, "new")
-        XCTAssertEqual(AgentArrival.since(opened, now: overview(["desk", "aurora"])).connection, "Aurora")
+        let asked = overview(["Desk": ["d1": "active"]], requests: ["new", "old"])
+        XCTAssertEqual(AgentArrival.since(opened, now: asked).request?.id, "new")
+    }
+
+    func testAnAllowedAgentIsConnectedOnlyOnceItSignedIn() {
+        let opened = overview(["Desk": ["d1": "active"]])
+        let allowed = overview(["Desk": ["d1": "active"], "Aurora": ["a1": "pending"]])
+        XCTAssertEqual(AgentArrival.since(opened, now: allowed), .init(allowed: "Aurora"))
+        let signedIn = overview(["Desk": ["d1": "active"], "Aurora": ["a1": "active"]])
+        XCTAssertEqual(AgentArrival.since(opened, now: signedIn), .init(connection: "Aurora"))
+        // The guide can be opened between the two.
+        XCTAssertEqual(AgentArrival.since(allowed, now: allowed), .init())
+        XCTAssertEqual(AgentArrival.since(allowed, now: signedIn), .init(connection: "Aurora"))
+    }
+
+    func testASignInToAConnectionThatWasThereArrivesToo() {
+        let opened = overview(["Desk": ["d1": "active"]])
+        XCTAssertEqual(AgentArrival.since(opened, now: overview(["Desk": ["d1": "active", "d2": "pending"]])), .init(allowed: "Desk"))
+        XCTAssertEqual(AgentArrival.since(opened, now: overview(["Desk": ["d1": "active", "d2": "active"]])), .init(connection: "Desk"))
     }
 
     @available(iOS 17.0, macOS 14.0, *)
