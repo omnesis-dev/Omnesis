@@ -160,6 +160,45 @@ final class DesktopApprovalReadTests: XCTestCase {
         XCTAssertEqual(reads.accept([String](), for: .answer, read: decision), [])
     }
 
+    func testAnAnsweredItemLeavesAtOnceAndAReadThatBeganBeforeCannotBringItBack() async throws {
+        var reads = DesktopApprovalReads()
+        let slow = reads.begin()
+        reads.supersede(.connection)
+        XCTAssertNil(reads.accept(["request"], for: .connection, read: slow), "It was read before the answer")
+        XCTAssertEqual(reads.accept(["request"], for: .answer, read: slow), ["request"], "Other kinds are untouched")
+        let next = reads.begin()
+        XCTAssertEqual(reads.accept(["another"], for: .connection, read: next), ["another"])
+
+        ApprovalLibraryProtocol.serve(library(watches: true, tailscale: true))
+        let center = DesktopApprovalCenter()
+        let notifier = RecordingApprovalNotifier()
+        center.notifier = notifier
+        await center.refresh(context: try context())
+        XCTAssertEqual(center.count, 4)
+        for target in center.waiting {
+            let before = center.count
+            center.answered(target)
+            XCTAssertEqual(center.count, before - 1, "\(target.kind)")
+            XCTAssertFalse(center.waiting.contains(target))
+            XCTAssertEqual(notifier.withdrawals.last?.kinds, [target.kind])
+        }
+        XCTAssertEqual(center.count, 0)
+    }
+
+    func testTheAuditSaysWhenPrivacyChecksCouldNotFinishAndAnOlderLibrarySaysNothing() async throws {
+        let path = "/admin/privacy/reviewer-health"
+        for (body, expected) in [
+            (#"{"status":"attention","recentOperationalFailureCount":2,"lastFailureAt":1}"#, true),
+            (#"{"status":"ok","recentOperationalFailureCount":0,"lastFailureAt":null}"#, false),
+            (#"{"status":"invented"}"#, nil),
+            (nil, nil),
+        ] as [(String?, Bool?)] {
+            ApprovalLibraryProtocol.serve(body.map { [path: $0] } ?? [:])
+            let trouble = await DesktopAuditFeed.reviewerTrouble(context: try context())
+            XCTAssertEqual(trouble, expected, body ?? "404")
+        }
+    }
+
     func testHeldAnswerSignalUpdatesTheAppAndNotifiesOnceOnLocalAndRemoteConnections() async throws {
         for url in ["https://127.0.0.1:18123", "https://library.example.test"] {
             let scope = try context(url: url)

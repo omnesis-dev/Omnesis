@@ -151,20 +151,27 @@ export const keeperOf = ({ disclosure }: AnyWatch): Agent | undefined =>
   disclosure?.externalAgent ??
   (disclosure?.integrationName ? { displayName: disclosure.integrationName } : undefined);
 
-/** A watch somebody paused can go on; one that Omnesis stopped has to be repaired first. */
-export const canResume = ({ status, pausedBy }: AnyWatch): boolean =>
-  status === "paused" && !!pausedBy;
+/** Whether the library lets this application pause a watch, and says who paused one. */
+const pausesHere = ({ library }: App): boolean => library.approvals.features.has("watchOwnerPause");
 
-export function watchStatus(item: AnyWatch): Status | undefined {
+/** A watch somebody paused can go on; one that Omnesis stopped has to be repaired first. */
+export const offersPause = (app: App, { status, pausedBy }: AnyWatch): boolean =>
+  pausesHere(app) && (status === "active" || (status === "paused" && !!pausedBy));
+
+/** Whether Omnesis itself stopped it. */
+export const isStopped = (app: App, { status, pausedBy }: AnyWatch): boolean =>
+  pausesHere(app) && status === "paused" && !pausedBy;
+
+export function watchStatus(app: App, item: AnyWatch): Status | undefined {
   const keeper = keeperOf(item)?.displayName ?? "its assistant";
   if (item.awaitingTaskConfirmation || item.instructionsChange) {
     return { kind: "attention", label: "Needs you" };
   }
   if (item.status === "active") return undefined;
   if (item.status === "paused") {
+    if (isStopped(app, item)) return { kind: "failed", label: "Stopped" };
     if (item.pausedBy === "owner") return { kind: "paused", label: "Paused by you" };
-    if (item.pausedBy) return { kind: "paused", label: `Paused by ${keeper}` };
-    return { kind: "failed", label: "Stopped" };
+    return { kind: "paused", label: item.pausedBy ? `Paused by ${keeper}` : "Paused" };
   }
   if (item.status === "retired") return { kind: "off", label: "Finished" };
   return { kind: "working", label: "Being prepared" };

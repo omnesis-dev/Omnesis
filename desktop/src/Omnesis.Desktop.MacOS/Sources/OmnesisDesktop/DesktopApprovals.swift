@@ -279,12 +279,13 @@ extension View {
 /// Tailscale network.
 struct DesktopWaitingDevices: View {
     @Environment(DesktopStore.self) private var store
+    @Binding var opened: DesktopDevicePage?
     /// Off where the page already says what could not be checked or decided.
     var showsFailure = true
 
     var body: some View {
         if showsFailure, store.approvals.deviceCount > 0, let failure = store.approvals.failure { DesktopInlineFailure(message: failure) }
-        ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request) }
+        ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $opened) }
         ForEach(store.approvals.joinRequests) { request in DesktopTailscaleJoinCard(request: request) }
     }
 }

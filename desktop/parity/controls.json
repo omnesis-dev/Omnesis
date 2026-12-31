@@ -1,6 +1,7 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "device-request-failure": "waiting-devices-failure",
     "memory-library-size": "memory-library",
     "memory-charts-size": "memory-charts",
     "notes-shared-retry": "notes-shared-retry-*",

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Foundation
+@testable import Omnesis
+@testable import OmnesisDesktop
+import XCTest
+
+/// Pictures of the page that compares a device's code, and of what follows a refusal.
+@MainActor
+final class DesktopGalleryDeviceRequestTests: XCTestCase {
+    private typealias Access = DesktopGalleryAccess
+
+    private static let list = "GET /admin/cloud-pairing/requests"
+
+    private static func request(_ more: String = "", code: String = "4821-1937") -> String {
+        #"""
+        {"requestId":"device-1","kind":"ios","name":"Maya’s phone","status":"pending","verificationCode":"\#(code)",
+         "createdAt":\#(Access.millis(-70)),"expiresAt":\#(Access.millis(530))\#(more)}
+        """#
+    }
+
+    /// Opens a waiting device's page from its card on the Devices page.
+    private func photograph(
+        _ name: String, _ asked: String? = nil, answers: Access.Answers = [:],
+        prepare: @escaping (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void = { _, _ in }
+    ) async throws {
+        let request = asked ?? Self.request()
+        let known = [
+            Self.list: PortalFixture.Reply.json(#"{"items":[\#(request)]}"#),
+            "GET /admin/devices": DesktopGalleryDevicesTests.roster(DesktopGalleryDevicesTests.desk),
+        ]
+        try await Access.photograph("devices-" + name, known.merging(answers) { $1 }, at: .devices) { store in
+            try store.approvals.apply(deviceRequests: [Access.decode(GatewayPairingApprovalRequest.self, request)])
+        } prepare: { page, library in
+            try await page.press("approval-device-device-1")
+            try await page.shows(id: "device-code")
+            try await prepare(page, library)
+        }
+    }
+
+    func testComparingTheCode() async throws {
+        try await photograph("compare", Self.request(#","signIn":"passkey","canTrustSignIn":true,"rememberByDefault":true"#)) { page, _ in
+            try await page.shows("4821-1937", in: "device-code")
+            try await page.shows("signed in with a passkey")
+            try await page.shows(id: "device-remember")
+        }
+    }
+
+    func testADeviceThatNeedsASecondLook() async throws {
+        let more = #","signIn":"google","signInEmail":"maya.reeves@example.com","canTrustSignIn":true,"otherGoogleAccount":true,"#
+            + #""revokedDevice":true,"companion":{"kind":"collector","name":"Studio"}"#
+        try await photograph("compare-warnings", Self.request(more)) { page, _ in
+            try await page.shows(id: "device-removed-before")
+            try await page.shows(id: "device-also-collects")
+            try await page.shows("This isn’t the Google account you connected with.")
+            try await page.hides("Remember this Google account")
+        }
+    }
+
+    func testAnAnswerThatDoesNotArrive() async throws {
+        try await photograph("compare-failed") { page, library in
+            library.answer("POST /admin/cloud-pairing/decision", .status(500))
+            try await page.press("device-request-approve")
+            try await page.shows("Maya’s phone could not be answered. It may have expired.")
+        }
+        try await photograph("compare-offline") { page, library in
+            library.leaves()
+            try await page.settle()
+        }
+    }
+
+    func testACodeThatChangedIsNeverApproved() async throws {
+        try await photograph("compare-changed") { page, library in
+            try library.store.approvals.apply(
+                deviceRequests: [Access.decode(GatewayPairingApprovalRequest.self, Self.request(code: "7360-5542"))]
+            )
+            try await page.press("device-request-approve")
+            try await page.shows("This request changed while you were reading it.")
+            try await page.shows("7360-5542", in: "device-code")
+            XCTAssertFalse(library.wasAsked("POST /admin/cloud-pairing/decision"))
+        }
+    }
+
+    func testARequestThatIsGone() async throws {
+        try await photograph("request-gone") { page, library in
+            library.store.approvals.apply(deviceRequests: [])
+            try await page.shows(id: "request-gone")
+        }
+    }
+
+    // MARK: After a refusal
+
+    private func refused(
+        _ name: String, prepare: @escaping (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void = { _, _ in }
+    ) async throws {
+        let answers: Access.Answers = ["POST /admin/cloud-pairing/decision": .json("{}")]
+        try await photograph(name, answers: answers) { page, library in
+            library.answer(Self.list, .json(#"{"items":[]}"#))
+            try await page.press("device-request-deny")
+            try await page.shows("Maya’s phone was not let in")
+            try await prepare(page, library)
+        }
+    }
+
+    func testARefusedDevice() async throws {
+        try await refused("refused")
+        try await refused("refused-always-ask") { page, library in
+            library.answer("PUT /admin/cloud-relay/enrollment", Access.ready)
+            try await page.press("ask-always")
+            try await page.shows(id: "ask-always-saved")
+        }
+        try await refused("refused-always-ask-failed") { page, library in
+            library.answer("PUT /admin/cloud-relay/enrollment", .status(500))
+            try await page.press("ask-always")
+            try await page.shows("This could not be changed. Try again in Settings.")
+        }
+    }
+}

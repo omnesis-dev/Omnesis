@@ -425,6 +425,8 @@ struct DesktopTileGrid<Content: View>: View {
 struct DesktopListRow<Trailing: View>: View {
     let title: String
     var detail: String?
+    /// A second line, for a row whose detail is a sentence of its own.
+    var moreDetail: String?
     var art: DesktopIdentityArt?
     /// The document the row is, whose picture stands in for `art` when there is one.
     var documentId: String?
@@ -440,8 +442,8 @@ struct DesktopListRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
-                if let detail {
-                    Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
+                ForEach([detail, moreDetail].compactMap(\.self), id: \.self) { line in
+                    Text(line).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: DesktopDesignTokens.Space.medium)
@@ -463,7 +465,7 @@ struct DesktopListRow<Trailing: View>: View {
         // Trailing controls stay separate elements so each can be reached and pressed on its own.
         .accessibilityElement(children: Trailing.self == EmptyView.self ? .combine : .contain)
         .accessibilityLabel(title)
-        .accessibilityValue([detail, status?.1].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityValue([detail, moreDetail, status?.1].compactMap { $0 }.joined(separator: " · "))
         .accessibilityAddTraits(action == nil ? [] : .isButton)
         .accessibilityAction { action?() }
     }
@@ -478,7 +480,7 @@ extension DesktopListRow where Trailing == EmptyView {
         status: (DesktopStatusKind, String)? = nil,
         action: (() -> Void)? = nil
     ) {
-        self.init(title: title, detail: detail, art: art, documentId: documentId, status: status, action: action, trailing: { EmptyView() })
+        self.init(title: title, detail: detail, moreDetail: nil, art: art, documentId: documentId, status: status, action: action, trailing: { EmptyView() })
     }
 }
 

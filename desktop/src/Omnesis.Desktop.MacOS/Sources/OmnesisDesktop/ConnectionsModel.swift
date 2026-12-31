@@ -441,7 +441,11 @@ final class DesktopAgentAuthorization {
     var agentAppApprovals: AccessAgentAppApprovals?
     var watches: AccessWatchApproval = .off
     var policyFamilyId = ""
+    /// Where its permissions come from, for a request whose library lets the owner choose.
+    var choice = DesktopGrantChoice()
     var failure: String?
+    /// The last approval was refused because what the owner was shown has changed since.
+    private(set) var stale = false
     var busy = false
     enum Decision: Equatable { case approved, denied }
     private(set) var decision: Decision?
@@ -463,8 +467,15 @@ final class DesktopAgentAuthorization {
         agentAppApprovals = nil
         watches = .off
         policyFamilyId = ""
+        choice = DesktopGrantChoice()
         decision = nil
         failure = nil
+        stale = false
+    }
+
+    /// Whether it holds a request, or its outcome, that `context` found.
+    func holds(_ context: DesktopAPIContext) -> Bool {
+        decision != nil || (request != nil && requestContext === context)
     }
 
     private func isCurrent(_ identity: UUID, code: String, context: DesktopAPIContext) -> Bool {
@@ -535,6 +546,9 @@ final class DesktopAgentAuthorization {
             reviewedAnswers = !policyFamilyId.isEmpty
             allowAnswers = true
             allowDirect = false
+            if let proposal = found.connection {
+                choice = DesktopGrantChoice(proposal, requiresAnswer: found.request.requiresAnswer, overview: overview)
+            }
         } catch {
             if isCurrent(identity, code: enteredCode, context: context) {
                 failure = connectionFailureMessage(
@@ -555,6 +569,51 @@ final class DesktopAgentAuthorization {
             && (!shared.includeFuture || shared.allowed != overview.availableSourceIds || !shared.filters.policies.isEmpty)
     }
 
+    /// Whether the assistant's permissions are chosen on the page, as opposed to taken from what the library has.
+    var choosesPermissions: Bool {
+        request?.connection == nil || choice.access == .new
+    }
+
+    /// Why the choice of a connection or access level cannot be allowed yet, or nil.
+    func choiceProblem(in overview: AccessOverview) -> String? {
+        guard let request, request.connection != nil else { return nil }
+        return choice.problem(requiresAnswer: request.request.requiresAnswer, overview: overview)
+    }
+
+    func canAllow(in overview: AccessOverview) -> Bool {
+        choiceProblem(in: overview) == nil && (!choosesPermissions || (hasSelectedSources && !needsWatchAccess(in: overview)))
+    }
+
+    /// The permissions chosen on the page, checked against what the library has now.
+    private func newRules(overview: AccessOverview, watchesAvailable: Bool) throws -> [AccessGrantRule] {
+        guard let request, allowAnswers || allowDirect, !request.request.requiresAnswer || allowAnswers else {
+            throw DesktopAPIError.message("This assistant needs permission to ask Omnesis questions.")
+        }
+        var rules: [AccessGrantRule] = []
+        if allowAnswers {
+            if reviewedAnswers {
+                guard overview.policyFamilies.contains(where: { $0.id == policyFamilyId }) else {
+                    throw DesktopAPIError.message("Choose a current privacy policy for answers.")
+                }
+            }
+            let release: AccessAnswerRelease = reviewedAnswers ? .reviewed(policyFamilyId: policyFamilyId) : .unreviewed
+            let (sources, policies) = try shared.grant(for: "answer", overview: overview)
+            guard watches == .off || watchesAvailable else {
+                throw DesktopAPIError.message("Watches aren’t available. Reopen this request to review the permissions.")
+            }
+            guard !needsWatchAccess(in: overview) else { throw DesktopAPIError.message(DesktopGrantDraft.watchesNeedAnswerMessage) }
+            rules.append(.answer(
+                sources: sources, release: release, watches: watches, agentAppApprovals: agentAppApprovals,
+                scopePolicies: policies
+            ))
+        }
+        if allowDirect {
+            let (sources, policies) = try self[direct: true].grant(for: "direct", overview: overview)
+            rules.append(.direct(sources: sources, scopePolicies: policies))
+        }
+        return rules
+    }
+
     func decide(
         approve: Bool, requestID identity: UUID, context: DesktopAPIContext, overview: AccessOverview, watchesAvailable: Bool = false
     ) async {
@@ -563,6 +622,7 @@ final class DesktopAgentAuthorization {
         let enteredCode = code
         busy = true
         failure = nil
+        stale = false
         defer { busy = false }
         do {
             let decision: AccessAuthorizationDecision
@@ -571,35 +631,17 @@ final class DesktopAgentAuthorization {
                       request.request.expiresAt > Int64(Date().timeIntervalSince1970 * 1000) else {
                     throw DesktopAPIError.message(Self.expired)
                 }
-                guard allowAnswers || allowDirect, !request.request.requiresAnswer || allowAnswers else {
-                    throw DesktopAPIError.message("This assistant needs permission to ask Omnesis questions.")
-                }
-                var rules: [AccessGrantRule] = []
-                if allowAnswers {
-                    if reviewedAnswers {
-                        guard overview.policyFamilies.contains(where: { $0.id == policyFamilyId }) else {
-                            throw DesktopAPIError.message("Choose a current privacy policy for answers.")
-                        }
+                let selection: AccessAuthorizationSelection
+                if request.connection != nil {
+                    if let problem = choiceProblem(in: overview) { throw DesktopAPIError.message(problem) }
+                    selection = try choice.selection(in: overview) {
+                        try newRules(overview: overview, watchesAvailable: watchesAvailable)
                     }
-                    let release: AccessAnswerRelease = reviewedAnswers ? .reviewed(policyFamilyId: policyFamilyId) : .unreviewed
-                    let (sources, policies) = try shared.grant(for: "answer", overview: overview)
-                    guard watches == .off || watchesAvailable else {
-                        throw DesktopAPIError.message("Watches aren’t available. Reopen this request to review the permissions.")
-                    }
-                    guard !needsWatchAccess(in: overview) else { throw DesktopAPIError.message(DesktopGrantDraft.watchesNeedAnswerMessage) }
-                    rules.append(.answer(
-                        sources: sources, release: release, watches: watches, agentAppApprovals: agentAppApprovals,
-                        scopePolicies: policies
-                    ))
+                } else {
+                    selection = try .connect(
+                        rules: newRules(overview: overview, watchesAvailable: watchesAvailable), credentialLabel: request.request.clientName
+                    )
                 }
-                if allowDirect {
-                    let (sources, policies) = try self[direct: true].grant(for: "direct", overview: overview)
-                    rules.append(.direct(sources: sources, scopePolicies: policies))
-                }
-                let label = request.connection?.defaultName ?? request.request.clientName
-                let selection: AccessAuthorizationSelection = if let connection = request.connection {
-                    .newConnection(name: label, level: .new(name: connection.defaultLevelName, rules: rules))
-                } else { .connect(rules: rules, credentialLabel: label) }
                 decision = .approve(selection)
             } else { decision = .deny }
             try await context.perform { api in
@@ -615,7 +657,9 @@ final class DesktopAgentAuthorization {
             self.decision = approve ? .approved : .denied
         } catch {
             if isCurrent(identity, code: enteredCode, context: context) {
-                failure = connectionFailureMessage(error, fallback: "This connection could not be saved. Try again.")
+                stale = DesktopGrantChoice.isStale(error)
+                failure = DesktopGrantChoice.refusal(error)
+                    ?? connectionFailureMessage(error, fallback: "This connection could not be saved. Try again.")
             }
         }
     }

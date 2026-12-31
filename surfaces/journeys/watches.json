@@ -1,9 +1,7 @@
 {
   "title": "Watches",
   "where": {
-    "portal": "yes",
-    "phones": "yes",
-    "desktop": "simpler: A watch is listed and stopped with its assistant and approved with the other requests; its own pages, history and delivery are on the portal and the phones."
+    "all": "yes"
   },
   "files": {
     "portal": ["views/watches.js", "views/watches/", "lib/watch-items.js"],
@@ -17,10 +15,7 @@
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/Watch*.kt",
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Watch*.kt"
     ],
-    "macos": [
-      "OmnesisDesktop/DesktopWatchApprovals.swift",
-      "OmnesisDesktop/DesktopWatchCheckSection.swift"
-    ],
+    "macos": ["OmnesisDesktop/DesktopWatch*.swift"],
     "linux-windows": ["screens/assistants/watch*.ts"]
   }
 }
