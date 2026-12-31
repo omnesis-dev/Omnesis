@@ -1060,6 +1060,296 @@ it.each(["full store", "minimal adapter"])(
   },
 );
 
+it("rechecks an unchanged overview once before sending without renewing the original guard", async () => {
+  const { state, reads, read } = orientationFixture();
+  reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+  const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  const allowed = context.guardStart!();
+  const first = context.systemPromptSection;
+  expect(first).toContain("private orientation");
+  expect(context.guardStart!("inherited").revalidate).toBeUndefined();
+  state.version++;
+  expect(allowed()).toBe(false);
+  const renewed = await allowed.revalidate!();
+  expect(renewed?.()).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(context.systemPromptSection).toBe(first);
+  expect(allowed()).toBe(false);
+  state.version++;
+  expect(renewed?.()).toBe(false);
+});
+
+it.each([false, true])(
+  "samples a moving journal before rechecking a bound view (continuous %s)",
+  async (continuous) => {
+    vi.useFakeTimers();
+    const { state, reads, read } = orientationFixture();
+    reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+    reads.contextDispatchStamp = reads.ownerOrientation!.dispatchStamp;
+    reads.profileSection = () => Promise.resolve("owner fact");
+    reads.namedPagesNote = () => "page hint";
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    const guard = context.guardStart!();
+    state.version++;
+    // One write every four milliseconds. A burst ends at 16 ms. A
+    // continuous stream occupies the whole sampling budget.
+    const writer = setInterval(() => state.version++, 4);
+    if (!continuous) setTimeout(() => clearInterval(writer), 17);
+    try {
+      const pending = guard.revalidate!();
+      await vi.advanceTimersByTimeAsync(160);
+      const checked = await pending;
+      expect(checked?.() ?? false).toBe(!continuous);
+      expect(read).toHaveBeenCalledTimes(continuous ? 1 : 2);
+      expect(guard()).toBe(false);
+    } finally {
+      clearInterval(writer);
+    }
+  },
+);
+
+it.each(["before binding", "journal before binding", "during refresh", "after refresh"] as const)(
+  "compares only the sections actually included in a chat (%s)",
+  async (when) => {
+    const { state, reads, read } = orientationFixture();
+    let journal = "initial";
+    reads.ownerOrientation!.dispatchStamp = () => journal;
+    reads.contextDispatchStamp = reads.ownerOrientation!.dispatchStamp;
+    reads.profileSection = () => Promise.resolve("owner fact");
+    reads.namedPagesNote = () => "page hint";
+    let finishing = false;
+    reads.ownerOrientation!.dataVersion = () => {
+      const sampled = state.version;
+      if (finishing) {
+        // Immediately after the last version sample of a stable worker read.
+        finishing = false;
+        state.version++;
+      }
+      return sampled;
+    };
+    let attachment = "draft task";
+    const sent: string[] = [];
+    const session = new AgentSession({
+      sessionId: "handoff",
+      tools: [],
+      systemPrompt: "fixed",
+      systemPromptSection: () => attachment,
+      caller: owner,
+      backend: {
+        name: "held",
+        model: "fixture",
+        async *runTurn(input) {
+          const context = input[dispatchContext]!;
+          const first = context.guardStart!();
+          if (when === "journal before binding") journal = "intermediate";
+          if (when.endsWith("before binding")) state.version++;
+          const original = context.read(first);
+          if (original.userMessage.includes("page hint") === (when !== "journal before binding"))
+            sent.push("note");
+          journal = "new commit";
+          state.version++;
+          read.mockImplementationOnce(() => {
+            finishing = when === "during refresh";
+            return Promise.resolve("private orientation draft");
+          });
+          const confirmed = await first.revalidate!();
+          if (when !== "during refresh") state.version++;
+          // A fresh request still has to do a fresh read. Only a comparison
+          // against the already serialized input uses the checked selection.
+          if (!context.read().systemPrompt.includes("private orientation")) sent.push("omitted");
+          const compared = context.read(first, "compare");
+          if (
+            confirmed?.() &&
+            compared.systemPrompt === original.systemPrompt &&
+            compared.userMessage === original.userMessage
+          )
+            sent.push("same");
+          attachment = "edited task";
+          if (context.read(first, "compare").systemPrompt.includes(attachment)) sent.push("live");
+          journal = "changed again";
+          if (
+            !confirmed?.() &&
+            !context.read(first, "compare").systemPrompt.includes("private orientation")
+          )
+            sent.push("revoked");
+          yield {
+            type: "agent.message.end",
+            payload: {
+              sessionId: input.sessionId,
+              messageId: input.messageId,
+              stopReason: "end_turn",
+            },
+          };
+        },
+      },
+    });
+    const prepareContext = prepareTurnContext(reads, owner, "draft", () => true, "UTC");
+    const turn = session.send("draft", { prepareContext });
+    expect(await turn.completion).toMatchObject({ stopReason: "end_turn" });
+    expect(read).toHaveBeenCalledTimes(when.endsWith("before binding") ? 1 : 2);
+    expect(sent).toEqual(["note", "omitted", "same", "live", "revoked"]);
+  },
+);
+
+it.each(["profile", "overview"] as const)(
+  "checks %s expiry only when the request included it, even on another read",
+  async (part) => {
+    const { state, reads, read } = orientationFixture();
+    const validUntil = state.clock + 1000;
+    reads.ownerOrientation!.dispatchStamp = () => "unchanged";
+    if (part === "profile") {
+      reads.profileSection = () => Promise.resolve({ text: "time limited", validUntil });
+    } else {
+      read.mockResolvedValue({ text: "time limited", highlights: "", candidates: [], validUntil });
+    }
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    const included = context.guardStart!();
+    const omitted = context.guardStart!();
+    expect(included.readSections!().systemPromptSection).toContain("time limited");
+    state.clock = validUntil;
+    expect(omitted.readSections!().systemPromptSection).not.toContain("time limited");
+    expect(omitted()).toBe(true);
+    expect(included()).toBe(false);
+    // A later empty read cannot change what was in the original message.
+    included.readSections!();
+    expect(included()).toBe(false);
+    state.erasures++;
+    expect(omitted()).toBe(false);
+  },
+);
+
+it("rechecks the profile and page hint on the same commit as the overview", async () => {
+  const { state, reads } = orientationFixture();
+  const journal = () => String(state.version);
+  reads.contextDispatchStamp = journal;
+  reads.ownerOrientation!.dispatchStamp = journal;
+  const profile = vi.fn(() =>
+    Promise.resolve({ text: "personal fact", validUntil: state.clock + 1000 }),
+  );
+  const hint = vi.fn(() => "bookmarked page");
+  reads.profileSection = profile;
+  reads.namedPagesNote = hint;
+  const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  const check = context.guardStart!();
+  const first = context.systemPromptSection;
+  expect(first).toContain("personal fact");
+  expect(context.modelNote).toBe("bookmarked page");
+  state.version++;
+  expect(check()).toBe(false);
+  const renewed = await check.revalidate!();
+  expect(renewed?.()).toBe(true);
+  expect(check()).toBe(false);
+  expect(context.systemPromptSection).toBe(first);
+  expect(context.modelNote).toBe("bookmarked page");
+  expect(profile).toHaveBeenCalledTimes(2);
+  expect(hint).toHaveBeenCalledTimes(2);
+  state.clock += 1000;
+  expect(renewed?.()).toBe(false);
+});
+
+it.each([
+  "edit",
+  "exclusion",
+  "erasure",
+  "cancel",
+  "clock",
+  "lab",
+  "stamp",
+  "empty stamp",
+  "only stamp",
+  "read error",
+  "profile",
+  "profile expiry",
+  "note",
+  "new deadline",
+  "new proof",
+] as const)(
+  "keeps a serialized overview off the wire on %s during revalidation",
+  async (change) => {
+    const { state, reads, read } = orientationFixture();
+    const controller = new AbortController();
+    let stamp: string | undefined = "original";
+    reads.ownerOrientation!.dispatchStamp = () => stamp;
+    reads.contextDispatchStamp = () => stamp;
+    if (change === "profile")
+      reads.profileSection = () => Promise.resolve("personal fact " + stamp);
+    if (change === "profile expiry")
+      reads.profileSection = () =>
+        Promise.resolve({
+          text: "personal fact",
+          validUntil: state.clock + (stamp === "original" ? 5000 : 4000),
+        });
+    if (change === "note") reads.namedPagesNote = () => "bookmarked page " + stamp;
+    const evidence = {
+      documentId: "doc",
+      sourceId: "source",
+      revision: "old",
+      line: ["a label"],
+      scheduled: false,
+    };
+    const snapshot = {
+      text: "old inventory",
+      highlights: "",
+      candidates: [evidence],
+      validUntil: state.clock + 15_000,
+    };
+    read.mockResolvedValue(snapshot);
+    const context = await prepareTurnContext(reads, owner, "draft", () => state.brain, "UTC")!(
+      controller.signal,
+    );
+    const allowed = context.guardStart!();
+    expect(context.systemPromptSection).toContain(snapshot.text);
+    expect(allowed.revalidate).toBeDefined();
+    if (change !== "only stamp") state.version++;
+    stamp = change === "stamp" ? undefined : change === "empty stamp" ? "" : "after";
+    read.mockImplementationOnce(async () => {
+      // Apply the change after all three optional reads have started.
+      await Promise.resolve();
+      if (change === "edit") return "different words";
+      if (change === "new deadline") return { ...snapshot, validUntil: snapshot.validUntil + 1 };
+      if (change === "new proof")
+        return { ...snapshot, candidates: [{ ...evidence, revision: "new" }] };
+      if (change === "exclusion") state.excludedSources.push("new");
+      if (change === "erasure") state.erasures++;
+      if (change === "cancel") controller.abort();
+      if (change === "clock") state.clock = snapshot.validUntil;
+      if (change === "lab") state.brain = false;
+      if (change === "read error") throw new Error("could not check");
+      return snapshot;
+    });
+    expect(allowed()).toBe(false);
+    const renewed = await allowed.revalidate?.();
+    expect(renewed?.() ?? false).toBe(false);
+    expect(allowed()).toBe(false);
+  },
+);
+
+it("never revalidates a prompt carrying original source receipts", async () => {
+  const { state, reads } = orientationFixture();
+  reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+  const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC", {
+    prepare: () =>
+      Promise.resolve({ valid: () => true, canContinue: () => true, packet: () => undefined }),
+    excerpts: undefined,
+    observe: () => {},
+  })!(new AbortController().signal, { sessionId: "one", messageId: "two" });
+  expect(context.systemPromptSection).toContain("private orientation");
+  expect(context.sourcePassages).toBeDefined();
+  const allowed = context.guardStart!();
+  expect(allowed()).toBe(true);
+  expect(allowed.revalidate).toBeUndefined();
+  state.version++;
+  expect(allowed()).toBe(false);
+});
+
 it("doesn't guard an already withdrawn overview across an unrelated ingest", async () => {
   const { state, reads, read } = orientationFixture();
   reads.ownerOrientation!.dispatchStamp = () => String(state.version);

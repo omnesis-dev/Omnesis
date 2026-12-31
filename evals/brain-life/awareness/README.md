@@ -10,6 +10,16 @@ There are 42 readings at 24 instants. June follows two groups on the same walk, 
 
 [Opening cost](COST.md) compares database work and checks that the entire view stays identical.
 
+## What reaches the model during edits?
+
+```sh
+NODE_ENV=test node --import tsx evals/brain-life/awareness/dispatch.mts
+```
+
+This separate timing check edits one task 144 times on a fresh synthetic gateway. Pass the number of edits as an optional argument, for example `dispatch.mts 768` for a longer run. Each edit is immediately followed by a new conversation on another subject. A scripted model captures the first request. There is no paid inference. Run it as an E2E job on hosts with managed checks.
+
+`sent` counts questions that reached the model. `failed` includes questions that never arrived and turns that reported an error, even after delivery. `duplicate` counts questions seen more than once. `stale` counts prompts containing any previous title. `omitted` counts delivered questions with no recognized title. An optional highlight can safely disappear when the reader cannot confirm a stable view. The script exits unsuccessfully on a failure, duplicate or stale title. Timing varies with host load. Use the fixed guard tests in the agent and gateway packages for deterministic coverage.
+
 ## What the measurement covers
 
 - The fixture writes originals through document ingestion with source-declared projections. It creates owner tasks and accepts, edits or completes suggestions through the task store. It saves short curated pages through the knowledge store. Scripted verifier attestations bind exact statements, placement and versions. One statement stays unverified. A corrected source has a separate checkpoint before its replacement page exists.

@@ -17,8 +17,18 @@ import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledg
 import { saveKnowledgeNode } from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
 import { upsertDocuments } from "@omnesis/gateway/src/data/repositories/DocumentRepository.js";
-import { BrainBench, call, waitFor, type ConversationContext } from "./brain-bench/index.js";
+import {
+  BrainBench,
+  call,
+  compressCognitionCadences,
+  preserveCurrentOwner,
+  sourceInterpretations,
+  waitFor,
+  type ConversationContext,
+} from "./brain-bench/index.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
+
+compressCognitionCadences();
 
 // Capture what arrives at the ordinary interactive model before a tool is
 // called. The language-practice prompts do not mention the owner's agenda.
@@ -180,6 +190,9 @@ beforeAll(async () => {
     initialClockMs: Date.parse(sunday + "T23:58:00Z"),
     labFeatures: { brain: true, tasks: true, watches: false },
     brain: { bootstrap: { enabled: false }, workerConcurrency: 1 },
+    behaviors: {
+      dynamic: sourceInterpretations({ sources: [], maintainNode: preserveCurrentOwner }),
+    },
     agent: {
       behaviors: [
         { messageContains: query, plan: confirmBooking },
@@ -305,6 +318,9 @@ it("lets one owner answer cite both the new decision and the old requirement unt
     );
     return ids.every((id) => results.some((r) => r.documentId === id)) ? true : null;
   });
+  // Keyword availability can precede the journal and projection writes
+  // that invalidate an in-flight snapshot. Finish setup before asking.
+  await bench.drainUntilQuiet({ includeUpcoming: false });
   const fresh = await ownerRequest(decisionQuestion);
   expect(fresh.prompt).toContain(claim);
   for (const doc of [first, last]) expect(fresh.prompt).toContain(doc.content);
@@ -376,6 +392,7 @@ it("pauses a challenged deadline in the first-turn highlights without closing th
     db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id=?").run(id);
     publishKnowledgeCues(db, prepareKnowledgeCues(db));
   });
+  await bench.drainUntilQuiet({ includeUpcoming: false });
   const prompt = async (when: string) => (await ownerRequest(greeting + "? " + when)).prompt;
   expect(await prompt("before the second record")).toContain(title);
   await bench.harness.pushDocuments([update]);
@@ -433,6 +450,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
     });
   const first = await create(draft, sunday);
   const next = await create(later, monday);
+  await bench.drainUntilQuiet({ includeUpcoming: false });
   ({ sessionId } = await bench.harness.gatewayJson<{ sessionId: string }>("/agent/sessions", {
     method: "POST",
     body: JSON.stringify({ timeZone: "UTC" }),
@@ -456,6 +474,9 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   // behind a full page of declined invitations. A new question must
   // reopen the right original and be able to cite it on the first turn.
   const decline = await deliverDiary();
+  // Settle the whole initial calendar import. Later edits and declines
+  // must be visible on the next turn without a wait for maintenance.
+  await bench.drainUntilQuiet({ includeUpcoming: false });
   const prior = await ownerRequest();
   expect(prior.answer).toBe(earlierBooking);
   expect(prior.prompt).toContain("by the west lift");

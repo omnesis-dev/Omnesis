@@ -1818,11 +1818,29 @@ or the shared read limit is reached.
 The gateway checks selected profile statements and page suggestions
 separately from the overview, even if no highlights qualified. A source
 change, new challenge, withdrawal or time limit can withhold text before
-dispatch. Pending messages can be canceled. When a provider already holds
-the previous request, a continuation can confirm that the same profile
-and page text are still available. It cannot use a replacement as proof that
-the old text was valid. The checks cover requests up to the handoff to
-the network client. They cannot retract text already sent. Configure a
+dispatch. Pending messages can be canceled.
+
+If an unrelated write changes the overview's version before the first
+send to a Chat Completions endpoint, the gateway can spend up to 200 ms
+checking the same overview, profile and page suggestions together.
+It first waits for a quiet sample so a burst of writes need not cost
+four full reads. An overview, profile or page hint left out at the time
+of binding stays out of the pending message.
+The text, supporting overview revisions, expiry, access and complete
+system and user messages must still match. This includes a task, note or
+brief attached to the conversation. Every new read still needs a stable
+database version. After that, only the comparison with the prepared
+message uses the source journal, so recording usage cannot by itself
+invalidate that comparison. The gateway skips this extra check for
+inherited content, original document receipts and redirects. This check
+never repeats a network request or swaps in new text. If it cannot
+confirm the prepared request, the turn can still stop.
+
+When a provider already holds the previous request, a continuation
+can confirm that the same profile and page text are still available.
+It cannot use a replacement as proof that the old text was valid.
+The checks cover requests up to the handoff to the network client.
+They cannot retract text already sent. Configure a
 direct Anthropic endpoint for dynamic turns, as redirects of those
 requests are refused.
 

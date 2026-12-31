@@ -46,6 +46,7 @@ export {
 export {
   DEFAULT_MAX_TOOL_ITERATIONS,
   dispatchContext,
+  type DispatchGuard,
   type ChatBackend,
   type ChatMessage,
   type AssistantPart,

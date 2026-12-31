@@ -47,7 +47,7 @@
         "evals/brain-life/referents/{manual,lookups,prepare}.mts",
         "evals/brain-life/consequences/{index,visibility}.mts",
         "evals/brain-life/open/{pilot,stream,transfer}.mts",
-        "evals/brain-life/awareness/{index,budget,omissions,passive,arrival-run,arrival-replay,arrival-cost,return-run,pressure,links,checklists}.mts",
+        "evals/brain-life/awareness/{index,dispatch,budget,omissions,passive,arrival-run,arrival-replay,arrival-cost,return-run,pressure,links,checklists}.mts",
         "evals/universes/*/_build/*.mjs",
         "evals/universes/*/agent-demos/_build/*.mjs",
         "desktop/src/Omnesis.Desktop.MacOS/Tests/Support/scripted-agent.mjs",

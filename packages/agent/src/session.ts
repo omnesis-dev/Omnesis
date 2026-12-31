@@ -41,6 +41,7 @@ import type {
   AssistantPart,
   ChatBackend,
   ChatMessage,
+  DispatchGuard,
   LlmProbe,
   ReportArtifactPart,
   ToolCaller,
@@ -213,7 +214,7 @@ export interface SendOptions {
     /** Confirm access to inherited text. Never attach a new passage here. */
     confirmInherited?: () => Promise<void>;
     /** For inherited input, guard access separately from fresh instructions. */
-    guardStart?: (scope?: "inherited") => () => boolean;
+    guardStart?: (scope?: "inherited") => DispatchGuard;
   }>;
 }
 
@@ -654,13 +655,14 @@ export class AgentSession {
         // An opening need not include a recall tool call. Preserve the
         // obligation to read again, even if the next turn has no Brain.
         turn.offeredOriginals = this.speaksFor?.kind === "operator" && !!context?.sourcePassages;
-        const read = () => {
+        const read = (guard?: DispatchGuard, mode?: "compare") => {
+          const sections = guard?.readSections?.(mode) ?? context;
           const systemPrompt = this.turnPrompt(
             text,
-            context?.systemPromptSection,
+            sections?.systemPromptSection,
             context?.omitSessionSection,
           );
-          const modelNote = [note, context?.modelNote].filter(Boolean).join("\n\n");
+          const modelNote = [note, sections?.modelNote].filter(Boolean).join("\n\n");
           return {
             systemPrompt,
             userMessage: modelNote ? `${text}\n\n${modelNote}` : text,

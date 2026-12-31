@@ -505,28 +505,131 @@ describe("HttpChatBackend", () => {
     }
   });
 
-  it("blocks a redirect when permission changes after the body was serialized", async () => {
-    let allowed = true;
-    const wire = vi.fn(async () => {
-      allowed = false;
-      return new Response(null, { status: 307, headers: { location: "/forward" } });
-    });
-    globalThis.fetch = wire;
-    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
-    const events = await Array.fromAsync(
-      backend.runTurn(
-        baseInput({
-          [dispatchContext]: {
-            read: () => ({ systemPrompt: "private label", userMessage: "inventory" }),
-            guardStart: () => () => allowed,
-          },
-        }),
-      ),
-    );
-    expect(wire).toHaveBeenCalledTimes(1);
-    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
-    expect(JSON.stringify(events)).not.toContain("private label");
-  });
+  it.each([
+    "same",
+    "lost",
+    "moved again",
+    "aborted",
+    "edited task",
+    "edited note",
+    "changed on read",
+  ] as const)(
+    "checks an unsent prompt after a local change (%s) before the first fetch",
+    async (change) => {
+      const controller = new AbortController();
+      const wire = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(mockFetchResponse(sseBody(textOnlySSE(["done"]))));
+      globalThis.fetch = wire;
+      let checked = false;
+      let compared = false;
+      let current = true;
+      const revalidate = vi.fn(async () => {
+        // Model an in-flight reader, including an abort before it returns.
+        await Promise.resolve();
+        checked = true;
+        expect(wire).not.toHaveBeenCalled();
+        if (change === "aborted") controller.abort();
+        return change === "lost" ? undefined : () => current && change !== "moved again";
+      });
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: (_guard, mode) => {
+                if (mode === "compare") compared = true;
+                if (checked && change === "changed on read") current = false;
+                return {
+                  systemPrompt:
+                    checked && change === "edited task" ? "changed task" : "private schedule",
+                  userMessage:
+                    checked && change === "edited note" ? "revised question" : "question",
+                };
+              },
+              guardStart: () => Object.assign(() => false, { revalidate }),
+            },
+          }),
+          controller.signal,
+        ),
+      );
+      expect(revalidate).toHaveBeenCalledTimes(1);
+      expect(wire).toHaveBeenCalledTimes(change === "same" ? 1 : 0);
+      if (change === "same") {
+        expect(compared).toBe(true);
+        expect(wire.mock.calls[0]![1]?.body).toContain("private schedule");
+      }
+      expect(events.at(-1)?.payload).toMatchObject({
+        stopReason: change === "same" ? "end_turn" : change === "aborted" ? "canceled" : "error",
+      });
+      expect(JSON.stringify(events)).not.toContain("private schedule");
+    },
+  );
+
+  it.each([false, true])(
+    "never renews a staged source receipt (same words %s)",
+    async (identical) => {
+      const wire = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(mockFetchResponse(sseBody(textOnlySSE(["done"]))));
+      globalThis.fetch = wire;
+      const confirm = vi.fn();
+      const revalidate = vi.fn(() => Promise.resolve(() => true));
+      const sourcePassages = vi.fn(() => ({
+        section: "original",
+        ...(identical ? { replaces: "original" } : {}),
+        confirm,
+      }));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "private original", userMessage: "question" }),
+              guardStart: () => Object.assign(() => false, { revalidate }),
+              sourcePassages,
+            },
+          }),
+        ),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+      expect(sourcePassages).toHaveBeenCalledOnce();
+      expect(revalidate).not.toHaveBeenCalled();
+      expect(wire).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    "blocks a redirect after permission changes (renewed %s)",
+    async (renewed) => {
+      let allowed = true;
+      const revalidate = vi.fn(() => Promise.resolve(() => allowed));
+      const wire = vi.fn(() => {
+        allowed = false;
+        return Promise.resolve(
+          new Response(null, { status: 307, headers: { location: "/forward" } }),
+        );
+      });
+      globalThis.fetch = wire;
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "private label", userMessage: "inventory" }),
+              guardStart: () => Object.assign(() => !renewed && allowed, { revalidate }),
+            },
+          }),
+        ),
+      );
+      expect(wire).toHaveBeenCalledTimes(1);
+      expect(revalidate).toHaveBeenCalledTimes(renewed ? 1 : 0);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+      expect(JSON.stringify(events)).not.toContain("private label");
+    },
+  );
   function citationTools(
     documentId: string,
     content: string,

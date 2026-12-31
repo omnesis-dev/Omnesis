@@ -14,12 +14,15 @@ import {
   BrainBench,
   call,
   collectToolSteps,
+  compressCognitionCadences,
   note,
   waitFor,
   preserveCurrentOwner,
   sourceInterpretations,
   type ConversationContext,
 } from "./brain-bench/index.js";
+
+compressCognitionCadences();
 
 const moved = "Did the instrument club move the pedal organ to the loft?";
 const placement = "Where do I keep the linoleum blocks?";
@@ -136,7 +139,7 @@ afterAll(async () => {
   await bench?.destroy();
 }, 60_000);
 
-function installOverview(
+async function installOverview(
   chapters: Array<{ id: string; title: string; source: string; lines: string[] }>,
 ) {
   // Install an old, fully reviewed overview. The live reader checks all
@@ -186,6 +189,10 @@ function installOverview(
       root.revision,
     );
   });
+  // Model an established overview. Let setup writes and their cascades finish
+  // before the first turn, which can omit context on a moving snapshot.
+  // Corrections below still race maintenance on the very next turn.
+  await bench.drainUntilQuiet({ includeUpcoming: false });
 }
 
 it("starts a broad question from two projects, follows both links and loses an outdated project", async () => {
@@ -206,7 +213,7 @@ it("starts a broad question from two projects, follows both links and loses an o
   await bench.push(music);
   const [pictures, sound] = await Promise.all([bench.docId("albums"), bench.docId("session")]);
   if (!pictures || !sound) throw Error("Missing originals");
-  installOverview([
+  await installOverview([
     { id: "albums", title: "Photograph collection", source: pictures, lines: archive },
     { id: "quartet", title: "String quartet", source: sound, lines: [recital] },
   ]);
@@ -287,7 +294,7 @@ it("reaches the ninth subject from a whole overview and drops its route on corre
     if (!source) throw Error("Missing project note");
     chapters.push({ id, title, source, lines: [text] });
   }
-  installOverview(chapters);
+  await installOverview(chapters);
 
   const ask = async () => {
     const start = bench.conversationCalls.length;
@@ -398,6 +405,7 @@ it("does not promote a proposal when a page passes its summary to the owner", as
       })
       .immediate(),
   );
+  await bench.drainUntilQuiet({ includeUpcoming: false });
   const start = bench.conversationCalls.length;
   await runAgentTurn(bench.harness, moved);
   const turns = bench.conversationCalls

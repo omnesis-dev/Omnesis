@@ -402,11 +402,22 @@ export class HttpChatBackend implements ChatBackend {
     const context = input[dispatchContext];
     const bind = () => {
       if (!context) return;
-      const transport = guardedTransport(context.guardStart?.());
-      const prompt = context.read();
-      messages[0]!.content = passages.bind(prompt.systemPrompt, "generate");
-      user.content = prompt.userMessage;
-      return transport;
+      const guard = context.guardStart?.();
+      const { systemPrompt, userMessage } = context.read(guard);
+      const bound = passages.bind(systemPrompt, "generate");
+      messages[0]!.content = bound;
+      user.content = userMessage;
+      // The session can also attach a live task, note or brief outside
+      // the overview. Compare both strings without staging another read.
+      return guardedTransport(
+        guard,
+        !passages.enabled
+          ? () => {
+              const current = context.read(guard, "compare");
+              return current.systemPrompt === systemPrompt && current.userMessage === userMessage;
+            }
+          : undefined,
+      );
     };
 
     const totalUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };

@@ -407,6 +407,17 @@ export function startLlmRequest(
  * but serializing, logging JSON or compacting a transcript cannot copy it. */
 export const dispatchContext = Symbol("dispatchContext");
 
+/** Synchronous permission for the exact request about to leave the host.
+ * Before the first fetch only, the owner may be able to prove that a newer
+ * database snapshot supports the identical serialized context. */
+export interface DispatchGuard {
+  (): boolean;
+  /** A request-specific reader remembers which optional sections made it
+   * into this request. A later comparison can never add an omitted one. */
+  readSections?: (mode?: "compare") => { systemPromptSection: string; modelNote: string };
+  revalidate?: () => Promise<(() => boolean) | undefined>;
+}
+
 /** Host-only. Reading a candidate for a token count never grants a citation. */
 export type SourcePassages = () =>
   | {
@@ -457,7 +468,12 @@ export interface TurnInput {
   /** Recheck private turn context at each outbound request, after admission,
    * tool execution or a retry delay. Never pass these callbacks to a provider. */
   [dispatchContext]?: {
-    read(): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote">;
+    /** Only a final equality check on a revalidated request may use
+     * "compare". A new request must always read fresh context. */
+    read(
+      guard?: DispatchGuard,
+      mode?: "compare",
+    ): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote">;
     /** Only transports with a generation delivery check can use these passages. */
     sourcePassages?: SourcePassages;
     /** Bounded host revalidation of the original snapshot after a wait.
@@ -466,7 +482,7 @@ export interface TurnInput {
     /** Confirm access to inherited text. Never attach a new passage here. */
     confirmInherited?: () => Promise<void>;
     /** Guard the bound prompt, or the portion carried by a previous response. */
-    guardStart?: (scope?: "inherited") => () => boolean;
+    guardStart?: (scope?: "inherited") => DispatchGuard;
   };
   /**
    * A stable key naming the workflow this turn belongs to, so a provider that
@@ -532,10 +548,31 @@ export interface TurnInput {
 /** Only for use underneath fetchWithInferenceUrlPolicy. DNS, attestation
  * and redirects can each delay an already serialized (possibly sealed)
  * request. Never replace the policy's checked URL, headers or body. */
-export function guardedTransport(allowed?: () => boolean): typeof fetch | undefined {
-  if (!allowed) return undefined;
-  return (url, init) => {
-    if (!allowed()) throw new Error("Request context changed before dispatch.");
+export function guardedTransport(
+  allowed?: DispatchGuard,
+  sameInput?: () => boolean,
+): typeof fetch | undefined {
+  if (!allowed) return;
+  let guard = allowed;
+  let first = true;
+  return async (url, init) => {
+    const unsent = first;
+    first = false;
+    if (!guard()) {
+      // A redirect may follow a request already seen by the provider.
+      // Never retry a fetch or change the URL, headers or serialized body.
+      const renewed =
+        unsent && sameInput && !init?.signal?.aborted ? await guard.revalidate?.() : undefined;
+      if (
+        !renewed ||
+        init?.signal?.aborted ||
+        !sameInput?.() ||
+        !renewed() ||
+        init?.signal?.aborted
+      )
+        throw new Error("Request context changed before dispatch.");
+      guard = renewed;
+    }
     return fetch(url, init);
   };
 }
