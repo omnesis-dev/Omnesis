@@ -94,6 +94,18 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         }
     }
 
+    func testOneOfSeveralComputersMustSignInAgain() async throws {
+        let report = Gallery.reports("notes:local", "needs-auth", [
+            Gallery.report("notes:local", "needs-auth", ago: 86400), Gallery.report("notes:local", on: "studio"),
+        ])
+        let kind = Gallery.kind("notes", "Notes", on: ["local", "studio"], ["hasAuthFlow": true, "provider": Gallery.example])
+        try await photograph(
+            "page-sign-in-one-computer", Gallery.source("notes:local", on: ["local", "studio"]), [report], kind: kind
+        ) { page in
+            try await page.shows("Omnesis can’t collect Notes on this Mac until you do.")
+        }
+    }
+
     func testWhatEachDeviceReports() async throws {
         let skipped: Gallery.Object = [
             "kind": "skipped", "severity": "warning", "title": "One notebook was skipped", "detail": "It is locked.",
@@ -111,7 +123,68 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         }
     }
 
+    func testReadingAgainOnOneComputer() async throws {
+        let report = Gallery.reports("notes:local", "synced", [
+            Gallery.report("notes:local"), Gallery.report("notes:local", on: "studio"),
+        ])
+        for (mode, says) in [
+            ("replicated", "Omnesis reads Notes on this Mac again and updates what it already has. Nothing is deleted."),
+            ("partitioned", "Starting over deletes what Omnesis collected from Notes on this Mac, then imports it again."),
+        ] {
+            let source = Gallery.source("notes:local", on: ["local", "studio"], ["multiDeviceMode": mode])
+            try await photograph("page-read-again-here-" + mode, source, [report]) { page in
+                try await page.press("source-settings-read-again-here")
+                try await page.shows(says)
+            }
+        }
+    }
+
+    func testMoreOfWhatIsNew() async throws {
+        let titles = ["Q4 budget review", "Marathon entry form", "Garden plan", "Packing list", "Trail notes", "Harbour walk"]
+        try await photograph("page-recent-more", Gallery.source("notes:local"), [Gallery.report("notes:local")], [
+            "GET /sources/notes:local/recent": Gallery.recent("notes:local", titles.enumerated().map { ($1, Double(3600 * ($0 + 1))) }),
+        ]) { page in
+            try await page.shows("Trail notes")
+            try await page.hides("Harbour walk")
+            try await page.press("source-recent-more")
+            try await page.shows("Harbour walk")
+        }
+    }
+
+    func testImportingOlderHistory() async throws {
+        try await photograph(
+            "page-history-import", Gallery.source("notes:local"), [Gallery.report("notes:local")],
+            kind: DesktopGallerySourceHistoryTests.notes
+        ) { page in
+            try await page.reveal("source-settings-history")
+        }
+    }
+
     // MARK: Problems
+
+    func testTheSignInRunsOutSoon() async throws {
+        try await photograph(
+            "page-sign-in-soon", Gallery.source("notes:local"), [Gallery.report("notes:local", "auth-expiring")],
+            kind: Gallery.kind("notes", "Notes", ["hasAuthFlow": true, "provider": Gallery.example])
+        ) { page in
+            try await page.shows("Sign in to Notes again soon")
+        }
+    }
+
+    func testTheComputerIsOutOfReach() async throws {
+        try await photograph(
+            "page-offline", Gallery.source("notes:local", on: ["studio"]), [Gallery.report(
+                "notes:local",
+                "unavailable",
+                on: "studio",
+                ago: 86400
+            )],
+            devices: [Gallery.device("local"), Gallery.device("studio", online: false)]
+        ) { page in
+            try await page.shows("Omnesis can’t reach Studio")
+            try await page.shows("Collection resumes by itself")
+        }
+    }
 
     func testASourceWithARemedy() async throws {
         let report = Gallery.report("notes:local", "error", ago: 86400, [
@@ -143,10 +216,13 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         try await photograph("page-reconnect", Gallery.source("notes:local", on: ["studio"]), [report], devices: away) { page in
             try await page.shows("Reconnect Studio")
             try await page.shows("Omnesis can’t collect Notes there until you do.")
+            try await page.hides("Omnesis couldn’t open these settings")
         }
         let paused = Gallery.source("notes:local", on: ["studio"], ["enabled": false])
         try await photograph("page-paused-reconnect", paused, [], devices: away) { page in
             try await page.shows("What it collected stays searchable. Reconnect Studio to resume it.")
+            try await page.shows(id: "source-settings-fix")
+            try await page.hides("Omnesis couldn’t open these settings")
         }
     }
 

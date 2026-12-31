@@ -31,6 +31,8 @@ struct DocumentAccessView: View {
                 }
                 if let audit {
                     content(audit)
+                } else if let error, let reason = PageUnavailable(readingDocumentAccess: error) {
+                    PageUnavailableView(reason: reason)
                 } else if let error {
                     GatewayErrorView(context: "check who can read this document", error: error, onRetry: { attempt += 1 })
                 } else {

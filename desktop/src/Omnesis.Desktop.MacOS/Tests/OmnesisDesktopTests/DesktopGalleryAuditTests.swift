@@ -69,6 +69,29 @@ final class DesktopGalleryAuditTests: XCTestCase {
         return .json(#"{"events":[\#(events.joined(separator: ","))]}"#)
     }
 
+    // MARK: The attempt that runs
+
+    private static let live = "GET /admin/privacy/answers/t1/live/events"
+    private static let nothingYet =
+        #"{"taskId":"t1","state":"running","startedAt":\#(Access.millis(-20)),"messages":[],"omittedParts":0}"#
+
+    private static func sent(_ event: String, _ data: String) -> String {
+        "event: \(event)\ndata: \(data)\n\n"
+    }
+
+    /// One search is done, and a document is being read.
+    private static let working = sent("snapshot", nothingYet)
+        + sent("begin", #"{"provider":"example","model":"model-one"}"#)
+        + sent(
+            "messages",
+            #"{"from":0,"omittedParts":0,"messages":["#
+                + #"{"role":"user","parts":[{"kind":"text","text":"When does the ferry leave?"}]},"#
+                + #"{"role":"assistant","parts":[{"kind":"tool_use","toolCallId":"u1","tool":"search_many","args":{"q":"ferry"}}]},"#
+                + #"{"role":"user","parts":[{"kind":"tool_result","toolCallId":"u1","result":"timetable"}]},"#
+                + #"{"role":"assistant","parts":[{"kind":"text","text":"The timetable was sent by mail."},"#
+                + #"{"kind":"tool_use","toolCallId":"u2","tool":"fetch_document","args":{"id":"d1"}}]}]}"#
+        )
+
     private static func answers(_ outcome: String = "shared_with_reductions") -> Access.Answers {
         let session = #"""
         {"id":"s1","ownerId":"owner","principalId":"p2","principalName":"Shell helper","credentialId":"k2","grantId":"g2","explicitKey":null,
@@ -94,12 +117,13 @@ final class DesktopGalleryAuditTests: XCTestCase {
     }
 
     private static var directCalls: Access.Answers {
-        func call(_ id: String, _ sequence: Int, _ outcome: String, _ query: String, _ payload: String? = nil) -> String {
+        func call(_ id: String, _ sequence: Int, _ outcome: String, _ payload: String? = nil) -> String {
             #"""
             {"id":"\#(id)","sequence":\#(sequence),"sessionId":"s1","tool":"search_documents","outcome":"\#(outcome)","requestId":"q-\#(
                 id
             )",
-             "display":{"title":"Search","text":"\#(query)"},"payloadTruncated":false,"payloadBytes":120,"originalPayloadBytes":120,
+             "display":{"title":"Direct search_documents","text":"Raw corpus read finished with outcome \#(outcome)."},
+             "payloadTruncated":false,"payloadBytes":120,"originalPayloadBytes":120,
              "createdAt":\#(Access.millis(Double(sequence) - 940))\#(payload.map { ",\"payload\":" + $0 } ?? "")}
             """#
         }
@@ -110,11 +134,11 @@ final class DesktopGalleryAuditTests: XCTestCase {
         let path = "GET /admin/privacy/direct/"
         return [
             path + "sessions/s1/events": .json(
-                #"{"events":[\#(call("k2", 2, "refused", "tides")),\#(call("k1", 1, "ok", "ferry"))]}"#
+                #"{"events":[\#(call("k2", 2, "refused")),\#(call("k1", 1, "ok"))]}"#
             ),
-            path + "events/k1": .json(#"{"event":\#(call("k1", 1, "ok", "ferry", found))}"#),
+            path + "events/k1": .json(#"{"event":\#(call("k1", 1, "ok", found))}"#),
             path + "events/k2": .json(
-                #"{"event":\#(call("k2", 2, "refused", "tides", #"{"args":{"query":"tides"},"outcome":"refused"}"#))}"#
+                #"{"event":\#(call("k2", 2, "refused", #"{"args":{"query":"tides"},"outcome":"refused"}"#))}"#
             ),
         ]
     }
@@ -177,7 +201,7 @@ final class DesktopGalleryAuditTests: XCTestCase {
         try await photograph("question-record") { page in
             try await self.open(page)
             try await page.reveal("audit-attempt-1")
-            try await page.press(titled: "search_many")
+            try await page.press(titled: "Search")
             try await page.shows("timetable")
         }
         try await photograph("question-not-shared", Self.answers("not_shared")) { page in
@@ -186,6 +210,20 @@ final class DesktopGalleryAuditTests: XCTestCase {
         }
         try await photograph("question-running", Self.answers("checking")) { page in
             try await self.open(page)
+        }
+        try await photograph("question-live", Self.answers("checking").merging([Self.live: .events(Self.working)]) { $1 }) { page in
+            try await self.open(page)
+            try await page.reveal("audit-attempt-1")
+            try await page.shows("Running")
+            try await page.shows("The timetable was sent by mail.")
+            try await page.shows("Open document")
+            try await page.hides("fetch_document")
+        }
+        try await photograph("question-live-waiting", Self.answers("checking").merging([
+            Self.live: .events(Self.sent("snapshot", Self.nothingYet)),
+        ]) { $1 }) { page in
+            try await self.open(page)
+            try await page.shows("Waiting for the first step.")
         }
         try await photograph("question-delete") { page in
             try await self.open(page)
@@ -198,6 +236,9 @@ final class DesktopGalleryAuditTests: XCTestCase {
         try await photograph("direct") { page in
             try await page.press("audit-direct-s1")
             try await page.shows(id: "direct-call-k2")
+            try await page.shows("without a privacy check")
+            try await page.hides("search_documents")
+            try await page.hides("Raw corpus read")
         }
     }
 }

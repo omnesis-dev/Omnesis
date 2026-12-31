@@ -3,6 +3,7 @@
 
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import XCTest
 
@@ -115,6 +116,28 @@ final class DesktopGalleryNotesTests: XCTestCase {
         ) {
             page, _ in
             try await page.shows("Reading")
+        }
+    }
+
+    /// A voice note has no words until they are written down, and only this Mac's own notes are "This Mac".
+    func testAVoiceNoteBeingWrittenDown() async throws {
+        let voice = #"{"id":"n1","day":"2026-03-01","capturedAt":"2026-03-01T14:30:00Z","updatedAt":"2026-03-01T14:30:00Z","text":"","#
+            + #""surface":"ios-app","transcription":"pending","agent":{"state":"pending"}}"#
+        try await photograph("voice-pending", Self.page([voice])) { page, _ in
+            try await page.shows("Voice note")
+        }
+        func note(from device: String?) -> NoteEntry {
+            NoteEntry(
+                id: "n1", day: "2026-03-01", capturedAt: "2026-03-01T14:30:00Z", updatedAt: "2026-03-01T14:30:00Z", text: "Paint",
+                surface: "macos-app", deviceId: device
+            )
+        }
+        let connection = try JSONDecoder().decode(
+            DesktopConnection.self, from: Data(#"{"url":"http://localhost","token":"t","deviceId":"d1","collectorDeviceId":"d2"}"#.utf8)
+        )
+        XCTAssertEqual(["d1", "d2"].map { DesktopNoteRow.origin(note(from: $0), connection: connection) }, ["This Mac", "This Mac"])
+        for other in ["d3", nil] {
+            XCTAssertNotEqual(DesktopNoteRow.origin(note(from: other), connection: connection), "This Mac")
         }
     }
 

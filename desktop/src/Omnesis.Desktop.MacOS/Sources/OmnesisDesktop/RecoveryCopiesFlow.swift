@@ -54,7 +54,7 @@ final class DesktopRecoveryCopiesFlow {
             let fresh = try await callCatalog("recoveryCopyPin", params: ["id": .string(id), "pinned": .bool(pinned)])
             try Task.checkCancellation()
             guard fresh.items.contains(where: { $0.id == id && $0.pinned == pinned }) else {
-                throw Failure("Omnesis did not confirm your keep choice. Refresh the list before trying again.")
+                throw Failure("Your choice wasn’t saved. Try again.")
             }
             self.catalog = fresh
             notice = "Keep choice saved. Copies still needed for recovery remain protected."
@@ -83,7 +83,7 @@ final class DesktopRecoveryCopiesFlow {
                 return
             }
             guard result.valid, result.id == id, (result.mode == .incompleteOwned) == partial else {
-                throw Failure("The recovery copy could not be verified. Refresh the list before trying again.")
+                throw Failure("Omnesis couldn’t check this copy, so nothing was removed.")
             }
             selectedStaging = staging
             preview = result
@@ -208,7 +208,7 @@ final class DesktopRecoveryCopiesFlow {
             catalogCurrent = true
             return true
         } catch {
-            self.error = "The current recovery-copy status is unavailable. Refresh the list before continuing."
+            self.error = "This list isn’t available right now."
             catalogCurrent = false
             return false
         }
@@ -235,7 +235,7 @@ final class DesktopRecoveryCopiesFlow {
 
     private func callCatalog(_ name: String, params: [String: BridgeValue] = [:]) async throws -> DesktopRecoveryCopiesCatalog {
         let result = try await decode(DesktopRecoveryCopiesCatalog.self, request(name, params))
-        guard result.valid else { throw Failure("Omnesis could not read the recovery-copy list safely. Refresh it and try again.") }
+        guard result.valid else { throw Failure("This list isn’t available right now.") }
         return result
     }
 

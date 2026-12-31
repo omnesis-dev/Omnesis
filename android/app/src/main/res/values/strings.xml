@@ -394,6 +394,12 @@
     <string name="document_access_cannot_read">Can’t read</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">This person is no longer in your library</string>
+    <string name="page_unavailable_person_detail">They may have been removed or merged. Look for them again in People.</string>
+    <string name="page_unavailable_document_title">This document is no longer in your library</string>
+    <string name="page_unavailable_document_detail">It may have been deleted, or its source removed.</string>
+    <string name="page_unavailable_owner_title">Only the library owner can check this</string>
+    <string name="page_unavailable_owner_detail">Open this document on the computer that keeps your library to see who can read it.</string>
     <string name="document_filter_details_title">Filter details</string>
     <string name="document_filter_none">None</string>
     <string name="document_filter_not_recorded">Not recorded</string>
@@ -2647,6 +2653,10 @@
     <string name="agent_failure_timeout">Your AI model took too long to answer. Try again, or choose another model.</string>
     <string name="agent_failure_connection_cut">The connection to your AI model was cut off. Try asking again.</string>
     <string name="agent_failure_other">Omnesis couldn’t finish this answer. Try asking again.</string>
+    <string name="model_reason_service_removed">The service this used was removed. Choose another model.</string>
+    <string name="model_reason_key_missing">The key for this service is missing. Add it again, or choose another model.</string>
+    <string name="model_reason_not_downloaded">This model isn’t downloaded. Download it, or choose another model.</string>
+    <string name="model_reason_outside_off">This needs an outside AI service, and those are turned off. Turn them on, or choose another model.</string>
     <string name="outside_ai_title">Use AI services outside your library’s computer</string>
     <string name="outside_ai_on">The services you chose receive what their work needs.</string>
     <string name="outside_ai_off">Nothing is sent to an AI service. Work that needs one is skipped.</string>

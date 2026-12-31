@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { waitsForLocalLibrary } from "../app/lifecycle.js";
 import type { App } from "../app/app.js";
 import type { StatusKind } from "../protocol/shapes.js";
 
@@ -33,6 +34,8 @@ export function libraryStatus(app: App): LibraryStatus {
       return { kind: "failed", label: "Not running" };
     if (state?.retired) return { kind: "off", label: "Not set up" };
     if (state?.stopped) return { kind: "off", label: "Stopped" };
+    if (state?.startFailure && waitsForLocalLibrary(state))
+      return { kind: "failed", label: "Can’t start" };
     return { kind: "working", label: state?.phase === "waiting" ? "Connecting…" : "Setting up…" };
   }
   const { readiness } = app;

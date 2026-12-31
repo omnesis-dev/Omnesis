@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import DesktopCore
 import Foundation
 import Omnesis
 @testable import OmnesisDesktop
@@ -13,13 +14,13 @@ import XCTest
 @MainActor
 final class DesktopAskSourceLinkTests: XCTestCase {
     func testOnlyLinksAnAppCanOpenCount() {
-        XCTAssertEqual(AskSourceLink.openable("https://notes.example.com/plan")?.absoluteString, "https://notes.example.com/plan")
-        XCTAssertNotNil(AskSourceLink.openable("notion://www.notion.so/example-page"))
-        XCTAssertNotNil(AskSourceLink.openable("things:///show?id=example"))
-        XCTAssertNotNil(AskSourceLink.openable("message:%3Cexample@example.com%3E"))
+        XCTAssertEqual(ItemAddress.original("https://notes.example.com/plan")?.absoluteString, "https://notes.example.com/plan")
+        XCTAssertNotNil(ItemAddress.original("notion://www.notion.so/example-page"))
+        XCTAssertNotNil(ItemAddress.original("things:///show?id=example"))
+        XCTAssertNotNil(ItemAddress.original("message:%3Cexample@example.com%3E"))
         for refused in [nil, "", "plain words", "file:///Users/example/plan.pdf", "data:text/plain,hi",
                         "javascript:alert(1)", "about:blank", "https://example.com/a b", "1https://example.com"] {
-            XCTAssertNil(AskSourceLink.openable(refused), refused ?? "nil")
+            XCTAssertNil(ItemAddress.original(refused), refused ?? "nil")
         }
     }
 

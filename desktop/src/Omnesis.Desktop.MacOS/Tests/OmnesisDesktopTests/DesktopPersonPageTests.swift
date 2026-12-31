@@ -263,7 +263,7 @@ final class DesktopPersonPageTests: XCTestCase {
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-merged-into-open", in: root))
             XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-rule-remove-r1", in: root))
             XCTAssertNil(try? DesktopAccessibilityDriver.element("person-merge", in: root), "A merged identity is merged from its person")
-            XCTAssertNil(try? DesktopAccessibilityDriver.element("person-rules", in: root), "Its decisions show once, in the banner")
+            XCTAssertNotNil(try? DesktopAccessibilityDriver.element("person-rules", in: root), "Why they were merged, in full")
         }
     }
 

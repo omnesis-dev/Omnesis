@@ -252,6 +252,8 @@ struct DesktopWatchRequestView: View {
     @Environment(\.dismiss) private var dismiss
     let request: PrivacySubscriptionApprovalSummary
     @State private var model: DesktopWatchRequestModel
+    @State private var gone = false
+    @State private var readAttempt: UInt64 = 0
     @State private var reading: DesktopDocumentSelection?
 
     @MainActor init(request: PrivacySubscriptionApprovalSummary, model: DesktopWatchRequestModel? = nil) {
@@ -263,7 +265,11 @@ struct DesktopWatchRequestView: View {
         DesktopPage(title: model.detail.map { DesktopWatchRequestCopy.title($0, reviewed: request.reviewed) } ?? "Watch request",
                     subtitle: model.detail.map(DesktopWatchRequestCopy.subtitle),
                     width: DesktopDesignTokens.Layout.readingWidth) {
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
+            if let failure = model.failure {
+                if model.detail == nil {
+                    DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
+                } else { DesktopInlineFailure(message: failure) }
+            }
             if let detail = model.detail {
                 content(detail)
             } else if model.failure == nil {
@@ -273,7 +279,8 @@ struct DesktopWatchRequestView: View {
         .desktopPage(item: $reading) { selection in
             DesktopDocumentView(selection: selection, context: store.apiContext).environment(store)
         }
-        .task(id: store.apiContextEpoch) {
+        .desktopFollowsRequest(DesktopApprovalTarget(kind: .watchRequest, id: request.id), in: store.approvals, gone: $gone)
+        .task(id: [store.apiContextEpoch, readAttempt]) {
             await model.load(id: request.id, features: store.approvals.features, context: store.apiContext)
         }
     }
@@ -324,7 +331,9 @@ struct DesktopWatchRequestView: View {
         Text(DesktopWatchRequestCopy.agentTextNote)
             .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             .fixedSize(horizontal: false, vertical: true)
-        if model.answerable() {
+        if gone, pending, !model.deciding {
+            DesktopRequestGoneCard()
+        } else if model.answerable() {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
                 Spacer()
                 DesktopActionButton(title: "Don’t Allow", workingTitle: "Declining…", doneTitle: "Declined", showsFailure: false) {
@@ -423,6 +432,12 @@ final class DesktopWatchChangeModel {
         }
     }
 
+    /// Shows the change that took the place of the one being read, and says so.
+    func replaced(watchId: String, context: DesktopAPIContext) async {
+        await load(watchId: watchId, context: context)
+        if failure == nil { failure = DesktopRequestCopy.changed }
+    }
+
     func decide(_ decision: WatchInstructionsDecision, watchId: String, context: DesktopAPIContext) async {
         guard !deciding, let change = state?.change else { return }
         deciding = true
@@ -464,6 +479,8 @@ struct DesktopWatchChangeView: View {
     @Environment(\.dismiss) private var dismiss
     let change: DesktopWatchChange
     @State private var model: DesktopWatchChangeModel
+    @State private var gone = false
+    @State private var readAttempt: UInt64 = 0
 
     @MainActor init(change: DesktopWatchChange, model: DesktopWatchChangeModel? = nil) {
         self.change = change
@@ -478,7 +495,11 @@ struct DesktopWatchChangeView: View {
         DesktopPage(title: "Change “\(change.name)”?",
                     subtitle: "Its assistant asked to change what this watch does when it fires. Until you approve, it keeps doing what it does now.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
-            if let failure = model.failure { DesktopInlineFailure(message: failure) }
+            if let failure = model.failure {
+                if model.state == nil {
+                    DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }
+                } else { DesktopInlineFailure(message: failure) }
+            }
             if let state = model.state, let proposed = state.change, !model.decided {
                 DesktopSection(title: "Now") {
                     DesktopWatchText(text: DesktopWatchInstructionsText.describe(state.current) ?? "No instructions.",
@@ -488,6 +509,26 @@ struct DesktopWatchChangeView: View {
                     DesktopWatchText(text: DesktopWatchInstructionsText.describe(proposed.proposed) ?? "Remove its instructions.",
                                      identifier: "watch-change-proposed")
                 }
+                if gone, !model.deciding {
+                    DesktopRequestGoneCard()
+                } else {
+                    decision
+                }
+            } else if model.state == nil, model.failure == nil {
+                DesktopLoadingRows(count: 2)
+            }
+        }
+        .desktopFollowsRequest(DesktopApprovalTarget(kind: .watchChange, id: change.watchId), in: store.approvals, gone: $gone)
+        // The assistant can ask for something else while the page is open.
+        .onChange(of: store.approvals.watchChanges.first { $0.watchId == change.watchId }?.changeId) { _, asked in
+            guard let asked, let shown = model.state?.change?.id, asked != shown, !model.deciding, !model.decided,
+                  let context = store.apiContext else { return }
+            Task { await model.replaced(watchId: change.watchId, context: context) }
+        }
+        .task(id: [store.apiContextEpoch, readAttempt]) { await model.load(watchId: change.watchId, context: store.apiContext) }
+    }
+
+    private var decision: some View {
                 HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
                     Spacer()
                     if decidesHere, !model.webOnly {
@@ -506,11 +547,6 @@ struct DesktopWatchChangeView: View {
                             .accessibilityIdentifier("watch-change-browser")
                     }
                 }
-            } else if model.state == nil, model.failure == nil {
-                DesktopLoadingRows(count: 2)
-            }
-        }
-        .task(id: store.apiContextEpoch) { await model.load(watchId: change.watchId, context: store.apiContext) }
     }
 
     /// Sends the decision. A refusal throws so the button shows it failed; the page says why.

@@ -84,6 +84,18 @@ describe("the tray", () => {
     expect(item("status")).toBeDefined();
   });
 
+  it("tells a library that can’t start from one that is still starting", async () => {
+    await open({ hasTray: true });
+    const waiting: LifecycleState = { phase: "waiting", mode: "home" };
+    app.session.accept(waiting);
+    await ui.settle();
+    expect(item("status")?.title).toBe("Connecting…");
+    app.session.accept({ ...waiting, startFailure: "damaged" });
+    await ui.settle();
+    expect(item("status")?.title).toBe("Can’t start");
+    expect(ui.get("tray").props.status).toEqual({ kind: "failed" });
+  });
+
   it("says how collecting goes and asks every source for what is new", async () => {
     await open({ hasTray: true });
     expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
@@ -465,7 +477,7 @@ describe("a computer that runs out of space", () => {
     }));
     app.show("search");
     await ui.settle();
-    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
+    expect(ui.get("required-setup").props.title).toBe("Collection is paused to protect storage");
     expect(ui.find("required-setup-dismiss")).toBeUndefined();
     await ui.act("required-setup-action");
     expect(app.nav.place).toBe("setup");
@@ -487,6 +499,14 @@ describe("a source that needs its owner", () => {
     });
   });
 
+  it("is counted when it is not the only one", async () => {
+    library.on("GET", "/admin/sync/status", {
+      items: ["notes", "mail"].map((sourceId) => ({ sourceId, state: "needs-auth" })),
+    });
+    await open();
+    expect(ui.get("required-setup").props.title).toBe("2 sources need you");
+  });
+
   it("is reported above every page but Sources, which shows it itself", async () => {
     await open();
     expect(ui.get("required-setup").props.title).toBe("A source needs you");
@@ -505,7 +525,7 @@ describe("a source that needs its owner", () => {
     }));
     app.show("sources");
     await ui.settle();
-    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
+    expect(ui.get("required-setup").props.title).toBe("Collection is paused to protect storage");
   });
 });
 

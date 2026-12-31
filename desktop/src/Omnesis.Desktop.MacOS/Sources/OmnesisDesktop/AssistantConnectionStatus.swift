@@ -3,19 +3,20 @@
 
 import Foundation
 import Observation
-import SwiftUI
 
 /// Metadata about permission and authenticated MCP reach, never a successful answer or live presence.
 /// The shared access summary omits credential expiry and OAuth identity; retain their presence here.
 struct DesktopAssistantAccess: Decodable {
     struct Principal: Decodable {
+        let id: String?
         let name: String
         let kind: String
         let revokedAt: Stamp
         let grants: [Grant]
-        enum CodingKeys: CodingKey { case name, kind, revokedAt, grants }
+        enum CodingKeys: CodingKey { case id, name, kind, revokedAt, grants }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decodeIfPresent(String.self, forKey: .id)
             name = try values.decode(String.self, forKey: .name)
             kind = try values.decode(String.self, forKey: .kind)
             revokedAt = try Stamp.read(values, .revokedAt)
@@ -43,7 +44,8 @@ struct DesktopAssistantAccess: Decodable {
         let revokedAt: Stamp
         let expiresAt: Stamp
         let lastUsedAt: Stamp
-        enum CodingKeys: CodingKey { case kind, oauthClientId, status, revokedAt, expiresAt, lastUsedAt }
+        let createdAt: Stamp
+        enum CodingKeys: CodingKey { case kind, oauthClientId, status, revokedAt, expiresAt, lastUsedAt, createdAt }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             kind = try values.decodeIfPresent(String.self, forKey: .kind)
@@ -52,6 +54,7 @@ struct DesktopAssistantAccess: Decodable {
             revokedAt = try Stamp.read(values, .revokedAt)
             expiresAt = try Stamp.read(values, .expiresAt)
             lastUsedAt = try Stamp.read(values, .lastUsedAt)
+            createdAt = try Stamp.read(values, .createdAt)
         }
     }
 
@@ -243,21 +246,5 @@ final class DesktopAssistantConnections {
     func stop() async {
         bind(nil)
         await retiring?.value
-    }
-}
-
-struct DesktopAssistantStatusView: View {
-    let model: DesktopAssistantConnections
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(model.checking ? "Checking assistant connections…" : model.progress.text)
-            if case .reached(let time) = model.progress, !model.checking {
-                Text(
-                    "Last reached Omnesis \(Date(timeIntervalSince1970: Double(time) / 1000).formatted()). This confirms a connection, not an answer or that the assistant is online."
-                )
-                .font(.callout).foregroundStyle(DesktopTheme.secondary)
-            }
-            if model.failure { Text("Check your library connection and try again.").font(.callout) }
-        }.accessibilityIdentifier("assistant-connection-status")
     }
 }

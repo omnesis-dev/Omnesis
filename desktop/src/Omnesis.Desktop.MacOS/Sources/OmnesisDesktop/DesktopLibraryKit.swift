@@ -68,6 +68,17 @@ enum DesktopFriendlyDate {
         return date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 
+    /// "18 Dec 2026" for a day kept as "2026-12-18", and "Dec 2026" for a month kept as "2026-12".
+    static func plainDay(_ day: String) -> String {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 || parts.count == 3 else { return day }
+        // Midday, so that no clock change moves it to another day.
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts.count == 3 ? parts[2] : 15, hour: 12)
+        guard let date = Calendar(identifier: .gregorian).date(from: components) else { return day }
+        let month = Date.FormatStyle.dateTime.month(.abbreviated).year()
+        return date.formatted(parts.count == 3 ? month.day() : month)
+    }
+
     /// "just now", "5 minutes ago", "3 days ago".
     static func relative(_ date: Date?, now: Date = Date()) -> String? {
         guard let date else { return nil }
@@ -316,6 +327,18 @@ struct DesktopInlineFailure: View {
     var body: some View {
         DesktopStatusCard(kind: .failed, title: message) {
             if let retryTitle, let retry { Button(retryTitle, action: retry).buttonStyle(DesktopButtonStyle()) }
+        }
+    }
+}
+
+/// A page that has nothing to show and that asking again would not change, with the way back.
+struct DesktopPageUnavailable: View {
+    @Environment(\.dismiss) private var dismiss
+    let message: String
+
+    var body: some View {
+        DesktopStatusCard(kind: .attention, title: message) {
+            Button("Go Back") { dismiss() }.buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("page-unavailable-back")
         }
     }
 }

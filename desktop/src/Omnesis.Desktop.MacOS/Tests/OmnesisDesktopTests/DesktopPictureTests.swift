@@ -142,6 +142,7 @@ final class DesktopPictureTests: XCTestCase {
         let sent = library.fixture.requests.filter { $0.httpMethod == "PATCH" }
         XCTAssertEqual(try Self.body(sent.last), ["inference": [
             "assignments": ["image-captioner": "anthropic/claude-example"], "imageCaptions": ["describeExisting": false],
+            "allowRemoteInference": true,
         ]] as NSDictionary)
         XCTAssertFalse(sent.contains { $0.url?.path.hasSuffix("activate") == true })
     }

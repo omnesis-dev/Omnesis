@@ -463,6 +463,16 @@ describe("privacy status vocabulary", () => {
     expect(exchangeDecisionCopy({ outcome: "not_shared" })).toBe("Nothing was shared.");
   });
 
+  test("an answer still being written is not said to be checked", () => {
+    const running = { status: "running", outcome: "checking" };
+    expect(exchangeDecisionCopy(running)).toBe(
+      "The privacy check starts once the answer is written. Nothing has been shared.",
+    );
+    expect(exchangeDecisionCopy({ ...running, draftAnswer: "An invented local draft." })).toBe(
+      "Omnesis is still checking this answer. Nothing has been shared.",
+    );
+  });
+
   test("an audit status renders only from the gateway's closed code set", () => {
     expect(auditStatusDisplay({ code: "allowed", label: "Released" }))
       .toEqual({ tone: "released", label: "Released" });

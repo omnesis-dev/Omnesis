@@ -685,6 +685,14 @@ describe("the sources of an answer", () => {
     expect(kinds("page")).toHaveLength(2);
   });
 
+  it("fill in from what an answer reports as its sources", async () => {
+    await begin();
+    await say("In May.");
+    library.emit("agent.citations.update", { added: [document("reported")], removed: [] });
+    await finish();
+    expect(ui.find("chat-document-reported")).toBeDefined();
+  });
+
   it("follow one line in the colours of their sources, with who said what", async () => {
     await begin("Who is bringing what to the garden party?");
     await say("Maya brings the lanterns, Jamie the salads, and the list has the rest.");
@@ -939,6 +947,72 @@ describe("a stored conversation", () => {
     expect(app.library.conversations.open).toBe("c2");
   });
 
+  it("opens at an answer the owner has not been shown, and else at its end", async () => {
+    await open();
+    const show = async (id: string, session: object): Promise<unknown> => {
+      library.serve(id);
+      library.session = session as typeof library.session;
+      showConversation(app, id);
+      await ui.settle();
+      return ui.get("chat-transcript").props.atAnswer;
+    };
+    const two = { messages: stored(2), messageCount: 2 };
+    expect(await show("c1", two)).toBe(true);
+    expect(await show("c2", { messages: stored(3), messageCount: 3 })).toBe(false);
+    expect(await show("c1", two)).toBe(false);
+    expect(await show("c2", { messages: stored(2), busy: true })).toBe(false);
+    expect(await show("c1", { messages: stored(4), messageCount: 4 })).toBe(true);
+  });
+
+  it("opens at the end of an answer the owner watched, and at the start of one they did not", async () => {
+    await begin();
+    const id = app.library.conversations.open!;
+    const again = async (): Promise<unknown> => {
+      for (const [next, count] of [
+        ["elsewhere", 1],
+        [id, 2],
+      ] as const) {
+        library.serve(next);
+        library.session = { messages: stored(count), messageCount: count };
+        showConversation(app, next);
+        await ui.settle();
+      }
+      return ui.get("chat-transcript").props.atAnswer;
+    };
+    await say("In May.");
+    await finish();
+    expect(await again()).toBe(false);
+
+    await begin();
+    ui.runtime.receive({ type: "app", name: "focus", value: false });
+    await say("In June.");
+    await finish();
+    ui.runtime.receive({ type: "app", name: "focus", value: true });
+    expect(await again()).toBe(true);
+  });
+
+  it("counts as read only while the owner has the window in front of them", async () => {
+    await begin();
+    const looks = () =>
+      library
+        .to("POST", `/agent/conversations/${app.library.conversations.open}/seen`)
+        .map(({ body }) => (body as { viewing: boolean }).viewing);
+    const tell = async (name: "focus" | "visibility", value: boolean): Promise<void> => {
+      ui.runtime.receive({ type: "app", name, value });
+      await ui.settle();
+    };
+    expect(looks()).toEqual([true]);
+    await tell("focus", false);
+    await tell("visibility", false);
+    expect(looks()).toEqual([true, false]);
+    await say("In May.");
+    await finish();
+    expect(looks()).toEqual([true, false]);
+    await tell("visibility", true);
+    await tell("focus", true);
+    expect(looks()).toEqual([true, false, true]);
+  });
+
   it("reads earlier messages when the reader reaches the start", async () => {
     library.session = {
       messages: stored(2),
@@ -1019,13 +1093,16 @@ describe("a stored conversation", () => {
   it("shows what it was started from", async () => {
     library.session = {
       messages: stored(2),
-      origin: { kind: "task", task: { title: "Book the hall", state: "open", sourceCount: 2 } },
+      origin: {
+        kind: "task",
+        task: { title: "Book the hall", state: "open", due: "2026-12-18", sourceCount: 2 },
+      },
     };
     await open();
     showConversation(app, "c1");
     await ui.settle();
     expect(ui.get("chat-origin").kind).toBe("card");
-    expect(ui.text()).toContain("Open · 2 documents");
+    expect(ui.text()).toContain("Open · Due 18 Dec 2026 · 2 documents");
     expect(ui.get("chat-input").props.placeholder).toBe("Ask about this task…");
   });
 

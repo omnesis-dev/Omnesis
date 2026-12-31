@@ -379,7 +379,8 @@ final class DesktopIntentsTests: XCTestCase {
             let question = "Keep an invented draft even before answers are configured."
             try await Self.prepare(question)
             try await harness.mount()
-            try await harness.waitForQuestion(question, sendEnabled: false)
+            // Send keeps the question until a model can answer it.
+            try await harness.waitForQuestion(question)
             DesktopActionRouter.shared.enqueue(question: nil)
             try await harness.wait { harness.composerValue == "" && DesktopActionRouter.shared.pending == nil }
             let sessions = try await harness.sessionRequests(fixture)

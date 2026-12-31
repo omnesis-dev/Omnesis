@@ -275,6 +275,7 @@ export class ConnectionScreen extends Screen {
           connection.signIns.map((signIn) => {
             const state = signInState(signIn);
             return ui.row({
+              name: `assistant-sign-in-${signIn.id}`,
               key: signIn.id,
               title: signIn.clientName?.trim() || "An assistant",
               icon: agentIcon(app, signIn.clientName),

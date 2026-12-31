@@ -196,7 +196,7 @@ private fun DecisionHomePane(
             value = stringResource(modelStatus(starting, unavailable)),
             valueColor = if (unavailable) OmTheme.colors.warning else null,
             titleMark = shieldMark(display?.confidential == true),
-            note = assignment?.reason?.takeIf { unavailable && it.isNotBlank() },
+            note = modelReason(assignment?.reason, assignment?.reasonCode).takeIf { unavailable },
             leading = { RowBrand(display?.providerId.orEmpty()) },
         )
         if (verifyTarget != null) VerifyRows(verifyTarget, ui.verify) { actions.onVerify(verifyTarget) }

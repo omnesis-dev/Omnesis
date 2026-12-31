@@ -121,6 +121,8 @@ final class DesktopDevicesModel {
     var loaded = false
     var failure: String?
     var actionFailure: String?
+    /// The devices shown are the last ones read: the library did not answer since.
+    private(set) var stale = false
 
     init(devices: [DesktopDeviceRow] = [], loaded: Bool = false) {
         self.devices = devices
@@ -153,9 +155,11 @@ final class DesktopDevicesModel {
             guard !Task.isCancelled else { return }
             devices = page.items
             failure = nil
+            stale = false
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
             if devices.isEmpty { failure = DesktopPlainFailure.message(error, fallback: "Your devices could not be loaded.") }
+            stale = !devices.isEmpty
         }
         loaded = true
     }
@@ -180,7 +184,7 @@ final class DesktopDevicesModel {
         }
     }
 
-    /// What forgetting `device` would leave without a computer to collect it. Nil when it collected nothing.
+    /// What `device` collects, which goes with it. Nil when it collected nothing.
     func leaving(_ device: DesktopDeviceRow, context: DesktopAPIContext) async -> DeviceForgetImpact? {
         do {
             let impact = try await DesktopDeviceLeaving.impact(of: device.id, context: context)
@@ -211,9 +215,18 @@ final class DesktopDevicesModel {
     }
 }
 
-/// A device being forgotten and what it collected.
+/// How the owner ends a device's place in the library.
+enum DesktopDeviceFarewell {
+    /// It still uses the library.
+    case remove
+    /// It lost its access before, and only its place in the list is left.
+    case forget
+}
+
+/// A device that leaves and what it collected.
 struct DesktopLeavingDevice: Identifiable {
     let device: DesktopDeviceRow
+    let farewell: DesktopDeviceFarewell
     let impact: DeviceForgetImpact
     var id: String { device.id }
 }
@@ -229,7 +242,7 @@ struct DesktopDevicesView: View {
     @State private var newName = ""
     @State private var removing: DesktopDeviceRow?
     @State private var forgetting: DesktopDeviceRow?
-    /// Forgetting a device that collected, once its sources are known.
+    /// A device that collected and is about to leave, once its sources are known.
     @State private var leaving: DesktopLeavingDevice?
     /// One action per device at a time; its row says it is working, then done.
     @State private var openedDevice: DesktopDevicePage?
@@ -254,37 +267,45 @@ struct DesktopDevicesView: View {
     }
 
     var body: some View {
-        let empty = model.loaded && model.failure == nil && listed.isEmpty
+        // Nothing but this Mac uses the library yet.
+        let alone = model.loaded && model.failure == nil && listed.allSatisfy { $0.id == thisMac && $0.needsPairing != true }
         DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
-            if !empty {
+            if !alone {
                 Button { adding = true } label: { Label("Connect a Device", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
             }
         } content: {
             DesktopWaitingDevices(opened: $openedDevice)
             if let failure = model.actionFailure { DesktopInlineFailure(message: failure) }
+            if model.stale {
+                DesktopStatusCard(
+                    kind: .off, title: "Can’t reach your library right now",
+                    message: "Omnesis keeps trying and updates this page when it’s back."
+                ).accessibilityIdentifier("devices-unreachable")
+            }
             if let failure = model.failure {
                 DesktopInlineFailure(message: failure)
             } else if !model.loaded {
                 DesktopLoadingRows(count: 3)
-            } else if listed.isEmpty {
-                DesktopEmptyState(
-                    symbol: "laptopcomputer.and.iphone",
-                    title: "Use your library everywhere",
-                    message: "Connect your phone or another computer to ask, search and add notes from there."
-                ) {
-                    Button("Connect a Device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
-                        .accessibilityIdentifier("devices-connect")
-                }
             } else {
-                DesktopRowList(items: listed) { device in row(device) }
+                if alone {
+                    DesktopEmptyState(
+                        symbol: "laptopcomputer.and.iphone",
+                        title: "Use your library everywhere",
+                        message: "Connect your phone or another computer to ask, search and add notes from there."
+                    ) {
+                        Button("Connect a Device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                            .accessibilityIdentifier("devices-connect")
+                    }
+                }
+                if !listed.isEmpty { DesktopRowList(items: listed) { device in row(device) } }
             }
             if !model.removed.isEmpty {
                 DesktopSection(title: "Removed", footnote: "Removed devices can no longer reach your library.") {
                     DesktopRowList(items: model.removed) { device in
                         DesktopListRow(title: device.name, detail: device.kindName, art: device.art(), status: actionStatus(device)) {
                             DesktopRowMenu(label: "Actions for \(device.name)") {
-                                Button("Forget…", role: .destructive) { reviewForgetting(device) }
+                                Button("Forget…", role: .destructive) { review(device, .forget) }
                             }.disabled(running.isWorking(device.id))
                         }
                     }
@@ -293,7 +314,7 @@ struct DesktopDevicesView: View {
         }
         .desktopPage(isPresented: $adding) { DesktopAddDeviceView().environment(store) }
         .desktopPage(item: $leaving) { leaving in
-            DesktopForgetDeviceView(device: leaving.device, impact: leaving.impact) {
+            DesktopLeavingDeviceView(device: leaving.device, farewell: leaving.farewell, impact: leaving.impact) {
                 context?.run { scope in await model.load(context: scope) }
             }.environment(store)
         }
@@ -340,11 +361,8 @@ struct DesktopDevicesView: View {
         .onChange(of: scenePhase) { if scenePhase == .active { context?.run { scope in await model.load(context: scope) } } }
         .onChange(of: adding) { if !adding { context?.run { scope in await model.load(context: scope) } } }
         .desktopDecidesDevices($openedDevice)
-        // A computer on the Tailscale network has no page of its own: its card is this page's first thing.
         .desktopOpensApprovals([.device, .tailscaleJoin]) { target in
-            guard target.kind == .device, let request = store.approvals.deviceRequests.first(where: { $0.requestId == target.id })
-            else { return }
-            openedDevice = .request(request)
+            openedDevice = store.approvals.devicePage(target)
         }
     }
 
@@ -372,7 +390,7 @@ struct DesktopDevicesView: View {
                 if !isThisMac, device.kind != "portal" { Button("Reconnect…") { reconnecting = device } }
                 if !isThisMac {
                     Divider()
-                    Button("Remove…", role: .destructive) { removing = device }
+                    Button("Remove…", role: .destructive) { review(device, .remove) }
                 }
             }.disabled(running.isWorking(device.id))
         }
@@ -380,11 +398,17 @@ struct DesktopDevicesView: View {
     }
 
     /// A device that collected needs a choice about what it collected; any other only a confirmation.
-    private func reviewForgetting(_ device: DesktopDeviceRow) {
+    private func review(_ device: DesktopDeviceRow, _ farewell: DesktopDeviceFarewell) {
         act(device, working: "Checking…", done: "") { scope in
             let impact = await model.leaving(device, context: scope)
             guard model.actionFailure == nil else { return }
-            if let impact { leaving = DesktopLeavingDevice(device: device, impact: impact) } else { forgetting = device }
+            if let impact {
+                leaving = DesktopLeavingDevice(device: device, farewell: farewell, impact: impact)
+            } else if farewell == .remove {
+                removing = device
+            } else {
+                forgetting = device
+            }
         }
     }
 

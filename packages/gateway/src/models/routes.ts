@@ -228,6 +228,7 @@ export function inferenceForPreClaudeCodeCli(inference: InferenceOverview): Infe
             allowRemoteInference: resolved.allowRemoteInference,
             available: resolved.available,
             ...(resolved.reason ? { reason: resolved.reason } : {}),
+            ...(resolved.reasonCode ? { reasonCode: resolved.reasonCode } : {}),
           }
         : resolved,
     ]),

@@ -1604,6 +1604,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesisはこの回答を承認しましたが、{recipient}はまだ受け取っていません。",
   "access.audit.shared.decisionNeedsReview": "あなたが判断するまで、Omnesisはこの回答を保留しています。何も共有されていません。",
   "access.audit.shared.decisionChecking": "Omnesisはこの回答をまだ確認中です。何も共有されていません。",
+  "access.audit.shared.decisionUnwritten": "プライバシーチェックは、回答が書き終わってから始まります。何も共有されていません。",
   "access.audit.shared.decisionNoApprovalFlow": "プライバシーチェックは承認を推奨しましたが、このリクエストには承認の手順がありません。Omnesisは回答を共有しませんでした。",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "プライバシーチェックは判断できるだけの確信を持てず、このリクエストには承認の手順がありません。Omnesisは回答を共有しませんでした。",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesisはこれを自動で検証できませんでした。何も共有されていません。",

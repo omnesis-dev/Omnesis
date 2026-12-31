@@ -166,6 +166,11 @@ final class DesktopApprovalCenter {
             + watchChanges.map { DesktopApprovalTarget(kind: .watchChange, id: $0.watchId) }
     }
 
+    /// Whether `target` still waits, as far as is known: until its list was read, nothing says otherwise.
+    func stillWaits(_ target: DesktopApprovalTarget) -> Bool {
+        !baselined.contains(target.kind) || waiting.contains(target)
+    }
+
     /// Whether the signal stream delivered a frame recently enough to count as alive.
     func signalsHealthy(now: Date = Date()) -> Bool {
         lastSignal.map { now.timeIntervalSince($0) < DesktopApprovalSignalStream.staleAfter } ?? false
@@ -509,7 +514,7 @@ extension DesktopApprovalCenter {
                 await refresh(context: context, topics: [.devices], readsFeatures: false)
                 return .needsPasskey(page)
             }
-            failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
+            failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. Try again.")
             await refresh(context: context, topics: [.devices], readsFeatures: false)
             return .failed
         }
@@ -551,7 +556,7 @@ extension DesktopApprovalCenter {
         } catch {
             if !DesktopPlainFailure.isCancellation(error) {
                 failure = DesktopStepUpMessage.pairing(error, device: "computer")
-                    ?? DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
+                    ?? DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. Try again.")
             }
             await refresh(context: context, topics: [.devices], readsFeatures: false)
             return false

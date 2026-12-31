@@ -1,0 +1,7 @@
+{
+  "journeys": ["sources/settings"],
+  "notNeeded": {
+    "portal": "Both already show whose each setting is, shared or of one device, and say when an older collector describes only some (source-settings.js, SourceSettingsViewModel.kt). A path that must exist only decides what the file panel of a Mac offers.",
+    "android": "Both already show whose each setting is, shared or of one device, and say when an older collector describes only some (source-settings.js, SourceSettingsViewModel.kt). A path that must exist only decides what the file panel of a Mac offers."
+  }
+}

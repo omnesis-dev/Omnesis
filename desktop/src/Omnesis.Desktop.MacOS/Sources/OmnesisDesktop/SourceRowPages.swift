@@ -13,6 +13,8 @@ struct DesktopSourceRecentPage: View {
     let source: DesktopSource
     let name: String
     @State private var documents: [RecentDocument]?
+    /// The last read failed.
+    @State private var unavailable = false
     @State private var reading: DesktopDocumentSelection?
 
     init(source: DesktopSource, name: String, documents: [RecentDocument]? = nil) {
@@ -45,6 +47,12 @@ struct DesktopSourceRecentPage: View {
                         }.accessibilityIdentifier("source-recent-\(document.id)")
                     }
                 }
+            } else if unavailable {
+                DesktopStatusCard(
+                    kind: .off,
+                    title: "Can’t reach your library right now",
+                    message: "Omnesis keeps trying and updates this page when it’s back."
+                ).accessibilityIdentifier("source-recent-unavailable")
             } else {
                 DesktopLoadingRows(count: 4)
             }
@@ -60,9 +68,12 @@ struct DesktopSourceRecentPage: View {
         guard let api = store.api else { return }
         let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
         while !Task.isCancelled {
-            if let page = try? await client.recentItems(sourceId: source.id, limit: 50), !Task.isCancelled, store.api === api {
+            let page = try? await client.recentItems(sourceId: source.id, limit: 50)
+            guard !Task.isCancelled, store.api === api else { return }
+            if let page {
                 if case .documents(let items) = page.content { documents = items } else { documents = [] }
             }
+            unavailable = page == nil
             do { try await Task.sleep(for: .seconds(15)) } catch { return }
         }
     }

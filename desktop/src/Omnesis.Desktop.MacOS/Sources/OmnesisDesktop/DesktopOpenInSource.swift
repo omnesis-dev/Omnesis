@@ -45,13 +45,16 @@ struct DesktopOpenInSourceIcon: View {
         sourceName.map { "Open in \($0)" } ?? "Open in source"
     }
 
-    /// The link a document opens in its own app or site: its app link, else its web address, when
-    /// that address is one the app may open. Nil hides the mark.
-    static func url(appUrl: String?, sourceUrl: String?) -> URL? {
-        for candidate in [appUrl, sourceUrl] {
-            if let candidate, let url = URL(string: candidate), DesktopAnswerBlock.allowsLink(url) { return url }
-        }
-        return nil
+    /// The link a document opens in its own app or site: its app link when an app on this Mac opens it, else its web
+    /// address. An app link nothing opens still counts when it is all there is. Nil hides the mark.
+    static func url(
+        appUrl: String?, sourceUrl: String?,
+        opens: (URL) -> Bool = { NSWorkspace.shared.urlForApplication(toOpen: $0) != nil }
+    )
+        -> URL? {
+        let candidates = [appUrl, sourceUrl].compactMap(ItemAddress.original)
+        guard candidates.count > 1 else { return candidates.first }
+        return candidates.first(where: opens) ?? candidates.first
     }
 }
 

@@ -29,6 +29,8 @@ struct DesktopDocumentAccessPage: View {
     let sourceId: String
     @State private var audit: DocumentAccessAudit?
     @State private var failure: String?
+    /// Why there is no answer, where asking again would not change it.
+    @State private var unavailable: String?
     @State private var attempt = 0
     @State private var showingDetails = false
 
@@ -77,6 +79,8 @@ struct DesktopDocumentAccessPage: View {
                 DisclosureGroup("Filter details", isExpanded: $showingDetails) {
                     if showingDetails { DesktopDocumentFilterDetails(client: client, documentId: documentId) }
                 }
+            } else if let unavailable {
+                DesktopPageUnavailable(message: unavailable)
             } else if let failure {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") { attempt += 1 }
             } else {
@@ -88,12 +92,13 @@ struct DesktopDocumentAccessPage: View {
         }
         .task(id: attempt) {
             failure = nil
+            unavailable = nil
             do {
                 audit = try await client.documentAccess(documentId, expectedSourceId: sourceId)
             } catch GatewayClient.Error.forbidden {
-                failure = "Only the library owner can check who can read this document."
+                unavailable = "Only the library owner can check who can read this document. Check it on the computer that keeps your library."
             } catch GatewayClient.Error.notFound {
-                failure = "This document or its access information is no longer available."
+                unavailable = "This document or its access information is no longer available."
             } catch {
                 guard !Task.isCancelled, client.isCurrent else { return }
                 failure = "Couldn’t check access to this document. Try again."
@@ -106,7 +111,7 @@ struct DesktopDocumentAccessPage: View {
         return HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             Text(badge).font(DesktopDesignTokens.Typography.caption.weight(.semibold))
                 .frame(width: 66, height: 22)
-                .foregroundStyle(tint)
+                .foregroundStyle(value.readable ? DesktopTheme.Words.success : tint)
                 .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                 Label(action + (value.readable ? " · Allowed" : " · Blocked"),

@@ -1,0 +1,6 @@
+{
+  "journeys": ["recordings"],
+  "notNeeded": {
+    "portal": "recordings.js already writes the time of a conversation in the browser's own format."
+  }
+}

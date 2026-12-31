@@ -394,6 +394,12 @@
     <string name="document_access_cannot_read">Kann nicht lesen</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s: %2$s. %3$s</string>
+    <string name="page_unavailable_person_title">Diese Person ist nicht mehr in Ihrer Bibliothek</string>
+    <string name="page_unavailable_person_detail">Sie wurde vielleicht entfernt oder zusammengeführt. Suchen Sie sie erneut unter Personen.</string>
+    <string name="page_unavailable_document_title">Dieses Dokument ist nicht mehr in Ihrer Bibliothek</string>
+    <string name="page_unavailable_document_detail">Es wurde vielleicht gelöscht oder seine Quelle entfernt.</string>
+    <string name="page_unavailable_owner_title">Das kann nur die Person prüfen, der die Bibliothek gehört</string>
+    <string name="page_unavailable_owner_detail">Öffnen Sie dieses Dokument auf dem Computer mit Ihrer Bibliothek, um zu sehen, wer es lesen kann.</string>
     <string name="document_filter_details_title">Filterdetails</string>
     <string name="document_filter_none">Keine</string>
     <string name="document_filter_not_recorded">Nicht erfasst</string>
@@ -2647,6 +2653,10 @@
     <string name="agent_failure_timeout">Ihr KI-Modell hat zu lange für die Antwort gebraucht. Versuchen Sie es erneut oder wählen Sie ein anderes Modell.</string>
     <string name="agent_failure_connection_cut">Die Verbindung zu Ihrem KI-Modell wurde unterbrochen. Fragen Sie erneut.</string>
     <string name="agent_failure_other">Omnesis konnte diese Antwort nicht fertigstellen. Fragen Sie erneut.</string>
+    <string name="model_reason_service_removed">Der dafür verwendete Dienst wurde entfernt. Wählen Sie ein anderes Modell.</string>
+    <string name="model_reason_key_missing">Der Schlüssel für diesen Dienst fehlt. Fügen Sie ihn erneut hinzu oder wählen Sie ein anderes Modell.</string>
+    <string name="model_reason_not_downloaded">Dieses Modell ist nicht heruntergeladen. Laden Sie es herunter oder wählen Sie ein anderes Modell.</string>
+    <string name="model_reason_outside_off">Dafür ist ein externer KI-Dienst nötig, und diese sind deaktiviert. Aktivieren Sie sie oder wählen Sie ein anderes Modell.</string>
     <string name="outside_ai_title">KI-Dienste außerhalb des Computers Ihrer Bibliothek verwenden</string>
     <string name="outside_ai_on">Die von Ihnen gewählten Dienste erhalten, was sie für ihre Arbeit brauchen.</string>
     <string name="outside_ai_off">Es wird nichts an einen KI-Dienst gesendet. Arbeit, die einen braucht, wird übersprungen.</string>

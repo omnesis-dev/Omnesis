@@ -21,6 +21,7 @@
 
 import { MAX_AUDIO_BYTES, type TranscriberReadiness } from "../transcribe/index.js";
 import type { OmnesisConfig } from "@omnesis/config";
+import type { ModelReasonCode } from "@omnesis/core";
 
 export interface DictationFeatureStatus {
   /** Surfaces may show the setting: the gateway supports voice-note transcription. */
@@ -37,6 +38,8 @@ export interface DictationFeatureStatus {
    * see why it has no effect.
    */
   reason?: string;
+  /** Set beside `reason` when it is one that clients say in their own words. */
+  reasonCode?: ModelReasonCode;
   /** Largest audio body the gateway accepts, in bytes. */
   maxAudioBytes: number;
 }
@@ -68,6 +71,7 @@ export function dictationFeatureStatus(deps: {
     modelAssigned: readiness.runnable,
     active: enabled && readiness.runnable,
     ...(readiness.reason !== undefined ? { reason: readiness.reason } : {}),
+    ...(readiness.reasonCode !== undefined ? { reasonCode: readiness.reasonCode } : {}),
     maxAudioBytes: MAX_AUDIO_BYTES,
   };
 }

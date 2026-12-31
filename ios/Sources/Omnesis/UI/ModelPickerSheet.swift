@@ -310,7 +310,7 @@ extension ModelPickerSheet {
                     display: display,
                     source: cap.modelChoiceLabel(in: overview),
                     unavailable: assignment?.available == false || display?.available == false,
-                    unavailableReason: assignment?.reason,
+                    unavailableReason: assignment?.plainReason,
                     starting: starting && assignment?.kind != "unresolved",
                     onSave: onSaveBehavior
                 )

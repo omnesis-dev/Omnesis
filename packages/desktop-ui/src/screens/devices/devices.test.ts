@@ -292,6 +292,31 @@ describe("removing a computer that collects", () => {
   });
 });
 
+describe("forgetting a computer that collected", () => {
+  const GONE = "/admin/devices/studio";
+
+  beforeEach(() => {
+    library.devices.push(computer("studio", "Studio", { revokedAt: 5 }));
+    library.on("GET", `${GONE}/forget-impact`, {
+      fingerprint: "v1",
+      sources: [{ id: "notes:local", type: "notes", otherDeviceCount: 0 }],
+    });
+    library.on("DELETE", GONE, () => void library.devices.pop());
+  });
+
+  it("asks what happens to what it collected", async () => {
+    await open();
+    await ui.act("device-removed-studio", "menu", "forget");
+    expect(ui.page.props.title).toMatch(/^Forget .*Studio$/);
+    expect(ui.text()).toContain("Sources Studio collects");
+    await ui.act("device-remove-confirm");
+    expect(library.to("DELETE", GONE).map(({ query }) => Object.fromEntries(query))).toEqual([
+      { forget: "true", data: "keep", impactFingerprint: "v1" },
+    ]);
+    expect(ui.find("device-removed-studio")).toBeUndefined();
+  });
+});
+
 describe("connecting a phone", () => {
   const connect = async (kind = "ios"): Promise<void> => {
     await open();

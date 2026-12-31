@@ -8,12 +8,16 @@ import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 
 internal const val REMOVED_BACKEND_REASON = "Unknown backend \"studio\" in assignment \"studio/small\""
+internal const val REMOVED_BACKEND_WORDS = "The service this used was removed. Choose another model."
 
-/** The overview as the gateway sends it once the backend chosen for [roles] was removed: the choice stays, and resolves to nothing. */
-internal fun ModelsOverview.withRemovedBackend(vararg roles: String): ModelsOverview = copy(
+/**
+ * The overview as the gateway sends it once the backend chosen for [roles] was removed: the choice stays, and
+ * resolves to nothing. An older gateway sends no [reasonCode].
+ */
+internal fun ModelsOverview.withRemovedBackend(vararg roles: String, reasonCode: String? = "service_removed"): ModelsOverview = copy(
     assignmentDisplays = assignmentDisplays - roles.toSet(),
     inference = inference.copy(
-        assignments = inference.assignments + roles.associateWith { ResolvedAssignment("unresolved", reason = REMOVED_BACKEND_REASON) },
+        assignments = inference.assignments + roles.associateWith { ResolvedAssignment("unresolved", reason = REMOVED_BACKEND_REASON, reasonCode = reasonCode) },
     ),
     modelSettings = modelSettings + roles.associateWith { ModelBehaviorSettings(assignment = "studio/small") },
 )

@@ -28,12 +28,15 @@ final class ModelManagementTests: XCTestCase {
         XCTAssertTrue(ModelManagement.isConfigured(gone))
         for role in ["embedder", "agent", "privacy-reviewer", "transcriber", "ocr", "image-embedder", "image-captioner", "decision"] {
             let cap = CapabilityMeta(role: role, title: role, description: "", icon: "bot")
-            let overview = ModelsPreviewData.withRemovedBackend(roles: [role], reason: reason)
-            XCTAssertEqual(cap.unresolvedModelReason(in: overview), reason, role)
-            let status = ModelManagement.capabilityStatus(cap, overview: overview)
-            XCTAssertEqual(status.state, .warn, role)
-            XCTAssertEqual(status.reason, reason, role)
-            XCTAssertNil(status.model, role)
+            // An older gateway gives its sentence alone, which is shown as it came.
+            for (code, said) in [("service_removed", "The service this used was removed. Choose another model."), (nil, reason)] {
+                let overview = ModelsPreviewData.withRemovedBackend(roles: [role], reason: reason, reasonCode: code)
+                XCTAssertEqual(cap.unresolvedModelReason(in: overview), said, role)
+                let status = ModelManagement.capabilityStatus(cap, overview: overview)
+                XCTAssertEqual(status.state, .warn, role)
+                XCTAssertEqual(status.reason, said, role)
+                XCTAssertNil(status.model, role)
+            }
         }
     }
 

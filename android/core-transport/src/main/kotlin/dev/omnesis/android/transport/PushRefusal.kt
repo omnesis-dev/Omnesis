@@ -228,6 +228,8 @@ fun readableMoment(
     millis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
-): String = Instant.ofEpochMilli(millis)
-    .atZone(zone)
-    .format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", locale))
+): String {
+    val at = Instant.ofEpochMilli(millis)
+    val day = DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(at.atZone(zone))
+    return "$day, ${phoneTime(at, zone, locale)}"
+}

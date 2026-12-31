@@ -8,6 +8,8 @@ import SwiftUI
 /// and an assistant actually receiving the answer can be three different moments.
 struct DesktopAuditStory<Review: View>: View {
     let record: DesktopAuditRecord
+    /// The attempt that is running now, while the library tells of it.
+    var live: PrivacyLiveAnswerTranscript?
     @ViewBuilder var review: () -> Review
 
     private var exchange: PrivacyExchangePresentation { record.exchange }
@@ -26,7 +28,9 @@ struct DesktopAuditStory<Review: View>: View {
                     switch moment {
                     case .draft(let event):
                         draft(event)
-                        DesktopAuditTranscripts(traces: exchange.agentTraces, omitted: exchange.agentTraceOmittedAttempts)
+                        DesktopAuditTranscripts(
+                            traces: exchange.agentTraces, omitted: exchange.agentTraceOmittedAttempts, live: live
+                        )
                     case .check(let event):
                         check(event)
                     case .step(let event):

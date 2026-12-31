@@ -198,10 +198,7 @@ export class NotesScreen extends Screen {
           bare: true,
           value: model.draft,
           focus: true,
-          error:
-            text.length > MAX_NOTE
-              ? `A note can have ${app.formats.number(MAX_NOTE)} characters. This one has ${app.formats.number(text.length)}.`
-              : undefined,
+          error: this.#tooLong(text),
           onChange: (value) => model.write(value),
           onSubmit: () => app.run(model.save()),
         }),
@@ -228,6 +225,13 @@ export class NotesScreen extends Screen {
         ),
       ),
     );
+  }
+
+  #tooLong({ length }: string): string | undefined {
+    const { formats } = this.#app;
+    return length > MAX_NOTE
+      ? `A note can have ${formats.number(MAX_NOTE)} characters. This one has ${formats.number(length)}.`
+      : undefined;
   }
 
   /** How the last save went, beside the button that made it. */
@@ -445,6 +449,7 @@ export class NotesScreen extends Screen {
         value: text,
         focus: true,
         disabled: saving,
+        error: this.#tooLong(text.trim()),
         onChange: (value) => model.edit(value),
       }),
       this.#failed("notes-change-failed", model.changeFailure),

@@ -9,7 +9,7 @@ import { sourceProblems, type SourceProblem } from "./health.js";
 import { accountLabel, deviceInSentence, deviceName, sourceIcon, sourceName } from "./identity.js";
 import { sourcePolicy } from "./policy.js";
 import { SourceSetupScreen } from "./setup.js";
-import type { SourceActions } from "./actions.js";
+import { policyOf, type SourceActions } from "./actions.js";
 import type { App } from "../../app/app.js";
 import type { DeviceRow, SourceRow } from "../../library/library.js";
 
@@ -125,6 +125,8 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
   if (kind === "signIn" || kind === "expiring") {
     const account = sources.length === 1 ? accountLabel(app, source) : undefined;
     const who = account ?? name;
+    // The others go on, so it says where collection stopped.
+    const shared = sources.some((one) => policyOf(app, one).members.length > 1);
     return ui.statusCard({
       key: group.id,
       name: options.name,
@@ -133,7 +135,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
       title: kind === "signIn" ? `Sign in to ${name} again` : `Sign in to ${name} again soon`,
       message:
         kind === "signIn"
-          ? `Omnesis can’t collect ${who} until you do.`
+          ? `Omnesis can’t collect ${who}${shared ? ` on ${where}` : ""} until you do.`
           : `Omnesis still collects ${who}, and stops when the sign-in runs out.`,
       actions: ui.button({
         name: open ? `source-reauth-${source.id}-${deviceId}` : options.fixName,
@@ -241,7 +243,7 @@ const detailLinks = (
 /** Where a source is collected, in a few words. */
 export const collectedBy = (app: App, source: SourceRow, members: readonly string[]): string =>
   members.length === 0
-    ? "None"
+    ? "No computer"
     : members.length === 1
       ? deviceName(app, members[0]!, source)
       : `${members.length} devices`;

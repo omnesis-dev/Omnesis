@@ -51,6 +51,12 @@ final class DesktopOwnerQuestion {
         return false
     }
 
+    /// A library without people has nobody to choose, so without a suggestion the question waits for the first ones.
+    func asks(people: Int) -> Bool {
+        if case .asking(candidate: nil) = state { return people > 0 }
+        return true
+    }
+
     func load(context: DesktopAPIContext) async {
         do {
             let state = try await context.perform { api -> State in

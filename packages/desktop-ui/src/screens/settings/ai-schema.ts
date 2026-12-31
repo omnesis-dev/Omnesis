@@ -96,6 +96,8 @@ const assignment = z.looseObject({
   catalogId: z.string().nullish(),
   backendKey: z.string().nullish(),
   reason: z.string().nullish(),
+  /** Names the reason when it is one said here in other words. */
+  reasonCode: z.string().nullish(),
   onHost: z.boolean().nullish(),
   available: z.boolean().nullish(),
 });

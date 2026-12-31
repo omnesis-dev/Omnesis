@@ -101,6 +101,13 @@ struct DesktopPrivacyPolicyPicker: View {
     @Binding var selection: String
 
     var body: some View {
+        row
+        if let chosen = policies.first(where: { $0.id == selection }) {
+            DesktopPolicyLink(title: "Read This Policy", familyId: chosen.id, name: chosen.name, identifier: "assistant-access-policy-open")
+        }
+    }
+
+    private var row: some View {
         DesktopSettingsRow(title: title) {
             Picker(title, selection: $selection) {
                 if !policies.contains(where: { $0.id == selection }) { Text("Choose a policy").tag(selection) }

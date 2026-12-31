@@ -33,6 +33,7 @@ internal sealed class TranscriptView : WinView<TranscriptProps>
     private readonly CustomSlot children;
     private bool follows = true;
     private bool opening;
+    private bool atAnswer;
     private double offset;
 
     public TranscriptView(TranscriptEvents events, Kit kit)
@@ -87,6 +88,7 @@ internal sealed class TranscriptView : WinView<TranscriptProps>
     {
         if (!changes.Has(nameof(TranscriptProps.Conversation))) return;
         opening = true;
+        atAnswer = props.AtAnswer == true;
         follows = false;
         jump.Show(false);
         kit.AfterPatch(Settle);
@@ -95,18 +97,18 @@ internal sealed class TranscriptView : WinView<TranscriptProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
     /// <summary>
-    /// A conversation opens at its last question, where reading continues, or at its last answer when
-    /// Omnesis wrote first, and at its end while an answer is still being written.
+    /// A conversation opens at the start of an answer that is still to be read, and otherwise at its end.
     /// </summary>
     private void Settle()
     {
         if (!opening || !scroller.IsLoaded) return;
-        if ((messages.Children.LastOrDefault(child => child is UserMessageView) ?? messages.Children.LastOrDefault(child => child is AnswerView)) is not { } question) return;
+        if (!messages.Children.Any(child => child is UserMessageView or AnswerView)) return;
         scroller.UpdateLayout();
         opening = false;
-        follows = messages.Children[^1] is AnswerView { Busy: true };
-        double place = question.Element.TransformToVisual(panel).TransformPoint(default).Y - Slack;
-        MoveTo(follows ? scroller.ScrollableHeight : Math.Clamp(place, 0, scroller.ScrollableHeight));
+        AnswerView? answer = atAnswer ? messages.Children.OfType<AnswerView>().LastOrDefault(child => !child.Busy) : null;
+        follows = answer is null;
+        double place = answer is null ? scroller.ScrollableHeight : answer.Element.TransformToVisual(panel).TransformPoint(default).Y - Slack;
+        MoveTo(Math.Clamp(place, 0, scroller.ScrollableHeight));
         jump.Show(!follows && scroller.ScrollableHeight - place > Slack);
     }
 

@@ -111,6 +111,8 @@ describe("requests as they arrive", () => {
     await arrive("answers");
     expect(ui.find("held-answer-approve")).toBeUndefined();
     expect(ui.get("request-gone").props.title).toContain("already answered");
+    expect(ui.page.props).toMatchObject({ title: "Desk helper asked a question" });
+    expect(ui.page.props.subtitle).toBeUndefined();
   });
 
   it.each([false, undefined])(
@@ -154,6 +156,11 @@ describe("a held answer", () => {
     library.on("POST", "/admin/privacy/approvals/a1/deny", {});
     await open();
     await ui.act("approval-answer-a1");
+  });
+
+  it("says that the assistant waits, and what approving means", () => {
+    expect(ui.page.props.title).toBe("Desk helper is waiting");
+    expect(ui.page.props.subtitle).toContain("Approve only if");
   });
 
   it("shows everything that approving shares, with each link's address", () => {

@@ -258,6 +258,16 @@ final class PrivacyDirectStructuredCardsTests: XCTestCase {
         XCTAssertFalse(content.showsEmpty)
     }
 
+    func testToolsOnlyDirectAgentsCallReadInWords() {
+        for (tool, label) in ["list_sources": "List sources", "list_tables": "List tables"] {
+            let content = directCardContent(
+                tool: tool,
+                record: record(tool: tool, args: .object([:]), result: .object(["kind": .string("future.kind")]))
+            )
+            XCTAssertEqual(content.label, label)
+        }
+    }
+
     func testUnknownToolKeepsAGenericHeader() {
         let content = directCardContent(
             tool: "future_tool",

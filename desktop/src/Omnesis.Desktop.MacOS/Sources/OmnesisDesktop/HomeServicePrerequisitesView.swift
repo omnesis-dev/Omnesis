@@ -29,8 +29,10 @@ struct DesktopHomeServicePrerequisites: View {
         case .blocked, .unavailable:
             DesktopChecklistRow(
                 kind: .attention,
-                title: store.homeServices.storage == .blocked ? "This Mac is almost out of space" : "Free space couldn’t be checked",
-                detail: "Collection is paused. Everything already in your library stays available."
+                title: store.homeServices.storage == .blocked ? "Collection is paused to protect storage" : "Free space couldn’t be checked",
+                detail: store.homeServices.storage == .blocked
+                    ? "Free up space or change your limits. Everything already in your library stays available."
+                    : "Collection is paused. Everything already in your library stays available."
             ) {
                 Button("Review Storage") { store.openSettings("storage") }
                     .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .storage))

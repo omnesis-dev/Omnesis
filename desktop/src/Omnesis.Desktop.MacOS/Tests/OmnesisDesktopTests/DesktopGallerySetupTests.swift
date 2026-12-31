@@ -277,7 +277,7 @@ final class DesktopGalleryStartingTests: XCTestCase {
 
     func testLookingForTheLibrary() async throws {
         try await photograph("waiting-library", #"{"phase":"waiting"}"#, says: "Looking for your library")
-        try await photograph("waiting-joined", #"{"phase":"waiting","mode":"joined"}"#, says: "Looking for your library", setUp: true)
+        try await photograph("waiting-joined", #"{"phase":"waiting","mode":"joined","homeName":"Studio"}"#, says: "Waiting for Studio", setUp: true)
     }
 
     // MARK: Preparing

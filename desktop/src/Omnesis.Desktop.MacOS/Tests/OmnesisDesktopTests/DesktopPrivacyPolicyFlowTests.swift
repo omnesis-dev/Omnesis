@@ -324,6 +324,26 @@ final class DesktopPrivacyPolicyFlowTests: XCTestCase {
         XCTAssertEqual(model.currentVersion, 3)
     }
 
+    func testAnOpenPolicyFollowsChangesMadeElsewhereAndKeepsADraft() async throws {
+        let context = try context()
+        let id = DesktopPolicyLimits.builtInDefaultFamilyId
+        let model = DesktopPrivacyPolicyModel(familyId: id, name: "Default")
+        await model.load(context: context)
+        PolicyLibraryProtocol.families[id]?.versions.append(.init(number: 2, action: "edit", text: "# Default\nNewer.", restoredFrom: nil))
+        await model.refresh(context: context)
+        XCTAssertEqual(model.draft, "# Default\nNewer.")
+        XCTAssertEqual(model.versions.map(\.number).first, 2)
+        XCTAssertNil(model.notice)
+        model.edit("# Default\nMine.")
+        PolicyLibraryProtocol.families[id]?.versions.append(.init(number: 3, action: "edit", text: "# Default\nNewest.", restoredFrom: nil))
+        await model.refresh(context: context)
+        XCTAssertEqual(model.draft, "# Default\nMine.")
+        XCTAssertEqual(model.document?.policy, "# Default\nNewest.")
+        XCTAssertEqual(model.notice?.kind, .warning)
+        await model.refresh(context: context)
+        XCTAssertEqual(model.currentVersion, 3)
+    }
+
     func testAnUnsavedDraftSurvivesLeavingAndIsFlaggedWhenThePolicyMoved() async throws {
         let context = try context()
         let id = DesktopPolicyLimits.builtInDefaultFamilyId

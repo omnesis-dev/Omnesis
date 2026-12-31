@@ -157,6 +157,20 @@ describe("InferenceRegistry.resolve", () => {
 
   // ── anthropic/ prefix ───────────────────────────────────────────
 
+  it("names a local model whose file is gone, and gives no code for one that is there", () => {
+    const reg = makeRegistry();
+    reg.loadConfig(configWithAssignments({ embedder: "local/nomic-embed-text-v1.5.Q8_0" }));
+    expect(reg.resolve("embedder")).toMatchObject({
+      available: false,
+      reason: expect.stringMatching(/^Model file not found at /),
+      reasonCode: "model_not_downloaded",
+    });
+
+    installGguf("nomic-embed-text-v1.5.Q8_0.gguf");
+    expect(reg.resolve("embedder")).toMatchObject({ available: true });
+    expect(reg.resolve("embedder")).not.toHaveProperty("reasonCode");
+  });
+
   it("resolves an anthropic/ prefixed string as Anthropic with API key", () => {
     const reg = makeRegistry({ hasAnthropicApiKey: true });
     reg.loadConfig(
@@ -216,6 +230,7 @@ describe("InferenceRegistry.resolve", () => {
     if (res.kind !== "anthropic") throw new Error("expected anthropic");
     expect(res.available).toBe(false);
     expect(res.reason).toMatch(/API key/i);
+    expect(res.reasonCode).toBe("api_key_missing");
   });
 
   // ── HTTP backend (backend/model string) ─────────────────────────
@@ -794,6 +809,7 @@ describe("InferenceRegistry.resolve", () => {
     expect(res.kind).toBe("unresolved");
     if (res.kind !== "unresolved") throw new Error("expected unresolved");
     expect(res.reason).toMatch(/Unknown backend/i);
+    expect(res.reasonCode).toBe("service_removed");
   });
 
   // ── null → disabled ─────────────────────────────────────────────
@@ -867,6 +883,7 @@ describe("InferenceRegistry.resolve", () => {
     expect(res.kind).toBe("unresolved");
     if (res.kind !== "unresolved") throw new Error("expected unresolved");
     expect(res.reason).toMatch(/Unknown backend/i);
+    expect(res.reasonCode).toBe("service_removed");
   });
 
   it("resolves HTTP backend as unavailable when the backend is unreachable", () => {
@@ -3096,6 +3113,7 @@ describe("InferenceRegistry — decision role and TypeSafe", () => {
     expect(reg.resolve("decision")).toMatchObject({
       available: false,
       reason: CLOUD_EGRESS_DISABLED_REASON,
+      reasonCode: "remote_inference_disabled",
     });
     // Once allowed, a deployment of the operator's own needs no key.
     reg.loadConfig(config(true));
@@ -3152,6 +3170,7 @@ describe("InferenceRegistry — decision role and TypeSafe", () => {
     expect(reg.resolve("decision")).toMatchObject({
       available: false,
       reason: expect.stringMatching(/TypeSafe API key not configured/),
+      reasonCode: "api_key_missing",
     });
   });
 

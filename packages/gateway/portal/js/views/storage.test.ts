@@ -623,3 +623,11 @@ test.each([
   for (const text of shown) expect(notice).toContain(text);
   for (const text of absent) expect(notice).not.toContain(text);
 });
+
+test("draws every kind of file in a colour of its own", async () => {
+  const stores = Array.from({ length: 10 }, (_, index) => ({ id: `store-${index}`, label: `Files ${index}`, bytes: 1024 }));
+  api.getStorage.mockResolvedValue({ ...snapshot, physical: { totalBytes: 10240, stores } });
+  await mount();
+  const chart = [...host.querySelectorAll(".storage-donut")].find((donut) => donut.querySelectorAll("circle[stroke]").length === 10)!;
+  expect(new Set([...chart.querySelectorAll("circle[stroke]")].map((part) => part.getAttribute("stroke"))).size).toBe(10);
+});

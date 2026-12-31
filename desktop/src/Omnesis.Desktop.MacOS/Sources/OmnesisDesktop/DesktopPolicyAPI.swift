@@ -79,8 +79,9 @@ struct DesktopPolicyClient {
 /// One sentence for a failed policy request: the library's own sentence when it refused the change
 /// for a reason a person can act on, otherwise `fallback`.
 enum DesktopPolicyFailure {
+    /// The library's own sentence says which rule a policy broke. A bare code such as `not_found` is not one.
     static func message(_ error: Error, fallback: String) -> String {
-        if case let .refusal(status, _, message)? = error as? DesktopAPIError, [400, 404, 409, 422].contains(status) {
+        if case let .refusal(status, _, message)? = error as? DesktopAPIError, [400, 404, 409, 422].contains(status), message.contains(" ") {
             return message
         }
         return DesktopPlainFailure.message(error, fallback: fallback)

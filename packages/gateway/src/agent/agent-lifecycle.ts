@@ -175,6 +175,13 @@ export interface AgentServiceDeps {
   useBrainKnowledgeMode?: AgentKnowledgeMode;
 }
 
+/** The agent routes' own error code, for the one unavailable HTTP backend it covers. */
+function disabledCodeOf(resolved: ResolvedAssignment): "remote_inference_disabled" | undefined {
+  return resolved.kind === "http" && resolved.reasonCode === "remote_inference_disabled"
+    ? resolved.reasonCode
+    : undefined;
+}
+
 /**
  * Resolve a {@link CapabilityRole} to a concrete {@link ChatBackend}, or `null`
  * when the role is unassigned/unresolved. Existing sub-agent callers interpret
@@ -1377,9 +1384,7 @@ export class AgentLifecycle {
     this.routeDeps.disabledReason = agentDisabledReason;
     this.routeDeps.disabledCode = cloudBlockedByEgress
       ? "remote_inference_disabled"
-      : agentResolved.kind === "http"
-        ? agentResolved.reasonCode
-        : undefined;
+      : disabledCodeOf(agentResolved);
     this.routeDeps.agentConfig = {
       backend: inferenceRegistry.resolve("agent").kind,
       enabled: !!agentService,
@@ -1629,9 +1634,7 @@ export class AgentLifecycle {
         resolved.kind === "claude-code") &&
       !resolved.allowRemoteInference
         ? "remote_inference_disabled"
-        : resolved.kind === "http"
-          ? resolved.reasonCode
-          : undefined;
+        : disabledCodeOf(resolved);
     this.routeDeps.agentConfig = {
       backend: resolved.kind,
       enabled: !!newService,

@@ -142,7 +142,7 @@ export class PerformancePanel extends Panel {
     return ui.statusCard({
       name: "memory-usage",
       kind: "ready",
-      title: `Your library is using ${formats.bytes(this.#used)}`,
+      title: `Your library is using ${formats.binaryBytes(this.#used)}`,
       message: `Measured on ${place}.`,
     });
   }

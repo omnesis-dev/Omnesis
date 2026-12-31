@@ -32,6 +32,8 @@ public struct ImageSearchStatus: Decodable, Equatable, Sendable {
     public let failed: Int
     public let bytes: Int64
     public let reason: String?
+    /// Names `reason` when it is one the app says in its own words (`plainReason`).
+    public let reasonCode: String?
     /// Searches still answer from the previous model while the new one reads.
     public let servingPrevious: Bool
 
@@ -45,6 +47,7 @@ public struct ImageSearchStatus: Decodable, Equatable, Sendable {
         failed: Int = 0,
         bytes: Int64 = 0,
         reason: String? = nil,
+        reasonCode: String? = nil,
         servingPrevious: Bool = false
     ) {
         self.state = state
@@ -56,11 +59,12 @@ public struct ImageSearchStatus: Decodable, Equatable, Sendable {
         self.failed = failed
         self.bytes = bytes
         self.reason = reason
+        self.reasonCode = reasonCode
         self.servingPrevious = servingPrevious
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, model, remote, recipient, images, embedded, failed, bytes, reason, servingPrevious
+        case state, model, remote, recipient, images, embedded, failed, bytes, reason, reasonCode, servingPrevious
     }
 
     /// A state this build does not know reads as `unavailable`: the feature is
@@ -76,6 +80,7 @@ public struct ImageSearchStatus: Decodable, Equatable, Sendable {
         failed = try values.decodeIfPresent(Int.self, forKey: .failed) ?? 0
         bytes = try values.decodeIfPresent(Int64.self, forKey: .bytes) ?? 0
         reason = try values.decodeIfPresent(String.self, forKey: .reason)
+        reasonCode = try values.decodeIfPresent(String.self, forKey: .reasonCode)
         servingPrevious = try values.decodeIfPresent(Bool.self, forKey: .servingPrevious) ?? false
     }
 

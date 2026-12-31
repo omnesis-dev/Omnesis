@@ -164,6 +164,15 @@ final class DesktopRestoreBackupFlow {
         }
     }
 
+    /// Drops the backup that was read and makes room for another one.
+    func chooseAnother() {
+        guard !busy, !cancelling, !publicationRequested else { return }
+        Task {
+            await cancel()
+            if slot == nil { begin() }
+        }
+    }
+
     func unlockOrReview() {
         guard let slot, imported, recoveryCode.count <= 512 else { return }
         let code = recoveryCode
@@ -196,13 +205,13 @@ final class DesktopRestoreBackupFlow {
             let connection: DesktopState = try await self.call("connect", params: params)
             self.observeAccountContext(connection)
             guard connection.canOpenLibrary
-            else { throw Self.refusal("Your library did not finish its startup checks. The recovery copy is still available.") }
+            else { throw Self.refusal(Self.unfinished) }
             let status = try await self.currentStatus()
             self.status = status
             let expected: DesktopRestoreStatus.Status = self.outcome?.status == .rolledBack ? .rolledBack : .complete
             guard status.status == expected
             else {
-                throw Self.refusal("The library connected, but restoration has not been verified. Keep the recovery copy and try again.")
+                throw Self.refusal(Self.unfinished)
             }
             self.startupVerified = true
             self.requiresAccount = false
@@ -320,8 +329,10 @@ final class DesktopRestoreBackupFlow {
     private func call<T: Decodable>(_ name: String, params: [String: BridgeValue] = [:]) async throws -> T {
         let value = try await request(name, params)
         do { return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)) }
-        catch { throw Self.refusal("Omnesis returned an unverified backup response. Keep your backup and try again.") }
+        catch { throw Self.refusal("Omnesis couldn’t confirm this step. Keep your backup and try again.") }
     }
+
+    private static let unfinished = "Your library didn’t finish its startup checks. The recovery copy is still there."
 
     private static func refusal(_ message: String) -> DesktopBridgeReplyWaiter.Failure {
         .init(message)

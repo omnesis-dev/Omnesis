@@ -50,7 +50,9 @@ final class StoragePresentationTests: XCTestCase {
             )
         )
         XCTAssertFalse(cancelled.active)
-        XCTAssertTrue(cancelled.outcome.contains("cannot be restored"))
+        XCTAssertFalse(cancelled.finished)
+        XCTAssertEqual(cancelled.title, "Backups")
+        XCTAssertEqual(cancelled.counts, "2 removed, 1 kept for safety")
         let pending = try decoder.decode(
             DesktopStorageSnapshot.CleanupJob.self,
             from: Data(
@@ -58,8 +60,24 @@ final class StoragePresentationTests: XCTestCase {
                     .utf8
             )
         )
-        XCTAssertTrue(pending.outcome.contains("work remains"))
-        XCTAssertFalse(pending.outcome.contains("complete"))
+        XCTAssertFalse(pending.finished)
+        XCTAssertEqual(pending.counts, "2 removed, 1 kept for safety. Some items still have to go.")
+    }
+
+    func testHistoryBeingTrimmedIsReportedAndAnOlderLibraryThatDoesNotSayIsAtRest() throws {
+        func snapshot(_ more: String) throws -> DesktopStorageSnapshot {
+            try JSONDecoder().decode(DesktopStorageSnapshot.self, from: Data(#"""
+            {"pressure":{"state":"normal","usageBytes":1},"policy":{"maxBytes":null},"cleanupJobs":[],"retention":[],
+             "logical":{"sources":[]}\#(more)}
+            """#.utf8))
+        }
+        let older = try snapshot("")
+        XCTAssertFalse(older.trims(sourceId: "mail:maya"))
+        XCTAssertFalse(older.moving)
+        let trimming = try snapshot(#","trimJobs":[{"sourceId":"mail:maya","state":"running"},{"sourceId":"notes:local","state":"completed"}]"#)
+        XCTAssertTrue(trimming.trims(sourceId: "mail:maya"))
+        XCTAssertFalse(trimming.trims(sourceId: "notes:local"))
+        XCTAssertTrue(trimming.moving)
     }
 
     func testStorageAdviceDistinguishesDiskPressureFromQuota() throws {

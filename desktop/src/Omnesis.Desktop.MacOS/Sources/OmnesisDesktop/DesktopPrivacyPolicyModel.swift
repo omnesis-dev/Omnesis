@@ -134,6 +134,23 @@ final class DesktopPrivacyPolicyModel {
         await reloadUsage(context: context)
     }
 
+    /// Follows a policy that changed elsewhere while it is open. A draft is kept, to be compared with the text there is now.
+    func refresh(context: DesktopAPIContext) async {
+        guard let shown = document,
+              let latest = try? await DesktopPolicyClient(context: context).document(familyId),
+              context.isCurrent, document?.revision == shown.revision, latest.revision != shown.revision else { return }
+        let kept = dirty && !draft.utf8.elementsEqual(latest.policy.utf8) ? draft : nil
+        document = latest
+        draft = kept ?? latest.policy
+        DesktopPolicyDrafts.keep(kept.map { DesktopPolicyDraft(text: $0, baseRevision: latest.revision) }, for: familyId)
+        if kept != nil {
+            notice = DesktopPolicyNotice(kind: .warning, message: "The policy changed elsewhere since you began. Your changes are kept. "
+                + "Compare them with the latest version before you save.")
+        }
+        await reloadHistory(context: context)
+        await reloadUsage(context: context)
+    }
+
     /// The catalogue entry and the access overview, read again; the review before saving reads them
     /// fresh so it names who the change reaches now.
     func reloadUsage(context: DesktopAPIContext) async {

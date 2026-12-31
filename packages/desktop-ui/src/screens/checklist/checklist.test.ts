@@ -83,6 +83,28 @@ describe("whether this computer is ready", () => {
     ]);
   });
 
+  it("repeats what became of the account until this computer is ready", async () => {
+    await open(collectingState, { backgroundAtLogin: false, openAtLogin: false });
+    expect(ui.find("account-connected")).toBeUndefined();
+    lifecycle.raise({
+      id: "a",
+      kind: "accountConnect",
+      intent: "create",
+      stage: "done",
+      existingAccount: false,
+    });
+    await ui.settle();
+    app.show("setup");
+    await ui.settle();
+    expect(app.readiness.state).toBe("attention");
+    expect(ui.get("account-connected").props.title).toBe("Connected to your Omnesis account");
+    ui.results.set("readComputer", { openAtLogin: false, backgroundAtLogin: true });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(app.readiness.state).toBe("ready");
+    expect(ui.find("account-connected")).toBeUndefined();
+  });
+
   it("ticks off nothing that was not reported", async () => {
     library.sources = [source("notes")];
     await open(collectingState, { openAtLogin: undefined, sleeps: undefined });
@@ -324,7 +346,7 @@ describe("whether this computer is ready", () => {
     await open();
     expect(app.readiness.state).toBe("checking");
     await pass(ui, 3000);
-    expect(app.readiness.title).toBe("Check your library connection");
+    expect(app.readiness.title).toBe("Couldn’t check your sources");
     expect(app.readiness.requirements).toHaveLength(1);
     down = false;
     await pass(ui, 15_000);
@@ -379,7 +401,7 @@ describe("whether this computer is ready", () => {
       finish();
       await closing;
       await pass(ui, 15_000);
-      expect(app.readiness.title).toBe("Check your library connection");
+      expect(app.readiness.title).toBe("Couldn’t check your sources");
     },
   );
 
@@ -419,6 +441,29 @@ describe("the optional steps", () => {
     await pass(ui, 30_000);
     expect(ui.get("setup-iphone").props.detail).toBe("Connected");
     expect(ui.get("setup-sources").props.status).toEqual({ kind: "ready" });
+  });
+
+  it("say when an assistant has to sign in again, or is about to", async () => {
+    const assistant = (...credentials: object[]) => ({
+      principals: [{ id: "a1", name: "Assistant", grants: [{ id: "g1", credentials }] }],
+    });
+    const expired = { id: "c1", expiresAt: Date.now() - 1000 };
+    library.on("GET", "/admin/access", assistant(expired));
+    await open();
+    expect(ui.get("setup-link").props).toMatchObject({
+      detail: "Needs signing in again",
+      status: { kind: "attention", label: "Needs you" },
+    });
+    library.on("GET", "/admin/access", assistant(expired, { id: "c2", status: "pending" }));
+    await pass(ui, 30_000);
+    expect(ui.get("setup-link").props).toMatchObject({ detail: "Finishing sign-in" });
+    expect(ui.get("setup-link").props.status).toBeUndefined();
+    library.on("GET", "/admin/access", assistant(expired, { id: "c3", status: "active" }));
+    await pass(ui, 30_000);
+    expect(ui.get("setup-link").props).toMatchObject({
+      detail: "Connected",
+      status: { kind: "ready" },
+    });
   });
 
   it("show what is done and lead to what is not", async () => {

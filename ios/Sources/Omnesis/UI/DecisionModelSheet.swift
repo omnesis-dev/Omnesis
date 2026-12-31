@@ -140,7 +140,7 @@ struct DecisionModelSheet: View {
                     valueColor: unavailable && !starts ? Theme.warning : Theme.textSecondary,
                     logo: display.providerId,
                     shield: display.confidential ? .title : nil,
-                    note: unavailable && !starts ? current?.reason.flatMap { $0.isEmpty ? nil : $0 } : nil
+                    note: unavailable && !starts ? current?.plainReason : nil
                 )
                 .hairlineFromEdge()
                 if let target = DecisionModelSetup.currentVerifyTarget(overview) { verifyRows(target) }

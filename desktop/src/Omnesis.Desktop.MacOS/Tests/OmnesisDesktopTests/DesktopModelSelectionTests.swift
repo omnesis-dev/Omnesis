@@ -40,6 +40,45 @@ final class DesktopModelSelectionTests: XCTestCase {
         XCTAssertEqual(DesktopModelSelection.choices(for: "embedder", overview: overview).map(\.id), ["saved-api/embed"])
     }
 
+    /// A page lists what can be used, what can be downloaded, and what is connected without answering.
+    func testEverythingAPageOffers() throws {
+        func server(_ status: String, _ models: [String: [String]], preset: String? = nil) -> BackendStatus {
+            BackendStatus(
+                type: "http", status: status, url: "https://model.example.com", models: models.keys.sorted(), modelRoles: models, preset: preset
+            )
+        }
+        let overview = ModelsOverview(
+            assignmentDisplays: [:], capabilities: [],
+            inference: InferenceOverview(backends: [
+                "away": server("unreachable", [:]), "listed": server("ok", ["chat": ["agent"]]), "unlisted": server("ok", [:]),
+            ], assignments: [:]),
+            catalog: [
+                CatalogEntry(kind: "gguf", id: "here", name: "Here", roles: ["agent"]),
+                CatalogEntry(kind: "gguf", id: "there", name: "There", roles: ["agent"]),
+            ],
+            installed: [ManifestEntry(id: "here")]
+        )
+        let groups = DesktopModelSelection.offered(for: "agent", overview: overview)
+        XCTAssertEqual(Set(groups.map(\.id)), ["local", "listed", "unlisted", "away"])
+        let local = try XCTUnwrap(groups.first { $0.id == "local" })
+        XCTAssertEqual(local.choices.map { $0.download == nil }, [true, false])
+        XCTAssertEqual(local.recommended?.id, "local/here", "What is here comes before what must be downloaded")
+        XCTAssertEqual(groups.filter { !$0.available }.map(\.id), ["away"])
+        let unlisted = try XCTUnwrap(groups.first { $0.id == "unlisted" })
+        XCTAssertFalse(unlisted.onHost)
+        XCTAssertNil(unlisted.named("  "))
+        let named = try XCTUnwrap(unlisted.named(" org/seven "))
+        XCTAssertEqual(named.apply, .assign("unlisted/org/seven"))
+        XCTAssertEqual(named.backend, "unlisted")
+        XCTAssertFalse(named.onHost, "The person is asked before anything is sent there")
+        XCTAssertNil(groups.first { $0.id == "listed" }?.unnamed)
+        XCTAssertFalse(DesktopModelSelection.offered(for: "speech-to-speech", overview: overview).contains { $0.id == "unlisted" })
+        XCTAssertTrue(DesktopAIProviderCatalog.isSilent("away", overview))
+        XCTAssertEqual(
+            DesktopAIProviderCatalog.connectedElsewhere(overview, roleProviders: []).map(\.name), ["away", "listed", "unlisted"]
+        )
+    }
+
     func testWatchJudgeCanOverrideAnIncompatibleAgentWithAnInstalledModel() {
         let judge = CapabilityMeta(role: "watch-judge", title: "Watch judge", description: "", icon: "bot", fallbackRole: "agent")
         let overview = ModelsOverview(

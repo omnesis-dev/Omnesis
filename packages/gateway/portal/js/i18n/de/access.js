@@ -1611,6 +1611,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis hat diese Antwort genehmigt, aber {recipient} hat sie noch nicht erhalten.",
   "access.audit.shared.decisionNeedsReview": "Omnesis hält diese Antwort zurück, bis Sie entscheiden. Nichts wurde geteilt.",
   "access.audit.shared.decisionChecking": "Omnesis prüft diese Antwort noch. Nichts wurde geteilt.",
+  "access.audit.shared.decisionUnwritten": "Die Datenschutzprüfung beginnt, sobald die Antwort geschrieben ist. Nichts wurde geteilt.",
   "access.audit.shared.decisionNoApprovalFlow": "Die Datenschutzprüfung empfahl eine Genehmigung, aber diese Anfrage hat keinen Genehmigungsablauf. Omnesis hat die Antwort nicht geteilt.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "Die Datenschutzprüfung war sich nicht sicher genug, um zu entscheiden, und diese Anfrage hat keinen Genehmigungsablauf. Omnesis hat die Antwort nicht geteilt.",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis konnte dies nicht automatisch prüfen. Nichts wurde geteilt.",

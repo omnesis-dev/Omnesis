@@ -122,5 +122,9 @@ final class UpdatePresentationTests: XCTestCase {
         XCTAssertNotNil(held.heldDetail)
         let idle = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(json.replacingOccurrences(of: "application-replaced", with: "idle").utf8))
         XCTAssertNil(idle.heldTitle)
+        let failed = json.replacingOccurrences(of: "application-replaced", with: "recovery-required")
+        let stopped = try JSONDecoder().decode(DesktopUpdatePresentation.self, from: Data(failed.utf8))
+        XCTAssertEqual(stopped.heldTitle, "The update didn’t finish")
+        XCTAssertEqual(stopped.heldDetail, "Go back to the previous version to keep using your library.")
     }
 }

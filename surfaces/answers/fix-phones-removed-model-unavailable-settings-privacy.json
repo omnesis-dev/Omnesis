@@ -1,6 +1,0 @@
-{
-  "journeys": ["settings/privacy"],
-  "notNeeded": {
-    "portal": "Its question about AI services stands on the Models page and names them there (cloud-inference-consent.js)."
-  }
-}

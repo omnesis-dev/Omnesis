@@ -306,7 +306,7 @@ final class DesktopSignInWaysTests: XCTestCase {
         XCTAssertEqual(spec.text(of: step, with: flow.credentials), "Paste `\(Self.other)`.")
 
         await flow.continueCredentials()
-        XCTAssertEqual(flow.fieldProblems, ["token": "Enter access key."])
+        XCTAssertEqual(flow.fieldProblems, ["token": "Enter the access key."])
         XCTAssertNil(flow.error)
         flow.credentials["token"] = "invented"
         flow.sawCredentialsSteps = true

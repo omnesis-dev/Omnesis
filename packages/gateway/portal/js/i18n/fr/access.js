@@ -1611,6 +1611,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis a approuvé cette réponse, mais {recipient} ne l’a pas encore reçue.",
   "access.audit.shared.decisionNeedsReview": "Omnesis retient cette réponse jusqu’à votre décision. Rien n’a été partagé.",
   "access.audit.shared.decisionChecking": "Omnesis vérifie encore cette réponse. Rien n’a été partagé.",
+  "access.audit.shared.decisionUnwritten": "Le contrôle de confidentialité commence une fois la réponse rédigée. Rien n’a été partagé.",
   "access.audit.shared.decisionNoApprovalFlow": "Le contrôle de confidentialité a recommandé une approbation, mais cette demande n’a pas de circuit d’approbation. Omnesis n’a pas partagé la réponse.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "Le contrôle de confidentialité n’était pas assez sûr pour décider, et cette demande n’a pas de circuit d’approbation. Omnesis n’a pas partagé la réponse.",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis n’a pas pu vérifier cela automatiquement. Rien n’a été partagé.",

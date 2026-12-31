@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources/history"],
+  "notNeeded": {
+    "ios": "The import form is unchanged; the same file also holds the page of recent items, which now says when it could not be read."
+  }
+}

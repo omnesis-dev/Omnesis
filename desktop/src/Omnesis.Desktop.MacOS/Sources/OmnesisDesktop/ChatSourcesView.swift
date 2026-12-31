@@ -20,9 +20,8 @@ struct DesktopChatSourcesView: View {
     let close: (() -> Void)?
 
     var body: some View {
-        let events = AgentTimelineBuilder.buildUnifiedTimeline(
-            byDoc: engine.trailAnnotations.byDoc, records: engine.recordCitations
-        )
+        let annotations = Self.annotations(engine.trailAnnotations, citations: engine.citations)
+        let events = AgentTimelineBuilder.buildUnifiedTimeline(byDoc: annotations.byDoc, records: engine.recordCitations)
         VStack(alignment: .leading, spacing: 0) {
             // Sources the person opened carry a heading and a close button; docked ones stand on their own.
             if let close {
@@ -43,9 +42,10 @@ struct DesktopChatSourcesView: View {
                         .padding(DesktopDesignTokens.Space.regular)
                 } else {
                     AskTimeline(
-                        events: events, annotations: engine.trailAnnotations, accent: artwork.accent, open: open,
+                        events: events, annotations: annotations, accent: artwork.accent, open: open,
                         openSource: { store.open($0) },
-                        context: store.apiContext
+                        context: store.apiContext,
+                        sourceName: { store.sourceIdentity($0).name }
                     )
                         .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)
                         .padding(.leading, DesktopDesignTokens.Space.small)
@@ -56,6 +56,16 @@ struct DesktopChatSourcesView: View {
         }
         .background(DesktopTheme.canvas)
         .documentPictures(for: events.compactMap(\.openedDocumentId), described: true)
+    }
+
+    /// Everything the conversation cites. A Deep Research report names its sources in one list, without a note or a
+    /// quotation for each.
+    static func annotations(_ annotations: AgentTrailAnnotations, citations: [AgentCitation]) -> AgentTrailAnnotations {
+        var byDoc = annotations.byDoc
+        for citation in citations where byDoc[citation.documentId]?.ref == nil {
+            byDoc[citation.documentId, default: AgentDocAnnotations()].ref = citation.ref
+        }
+        return AgentTrailAnnotations(byDoc: byDoc)
     }
 
     private func open(_ event: AgentTrailEvent) {
@@ -90,8 +100,10 @@ struct AskTimeline: View {
     var context: DesktopAPIContext?
     /// The document whose page shows the timeline. Its card stands out and opens nothing.
     var current: String?
-    /// The name a card gives its source, where the page does not name it otherwise.
+    /// The name of an event's source.
     var sourceName: (String) -> String? = { _ in nil }
+    /// Whether each card also shows its source's name, where the page does not name it otherwise.
+    var namesSources = false
     /// What the rail runs over, which shows around each source's icon.
     var backdrop = DesktopTheme.canvas
 
@@ -156,6 +168,7 @@ struct AskTimeline: View {
                             authorColors: authors,
                             current: current != nil && event.openedDocumentId == current,
                             sourceName: event.eventSourceId.flatMap(sourceName),
+                            namesSource: namesSources,
                             open: { open(event) },
                             openSource: openSource
                         )
@@ -225,6 +238,7 @@ private struct AskTimelineCard: View {
     let authorColors: [String: Color]
     let current: Bool
     let sourceName: String?
+    let namesSource: Bool
     let open: () -> Void
     let openSource: (URL) -> Void
 
@@ -241,7 +255,8 @@ private struct AskTimelineCard: View {
             // The open-in-source mark follows the title's last word, on its first line, as on the portal.
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 DesktopTitleWithOpenInSource(
-                    url: AskSourceLink.openable(event.doc?.sourceUrl),
+                    url: DesktopOpenInSourceIcon.url(appUrl: annotations?.ref?.appUrl, sourceUrl: event.doc?.sourceUrl),
+                    sourceName: sourceName,
                     identifier: "chat-document-source-" + (event.doc?.documentId ?? event.eventId),
                     itemTitle: titleText,
                     open: openSource
@@ -255,7 +270,7 @@ private struct AskTimelineCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            let meta = [sourceName, AskTimelineFormat.time(event.at), event.doc == nil ? event.record?.tableDisplayName : nil]
+            let meta = [namesSource ? sourceName : nil, AskTimelineFormat.time(event.at), event.doc == nil ? event.record?.tableDisplayName : nil]
                 .compactMap { $0 }.filter { !$0.isEmpty }
             if !meta.isEmpty {
                 Text(meta.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(DesktopTheme.tertiary)
@@ -322,7 +337,9 @@ private struct AskTimelineCard: View {
                 // The space is kept while the system draws the icon, so the title does not move when it arrives.
                 Group {
                     if let icon = DesktopSystemIcons.shared.image(.fileType(type)) {
+                        // Most file icons are a white sheet: the shadows draw its edge on a light card.
                         Image(nsImage: icon).resizable()
+                            .shadow(color: .black.opacity(0.8), radius: 0.5).shadow(color: .black.opacity(0.4), radius: 0.5)
                     } else {
                         Color.clear
                     }
@@ -345,22 +362,6 @@ private struct AskTimelineCard: View {
         guard let doc = event.doc, ["file", "attachment"].contains(doc.documentType ?? "") else { return nil }
         return doc.mimeType.flatMap { UTType(mimeType: $0) }
             ?? UTType(filenameExtension: (doc.title as NSString).pathExtension)
-    }
-}
-
-/// The link a citation opens in the app it came from, when it has one. As on the portal, any scheme an
-/// app can hand off counts (https, notion, things, message, …) except those that open no source: file,
-/// data, javascript and about.
-enum AskSourceLink {
-    static func openable(_ value: String?) -> URL? {
-        guard let value, !value.isEmpty,
-              value.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value != 0x7F }),
-              let url = URL(string: value), let scheme = url.scheme?.lowercased(),
-              scheme.first?.isLetter == true,
-              !["file", "data", "javascript", "about"].contains(scheme),
-              url.host != nil || !url.path.isEmpty || url.query != nil || url.absoluteString.count > scheme.count + 1
-        else { return nil }
-        return url
     }
 }
 
@@ -508,9 +509,9 @@ enum AskTimelineFormat {
         return "\(format("EEE", date)) · \(format("MMM d, yyyy", date))".uppercased()
     }
 
-    /// "08:00".
-    static func time(_ iso: String?) -> String? {
-        date(iso).map { format("HH:mm", $0) }
+    /// The time of day as this Mac writes it: "08:00" or "8:00 AM".
+    static func time(_ iso: String?, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String? {
+        date(iso)?.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
     }
 
     private static func format(_ pattern: String, _ date: Date) -> String {
