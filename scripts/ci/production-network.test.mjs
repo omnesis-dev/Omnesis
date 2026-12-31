@@ -223,6 +223,20 @@ const EXEMPT = {
   },
 };
 
+describe("the Windows DNS proxy", () => {
+  // A proxy holding the runner's output pipes keeps the isolate step's output open after
+  // it exits; the runner then kills every process tree under the step's stale process id.
+  test("starts without inheriting the step's handles", () => {
+    const windows = readFileSync(
+      join(root, "scripts", "ci", "production-network.windows.ps1"),
+      "utf8",
+    );
+    expect(windows).not.toMatch(/Start-Process[^\n]*-Redirect/u);
+    expect(windows).toContain("$info.UseShellExecute = $true");
+    expect(windows).toMatch(/\$sink = \[Diagnostics\.Process\]::Start\(\$info\)/u);
+  });
+});
+
 describe("test jobs keep off production Omnesis services", () => {
   for (const file of GUARDED_WORKFLOWS) {
     for (const [name, job] of Object.entries(workflow(file).jobs)) {
