@@ -310,6 +310,48 @@ describe("what an item covers", () => {
     expect(item!.transcribed).toBe(true);
   });
 
+  test("a voice clip whose text is only the attachment placeholder counts as sent alone", () => {
+    const doc = render([
+      msg({
+        text: "\uFFFC",
+        attachments: [
+          {
+            filename: "Audio Message.caf",
+            mimeType: "audio/x-caf",
+            filePath: null,
+            totalBytes: 5,
+            transcript: "The rehearsal moved to four",
+            durationSec: 4,
+          },
+        ],
+      }),
+    ]);
+    const [item] = itemsOf(doc);
+    expect(shown(doc, item!)).toBe(`**10:30** ${MAYA}: [Audio, 0:04]: The rehearsal moved to four`);
+    expect(words(doc, item!)).toBe("The rehearsal moved to four");
+    expect(item!.transcribed).toBe(true);
+  });
+
+  test("words typed around an attachment placeholder stay the words", () => {
+    const doc = render([
+      msg({
+        text: "\uFFFCListen to this",
+        attachments: [
+          {
+            filename: "clip.caf",
+            mimeType: "audio/x-caf",
+            filePath: null,
+            totalBytes: 5,
+            transcript: "The spoken part",
+          },
+        ],
+      }),
+    ]);
+    const [item] = itemsOf(doc);
+    expect(words(doc, item!)).toBe("\uFFFCListen to this");
+    expect(item!.transcribed).toBeUndefined();
+  });
+
   test("of two voice clips sent alone, the first transcript is the words", () => {
     const clip = (transcript: string) => ({
       filename: "clip.caf",
