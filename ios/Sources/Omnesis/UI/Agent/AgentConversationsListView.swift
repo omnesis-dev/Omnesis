@@ -250,7 +250,7 @@ extension AgentConversationsList {
             // left edge whether or not the row is unread.
             ZStack {
                 if store.agent.isAnswering(item.sessionId) {
-                    ProgressView().controlSize(.mini).scaleEffect(0.55)
+                    ProgressView().controlSize(.mini).tint(Theme.accent).scaleEffect(0.7)
                 } else if unreadForDisplay(item) {
                     Circle()
                         .fill(Theme.accent)
