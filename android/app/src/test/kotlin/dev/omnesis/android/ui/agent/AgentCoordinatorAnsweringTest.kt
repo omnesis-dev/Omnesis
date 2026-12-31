@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -33,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class AgentCoordinatorAnsweringTest {
+    private val main = UnconfinedTestDispatcher()
     private lateinit var server: MockWebServer
     /** What the gateway says of conv_b: answering, done, or not known. */
     @Volatile private var controls: MockResponse = busy(true)
@@ -40,7 +42,7 @@ class AgentCoordinatorAnsweringTest {
     private val coordinators = mutableListOf<AgentCoordinator>()
 
     @Before fun setUp() {
-        Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+        Dispatchers.setMain(main)
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -95,10 +97,12 @@ class AgentCoordinatorAnsweringTest {
     private fun client() = AgentClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok"))
     private fun eventSource() = AgentEventSource(OkHttpClient(), server.url("/").toString(), "tok")
 
+    /** The time between two checks passes at once; the gateway's answers arrive in their own time. */
     private fun await(timeoutMs: Long = 10_000, predicate: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (predicate()) return true
+            main.scheduler.advanceTimeBy(1_000)
             Thread.sleep(15)
         }
         return predicate()
