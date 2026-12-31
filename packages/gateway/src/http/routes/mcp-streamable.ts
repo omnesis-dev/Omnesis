@@ -110,6 +110,7 @@ import {
 } from "../../access/agent-app-approvals.js";
 import { HOST_IDENTITY_HEADER } from "../../access/host-identity.js";
 import { AnswerTaskFailedError, type AnswerService } from "../../privacy/answer-service.js";
+import { rehydrateAnswerStoreError } from "../../privacy/store.js";
 import { clientIp } from "./admin/internals.js";
 import { answerProviderUnavailable, mapAnswerError } from "./agent.js";
 import type { AppendDirectAuditEventInput } from "../../privacy/store.js";
@@ -1746,7 +1747,22 @@ function firingError(status: number, code: FiringErrorCode): HttpError {
   return new HttpError(status, code, FIRING_ERROR_MESSAGES[code]);
 }
 
+/** The firing boundary commits through its own writer op, which leaves the store's error as a cause. */
+function answerSignInEnded(error: unknown): boolean {
+  const stored =
+    rehydrateAnswerStoreError(error) ??
+    (error instanceof Error ? rehydrateAnswerStoreError(error.cause) : null);
+  return stored?.code === "sign_in_ended";
+}
+
 function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {
+  // An access token lives for minutes and an answer can outlast it. Installed
+  // integrations retry a 5xx with the same request id, which collects the
+  // finished answer, and settle on a 409, so this stays a plain 500 for them.
+  if (answerSignInEnded(error)) {
+    log.info("An Answer was finished but not released: the connection's sign-in ended meanwhile");
+    return new AnswerMcpGatewayError(500, "INTERNAL_ERROR", null, "sign_in_ended");
+  }
   const normalized = mapAnswerError(error);
   const mapped =
     normalized instanceof HttpError
@@ -1762,5 +1778,9 @@ function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {
       : answerProviderUnavailable(error)
         ? "provider_unavailable"
         : undefined;
+  // The caller is told only that the gateway failed, so the reason is kept here.
+  if (mapped.status === 500 && !(error instanceof Error && error.name === "AbortError")) {
+    log.error(`Answer over MCP failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
   return new AnswerMcpGatewayError(mapped.status, mapped.code, detail, failure);
 }

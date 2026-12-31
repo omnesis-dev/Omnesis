@@ -46,6 +46,8 @@ import {
   AnswerTaskInProgressError,
   type AnswerService,
 } from "../../privacy/answer-service.js";
+import { AnswerStoreError, type AppendDirectAuditEventInput } from "../../privacy/store.js";
+import { TaskExecutionError } from "../../scheduler/types.js";
 import { mountMcpStreamableRoutes, type McpStreamableRoutesDeps } from "./mcp-streamable.js";
 import type { Db } from "../../data/types.js";
 import type { AppEnv, PrincipalOAuthAuthContext } from "./types.js";
@@ -56,7 +58,6 @@ import type {
   AccessGrantCapability,
   McpToolInvocationAuditInput,
 } from "../../access/types.js";
-import type { AppendDirectAuditEventInput } from "../../privacy/store.js";
 import type { CorpusAuthorization } from "../../access/corpus-authorization.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { LabEnabled } from "../../agent/lab-tools.js";
@@ -461,6 +462,9 @@ async function connect(
   }
 }
 
+const signInEnded = () =>
+  new AnswerStoreError("sign_in_ended", "MCP authority changed before Answer egress.");
+
 describe("gateway-hosted Streamable HTTP MCP", () => {
   it.each(["2025-11-25", "2026-07-28"] as const)(
     "preserves old Direct search fields over MCP %s while exposing additive graph context",
@@ -844,6 +848,30 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     expect(fixture.recordMcpToolInvocation).toHaveBeenCalledWith(
       expect.objectContaining({ tool: "get_answer_status", requireActiveAuthority: true }),
     );
+  });
+
+  it.each([
+    ["the Answer boundary", () => signInEnded()],
+    ["a firing's boundary", () => new TaskExecutionError("fictional.release", signInEnded())],
+  ])("says a finished answer is kept when the sign-in ended (%s)", async (_name, failure) => {
+    const fixture = appFixture();
+    closeables.push(fixture.runtime);
+    const { client, transport } = await connect(fixture.app, answerToken);
+    closeables.push(client, transport);
+    fixture.recordEgress.mockRejectedValueOnce(failure());
+    const ask = {
+      name: "ask_omnesis",
+      arguments: { question: "What is the fictional answer?", requestId: "outlived-sign-in" },
+    };
+    const refused = await client.callTool(ask);
+    expect(refused.isError).toBe(true);
+    expect(refused._meta?.[ANSWER_ERROR_META_KEY]).toEqual({ status: 500, code: "INTERNAL_ERROR" });
+    expect(JSON.stringify(refused)).toContain("retry with the same requestId");
+    // A connection that was revoked learns neither the answer nor its task.
+    expect(JSON.stringify(refused)).not.toContain("Fictional released answer.");
+    expect(JSON.stringify(refused)).not.toContain("task-test");
+    const collected = await client.callTool(ask);
+    expect(collected.structuredContent).toMatchObject({ answer: "Fictional released answer." });
   });
 
   it("does not release a pending task receipt when authority changed", async () => {
