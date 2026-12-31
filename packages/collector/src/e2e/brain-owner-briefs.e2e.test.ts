@@ -621,17 +621,28 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(third).toContain("loop:" + next);
   expect(third).not.toContain(revised);
   expect(third).not.toContain(draft);
-  async function resume(timeZone: string) {
+  async function resume(timeZone: string, precedingTurn: string) {
+    // The controls can report idle before the completed conversation is
+    // indexed. Isolate the zone transition from those writes. The edit,
+    // completion and opt-out checks still send immediately after a change.
+    const indexed = bench.sql.prepare<[string, string], { id: string }>(
+      "SELECT id FROM documents WHERE external_id=? AND instr(content,?)>0",
+    );
+    await waitFor(
+      "preceding chat turn",
+      () => indexed.get(sessionId, greeting + "? " + precedingTurn) ?? null,
+    );
+    await bench.drainUntilQuiet({ includeUpcoming: false });
     await bench.harness.gatewayJson("/agent/sessions", {
       method: "POST",
       body: JSON.stringify({ resumeFromId: sessionId, timeZone }),
     });
   }
-  await resume("America/Los_Angeles");
+  await resume("America/Los_Angeles", "third");
   const west = await ask("west");
   expect(west).toContain(revised);
   expect(west).not.toContain(later);
-  await resume("UTC");
+  await resume("UTC", "west");
   expect(await ask("home")).toContain(later);
   await update(next, { action: "complete" });
   expect(await ask("fourth")).not.toContain(later);

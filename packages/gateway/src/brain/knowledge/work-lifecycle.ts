@@ -447,6 +447,10 @@ export function prepareDiscoveryTarget(db: Database.Database) {
   };
 }
 
+// Distinguish a stale automatic match from a changed input or lost run.
+// This exception stays inside the writer, including on the worker path.
+class MovedDiscoveryTarget extends KnowledgeStorageError {}
+
 /** Candidate repair edges are durable hints, never evidence or claim support. */
 export function recordKnowledgeDiscoveryTargets(
   db: Database.Database,
@@ -458,10 +462,10 @@ export function recordKnowledgeDiscoveryTargets(
     runFence?: DiscoveryFence;
   },
   now: number,
-): void {
+): void | "reroute" {
   if (input.nodeIds.length > 64 || (input.routes?.length ?? 0) > 16)
     throw new KnowledgeStorageError("claim_invalid", "Too many discovery targets");
-  db.transaction(() => {
+  const record = db.transaction(() => {
     assertDiscoveryFence(db, input.sourceId, input.runFence);
     const revision = prepareKnowledgeEvidenceRevision(db)(input.sourceId);
     if (revision === null || revision !== input.sourceRevision)
@@ -494,20 +498,22 @@ export function recordKnowledgeDiscoveryTargets(
     for (const id of new Set(input.nodeIds)) {
       const target = readTarget(id) ?? materializeKnowledgeOwner(db, id, now, conversionBudget);
       const routes = input.routes?.filter((e) => e.nodeId === id);
-      if (
-        routes &&
-        (pendingRouteReview(db, id) ||
+      if (routes) {
+        if (
           !routes.length ||
           routes.length > 4 ||
-          routes.some((r) => r.reason === "possible_reply" || r.revision !== target?.revision))
-      )
-        throw new KnowledgeStorageError("revision_conflict", "Reconciliation target changed");
+          routes.some((r) => r.reason === "possible_reply")
+        )
+          throw new KnowledgeStorageError("revision_conflict", "Invalid reconciliation selection");
+        if (pendingRouteReview(db, id) || routes.some((r) => r.revision !== target?.revision))
+          throw new MovedDiscoveryTarget("revision_conflict", "Reconciliation target changed");
+      }
       if (!target || target.canonicalFields.withdrawn === true)
-        throw new KnowledgeStorageError("reference_invalid", "Discovery target is not available");
+        throw new MovedDiscoveryTarget("reference_invalid", "Discovery target is not available");
       if (target.kind === "doc_annotation" || target.kind === "person_annotation") {
         const owner = readKnowledgeOwner(db, target.kind, target.ownerId ?? id);
         if (owner.canonicalFields.invalidatedAt != null)
-          throw new KnowledgeStorageError(
+          throw new MovedDiscoveryTarget(
             "reference_invalid",
             "Discovery target annotation is inactive; use its active replacement",
           );
@@ -528,7 +534,15 @@ export function recordKnowledgeDiscoveryTargets(
           );
       }
     }
-  })();
+  });
+  try {
+    record();
+  } catch (error) {
+    // Roll back the whole selection before inviting a fresh reader match.
+    // Explicitly chosen targets, source versions and ownership remain strict.
+    if (input.runFence && input.routes && error instanceof MovedDiscoveryTarget) return "reroute";
+    throw error;
+  }
 }
 
 /** Reconcile queued identities under the writer lock before claiming a bounded plan. */

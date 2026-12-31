@@ -576,6 +576,91 @@ describe("knowledge coordinator", () => {
     },
   );
 
+  it.each([
+    ["initial", 1],
+    ["delivery", 1],
+    ["completion", 1],
+    ["churn", 2],
+    ["resumed", 4],
+    ["lost owner", 0],
+  ] as const)(
+    "rematches a moved question before saving automatic targets (%s)",
+    async (phase, edits) => {
+      const proposal = "The Halcyon workshop booking HAL482 is pending.";
+      const sourceId = "HAL482-workshop";
+      source("proposal", "p1", proposal);
+      await wiki("halcyon-workshop", "source:proposal", proposal);
+      db.exec("DELETE FROM knowledge_changes");
+      source(sourceId, "reply", "Confirmed.");
+      await engine.tick();
+      const batch = batchFor(sourceId);
+      settings.knowledge.maxFrontierNodes = 1;
+      score = 0;
+      const next = (preflight = true) => engine.next(batch.id, batch.runId, { preflight });
+      const initial =
+        phase === "delivery" || phase === "completion" || phase === "resumed"
+          ? (await next()).items[0]!
+          : undefined;
+      const before = decisions;
+      const write = writeGate["knowledge.discoveryTargets"];
+      let revision = 1;
+      const edit = () =>
+        service.save({
+          id: "halcyon-workshop",
+          kind: "wiki",
+          title: `Halcyon workshop, draft ${revision + 1}`,
+          markdown: `<claim id="fact" refs="source:proposal">${proposal}</claim>`,
+          expectedRevision: revision++,
+          inputVersions: { "source:proposal": "p1" },
+        });
+      let remaining = edits;
+      const save = vi
+        .spyOn(writeGate, "knowledge.discoveryTargets")
+        .mockImplementation(async (input, at) => {
+          if (phase === "lost owner") {
+            db.prepare("UPDATE knowledge_batches SET run_id='replacement' WHERE id=?").run(
+              batch.id,
+            );
+          } else if (remaining > 0) {
+            remaining--;
+            await edit();
+          }
+          return write(input, at);
+        });
+      if (phase === "lost owner") {
+        await expect(next()).rejects.toThrow(/no longer active or owned/);
+        expect(save).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (phase === "completion") {
+        await edit(); // Invalidate the receipt, then edit once more during the fresh read.
+        await engine.completeSource(batch.id, batch.runId, initial!.id, initial!.inputFingerprint);
+      } else {
+        const view = await next(phase !== "delivery" && phase !== "resumed");
+        if (phase === "churn") {
+          expect(knowledgeFrontierPreflight(view)).toBe("defer");
+          expect(save).toHaveBeenCalledTimes(2);
+          expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+          expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
+          expect((await next()).items[0]?.source?.id).toBe(sourceId);
+        } else if (phase === "resumed") {
+          expect(view.items).toEqual([]);
+          expect(knowledgeFrontierPreflight(await next())).toBe("defer");
+          expect(save).toHaveBeenCalledTimes(4);
+          expect(listKnowledgeFrontier(db, batch.id)[0]?.attempts).toBe(0);
+          expect((await next()).items[0]?.source?.id).toBe(sourceId);
+        } else {
+          expect(view.items[0]?.source?.id).toBe(sourceId);
+        }
+      }
+      expect(save).toHaveBeenCalledTimes(edits + 1);
+      expect(decisions).toBe(before);
+      expect(db.prepare("SELECT node_revision FROM knowledge_routing_hints").all()).toEqual([
+        { node_revision: revision },
+      ]);
+    },
+  );
+
   it("reselects cues after an exclusion changes while the read is in flight", async () => {
     const title = "Halcyon workshop HAL482.";
     source("request", "r1", title);

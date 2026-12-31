@@ -24,6 +24,7 @@ import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
 import { matchWorldChanges } from "./world-routing.js";
 import { queryPlan, recordStatements } from "./test-utils.js";
 import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
+import { knowledgeWriterHandlers } from "./writer.js";
 
 let db: Database.Database;
 beforeEach(() => {
@@ -110,43 +111,74 @@ it("fences hidden inputs, exclusions, code collisions, withdrawn pages and obsol
   expect(matchWorldChanges(db, input)).toEqual([]);
 });
 it.each([
-  ["page edit", /target changed/],
+  ["page edit", /target changed/, "reroute"],
   [
     "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}' WHERE id='peer'",
     /not available/,
+    "reroute",
   ],
-  ["INSERT INTO knowledge_node_tombstones VALUES('peer',1)", /target changed/],
+  ["INSERT INTO knowledge_node_tombstones VALUES('peer',1)", /target changed/, "reroute"],
   [
     "INSERT INTO knowledge_cascade_jobs(kind,target_kind,target_id,revision,created_at) VALUES('purge','node','peer','1',1)",
     /target changed/,
+    "reroute",
   ],
-  ["UPDATE documents SET content_hash='changed' WHERE id='mail'", /source changed/],
+  ["UPDATE documents SET content_hash='changed' WHERE id='mail'", /source changed/, "reject"],
   [
     "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('mail','new',0,4,1)",
     /source changed/,
+    "reject",
   ],
   [
     "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fiction:1')",
     /source changed/,
+    "reject",
   ],
-] as const)("rolls back the full discovery selection after a concurrent %s", (change, error) => {
-  seed();
-  seed("peer");
-  index();
-  const routes = matchWorldChanges(db, input);
-  expect(routes).toHaveLength(2);
-  if (change === "page edit") seed("peer", "Other key", "GH522", 1);
-  else db.exec(change);
-  expect(() =>
-    recordKnowledgeDiscoveryTargets(
-      db,
-      { sourceId: "mail", sourceRevision: "new", nodeIds: ["case", "peer"], routes },
-      4,
-    ),
-  ).toThrow(error);
-  expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
-  expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
-});
+] as const)(
+  "rolls back the full discovery selection after a concurrent %s",
+  (change, error, outcome) => {
+    seed();
+    seed("peer");
+    index();
+    const routes = matchWorldChanges(db, input);
+    expect(routes).toHaveLength(2);
+    if (change === "page edit") seed("peer", "Other key", "GH522", 1);
+    else db.exec(change);
+    expect(() =>
+      recordKnowledgeDiscoveryTargets(
+        db,
+        { sourceId: "mail", sourceRevision: "new", nodeIds: ["case", "peer"], routes },
+        4,
+      ),
+    ).toThrow(error);
+    db.exec(`INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+    VALUES('batch','run','fp','immediate','running',1,1)`);
+    const write = knowledgeWriterHandlers["knowledge.discoveryTargets"];
+    const selection = {
+      sourceId: "mail",
+      sourceRevision: "new",
+      nodeIds: ["case", "peer"],
+      routes,
+      runFence: { batchId: "batch", runId: "run" },
+    };
+    if (outcome === "reject") {
+      expect(() => write(db, selection, 4)).toThrow(error);
+    } else {
+      // Worker calls must see a cloneable retry signal after rollback, even
+      // when the first page still matched and was tentatively written.
+      expect(write(db, selection, 4)).toBe("reroute");
+      expect(() =>
+        write(
+          db,
+          { ...selection, runFence: { ...selection.runFence, offeredFingerprint: "lost" } },
+          4,
+        ),
+      ).toThrow(/no longer offered/);
+    }
+    expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
+    expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+  },
+);
 it("normalizes width variants, segments scripts and limits unique terms", () => {
   expect(cueTerms("ＧＨ７２３ GH723 確認")).toEqual(["gh723", "確認"]);
   expect(cueTerms(Array.from({ length: 512 }, (_, i) => "term" + i).join(" "))).toHaveLength(64);

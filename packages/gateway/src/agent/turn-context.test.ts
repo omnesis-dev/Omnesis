@@ -629,6 +629,33 @@ it("saves the last full reads while the background writer keeps committing", asy
   expect(read).toHaveBeenCalledTimes(4);
 });
 
+it("reserves the last read across two writes spaced farther apart than one sample", async () => {
+  vi.useFakeTimers();
+  const { state, reads, read } = orientationFixture();
+  const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  state.version++;
+  // The first three reads collide. One quiet interval would spend the
+  // fourth on another queued edit while most of the budget remains.
+  const collide = async () => {
+    state.version++;
+    return "private orientation turn";
+  };
+  read
+    .mockImplementationOnce(collide)
+    .mockImplementationOnce(collide)
+    .mockImplementationOnce(collide);
+  const pending = context.refresh!();
+  await vi.advanceTimersByTimeAsync(18);
+  expect(read).toHaveBeenCalledTimes(4); // Initial view and three collisions.
+  state.version++;
+  await vi.advanceTimersByTimeAsync(32);
+  await pending;
+  expect(read).toHaveBeenCalledTimes(5);
+  expect(context.systemPromptSection).toContain("private orientation turn");
+});
+
 it("gives up without a third worker read when no two stamps agree", async () => {
   vi.useFakeTimers();
   const { state, reads, read } = orientationFixture();
@@ -1378,6 +1405,113 @@ it.each(["profile", "overview"] as const)(
     expect(included()).toBe(false);
     state.erasures++;
     expect(omitted()).toBe(false);
+  },
+);
+
+it.each(["unchanged", "edit", "erasure"] as const)(
+  "checks the overview after a write during profile refresh (%s)",
+  async (change) => {
+    const { reads, state, read } = orientationFixture();
+    let journal = "a";
+    reads.contextDispatchStamp = () => journal;
+    reads.profileSection = async () => {
+      if (journal === "b") {
+        state.version++;
+        if (change === "edit") read.mockResolvedValue("new overview");
+        if (change === "erasure") state.erasures++;
+      }
+      return "personal fact";
+    };
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    expect(context.systemPromptSection).toContain("private orientation draft");
+    journal = "b";
+    await context.refresh?.();
+    if (change === "unchanged") {
+      expect(context.systemPromptSection).toContain("private orientation draft");
+      expect(context.systemPromptSection).toContain("personal fact");
+    } else {
+      expect(context.systemPromptSection).not.toContain("orientation");
+      expect(context.systemPromptSection).not.toContain("new overview");
+    }
+  },
+);
+
+it.each(["same", "changed proof"] as const)(
+  "shares one refresh deadline without letting a stalled profile starve the brief (%s)",
+  async (change) => {
+    vi.useFakeTimers();
+    const { reads, read, state } = orientationFixture();
+    reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+    reads.contextDispatchStamp = reads.ownerOrientation!.dispatchStamp;
+    const brief = {
+      text: "Today's plan",
+      highlights: "",
+      candidates: [],
+      validUntil: state.clock + 1000,
+    };
+    read.mockResolvedValue(brief);
+    const slow = Promise.withResolvers<string>();
+    reads.profileSection = vi
+      .fn()
+      .mockResolvedValueOnce("personal fact")
+      .mockReturnValue(slow.promise);
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    state.version++;
+    if (change === "changed proof")
+      read.mockResolvedValue({ ...brief, validUntil: state.clock + 500 });
+    const refreshed = vi.fn();
+    const pending = context.refresh!().then(refreshed);
+    await vi.advanceTimersByTimeAsync(199);
+    expect(refreshed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    await pending;
+    expect(read).toHaveBeenCalledTimes(2);
+    slow.resolve("personal fact");
+    await context.refresh!();
+    expect(context.systemPromptSection).not.toContain("personal fact");
+    expect(context.systemPromptSection?.includes(brief.text)).toBe(change === "same");
+  },
+);
+
+it.each([2, 3])(
+  "shares four overview reads across a late profile write after %i collisions",
+  async (collisions) => {
+    vi.useFakeTimers();
+    const { reads, read, state } = orientationFixture();
+    let journal = "a";
+    reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+    reads.contextDispatchStamp = () => journal;
+    const profile = Promise.withResolvers<string>();
+    reads.profileSection = () =>
+      journal === "b" ? profile.promise : Promise.resolve("personal fact");
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    state.version++;
+    journal = "b";
+    for (let i = 0; i < collisions; i++) {
+      read.mockImplementationOnce(async () => {
+        state.version++;
+        return "private orientation draft";
+      });
+    }
+    const pending = context.refresh!();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(read).toHaveBeenCalledTimes(collisions + 2);
+    state.version++;
+    profile.resolve("personal fact");
+    await vi.advanceTimersByTimeAsync(40);
+    await pending;
+    expect(read).toHaveBeenCalledTimes(5); // Initial view and four checks.
+    expect(context.systemPromptSection?.includes("private orientation draft")).toBe(
+      collisions === 2,
+    );
+    expect(context.systemPromptSection).toContain("personal fact");
   },
 );
 

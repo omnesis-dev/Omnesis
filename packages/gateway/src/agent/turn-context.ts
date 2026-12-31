@@ -17,6 +17,7 @@ import type { DispatchGuard, SendOptions, ToolCaller } from "@omnesis/agent";
 
 const log = createLogger("gateway").child("agent:turn-context");
 const TURN_CONTEXT_MS = 200;
+const orientationBudget = () => ({ reads: 0, samples: 0 });
 
 interface OwnerOrientation {
   originalFence?: OriginalFence;
@@ -214,33 +215,43 @@ export async function prepareOrientation(
   };
   // Usage, history and task projections can commit in a short burst.
   // Ordinary reads sample the version counter after two collisions. A
-  // journal change during dispatch already signals a competing write, so
+  // refresh against a live journal already signals a competing write, so
   // wait for a quiet interval first. Both require a stable version across
   // the full worker read, even if the returned text is byte-identical.
-  const stable = async (at: number, stop: AbortSignal, expected?: string, mode?: "dispatch") => {
+  const stable = async (
+    at: number,
+    stop: AbortSignal,
+    expected?: string,
+    mode?: "dispatch",
+    budget = orientationBudget(),
+  ) => {
     if (stop.aborted) return;
     const expired = new Promise<undefined>((resolve) =>
       stop.addEventListener("abort", () => resolve(undefined), { once: true }),
     );
     // At most 128 ms of settling across the entire check. The outer
     // deadline also counts worker time and cancellation wins every race.
-    let samplesLeft = 16;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    while (budget.reads < 4) {
       if (stop.aborted || !permitted()) return;
       let version = source.dataVersion();
       if (!Number.isSafeInteger(version) || version < 0) return;
-      if (mode === "dispatch" || attempt >= 2) {
-        for (;;) {
-          if (samplesLeft === 0) return;
-          samplesLeft--;
+      if (mode === "dispatch" || budget.reads >= 2) {
+        // One short gap between commits can fool the first sample. Save
+        // the last worker read for two consecutive quiet intervals, still
+        // inside the original sample, read and wall-clock budgets.
+        let quiet = 0;
+        while (quiet < (budget.reads === 3 ? 2 : 1)) {
+          if (budget.samples >= 16) return;
+          budget.samples++;
           await Promise.race([new Promise<void>((resolve) => setTimeout(resolve, 8)), expired]);
           if (stop.aborted || !permitted()) return;
           const current = source.dataVersion();
           if (!Number.isSafeInteger(current) || current < 0) return;
-          if (current === version) break;
+          quiet = current === version ? quiet + 1 : 0;
           version = current;
         }
       }
+      budget.reads++;
       const snapshot = await Promise.race([capture(at, stop, expected), expired]);
       const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
       if (stop.aborted || !permitted() || (expected !== undefined && section !== expected)) return;
@@ -293,7 +304,7 @@ export async function prepareOrientation(
     // revoke it on token accounting. Reopening still checks the exact
     // selected source revisions as well as this generation.
     selected: (now: number, scope?: "inherited") => active(now, true, scope),
-    async refresh(now: number, dispatchDeadline?: AbortSignal) {
+    async refresh(now: number, stop: AbortSignal, budget = orientationBudget()) {
       // Only the originally admitted text may return. Once a recheck
       // fails, keep this private section out of every later dispatch.
       try {
@@ -304,13 +315,12 @@ export async function prepareOrientation(
         }
         if (version === source.dataVersion()) return;
         withdrawn = true;
-        const stop =
-          dispatchDeadline ?? AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
         const verified = await stable(
           now,
           stop,
           section,
-          dispatchDeadline ? "dispatch" : undefined,
+          dispatch !== undefined ? "dispatch" : undefined,
+          budget,
         );
         // A review can withdraw a whole proof or one optional body
         // without changing any of the words in the brief. Recheck
@@ -508,11 +518,22 @@ export function prepareTurnContext(
         refresh:
           overview || facts || modelNote
             ? async () => {
-                await Promise.all([
-                  overview?.refresh((clock ?? Date.now)()),
-                  facts?.refresh(),
-                  modelNote?.refresh(),
-                ]);
+                // A slow profile must not starve an already stale overview.
+                // If a write landed during either auxiliary read, check
+                // again within the same deadline and worker read budget.
+                const deadline = turnDeadline(signal);
+                const budget = orientationBudget();
+                const check = () => overview?.refresh((clock ?? Date.now)(), deadline.stop, budget);
+                try {
+                  await Promise.all([
+                    check(),
+                    facts?.refresh(deadline.stop),
+                    modelNote?.refresh(deadline.stop),
+                  ]);
+                  if (facts || modelNote) await check();
+                } finally {
+                  deadline.clear();
+                }
               }
             : undefined,
         confirmInherited:

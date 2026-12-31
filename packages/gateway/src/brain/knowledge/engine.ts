@@ -345,8 +345,8 @@ export class KnowledgeEngine {
     const matches = await scope.matchChanges(sourceId, revision);
     if (!scope.current()) return null;
     const required = matches.filter((m) => m.reason !== "possible_reply");
-    if (required.length)
-      await this.deps.writeGate["knowledge.discoveryTargets"](
+    if (required.length) {
+      const result = await this.deps.writeGate["knowledge.discoveryTargets"](
         {
           runFence: { batchId, runId, offeredFingerprint },
           sourceId,
@@ -356,6 +356,8 @@ export class KnowledgeEngine {
         },
         this.deps.clock(),
       );
+      if (result === "reroute") return result;
+    }
     return { matches, ticket, scope };
   }
   /** A stored node as the Brain reads it in a frontier offer. */
@@ -757,6 +759,7 @@ export class KnowledgeEngine {
       const depth = Math.min(...unresolved.map((item) => item.depth));
       const offered: KnowledgeFrontierView["items"] = [];
       let held = false;
+      let waitingForTarget = false;
       let offeredSources = 0;
       let remainingChars =
         cfg.maxFrontierChars - JSON.stringify({ batchId, done: false, items: [] }).length;
@@ -866,6 +869,30 @@ export class KnowledgeEngine {
         let routing:
           | { matches: ReconciliationMatch[]; scope: DiscoveryScope; ticket: string | null }
           | undefined;
+        // A page or task can move between matching and saving. Refresh the
+        // whole selection once, before calling a model or counting an offer.
+        let rematched = false;
+        const route = async (id: string, scope: DiscoveryScope) => {
+          const match = () =>
+            this.routeSource(
+              batchId,
+              runId,
+              id,
+              String(item.inputVersions[item.nodeId]),
+              scope,
+              item.status === "offered" ? item.inputFingerprint : undefined,
+            );
+          let result = await match();
+          if (result === "reroute" && !rematched) {
+            rematched = true;
+            result = await match();
+          }
+          if (result === "reroute") {
+            waitingForTarget = true;
+            this.offers.delete(item.nodeId);
+          }
+          return result;
+        };
         if (item.status !== "offered") {
           const scope = captureDiscoveryScope(this.deps);
           const sourceId = item.nodeId.startsWith("source:") ? item.nodeId.slice(7) : null;
@@ -918,11 +945,10 @@ export class KnowledgeEngine {
           // Reconcile a possible answer before the low-information classifier.
           // Persist the ordinary discovery edge so a crash or model omission
           // cannot silently drop it. Only the agent can decide its meaning.
-          const route = (id: string) =>
-            this.routeSource(batchId, runId, id, String(item.inputVersions[item.nodeId]), scope);
           let ticket: string | null = null;
           if (source) {
-            const result = await route(source.id);
+            const result = await route(source.id, scope);
+            if (result === "reroute") continue;
             if (!result) {
               progressed = true;
               continue;
@@ -1060,7 +1086,8 @@ export class KnowledgeEngine {
               progressed = true;
               continue;
             }
-            const retry = await route(source.id);
+            const retry = await route(source.id, scope);
+            if (retry === "reroute") continue;
             if (
               !retry ||
               !scope.current() ||
@@ -1097,16 +1124,11 @@ export class KnowledgeEngine {
           });
         // Preflight screens the input without showing it to the model.
         // A new page can turn a weak lead into a required repair while the
-        // run waits. Persist those new obligations on delivery and resume.
-        if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:")) {
-          const fresh = await this.routeSource(
-            batchId,
-            runId,
-            item.nodeId.slice(7),
-            String(item.inputVersions[item.nodeId]),
-            captureDiscoveryScope(this.deps),
-            item.inputFingerprint,
-          );
+        // run waits. Persist those new obligations on delivery and resume,
+        // including before a suspended run starts another model turn.
+        if (item.status === "offered" && item.nodeId.startsWith("source:")) {
+          const fresh = await route(item.nodeId.slice(7), captureDiscoveryScope(this.deps));
+          if (fresh === "reroute") continue;
           routing = fresh ?? undefined;
         }
         const excerpt = item.nodeId.startsWith("source:")
@@ -1263,6 +1285,9 @@ export class KnowledgeEngine {
         };
       }
       if (offered.length) return { batchId, done: false, items: offered };
+      // Let the drainer defer and refund this preflight. An immediate
+      // continuation here would spin on a target still under review.
+      if (waitingForTarget) return { batchId, done: false, items: [] };
     }
     return { batchId, done: false, items: [], ...(progressed ? { continuation: true } : {}) };
   }
@@ -1497,7 +1522,7 @@ export class KnowledgeEngine {
           scope,
           inputFingerprint,
         );
-        if (!result || result.ticket === null || !scope.current()) continue;
+        if (!result || result === "reroute" || result.ticket === null || !scope.current()) continue;
         gate = {
           cueTicket: result.ticket,
           tasksEnabled: scope.tasks,

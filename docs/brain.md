@@ -890,6 +890,13 @@ the source declaration, draft status and split status again, even if
 the message had no parent. These can change while the document revision
 stays the same. The writer reads only metadata for this check.
 
+When a page or task changes between a match and the write, the writer
+rolls back all the matches in that selection. Before presenting a source,
+the engine can repeat the lookup once without repeating a model decision.
+If the target keeps changing, other ready items can proceed and the source
+waits for a later pass. A changed source or a run that no longer owns the
+work still fails its own check.
+
 The same checks protect a source the agent reviewed. A page can appear after
 the first lookup or even while the agent is reading the reply. On delivery
 the coordinator records any newly required claim reviews. It keeps the lookup
@@ -1779,7 +1786,10 @@ permissions across reads. The gateway rechecks the day, permissions and
 data generation before handing over context. The reader shares compiled
 queries only for the duration of a single synchronous walk. After a tool
 call or a wait, a changed database generation allows up to 200 ms to
-confirm an identical view. A changed or unverifiable view stays out for
+confirm an identical view. The gateway checks the profile, page suggestions
+and overview in parallel. It checks the overview version again afterward
+to catch a write during either of the other checks. All share the deadline.
+A changed or unverifiable view stays out for
 the remainder of that turn. It can omit highlights under load. A provider already handling an accepted message
 controls any further internal requests. Background work, integrations and
 unattended openings do not receive the two lists. Turning off the Brain
@@ -1882,8 +1892,10 @@ extend the deadline for choosing a highlight.
 
 An unrelated write can change the database version while the agent checks
 a highlight. After two interrupted reads the gateway briefly samples that
-version before spending another full read. Each check still has 200 ms and
-at most four reads. The version must stay stable for a full read. Each background
+version before spending another full read. When refreshing a view with a
+live journal, it starts sampling on the first interruption. It reserves
+the fourth read for two consecutive quiet intervals. Each check still has
+200 ms and at most four reads. The version must stay stable for a full read. Each background
 batch that changes links invalidates the graph snapshot in the same
 transaction, including when it yields partway through an original.
 Finishing a scan without changing links leaves the snapshot current.
