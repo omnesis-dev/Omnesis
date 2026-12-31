@@ -10,28 +10,32 @@ import SwiftUI
 struct OutsideAIServicesSection: View {
     /// What the gateway last said.
     let allowed: Bool
-    /// Whether allowing them sends anything, so that it is asked about first.
-    let inUse: Bool
+    /// Who receives information once they are allowed, so that it is asked about first.
+    let services: [String]
     let onChange: (Bool) async throws -> Void
 
     /// The choice shown until the gateway reports it.
     @State private var chosen: Bool?
     @State private var saving = false
-    @State private var asking = false
+    @State private var asking: Bool
     @State private var failed: Bool
 
-    init(allowed: Bool, inUse: Bool, previewFailed: Bool = false, onChange: @escaping (Bool) async throws -> Void) {
+    init(
+        allowed: Bool, services: [String], previewFailed: Bool = false, previewAsking: Bool = false,
+        onChange: @escaping (Bool) async throws -> Void
+    ) {
         self.allowed = allowed
-        self.inUse = inUse
+        self.services = services
         self.onChange = onChange
         _failed = State(initialValue: previewFailed)
+        _asking = State(initialValue: previewAsking)
     }
 
     var body: some View {
         let shown = chosen ?? allowed
         Section {
             Toggle(isOn: Binding(get: { shown }, set: { allow in
-                if allow, inUse { asking = true } else { save(allow) }
+                if allow, !services.isEmpty { asking = true } else { save(allow) }
             })) {
                 GroupedRow(
                     title: String(localized: "Use AI services outside your library’s computer"),
@@ -57,7 +61,7 @@ struct OutsideAIServicesSection: View {
             Button(String(localized: "Cancel"), role: .cancel) {}
             Button(String(localized: "Allow")) { save(true) }
         } message: {
-            Text(String(localized: "The AI services you chose will receive what their work needs from your library."))
+            Text(ModelsOverview.outsideServicesQuestion(services))
         }
     }
 
@@ -82,8 +86,8 @@ struct OutsideAIServicesSection: View {
 @available(iOS 17.0, *)
 #Preview("Outside AI services") {
     Form {
-        OutsideAIServicesSection(allowed: true, inUse: true) { _ in }
-        OutsideAIServicesSection(allowed: false, inUse: true, previewFailed: true) { _ in }
+        OutsideAIServicesSection(allowed: true, services: ["OpenAI"]) { _ in }
+        OutsideAIServicesSection(allowed: false, services: ["OpenAI"], previewFailed: true) { _ in }
     }
     .groupedPage()
 }

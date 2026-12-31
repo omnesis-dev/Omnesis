@@ -2636,7 +2636,8 @@
     <string name="outside_ai_section">Servizi di IA esterni</string>
     <string name="outside_ai_footer">La ricerca funziona senza alcun servizio di IA.</string>
     <string name="outside_ai_confirm_title">Inviare informazioni a servizi di IA?</string>
-    <string name="outside_ai_confirm_message">I servizi di IA che hai scelto riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
+    <string name="outside_ai_confirm_one">%1$s riceverà dalla tua libreria ciò che serve al suo lavoro.</string>
+    <string name="outside_ai_confirm_many">%1$s riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
     <string name="outside_ai_allow">Consenti</string>
     <string name="outside_ai_save_failed">Omnesis non è riuscito a salvare questa scelta. Riprova.</string>
 </resources>
