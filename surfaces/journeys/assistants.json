@@ -30,7 +30,9 @@
     "macos": [
       "OmnesisDesktop/Assistant*.swift",
       "OmnesisDesktop/Connections*.swift",
+      "OmnesisDesktop/DesktopAgentJoin.swift",
       "OmnesisDesktop/DesktopAssistant*.swift",
+      "OmnesisDesktop/DesktopConnectionChoice.swift",
       "OmnesisDesktop/DesktopGrantDraft.swift"
     ],
     "linux-windows": ["screens/assistants/"]
@@ -101,6 +103,7 @@
         "macos": [
           "OmnesisDesktop/DesktopAccessLevels.swift",
           "OmnesisDesktop/DesktopFilterClient.swift",
+          "OmnesisDesktop/DesktopLevelReview.swift",
           "OmnesisDesktop/DesktopSourceFilter*.swift"
         ],
         "linux-windows": [
