@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/photos"],
-  "notNeeded": {
-    "ios": "The iPhone app already saves its place every 50 photos, within a time limit, and reads photos at 1024 pixels (PhotosSource.swift, PHPhotoLibraryReader.swift)"
-  }
-}
