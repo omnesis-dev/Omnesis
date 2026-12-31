@@ -136,6 +136,39 @@ test("the real HTTP verification seam classifies401 but not other refusal status
   }
 });
 
+test.each([
+  { answers: [502, 200], accepted: true },
+  { answers: [503, 503, 200], accepted: false },
+  { answers: [403, 200], accepted: false },
+  { answers: [502, 401, 200], accepted: false },
+])(
+  "the connection check asks once more only when the library was not reached: $answers",
+  async (c) => {
+    let asked = 0;
+    const server = createServer((_request, response) => {
+      response.writeHead(c.answers[asked++]!);
+      response.end(JSON.stringify({ deviceId: old.deviceId }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("No fixture address");
+      const check = desktopCoordinatorDefaults.verifyTransport(
+        { url: `http://127.0.0.1:${address.port}`, close: async () => {} },
+        old,
+        new AbortController().signal,
+      );
+      if (c.accepted) await check;
+      else await expect(check).rejects.toThrow();
+      expect(asked).toBe(c.answers[0] === 403 ? 1 : 2);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  },
+);
+
 test("approved repair pins the saved home and interactive key and publishes that role only", async () => {
   const f = fixture();
   await f.run();
