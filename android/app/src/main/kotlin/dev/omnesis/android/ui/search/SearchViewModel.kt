@@ -45,6 +45,8 @@ class SearchViewModel @Inject constructor(
              * question, so that still clears to [Loading].
              */
             val refreshing: Boolean = false,
+            /** How to ask for more; null for results that are all there is. */
+            val paging: SearchPaging? = null,
         ) : Status
 
         data class Failed(val message: String) : Status
@@ -125,6 +127,7 @@ class SearchViewModel @Inject constructor(
         val previous = s.status
         val isRerun = previous is Status.Results && trimmed == s.lastQuery && imagesOnly == s.imagesOnly
         val generation = resultFence.begin()
+        val limit = if (imagesOnly) MOST_IMAGE_MATCHES else SearchPaging.PAGE
         _state.update {
             it.copy(
                 status = if (isRerun) {
@@ -141,7 +144,7 @@ class SearchViewModel @Inject constructor(
             runCatching {
                 session.requireSession().search.search(
                     text = trimmed,
-                    limit = if (imagesOnly) MOST_IMAGE_MATCHES else 30,
+                    limit = limit,
                     verbose = true,
                     graphContext = true,
                     imagesOnly = imagesOnly,
@@ -149,13 +152,43 @@ class SearchViewModel @Inject constructor(
             }.fold(
                 onSuccess = { resp ->
                     if (!resultFence.isCurrent(generation)) return@fold
+                    val paging = SearchPaging(generation, trimmed, imagesOnly, complete = resp.results.size < limit)
                     _state.update {
-                        it.copy(status = Status.Results(resp.results, resp.timing?.totalMs, resp))
+                        it.copy(status = Status.Results(resp.results, resp.timing?.totalMs, resp, paging = paging))
                     }
                 },
                 onFailure = { e ->
                     if (!resultFence.isCurrent(generation)) return@fold
                     _state.update { it.copy(status = Status.Failed(classifyGatewayError(e))) }
+                },
+            )
+        }
+    }
+
+    /** Asks for more of the results on screen, whatever the search field says by now. */
+    fun loadMore() {
+        val shown = _state.value.status as? Status.Results ?: return
+        val asking = shown.askingForMore() ?: return
+        val paging = asking.paging ?: return
+        val limit = shown.items.size + SearchPaging.PAGE
+        _state.update { state -> state.updatingResults(paging.round) { asking } }
+        viewModelScope.launch {
+            runCatching {
+                session.requireSession().search.search(
+                    text = paging.text,
+                    limit = limit,
+                    verbose = true,
+                    graphContext = true,
+                    imagesOnly = paging.imagesOnly,
+                )
+            }.fold(
+                onSuccess = { resp ->
+                    _state.update { state -> state.updatingResults(paging.round) { it.adding(resp.results, limit) } }
+                },
+                onFailure = {
+                    _state.update { state ->
+                        state.updatingResults(paging.round) { it.copy(paging = paging.copy(more = SearchPaging.More.Failed)) }
+                    }
                 },
             )
         }
@@ -175,6 +208,11 @@ internal fun picturesToOffer(response: SearchResponse?): Int? {
     val matches = response?.imageMatches ?: return null
     val shown = response.results.take(TOP_RESULTS).count { it.imageMatch }
     return matches.takeIf { it > shown }
+}
+
+/** Whether nothing was found because the gateway does not know which person `me` is. */
+internal fun ownerUnknown(response: SearchResponse?): Boolean = response?.notices.orEmpty().any {
+    it.filter == "person" && it.level == "error" && it.token.orEmpty().endsWith(":me", ignoreCase = true)
 }
 
 /** Keeps late responses from an older manual/App Actions query from replacing newer results. */

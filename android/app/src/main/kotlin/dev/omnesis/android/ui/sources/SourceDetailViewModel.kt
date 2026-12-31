@@ -121,6 +121,8 @@ data class SourceDetailUi(
     val signIn: SignInAgainGroup? = null,
     /** How the sources and devices of [signIn] are called. */
     val signInNames: AttentionNames = AttentionNames(),
+    /** The devices to pair again before the source is whole. */
+    val reconnects: List<DeviceRecord> = emptyList(),
 ) {
     val contentPassUnderWay: Boolean get() = contentPasses.values.any { it.passState?.underWay == true }
 }
@@ -239,7 +241,7 @@ class SourceDetailViewModel @Inject constructor(
                         sync = statuses[sourceId],
                         index = index.await(),
                         devices = devices.await(),
-                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
+                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses, devices.await()),
                         catalogue = catalogue.await(),
                     )
                 }
@@ -335,6 +337,8 @@ class SourceDetailViewModel @Inject constructor(
             currency = st?.currencyByDevice.orEmpty(),
             signIn = snap.signIn,
             signInNames = AttentionNames(snap.signIn?.sourceIds.orEmpty().associateWith(catalog::label), snap.deviceNames),
+            reconnects = SourceAttention.of(listOf(snap.record).listed(), listOfNotNull(st).associateBy { sourceId }, snap.devices)
+                .reconnects.map { it.device },
         )
     }
 
@@ -425,7 +429,7 @@ class SourceDetailViewModel @Inject constructor(
                         sync = statuses[sourceId],
                         index = index.await(),
                         devices = devices.await(),
-                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses),
+                        signIn = SourceAttention.signInBehind(sourceId, registered.listed(), statuses, devices.await()),
                         catalogue = catalogue.await(),
                     )
                 }

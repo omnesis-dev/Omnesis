@@ -148,6 +148,7 @@ struct ModelsView: View {
                     try await addBackend(backend)
                 },
                 onLoadRecent: { role in await loadRecent(role: role) },
+                onAllowOutsideServices: { try await allowOutsideServices($0) },
                 onReload: { await load() },
                 initialPickerRole: initialPickerRole
             )
@@ -254,6 +255,13 @@ struct ModelsView: View {
         try await client.addHttpBackend(backend)
         _ = try? await client.probeBackend(key: backend.key)
         await load()
+    }
+
+    private func allowOutsideServices(_ allow: Bool) async throws {
+        guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
+        try await client.setOutsideAIServices(allowed: allow)
+        await load()
+        await store.refreshGatewayStats()
     }
 
     private func load() async {

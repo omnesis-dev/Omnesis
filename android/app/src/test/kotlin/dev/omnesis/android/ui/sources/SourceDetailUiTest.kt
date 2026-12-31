@@ -20,6 +20,7 @@ import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.ContentPass
 import dev.omnesis.android.transport.dto.HistoryImportSpec
 import dev.omnesis.android.transport.dto.ResyncContent
@@ -56,6 +57,7 @@ class SourceDetailUiTest {
         onSignInAgain: (() -> Unit)? = null,
         onChangeHost: (HostChange, String) -> Unit = { _, _ -> },
         onRemove: () -> Unit = {},
+        onReconnect: (DeviceRecord) -> Unit = {},
         onStopContentPass: (ResyncContent) -> Unit = {},
         onRetryContentPass: (ResyncContent) -> Unit = {},
     ) = compose.setContent {
@@ -63,7 +65,7 @@ class SourceDetailUiTest {
             SourceDetailContent(
                 Loadable.Content(detail), onBack = {}, onRetry = {}, onOpenRecent = {},
                 importRunning = importRunning, onSignInAgain = onSignInAgain, onChangeHost = onChangeHost, onRemove = onRemove, onStopContentPass = onStopContentPass,
-                onRetryContentPass = onRetryContentPass,
+                onRetryContentPass = onRetryContentPass, onReconnect = onReconnect,
             )
         }
     }
@@ -89,6 +91,22 @@ class SourceDetailUiTest {
         assertTrue(top("Access was revoked") < top("Sync now"))
         compose.onNodeWithText("Sign in again").performClick()
         assertEquals(1, asked)
+    }
+
+    @Test
+    fun a_device_to_pair_again_comes_first_and_leads_there() {
+        val laptop = DeviceRecord("travel", "travel-laptop", "collector", revokedAt = 1, needsPairing = true)
+        val asked = mutableListOf<DeviceRecord>()
+        val hosts = listOf(
+            SourceHostDeviceUi("studio", "studio-mac", listOf(NoticeUi(NoticeSeverity.WARNING, "One folder could not be read")), MemberState.Synced),
+            SourceHostDeviceUi("travel", "travel-laptop", listOf(NoticeUi(NoticeSeverity.ERROR, "Paired no more")), MemberState.NeedsReconnecting),
+        )
+        show(detail { copy(syncState = "needs-auth", hostDevices = hosts, reconnects = listOf(laptop)) }, onSignInAgain = {}, onReconnect = { asked += it })
+        assertTrue(top("Reconnect travel-laptop") < top("One folder could not be read"))
+        compose.onNodeWithText("Paired no more").assertDoesNotExist()
+        compose.onNodeWithText("Needs reconnecting").assertExists()
+        compose.onNodeWithText("Reconnect").performClick()
+        assertEquals(listOf(laptop), asked)
     }
 
     @Test

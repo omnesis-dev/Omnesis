@@ -26,6 +26,10 @@ struct SearchView: View {
     /// — drives the "type a query to start" empty state vs. the
     /// "no results found" empty state.
     @State private var hasSearched = false
+    /// Where the shown results end, and whether there are more.
+    @State private var paging: SearchPaging?
+    /// Counts the searches made.
+    @State private var searchRound = 0
     @State private var lastQuery: String = ""
     /// The results are narrowed to pictures.
     @State private var imagesOnly = false
@@ -203,6 +207,7 @@ struct SearchView: View {
         hasSearched = false
         imagesOnly = false
         loadError = nil
+        paging = nil
     }
 
     @ViewBuilder
@@ -225,75 +230,21 @@ struct SearchView: View {
                 Task { await runSearch(imagesOnly: only) }
             }
             if results.isEmpty {
-                emptyResultsState
+                SearchNothingFound(query: lastQuery, ownerUnknown: lastResponse?.ownerUnknown == true)
             } else {
-                resultsList
+                SearchResultsList(
+                    results: results,
+                    response: lastResponse,
+                    people: people,
+                    paging: paging,
+                    store: store,
+                    onNarrow: { key, value in
+                        query = SearchFacets.narrowed(query, key: key, value: value)
+                        Task { await runSearch(imagesOnly: imagesOnly) }
+                    },
+                    onLoadMore: { Task { await loadMore() } }
+                )
             }
-        }
-    }
-
-    // MARK: - States
-
-    private var emptyResultsState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 36))
-                .foregroundStyle(Theme.textMuted)
-            Text("No results")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("Nothing matched “\(lastQuery)”.")
-                .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-
-    private var resultsList: some View {
-        let panels = SearchBreadcrumbFormatter.visiblePanels(results)
-        return ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                SearchFacetRows(facets: SearchFacets(results), store: store) { key, value in
-                    query = SearchFacets.narrowed(query, key: key, value: value)
-                    Task { await runSearch(imagesOnly: imagesOnly) }
-                }
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(results.enumerated()), id: \.element.id) { idx, item in
-                        VStack(alignment: .leading, spacing: 0) {
-                            SearchResultLink(item: item, store: store) {
-                                SearchResultRow(item: item, store: store)
-                                    .padding(.horizontal, Theme.Spacing.md)
-                                    .padding(.vertical, 10)
-                            }
-                            .accessibilityIdentifier("search.result")
-                            if let people = people[item.documentId] {
-                                DocumentPeopleStrip(people: people)
-                                    // Lines the first avatar up with the text above, past its tap area.
-                                    .padding(.leading, Theme.Spacing.md + 26)
-                            }
-                            if let provenance = item.provenance,
-                               panels.contains(item.documentId) {
-                                SearchBreadcrumbsView(
-                                    provenance: provenance, documentId: item.documentId, store: store
-                                )
-                                .padding(.leading, Theme.Spacing.md + 32)
-                                .padding(.trailing, Theme.Spacing.md)
-                                .padding(.bottom, 10)
-                            }
-                        }
-                        if idx < results.count - 1 {
-                            Divider().background(Theme.borderLight).padding(.leading, 44).padding(.trailing, Theme.Spacing.md)
-                        }
-                    }
-                }
-                if let response = lastResponse {
-                    SearchPipelineFooter(response: response)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.sm)
         }
     }
 
@@ -322,18 +273,38 @@ struct SearchView: View {
         lastQuery = trimmed
         self.imagesOnly = imagesOnly
         hasSearched = true
+        searchRound += 1
+        let round = searchRound
+        paging = nil
         defer { loading = false }
         do {
+            let limit = SearchPaging.firstLimit(imagesOnly: imagesOnly)
             let response = try await client.search(
                 text: trimmed,
-                limit: imagesOnly ? SearchClient.mostImageMatches : 30,
+                limit: limit,
                 graphContext: true,
                 imagesOnly: imagesOnly
             )
             results = response.results
             lastResponse = response
+            paging = SearchPaging(round: round, text: trimmed, imagesOnly: imagesOnly, found: response.results.count, limit: limit)
         } catch {
             loadError = error
+        }
+    }
+
+    private func loadMore() async {
+        guard !loading, let client = store.search, let shown = paging, !shown.complete, shown.more != .loading else { return }
+        let limit = results.count + SearchPaging.page
+        paging?.more = .loading
+        do {
+            let response = try await client.search(text: shown.text, limit: limit, graphContext: true, imagesOnly: shown.imagesOnly)
+            guard var current = paging, current.round == shown.round else { return }
+            results = current.adding(response.results, to: results, limit: limit)
+            paging = current
+        } catch {
+            guard paging?.round == shown.round else { return }
+            paging?.more = .failed
         }
     }
 }

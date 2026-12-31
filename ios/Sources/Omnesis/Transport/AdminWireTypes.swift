@@ -269,6 +269,12 @@ public struct DeviceRecord: Decodable, Equatable, Sendable, Identifiable {
         revokedAt != nil
     }
 
+    /// Whether what this device collected waits for it to be paired again. An
+    /// older gateway never says so.
+    var isToPairAgain: Bool {
+        isRevoked && needsPairing == true && kind != "portal"
+    }
+
     public init(
         id: String,
         name: String,

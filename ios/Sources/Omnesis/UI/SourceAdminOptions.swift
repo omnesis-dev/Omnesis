@@ -120,10 +120,14 @@ private func deviceName(_ id: String, in names: [String: String]) -> String {
 
 /// What one device of a shared source is doing, most telling first.
 enum SourceMemberState: Equatable {
-    case syncing, needsSignIn, error, synced(String), offline, standby, idle
+    case needsReconnecting, syncing, needsSignIn, error, synced(String), offline, standby, idle
 
     init(source: SourceRecord, status: SourceSyncStatus?, device: DeviceRecord?, deviceId: String) {
         let own = status?.status(forDeviceId: deviceId)
+        if device?.isToPairAgain == true {
+            self = .needsReconnecting
+            return
+        }
         switch own?.state {
         case "syncing": self = .syncing
         case "needs-auth": self = .needsSignIn
@@ -144,6 +148,7 @@ enum SourceMemberState: Equatable {
     /// `ago` turns the last sync's time into words.
     func label(ago: (String) -> String?) -> String {
         switch self {
+        case .needsReconnecting: SourceAdminCopy.memberNeedsReconnecting
         case .syncing: SourceAdminCopy.memberSyncing
         case .needsSignIn: SourceAdminCopy.memberNeedsSignIn
         case .error: SourceAdminCopy.memberError
@@ -155,7 +160,7 @@ enum SourceMemberState: Equatable {
     }
 
     var needsAttention: Bool {
-        self == .needsSignIn || self == .error
+        self == .needsReconnecting || self == .needsSignIn || self == .error
     }
 }
 

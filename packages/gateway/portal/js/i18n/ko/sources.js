@@ -308,6 +308,8 @@ export const sources = {
   "sources.add.filterLabel": "소스 필터",
   "sources.add.noMatch": "\"{filter}\"와 일치하는 소스가 없습니다.",
   "sources.add.accountsHint": "계정을 열면 수집한 내용을 볼 수 있습니다.",
+  "sources.add.moreTitle": "다른 것을 찾고 있나요?",
+  "sources.add.moreBody": "일부 소스는 Mac, iPhone 또는 Android 휴대폰에만 있습니다. 기기를 연결하면 수집할 수 있는 항목이 여기에 표시됩니다.",
   "sources.add.configuredCount": {
     "other": "소스 {count}개 추가됨."
   },

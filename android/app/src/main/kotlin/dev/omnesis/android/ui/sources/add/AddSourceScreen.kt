@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,7 @@ fun AddSourceScreen(
     onOpenSettings: () -> Unit,
     onOpenSource: (String) -> Unit,
     onOpenPhoneSources: () -> Unit,
+    onOpenDevices: () -> Unit,
     /** The list of sources has changed. */
     onChange: () -> Unit,
     vm: AddSourceViewModel = hiltViewModel(),
@@ -114,6 +116,7 @@ fun AddSourceScreen(
                 },
                 onOpenPhoneSources = onOpenPhoneSources,
                 onConnect = pairing::openPair,
+                onOpenDevices = onOpenDevices,
                 onRetry = vm::load,
                 onOpenSettings = onOpenSettings,
             )
@@ -140,7 +143,7 @@ internal fun LookAgainWhile(waiting: Boolean, look: suspend () -> Unit) {
 
 /** Calls [onEnd] each time the pairing sheet closes: a computer paired there brings its own sources. */
 @Composable
-private fun PairingEnds(pairing: DevicesViewModel, onEnd: () -> Unit) {
+internal fun PairingEnds(pairing: DevicesViewModel, onEnd: () -> Unit) {
     val open = pairing.pair.collectAsStateWithLifecycle().value != null
     var wasOpen by remember { mutableStateOf(open) }
     LaunchedEffect(open) {
@@ -163,6 +166,8 @@ internal fun AddSourceCatalogue(
     onOpenPhoneSources: () -> Unit,
     /** Opens the pairing of a computer. */
     onConnect: () -> Unit,
+    /** Opens the devices, for a source none of the connected ones has. */
+    onOpenDevices: () -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -196,6 +201,16 @@ internal fun AddSourceCatalogue(
                     tiles.isEmpty() -> RowGroup { note(text(R.string.add_source_no_match, filter.trim())) }
                     else -> RowGroup(header = stringResource(R.string.add_source_more_sources)) {
                         tiles.forEach { tile -> row(hasIcon = true) { CatalogueRow(tile) { onPick(tile) } } }
+                    }
+                }
+                if (catalogue.offers.isNotEmpty()) {
+                    RowGroup {
+                        link(
+                            text(R.string.add_source_elsewhere_title),
+                            caption = text(R.string.add_source_elsewhere_body),
+                            icon = Icons.Outlined.Devices,
+                            onClick = onOpenDevices,
+                        )
                     }
                 }
             }
@@ -269,7 +284,7 @@ private fun AddSourceCataloguePreview() {
     )
     OmnesisTheme(darkTheme = true) {
         AddSourceFrame("Add a source", {}) {
-            AddSourceCatalogue(Loadable.Content(SetupCatalogue(offers, emptyList(), listOf(studio))), "", {}, {}, {}, {}, {}, {})
+            AddSourceCatalogue(Loadable.Content(SetupCatalogue(offers, emptyList(), listOf(studio))), "", {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

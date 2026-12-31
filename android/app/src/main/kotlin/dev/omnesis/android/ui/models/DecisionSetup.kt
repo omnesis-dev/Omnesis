@@ -540,7 +540,7 @@ object DecisionSetup {
      * operator's own on the host asks nothing; elsewhere it names that URL.
      */
     fun consentFor(request: SaveRequest, overview: ModelsOverview, preset: ProviderPreset?): Consent? {
-        if (overview.inference.allowRemoteInference) return null
+        if (overview.inference.allowRemoteInference == true) return null
         return when (request) {
             is SaveRequest.TypeSafe -> {
                 val endpoint = overview.inference.typesafe

@@ -10961,6 +10961,23 @@ div.source-activity-popover-link:hover {
   outline: none;
 }
 .add-source-filter:focus { border-color: var(--accent); }
+.add-source-more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.add-source-more:hover { border-color: var(--text-muted); text-decoration: none; }
+.add-source-more-icon,
+.add-source-more-arrow { flex-shrink: 0; color: var(--text-muted); }
+.add-source-more-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.add-source-more-text strong { color: var(--text-primary); font-weight: 600; }
 .add-source-footer-hint {
   font-size: 12px;
   color: var(--text-muted);

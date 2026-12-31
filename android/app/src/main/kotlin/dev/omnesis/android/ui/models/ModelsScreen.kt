@@ -98,6 +98,7 @@ fun ModelsScreen(
     val system by vm.system.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val outside by vm.outside.collectAsStateWithLifecycle()
     val picker by vm.picker.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
     val logos by vm.logos.collectAsStateWithLifecycle()
@@ -170,6 +171,8 @@ fun ModelsScreen(
         pictures = pictures,
         pictureActions = pictureActions,
         pending = pending,
+        outside = outside,
+        onAllowOutside = vm::allowOutsideServices,
     ) }
 }
 
@@ -214,6 +217,8 @@ fun ModelsContent(
     pictureActions: PictureModelActions = PictureModelActions(),
     /** What waits for each model, by role; empty when the gateway does not say. */
     pending: Map<String, ModelPending> = emptyMap(),
+    outside: OutsideServicesChoice = OutsideServicesChoice(),
+    onAllowOutside: (Boolean) -> Unit = {},
 ) {
     var decisionOpen by remember { mutableStateOf(false) }
     GatewaySettingsScaffold(stringResource(R.string.models_title), onBack) { modifier ->
@@ -247,6 +252,7 @@ fun ModelsContent(
                         onClick = onOpenBackends,
                     )
                 }
+                OutsideServicesSection(state.value, outside, onAllowOutside)
             }
         }
     }

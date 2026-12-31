@@ -88,6 +88,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.ActionOutcome
@@ -103,7 +104,9 @@ import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.common.SheetConfirm
 import dev.omnesis.android.ui.common.StatusLine
+import dev.omnesis.android.ui.devices.DevicesViewModel
 import dev.omnesis.android.ui.sources.add.NextSetup
+import dev.omnesis.android.ui.sources.add.ReconnectHost
 import dev.omnesis.android.ui.sources.add.SignInAgainHost
 import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 
@@ -123,6 +126,7 @@ fun SourceDetailScreen(
     vm: SourceDetailViewModel = hiltViewModel(),
     historyImport: HistoryImportViewModel = hiltViewModel(),
     signInAgain: SignInAgainViewModel = hiltViewModel(),
+    pairing: DevicesViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val importPhase by historyImport.phase.collectAsStateWithLifecycle()
@@ -167,6 +171,7 @@ fun SourceDetailScreen(
         onSignInAgain = detail?.signIn
             ?.takeIf { detail.needsSignIn || signInAgain.offers.any { it.id == detail.type && it.hasAuthFlow } }
             ?.let { group -> { signInAgain.open(group, detail.signInNames) } },
+        onReconnect = pairing::openRepair,
     )
     val spec = detail?.admin?.historyImport
     if (importing && spec != null) {
@@ -180,10 +185,13 @@ fun SourceDetailScreen(
         )
     }
     SignInAgainHost(signInAgain, onChange = vm::load)
+    ReconnectHost(pairing, onEnd = vm::refresh)
 }
 
-/** A new sign-in settles these states, whatever the catalogue says. */
-private val SourceDetailUi.needsSignIn: Boolean get() = syncState == "needs-auth" || syncState == "auth-expiring"
+/** A new sign-in settles these states, whatever the catalogue says, unless they come from a device to pair again. */
+internal val SourceDetailUi.needsSignIn: Boolean
+    get() = (syncState == "needs-auth" || syncState == "auth-expiring") &&
+        (reconnects.isEmpty() || hostDevices.any { it.state == MemberState.NeedsSignIn })
 
 @Composable
 fun SourceDetailContent(
@@ -209,6 +217,7 @@ fun SourceDetailContent(
     onRemove: () -> Unit = {},
     /** Null when the source does not run on a sign-in. */
     onSignInAgain: (() -> Unit)? = null,
+    onReconnect: (DeviceRecord) -> Unit = {},
 ) {
     SourcePage((state as? Loadable.Content)?.value?.label.orEmpty(), onBack) { modifier ->
         when (state) {
@@ -243,6 +252,7 @@ fun SourceDetailContent(
                 onSetUp = onSetUp,
                 onRemove = onRemove,
                 onSignInAgain = onSignInAgain,
+                onReconnect = onReconnect,
             )
         }
     }
@@ -340,6 +350,7 @@ private fun DetailBody(
     onSetUp: () -> Unit,
     onRemove: () -> Unit,
     onSignInAgain: (() -> Unit)?,
+    onReconnect: (DeviceRecord) -> Unit,
 ) {
     var removing by remember { mutableStateOf(false) }
     var resyncing by remember { mutableStateOf(false) }
@@ -366,6 +377,7 @@ private fun DetailBody(
 
     SourcePageColumn(modifier) {
         SourceDetailHeader(detail)
+        detail.reconnects.forEach { ReconnectProblem(it, detail.label, onReconnect) }
         SourceProblem(detail, onSignInAgain.takeIf { detail.needsSignIn }, answers, onOpenNotices = { noticesFor = NoticeSheetKey.All })
         ContentPassGroup(
             detail,
@@ -513,9 +525,13 @@ private sealed interface NoticeSheetKey {
     data class Device(val id: String) : NoticeSheetKey
 }
 
-/** The notices of [key], read from the current [detail] so a live update shows the latest ones. */
+/**
+ * The notices of [key], read from the current [detail] so a live update shows the latest ones. All of them leave out what
+ * a device to pair again last said, which is out of date.
+ */
 private fun noticeGroups(detail: SourceDetailUi, key: NoticeSheetKey?): List<NoticeGroup> {
-    val hosts = detail.hostDevices.filter { key is NoticeSheetKey.All || (key as? NoticeSheetKey.Device)?.id == it.id }
+    val lost = detail.reconnects.map { it.id }
+    val hosts = detail.hostDevices.filter { (key is NoticeSheetKey.All && it.id !in lost) || (key as? NoticeSheetKey.Device)?.id == it.id }
         .map { NoticeGroup(hostDeviceLabel(it), it.notices, deviceId = it.id) }
     val unattributed = if (key is NoticeSheetKey.All) listOf(NoticeGroup(null, detail.notices)) else emptyList()
     return (unattributed + hosts).filter { it.notices.isNotEmpty() }
@@ -546,7 +562,11 @@ private fun SourceDetailHeader(detail: SourceDetailUi) {
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-            StatusLine(sourceStatusText(detail.syncState, detail.paused, detail.lastSyncAt), c.pill(detail.syncState, detail.paused).foreground)
+            if (detail.reconnects.isNotEmpty()) {
+                StatusLine(stringResource(R.string.source_state_needs_reconnecting), c.warning)
+            } else {
+                StatusLine(sourceStatusText(detail.syncState, detail.paused, detail.lastSyncAt), c.pill(detail.syncState, detail.paused).foreground)
+            }
             if (detail.syncState == "syncing" &&
                 (detail.progressPercent != null || detail.progressDone != null || detail.progressMessage != null)
             ) {
@@ -570,6 +590,20 @@ private fun SourceDetailHeader(detail: SourceDetailUi) {
 
 // MARK: - Problem
 
+/** A device whose access is gone, and the way to pair it again. */
+@Composable
+private fun ReconnectProblem(device: DeviceRecord, source: String, onReconnect: (DeviceRecord) -> Unit) {
+    val name = device.name.ifBlank { shortDeviceId(device.id) }
+    val notice = NoticeUi(
+        NoticeSeverity.WARNING,
+        stringResource(R.string.source_reconnect, name),
+        detail = stringResource(R.string.source_reconnect_body, source),
+    )
+    RowGroup {
+        row { ProblemText(notice, null, stringResource(R.string.source_reconnect_device), { onReconnect(device) }) {} }
+    }
+}
+
 /** What keeps a source from working, and the way to fix it, first on its page. */
 @Composable
 private fun SourceProblem(
@@ -586,7 +620,12 @@ private fun SourceProblem(
         val answerable = group.canAnswer(notice)
         row {
             // An answer is about one device, so that device is always named.
-            ProblemText(notice, group.deviceLabel.takeIf { groups.size > 1 || answerable }, onSignInAgain) { if (answerable) answers(group, notice) }
+            ProblemText(
+                notice,
+                group.deviceLabel.takeIf { groups.size > 1 || detail.reconnects.isNotEmpty() || answerable },
+                stringResource(R.string.add_source_sign_in_again),
+                onSignInAgain,
+            ) { if (answerable) answers(group, notice) }
         }
         when {
             all.size > 1 -> action(text(R.string.source_detail_show_notices, all.size), onClick = onOpenNotices)
@@ -596,7 +635,7 @@ private fun SourceProblem(
 }
 
 @Composable
-private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() -> Unit)?, answers: @Composable () -> Unit) {
+private fun ProblemText(notice: NoticeUi, device: String?, fix: String, onFix: (() -> Unit)?, answers: @Composable () -> Unit) {
     val c = OmTheme.colors
     GroupedContent {
         Row(horizontalArrangement = Arrangement.spacedBy(OmSpacing.md), modifier = Modifier.semantics(mergeDescendants = true) {}) {
@@ -610,9 +649,9 @@ private fun ProblemText(notice: NoticeUi, device: String?, onSignInAgain: (() ->
                 }
             }
         }
-        onSignInAgain?.let {
+        onFix?.let {
             GroupedConfirmButton(
-                SheetConfirm(stringResource(R.string.add_source_sign_in_again), onConfirm = it),
+                SheetConfirm(fix, onConfirm = it),
                 Modifier.fillMaxWidth().padding(top = OmSpacing.xs),
             )
         }
@@ -681,7 +720,7 @@ private fun HostRow(device: SourceHostDeviceUi, onOpenNotices: () -> Unit) {
         hostDeviceLabel(device),
         caption = device.state?.let { memberStateLabel(LocalContext.current.resources, it, device.lastSyncAt) },
         captionColor = when (device.state) {
-            MemberState.NeedsSignIn, MemberState.Error -> c.danger
+            MemberState.NeedsReconnecting, MemberState.NeedsSignIn, MemberState.Error -> c.danger
             MemberState.Syncing -> c.accent
             else -> c.textSecondary
         },

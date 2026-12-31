@@ -4,10 +4,12 @@
 package dev.omnesis.android.ui.sources.add
 
 import dev.omnesis.android.R
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.transport.sourcesetup.ListedSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +52,34 @@ class SourceAttentionTest {
             ),
         )
         assertEquals(listOf("laptop"), attention.lapsed.map { it.deviceId })
+    }
+
+    private fun lost(id: String) = DeviceRecord(id, id, "collector", revokedAt = 1, needsPairing = true)
+
+    @Test
+    fun `a device to pair again speaks for all it reads`() {
+        val sources = listOf(source("mail:me", "laptop"), source("files:x", "studio", "laptop"), source("notes:x"))
+        val known = statuses(
+            """[{"sourceId":"mail:me","deviceId":"laptop","state":"needs-auth","providerId":"example:me"},
+            {"sourceId":"files:x","state":"synced","members":[
+            {"sourceId":"files:x","deviceId":"studio","state":"synced"},
+            {"sourceId":"files:x","deviceId":"laptop","state":"error","remediation":{"summary":"Pair again","steps":[]}}]},
+            {"sourceId":"notes:x","state":"error","remediation":{"summary":"Allow files","steps":[]}}]""",
+        )
+        val attention = SourceAttention.of(sources, known, listOf(lost("laptop"), lost("spare")))
+        assertEquals(listOf("laptop" to listOf("files:x", "mail:me")), attention.reconnects.map { it.device.id to it.sourceIds })
+        assertTrue(attention.lapsed.isEmpty())
+        assertEquals(listOf(listOf("notes:x")), attention.remediations.map { it.sourceIds })
+        assertNull(SourceAttention.signInBehind("mail:me", sources, known, listOf(lost("laptop"))))
+        assertFalse(attention.isEmpty)
+    }
+
+    @Test
+    fun `only a device the gateway says to pair again is offered`() {
+        assertTrue(lost("laptop").isToPairAgain)
+        assertFalse("an older gateway", OmnesisJson.decodeFromString<DeviceRecord>("""{"id":"laptop","kind":"collector","revokedAt":1}""").isToPairAgain)
+        assertFalse(lost("laptop").copy(revokedAt = null).isToPairAgain)
+        assertFalse(lost("browser").copy(kind = "portal").isToPairAgain)
     }
 
     @Test
