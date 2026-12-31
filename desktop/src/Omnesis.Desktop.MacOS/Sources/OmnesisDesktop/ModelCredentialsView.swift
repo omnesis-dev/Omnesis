@@ -272,7 +272,7 @@ struct DesktopAIKeyPage: View {
     private func validate() -> String? {
         for field in fields {
             let value = (values[field.name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if value.isEmpty { return field.secret != false ? "Enter your API key." : "Enter \(field.label.lowercased())." }
+            if value.isEmpty { return field.secret != false ? "Enter your API key." : "Enter the \(DesktopSourceText.fieldInSentence(field.label))." }
             if value.utf8.count > 16384 { return "That key is too long. Check that you copied only the key." }
             if let pattern = field.pattern, value.range(of: pattern, options: .regularExpression) == nil {
                 return "That doesn’t look like a \(provider.name) key. Check that you copied all of it."

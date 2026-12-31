@@ -243,7 +243,7 @@ const detailLinks = (
 /** Where a source is collected, in a few words. */
 export const collectedBy = (app: App, source: SourceRow, members: readonly string[]): string =>
   members.length === 0
-    ? "None"
+    ? "No computer"
     : members.length === 1
       ? deviceName(app, members[0]!, source)
       : `${members.length} devices`;

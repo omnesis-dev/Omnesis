@@ -257,8 +257,14 @@ struct DesktopHeldAnswerView: View {
         DesktopApprovalsSection.assistantName(model.detail?.externalAgent ?? approval.externalAgent)
     }
 
+    /// Nothing is left to decide: it was answered, or its time ran out.
+    private var over: Bool {
+        !deciding && (gone || (model.detail != nil && !model.answerable()))
+    }
+
     var body: some View {
-        DesktopPage(title: "\(assistant) is waiting", subtitle: "Approve only if you’re happy for \(assistant) to see this answer.",
+        DesktopPage(title: over ? "\(assistant) asked a question" : "\(assistant) is waiting",
+                    subtitle: over ? nil : "Approve only if you’re happy for \(assistant) to see this answer.",
                     width: DesktopDesignTokens.Layout.readingWidth) {
             if model.detail == nil, let failure = model.failure {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") { readAttempt &+= 1 }

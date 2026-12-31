@@ -260,10 +260,11 @@ struct DesktopSearchView: View {
     }
 
     @ViewBuilder private func nothingFound(_ query: String) -> some View {
+        let onlyPictures = store.imageUnderstanding && !imagesOnly && (imageMatches ?? 0) > 0
         pictureMatches
         DesktopEmptyState(
             symbol: "text.magnifyingglass",
-            title: query.isEmpty ? "Nothing in these sources yet" : "No results for “\(query)”",
+            title: query.isEmpty ? "Nothing in these sources yet" : onlyPictures ? "Only pictures match “\(query)”" : "No results for “\(query)”",
             message: Self.nothingAdvice(notices, filtered: !selectedTypes.isEmpty)
         ) {
             if !selectedTypes.isEmpty, !query.isEmpty {

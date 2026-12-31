@@ -514,7 +514,7 @@ extension DesktopApprovalCenter {
                 await refresh(context: context, topics: [.devices], readsFeatures: false)
                 return .needsPasskey(page)
             }
-            failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
+            failure = DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. Try again.")
             await refresh(context: context, topics: [.devices], readsFeatures: false)
             return .failed
         }
@@ -556,7 +556,7 @@ extension DesktopApprovalCenter {
         } catch {
             if !DesktopPlainFailure.isCancellation(error) {
                 failure = DesktopStepUpMessage.pairing(error, device: "computer")
-                    ?? DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. It may have expired.")
+                    ?? DesktopPlainFailure.message(error, fallback: "\(request.name) could not be answered. Try again.")
             }
             await refresh(context: context, topics: [.devices], readsFeatures: false)
             return false

@@ -391,6 +391,14 @@ describe("search", () => {
     expect(library.to("POST", "/search").at(-1)!.body).not.toHaveProperty("imagesOnly");
   });
 
+  it("says that only pictures match when no words do", async () => {
+    library.imageUnderstanding = true;
+    library.on("POST", "/search", answer([], { imageMatches: 6 }));
+    const ui = await searchFor("boats");
+    expect(ui.get("search-nothing").props.title).toBe("Only pictures match “boats”");
+    expect(ui.get("search-pictures").props.title).toBe("6 pictures match");
+  });
+
   it.each([3, undefined])(
     "says nothing of pictures already at the top (%s counted)",
     async (imageMatches) => {

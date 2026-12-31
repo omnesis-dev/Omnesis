@@ -11,7 +11,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { copyable } from "../copyable.js";
 import { deviceInSentence } from "./identity.js";
 import { prose } from "./prose.js";
-import { matches } from "./settings-editing.js";
+import { fieldInSentence, matches } from "./settings-editing.js";
 import type { App } from "../../app/app.js";
 import type { SourceCredentials, SourceDescriptor } from "../../library/descriptors.js";
 
@@ -276,10 +276,14 @@ export class CredentialsStep extends Model {
   #problem(field: Field): string | undefined {
     const value = this.#values.get(field.name)?.trim() ?? "";
     if (value === "") {
-      return field.required === false ? undefined : `Enter the ${field.label}.`;
+      return field.required === false ? undefined : `Enter the ${fieldInSentence(field.label)}.`;
     }
     if (matches(field.pattern, value)) return undefined;
-    return [`This doesn’t look like the ${field.label}.`, hint(field), "Copy it again."]
+    return [
+      `This doesn’t look like the ${fieldInSentence(field.label)}.`,
+      hint(field),
+      "Copy it again.",
+    ]
       .filter(Boolean)
       .join(" ");
   }

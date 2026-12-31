@@ -103,11 +103,11 @@ struct DesktopRetentionPreview: View {
             .frame(height: 110)
             .overlay(alignment: .bottom) { DesktopTheme.border.frame(height: 1) }
             HStack {
-                Text(first)
+                Text(DesktopFriendlyDate.plainDay(first))
                 Spacer()
                 Text("Storage by month · Line shows cumulative size")
                 Spacer()
-                if first != last { Text(last) }
+                if first != last { Text(DesktopFriendlyDate.plainDay(last)) }
             }.font(DesktopDesignTokens.Typography.metadata)
         }
         .accessibilityElement(children: .combine)

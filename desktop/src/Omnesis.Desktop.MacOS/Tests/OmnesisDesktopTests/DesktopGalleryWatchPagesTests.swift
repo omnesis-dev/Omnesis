@@ -153,6 +153,7 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
         let gone = [Self.page: PortalFixture.Reply.status(404), Self.page + "/firings": .status(404)]
         try await photographOne("one-gone", gone) { page, _ in
             try await page.shows("This watch could not be loaded. It may have been removed.")
+            try await page.hides("Remove…")
         }
         try await photographOne("one-offline") { page, library in
             try await page.shows("New winter timetable")

@@ -514,7 +514,7 @@ final class DesktopSourceFlow {
                     throw DesktopAPIError.message("Your library’s public address is not available yet.")
                 }
                 problems[field.name] = if value.isEmpty {
-                    field.required == false ? nil : "Enter \(field.label.lowercased())."
+                    field.required == false ? nil : "Enter the \(DesktopSourceText.fieldInSentence(field.label))."
                 } else {
                     SourceValidation.problem(value, pattern: field.pattern, hint: field.patternHint, label: field.label)
                 }

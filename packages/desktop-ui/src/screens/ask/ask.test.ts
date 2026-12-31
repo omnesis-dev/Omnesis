@@ -1093,13 +1093,16 @@ describe("a stored conversation", () => {
   it("shows what it was started from", async () => {
     library.session = {
       messages: stored(2),
-      origin: { kind: "task", task: { title: "Book the hall", state: "open", sourceCount: 2 } },
+      origin: {
+        kind: "task",
+        task: { title: "Book the hall", state: "open", due: "2026-12-18", sourceCount: 2 },
+      },
     };
     await open();
     showConversation(app, "c1");
     await ui.settle();
     expect(ui.get("chat-origin").kind).toBe("card");
-    expect(ui.text()).toContain("Open · 2 documents");
+    expect(ui.text()).toContain("Open · Due 18 Dec 2026 · 2 documents");
     expect(ui.get("chat-input").props.placeholder).toBe("Ask about this task…");
   });
 

@@ -251,7 +251,7 @@ final class DesktopGallerySearchTests: XCTestCase {
             "POST /search": Answers.results([], extra: #","imageMatches":6"#),
         ], pictures: true) { page in
             try await search("boats", on: page)
-            try await page.shows("No results for “boats”")
+            try await page.shows("Only pictures match “boats”")
             try await page.shows("6 pictures match")
         }
     }

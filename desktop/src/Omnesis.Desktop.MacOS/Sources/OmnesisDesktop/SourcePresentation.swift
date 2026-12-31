@@ -240,6 +240,12 @@ enum DesktopSourceText {
         name == "This Mac" ? "this Mac" : name
     }
 
+    /// A field's label as it reads inside a sentence: "User name" is "user name", "API key" stays.
+    static func fieldInSentence(_ label: String) -> String {
+        guard label.dropFirst().first?.isLowercase == true else { return label }
+        return label.prefix(1).lowercased() + label.dropFirst()
+    }
+
     static func count(_ value: Int, unitName: String?) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal

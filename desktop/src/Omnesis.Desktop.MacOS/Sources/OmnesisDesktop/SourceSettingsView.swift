@@ -390,7 +390,7 @@ extension DesktopSourceSettingsView {
         let last = report?.lastSyncDate ?? live?.counts.latestActivity[source.id]
         let members = policy(source).members
         let computer = members.count > 1 ? "\(members.count) devices"
-            : members.first.map { DesktopSourceText.computer($0, devices: devices, localId: localId, hosts: hosts) } ?? "None"
+            : members.first.map { DesktopSourceText.computer($0, devices: devices, localId: localId, hosts: hosts) } ?? "No computer"
         return HStack(spacing: DesktopDesignTokens.Space.medium) {
             stat(Self.capitalized(report?.unitName ?? identity.unitName ?? "items"), count.map { $0.formatted() } ?? "—")
             stat("Last collected", last.map { Self.capitalized(DesktopSourceText.relative($0)) } ?? "—")

@@ -572,7 +572,7 @@ private struct AskOriginCard: View {
         case "task":
             guard let task = origin.task else { return nil }
             var detail = [Self.state(task.state)]
-            if let due = task.due { detail.append("Due \(due)") }
+            if let due = task.due { detail.append("Due \(DesktopFriendlyDate.plainDay(due))") }
             if task.sourceCount > 0 { detail.append(task.sourceCount == 1 ? "1 document" : "\(task.sourceCount) documents") }
             return ("Task", "checklist", task.title, detail.joined(separator: " · "))
         case "daily_brief":
