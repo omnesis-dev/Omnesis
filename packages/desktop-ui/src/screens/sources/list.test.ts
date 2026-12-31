@@ -960,6 +960,7 @@ describe("the commands of a source", () => {
     expect(row("notes:local").cells[6]!.text).toBe("2 devices");
     await choose("notes:local", `detach:${THERE}`);
     expect(ui.get("source-detach").props.title).toBe("Stop collecting Notes on Studio?");
+    expect(ui.get("source-detach").props.message).toContain("The other computer keeps collecting.");
     await ui.act("source-detach", "choose", "confirm");
     expect(library.to("DELETE", `/admin/sources/notes:local/members/${THERE}`)).toHaveLength(1);
   });

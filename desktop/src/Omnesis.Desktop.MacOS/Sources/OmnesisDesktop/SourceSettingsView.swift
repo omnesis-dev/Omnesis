@@ -171,14 +171,12 @@ struct DesktopSourceSettingsView: View {
             }
         }
         .confirmationDialog("Stop collecting on \(deviceName(flow.selectedDeviceId))?", isPresented: $confirmDetach) {
-            Button("Disconnect", role: .destructive) {
+            Button("Stop Collecting", role: .destructive) {
                 confirmed.run("detach") { try await flowAction { await flow.detachSelectedDevice() } }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(source?.multiDeviceMode == "partitioned"
-                ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
-                : "What it already collected stays in your library. The other computers keep collecting.")
+            Text(source.map(DesktopSourceText.stopping) ?? "")
         }
         .desktopPage(item: $movingHost, onDismiss: reloadAfterSetup) { host in
             if let source = flow.snapshot?.source, let descriptor = flow.descriptor {
