@@ -1,5 +1,13 @@
 # @omnesis/provider-plaid-synth
 
+## 0.10.7
+
+### Patch Changes
+
+- @omnesis/providers-synth-common@0.10.7
+  - @omnesis/provider-plaid@0.10.7
+  - @omnesis/source-sdk@0.10.7
+
 ## 0.10.6
 
 ### Patch Changes
