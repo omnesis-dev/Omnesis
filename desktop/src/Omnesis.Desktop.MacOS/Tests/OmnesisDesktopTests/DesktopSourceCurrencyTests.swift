@@ -174,7 +174,7 @@ final class DesktopSourceCurrencyTests: XCTestCase {
             DesktopSourceCurrencyView(parts: parts) { answers.append("\($1) \($0.rawValue)") }.padding(24),
             name: "source-currency", size: CGSize(width: 620, height: 560)
         ) { root in
-            for text in ["Example desktop", "Example phone", "Not heard from in a while", "Keep waiting", "Wait for it again"] {
+            for text in ["Example desktop", "Example phone", "Not heard from in a while", "Keep Waiting", "Wait for It Again"] {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: root), text)
             }
             answers = []

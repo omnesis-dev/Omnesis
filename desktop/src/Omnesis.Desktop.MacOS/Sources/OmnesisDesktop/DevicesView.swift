@@ -232,6 +232,7 @@ struct DesktopDevicesView: View {
     /// Forgetting a device that collected, once its sources are known.
     @State private var leaving: DesktopLeavingDevice?
     /// One action per device at a time; its row says it is working, then done.
+    @State private var openedDevice: DesktopDevicePage?
     @StateObject private var running = DesktopActionRunner()
     @State private var runningWords: [String: (working: String, done: String)] = [:]
 
@@ -256,11 +257,11 @@ struct DesktopDevicesView: View {
         let empty = model.loaded && model.failure == nil && listed.isEmpty
         DesktopPage(title: "Devices", subtitle: "Phones and computers that use your library.") {
             if !empty {
-                Button { adding = true } label: { Label("Connect a device", systemImage: "plus") }
+                Button { adding = true } label: { Label("Connect a Device", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("devices-connect")
             }
         } content: {
-            DesktopWaitingDevices()
+            DesktopWaitingDevices(opened: $openedDevice)
             if let failure = model.actionFailure { DesktopInlineFailure(message: failure) }
             if let failure = model.failure {
                 DesktopInlineFailure(message: failure)
@@ -272,7 +273,7 @@ struct DesktopDevicesView: View {
                     title: "Use your library everywhere",
                     message: "Connect your phone or another computer to ask, search and add notes from there."
                 ) {
-                    Button("Connect a device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Connect a Device") { adding = true }.buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("devices-connect")
                 }
             } else {
@@ -338,8 +339,13 @@ struct DesktopDevicesView: View {
         }
         .onChange(of: scenePhase) { if scenePhase == .active { context?.run { scope in await model.load(context: scope) } } }
         .onChange(of: adding) { if !adding { context?.run { scope in await model.load(context: scope) } } }
-        // A device's request opened from a notification or the strip: its card is the page's first thing.
-        .desktopOpensApprovals([.device, .tailscaleJoin]) { _ in }
+        .desktopDecidesDevices($openedDevice)
+        // A computer on the Tailscale network has no page of its own: its card is this page's first thing.
+        .desktopOpensApprovals([.device, .tailscaleJoin]) { target in
+            guard target.kind == .device, let request = store.approvals.deviceRequests.first(where: { $0.requestId == target.id })
+            else { return }
+            openedDevice = .request(request)
+        }
     }
 
     private func row(_ device: DesktopDeviceRow) -> some View {
@@ -400,46 +406,6 @@ struct DesktopDevicesView: View {
         case .working: return (.working, words.working)
         case .done: return words.done.isEmpty ? nil : (.ready, words.done)
         case .idle, .failed: return nil
-        }
-    }
-}
-
-/// A computer or phone asking to join through your Omnesis account, waiting for your answer.
-struct DesktopDeviceJoinCard: View {
-    @Environment(DesktopStore.self) private var store
-    let request: GatewayPairingApprovalRequest
-
-    var body: some View {
-        DesktopStatusCard(
-            kind: .attention,
-            title: "\(request.name) wants to use your library",
-            message: Self.message(request),
-            icon: AnyView(DesktopIdentityIcon(art: DesktopDeviceIcon.art(kind: request.kind, name: request.name), size: 26))
-        ) {
-            DesktopActionButton(title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false) {
-                try await decide(false)
-            }
-            DesktopActionButton(title: "Approve", workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false) {
-                try await decide(true)
-            }
-        }
-    }
-
-    static func message(_ request: GatewayPairingApprovalRequest) -> String {
-        let compare = "Approve only if you are setting it up now and it shows \(request.verificationCode)."
-        return request.companion == nil ? compare : "\(compare) \(PairingApprovalPresentation.alsoCollects)"
-    }
-
-    /// Sends the answer. A refusal throws so the button shows it failed; the list's notice says why.
-    private func decide(_ approve: Bool) async throws {
-        guard let context = store.apiContext else {
-            throw DesktopAPIError.message("Your library isn’t connected. Try again once it is.")
-        }
-        switch await store.approvals.decideDevice(request, approve: approve, context: context) {
-        case .done: return
-        // A passkey the library asks for first is confirmed on its secure page.
-        case .needsPasskey(let page): store.openBrowser(page)
-        case .failed: throw DesktopAPIError.message(store.approvals.failure ?? "\(request.name) could not be answered.")
         }
     }
 }

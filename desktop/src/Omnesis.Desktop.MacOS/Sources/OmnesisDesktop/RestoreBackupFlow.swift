@@ -17,6 +17,8 @@ final class DesktopRestoreBackupFlow {
     private(set) var cancelling = false
     /// This Mac is getting ready to keep a library; no backup has been chosen yet.
     private var preparingHome = false
+    /// The library is being replaced by the backup.
+    private(set) var applying = false
     private(set) var slot: DesktopRestoreImport?
     private(set) var selected: DesktopRestoreFileSelection?
     private(set) var imported = false
@@ -176,6 +178,8 @@ final class DesktopRestoreBackupFlow {
         recoveryCode = ""
         recoveryEnvelope = nil
         run(changingLibrary: true) {
+            self.applying = true
+            defer { self.applying = false }
             let result: DesktopRestoreOutcome = try await self.call("restoreApply", params: ["confirmationId": .string(token)])
             guard result.valid
             else {

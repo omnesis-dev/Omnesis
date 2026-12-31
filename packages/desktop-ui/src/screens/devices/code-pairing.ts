@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { buttonTitle } from "../button-title.js";
 import { numberedCard } from "../numbered.js";
 import { extensionLink } from "../sources/choices.js";
 import { codeCard, expiry, withoutCode } from "./code-card.js";
@@ -131,7 +132,7 @@ export class CodePairingScreen extends DeviceScreen {
           { direction: "horizontal", justify: "start" },
           ui.button({
             name: "pairing-install-extension",
-            title: install.label,
+            title: buttonTitle(install.label),
             symbol: "external",
             onActivate: () => app.run(app.call("openUrl", { url: install.url })),
           }),

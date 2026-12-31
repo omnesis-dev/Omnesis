@@ -93,7 +93,7 @@ final class DesktopGallerySourceCurrencyTests: XCTestCase {
     func testAPhoneSetAside() async throws {
         try await photographPhones("currency-set-aside", Self.setAside) { page, _ in
             try await page.reveal(text: "Not waiting for this device")
-            try await page.shows("Wait for it again")
+            try await page.shows("Wait for It Again")
             try await page.hides("Omnesis is not waiting for this device.")
         }
     }
@@ -103,7 +103,7 @@ final class DesktopGallerySourceCurrencyTests: XCTestCase {
             try await Self.asks(page)
             try await page.press("source-settings-keep-waiting-old")
             try await page.hides("Is this device still in use?")
-            try await page.hides("Keep waiting")
+            try await page.hides("Keep Waiting")
             try await page.reveal(text: "Everything through ")
             XCTAssertEqual(Self.decisions(library), ["keep-waiting"])
         }
@@ -115,7 +115,7 @@ final class DesktopGallerySourceCurrencyTests: XCTestCase {
             try await page.press("source-settings-stop-waiting-old")
             try await page.hides("Is this device still in use?")
             try await page.reveal(text: "Not waiting for this device")
-            try await page.shows("Wait for it again")
+            try await page.shows("Wait for It Again")
             XCTAssertEqual(Self.decisions(library), ["stop-waiting"])
         }
     }
@@ -125,7 +125,7 @@ final class DesktopGallerySourceCurrencyTests: XCTestCase {
             try await page.reveal(text: "Not waiting for this device")
             try await page.press("source-settings-keep-waiting-old")
             try await page.hides("Not waiting for this device")
-            try await page.hides("Wait for it again")
+            try await page.hides("Wait for It Again")
             XCTAssertEqual(Self.decisions(library), ["keep-waiting"])
         }
     }
@@ -162,7 +162,7 @@ final class DesktopGallerySourceCurrencyTests: XCTestCase {
                 Self.answered: .json(#"{"ok":true}"#), "GET /admin/sync/status": Gallery.reply(["items": [Self.setAside]]),
             ], onceAsked: Self.answered)
             try await page.press("source-settings-stop-waiting-old")
-            try await page.shows("Wait for it again")
+            try await page.shows("Wait for It Again")
             try await page.hides("Your answer wasn’t saved")
             XCTAssertEqual(Self.decisions(library), ["stop-waiting", "stop-waiting"])
         }

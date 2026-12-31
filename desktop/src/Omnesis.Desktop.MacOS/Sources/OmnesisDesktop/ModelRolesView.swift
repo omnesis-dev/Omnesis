@@ -92,7 +92,7 @@ struct DesktopModelCapabilityPage: View {
                 DesktopModelPendingCard(pending: pending)
             }
             if DesktopImageDescriptions.offersOlderPictures(role, descriptions: model.imageDescriptions) { DesktopOlderPicturesSection(model: model) }
-            if let notice { DesktopInlineNotice(tone: .success, text: notice) }
+            if let notice, !model.starting(role) { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             if !shortcuts.isEmpty {
                 DesktopSection(title: "Recently used") {
@@ -138,7 +138,7 @@ struct DesktopModelCapabilityPage: View {
         .onChange(of: selected?.id) { query = "" }
         .desktopPage(item: $connecting, onDismiss: noteConnection) { DesktopAIProviderPage(provider: $0, model: model) }
         .confirmationDialog("Use the Agent model for this task?", isPresented: $confirmDefault, titleVisibility: .visible) {
-            Button("Use Agent model") { model.context?.run { _ in await apply(nil) } }
+            Button("Use Agent Model") { model.context?.run { _ in await apply(nil) } }
         } message: {
             Text("The model you choose for answers will also receive the information needed for this task.")
         }
@@ -160,7 +160,7 @@ struct DesktopModelCapabilityPage: View {
             titleVisibility: store.imageUnderstanding ? .visible : .automatic,
             presenting: pending
         ) { choice in
-            Button(role == DesktopImageSearch.role ? "Send copies and use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {
+            Button(role == DesktopImageSearch.role ? "Send Copies and Use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {
                 pending = nil
                 model.context?.run { _ in await apply(choice) }
             }
@@ -231,10 +231,12 @@ struct DesktopModelCapabilityPage: View {
             let name = DesktopAIProviderCatalog.plainModelName(display.modelName)
             let native = model.overview?.inference.assignments[role]?.nativeRuntime != nil
             let provider = native ? "Built into macOS" : DesktopAIProviderCatalog.plainProviderName(display.providerLabel)
+            let starting = model.starting(role)
             DesktopStatusCard(
-                kind: display.available ? .ready : .attention,
-                title: display.available ? "Using \(name) · \(provider)" : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
-                message: display.available ? choice ?? location : [
+                kind: display.available ? .ready : starting ? .working : .attention,
+                title: display.available ? "Using \(name) · \(provider)" : starting ? "Starting \(name) · \(provider)"
+                    : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
+                message: display.available || starting ? choice ?? location : [
                     choice,
                     native ? "Choose another model below, or set \(name) up on your library’s computer."
                         : "Choose another model below, or reconnect \(provider).",
@@ -361,7 +363,9 @@ struct DesktopModelCapabilityPage: View {
             if assigned?.kind == "anthropic" { return choice.backend == "anthropic" && usesModel(named: choice.model, display) }
             if let runtime = assigned?.nativeRuntime { return value == runtime }
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
-            if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
+            if let assigned, ["codex", "claude-code"].contains(assigned.kind) {
+                return value == assigned.kind + "/" + (assigned.model ?? display.modelName)
+            }
             return value == display.providerId + "/" + display.modelName
         case .activate(let id, _):
             return model.overview?.inference.assignments[role]?.model == id || usesModel(named: choice.model, display)

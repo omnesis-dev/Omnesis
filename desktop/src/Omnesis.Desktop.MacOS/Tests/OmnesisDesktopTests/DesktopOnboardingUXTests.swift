@@ -57,7 +57,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertEqual(try self.title(in: view), "Starting your library")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Starting your library on this Mac", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Waiting for the computer that keeps", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Change Setup Choice", in: view))
             XCTAssertTrue(try self.buttons(in: view).isEmpty, "Starting needs nothing from the person")
         }
     }
@@ -69,7 +69,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             let button = try DesktopAccessibilityDriver.element("waiting-local-login-items", in: view)
             XCTAssertTrue(button.isAccessibilityEnabled())
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Open Login Items", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Change Setup Choice", in: view))
         }
     }
 
@@ -78,7 +78,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
         try await render(DesktopOnboardingView().environment(store), "waiting-unprepared") { view in
             XCTAssertEqual(try self.title(in: view), "Looking for your library")
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Waiting for the computer that keeps your library", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Change setup choice", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Change Setup Choice", in: view))
             let names = try self.buttons(in: view)
             for refresh in ["Look again", "Check Again", "Retry", "Refresh"] {
                 XCTAssertFalse(names.contains(refresh), "Waiting updates by itself")
@@ -113,8 +113,8 @@ final class DesktopOnboardingUXTests: XCTestCase {
         let store = try store(#"{"phase":"welcome"}"#)
         try await render(DesktopOnboardingView().environment(store), "welcome-choices") { view in
             XCTAssertEqual(try DesktopAccessibilityDriver.element("create-library", in: view).accessibilityRole(), .button)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create my first library", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in to Omnesis", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create My First Library", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign In to Omnesis", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Already have a library?", in: view))
             let find = try DesktopAccessibilityDriver.element("find-library", in: view)
             XCTAssertEqual(find.accessibilityRole(), .link, "UI tests query the link-styled secondary action as a link")
@@ -130,8 +130,8 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("command-line setup", in: view))
             XCTAssertEqual(try DesktopAccessibilityDriver.element("find-library", in: view).accessibilityRole(), .button)
             XCTAssertEqual(try DesktopAccessibilityDriver.element("create-library", in: view).accessibilityRole(), .link)
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create a separate library", in: view))
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create my first library", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create a Separate Library", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create My First Library", in: view))
         }
     }
 
@@ -156,7 +156,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("wake the computer", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.element("runtime-prompt-choice-first", in: view).isAccessibilityEnabled())
             XCTAssertTrue(try DesktopAccessibilityDriver.element("runtime-prompt-cancel", in: view).isAccessibilityEnabled())
-            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create a separate library", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Create a Separate Library", in: view))
         }
     }
 
@@ -164,7 +164,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
         let store = try store(#"{"phase":"chooseHome","separateLibrary":true}"#)
         try await render(DesktopOnboardingView().environment(store), "create-separate-library") { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("home-separate-warning", in: view))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create a separate library on this Mac", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Create a Separate Library on This Mac", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.element("onboarding-back", in: view).isAccessibilityEnabled())
         }
     }
@@ -286,7 +286,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("for news on when they’ll reopen.", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("If you already have an account, you can still connect this Mac to it.", in: view))
             let connect = try DesktopAccessibilityDriver.element("connect-account", in: view)
-            XCTAssertTrue((connect.accessibilityLabel() ?? "").contains("Connect my account"))
+            XCTAssertTrue((connect.accessibilityLabel() ?? "").contains("Connect My Account"))
             let ids = try DesktopAccessibilityDriver.elements(in: view).compactMap { $0.accessibilityIdentifier() }
             XCTAssertFalse(ids.contains("invitation-code"))
             XCTAssertFalse(ids.contains("account-intent-switch"), "Nothing offers to create an account while accounts are closed")

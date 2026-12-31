@@ -94,6 +94,7 @@ struct DesktopAuditExchangeView: View {
     var events: [PrivacyAuditEventSummary] = []
     @State private var record: DesktopAuditRecord?
     @State private var reviewing: PrivacyApprovalSummary?
+    @State private var openedWatch: DesktopWatchSummary?
     @State private var reload = 0
     @State private var failed = false
     @State private var confirmingDelete = false
@@ -111,6 +112,7 @@ struct DesktopAuditExchangeView: View {
                 .desktopPage(item: $reviewing, onDismiss: { reload += 1 }) { approval in
                     DesktopHeldAnswerView(approval: approval).environment(store)
                 }
+                .desktopPage(item: $openedWatch) { DesktopWatchView(watch: $0).environment(store) }
                 .confirmationDialog("Delete this conversation from Audit?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                     Button("Delete Conversation", role: .destructive) { delete() }.accessibilityIdentifier("audit-delete-confirm")
                 } message: {
@@ -126,8 +128,12 @@ struct DesktopAuditExchangeView: View {
             if let deleteFailure {
                 DesktopInlineFailure(message: deleteFailure).accessibilityIdentifier("audit-delete-failure")
             }
-            if let firing = privacyFeedFiringDetail(shown) {
-                Label(firing, systemImage: "eye").foregroundStyle(DesktopTheme.secondary)
+            if let firing = shown.watchFiring {
+                DesktopRowGroup {
+                    DesktopListRow(
+                        title: "About a watch that fired", art: DesktopIdentityArt(symbol: "eye"), action: openWatch(firing.watchId)
+                    ).accessibilityIdentifier("audit-watch-firing")
+                }
             }
             if failed {
                 DesktopInlineFailure(
@@ -145,6 +151,12 @@ struct DesktopAuditExchangeView: View {
                 }
             }
         }
+    }
+
+    /// Opens the watch that fired; nothing for a firing that does not name one, or while watches are off.
+    private func openWatch(_ id: String?) -> (() -> Void)? {
+        guard let id, store.approvals.features.watches else { return nil }
+        return { openedWatch = DesktopWatchSummary(id: id, title: "Watch") }
     }
 
     private var actions: some View {

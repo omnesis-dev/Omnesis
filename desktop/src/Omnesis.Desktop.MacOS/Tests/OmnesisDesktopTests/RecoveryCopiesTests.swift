@@ -98,7 +98,7 @@ final class RecoveryCopiesTests: XCTestCase {
             Form { DesktopRecoveryCopiesSection(flow: flow, loadCatalog: false) }.formStyle(.grouped)
                 .environment(DesktopStore(startRuntime: false)), name: "recovery-copies-kept", size: CGSize(width: 820, height: 740)
         ) { view in
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Retained", in: view))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Made", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Kept by your choice", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Delete", in: view))
         }

@@ -188,8 +188,8 @@ enum DesktopNextSetup {
 
     var title: String {
         switch self {
-        case .account: "Add another account"
-        case .device: "Set up on another device"
+        case .account: "Add Another Account"
+        case .device: "Set Up on Another Device"
         }
     }
 

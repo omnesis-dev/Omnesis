@@ -214,8 +214,11 @@ struct DesktopLevelEditor: View {
     @State private var models = DesktopAnswerModelProbe()
     @State private var saving = false
     @State private var failure: String?
+    @State private var reviewing = false
+    @State private var reviewPage = UUID()
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.desktopLibraryNavigator) private var navigator
 
     @MainActor init(selection: DesktopLevelSelection, context: DesktopAPIContext?, reload: @escaping () async -> Void) {
         self.selection = selection
@@ -252,6 +255,18 @@ struct DesktopLevelEditor: View {
         .disabled(saving)
         .task(id: context?.id) { await models.load(context) }
         .onChange(of: context?.id) { dismiss() }
+        .desktopPage(isPresented: $reviewing, key: reviewPage) {
+            if let level = selection.level {
+                DesktopLevelReviewView(
+                    model: model, level: level, name: name.trimmingCharacters(in: .whitespacesAndNewlines), context: context
+                ) {
+                    await reload()
+                    guard navigator?.closeWithOpener(id: reviewPage) != true else { return }
+                    reviewing = false
+                    dismiss()
+                }.environment(store)
+            }
+        }
     }
 
     private var actions: some View {
@@ -271,24 +286,31 @@ struct DesktopLevelEditor: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("access-level-cancel")
-                DesktopActionButton(
-                    title: "Save Access Level", workingTitle: "Saving…", doneTitle: "Saved",
-                    primary: true, showsFailure: false, identifier: "access-level-save"
-                ) {
-                    failure = nil
-                    saving = true
-                    defer { saving = false }
-                    do {
-                        guard let context else { throw DesktopAPIError.message("Your library isn’t connected.") }
-                        try await model.saveLevel(name: name, context: context)
-                    } catch {
-                        if !(error is CancellationError) { failure = error.localizedDescription }
-                        throw error
+                if let level = selection.level {
+                    Button("Review Changes…") { reviewing = true }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .disabled(problem != nil || (level.name == name.trimmingCharacters(in: .whitespacesAndNewlines) && !model.hasChanges))
+                        .accessibilityIdentifier("access-level-review")
+                } else {
+                    DesktopActionButton(
+                        title: "Create Access Level", workingTitle: "Creating…", doneTitle: "Created",
+                        primary: true, showsFailure: false, identifier: "access-level-save"
+                    ) {
+                        failure = nil
+                        saving = true
+                        defer { saving = false }
+                        do {
+                            guard let context else { throw DesktopAPIError.message("Your library isn’t connected.") }
+                            try await model.saveLevel(name: name, context: context)
+                        } catch {
+                            if !(error is CancellationError) { failure = error.localizedDescription }
+                            throw error
+                        }
+                        await reload()
+                        dismiss()
                     }
-                    await reload()
-                    dismiss()
+                    .disabled(problem != nil)
                 }
-                .disabled(problem != nil || (selection.level?.name == name && !model.hasChanges))
             }
         }
         .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth)

@@ -8,11 +8,21 @@ private struct DesktopContrastKey: EnvironmentKey {
     static let defaultValue: ColorSchemeContrast? = nil
 }
 
+private struct DesktopReduceTransparencyKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
 extension EnvironmentValues {
     /// Follow the native preference unless an app-local preview or test supplies one.
     var desktopContrast: ColorSchemeContrast {
         get { self[DesktopContrastKey.self] ?? colorSchemeContrast }
         set { self[DesktopContrastKey.self] = newValue }
+    }
+
+    /// Whether glows and see-through layers are left out: the native preference, unless a preview or test supplies one.
+    var desktopReduceTransparency: Bool {
+        get { self[DesktopReduceTransparencyKey.self] ?? accessibilityReduceTransparency }
+        set { self[DesktopReduceTransparencyKey.self] = newValue }
     }
 }
 

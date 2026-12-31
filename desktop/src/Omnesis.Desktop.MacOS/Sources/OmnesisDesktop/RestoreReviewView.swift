@@ -19,8 +19,8 @@ struct DesktopRestoreReviewView: View {
     let review: DesktopRestoreReview
     var body: some View {
         DesktopSection(
-            title: "Choices saved before restoring",
-            footnote: "Restoring doesn’t turn these back on. Choose models and how long information is kept in Settings."
+            title: "Your choices before the restore",
+            footnote: "Restoring doesn’t turn these back on."
         ) {
             DesktopRowGroup {
                 let chosen = review.chosenModels
@@ -39,8 +39,8 @@ struct DesktopRestoreReviewView: View {
                 ForEach(Array(review.storageRetention.prefix(50).enumerated()), id: \.offset) { index, rule in
                     if index > 0 { DesktopRowSeparator() }
                     DesktopSettingsRow(
-                        title: sourceName(rule.sourceId),
-                        detail: "Removed history after \(rule.maxAgeDays.formatted()) days",
+                        title: store.restoredSourceName(rule.sourceId),
+                        detail: "Kept \(rule.maxAgeDays.formatted()) days",
                         symbol: "clock.arrow.circlepath"
                     )
                 }
@@ -56,16 +56,22 @@ struct DesktopRestoreReviewView: View {
                 DesktopRowSeparator()
                 DesktopSettingsRow(
                     title: "Activity history",
-                    detail: review.activityRetention.maxAge ?? "Kept without an age limit",
+                    detail: review.activityRetention.maxAge ?? "Kept without a limit",
                     symbol: "list.bullet"
                 )
             }
         }
     }
+}
 
-    private func sourceName(_ id: String) -> String {
-        guard let source = store.sources.first(where: { $0.id == id }) else { return "A source that is no longer connected" }
-        let name = store.sourceIdentity(source.id, sourceType: source.type).name
-        return store.sourceAccount(source).map { "\(name) · \($0)" } ?? name
+extension DesktopStore {
+    /// What to call a source a backup names. Before the restored library's own sources are known,
+    /// its kind is all there is to say; only a loaded list can show that it is gone.
+    func restoredSourceName(_ id: String) -> String {
+        guard let source = sources.first(where: { $0.id == id }) else {
+            return sourcesLoaded ? "A source that is no longer connected" : sourceIdentity(id).name
+        }
+        let name = sourceIdentity(source.id, sourceType: source.type).name
+        return sourceAccount(source).map { "\(name) · \($0)" } ?? name
     }
 }

@@ -116,20 +116,28 @@ public struct WatchPageDelivery: Decodable, Equatable, Sendable {
     public let lastConnectedAt: Int64?
     public let firings: [WatchDeliveryReceipt]
     public let firingEstimate: WatchFiringEstimate?
+    /// The webhook or Claude task the watch has of its own, when it has one.
+    public let hook: WatchHook?
+    /// The connection that keeps the watch.
+    public let grantId: String?
 
     public init(
         route: WatchRoute?,
         lastConnectedAt: Int64? = nil,
         firings: [WatchDeliveryReceipt] = [],
-        firingEstimate: WatchFiringEstimate? = nil
+        firingEstimate: WatchFiringEstimate? = nil,
+        hook: WatchHook? = nil,
+        grantId: String? = nil
     ) {
         self.route = route
         self.lastConnectedAt = lastConnectedAt
         self.firings = firings
         self.firingEstimate = firingEstimate
+        self.hook = hook
+        self.grantId = grantId
     }
 
-    private enum CodingKeys: String, CodingKey { case route, lastConnectedAt, firings, firingEstimate }
+    private enum CodingKeys: String, CodingKey { case route, lastConnectedAt, firings, firingEstimate, hook, grantId }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -137,6 +145,8 @@ public struct WatchPageDelivery: Decodable, Equatable, Sendable {
         lastConnectedAt = values.lenient(Int64.self, forKey: .lastConnectedAt)
         firings = values.lenient([LenientElement<WatchDeliveryReceipt>].self, forKey: .firings)?.compactMap(\.value) ?? []
         firingEstimate = values.lenient(WatchFiringEstimate.self, forKey: .firingEstimate)
+        hook = values.lenient(WatchHook.self, forKey: .hook)
+        grantId = values.lenient(String.self, forKey: .grantId)
     }
 }
 
@@ -222,6 +232,34 @@ public struct WatchApprovalRecord: Decodable, Equatable, Sendable {
     }
 }
 
+/// What a watch's own definition says about it, for a reader rather than the runtime.
+public struct WatchDefinition: Decodable, Equatable, Sendable {
+    /// What the watch is for, in the words of whoever wrote it.
+    public let request: String?
+    /// Its short name.
+    public let label: String?
+    /// What a firing does: `omnesis-notify`, `agent-wake`, or nil for nothing.
+    public let reaction: String?
+
+    public init(request: String? = nil, label: String? = nil, reaction: String? = nil) {
+        self.request = request
+        self.label = label
+        self.reaction = reaction
+    }
+
+    private enum CodingKeys: String, CodingKey { case watch }
+    private enum WatchKeys: String, CodingKey { case request = "nl_query", delivery }
+    private enum DeliveryKeys: String, CodingKey { case kind, label }
+
+    public init(from decoder: Decoder) throws {
+        let watch = try decoder.container(keyedBy: CodingKeys.self).nestedContainer(keyedBy: WatchKeys.self, forKey: .watch)
+        let delivery = try? watch.nestedContainer(keyedBy: DeliveryKeys.self, forKey: .delivery)
+        request = watch.lenient(String.self, forKey: .request)
+        label = delivery?.lenient(String.self, forKey: .label)
+        reaction = delivery?.lenient(String.self, forKey: .kind)
+    }
+}
+
 /// The whole of one watch, for its page.
 public struct WatchPage: Decodable, Equatable, Sendable {
     public let id: String
@@ -245,6 +283,7 @@ public struct WatchPage: Decodable, Equatable, Sendable {
     public let awaitingTaskConfirmation: Bool?
     public let delivery: WatchPageDelivery?
     public let drift: WatchDrift?
+    public let definition: WatchDefinition?
 
     public init(
         id: String,
@@ -262,7 +301,8 @@ public struct WatchPage: Decodable, Equatable, Sendable {
         externalAgent: PrivacyExternalAgent? = nil,
         awaitingTaskConfirmation: Bool? = nil,
         delivery: WatchPageDelivery? = nil,
-        drift: WatchDrift? = nil
+        drift: WatchDrift? = nil,
+        definition: WatchDefinition? = nil
     ) {
         self.id = id
         self.name = name
@@ -280,11 +320,13 @@ public struct WatchPage: Decodable, Equatable, Sendable {
         self.awaitingTaskConfirmation = awaitingTaskConfirmation
         self.delivery = delivery
         self.drift = drift
+        self.definition = definition
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, status, label, request, note, addedAt, stoppedCause, pausedBy, compileRunId
         case disclosure, awaitingTaskConfirmation, delivery, drift
+        case definition = "dsl"
     }
 
     private enum DisclosureKeys: String, CodingKey { case approval, externalAgent }
@@ -308,6 +350,7 @@ public struct WatchPage: Decodable, Equatable, Sendable {
         awaitingTaskConfirmation = values.lenient(Bool.self, forKey: .awaitingTaskConfirmation)
         delivery = values.lenient(WatchPageDelivery.self, forKey: .delivery)
         drift = values.lenient(WatchDrift.self, forKey: .drift)
+        definition = values.lenient(WatchDefinition.self, forKey: .definition)
     }
 }
 
@@ -383,18 +426,18 @@ public struct WatchHook: Decodable, Equatable, Sendable {
 
 /// What the page needs to manage a watch's hook: the hook, when there is one,
 /// and the connections that may ask Omnesis about a firing for a Claude task.
-struct WatchHookState: Decodable, Equatable, Sendable {
-    let hook: WatchHook?
-    let askConnections: [WatchAskConnection]
+public struct WatchHookState: Decodable, Equatable, Sendable {
+    public let hook: WatchHook?
+    public let askConnections: [WatchAskConnection]
 
-    init(hook: WatchHook?, askConnections: [WatchAskConnection] = []) {
+    public init(hook: WatchHook?, askConnections: [WatchAskConnection] = []) {
         self.hook = hook
         self.askConnections = askConnections
     }
 
     private enum CodingKeys: String, CodingKey { case hook, askConnections }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hook = try values.decodeIfPresent(WatchHook.self, forKey: .hook)
         askConnections = values.lenient([WatchAskConnection].self, forKey: .askConnections) ?? []

@@ -68,6 +68,7 @@
           "access/PairingPendingRequests.kt",
           "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/TailscaleJoin.kt"
         ],
+        "macos": ["OmnesisDesktop/DesktopDeviceRequest.swift"],
         "linux-windows": ["screens/assistants/device-request.ts"]
       }
     }

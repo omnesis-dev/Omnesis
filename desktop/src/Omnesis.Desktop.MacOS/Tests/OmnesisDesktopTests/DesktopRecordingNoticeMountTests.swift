@@ -295,11 +295,10 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                 let pixel = 1 / window.backingScaleFactor
                 for message in [
                     "Your backup is restored",
-                    "The library has passed its startup and encryption checks. Review Sources and resume only the connections you want to collect from.",
-                    "Your model connections are kept. Choose which models may use your restored information in Settings.",
+                    "Your library opened and is encrypted",
+                    "Its sources are paused. Resume the ones you want to collect from.",
                     "Restored recordings are paused",
                     "Choose how recordings are kept and transcribed in the web portal before they resume. Finished recordings stay available.",
-                    "Automatic deletion stays paused until you review storage and retention choices.",
                 ] {
                     let text = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: hosting).first {
                         ($0.accessibilityTextValue() ?? $0.accessibilityLabel()) == message && $0.accessibilityFrame().height > 0
@@ -307,7 +306,7 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                     self.restoreContains(text.accessibilityFrame(), in: clip, pixel: pixel)
                 }
                 var modelsFrame: NSRect?
-                for title in ["Review models", "Review storage and retention", "Review in web portal"] {
+                for title in ["Models", "Storage and retention", "Sources", "Review in Web Portal"] {
                     let matches = try DesktopAccessibilityDriver.elements(in: hosting).filter {
                         $0.accessibilityRole() == .button && $0.hasAccessibleName(title)
                     }
@@ -315,18 +314,17 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                     let button = try XCTUnwrap(matches.first)
                     XCTAssertTrue(button.isAccessibilityEnabled())
                     self.restoreContains(button.accessibilityFrame(), in: clip, pixel: pixel)
-                    if title == "Review models" { modelsFrame = button.accessibilityFrame() }
+                    if title == "Models" { modelsFrame = button.accessibilityFrame() }
                 }
                 let recordingFrame = try DesktopAccessibilityDriver.element("recording-review-notice", in: hosting).accessibilityFrame()
                 self.restoreContains(recordingFrame, in: clip, pixel: pixel)
-                XCTAssertLessThanOrEqual(
-                    recordingFrame.maxY,
-                    try XCTUnwrap(modelsFrame).minY + pixel,
-                    "The full Models action must appear above the full recording-notice heading in screen coordinates"
+                XCTAssertGreaterThanOrEqual(
+                    recordingFrame.minY,
+                    try XCTUnwrap(modelsFrame).maxY - pixel,
+                    "What waits for the person stands above what they may review, in screen coordinates"
                 )
-                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Restore a backup", in: hosting))
                 let closes = try DesktopAccessibilityDriver.elements(in: hosting).filter {
-                    $0.accessibilityRole() == .button && $0.hasAccessibleName("Close")
+                    $0.accessibilityRole() == .button && $0.hasAccessibleName("Open My Library")
                 }
                 XCTAssertEqual(closes.count, 1)
                 try self.restoreContains(XCTUnwrap(closes.first).accessibilityFrame(), in: window.frame, pixel: pixel)

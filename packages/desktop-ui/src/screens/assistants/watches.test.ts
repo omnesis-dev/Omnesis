@@ -40,7 +40,7 @@ let ui: TestApplication;
 
 beforeEach(() => {
   library = new StubApprovals();
-  library.on("GET", "/status", { lab: { watches: true } });
+  offers("ownerActions", "watchOwnerPause", "watchTaskConfirm");
   library.on("GET", "/admin/access", overview());
   library.on("GET", ROOT, { watches: [watch()] });
   library.on("GET", PATH, detail());
@@ -59,6 +59,12 @@ afterEach(async () => {
   await app.close();
   library.restore();
 });
+
+/** What the library says an application may do with a watch. */
+function offers(...names: string[]): void {
+  const capabilities = Object.fromEntries(names.map((name) => [name, { min: 1, max: 1 }]));
+  library.on("GET", "/status", { lab: { watches: true }, capabilities });
+}
 
 async function open(id?: string): Promise<void> {
   ({ app, ui } = await openTestApp(readyState));
@@ -242,6 +248,52 @@ describe("one watch", () => {
     await ui.act("watch-hook-remove-confirm", "choose", "confirm");
     expect(library.to("DELETE", `${PATH}/hook`)).toHaveLength(1);
     expect(ui.find("watch-destination")).toBeUndefined();
+  });
+
+  describe("in a library that takes some of this only on its web page", () => {
+    const waiting = detail({ delivery: { hook: task, grantId: "grant-c1" } });
+
+    it("offers neither a pause, another destination nor the decision about a task", async () => {
+      offers();
+      library.on("GET", PATH, waiting);
+      await open();
+      expect(changeable()).toEqual(["remove"]);
+      await ui.act("watch-w1");
+      expect(ui.page.slots.get("actions")?.map(({ name }) => name)).toEqual(["watch-remove"]);
+      expect(ui.find("watch-destination-change")).toBeUndefined();
+      expect(ui.find("watch-task-decline")).toBeUndefined();
+      expect(ui.find("watch-task-confirm")).toBeUndefined();
+      await ui.act("watch-task-open");
+      expect(ui.calls.at(-1)).toMatchObject({
+        method: "openUrl",
+        params: { url: expect.stringContaining("/portal/watches/w1") as string },
+      });
+    });
+
+    it("does not call a paused watch stopped, since it does not say who paused it", async () => {
+      offers();
+      library.on("GET", ROOT, { watches: [watch({ status: "paused" })] });
+      library.on("GET", PATH, detail({ status: "paused" }));
+      await open();
+      expect(ui.get("watch-w1").props.status).toMatchObject({ label: "Paused" });
+      await ui.act("watch-w1");
+      expect(ui.find("watch-stopped")).toBeUndefined();
+      expect(ui.find("watch-pause")).toBeUndefined();
+    });
+
+    it.each([
+      ["watchOwnerPause", "watch-pause"],
+      ["ownerActions", "watch-destination-change"],
+      ["watchTaskConfirm", "watch-task-confirm"],
+    ])("offers what %s allows and nothing else", async (capability, control) => {
+      offers(capability);
+      library.on("GET", PATH, waiting);
+      await open("w1");
+      const found = ["watch-pause", "watch-destination-change", "watch-task-confirm"].filter(
+        (name) => ui.find(name),
+      );
+      expect(found).toEqual([control]);
+    });
   });
 
   it("turns the owner's own notification on at once, and back when it was refused", async () => {

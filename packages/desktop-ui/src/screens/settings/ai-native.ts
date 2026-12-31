@@ -66,8 +66,8 @@ export const nativeNotes = (
       runtime.issue === "tools-missing" &&
         copyable(app, {
           name: `model-native-command-${runtime.id}`,
-          label: "Command",
           text: INSTALL_TOOLS,
+          copyTitle: "Copy Command",
         }),
     );
   });

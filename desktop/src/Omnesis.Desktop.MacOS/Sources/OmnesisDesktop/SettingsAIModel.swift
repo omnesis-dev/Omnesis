@@ -27,6 +27,10 @@ final class DesktopAISettingsModel: Identifiable {
     /// One sentence when the library could not be read; the last good overview stays shown.
     private(set) var loadProblem: String?
     private var generation = UUID()
+    /// When each kind of work last got another model.
+    private var chosen: [String: Date] = [:]
+    /// How long a model just chosen may take to load before it counts as not responding.
+    private static let startLimit: TimeInterval = 60
     /// Called with every fresh overview, so the rest of the app learns about the change.
     var observe: (ModelsOverview) -> Void = { _ in }
 
@@ -69,13 +73,19 @@ final class DesktopAISettingsModel: Identifiable {
         overview.map(DesktopAIReadiness.resolve)
     }
 
+    /// Whether the model just chosen for `role` is still loading.
+    func starting(_ role: String) -> Bool {
+        guard let since = chosen[role], let display = overview?.assignmentDisplays[role] else { return false }
+        return display.configured && !display.available && Date().timeIntervalSince(since) < Self.startLimit
+    }
+
     var hasDownloads: Bool {
         overview?.activeDownloads.isEmpty == false
     }
 
     /// How often to read again: often while something is moving.
     var refreshInterval: Duration {
-        if hasDownloads { return .seconds(1) }
+        if hasDownloads || chosen.keys.contains(where: starting) { return .seconds(1) }
         return picturesMoving ? .seconds(3) : .seconds(30)
     }
 
@@ -133,11 +143,12 @@ final class DesktopAISettingsModel: Identifiable {
         } else {
             try await context.perform { try await $0.admin.assignCapability(role: role, assignment: nil) }
         }
+        chosen[role] = choice == nil ? nil : Date()
         await reloadAfterWrite()
     }
 
     /// Reads the overview again after a write; a failed read leaves the write in place.
-    private func reloadAfterWrite() async {
+    func reloadAfterWrite() async {
         guard let context, context.isCurrent else { return }
         do {
             let fresh: DesktopModelsRead = try await context.request("GET", "admin/models")

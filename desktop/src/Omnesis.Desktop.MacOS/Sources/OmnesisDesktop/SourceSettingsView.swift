@@ -301,7 +301,7 @@ extension DesktopSourceSettingsView {
                 message: "Collection is stopped until you allow it. It resumes by itself.",
                 icon: icon
             ) {
-                Button("Give access") { reviewAccess(source, device: device) }.buttonStyle(DesktopButtonStyle(primary: true))
+                Button("Give Access") { reviewAccess(source, device: device) }.buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("source-settings-fix")
             }
         case .signIn(let device) where flow.descriptor != nil:
@@ -311,7 +311,7 @@ extension DesktopSourceSettingsView {
                 message: "Omnesis can’t collect until you do.",
                 icon: icon
             ) {
-                Button("Sign in again") { repairing = DesktopSourceRepair(source: source, deviceId: device) }
+                Button("Sign In Again") { repairing = DesktopSourceRepair(source: source, deviceId: device) }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-settings-fix")
             }
         case .some:
@@ -482,7 +482,7 @@ extension DesktopSourceSettingsView {
                                 if detachable.contains(flow.selectedDeviceId) {
                                     Button(
                                         confirmed
-                                            .isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…",
+                                            .isWorking("detach") ? "Stopping…" : "Stop Collecting on \(deviceName(flow.selectedDeviceId))…",
                                         role: .destructive
                                     ) {
                                         confirmDetach = true
@@ -510,7 +510,7 @@ extension DesktopSourceSettingsView {
 
     /// Collects the source on one more computer, on a page of its own when that computer has something to ask.
     @ViewBuilder private func join(_ source: DesktopSource, on id: String) -> some View {
-        let title = "Also collect on \(deviceName(id))"
+        let title = "Also Collect on \(deviceName(id))"
         if let descriptor = flow.descriptor, let host = descriptor.devices?.first(where: { $0.id == id }), descriptor.asksToJoin {
             Button("\(title)…", systemImage: "plus") { joiningHost = host }.disabled(flow.busy)
                 .accessibilityIdentifier("source-settings-join-\(id)")
@@ -541,7 +541,7 @@ extension DesktopSourceSettingsView {
                     DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
                         if menu.canCollectNow {
                             DesktopActionButton(
-                                title: "Collect now", workingTitle: "Collecting…", doneTitle: "Collection started",
+                                title: "Collect Now", workingTitle: "Collecting…", doneTitle: "Collection started",
                                 systemImage: "arrow.clockwise"
                             ) {
                                 try await library { try await $0.mutateSourceCollection(source.id, sync: true) }
@@ -556,7 +556,7 @@ extension DesktopSourceSettingsView {
                         }
                         if menu.canReadAgain {
                             Button(
-                                confirmed.isWorking("resync") ? "Starting…" : "Read everything again…",
+                                confirmed.isWorking("resync") ? "Starting…" : "Read Everything Again…",
                                 systemImage: "arrow.triangle.2.circlepath"
                             ) {
                                 resyncing = true
@@ -727,7 +727,7 @@ struct DesktopSourceMoveConfirmation: View {
         ) {
             details
             HStack {
-                Button("Keep it where it is", role: .cancel) { flow.pendingMove = nil }.disabled(flow.busy)
+                Button("Keep It Where It Is", role: .cancel) { flow.pendingMove = nil }.disabled(flow.busy)
                     .accessibilityIdentifier("source-move-keep")
                 Spacer()
                 if flow.busy { DesktopActivityIndicator().controlSize(.small).accessibilityLabel("Moving") }

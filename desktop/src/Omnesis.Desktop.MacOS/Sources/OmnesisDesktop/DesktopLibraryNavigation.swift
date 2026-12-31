@@ -212,7 +212,7 @@ struct DesktopSourceSetupAction: View {
 
     var body: some View {
         let useOnly = store.state.usesLibraryOnly
-        Button(useOnly ? "Collect from This Mac" : "Add a source") {
+        Button(useOnly ? "Collect from This Mac" : "Add a Source") {
             guard let navigator else {
                 store.destination = .sources
                 return

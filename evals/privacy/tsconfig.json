@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "./dist", "rootDir": ".", "composite": true },
+  "include": ["*.ts"],
+  "exclude": ["*.test.ts"],
+  "references": [{ "path": "../../packages/agent" }, { "path": "../../packages/gateway" }]
+}

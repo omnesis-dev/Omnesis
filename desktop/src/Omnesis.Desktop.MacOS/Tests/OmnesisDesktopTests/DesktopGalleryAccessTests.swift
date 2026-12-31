@@ -58,7 +58,7 @@ final class DesktopGalleryAccessTests: XCTestCase {
 
     private func editLevel(_ page: DesktopGalleryPage, _ id: String = "everyday") async throws {
         try await page.press("access-level-" + id)
-        try await page.shows(id: "access-level-save")
+        try await page.shows(id: "access-level-review")
     }
 
     func testCreatingAndNamingALevel() async throws {
@@ -78,7 +78,7 @@ final class DesktopGalleryAccessTests: XCTestCase {
         try await photograph("level-edit") { page, _ in
             try await self.editLevel(page)
             try await page.press("assistant-access-notes")
-            try await page.waits(for: "Save Access Level") { try page.enabled("access-level-save") }
+            try await page.waits(for: "Review Changes…") { try page.enabled("access-level-review") }
         }
         try await photograph(
             "level-changed", ["PATCH /admin/access/levels/everyday": .status(
@@ -88,12 +88,59 @@ final class DesktopGalleryAccessTests: XCTestCase {
         ) { page, _ in
             try await self.editLevel(page)
             try await page.press("assistant-access-notes")
+            try await page.press("access-level-review")
             try await page.press("access-level-save")
             try await page.shows("These permissions changed elsewhere")
         }
         try await photograph("level-delete") { page, _ in
             try await page.choose("Delete Level…", fromMenu: "Actions for access level Family")
             try await page.shows("Delete the access level “Family”?")
+        }
+    }
+
+    private func reviewLevel(
+        _ name: String, _ answers: Access.Answers = [:], level: String = "everyday",
+        prepare: @escaping (DesktopGalleryPage, DesktopGalleryLibrary) async throws -> Void
+    ) async throws {
+        try await photograph(name, answers) { page, library in
+            try await self.editLevel(page, level)
+            try await page.press("assistant-access-notes")
+            try await prepare(page, library)
+        }
+    }
+
+    func testReviewingAChangedLevel() async throws {
+        try await reviewLevel("level-review") { page, _ in
+            try await page.type("Every day", into: "access-level-name")
+            try await page.press("access-level-review")
+            try await page.shows("Ask questions, Add notes")
+            try await page.shows("They receive the new permissions by themselves.")
+            XCTAssertTrue(try page.enabled("access-level-save"))
+        }
+        try await reviewLevel("level-review-unused", level: "family") { page, _ in
+            try await page.press("access-level-review")
+            try await page.shows("Nothing uses this access level yet.")
+        }
+        try await reviewLevel("level-review-moved") { page, library in
+            let changed = Access.everyday.replacingOccurrences(of: #""revision":1,"rules":[{"capability""#, with: #""revision":2,"rules":[{"capability""#)
+            library.answer("GET /admin/access", Access.overview(levels: [changed, Access.family]))
+            try await page.press("access-level-review")
+            try await page.shows(id: "access-level-review-moved")
+            XCTAssertFalse(try page.enabled("access-level-save"))
+        }
+        try await reviewLevel("level-review-failed", ["PATCH /admin/access/levels/everyday": .status(500)]) { page, _ in
+            try await page.press("access-level-review")
+            try await page.press("access-level-save")
+            try await page.shows(id: "access-level-save-failure")
+        }
+    }
+
+    func testSavingAReviewedLevelReturnsToTheList() async throws {
+        try await reviewLevel("level-saved", ["PATCH /admin/access/levels/everyday": .json("{}")]) { page, _ in
+            try await page.press("access-level-review")
+            try await page.press("access-level-save")
+            try await page.shows(id: "access-level-create")
+            try await page.hides("Review changes")
         }
     }
 
