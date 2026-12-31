@@ -1597,6 +1597,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis 批准了此回答，但 {recipient} 尚未收到。",
   "access.audit.shared.decisionNeedsReview": "Omnesis 正在扣留此回答，等待你决定。尚未共享任何内容。",
   "access.audit.shared.decisionChecking": "Omnesis 仍在检查此回答。尚未共享任何内容。",
+  "access.audit.shared.decisionUnwritten": "回答写完后才会开始隐私检查。尚未共享任何内容。",
   "access.audit.shared.decisionNoApprovalFlow": "隐私检查建议批准，但此请求没有审批流程。Omnesis 未共享该回答。",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "隐私检查没有足够把握做出决定，且此请求没有审批流程。Omnesis 未共享该回答。",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis 无法自动核验。未共享任何内容。",

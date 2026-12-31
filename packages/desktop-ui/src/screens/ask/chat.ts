@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart, query } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
+import { readingAnchor } from "./reading-anchor.js";
 import { Transcript } from "./transcript.js";
 import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
@@ -111,6 +112,7 @@ export class Chat extends Model {
   #conversation: string | undefined;
   #session: string | undefined;
   #opening: boolean;
+  #opensAtAnswer = false;
   #missing = false;
   #model: ModelInfo | undefined;
   #modelFailed = false;
@@ -190,6 +192,11 @@ export class Chat extends Model {
   /** A stored conversation whose messages have not arrived. */
   get opening(): boolean {
     return this.#opening;
+  }
+
+  /** It opens at the start of its last answer, which the owner has not been shown yet. */
+  get opensAtAnswer(): boolean {
+    return this.#opensAtAnswer;
   }
 
   /** The conversation is not in the library any more. */
@@ -646,6 +653,7 @@ export class Chat extends Model {
 
   #show(page: TranscriptPage, busy: boolean): void {
     const from = Math.max(0, (page.messageCount ?? page.messages.length) - page.messages.length);
+    const opens = this.#opening;
     const cursor = page.messagePageInfo?.nextCursor;
     this.#older = cursor ? { cursor, from } : undefined;
     this.#origin = page.origin ?? undefined;
@@ -662,6 +670,19 @@ export class Chat extends Model {
       breaks: new Set(briefs),
       from: Math.max(0, briefs.at(-1) ?? 0),
     });
+    // Read again after a gap in the events, it stays where the reader is.
+    if (!opens) return;
+    const { atAnswer, read } = readingAnchor(
+      {
+        conversation: this.#conversation!,
+        busy,
+        endsWithAnswer: this.transcript.turns.at(-1)?.role === "assistant",
+        messageCount: page.messageCount ?? page.messages.length,
+      },
+      this.#list.lastRead,
+    );
+    this.#opensAtAnswer = atAnswer;
+    this.#list.lastRead = read;
   }
 
   /** Follows the agent's events, joining again wherever the stream was left. */
@@ -731,6 +752,11 @@ export class Chat extends Model {
   #answered(event: AgentEvent): void {
     if (this.busy) return;
     this.#stopping = false;
+    // One that ended while the owner looked elsewhere is still to be read.
+    this.#list.lastRead =
+      this.#app.front.inFront && this.#conversation !== undefined
+        ? { watched: this.#conversation }
+        : undefined;
     if (event.payload.failure?.code === "context_window_exceeded") this.#terminal = "tooLong";
     const { stopReason } = event.payload;
     const text =

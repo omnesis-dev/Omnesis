@@ -51,6 +51,18 @@ export class Formats {
     });
   }
 
+  /** In units of 1024, which a library's size limit is given in. */
+  binaryBytes(value: number): string {
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
+    let amount = Math.max(0, value);
+    let unit = 0;
+    while (amount >= 1024 && unit < units.length - 1) {
+      amount /= 1024;
+      unit++;
+    }
+    return `${this.number(amount, { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]!}`;
+  }
+
   date(value: Date | number | string, options?: Intl.DateTimeFormatOptions): string {
     return new Intl.DateTimeFormat(this.locale, {
       timeZone: this.#timeZone,

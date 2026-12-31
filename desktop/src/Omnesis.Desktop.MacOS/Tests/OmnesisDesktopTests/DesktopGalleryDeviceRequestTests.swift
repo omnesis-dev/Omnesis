@@ -13,9 +13,9 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
 
     private static let list = "GET /admin/cloud-pairing/requests"
 
-    private static func request(_ more: String = "", code: String = "4821-1937") -> String {
+    private static func request(_ more: String = "", kind: String = "ios", name: String = "Maya’s phone", code: String = "4821-1937") -> String {
         #"""
-        {"requestId":"device-1","kind":"ios","name":"Maya’s phone","status":"pending","verificationCode":"\#(code)",
+        {"requestId":"device-1","kind":"\#(kind)","name":"\#(name)","status":"pending","verificationCode":"\#(code)",
          "createdAt":\#(Access.millis(-70)),"expiresAt":\#(Access.millis(530))\#(more)}
         """#
     }
@@ -50,7 +50,7 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
     func testADeviceThatNeedsASecondLook() async throws {
         let more = #","signIn":"google","signInEmail":"maya.reeves@example.com","canTrustSignIn":true,"otherGoogleAccount":true,"#
             + #""revokedDevice":true,"companion":{"kind":"collector","name":"Studio"}"#
-        try await photograph("compare-warnings", Self.request(more)) { page, _ in
+        try await photograph("compare-warnings", Self.request(more, kind: "cli", name: "Studio")) { page, _ in
             try await page.shows(id: "device-removed-before")
             try await page.shows(id: "device-also-collects")
             try await page.shows("This isn’t the Google account you connected with.")
@@ -65,8 +65,9 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
             try await page.shows("Maya’s phone could not be answered. It may have expired.")
         }
         try await photograph("compare-offline") { page, library in
-            library.leaves()
-            try await page.settle()
+            library.answer("POST /admin/cloud-pairing/decision", .unreachable)
+            try await page.press("device-request-approve")
+            try await page.shows("Your library can’t be reached right now.")
         }
     }
 
@@ -93,7 +94,7 @@ final class DesktopGalleryDeviceRequestTests: XCTestCase {
 
     private static let computer = #"""
     {"id":"join-1","name":"Studio","machine":"studio-mac","os":"macOS","login":"maya.reeves@example.com",
-     "requestedAt":"2100-01-01T10:00:00.000Z","expiresAt":"2100-01-01T10:10:00.000Z"}
+     "requestedAt":"\#(Date(timeIntervalSinceNow: -60).ISO8601Format())","expiresAt":"\#(Date(timeIntervalSinceNow: 540).ISO8601Format())"}
     """#
 
     private func joining(

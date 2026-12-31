@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import {
+  joined,
   answeringModels,
   credentialsAnswer,
   display,
@@ -131,9 +132,19 @@ describe("getting answers", () => {
     const { ui } = await tests.open("ai");
     expect(ui.find("ai-hero")).toBeUndefined();
     expect(ui.find("ai-offer-chatgpt")).toBeUndefined();
-    expect(ui.get("ai-offer-claude-code").props.subtitle).toBe("Use your Claude plan");
     await ui.act("ai-hero-sign-in");
     expect(ui.get("chatgpt-code").props).toMatchObject({ text: "ABCD-1234", compare: true });
+  });
+
+  it("offers the Claude plan only where the library can run its program", async () => {
+    withModels(modelsAnswer({ codex }));
+    const elsewhere = await tests.open("ai", joined);
+    expect(elsewhere.ui.get("ai-offer-claude-code").props.subtitle).toBe("Use your Claude plan");
+    const here = await tests.open("ai");
+    expect(here.ui.get("ai-hero-sign-in")).toBeDefined();
+    expect(here.ui.find("ai-offer-claude-code")).toBeUndefined();
+    await here.ui.act("ai-provider-more");
+    expect(here.ui.find("ai-provider-claude-code")).toBeUndefined();
   });
 
   it("leaves the other ways to the lists on the page", async () => {
@@ -1065,7 +1076,7 @@ describe("signing in to a plan", () => {
   it("shows the command that signs in to the other plan, and says when it isn’t done", async () => {
     withModels(modelsAnswer());
     tests.library.on("POST", "/admin/inference/claude-code/refresh", {});
-    const { ui } = await tests.open("ai");
+    const { ui } = await tests.open("ai", joined);
     await ui.act("ai-provider-more");
     await ui.act("ai-provider-claude-code");
     expect(ui.get("claude-code-sign-in").props.text).toBe("claude auth login");

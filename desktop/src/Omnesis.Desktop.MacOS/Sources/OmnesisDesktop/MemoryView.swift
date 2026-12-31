@@ -125,7 +125,7 @@ struct DesktopMemoryView: View {
         } else if let residentBytes {
             DesktopStatusCard(
                 kind: .ready,
-                title: "Your library is using \(ByteCountFormatter.string(fromByteCount: residentBytes, countStyle: .memory))",
+                title: "Your library is using \(DesktopStorageSnapshot.size(residentBytes))",
                 message: home ? "Measured on this Mac." : "Measured on \(store.state.homeName ?? "your library computer")."
             )
             .accessibilityIdentifier("memory-usage")
@@ -177,7 +177,7 @@ struct DesktopMemoryView: View {
                     Text("Automatic").tag(true)
                     Text("Custom").tag(false)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                .desktopSegments().labelsHidden().frame(width: 170)
             }
         }
     }

@@ -52,7 +52,7 @@ struct DesktopSetupReadinessView: View {
         let recovery = block == .ownerMismatch || block == .originRequired
         return DesktopChecklistRow(
             kind: .attention,
-            title: recovery ? store.update?.heldTitle ?? "Omnesis is finishing an update" : "Omnesis can’t run in the background",
+            title: recovery ? store.update?.heldTitle ?? "An update isn’t finished" : "Omnesis can’t run in the background",
             detail: recovery ? store.update?.heldDetail ?? "Review it to resume collecting. Your library is safe."
                 : "Collecting is paused. Your library is safe."
         ) {
@@ -125,7 +125,7 @@ struct DesktopSetupReadinessView: View {
                 DesktopChecklistRow(kind: .ready, title: "Sources connected")
             } else if store.collectionHealth.loaded, store.collectionHealth.failure == nil,
                       store.sourceConnections == .needsAction || !store.localCollectionIdentityReady {
-                DesktopChecklistRow(kind: .attention, title: store.localCollectionIdentityReady ? "A source needs you" :
+                DesktopChecklistRow(kind: .attention, title: store.localCollectionIdentityReady ? store.sourcesNeedingYou :
                     "This Mac needs to reconnect") {
                     if store.localCollectionIdentityReady {
                         Button("Open Sources") { store.destination = .sources }
@@ -144,7 +144,7 @@ struct DesktopSetupReadinessView: View {
     private var connectionFailure: some View {
         DesktopChecklistRow(
             kind: .attention, title: "Couldn’t check your sources",
-            detail: "Check your connection to the library. Omnesis will retry automatically."
+            detail: "Check your connection to the library. Omnesis keeps trying."
         ) {
             Button("Open Sources") { store.destination = .sources }
                 .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .sources))

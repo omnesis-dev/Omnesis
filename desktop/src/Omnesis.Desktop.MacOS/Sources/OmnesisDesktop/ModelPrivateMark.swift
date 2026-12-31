@@ -10,7 +10,7 @@ struct DesktopPrivateMark: View {
             Image(systemName: "lock.shield.fill").font(.system(size: 11, weight: .semibold))
             Text("Private").font(DesktopDesignTokens.Typography.caption.weight(.medium)).lineLimit(1)
         }
-        .foregroundStyle(DesktopTheme.success)
+        .foregroundStyle(DesktopTheme.Words.success)
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(DesktopTheme.success.opacity(0.12), in: Capsule())
         .fixedSize()

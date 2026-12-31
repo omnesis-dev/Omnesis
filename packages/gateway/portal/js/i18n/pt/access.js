@@ -1604,6 +1604,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "O Omnesis aprovou esta resposta, mas {recipient} ainda não a recebeu.",
   "access.audit.shared.decisionNeedsReview": "O Omnesis está retendo esta resposta até você decidir. Nada foi compartilhado.",
   "access.audit.shared.decisionChecking": "O Omnesis ainda está verificando esta resposta. Nada foi compartilhado.",
+  "access.audit.shared.decisionUnwritten": "A verificação de privacidade começa quando a resposta estiver escrita. Nada foi compartilhado.",
   "access.audit.shared.decisionNoApprovalFlow": "A verificação de privacidade recomendou aprovação, mas este pedido não tem fluxo de aprovação. O Omnesis não compartilhou a resposta.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "A verificação de privacidade não teve certeza suficiente para decidir, e este pedido não tem fluxo de aprovação. O Omnesis não compartilhou a resposta.",
   "access.audit.shared.decisionAutoCheckFallback": "O Omnesis não conseguiu verificar isto automaticamente. Nada foi compartilhado.",

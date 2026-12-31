@@ -346,7 +346,7 @@ describe("whether this computer is ready", () => {
     await open();
     expect(app.readiness.state).toBe("checking");
     await pass(ui, 3000);
-    expect(app.readiness.title).toBe("Check your library connection");
+    expect(app.readiness.title).toBe("Couldn’t check your sources");
     expect(app.readiness.requirements).toHaveLength(1);
     down = false;
     await pass(ui, 15_000);
@@ -401,7 +401,7 @@ describe("whether this computer is ready", () => {
       finish();
       await closing;
       await pass(ui, 15_000);
-      expect(app.readiness.title).toBe("Check your library connection");
+      expect(app.readiness.title).toBe("Couldn’t check your sources");
     },
   );
 

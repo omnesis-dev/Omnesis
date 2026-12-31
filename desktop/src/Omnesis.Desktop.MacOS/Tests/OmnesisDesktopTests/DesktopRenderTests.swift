@@ -30,7 +30,7 @@ final class DesktopRenderTests: XCTestCase {
             let row = try DesktopAccessibilityDriver.element("settings-storage", in: hosting)
             XCTAssertGreaterThan(row.accessibilityFrame().width, 0)
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Room for new information", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Full", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paused", in: hosting))
             let startup = try DesktopAccessibilityDriver.element("settings-startup", in: hosting).accessibilityFrame()
             XCTAssertGreaterThan(startup.minY, row.accessibilityFrame().maxY, "Rows keep one fixed order")
             XCTAssertNil(try? DesktopAccessibilityDriver.element("startup-check", in: hosting), "Settings has no Check Again button")
@@ -250,7 +250,7 @@ final class DesktopRenderTests: XCTestCase {
             let startup = try DesktopAccessibilityDriver.element("settings-startup", in: hosting).accessibilityFrame()
             XCTAssertGreaterThan(startup.minY, storage.maxY, "A mounted poll must not reorder the rows")
         }
-        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Full", in: hosting))
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paused", in: hosting))
         try assertServicesFirst()
         for status in ["checking", "ready"] {
             store.state = state(status)
@@ -262,7 +262,7 @@ final class DesktopRenderTests: XCTestCase {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains("Checking", in: hosting))
             } else {
                 XCTAssertEqual(store.homeServices.storage, .ready)
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Full", in: hosting))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Paused", in: hosting))
             }
             try assertServicesFirst()
         }

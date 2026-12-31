@@ -208,6 +208,32 @@ extension PreviewMocks {
         createdAt: "2026-06-21T09:00:00Z"
     )
 
+    /// A description longer than a timeline entry shows at first.
+    static let longCaption = DocumentCaption(
+        text: """
+        A red bicycle leaning on a yellow wall in a narrow street, with a wicker basket on the handlebars. A paper \
+        label hangs from the saddle on a piece of string. Behind it a row of flower pots stands under a blue window \
+        with its shutters open, and a grey cat sleeps on the sill. The cobblestones are wet and reflect the wall, \
+        and at the far end of the street two people walk away under a green umbrella.
+        """,
+        model: "vision-chat-2",
+        createdAt: "2026-06-21T09:00:00Z"
+    )
+
+    /// An answer that quotes the words in a photo which is also described.
+    static let quotedPhotoAnnotations = AgentTrailAnnotations(byDoc: [
+        "photo-bicycle": AgentDocAnnotations(
+            ref: citedPhotoAnnotations.byDoc["photo-bicycle"]?.ref,
+            note: nil,
+            quotes: [AgentQuoteEntry(quote: "Repaired by\nStudio Northstar", note: nil, quoteAuthor: nil)]
+        ),
+    ])
+
+    static let quotedPhotoPictures = DocumentPictures(
+        previews: citedPhotoPreviews,
+        captions: ["photo-bicycle": longCaption]
+    )
+
     /// What the bulk lookup answers for the documents above: two pictures, one
     /// of them described.
     static let citedPhotoPictures = DocumentPictures(

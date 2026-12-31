@@ -53,8 +53,10 @@ struct DesktopStorageView: View {
         DesktopSettingsPane {
             recordingReview
             if store.state.mode == "joined" {
-                Text("Disk space is measured on the computer hosting your library. Size limits and history settings apply to all connected devices.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                Text(
+                    "Disk space is measured on the computer hosting your library. Size limits and history settings apply to all connected devices."
+                )
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
             usageCard
             DesktopSection(
@@ -62,7 +64,10 @@ struct DesktopStorageView: View {
                 footnote: snapshot?.diskRule ?? "Omnesis always keeps some free space on the disk, with or without a limit."
             ) {
                 DesktopRowGroup {
-                    DesktopSettingsRow(title: "Library size", detail: noQuota ? "Uses free disk space as needed." : "Pauses collection at this size.") {
+                    DesktopSettingsRow(
+                        title: "Library size",
+                        detail: noQuota ? "Uses free disk space as needed." : "Pauses collection at this size."
+                    ) {
                         HStack(spacing: DesktopDesignTokens.Space.small) {
                             if !noQuota {
                                 TextField("Library limit (GiB)", text: $quota)
@@ -75,17 +80,25 @@ struct DesktopStorageView: View {
                                 Text("No limit").tag(true)
                                 Text("Limit").tag(false)
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                            .desktopSegments().labelsHidden().frame(width: 150)
                         }
                     }
                 }
                 if !noQuota, DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil {
                     DesktopInlineNotice(tone: .error, text: "Enter a size in GiB, for example 50.")
                 }
-                DesktopActionButton(title: "Save Limit", workingTitle: "Saving…", doneTitle: "Saved", primary: quotaChanged, alignment: .leading, identifier: "storage-save-limit") {
+                DesktopActionButton(
+                    title: "Save Limit",
+                    workingTitle: "Saving…",
+                    doneTitle: "Saved",
+                    primary: quotaChanged,
+                    alignment: .leading,
+                    identifier: "storage-save-limit"
+                ) {
                     try await saveQuota()
                 }
-                .disabled(working || snapshot == nil || !quotaChanged || (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
+                .disabled(working || snapshot == nil || !quotaChanged ||
+                    (!noQuota && DesktopStorageSnapshot.quotaBytes(gibibytes: quota) == nil))
             }
             if let usage = snapshot?.usage { DesktopStorageUsage(usage: usage, name: store.sourceDistinctName) }
             sourceRetention
@@ -116,7 +129,8 @@ struct DesktopStorageView: View {
         } message: { change in
             Text(change.days == nil
                 ? "Omnesis stops removing history from \(change.name). History already removed doesn’t come back."
-                : "Omnesis removes what it saved from \(change.name) older than \(Self.label(days: change.days)), now and from then on. The original app keeps its own copy. This can’t be undone.")
+                :
+                "Omnesis removes what it saved from \(change.name) older than \(Self.label(days: change.days)), now and from then on. The original app keeps its own copy. This can’t be undone.")
         }
         .confirmationDialog("Permanently remove older history?", isPresented: $confirmingCleanup) {
             Button("Remove Older History", role: .destructive) { context?.run { _ in await cleanup() } }
@@ -134,13 +148,11 @@ struct DesktopStorageView: View {
             DesktopStatusCard(kind: .attention, title: "Storage details aren’t up to date", message: readProblem)
                 .accessibilityIdentifier("storage-status")
         } else if let snapshot {
-            let used = snapshot.pressure.usageBytes.map { bytes in
-                bytes < 1_073_741_824 ? ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) : "\(Self.gibibytes(bytes)) GiB"
-            }
+            let used = snapshot.pressure.usageBytes.map { DesktopStorageSnapshot.size($0) }
             let measured = snapshot.pressure.measuredAt.map {
                 Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .named))
             }
-            let limit = snapshot.policy.maxBytes.map { "\(Self.gibibytes($0)) GiB" }
+            let limit = snapshot.policy.maxBytes.map { DesktopStorageSnapshot.size($0) }
             let usage = used.map { used in limit.map { "Using \(used) of your \($0) limit." } ?? "Using \(used)." }
             let disk = Self.diskLine(snapshot.pressure.volumes ?? [])
             let detail = [[used.map { "Using \($0)" }, measured.map { "measured \($0)" }].compactMap(\.self).joined(separator: " · "), disk]
@@ -150,11 +162,19 @@ struct DesktopStorageView: View {
                 DesktopStatusCard(kind: .ready, title: "There’s room for new information", message: detail.isEmpty ? nil : detail)
                     .accessibilityIdentifier("storage-status")
             case "warning":
-                DesktopStatusCard(kind: .attention, title: "Storage is running low", message: [usage, disk, snapshot.pressure.nextStep].compactMap(\.self).joined(separator: " "))
-                    .accessibilityIdentifier("storage-status")
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Storage is running low",
+                    message: [usage, disk, snapshot.pressure.nextStep].compactMap(\.self).joined(separator: " ")
+                )
+                .accessibilityIdentifier("storage-status")
             case "blocked":
-                DesktopStatusCard(kind: .failed, title: "Collection is paused to protect storage", message: [usage, disk, "Search still works.", snapshot.pressure.nextStep].compactMap(\.self).joined(separator: " "))
-                    .accessibilityIdentifier("storage-status")
+                DesktopStatusCard(
+                    kind: .failed,
+                    title: "Collection is paused to protect storage",
+                    message: [usage, disk, "Search still works.", snapshot.pressure.nextStep].compactMap(\.self).joined(separator: " ")
+                )
+                .accessibilityIdentifier("storage-status")
             default:
                 DesktopStatusCard(kind: .working, title: "Measuring storage…", message: "This happens by itself in the background.")
                     .accessibilityIdentifier("storage-status")
@@ -174,8 +194,8 @@ struct DesktopStorageView: View {
     /// Free space on each disk the library uses, numbered only when there is more than one.
     static func diskLine(_ volumes: [DesktopStorageSnapshot.Pressure.Volume]) -> String? {
         let lines = volumes.enumerated().map { index, volume in
-            let free = ByteCountFormatter.string(fromByteCount: volume.availableBytes, countStyle: .file)
-            let total = ByteCountFormatter.string(fromByteCount: volume.totalBytes, countStyle: .file)
+            let free = DesktopStorageSnapshot.size(volume.availableBytes)
+            let total = DesktopStorageSnapshot.size(volume.totalBytes)
             return (volumes.count > 1 ? "Disk \(index + 1): " : "The disk has ") + "\(free) free of \(total)."
         }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
@@ -187,7 +207,10 @@ struct DesktopStorageView: View {
     private var sourceRetention: some View {
         if !store.sources.isEmpty {
             let sizes = snapshot?.sourceBytes()
-            DesktopSection(title: "History from each source", footnote: "This changes only what Omnesis keeps. The original app or service is not touched.") {
+            DesktopSection(
+                title: "History from each source",
+                footnote: "This changes only what Omnesis keeps. The original app or service is not touched."
+            ) {
                 DesktopRowGroup {
                     ForEach(Array(store.sources.enumerated()), id: \.element.id) { index, source in
                         if index > 0 { DesktopRowSeparator() }
@@ -206,7 +229,7 @@ struct DesktopStorageView: View {
         let name = identity.name
         let account = store.sourceAccount(source)
         let current = snapshot?.retention.first { $0.sourceId == source.id }?.maxAgeDays
-        let size = sizes.map { ByteCountFormatter.string(fromByteCount: $0[source.id] ?? 0, countStyle: .file) }
+        let size = sizes.map { DesktopStorageSnapshot.size($0[source.id] ?? 0) }
         let removing = snapshot?.trims(sourceId: source.id) == true
         let detail = [account, removing ? "Removing older history…" : size].compactMap(\.self).joined(separator: " · ")
         let selected = draft?.sourceId == source.id ? draft?.days : current
@@ -243,7 +266,11 @@ struct DesktopStorageView: View {
                 DesktopInlineNotice(tone: .error, text: "This history limit changed elsewhere. Cancel and choose again.")
             } else {
                 DesktopRetentionPreview(
-                    preview: readProblem == nil ? snapshot?.retentionPreview(sourceId: change.sourceId, days: change.days, now: change.openedAt) : nil,
+                    preview: readProblem == nil ? snapshot?.retentionPreview(
+                        sourceId: change.sourceId,
+                        days: change.days,
+                        now: change.openedAt
+                    ) : nil,
                     current: Self.label(days: current), days: change.days
                 )
             }

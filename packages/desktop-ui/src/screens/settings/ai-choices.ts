@@ -528,9 +528,11 @@ export function serviceOf(id: string, overview: ModelsOverview): AiService | und
   return preset && presetService(preset, overview);
 }
 
+/** `libraryHere`: this application keeps the library itself, and it never runs Claude Code there. */
 export function aiServices(
   overview: ModelsOverview,
   credentials: readonly ModelCredential[],
+  libraryHere: boolean,
 ): AiService[] {
   const { inference } = overview;
   // A service for one kind of work is offered there, and listed here once it is connected.
@@ -553,7 +555,7 @@ export function aiServices(
       works: answers,
     });
   }
-  if (inference.claudeCode) {
+  if (inference.claudeCode && !libraryHere) {
     const connected = inference.claudeCode.loggedIn === true;
     services.push({
       id: "claude-code",

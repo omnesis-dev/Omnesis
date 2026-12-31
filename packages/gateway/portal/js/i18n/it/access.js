@@ -1660,6 +1660,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis ha approvato questa risposta, ma {recipient} non l'ha ancora ricevuta.",
   "access.audit.shared.decisionNeedsReview": "Omnesis sta trattenendo questa risposta finché non decidi. Nulla è stato condiviso.",
   "access.audit.shared.decisionChecking": "Omnesis sta ancora controllando questa risposta. Nulla è stato condiviso.",
+  "access.audit.shared.decisionUnwritten": "Il controllo privacy inizia quando la risposta è scritta. Nulla è stato condiviso.",
   "access.audit.shared.decisionNoApprovalFlow": "Il controllo privacy ha consigliato l'approvazione, ma questa richiesta non ha un flusso di approvazione. Omnesis non ha condiviso la risposta.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "Il controllo privacy non era abbastanza sicuro per decidere e questa richiesta non ha un flusso di approvazione. Omnesis non ha condiviso la risposta.",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis non ha potuto verificarla automaticamente. Nulla è stato condiviso.",

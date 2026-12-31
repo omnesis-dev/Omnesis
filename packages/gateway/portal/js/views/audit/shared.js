@@ -597,7 +597,9 @@ export function exchangeDecisionCopy(exchange) {
     return t("access.audit.shared.decisionNeedsReview");
   }
   if (exchange?.outcome === "checking") {
-    return t("access.audit.shared.decisionChecking");
+    return exchange.status === "running" && !privacyDisplayedAnswer(exchange)
+      ? t("access.audit.shared.decisionUnwritten")
+      : t("access.audit.shared.decisionChecking");
   }
   if (exchange?.denialReason === "approval_not_available") {
     if (PRIVACY_REVIEW_FAILURES.has(exchange.review?.fallbackCause)) {

@@ -54,7 +54,7 @@ struct DesktopSourceProblem: Equatable {
     /// Never promote a collector's diagnostic dump into the headline.
     func summary(device: String?) -> String {
         guard let device else { return title }
-        return "On \(device): \(title)"
+        return "On \(DesktopSourceText.inSentence(device)): \(title)"
     }
 
     struct Remedy: Hashable {
@@ -96,6 +96,8 @@ struct DesktopSourceSignInCard: View {
     let name: String
     /// Whose sources they are, when it is about one.
     let account: String?
+    /// The computer whose sign-in stopped, as a sentence names it, when others collect them too.
+    let computer: String?
     let expiring: Bool
     let icon: AnyView
     let identifier: String
@@ -109,7 +111,7 @@ struct DesktopSourceSignInCard: View {
             title: expiring ? "Sign in to \(name) again soon" : "Sign in to \(name) again",
             message: expiring
                 ? "Omnesis still collects \(who), and stops when the sign-in runs out."
-                : "Omnesis can’t collect \(who) until you do.",
+                : "Omnesis can’t collect \(who)\(computer.map { " on \($0)" } ?? "") until you do.",
             icon: icon
         ) {
             if let signIn {

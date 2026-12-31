@@ -371,7 +371,8 @@ extension DesktopSourceSettingsView {
 
     private func signInCard(_ source: DesktopSource, on device: String, expiring: Bool) -> some View {
         DesktopSourceSignInCard(
-            name: name, account: store.sourceAccount(source), expiring: expiring,
+            name: name, account: store.sourceAccount(source),
+            computer: policy(source).members.count > 1 ? DesktopSourceText.inSentence(deviceName(device)) : nil, expiring: expiring,
             icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 28)), identifier: "source-settings-fix",
             signIn: flow.descriptor == nil ? nil : { repairing = DesktopSourceRepair(source: source, deviceId: device) }
         )

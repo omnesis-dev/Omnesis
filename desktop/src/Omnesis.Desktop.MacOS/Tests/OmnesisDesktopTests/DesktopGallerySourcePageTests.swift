@@ -94,6 +94,18 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         }
     }
 
+    func testOneOfSeveralComputersMustSignInAgain() async throws {
+        let report = Gallery.reports("notes:local", "needs-auth", [
+            Gallery.report("notes:local", "needs-auth", ago: 86400), Gallery.report("notes:local", on: "studio"),
+        ])
+        let kind = Gallery.kind("notes", "Notes", on: ["local", "studio"], ["hasAuthFlow": true, "provider": Gallery.example])
+        try await photograph(
+            "page-sign-in-one-computer", Gallery.source("notes:local", on: ["local", "studio"]), [report], kind: kind
+        ) { page in
+            try await page.shows("Omnesis can’t collect Notes on this Mac until you do.")
+        }
+    }
+
     func testWhatEachDeviceReports() async throws {
         let skipped: Gallery.Object = [
             "kind": "skipped", "severity": "warning", "title": "One notebook was skipped", "detail": "It is locked.",

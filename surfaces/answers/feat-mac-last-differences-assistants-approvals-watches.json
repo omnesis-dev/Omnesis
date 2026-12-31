@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants/approvals", "watches"],
-  "notNeeded": {
-    "portal": "They already say when a list of requests could not be read, and a changed watch opens on its own page.",
-    "phones": "They already say when a list of requests could not be read, and a changed watch opens on its own page.",
-    "linux-windows": "They already say when a list of requests could not be read, and a changed watch opens on its own page."
-  }
-}

@@ -534,7 +534,7 @@ internal sealed class SkeletonView : GtkView<SkeletonProps>
 
 internal sealed class MeterView : GtkView<MeterProps>
 {
-    private const int PaletteSize = 6;
+    private const int PaletteSize = 8;
     private readonly MeterEvents events;
     private readonly Kit kit;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 8);

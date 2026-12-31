@@ -100,7 +100,7 @@ struct DesktopPolicyVersionView: View {
                 Picker("Show", selection: $showing) {
                     ForEach(Showing.allCases) { Text($0.rawValue).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .desktopSegments().labelsHidden().fixedSize()
                 .accessibilityIdentifier("policy-version-showing")
                 switch showing {
                 case .changes:

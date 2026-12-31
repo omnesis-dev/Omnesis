@@ -309,7 +309,7 @@ struct DesktopPermissionSwitch: View {
                 Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.switch).padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
+        .desktopSwitch().padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.vertical, 10)
     }
 }
 

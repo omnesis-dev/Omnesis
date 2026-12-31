@@ -280,9 +280,12 @@ export class ChecklistReadiness extends Model implements Readiness {
           state: "attention",
           title:
             answer === "blocked"
-              ? `${words.ThisComputer} is almost out of space`
+              ? "Collection is paused to protect storage"
               : "Free space couldn’t be checked",
-          detail: "Collection is paused. Everything already in your library stays available.",
+          detail:
+            answer === "blocked"
+              ? "Free up space or change your limits. Everything already in your library stays available."
+              : "Collection is paused. Everything already in your library stays available.",
         };
       }
       case "route": {
@@ -312,9 +315,8 @@ export class ChecklistReadiness extends Model implements Readiness {
         }
         return {
           state: "attention",
-          title: "Check your library connection",
-          detail:
-            "Omnesis couldn’t check your sources. Check your connection to the library. Omnesis keeps trying.",
+          title: "Couldn’t check your sources",
+          detail: "Check your connection to the library. Omnesis keeps trying.",
         };
       case "access":
       case "sources":
@@ -344,7 +346,7 @@ export class ChecklistReadiness extends Model implements Readiness {
     // Without a collector of its own this computer has no source to check.
     if (local === undefined) return READY;
     if (!health.loaded || health.failed) return CHECKING;
-    const own = this.#own(local).flatMap((source) => {
+    const own = this.#own(local).map((source) => {
       const report = health.get(source.id);
       const alone = policyOf(app, source).members.length === 1;
       return (report ? reports(report) : []).filter(
@@ -352,7 +354,7 @@ export class ChecklistReadiness extends Model implements Readiness {
       );
     });
     if (id === "access") {
-      return own.some((report) => problemKind(report) === "access")
+      return own.flat().some((report) => problemKind(report) === "access")
         ? {
             state: "attention",
             title: "Omnesis needs your permission",
@@ -360,9 +362,14 @@ export class ChecklistReadiness extends Model implements Readiness {
           }
         : READY;
     }
-    return own.some((report) => needsAttention(report) && problemKind(report) !== "access")
-      ? { state: "attention", title: "A source needs you" }
-      : READY;
+    const needing = own.filter((source) =>
+      source.some((report) => needsAttention(report) && problemKind(report) !== "access"),
+    ).length;
+    if (needing === 0) return READY;
+    return {
+      state: "attention",
+      title: needing === 1 ? "A source needs you" : `${needing} sources need you`,
+    };
   }
 
   /** Whether the library still hears from the part of Omnesis that collects here. */

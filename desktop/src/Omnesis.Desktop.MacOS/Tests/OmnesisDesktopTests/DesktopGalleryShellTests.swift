@@ -36,6 +36,10 @@ final class DesktopGalleryShellTests: XCTestCase {
         try await photograph("source", ["GET /admin/sync/status": .json(Library.health(["mail:maya": "needs-auth"]))]) { page, _ in
             try await page.shows("A source needs you")
         }
+        let both = Library.health(["mail:maya": "needs-auth", "notes:local": "permission-degraded"])
+        try await photograph("sources", ["GET /admin/sync/status": .json(both)]) { page, _ in
+            try await page.shows("2 sources need you")
+        }
         try await photograph("warning", at: .search, storage: "blocked") { page, _ in
             try await page.shows(id: "required-setup")
         }

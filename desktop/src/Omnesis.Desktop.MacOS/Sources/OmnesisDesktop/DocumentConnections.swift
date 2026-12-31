@@ -37,7 +37,7 @@ struct DesktopDocumentConnections: View {
                 Text("By kind").tag(Tab.kinds)
                 Text("Timeline").tag(Tab.timeline)
             }
-            .pickerStyle(.segmented).labelsHidden()
+            .desktopSegments().labelsHidden()
             .accessibilityIdentifier("document-connections-view")
             switch tab {
             case .kinds:

@@ -149,8 +149,8 @@ export class GeneralPanel extends Panel {
         return { status: { kind: "working", label: "Checking" }, text: "Checking free space…" };
       case "blocked":
         return {
-          status: { kind: "attention", label: "Full" },
-          text: "Collection paused. Free up space or change your limits.",
+          status: { kind: "attention", label: "Paused" },
+          text: "Collection is paused. Free up space or change your limits.",
         };
       case "unavailable":
         return {

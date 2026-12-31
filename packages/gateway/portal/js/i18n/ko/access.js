@@ -1597,6 +1597,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis가 이 답변을 승인했지만 {recipient}은(는) 아직 받지 않았습니다.",
   "access.audit.shared.decisionNeedsReview": "결정할 때까지 Omnesis가 이 답변을 보류하고 있습니다. 아무것도 공유되지 않았습니다.",
   "access.audit.shared.decisionChecking": "Omnesis가 아직 이 답변을 확인 중입니다. 아무것도 공유되지 않았습니다.",
+  "access.audit.shared.decisionUnwritten": "개인정보 확인은 답변 작성이 끝나면 시작됩니다. 아무것도 공유되지 않았습니다.",
   "access.audit.shared.decisionNoApprovalFlow": "개인정보 확인에서 승인을 권장했지만 이 요청에는 승인 절차가 없습니다. Omnesis는 답변을 공유하지 않았습니다.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "개인정보 확인에서 결정할 만큼 확신하지 못했고 이 요청에는 승인 절차가 없습니다. Omnesis는 답변을 공유하지 않았습니다.",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis가 자동으로 검증하지 못했습니다. 아무것도 공유되지 않았습니다.",

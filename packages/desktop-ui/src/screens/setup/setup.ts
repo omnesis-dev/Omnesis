@@ -378,7 +378,7 @@ class SetupScreen extends Screen {
       !offers(actions) && kind !== "working" && update?.phase !== "application-older";
     return {
       key: "update",
-      title: settled ? "Omnesis is finishing an update" : title,
+      title: settled ? "An update isn’t finished" : title,
       subtitle: settled ? "Your library is safe. Review the update to keep collecting." : message,
       body: [
         this.#inlineFailure(),

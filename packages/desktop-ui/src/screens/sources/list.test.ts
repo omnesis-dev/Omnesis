@@ -404,6 +404,16 @@ describe("a source that needs its owner", () => {
     expect(ui.page.props.title).toBe("Sign in to Calendar again");
   });
 
+  it("names the computer whose sign-in stopped when others go on collecting", async () => {
+    library.devices.push(computer(THERE, "Desk two"));
+    library.sources = [source("mail", { members: [HERE, THERE] })];
+    library.health = [{ sourceId: "mail:local", state: "needs-auth", deviceId: HERE }];
+    await open();
+    expect(ui.get(`source-problem-mail:local-${HERE}`).props.message).toMatch(
+      /^Omnesis can’t collect .+ on this computer until you do\.$/,
+    );
+  });
+
   it("takes the lost sign-in an older collector reports as an error for what it is", async () => {
     const report = (command: string) => [
       {

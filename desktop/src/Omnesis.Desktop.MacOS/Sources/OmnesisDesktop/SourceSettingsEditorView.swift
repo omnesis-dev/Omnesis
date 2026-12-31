@@ -146,7 +146,7 @@ struct DesktopSourceSettingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if field.kind == "boolean", !Editing.isThreeWay(field), Editing.isEditable(field) {
-                Toggle(field.label, isOn: toggleBinding).toggleStyle(.switch).disabled(disabled)
+                Toggle(field.label, isOn: toggleBinding).desktopSwitch().disabled(disabled)
                     .font(DesktopDesignTokens.Typography.secondary.weight(.medium))
             } else {
                 Text(field.label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
@@ -194,7 +194,7 @@ struct DesktopSourceSettingRow: View {
                 Text(SourceSettingsCopy.on).tag(Bool?.some(true))
                 Text(SourceSettingsCopy.off).tag(Bool?.some(false))
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize().disabled(disabled)
+            .desktopSegments().labelsHidden().fixedSize().disabled(disabled)
         } else {
             switch field.kind {
             case "select":
