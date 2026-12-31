@@ -70,7 +70,7 @@ public struct AuditTimelineEntry: Identifiable, Equatable, Sendable {
 
     /// Answer and review ledgers page by when a request was made, not by when
     /// it was later resolved, so that is the instant they sort by here too.
-    static func answer(_ exchange: PrivacyExchangePresentation) -> AuditTimelineEntry {
+    public static func answer(_ exchange: PrivacyExchangePresentation) -> AuditTimelineEntry {
         AuditTimelineEntry(
             id: "answer:\(exchange.taskId)",
             source: .answer,
