@@ -4,10 +4,10 @@
 // Dependency installation must also work before workspace aliases exist.
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bootstrapWindowsPlatform } from "../lib/bootstrap-platform.mjs";
@@ -192,6 +192,60 @@ async function installThenBuild({ npm, node, cwd, args, requireOptional }) {
   return { code: 0, dropped, lacking };
 }
 
+/** The folders `npm ci` installs into: the root's, and each workspace's own. */
+async function installedTrees(cwd) {
+  const trees = new Set(["node_modules"]);
+  try {
+    const { packages } = JSON.parse(await readFile(join(cwd, "package-lock.json"), "utf8"));
+    for (const path of Object.keys(packages ?? {})) {
+      const [workspace, nested] = path.split(/\/?node_modules\//u, 2);
+      if (workspace && nested) trees.add(`${workspace}/node_modules`);
+    }
+  } catch (error) {
+    // npm itself says what is wrong with the lock.
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+  }
+  return [...trees].map((tree) => join(cwd, tree));
+}
+
+const REMOVE_ATTEMPTS = 5;
+
+/**
+ * Clear what a failed `npm ci` left behind. npm removes these folders before it installs, and
+ * gives up at the first one it can't remove, so a folder Windows still holds would fail every
+ * retry. One that stays is moved out of the checkout, or left for npm to report.
+ */
+export async function clearFailedInstall(
+  cwd,
+  { output, signal, retryDelayMs, remove = rm, move = rename },
+) {
+  for (const tree of await installedTrees(cwd)) {
+    let problem;
+    for (let attempt = 1; attempt <= REMOVE_ATTEMPTS; attempt++) {
+      signal?.throwIfAborted();
+      try {
+        await remove(tree, { recursive: true, force: true });
+        problem = undefined;
+        break;
+      } catch (error) {
+        problem = error;
+      }
+      if (attempt < REMOVE_ATTEMPTS) await sleep(attempt * retryDelayMs, undefined, { signal });
+    }
+    if (!problem) continue;
+    const name = relative(cwd, tree);
+    let aside;
+    try {
+      aside = await mkdtemp(join(dirname(cwd), `${basename(cwd)}.leftovers-`));
+      await move(tree, join(aside, "node_modules"));
+      output(`Could not remove ${name} (${problem.message}); moved it to ${aside}\n`);
+    } catch (error) {
+      if (aside) await rm(aside, { recursive: true, force: true });
+      output(`Could not remove ${name} (${problem.message}) or move it (${error.message})\n`);
+    }
+  }
+}
+
 /** One isolated header installation, itself retried, precedes all npm retries; it is retained until every child joins. */
 export async function npmCi(
   args = [],
@@ -319,6 +373,7 @@ export async function npmCi(
         `${problem} (attempt ${attempt} of ${attempts}); retrying in ${attempt * retrySeconds}s\n`,
       );
       await sleep(attempt * retrySeconds * 1000, undefined, { signal });
+      await clearFailedInstall(cwd, { output, signal, retryDelayMs: retrySeconds * 100 });
     }
     return 1;
   } catch (error) {
