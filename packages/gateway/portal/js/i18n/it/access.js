@@ -35,6 +35,11 @@ export const access = {
   "access.cloudConsent.cloudInference": "L'inferenza cloud",
   "access.cloudConsent.toProvider": "a {providerLabel}",
   "access.cloudConsent.toConfigured": "ai provider remoti configurati",
+  "access.cloudConsent.services": {
+    one: "{names} riceverà dalla tua libreria ciò che serve al suo lavoro.",
+    other: "{names} riceveranno dalla tua libreria ciò che serve al loro lavoro.",
+  },
+  "access.cloudConsent.servicesDetail": "Può includere messaggi, contesto della conversazione, query di ricerca, frammenti di documenti, audio, immagini e altri dati Omnesis e risultati degli strumenti pertinenti. Puoi disattivarlo di nuovo in Impostazioni → Modelli.",
   "access.cloudConsent.body1": "{subject} invia messaggi, contesto della conversazione, dati Omnesis pertinenti e risultati degli strumenti {target}. In base alle capacità configurate, può includere anche query di ricerca, frammenti di documenti, audio e immagini.",
   "access.cloudConsent.body2": "Questo permesso si applica ai backend di inferenza remoti configurati su questo gateway, non solo a {model}. Puoi disattivarlo in Impostazioni → Modelli.",
   "access.cloudConsent.oneModel": "un modello",

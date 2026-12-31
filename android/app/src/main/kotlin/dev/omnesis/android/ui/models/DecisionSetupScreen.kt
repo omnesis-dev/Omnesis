@@ -185,11 +185,13 @@ private fun DecisionHomePane(
     val display = overview.assignmentDisplays[DecisionSetup.ROLE]
     val assigned = DecisionSetup.assignedBackend(overview)
     val verifyTarget = assigned?.value ?: DecisionSetup.assignedTypeSafeModel(overview)?.let { "typesafe/$it" }
-    val unavailable = !starting && assignment?.available == false
+    val unavailable = !starting && (assignment?.kind == "unresolved" || assignment?.available == false)
+    // A model that is gone has no name of its own, only the choice as it was saved.
+    val saved = overview.modelSettings[DecisionSetup.ROLE]?.assignment
     GroupedSection(header = stringResource(R.string.models_in_use)) {
         val where = assigned?.decision?.let(DecisionSetup::where)
         GroupedRow(
-            display?.modelName?.takeIf { it.isNotBlank() } ?: assignment?.model.orEmpty(),
+            display?.modelName?.takeIf { it.isNotBlank() } ?: assignment?.model ?: saved ?: cap.title,
             caption = listOfNotNull(display?.providerLabel?.takeIf { it.isNotBlank() }, where).joinToString(" · ").ifEmpty { null },
             value = stringResource(modelStatus(starting, unavailable)),
             valueColor = if (unavailable) OmTheme.colors.warning else null,

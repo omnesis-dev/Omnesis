@@ -335,7 +335,7 @@ describe("trusted answer audit store", () => {
           return false;
         },
       ),
-    ).toThrow("MCP authority changed before Answer egress");
+    ).toThrow(expect.objectContaining({ name: "AnswerStoreError", code: "sign_in_ended" }));
     expect(db.prepare("SELECT * FROM mcp_audit_marker").all()).toEqual([]);
     expect(db.prepare("SELECT * FROM answer_egress_events").all()).toEqual([]);
 
@@ -441,7 +441,7 @@ describe("trusted answer audit store", () => {
           },
           (writerDb, audit) => recordMcpToolInvocationAudit(writerDb as unknown as Db, audit),
         ),
-      ).toThrow("MCP authority changed before Answer egress");
+      ).toThrow(expect.objectContaining({ name: "AnswerStoreError", code: "sign_in_ended" }));
     } finally {
       clock.mockRestore();
     }

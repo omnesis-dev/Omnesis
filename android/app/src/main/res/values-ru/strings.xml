@@ -2725,7 +2725,8 @@
     <string name="outside_ai_section">Внешние сервисы ИИ</string>
     <string name="outside_ai_footer">Поиск работает без сервисов ИИ.</string>
     <string name="outside_ai_confirm_title">Отправлять информацию в сервисы ИИ?</string>
-    <string name="outside_ai_confirm_message">Выбранные вами сервисы ИИ будут получать из вашей библиотеки то, что нужно для их работы.</string>
+    <string name="outside_ai_confirm_one">%1$s будет получать из вашей библиотеки то, что нужно для работы.</string>
+    <string name="outside_ai_confirm_many">%1$s будут получать из вашей библиотеки то, что нужно для их работы.</string>
     <string name="outside_ai_allow">Разрешить</string>
     <string name="outside_ai_save_failed">Не удалось сохранить этот выбор. Повторите попытку.</string>
     <string name="document_timeline_failed">Не удалось загрузить хронологию</string>

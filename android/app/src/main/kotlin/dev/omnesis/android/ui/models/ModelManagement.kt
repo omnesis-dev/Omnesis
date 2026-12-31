@@ -53,7 +53,8 @@ object ModelManagement {
     /** Mirrors isConfigured in capability-state.js. */
     fun isConfigured(assignment: ResolvedAssignment?): Boolean {
         if (assignment == null) return false
-        return assignment.kind != "disabled" && assignment.kind != "unresolved"
+        if (assignment.kind == "unresolved") return !assignment.reason.isNullOrBlank()
+        return assignment.kind != "disabled"
     }
 
     // Known bug: #67 — a local GGUF on a chat role reads as enabled here

@@ -7852,6 +7852,26 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "111-models-capability-list")
     }
 
+    func testModelsWhoseBackendWasRemoved() throws {
+        // The choice stays: the list asks for attention, and both pages name it and offer another.
+        let store = AppStore.preview()
+        let overview = ModelsPreviewData.withRemovedBackend(roles: ["embedder", "ocr", "decision"])
+        let cap = try XCTUnwrap(overview.capabilities.first { $0.role == "ocr" })
+        snapshot(
+            NavigationStack {
+                ModelsContent(overview: overview).navigationTitle("Models").navigationBarTitleDisplayMode(.inline)
+            }
+            .environment(store),
+            name: "111t-models-backend-removed",
+            size: Self.decisionTallCanvas
+        )
+        snapshot(
+            ModelPickerSheet(cap: cap, overview: overview, currentlyConfigured: true).environment(store),
+            name: "111u-model-picker-backend-removed"
+        )
+        snapshot(DecisionModelSheet(overview: overview, previewVerify: nil).environment(store), name: "111v-decision-backend-removed")
+    }
+
     /// A model just chosen that is still loading: its row and its page.
     func testModelsStarting() throws {
         let overview = ModelsPreviewData.overview()

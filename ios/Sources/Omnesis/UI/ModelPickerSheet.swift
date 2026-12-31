@@ -321,7 +321,16 @@ extension ModelPickerSheet {
             }
             .groupedRows()
         } else if let reason = cap.unresolvedModelReason(in: overview) {
-            Section { GatewaySettingsNote(text: reason, tint: Theme.warning) }.groupedRows()
+            if let saved = overview.modelSettings[cap.role]?.assignment {
+                Section {
+                    UnusableModelRow(assignment: saved, reason: reason)
+                } header: {
+                    GroupHeading(String(localized: "In use"))
+                }
+                .groupedRows()
+            } else {
+                Section { GatewaySettingsNote(text: reason, tint: Theme.warning) }.groupedRows()
+            }
         }
     }
 
@@ -411,6 +420,22 @@ extension ModelPickerSheet {
            PictureModelSections.offersOlderPictures(role: cap.role, descriptions: describing) {
             OlderPicturesSection(older: older, work: work, imageSearch: searching)
         }
+    }
+}
+
+/// A choice that no longer names a model the gateway can use, as it was saved.
+@available(iOS 17.0, *)
+struct UnusableModelRow: View {
+    let assignment: String
+    let reason: String
+
+    var body: some View {
+        GroupedRow(
+            title: assignment,
+            value: String(localized: "Unavailable"),
+            valueColor: Theme.warning,
+            note: reason
+        )
     }
 }
 

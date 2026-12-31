@@ -2608,7 +2608,8 @@
     <string name="outside_ai_section">外部 AI 服务</string>
     <string name="outside_ai_footer">搜索无需任何 AI 服务即可使用。</string>
     <string name="outside_ai_confirm_title">要向 AI 服务发送信息吗？</string>
-    <string name="outside_ai_confirm_message">你选择的 AI 服务会从你的资料库中收到其工作所需的信息。</string>
+    <string name="outside_ai_confirm_one">%1$s 会从你的资料库中收到其工作所需的信息。</string>
+    <string name="outside_ai_confirm_many">%1$s 会从你的资料库中收到其工作所需的信息。</string>
     <string name="outside_ai_allow">允许</string>
     <string name="outside_ai_save_failed">Omnesis 无法保存此选择。请重试。</string>
     <string name="document_timeline_failed">无法加载时间线</string>

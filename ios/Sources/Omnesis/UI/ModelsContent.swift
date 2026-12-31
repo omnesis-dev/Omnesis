@@ -84,7 +84,7 @@ struct ModelsContent: View {
             .groupedRows()
             // A gateway that does not report the setting has no switch.
             if let allowed = overview.inference.allowRemoteInference {
-                OutsideAIServicesSection(allowed: allowed, inUse: overview.usesOutsideServices, onChange: onAllowOutsideServices)
+                OutsideAIServicesSection(allowed: allowed, services: overview.outsideServices, onChange: onAllowOutsideServices)
             }
         }
         .groupedPage()

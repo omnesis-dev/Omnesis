@@ -39,7 +39,7 @@ export class AnswerMcpGatewayError extends Error {
     readonly code: string | null,
     readonly detail: Readonly<Record<string, unknown>> | null,
     /** Internal classification only; never added to the MCP error metadata. */
-    readonly failure?: "provider_unavailable" | "task_failed",
+    readonly failure?: "provider_unavailable" | "task_failed" | "sign_in_ended",
   ) {
     super("Omnesis Answer boundary rejected the request.");
     this.name = "AnswerMcpGatewayError";
@@ -602,6 +602,8 @@ export function safeAnswerErrorMessage(error: unknown): string {
       return "The Omnesis Answer task is not ready or the supplied workflow state conflicts with the existing task.";
     if (error.status === 429 || error.status === 503)
       return "Omnesis is at Answer capacity. Wait briefly, then retry with the same requestId.";
+    if (error.failure === "sign_in_ended")
+      return "This connection's sign-in ended while Omnesis was working on the request, so nothing was released. The result is kept: refresh the sign-in, then retry with the same requestId to collect it without running the question again.";
     if (error.status >= 500)
       return "Omnesis could not complete the privacy-reviewed answer. Check the gateway and its configured models.";
     return `Omnesis rejected the Answer request (HTTP ${error.status}).`;

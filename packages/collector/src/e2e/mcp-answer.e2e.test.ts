@@ -471,6 +471,54 @@ describe("privacy-brokered MCP OAuth — spawned replay gateway", () => {
     }
   });
 
+  test("keeps an answer that outlives its access token for a retry of the same request", async () => {
+    const authorized = await oauthClient({
+      principalName: "Slow answer assistant",
+      grantName: "Slow-answer access",
+      credentialLabel: "Fictional slow client",
+      capabilities: ["answer"],
+    });
+    const editDb = (sql: string): void => {
+      const db = new Database(harness.getDbPath());
+      try {
+        db.exec(sql);
+      } finally {
+        db.close();
+      }
+    };
+    const ask = {
+      name: "ask_omnesis",
+      arguments: { question: QUESTION, requestId: `slow_${randomUUID()}`, approval: "never" },
+    };
+    const accessToken = authorized.provider.savedTokens?.access_token;
+    // The token is good when the request arrives and lapses once its turn starts.
+    editDb(`CREATE TRIGGER fictional_token_lapse AFTER INSERT ON answer_tasks
+      BEGIN UPDATE oauth_access_tokens SET expires_at = 0; END`);
+    try {
+      const lapsed = await authorized.client.callTool(ask);
+      expect(lapsed.isError).toBe(true);
+      expect(JSON.stringify(lapsed)).toContain("retry with the same requestId");
+      expect(JSON.stringify(lapsed)).not.toContain("NS-4827-ALPHA");
+    } finally {
+      editDb("DROP TRIGGER fictional_token_lapse");
+    }
+
+    const collected = await authorized.client.callTool(ask);
+    expect(collected.structuredContent).toMatchObject({ status: "released_with_reductions" });
+    expect(authorized.provider.savedTokens?.access_token).not.toBe(accessToken);
+    const db = new Database(harness.getDbPath(), { readonly: true });
+    try {
+      expect(
+        db
+          .prepare("SELECT COUNT(*) AS n FROM answer_tasks WHERE client_request_id = ?")
+          .get(ask.arguments.requestId),
+      ).toEqual({ n: 1 });
+    } finally {
+      db.close();
+    }
+    await closeAuthorized(authorized);
+  });
+
   test("keeps two credentials on one principal and grant independently revocable", async () => {
     const first = await oauthClient({
       principalName: "Shared answer principal",

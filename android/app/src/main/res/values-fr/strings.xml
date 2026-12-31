@@ -2648,7 +2648,8 @@
     <string name="outside_ai_section">Services d’IA externes</string>
     <string name="outside_ai_footer">La recherche fonctionne sans aucun service d’IA.</string>
     <string name="outside_ai_confirm_title">Envoyer des informations à des services d’IA ?</string>
-    <string name="outside_ai_confirm_message">Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
+    <string name="outside_ai_confirm_one">%1$s recevra de votre bibliothèque ce dont il a besoin pour son travail.</string>
+    <string name="outside_ai_confirm_many">%1$s recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
     <string name="outside_ai_allow">Autoriser</string>
     <string name="outside_ai_save_failed">Omnesis n’a pas pu enregistrer ce choix. Réessayez.</string>
     <string name="document_timeline_failed">Impossible de charger la chronologie</string>
