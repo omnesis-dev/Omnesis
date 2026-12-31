@@ -805,6 +805,7 @@ final class DesktopAPIContextTests: XCTestCase {
             selectedOverview["inference"] = inference
             routes["GET /admin/models"] = ["body": selectedOverview]
             routes["PATCH /admin/config"] = ["body": [:]]
+            routes["POST /admin/inference/backends/remote/verify"] = ["body": ["supported": true]]
             recordContextStage(.currentRouteUpdateStarting)
             try await pair.configureA(routes)
             recordContextStage(.currentRouteUpdateReturned)
@@ -817,15 +818,18 @@ final class DesktopAPIContextTests: XCTestCase {
             recordContextStage(.currentReleaseReturned)
             recordContextStage(.currentFreshAXWaiting)
             try await wait {
-                guard try await pair.writesA().count == 2 else { return false }
+                guard try await pair.writesA().count == 3 else { return false }
                 return try DesktopAccessibilityDriver.contains("Using fictional-chat", in: mounted.host)
                     && DesktopAccessibilityDriver.contains("Now using fictional-chat.", in: mounted.host)
             }
             recordContextStage(.currentFreshAXObserved)
             recordContextStage(.currentFinalProofStarting)
             let writes = try await pair.writesA()
-            XCTAssertEqual(writes.map(\.method), ["PATCH", "PATCH"])
-            XCTAssertEqual(writes.map(\.path), ["/admin/config", "/admin/config"])
+            // The model is tried once the owner's permission is saved, and used only after it passed.
+            XCTAssertEqual(writes.map(\.method), ["PATCH", "POST", "PATCH"])
+            XCTAssertEqual(writes.map(\.path), ["/admin/config", "/admin/inference/backends/remote/verify", "/admin/config"])
+            XCTAssertEqual(writes[1].body?["model"] as? String, "fictional-chat")
+            XCTAssertEqual(writes[1].body?["role"] as? String, "agent")
             let assignment = try XCTUnwrap(writes.last?.body?["inference"] as? [String: Any])
             XCTAssertEqual(assignment["assignments"] as? [String: String], ["agent": "remote/fictional-chat"])
             let replacementWrites = try await pair.writesB()
