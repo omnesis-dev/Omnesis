@@ -1,0 +1,8 @@
+{
+  "journeys": ["ask", "library"],
+  "notNeeded": {
+    "portal": "Only the iPhone app squeezed the text of a picture's description to two lines beside a quote. The portal, the Android app and the Linux and Windows apps always show the whole description, and the Mac app gives it the height its lines need.",
+    "android": "Only the iPhone app squeezed the text of a picture's description to two lines beside a quote. The portal, the Android app and the Linux and Windows apps always show the whole description, and the Mac app gives it the height its lines need.",
+    "desktop": "Only the iPhone app squeezed the text of a picture's description to two lines beside a quote. The portal, the Android app and the Linux and Windows apps always show the whole description, and the Mac app gives it the height its lines need."
+  }
+}
