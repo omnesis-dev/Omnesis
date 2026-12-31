@@ -34,13 +34,24 @@ final class PrivacyPolicyDiffTests: XCTestCase {
         XCTAssertEqual(page.totalPages, 1)
     }
 
-    func testIdentifiesCharacterChangesInsideAReplacedLine() {
-        let spans = Diff.characters(before: "exact detail", after: "summary detail")
+    func testMarksTheWordsThatChangedInsideAReplacedLine() {
+        let spans = Diff.words(before: "exact detail", after: "summary detail")
         XCTAssertTrue(spans.contains { $0.kind == .remove })
         XCTAssertTrue(spans.contains { $0.kind == .add })
         XCTAssertEqual(spans.filter { $0.kind != .add }.map(\.value).joined(), "exact detail")
         XCTAssertEqual(spans.filter { $0.kind != .remove }.map(\.value).joined(), "summary detail")
-        XCTAssertEqual(spans.last, Diff.Span(kind: .same, value: " detail"), "unchanged characters are one run")
+        XCTAssertEqual(spans.last, Diff.Span(kind: .same, value: " detail"), "unchanged words are one run")
+    }
+
+    func testTwoDifferentWordsNeverShareAMarkedLetter() {
+        let spans = Diff.words(before: "Approval required: health, home.", after: "Allowed when asked: wealth, home.")
+        XCTAssertEqual(spans.filter { $0.kind == .same }.map(\.value), [" ", ": ", ", home."])
+        XCTAssertEqual(Set(spans.filter { $0.kind == .remove }.map(\.value)), ["Approval", "required", "health"])
+        XCTAssertEqual(
+            Diff.words(before: "don’t share it", after: "do share it").filter { $0.kind == .same }.map(\.value),
+            [" share it"],
+            "a word with an apostrophe is one word"
+        )
     }
 
     func testRowsShowOnlyTheirOwnSideOfAReplacement() {
@@ -88,13 +99,13 @@ final class PrivacyPolicyDiffTests: XCTestCase {
         XCTAssertEqual(all, compact)
         XCTAssertEqual(first.added, Diff.lines(before: before, after: after).filter { $0.kind == .add }.count)
         XCTAssertEqual(Diff.page(before: before, after: after, page: 999).page, first.totalPages - 1, "a page past the end is clamped")
-        XCTAssertEqual(Diff.characters(before: String(repeating: "a", count: 32000), after: String(repeating: "b", count: 32000)).count, 2)
+        XCTAssertEqual(Diff.words(before: String(repeating: "a", count: 32000), after: String(repeating: "b", count: 32000)).count, 2)
     }
 
     func testPreservesUnicodeInTheBoundedFallback() {
         let before = String(repeating: "🙂", count: 250) + "old" + String(repeating: "🚀", count: 250)
         let after = String(repeating: "🙂", count: 250) + "new" + String(repeating: "🚀", count: 250)
-        let spans = Diff.characters(before: before, after: after)
+        let spans = Diff.words(before: before, after: after)
         XCTAssertEqual(spans.filter { $0.kind != .add }.map(\.value).joined(), before)
         XCTAssertEqual(spans.filter { $0.kind != .remove }.map(\.value).joined(), after)
     }

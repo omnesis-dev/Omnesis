@@ -28,6 +28,7 @@ import {
   type DeviceRecord,
 } from "@omnesis/types";
 import { pictureCopiesAreOptIn, settingsKeepPictureCopies } from "@omnesis/source-sdk";
+import { SourceFrontierService } from "./source-frontiers/service.js";
 import { discoverGatewayNetworkIdentities } from "./remote-access/network-discovery.js";
 import { getUrlCanonicalizerSpecs } from "./url-canonicalizers.js";
 import { captureAbsenceImportPolicy } from "./absence/import-window.js";
@@ -225,6 +226,7 @@ import {
 import { mountAgentMessagesRoutes } from "./http/routes/agent-messages.js";
 import {
   bootAgentConversations,
+  isHarnessSource,
   type AgentConversationsRuntime,
 } from "./sources/agent-conversations/index.js";
 import { mountSearchRoutes } from "./http/routes/search.js";
@@ -409,6 +411,8 @@ export function createServer(
     /** Successful principal OAuth auth beacons, flushed asynchronously by the Scheduler. */
     principalCredentialUsageBuffer?: import("./scheduler/tasks/auth.js").PrincipalCredentialUsageBuffer;
     onDocumentsUpserted?: (sourceId: string, count: number) => void;
+    /** How current each source is; made here when nothing else shares it. */
+    sourceFrontiers?: SourceFrontierService;
     /**
      * Receives the omnesis-notes quick-capture runtime when it boots. Supplying
      * this lifecycle owner also boots the runtime eagerly; without one, boot is
@@ -1180,6 +1184,7 @@ export function createServer(
   });
   // Bound once the capture policy service exists below; it needs this service to purge.
   const webCapturePolicyRef: { current?: WebCapturePolicyService } = {};
+  const sourceFrontiers = opts?.sourceFrontiers ?? new SourceFrontierService(db);
   const documentService = new DocumentService({
     db,
     writeGate: w,
@@ -1196,6 +1201,10 @@ export function createServer(
     sourceDataRemoval,
     indexerWake: opts?.indexerControl?.wake,
     onDocumentsUpserted: opts?.onDocumentsUpserted,
+    onFrontierCommitted: (sourceId, deviceId) => sourceFrontiers.committed(sourceId, deviceId),
+    settlePushedData: async (sourceId) => {
+      if (isHarnessSource(sourceId)) await agentConversationsRuntime.flushAll();
+    },
     // Low-disk ingestion guard. Inert unless both the DB path and a
     // threshold are wired (production always wires both; most tests omit).
     gatewayDbPath: dbPath,
@@ -1676,6 +1685,7 @@ export function createServer(
       parseDuration(opts?.configStore?.get().multiDevice?.leaseTtl ?? DEFAULT_SYNC_LEASE_TTL),
     isOnline: (deviceId) => opts?.wsServer?.isConnected(deviceId) ?? false,
   });
+  sourceFrontiers.leaseHolderOf = (sourceId) => syncLease.holderOf(sourceId)?.deviceId ?? null;
   // One experiment gates everything that reads pictures; asked at each use,
   // since the owner switches it while the gateway runs.
   const imageUnderstanding = () => labFeatureEnabled(db, "imageUnderstanding");
@@ -1697,6 +1707,7 @@ export function createServer(
         })
       : undefined,
     syncLease,
+    sourceFrontiers,
     listDevices: () => deviceService.listDevices(),
     imageUnderstanding,
     lastReportedDescriptors: (deviceId) => collectorDescriptors.lastReported(deviceId),

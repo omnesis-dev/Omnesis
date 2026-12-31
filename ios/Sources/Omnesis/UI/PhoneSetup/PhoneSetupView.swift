@@ -342,6 +342,7 @@ struct PhoneSetupChooseRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(state == .selectable ? .isToggle : [])
         .accessibilityValue(accessibilityValue(state))
+        .accessibilityIdentifier("phoneSetup.row.\(step.id)")
     }
 
     private func accessibilityValue(_ state: PhoneSetupRowState) -> String {

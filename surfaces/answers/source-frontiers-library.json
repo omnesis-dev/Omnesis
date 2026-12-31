@@ -1,0 +1,9 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "Nothing in search or documents changed. The Android client that uploads a phone's records now also reports how far that upload reached. The iPhone reports it from Collector/SourceFrontierReporter.swift, and the others collect nothing as a phone does.",
+    "ios": "Nothing in search or documents changed. The Android client that uploads a phone's records now also reports how far that upload reached. The iPhone reports it from Collector/SourceFrontierReporter.swift, and the others collect nothing as a phone does.",
+    "macos": "Nothing in search or documents changed. The Android client that uploads a phone's records now also reports how far that upload reached. The iPhone reports it from Collector/SourceFrontierReporter.swift, and the others collect nothing as a phone does.",
+    "linux-windows": "Nothing in search or documents changed. The Android client that uploads a phone's records now also reports how far that upload reached. The iPhone reports it from Collector/SourceFrontierReporter.swift, and the others collect nothing as a phone does."
+  }
+}

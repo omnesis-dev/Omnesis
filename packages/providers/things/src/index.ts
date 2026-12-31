@@ -339,11 +339,21 @@ export default defineSource({
       throw err;
     }
 
-    // A missing database (no Things on this Mac) is not a failure — the
-    // caller returns an empty page. Anything else `classifyThingsDbError`
-    // recognises is thrown as a typed `SyncError` instead.
-    function openDb(): Db | null {
-      if (!dbPath || !existsSync(dbPath)) return null;
+    // Every way the database can be unreadable is a `SyncError`. A missing one
+    // says nothing about the tasks, so it never passes for an empty store.
+    function openDb(): Db {
+      if (!dbPath || !existsSync(dbPath)) {
+        throw new SyncError("unknown", "The Things database is not on this computer.", {
+          remediation: {
+            summary: "Things data was not found",
+            steps: configuredPath?.trim()
+              ? ["Check that the database file chosen in this source's settings is still there."]
+              : ["Install Things on this computer and open it once."],
+            // The store is located once, when the source starts.
+            restartRequired: !dbPath,
+          },
+        });
+      }
       try {
         // `timeout: 0` turns off better-sqlite3's own busy-retry loop (a
         // default 5000ms per statement) so a lock surfaces as `SQLITE_BUSY`
@@ -444,9 +454,6 @@ export default defineSource({
 
       async sync(cursor) {
         const db = openDb();
-        if (!db) {
-          return syncPage([], cursor ?? { lastModifiedTimestamp: 0 });
-        }
 
         try {
           const lastModified = cursor?.lastModifiedTimestamp ?? 0;

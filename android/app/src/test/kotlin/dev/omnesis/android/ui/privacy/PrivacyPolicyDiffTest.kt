@@ -9,7 +9,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+/** Runs on Android's own classes: the words come from its text rules. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class PrivacyPolicyDiffTest {
     @Test fun keepsLineNumbersWhileMarkingAddedAndRemovedLines() {
         val rows = PrivacyPolicyDiff.lines("first\nold\nlast", "first\nnew\nlast")
@@ -18,6 +24,17 @@ class PrivacyPolicyDiffTest {
         assertEquals(listOf(1, null, 2, 3), rows.map { it.newLine })
         assertNotNull(rows[1].spans)
         assertNull(rows[0].spans)
+    }
+
+    @Test fun twoDifferentWordsNeverShareAMarkedLetter() {
+        val spans = PrivacyPolicyDiff.words("Approval required: health, home.", "Allowed when asked: wealth, home.")
+        assertEquals(listOf(" ", ": ", ", home."), spans.filter { it.kind == Kind.SAME }.map { it.value })
+        assertEquals(setOf("Approval", "required", "health"), spans.filter { it.kind == Kind.REMOVE }.map { it.value }.toSet())
+        assertEquals(
+            "a word with an apostrophe is one word",
+            listOf(" share it"),
+            PrivacyPolicyDiff.words("don’t share it", "do share it").filter { it.kind == Kind.SAME }.map { it.value },
+        )
     }
 
     @Test fun rowsShowOnlyTheirOwnSideOfAReplacement() {
@@ -55,7 +72,7 @@ class PrivacyPolicyDiffTest {
     @Test fun preservesEmojiInTheBoundedFallback() {
         val before = "🙂".repeat(250) + "old" + "🚀".repeat(250)
         val after = "🙂".repeat(250) + "new" + "🚀".repeat(250)
-        val spans = PrivacyPolicyDiff.characters(before, after)
+        val spans = PrivacyPolicyDiff.words(before, after)
         assertEquals(before, spans.filter { it.kind != Kind.ADD }.joinToString("") { it.value })
         assertEquals(after, spans.filter { it.kind != Kind.REMOVE }.joinToString("") { it.value })
     }

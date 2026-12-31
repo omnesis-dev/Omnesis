@@ -123,6 +123,14 @@ PAGE_SIZE = 500
 MAX_FRAME_BYTES = 1024 * 1024
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 SWEEP_SECONDS = 20.0
+# The version of the source frontier report this adapter sends.
+FRONTIER_PROTOCOL = 1
+# How often a sweep that finds nothing new says so again, and how long a gateway
+# that takes no such reports is left alone before it is asked again.
+_FRONTIER_INTERVAL_SECONDS = 60 * 60.0
+_FRONTIER_TIMEOUT_SECONDS = 5.0
+# People talk to an agent when they like, so a day without a word is ordinary.
+_FRONTIER_NORMAL_DELAY_MS = 24 * 60 * 60 * 1000
 # Budget for the integration handshake, matching the budget for opening the
 # socket it runs over. It bounds the whole handshake rather than each read,
 # because what the handshake waits through is the gateway's own traffic and
@@ -1392,6 +1400,22 @@ def _parse_gateway_health(value: Any) -> tuple[bool, Optional[str]]:
     )
     version = value.get("version")
     return subscriptions, version if isinstance(version, str) else None
+
+
+def _takes_source_frontiers(health: Any) -> bool:
+    capabilities = health.get("capabilities") if isinstance(health, dict) else None
+    offered = capabilities.get("sourceFrontiers") if isinstance(capabilities, dict) else None
+    if not isinstance(offered, dict):
+        return False
+    low, high = offered.get("min"), offered.get("max")
+    return (
+        isinstance(low, int) and isinstance(high, int) and low <= FRONTIER_PROTOCOL <= high
+    )
+
+
+def _iso_utc(seconds: float) -> str:
+    moment = datetime.fromtimestamp(seconds, timezone.utc)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _version_triplet(value: Optional[str]) -> Optional[tuple[int, int, int]]:
@@ -3494,6 +3518,11 @@ class OmnesisAdapter(BasePlatformAdapter):
         self._oauth_refresh_lock = threading.Lock()
         # The thread recording a move to system trust, while one runs.
         self._system_trust_writer: Optional[threading.Thread] = None
+        # When a sweep last tried to say how current it left the conversations,
+        # and whether messages were waiting then.
+        self._frontier_attempt: Optional[tuple[float, bool]] = None
+        # Whether the gateway takes those reports, and when it said so.
+        self._frontier_support: Optional[tuple[bool, float]] = None
         self._socket: Any = None
         self._stop = asyncio.Event()
         self._wake = asyncio.Event()
@@ -4863,18 +4892,76 @@ class OmnesisAdapter(BasePlatformAdapter):
 
     async def _sweep_transcripts(self) -> None:
         assert self._state is not None
+        started = time.time()
+        transcripts = _hermes_home() / "state.db"
+        uploaded = 0
         while not self._stop.is_set():
             since = self._state.cursor("hermes")
             messages, maximum = await asyncio.to_thread(
-                _read_transcript_page, _hermes_home() / "state.db", since, self._state.path
+                _read_transcript_page, transcripts, since, self._state.path
             )
-            if maximum == since:
-                return
             if messages:
-                await asyncio.to_thread(self._post_messages, messages)
-            self._state.set_cursor("hermes", maximum)
+                try:
+                    await asyncio.to_thread(self._post_messages, messages)
+                except Exception:
+                    await asyncio.to_thread(self._report_frontier, started, uploaded, messages)
+                    raise
+                uploaded += len(messages)
+            if maximum != since:
+                self._state.set_cursor("hermes", maximum)
             if maximum - since < PAGE_SIZE:
+                # Without a transcript store nothing was read.
+                if transcripts.exists():
+                    await asyncio.to_thread(self._report_frontier, started, uploaded, [])
                 return
+
+    def _report_frontier(self, started: float, uploaded: int, waiting: list[dict]) -> None:
+        """Tell the gateway how current a sweep left the Hermes conversations.
+
+        `started` is when the sweep began: everything said before it was there
+        to read. A lost report only makes the source look older than it is, so
+        no failure here reaches the sweep.
+        """
+        assert self._credentials is not None
+        now = time.time()
+
+        def recent(at: float) -> bool:
+            return abs(now - at) < _FRONTIER_INTERVAL_SECONDS
+
+        support = self._frontier_support
+        if support is not None and not support[0] and recent(support[1]):
+            return
+        backlog = bool(waiting)
+        last = self._frontier_attempt
+        if last is not None and not uploaded and last[1] == backlog and recent(last[0]):
+            return
+        self._frontier_attempt = (now, backlog)
+        try:
+            if support is None or not support[0]:
+                health = self._request_json("GET", "/health", "", None, _FRONTIER_TIMEOUT_SECONDS)
+                offered = _takes_source_frontiers(health)
+                self._frontier_support = (offered, now)
+                if not offered:
+                    return
+            report: Dict[str, Any] = {
+                "readStartedAt": _iso_utc(started),
+                "sentAt": _iso_utc(time.time()),
+                "normalDelayMs": _FRONTIER_NORMAL_DELAY_MS,
+            }
+            if waiting:
+                oldest = min(message["occurredAt"] for message in waiting)
+                report["queued"] = {"count": len(waiting), "oldestAt": _iso_utc(oldest / 1000)}
+            self._post_json(
+                "/sync-state/hermes%3Alocal/frontier",
+                self._credentials.ingestion_token,
+                report,
+                _FRONTIER_TIMEOUT_SECONDS,
+            )
+        except GatewayHttpError as error:
+            if error.status in (400, 404, 405):
+                self._frontier_support = (False, now)
+        except Exception as error:
+            logger.debug("Omnesis source currency was not reported: %s", error)
 
     def _post_messages(self, messages: list[dict]) -> None:
         assert self._credentials is not None

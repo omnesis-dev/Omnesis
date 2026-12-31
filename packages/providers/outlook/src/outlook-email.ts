@@ -2,7 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger, resolveAttachmentConfig } from "@omnesis/core";
-import { canReadContent, syncPage } from "@omnesis/source-sdk";
+import {
+  addCycleGaps,
+  canReadContent,
+  openReadCycle,
+  readCycleFrontier,
+  syncPage,
+} from "@omnesis/source-sdk";
 import { SourceId, ProviderId } from "@omnesis/types";
 import { outlookIconUrl } from "./icons.js";
 import {
@@ -202,6 +208,9 @@ export class OutlookEmailSource {
   // ── Bootstrap ────────────────────────────────────────────────────
 
   private async bootstrapSync(state: OutlookEmailCursor): Promise<SyncResult<OutlookEmailCursor>> {
+    const cycle = openReadCycle(state.cycle, state.folderIds !== undefined);
+    state.cycle = cycle;
+
     // First call: discover folders
     if (!state.folderIds) {
       const folders = await this.fetchAllFolders();
@@ -216,10 +225,15 @@ export class OutlookEmailSource {
     // All folders done
     if (folderIndex >= state.folderIds.length) {
       log.info("Bootstrap complete");
-      return syncPage<OutlookEmailCursor>([], {
-        phase: "incremental",
-        folderDeltas: state.folderDeltas,
-      });
+      return syncPage<OutlookEmailCursor>(
+        [],
+        {
+          phase: "incremental",
+          folderDeltas: state.folderDeltas,
+          lastCycleStartedAt: cycle?.startedAt,
+        },
+        { frontier: readCycleFrontier(cycle) },
+      );
     }
 
     const folderId = state.folderIds[folderIndex];
@@ -315,6 +329,7 @@ export class OutlookEmailSource {
             folderDeltas: state.folderDeltas,
             backfillIds,
             backfillIndex: 0,
+            cycle,
           },
           {
             hasMore: true,
@@ -325,8 +340,12 @@ export class OutlookEmailSource {
       log.info("Bootstrap complete");
       return syncPage<OutlookEmailCursor>(
         documents,
-        { phase: "incremental", folderDeltas: state.folderDeltas },
-        { progress },
+        {
+          phase: "incremental",
+          folderDeltas: state.folderDeltas,
+          lastCycleStartedAt: cycle?.startedAt,
+        },
+        { progress, frontier: readCycleFrontier(cycle) },
       );
     }
 
@@ -366,6 +385,8 @@ export class OutlookEmailSource {
     const documents: DocumentInput[] = [];
     const deletedExternalIds: string[] = [];
     const updatedDeltas = { ...state.folderDeltas };
+    let missingBodies = false;
+    let cycle = openReadCycle(state.cycle, state.pendingIncrementalFolderIds !== undefined);
 
     // Cycle start: no pending queue → re-enumerate folders, detect new/removed,
     // and refill the queue. Mid-cycle: trust the queue and skip re-enumeration
@@ -394,10 +415,12 @@ export class OutlookEmailSource {
       }
 
       if (needsRebootstrap) {
-        return syncPage<OutlookEmailCursor>([], {
-          phase: "bootstrap",
-          folderDeltas: updatedDeltas,
-        });
+        // The sync ends here with no folder read, so it dates nothing.
+        return syncPage<OutlookEmailCursor>(
+          [],
+          { phase: "bootstrap", folderDeltas: updatedDeltas },
+          { frontier: { upstreamRead: false } },
+        );
       }
 
       pending = Object.keys(updatedDeltas);
@@ -406,10 +429,15 @@ export class OutlookEmailSource {
     const folderId = pending.shift();
     if (folderId === undefined) {
       // Queue drained — cycle complete. Next call will re-enumerate.
-      return syncPage<OutlookEmailCursor>([], {
-        phase: "incremental",
-        folderDeltas: updatedDeltas,
-      });
+      return syncPage<OutlookEmailCursor>(
+        [],
+        {
+          phase: "incremental",
+          folderDeltas: updatedDeltas,
+          lastCycleStartedAt: cycle?.startedAt,
+        },
+        { frontier: readCycleFrontier(cycle) },
+      );
     }
 
     const entry = updatedDeltas[folderId];
@@ -431,7 +459,12 @@ export class OutlookEmailSource {
               deletedExternalIds.push(msg.id);
               continue;
             }
-            const enriched = msg.body ? msg : await this.fetchFullMessage(msg);
+            let enriched = msg;
+            if (!msg.body) {
+              const fetched = await this.fetchFullMessage(msg);
+              enriched = fetched.message;
+              missingBodies ||= fetched.unread;
+            }
             const docs = await this.normalizeMessage(enriched);
             documents.push(...docs);
           }
@@ -457,7 +490,8 @@ export class OutlookEmailSource {
               phase: "bootstrap",
               folderDeltas: updatedDeltas,
             },
-            { deletedExternalIds },
+            // The sync ends here with folders still to read.
+            { deletedExternalIds, frontier: { upstreamRead: false } },
           );
         }
         throw error;
@@ -470,6 +504,7 @@ export class OutlookEmailSource {
       );
     }
 
+    if (missingBodies) cycle = addCycleGaps(cycle, ["The text of some messages"]);
     if (pending.length > 0) {
       return syncPage<OutlookEmailCursor>(
         documents,
@@ -477,8 +512,14 @@ export class OutlookEmailSource {
           phase: "incremental",
           folderDeltas: updatedDeltas,
           pendingIncrementalFolderIds: pending,
+          cycle,
+          lastCycleStartedAt: state.lastCycleStartedAt,
         },
-        { deletedExternalIds, hasMore: true },
+        {
+          deletedExternalIds,
+          hasMore: true,
+          frontier: missingBodies ? readCycleFrontier(cycle) : undefined,
+        },
       );
     }
 
@@ -487,8 +528,11 @@ export class OutlookEmailSource {
       {
         phase: "incremental",
         folderDeltas: updatedDeltas,
+        lastCycleStartedAt: cycle?.startedAt,
       },
-      { deletedExternalIds },
+      // Every folder's changes were followed to their end in this cycle and in
+      // the one before it.
+      { deletedExternalIds, frontier: readCycleFrontier(cycle, state.lastCycleStartedAt) },
     );
   }
 
@@ -618,14 +662,21 @@ export class OutlookEmailSource {
    * message if the fetch fails so we still emit a doc — the next delta cycle
    * (or a subsequent edit) will get another chance.
    */
-  private async fetchFullMessage(msg: GraphMessage): Promise<GraphMessage> {
+  private async fetchFullMessage(
+    msg: GraphMessage,
+  ): Promise<{ message: GraphMessage; unread: boolean }> {
     try {
-      return await this.graph.get<GraphMessage>(`/me/messages/${msg.id}?$select=${FULL_SELECT}`);
+      const message = await this.graph.get<GraphMessage>(
+        `/me/messages/${msg.id}?$select=${FULL_SELECT}`,
+      );
+      return { message, unread: false };
     } catch (err) {
       log.debug(
         `Body fetch failed for ${msg.id} (${err instanceof Error ? err.message : String(err)}); emitting bodyless doc`,
       );
-      return msg;
+      // A message Graph refuses on its own account, such as one deleted since,
+      // has no text to come back for.
+      return { message: msg, unread: !isAboutOneItem(err) };
     }
   }
 

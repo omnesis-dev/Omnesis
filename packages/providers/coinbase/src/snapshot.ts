@@ -401,6 +401,7 @@ export class CoinbaseSnapshotSource {
         ledgerAccountIndex: undefined,
         ledgerSweepMax: undefined,
         pageCursor: undefined,
+        passEnded: true,
       },
       hasMore: true,
     };
@@ -420,12 +421,15 @@ export class CoinbaseSnapshotSource {
         ...cursor,
         phase: "snapshot-balances",
         snapshotDate: today,
+        passEnded: undefined,
       });
     }
-    // Already swept today — nothing to do until the day rolls over.
+    // Already swept today — nothing to do until the day rolls over. Unless this
+    // page closes the cycle that made the pass, Coinbase was not asked anything.
     return {
-      cursor: { ...cursor, phase: "incremental" },
+      cursor: { ...cursor, phase: "incremental", passEnded: undefined },
       hasMore: false,
+      ...(cursor.passEnded ? {} : { frontier: { upstreamRead: false } }),
     };
   }
 }

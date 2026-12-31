@@ -6,6 +6,8 @@ import { readFilterVisibleCounts } from "../access/summary-reads.js";
 import { permittedSourceIds } from "../access/permitted-sources.js";
 import { listSources } from "../data/repositories/SourceRepository.js";
 import { getSourceStatsBulk } from "../data/repositories/SourceStatsRepository.js";
+import { readSourceFacts, sourceCurrencyFact } from "../source-frontiers/facts.js";
+import type { SourceCurrencyFact } from "@omnesis/core";
 import type { ToolHandle } from "@omnesis/agent";
 import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 import type { Db } from "../data/types.js";
@@ -22,6 +24,8 @@ export interface DirectSourceCoverage {
   syncState: string | null;
   coverage: "complete" | "partial" | "unknown";
   lastSyncedAt: number | null;
+  /** How current it is; absent when the devices that read it do not report that. */
+  currency?: Omit<SourceCurrencyFact, "sourceId">;
 }
 
 const listSourcesArgsSchema = z.object({}).strict();
@@ -37,7 +41,10 @@ export function createDirectListSourcesTool(
       "range of their dates, and whether the source's index is complete. A source this " +
       "connection reads through a filter counts only readable documents and lists no dates. Read-only metadata " +
       "without document content. A source marked `partial` or `unknown` cannot support claims " +
-      "that something is absent from it.",
+      "that something is absent from it. `currency.everythingThrough` is the time through which " +
+      "everything the service had is here, so absence before it is established for a complete source; " +
+      "`currency.lastReadStarted` only says when it was last read. A source marked `behind` may " +
+      "lack newer data.",
     schema: listSourcesArgsSchema,
     mutates: false,
     async invoke(rawArgs) {
@@ -83,7 +90,12 @@ export function directSourceCoverage(
     db,
     sources.map((source) => source.id),
   );
+  const facts = new Map(readSourceFacts(db).map((fact) => [fact.sourceId, fact]));
   return sources.map((source) => {
+    const fact = facts.get(source.id);
+    const { sourceId: _id, ...currency } = fact
+      ? sourceCurrencyFact(fact, filtered.has(source.id))
+      : { sourceId: "" };
     const members = syncStatus?.listMembers(source.id) ?? [];
     const latest = members.reduce<(typeof members)[number] | undefined>(
       (newest, member) => (!newest || member.lastUpdated > newest.lastUpdated ? member : newest),
@@ -104,6 +116,7 @@ export function directSourceCoverage(
       syncState: latest?.state ?? null,
       coverage: sourceCoverageOf(members.map((member) => member.coverage)),
       lastSyncedAt: completedAt.length > 0 ? Math.max(...completedAt) : null,
+      ...(Object.keys(currency).length > 0 ? { currency } : {}),
     };
   });
 }

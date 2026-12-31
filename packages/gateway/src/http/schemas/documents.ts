@@ -27,7 +27,12 @@ import {
   RESYNC_COST_MAX_LENGTH,
   type DocumentProjectionField,
 } from "@omnesis/source-sdk";
-import { FILTER_IDENTIFIER_TYPES, FILTER_LIST_LIMITS, RESYNC_CONTENTS } from "@omnesis/types";
+import {
+  FILTER_IDENTIFIER_TYPES,
+  FILTER_LIST_LIMITS,
+  RESYNC_CONTENTS,
+  SOURCE_FRONTIER_LIMITS,
+} from "@omnesis/types";
 import { z } from "zod";
 import { SOURCE_ICON_MAX_INPUT_CHARS } from "../../icon-limits.js";
 import { nonEmptyString, sourceVersionShape, urlPatternSpecSchema } from "./common.js";
@@ -556,6 +561,24 @@ export const membershipInventoryPageShape = z.object({
   seal: z.literal(true).optional(),
 });
 
+/** A source slower than this has no ordinary delay worth measuring against. */
+const MAX_NORMAL_DELAY_MS = 366 * 24 * 60 * 60 * 1000;
+
+/** See `SourceFrontierReport`. */
+export const sourceFrontierReportSchema = z.object({
+  readStartedAt: z.string().datetime(),
+  sentAt: z.string().datetime(),
+  vouchedThrough: z.string().datetime().optional(),
+  gaps: z
+    .array(z.string().max(SOURCE_FRONTIER_LIMITS.gapLength))
+    .max(SOURCE_FRONTIER_LIMITS.gaps)
+    .optional(),
+  normalDelayMs: z.number().int().positive().max(MAX_NORMAL_DELAY_MS).optional(),
+  queued: z
+    .object({ count: z.number().int().nonnegative(), oldestAt: z.string().datetime().optional() })
+    .optional(),
+});
+
 /**
  * What a leading slice of a page — sent without a cursor — may not carry:
  * every assertion about the page as a whole, and every write to the source's
@@ -572,6 +595,7 @@ const LEADING_SLICE_REFUSED_FIELDS = [
   "edges",
   "consentExpiresAt",
   "watermark",
+  "frontier",
   "meta",
   "filterLists",
   "fullReadComplete",
@@ -636,6 +660,8 @@ export const upsertWithCursorBody = z
         detail: z.string().max(1000).optional(),
       })
       .optional(),
+    /** How current the run behind this page leaves the source. */
+    frontier: sourceFrontierReportSchema.optional(),
     meta: sourceSyncMetaBody.omit({ contentRetention: true }).optional(),
     /**
      * Pages of the lists the source publishes for its filterable fields. They

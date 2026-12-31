@@ -1675,6 +1675,16 @@
     <string name="source_admin_coverage_snapshot">The source read everything it is set to cover.</string>
     <string name="source_admin_coverage_best_effort">The source finished reading, but cannot tell whether it missed anything.</string>
     <string name="source_admin_coverage_observation">A sync finished then. That does not prove nothing was missed.</string>
+    <string name="source_currency_everything_through">Everything through %1$s</string>
+    <string name="source_currency_last_looked">Last looked %1$s</string>
+    <string name="source_currency_read">This source can be read, but it can’t prove that nothing is missing.</string>
+    <string name="source_currency_clock">The device that reads this source runs a version that doesn’t report how current it is.</string>
+    <string name="source_currency_never">No read has finished yet.</string>
+    <string name="source_currency_unconfirmed">No read has confirmed yet that everything arrived.</string>
+    <string name="source_currency_set_aside">Omnesis is not waiting for this device.</string>
+    <string name="source_waiting_keep">Keep waiting</string>
+    <string name="source_waiting_stop">Stop waiting</string>
+    <string name="source_waiting_again">Wait for it again</string>
     <string name="source_admin_capture_pause_title">Pause capture in every paired browser</string>
     <string name="source_admin_capture_paused">Capture is paused</string>
     <string name="source_admin_capture_paused_until">Resumes at %1$s.</string>
@@ -2421,6 +2431,8 @@
     <string name="approvals_tasks">Claude tasks to confirm</string>
     <string name="approvals_empty_title">Nothing is waiting for you</string>
     <string name="approvals_empty_body">When an app or a device needs your approval, it shows here.</string>
+    <string name="approvals_unread">Some requests could not be checked. Omnesis keeps trying.</string>
+    <string name="access_auth_compare_code">Does the assistant’s sign-in page show this code?</string>
     <string name="models_title">Models</string>
     <string name="models_loading">Loading models…</string>
     <string name="models_backends_caption">Servers and provider keys, shared by every model</string>

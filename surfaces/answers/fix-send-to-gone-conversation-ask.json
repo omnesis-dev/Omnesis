@@ -1,0 +1,7 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "macos": "Both already open the conversation again when a message is refused as unknown, send it once more, and say that a deleted one is no longer in the library while the message stays for a new one: send and follow in DesktopChat.swift, #post and #refused in chat.ts.",
+    "linux-windows": "Both already open the conversation again when a message is refused as unknown, send it once more, and say that a deleted one is no longer in the library while the message stays for a new one: send and follow in DesktopChat.swift, #post and #refused in chat.ts."
+  }
+}

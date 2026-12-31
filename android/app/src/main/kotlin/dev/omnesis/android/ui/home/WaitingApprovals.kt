@@ -8,13 +8,15 @@ import dev.omnesis.android.R
 
 /**
  * The decisions the gateway's privacy and watch ledgers hold for the owner, counted by kind. The
- * watch kinds are counted only where the surface that decides them exists.
+ * watch kinds are counted only where the surface that decides them exists. [failed] when some
+ * could not be read, so a count of none does not mean that nothing waits.
  */
 data class PendingDecisions(
     val heldAnswers: Int = 0,
     val watchRequests: Int = 0,
     val instructionChanges: Int = 0,
     val taskConfirmations: Int = 0,
+    val failed: Boolean = false,
 ) {
     val total: Int get() = heldAnswers + watchRequests + instructionChanges + taskConfirmations
 }
@@ -29,11 +31,15 @@ enum class WaitingApprovalKind(@StringRes val title: Int) {
     TASKS(R.string.approvals_tasks),
 }
 
-/** Everything that waits for the owner's decision: how many of each kind. */
+/**
+ * Everything that waits for the owner's decision: how many of each kind. [failed] when some
+ * requests could not be read, so no entries does not mean that nothing waits.
+ */
 data class WaitingApprovals(
     val devices: Int = 0,
     val access: Int = 0,
     val decisions: PendingDecisions = PendingDecisions(),
+    val failed: Boolean = decisions.failed,
 ) {
     data class Entry(val kind: WaitingApprovalKind, val count: Int)
 

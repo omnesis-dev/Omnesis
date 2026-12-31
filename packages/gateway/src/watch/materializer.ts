@@ -221,6 +221,8 @@ export interface DrainResult {
   pending: number;
   degraded: number;
   droppedRedeliveries: number;
+  /** Every index publication there was has been journaled. */
+  indexSwept: boolean;
   /** True when nothing was pending and nothing swept — the idle signal. */
   idle: boolean;
 }
@@ -275,6 +277,11 @@ export class Materializer {
     this.priorStoreScan = deps.priorStoreScan ?? DEFAULT_PRIOR_STORE_SCAN;
   }
 
+  /** Whether documents written before this process may still be missing from the journal. */
+  get catchingUp(): boolean {
+    return this.recovering;
+  }
+
   /** Next durable analytics page/row this materializer owes the journal. */
   outboxCursor(): WatchOutboxCursor {
     return decodeOutboxCursor(this.deps.store.getState(ANALYTICS_OUTBOX_CURSOR));
@@ -308,6 +315,7 @@ export class Materializer {
       pending: 0,
       degraded: 0,
       droppedRedeliveries: 0,
+      indexSwept: true,
       idle: false,
     };
 
@@ -869,6 +877,7 @@ export class Materializer {
       )
       .all(stored.at, stored.id, SWEEP_PAGE);
     if (rows.length === 0) return;
+    result.indexSwept = rows.length < SWEEP_PAGE;
 
     let last = stored;
     for (const row of rows) {

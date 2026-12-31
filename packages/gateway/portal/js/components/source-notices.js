@@ -13,6 +13,7 @@
 import { html } from "htm/preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { t } from "../lib/i18n.js";
+import { formatDateTime } from "../lib/locale-format.js";
 
 const SEVERITIES = ["error", "warning", "info"];
 
@@ -137,20 +138,31 @@ function NoticeGlyph({ severity }) {
 
 function fmtSince(iso) {
   const ms = Date.parse(iso ?? "");
-  if (Number.isNaN(ms)) return null;
-  return new Date(ms).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return Number.isNaN(ms) ? null : formatDateTime(ms);
+}
+
+const ACTION_KEYS = {
+  "keep-waiting": "sources.notices.keepWaiting",
+  "stop-waiting": "sources.notices.stopWaiting",
+};
+
+/** The answers a notice offers that this page knows how to give, with their button text. */
+export function noticeActions(notice) {
+  return (notice.actions ?? [])
+    .filter((action) => Object.hasOwn(ACTION_KEYS, action))
+    .map((action) => ({
+      action,
+      // A device already set aside is not being waited for, so waiting starts again.
+      label: t(notice.kind === "set-aside" ? "sources.notices.waitAgain" : ACTION_KEYS[action]),
+    }));
 }
 
 /**
  * The icons for one device, as one button, and the popover listing that
- * device's notices. Renders nothing when there are none.
+ * device's notices. Renders nothing when there are none. `onAction` receives
+ * the answer the owner gives in place to a notice that asks for one.
  */
-export function SourceNoticeIcons({ notices, deviceName }) {
+export function SourceNoticeIcons({ notices, deviceName, onAction, busy = false }) {
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState("");
   const [popoverId] = useState(() => `source-notices-${++nextPopoverId}`);
@@ -275,6 +287,11 @@ export function SourceNoticeIcons({ notices, deviceName }) {
                       <p class="source-notice-entry-detail">${n.detail}</p>
                     </details>`
                   : html`<p class="source-notice-entry-detail">${n.detail}</p>`)}
+                ${onAction && noticeActions(n).length > 0 && html`<div class="source-notice-entry-actions">
+                  ${noticeActions(n).map(({ action, label: text }) => html`
+                    <button key=${action} type="button" class="btn-tiny" disabled=${busy} onClick=${() => onAction(action)}>${text}</button>
+                  `)}
+                </div>`}
                 ${since && html`<div class="source-notice-entry-since">${t("sources.notices.since", { since })}</div>`}
               </div>
             `;

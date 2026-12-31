@@ -16,6 +16,8 @@ import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.dto.SourceResyncBody
 import dev.omnesis.android.transport.dto.SourceResyncOutcome
+import dev.omnesis.android.transport.dto.SourceWaitingBody
+import dev.omnesis.android.transport.dto.SourceWaitingDecision
 import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.transport.dto.WebCapturePolicy
 import dev.omnesis.android.transport.dto.WebCaptureScreenshotsBody
@@ -49,6 +51,13 @@ suspend fun AdminClient.resyncSourceMember(sourceId: String, deviceId: String, m
         http.postJsonSegments(listOf("admin", "sources", sourceId, "resync"), SourceResyncBody(mode.wire, deviceId))
     }
 }
+
+/** `POST /admin/sources/:id/devices/:deviceId/waiting` — whether Omnesis waits for a device that stopped reporting. */
+suspend fun AdminClient.decideWaiting(sourceId: String, deviceId: String, decision: SourceWaitingDecision) =
+    http.postJsonSegmentsDiscarding(
+        listOf("admin", "sources", sourceId, "devices", deviceId, "waiting"),
+        SourceWaitingBody(decision.wire),
+    )
 
 /** `GET /admin/watermarks` — the source's coverage, or null before a sync recorded any. */
 suspend fun AdminClient.sourceWatermark(sourceId: String): SourceWatermark? =

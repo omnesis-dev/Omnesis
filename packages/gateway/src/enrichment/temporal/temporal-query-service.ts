@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { intervalOverlapsWindow, MAX_TIME_ZONE_SHIFT_MS } from "@omnesis/core";
 import { TEMPORAL_STATUSES } from "@omnesis/types";
 import { raceAbort } from "../../brain/decision-call.js";
+import { readSourceFacts, sourceCurrencyFact } from "../../source-frontiers/facts.js";
 import { countPendingDateExtraction } from "../dates/storage.js";
 import { projectionRevision } from "../temporal-projections/derive.js";
 import { MENTION_ORIGIN_RANK, readMentionPage } from "./temporal-mentions.js";
@@ -519,8 +520,11 @@ export class TemporalQueryService {
   private async coverage(
     sourceFilter: readonly string[] | undefined,
   ): Promise<TemporalQueryResult["coverage"]> {
+    // A source several devices read has a row for each of them.
     const syncRows = this.db
-      .prepare("SELECT source_id, last_synced_at FROM sync_state")
+      .prepare(
+        "SELECT source_id, MAX(last_synced_at) AS last_synced_at FROM sync_state GROUP BY source_id",
+      )
       .all() as Array<{ source_id: string; last_synced_at: string | null }>;
     const lastSync = new Map(
       syncRows.map((row) => [row.source_id, row.last_synced_at ?? undefined]),
@@ -598,6 +602,12 @@ export class TemporalQueryService {
         (left.tableName ?? "").localeCompare(right.tableName ?? ""),
     );
     specialistSources.sort((left, right) => left.sourceId.localeCompare(right.sourceId));
-    return { projectionSources, specialistSources, annotations: { selective: true } };
+    const behind = readSourceFacts(this.db).filter((fact) => fact.behind && include(fact.sourceId));
+    return {
+      projectionSources,
+      specialistSources,
+      annotations: { selective: true },
+      ...(behind.length > 0 ? { behind: behind.map((fact) => sourceCurrencyFact(fact)) } : {}),
+    };
   }
 }

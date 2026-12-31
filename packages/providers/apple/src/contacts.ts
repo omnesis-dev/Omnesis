@@ -214,7 +214,10 @@ export class AppleContactsSource {
       // Not one address book opened. If that is because of a denial or a lock,
       // it is this source's failure to report rather than an empty sync.
       throwOnOpenFailure(this.provider.getContactsOpenFailure());
-      return emptySync(cursor ?? { lastModifiedTimestamp: 0 });
+      return {
+        ...emptySync(cursor ?? { lastModifiedTimestamp: 0 }),
+        frontier: { upstreamRead: false },
+      };
     }
 
     const state = validateAppleContactsSyncCursor(cursor);

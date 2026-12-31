@@ -203,6 +203,9 @@ data class SourceSyncStatus(
     /** What to do on the device about a failure the source knows the fix for. */
     @Serializable(with = LenientRemediationSerializer::class)
     val remediation: SourceRemediation? = null,
+    /** How current the source is; null from a gateway that does not say. */
+    @Serializable(with = LenientCurrencySerializer::class)
+    val currency: SourceCurrency? = null,
 ) {
     /**
      * The notices to show for this status (not its members). An aggregate with

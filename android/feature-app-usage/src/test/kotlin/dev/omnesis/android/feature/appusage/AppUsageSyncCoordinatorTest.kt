@@ -8,6 +8,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.omnesis.android.transport.SourceFrontierReporter
 import dev.omnesis.android.transport.RefusalPolicy
 import dev.omnesis.android.transport.SkippedPush
 import dev.omnesis.android.transport.client.AdminClient
@@ -80,6 +81,7 @@ class AppUsageSyncCoordinatorTest {
         settings: AppUsageSettings = enabledSettings(),
         hasUsageAccess: Boolean = true,
         nowMillis: Long = day1Start + 90_000,
+        reportsFrontier: Boolean = false,
     ): AppUsageSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
         return AppUsageSyncCoordinator(
@@ -93,6 +95,11 @@ class AppUsageSyncCoordinatorTest {
             sendEvent = { type, payload -> synchronized(events) { events += type to payload } },
             livePass = livePass,
             clock = { Instant.ofEpochMilli(nowMillis) },
+            frontier = if (reportsFrontier) {
+                SourceFrontierReporter(AppUsageSyncCoordinator.SOURCE_ID, AnalyticsClient(http)) { Instant.ofEpochMilli(nowMillis) }
+            } else {
+                null
+            },
         )
     }
 
@@ -398,6 +405,32 @@ class AppUsageSyncCoordinatorTest {
         // the refused events are behind the cursor now.
         assertEquals(AppUsageSyncCoordinator.SyncResult.Success(0), result)
         assertEquals(2, server.requestCount - requestsBefore)
+    }
+
+    @Test
+    fun `a skipped window is a gap until the owner discards it`() = runTest {
+        usageBurst()
+        val settings = enabledSettings()
+        val firstRefusalAt = day1Start + 90_000
+        repeat(RefusalPolicy.MAX_REFUSALS) { refusedPass(settings, firstRefusalAt) }
+        val giveUpAt = firstRefusalAt + RefusalPolicy.GRACE.toMillis()
+        refusedPass(settings, giveUpAt, advances = true)
+        val cursor = persistedCursors().single()
+
+        suspend fun reportedGaps(): List<String>? {
+            enqueueOk("""{"cursor":$cursor}""")
+            enqueueOk()
+            enqueueOk()
+            val coordinator = coordinator(settings, nowMillis = giveUpAt + 1_000, reportsFrontier = true)
+            assertEquals(AppUsageSyncCoordinator.SyncResult.Success(0), coordinator.syncNow())
+            val report = List(3) { server.takeRequest() }.last()
+            assertEquals("/sync-state/${AppUsageSyncCoordinator.SOURCE_ID}/frontier", report.path)
+            return body(report)["gaps"]?.jsonArray?.map { it.jsonPrimitive.content }
+        }
+
+        assertEquals(listOf("Data this phone could not deliver"), reportedGaps())
+        coordinator(settings).discardUndelivered()
+        assertNull(reportedGaps())
     }
 
     @Test

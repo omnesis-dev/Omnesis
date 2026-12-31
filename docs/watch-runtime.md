@@ -937,7 +937,9 @@ Three ways, and they must not be confused:
   during a quiet spell retires on the next evaluation pass, without waiting for
   an unrelated document to arrive and carry it past. A deadline that came due
   _before_ the horizon is still owed and still fires; one that comes due after
-  it never does, however far a later event drags the sweep.
+  it never does, however far a later event drags the sweep. A deadline held
+  until [its sources have been read past it](watch-deadlines.md#when-a-deadline-counts-as-passed)
+  is owed too, so the watch does not retire while it waits.
 - **retired, "fired once and was done"** — a `once_ever` watch that got its
   answer.
 - **paused** — the ontology it validated against moved, its definition no longer

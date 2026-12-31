@@ -35,6 +35,7 @@ export * from "./framework-settings.js";
 export type * from "./source-settings-wire.js";
 export type * from "./provider.js";
 export * from "./cursor-validator.js";
+export * from "./read-cycle.js";
 export * from "./source-state.js";
 export * from "./source-contract.js";
 export * from "./resync-contents.js";

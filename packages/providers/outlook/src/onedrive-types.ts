@@ -3,7 +3,7 @@
 
 import { MULTIPART_TOO_LARGE, makeCursorValidator } from "@omnesis/source-sdk";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { MultipartRecord, SyncCursor, SourcePictures } from "@omnesis/source-sdk";
+import type { MultipartRecord, ReadCycle, SyncCursor, SourcePictures } from "@omnesis/source-sdk";
 
 /** Graph `driveItem` delta page size (`$top`). */
 export const ONEDRIVE_PAGE_SIZE = 100;
@@ -157,6 +157,13 @@ export interface OneDriveCursor extends SyncCursor {
    * rather than the next one. Ignored when it names any other page.
    */
   pageDone?: { link: string; ids: string[] };
+  /** When the walk this cursor is part-way through began, and what it could not read. */
+  cycle?: ReadCycle;
+  /**
+   * `link` is where the next incremental cycle starts. Without it the cursor
+   * may be inside one, since Graph's links do not say which kind they are.
+   */
+  atRest?: boolean;
   /** Earliest content cutoff completely enumerated, or null for all history. */
   contentCutoff?: number | null;
   /** The membership ledger covers a completed enumeration. */

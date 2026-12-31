@@ -66,6 +66,7 @@ import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import { createDocumentCaptionsTable } from "./document-captions.js";
+import { createSourceFrontiersTable } from "./repositories/SourceFrontierRepository.js";
 import { createPictureDocumentIndex } from "./picture-documents.js";
 import { addDocumentItemTranscribed, createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
@@ -485,6 +486,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "mark the items whose words are the transcript of a recording",
     invalidatesSourceCursors: false,
     up: addDocumentItemTranscribed,
+  },
+  {
+    key: "2026-12-30-source-frontiers",
+    description: "keep how current each contributing device leaves each source",
+    invalidatesSourceCursors: false,
+    up: createSourceFrontiersTable,
   },
 ];
 

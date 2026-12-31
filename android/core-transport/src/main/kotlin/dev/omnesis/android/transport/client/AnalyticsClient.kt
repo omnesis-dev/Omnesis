@@ -5,13 +5,21 @@ package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.dto.AnalyticsIngestBody
 import dev.omnesis.android.transport.dto.AnalyticsIngestResponse
+import dev.omnesis.android.transport.dto.OmnesisJson
+import dev.omnesis.android.transport.dto.SourceFrontierBody
 import dev.omnesis.android.transport.dto.SyncStateBody
 import dev.omnesis.android.transport.dto.SyncStateResponse
 import dev.omnesis.android.transport.dto.SyncStateWriteResponse
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.http.GatewayHttp
+import dev.omnesis.android.transport.http.JSON_MEDIA
 import dev.omnesis.android.transport.http.getJson
+import dev.omnesis.android.transport.http.postBody
 import dev.omnesis.android.transport.http.postJson
+import java.time.Duration
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * The structured-source push surface: analytics ingest plus the opaque sync-state
@@ -42,5 +50,11 @@ class AnalyticsClient(private val http: GatewayHttp) {
             // Retry from a fresh GET. Reposting this cursor with a newer epoch would undo a reset.
             throw GatewayException.InvalidResponse("Sync progress was declined. Retry the sync.")
         }
+    }
+
+    /** `POST /sync-state/:sourceId/frontier`: how current this phone leaves the source. */
+    suspend fun reportFrontier(sourceId: String, body: SourceFrontierBody, timeout: Duration) {
+        val payload = OmnesisJson.encodeToString(body).toRequestBody(JSON_MEDIA)
+        http.postBody<JsonObject>("sync-state/$sourceId/frontier", payload, timeout)
     }
 }

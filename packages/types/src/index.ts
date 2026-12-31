@@ -65,6 +65,7 @@ export {
   CAPTION_LABEL,
 } from "./document.js";
 export * from "./document-items.js";
+export * from "./source-frontier.js";
 export * from "./sync-error.js";
 export * from "./failure-scope.js";
 export * from "./temporal-vocabulary.js";

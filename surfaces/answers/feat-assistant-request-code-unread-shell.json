@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "Nothing in the window changed: the phone files here only hand Approvals waiting which lists could not be read, and the notice is on that page in all of them.",
+    "macos": "Nothing in the window changed: the phone files here only hand Approvals waiting which lists could not be read, and the notice is on that page in all of them.",
+    "linux-windows": "Nothing in the window changed: the phone files here only hand Approvals waiting which lists could not be read, and the notice is on that page in all of them."
+  }
+}

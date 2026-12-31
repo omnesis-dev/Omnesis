@@ -34,9 +34,13 @@
  * gateway afterwards. What they do reach is the device's lock screen.
  */
 
+import { watchDslSchema, type WatchDefinition } from "@omnesis/watch";
 import { MAX_PUSH_BODY_CHARS } from "../agent/watch-firing-thread.js";
 import { excerptOf, leadFiringItem, type FiringItemSummary } from "./firing-items.js";
-import type { WatchDefinition } from "@omnesis/watch";
+import type { StoredWatch } from "./definitions.js";
+
+/** Longest a watch's request is shown where it stands for the watch in a list. */
+const MAX_LABEL_CHARS = 120;
 
 export interface WatchNotificationCopy {
   /** What to show, author's words where they wrote any. */
@@ -51,6 +55,13 @@ export interface WatchNotificationCopy {
    * of the firing.
    */
   readonly authored: { readonly title?: string; readonly body?: string };
+}
+
+/** What to call a watch to its owner: their request, else the name it carries. */
+export function watchLabel(stored: Pick<StoredWatch, "name" | "dsl">): string {
+  const parsed = watchDslSchema.safeParse(stored.dsl);
+  const asked = parsed.success ? parsed.data.watch.nl_query : undefined;
+  return excerptOf(asked ?? "", MAX_LABEL_CHARS) || stored.name;
 }
 
 export function watchNotificationCopy(watch: WatchDefinition): WatchNotificationCopy {

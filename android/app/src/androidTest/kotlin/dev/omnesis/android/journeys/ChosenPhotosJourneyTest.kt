@@ -6,7 +6,6 @@ package dev.omnesis.android.journeys
 import android.os.Build
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -106,13 +105,6 @@ class ChosenPhotosJourneyTest : JourneyTest() {
             (device.currentPackageName == app).also { if (!it) device.pressBack() }
         }
         device.pressBack()
-    }
-
-    /** One sync asked for on the Settings page, seen through to its end. */
-    private fun syncPhotos() {
-        val ready = hasContentDescription("Sync Photos") and isEnabled()
-        tapNode(ready)
-        waitFor(ready, "the photos never finished syncing", PAIRING_TIMEOUT_MS)
     }
 
     /** Each sync covers one stretch of the library, so it takes a few; none may bring any other photo. */

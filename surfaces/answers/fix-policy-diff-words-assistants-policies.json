@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/policies"],
+  "notNeeded": {
+    "macos": "Both already compare the words of a replaced line, by the rule this change gives the portal and the phones.",
+    "linux-windows": "Both already compare the words of a replaced line, by the rule this change gives the portal and the phones."
+  }
+}

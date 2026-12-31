@@ -23,6 +23,7 @@ import {
 import { getDevice } from "./DeviceRepository.js";
 import { bumpWipeEpoch } from "./SyncStateRepository.js";
 import { clearClaimsForDevice, clearClaimsForSource } from "./ReplicaDeletionClaimRepository.js";
+import { deleteSourceFrontiers } from "./SourceFrontierRepository.js";
 import { clearContentPasses } from "./SourceContentPassRepository.js";
 import { forgetAbsenceObserver } from "./AbsenceRepository.js";
 import {
@@ -468,6 +469,7 @@ function retireMemberCursors(
       sourceId,
       deviceId,
     );
+    deleteSourceFrontiers(db, sourceId, deviceId);
     bumpWipeEpoch(db, sourceId, deviceId);
     return;
   }
@@ -478,6 +480,10 @@ function retireMemberCursors(
   db.prepare(
     "DELETE FROM sync_state WHERE source_id = ? AND device_id != '' AND device_id != ?",
   ).run(sourceId, kept);
+  db.prepare("DELETE FROM source_frontiers WHERE source_id = ? AND device_id != ?").run(
+    sourceId,
+    kept,
+  );
   // A member that never claimed a row gets one at its first epoch, so a
   // writer that read no row (epoch 0) before the retirement is refused too.
   db.prepare(

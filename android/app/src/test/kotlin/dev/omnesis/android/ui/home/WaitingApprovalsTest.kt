@@ -4,7 +4,9 @@
 package dev.omnesis.android.ui.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What waits for the owner, counted once per kind for the menu row and for its page. */
@@ -20,6 +22,11 @@ class WaitingApprovalsTest {
         val waiting = WaitingApprovals(decisions = PendingDecisions(taskConfirmations = 3))
         assertEquals(WaitingApprovalKind.TASKS, waiting.onlyKind)
         assertEquals(3, waiting.total)
+    }
+
+    @Test fun `decisions that could not be read make the whole incomplete`() {
+        assertTrue(WaitingApprovals(devices = 1, decisions = PendingDecisions(failed = true)).failed)
+        assertFalse(WaitingApprovals(devices = 1).failed)
     }
 
     @Test fun `nothing waiting has no rows`() {

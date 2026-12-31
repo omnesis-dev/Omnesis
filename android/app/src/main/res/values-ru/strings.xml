@@ -1703,6 +1703,16 @@
     <string name="source_admin_coverage_snapshot">Источник прочитал всё, что должен охватывать по настройкам.</string>
     <string name="source_admin_coverage_best_effort">Источник закончил чтение, но не может сказать, не пропущено ли что-нибудь.</string>
     <string name="source_admin_coverage_observation">Тогда завершилась синхронизация. Это не доказывает, что ничего не пропущено.</string>
+    <string name="source_currency_everything_through">Всё по состоянию на %1$s</string>
+    <string name="source_currency_last_looked">Последняя проверка: %1$s</string>
+    <string name="source_currency_read">Этот источник можно читать, но он не может доказать, что ничего не пропущено.</string>
+    <string name="source_currency_clock">На устройстве, которое читает этот источник, установлена версия, которая не сообщает, насколько он актуален.</string>
+    <string name="source_currency_never">Ни одно чтение ещё не завершено.</string>
+    <string name="source_currency_unconfirmed">Ни одно чтение ещё не подтвердило, что всё получено.</string>
+    <string name="source_currency_set_aside">Omnesis не ждёт это устройство.</string>
+    <string name="source_waiting_keep">Ждать дальше</string>
+    <string name="source_waiting_stop">Больше не ждать</string>
+    <string name="source_waiting_again">Снова ждать его</string>
     <string name="source_admin_capture_pause_title">Пауза во всех сопряжённых браузерах</string>
     <string name="source_admin_capture_paused">Сбор приостановлен</string>
     <string name="source_admin_capture_paused_until">Возобновится в %1$s.</string>
@@ -2495,6 +2505,8 @@
     <string name="approvals_tasks">Задачи Claude на подтверждение</string>
     <string name="approvals_empty_title">Ничего не ожидает</string>
     <string name="approvals_empty_body">Когда приложению или устройству понадобится ваше одобрение, это появится здесь.</string>
+    <string name="approvals_unread">Не удалось проверить некоторые запросы. Omnesis продолжает попытки.</string>
+    <string name="access_auth_compare_code">Показан ли этот код на странице входа ассистента?</string>
     <string name="models_title">Модели</string>
     <string name="models_loading">Загрузка моделей…</string>
     <string name="models_backends_caption">Серверы и ключи провайдеров, общие для всех моделей</string>

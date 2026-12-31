@@ -211,6 +211,9 @@ class AccessTest {
         )
         assertEquals("request_example", extended.request.id)
         assertEquals(null, extended.reconnect)
+        assertEquals("a gateway that does not report the code to compare", null, extended.request.userCode)
+        val withCode = request.dropLast(1) + ",\"userCode\":\"WXYZ-QRST\"}"
+        assertEquals("WXYZ-QRST", OmnesisJson.decodeFromString<AccessAuthorizationLookupEnvelope>("""{"request":$withCode}""").request.userCode)
 
         val known = OmnesisJson.decodeFromString<AccessAuthorizationLookupEnvelope>(
             """{"request":$request,"reconnect":{"matchedBy":"client","principal":{"id":"principal_example","name":"Northstar Assistant"},"grant":{"id":"grant_example","name":"Northstar Assistant access","revision":3,"rules":[{"capability":"answer","sources":{"mode":"allowlist","sourceIds":["notes:fictional"]},"release":{"mode":"reviewed","policyFamilyId":"policy_example"}}],"credentials":[{"id":"credential_example","label":"Northstar Assistant","status":"active"}],"createdAt":1,"updatedAt":2,"expiresAt":null,"revokedAt":null}}}""",

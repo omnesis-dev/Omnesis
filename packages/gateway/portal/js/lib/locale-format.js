@@ -33,6 +33,18 @@ export function formatTime(value, options = { hour: "2-digit", minute: "2-digit"
   return new Date(value).toLocaleTimeString(getLocale(), options);
 }
 
+/** A date and time of day in the active language, with the year when it is not this one. */
+export function formatDateTime(value, now = Date.now()) {
+  const at = new Date(value);
+  return at.toLocaleString(getLocale(), {
+    ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** A number in the active language's grouping and decimal marks. */
 export function formatNumber(value, options) {
   return new Intl.NumberFormat(getLocale(), options).format(value);

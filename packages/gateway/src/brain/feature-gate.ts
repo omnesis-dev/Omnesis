@@ -18,10 +18,12 @@ import {
   type Logger,
   type DecisionCapability,
 } from "@omnesis/core";
+import { awaitingScheduledReads } from "../source-frontiers/facts.js";
 import { fetchSelfPersonId } from "../domain/InteractionScoreService.js";
 import { chatRoleReadiness } from "../models/chat-role-readiness.js";
 import { DERIVATION_STAGES, type DerivationStage } from "../domain/DocumentDerivation.js";
 import { labFeatureEnabled } from "../lab/store.js";
+import { isBrainExcludedSource } from "./source-exclusion.js";
 import { knowledgeFrontierPreflight } from "./knowledge/engine-frontier.js";
 import { cognitionBudgetVerdict } from "./cognition/budget.js";
 import { parseCognitionSynthesisRunPayload } from "./run-payloads.js";
@@ -826,6 +828,13 @@ export async function bootBriefs(deps: {
           getDigestEnabled: () => rq.getSettings().digest.enabled,
           getDigestHour: () => rq.getSettings().digest.hour,
           getDigestGraceMinutes: () => rq.getSettings().digest.graceMinutes,
+          isAwaitingSources: (boundary, now) =>
+            awaitingScheduledReads(
+              rq.db,
+              boundary,
+              (id) => !isBrainExcludedSource(rq.getSettings().excludedSources, id),
+              now,
+            ),
           getObservationRetentionDays: () => rq.getSettings().observations.retentionDays,
           ...(rq.activity ? { getActiveRunCount: () => rq.activity!.count } : {}),
           isBudgetExhausted: () =>

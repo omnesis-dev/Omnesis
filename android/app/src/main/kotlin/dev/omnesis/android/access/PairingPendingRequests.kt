@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.access
 
+import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.GatewayPairingApprovalRequest
 import dev.omnesis.android.transport.dto.TailscaleJoinApproving
 import dev.omnesis.android.transport.dto.TailscaleJoinRequest
@@ -45,6 +46,8 @@ data class PairingPendingRequestsState(
     val requests: List<GatewayPairingApprovalRequest> = emptyList(),
     /** Devices on the owner's Tailscale network that asked to join. */
     val tailscale: List<TailscaleJoinRequest> = emptyList(),
+    private val signInFailed: Boolean = false,
+    private val tailscaleFailed: Boolean = false,
     private val dismissedIds: Set<String>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -56,6 +59,9 @@ data class PairingPendingRequestsState(
                 tailscale.filterNot { it.expired(now) }.map { "tailscale:${it.id}" }
         }
 
+    /** Some of them could not be read, so empty lists do not mean that no device waits. */
+    val failed: Boolean get() = signInFailed || tailscaleFailed
+
     /** How many devices still wait, dismissed from the banner or not. */
     val waitingCount: Int get() = waitingIds.size
 
@@ -66,9 +72,11 @@ data class PairingPendingRequestsState(
             return PairingRequestBannerOffer(live.size)
         }
 
-    fun replaced(requests: List<GatewayPairingApprovalRequest>) = copy(requests = requests)
+    fun replaced(requests: List<GatewayPairingApprovalRequest>, failed: Boolean = false) =
+        copy(requests = requests, signInFailed = failed)
 
-    fun replacedTailscale(requests: List<TailscaleJoinRequest>) = copy(tailscale = requests)
+    fun replacedTailscale(requests: List<TailscaleJoinRequest>, failed: Boolean = false) =
+        copy(tailscale = requests, tailscaleFailed = failed)
 
     fun dismissed() = copy(dismissedIds = waitingIds)
 }
@@ -90,15 +98,20 @@ class PairingPendingRequests(clock: () -> Long) {
 
     fun replace(requests: List<GatewayPairingApprovalRequest>) = _state.update { it.replaced(requests) }
 
+    /** The sign-in requests could not be read: nothing is shown rather than one that may be gone. */
+    fun signInReadFailed() = _state.update { it.replaced(emptyList(), failed = true) }
+
     fun dismiss() = _state.update { it.dismissed() }
 
     /**
      * Read the waiting Tailscale joins with [client]: null for a phone that may not ask or a
      * gateway that does not advertise them, which asks nothing and holds none. A failed read,
-     * a 404 included, shows nothing rather than a request that may be gone.
+     * a 404 included, shows nothing rather than a request that may be gone. Only a gateway
+     * without the route is known to hold none; any other failure is marked.
      */
     suspend fun refreshTailscale(client: TailscaleJoinApproving?) {
         val generation = tailscaleGeneration.incrementAndGet()
+        var failed = false
         val requests = if (client == null) {
             emptyList()
         } else {
@@ -106,11 +119,12 @@ class PairingPendingRequests(clock: () -> Long) {
                 client.tailscaleJoinRequests()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                failed = error !is GatewayException.NotFound
                 emptyList()
             }
         }
-        if (generation == tailscaleGeneration.get()) _state.update { it.replacedTailscale(requests) }
+        if (generation == tailscaleGeneration.get()) _state.update { it.replacedTailscale(requests, failed) }
     }
 
     /** What the approvals sheet last listed is what the banner counts, over any read under way. */

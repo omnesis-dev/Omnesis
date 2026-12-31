@@ -444,6 +444,21 @@ class AccessAuthorizationScreenshotTest {
         )
     }
 
+    /** The first step also shows the request's code, to compare with the assistant's sign-in page. */
+    @Test fun code_to_compare() {
+        for (dark in listOf(false, true)) {
+            capture("access_authorization_compare_code_${if (dark) "dark" else "light"}", dark) { content(codeState(), AccessAuthorizationStep.CONNECTION) }
+        }
+        capture("access_authorization_compare_code_large_text", false, 2f) { content(codeState(), AccessAuthorizationStep.CONNECTION) }
+    }
+
+    @Test
+    @Config(qualifiers = "de-w360dp-h740dp-xxhdpi")
+    fun code_to_compare_german() =
+        capture("access_authorization_compare_code_german", false) { content(codeState(), AccessAuthorizationStep.CONNECTION) }
+
+    private fun codeState() = readyState().copy(request = request.copy(userCode = "WXYZ-QRST"))
+
     @Composable
     private fun content(
         state: AccessAuthorizationUiState,

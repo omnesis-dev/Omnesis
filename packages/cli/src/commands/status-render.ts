@@ -12,6 +12,8 @@ import {
   iconFor,
   type CliFx,
 } from "../utils.js";
+import { noticeLines } from "./members.js";
+import { CURRENCY_NOTICES, describeCurrency, isBehind } from "./source-currency.js";
 import type { StatusData } from "./status-types.js";
 import type { SyncRemediation } from "@omnesis/types";
 
@@ -90,6 +92,24 @@ function renderRemediationLines(group: RemediationGroup): string[] {
   return lines;
 }
 
+/**
+ * What is worth saying about how current a source is, per device where several
+ * contribute: its dates once it may be behind, and what the gateway warns
+ * about. A source that keeps up says nothing here.
+ */
+function currencyLines(status: StatusData["statuses"][number]): string[] {
+  const parts = status.members?.length ? status.members : [{ ...status, deviceName: undefined }];
+  const dates = status.currency && isBehind(status) ? describeCurrency(status.currency).dates : [];
+  return [
+    ...(dates.length > 0 ? [dates.join(" · ")] : []),
+    ...parts.flatMap(({ notices, deviceName }) =>
+      noticeLines(notices?.filter(({ kind }) => CURRENCY_NOTICES.has(kind))).map((line) =>
+        deviceName ? `${c.dim}${deviceName}:${c.reset} ${line}` : line,
+      ),
+    ),
+  ];
+}
+
 export function renderStatus(data: StatusData, fx: CliFx): void {
   // Pre-compute needs-auth grouping so each row can show a sibling count.
   // Hint is rendered on every needs-auth row (no dedupe) so users scanning
@@ -115,6 +135,8 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
     iconColor: string;
     name: string;
     state: string;
+    /** The words shown for the state. */
+    stateLabel: string;
     stateColor: string;
     docs: string;
     docsPlain: string;
@@ -132,6 +154,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
     /** Source-authored remediation sentence, rendered when state is `stale`. */
     staleHint?: string;
     issues?: import("@omnesis/types").SyncIssueStatus[];
+    currencyLines: string[];
     progress?: string;
     unitName: string;
     /** Group key for needs-auth grouping (= providerId). */
@@ -140,7 +163,12 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
 
   for (const s of data.statuses) {
     let icon: string, iconColor: string, stateColor: string;
-    if (s.state === "paused") {
+    const behind = isBehind(s);
+    if (behind) {
+      icon = "⚠";
+      iconColor = c.yellow;
+      stateColor = c.yellow;
+    } else if (s.state === "paused") {
       icon = "⏸";
       iconColor = c.dim;
       stateColor = c.dim;
@@ -310,6 +338,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
       stateColor,
       name: displayName,
       state: s.state,
+      stateLabel: behind ? ct("cli.status.behind") : s.state,
       docs,
       docsPlain,
       indexed,
@@ -323,6 +352,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
       remediationGroupSize: remediationGroupSize.get(s.sourceId) ?? 1,
       staleHint: s.staleHint,
       issues: s.issues,
+      currencyLines: currencyLines(s),
       progress,
       unitName: unit,
       providerKey: s.providerId,
@@ -337,7 +367,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
       if (r.progress) {
         return r.progress.length;
       }
-      return r.state.length;
+      return r.stateLabel.length;
     }),
   );
   const docsW = Math.max(5, ...rows.map((r) => r.docsPlain.length));
@@ -403,7 +433,7 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
     if (row.progress) {
       stateStr = `${row.stateColor}${row.progress.padEnd(stateW)}${c.reset}`;
     } else {
-      stateStr = `${row.stateColor}${row.state.padEnd(stateW)}${c.reset}`;
+      stateStr = `${row.stateColor}${row.stateLabel.padEnd(stateW)}${c.reset}`;
     }
 
     // Color the indexed percentage
@@ -480,6 +510,9 @@ export function renderStatus(data: StatusData, fx: CliFx): void {
         writeLine(
           `  ${iconColPad}${"".padEnd(nameW + 2)}${c.dim}${issue.remediation.steps.join(" ")}${c.reset}`,
         );
+    }
+    for (const line of row.currencyLines) {
+      writeLine(`  ${iconColPad}${"".padEnd(nameW + 2)}${line}`);
     }
   }
 

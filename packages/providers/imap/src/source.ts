@@ -24,6 +24,8 @@ import {
 } from "@omnesis/core";
 import {
   makeCursorValidator,
+  openReadCycle,
+  readCycleFrontier,
   SnapshotEnumeration,
   readAttachmentWithPicture,
   canReadContent,
@@ -45,6 +47,7 @@ import type {
 } from "@omnesis/core";
 import type {
   ContentPassPage,
+  ReadCycle,
   SyncCursor,
   SyncOptions,
   SyncProgress,
@@ -210,6 +213,14 @@ export interface ImapEmailCursor extends SyncCursor {
    */
   largeMessages?: Record<string, ImapLargeMessage>;
   pendingMailboxPaths?: string[];
+  /** When the walk or cycle this cursor is part-way through began, and what it could not read. */
+  cycle?: ReadCycle;
+  /**
+   * When the last completed cycle began. The claim of completeness reaches
+   * only this far: a message moved between two mailboxes while a cycle
+   * reads them can be seen in neither, and the next cycle finds it.
+   */
+  lastCycleStartedAt?: string;
   activeMailbox?: {
     path: string;
     uidValidity: string;
@@ -416,6 +427,11 @@ export class ImapEmailSource {
   }
 
   private async syncOnce(cursor: ImapEmailCursor | null): Promise<SyncResult<ImapEmailCursor>> {
+    const cycle = openReadCycle(
+      cursor?.cycle,
+      cursor?.pendingMailboxPaths !== undefined || cursor?.activeMailbox !== undefined,
+    );
+    const midCycle = { cycle, lastCycleStartedAt: cursor?.lastCycleStartedAt };
     const client = await this.connectedClient();
     let keepOpen = false;
 
@@ -525,6 +541,7 @@ export class ImapEmailSource {
                 ...activeMailbox,
                 afterUid: pageUids.at(-1) ?? afterUid,
               },
+              ...midCycle,
               ...large(),
             },
             hasMore: true,
@@ -544,6 +561,7 @@ export class ImapEmailSource {
               phase: cursor?.phase ?? "bootstrap",
               mailboxes,
               pendingMailboxPaths,
+              ...midCycle,
               ...large(),
             },
             hasMore: true,
@@ -572,6 +590,7 @@ export class ImapEmailSource {
             phase: "bootstrap",
             mailboxes,
             pendingMailboxPaths: renumbered,
+            ...midCycle,
             ...large(),
           },
           hasMore: true,
@@ -594,8 +613,17 @@ export class ImapEmailSource {
         deletedExternalIds: [],
         presentExternalIds,
         issues: [...(issue ? [issue] : []), ...cutIssues(largeMessages)],
-        cursor: { phase: "incremental", mailboxes, ...large() },
+        cursor: {
+          phase: "incremental",
+          mailboxes,
+          lastCycleStartedAt: cycle?.startedAt,
+          ...large(),
+        },
         hasMore: false,
+        // Every mailbox was asked for the messages above its last UID, in this
+        // cycle and in the one before it, and a server that will not answer
+        // fails the cycle instead of ending it.
+        frontier: readCycleFrontier(cycle, cursor?.lastCycleStartedAt),
         progress: this.historyCoverage("incremental", documents.length),
       };
     } finally {

@@ -1661,6 +1661,16 @@
     <string name="source_admin_coverage_snapshot">설정된 범위를 모두 읽었습니다.</string>
     <string name="source_admin_coverage_best_effort">읽기는 끝났지만 빠진 것이 있는지는 알 수 없습니다.</string>
     <string name="source_admin_coverage_observation">그때 동기화가 끝났습니다. 빠진 것이 없다는 증거는 아닙니다.</string>
+    <string name="source_currency_everything_through">%1$s까지 모두 있음</string>
+    <string name="source_currency_last_looked">마지막 확인: %1$s</string>
+    <string name="source_currency_read">이 소스를 읽을 수는 있지만 빠진 것이 없다고 증명할 수는 없습니다.</string>
+    <string name="source_currency_clock">이 소스를 읽는 기기의 버전은 소스가 얼마나 최신인지 보고하지 않습니다.</string>
+    <string name="source_currency_never">아직 완료된 읽기가 없습니다.</string>
+    <string name="source_currency_unconfirmed">모두 도착했음을 확인한 읽기가 아직 없습니다.</string>
+    <string name="source_currency_set_aside">Omnesis가 이 기기를 기다리지 않습니다.</string>
+    <string name="source_waiting_keep">계속 기다리기</string>
+    <string name="source_waiting_stop">그만 기다리기</string>
+    <string name="source_waiting_again">다시 기다리기</string>
     <string name="source_admin_capture_pause_title">페어링된 모든 브라우저에서 캡처 일시중지</string>
     <string name="source_admin_capture_paused">캡처 일시중지됨</string>
     <string name="source_admin_capture_paused_until">%1$s에 재개됩니다.</string>
@@ -2384,6 +2394,8 @@
     <string name="approvals_tasks">확인할 Claude 작업</string>
     <string name="approvals_empty_title">기다리는 항목이 없습니다</string>
     <string name="approvals_empty_body">앱이나 기기에 승인이 필요하면 여기에 표시됩니다.</string>
+    <string name="approvals_unread">일부 요청을 확인하지 못했습니다. Omnesis가 계속 다시 시도합니다.</string>
+    <string name="access_auth_compare_code">어시스턴트의 로그인 페이지에 이 코드가 표시되나요?</string>
     <string name="models_title">모델</string>
     <string name="models_loading">모델을 불러오는 중…</string>
     <string name="models_backends_caption">모든 모델이 함께 쓰는 서버와 제공업체 키</string>

@@ -19,7 +19,12 @@ import type {
   PageObjectResponse,
   DataSourceObjectResponse,
 } from "@notionhq/client/build/src/api-endpoints.js";
-import type { SnapshotClaim, StructuredSyncResult, TableWrite } from "@omnesis/source-sdk";
+import type {
+  SnapshotClaim,
+  StructuredSyncResult,
+  SyncFrontier,
+  TableWrite,
+} from "@omnesis/source-sdk";
 import type { ProviderId, SourceId, DocumentInput, SyncIssue } from "@omnesis/types";
 
 const log = createLogger("source:notion-databases");
@@ -726,6 +731,7 @@ export class NotionDatabasesSource {
       documents,
       cursor: finished.cursor,
       hasMore,
+      ...(hasMore ? {} : { frontier: skippedDatabases(finished.cursor) }),
       presentExternalIds: finished.presentExternalIds,
       ...(finished.presentExternalIds !== undefined
         ? { membershipCoverage: "all-history" as const }
@@ -841,6 +847,7 @@ export class NotionDatabasesSource {
     return {
       cursor: finished.cursor,
       hasMore: false,
+      frontier: skippedDatabases(finished.cursor),
       presentExternalIds: finished.presentExternalIds,
       ...(finished.presentExternalIds !== undefined
         ? { membershipCoverage: "all-history" as const }
@@ -983,6 +990,12 @@ export class NotionDatabasesSource {
       ),
     );
   }
+}
+
+/** The databases a finished cycle left out because Notion would not serve them, by title. */
+function skippedDatabases(cursor: NotionDatabasesCursor): SyncFrontier | undefined {
+  const gaps = cursor.databases.filter((db) => cursor.skippedDbs?.[db.id]).map((db) => db.title);
+  return gaps.length > 0 ? { gaps } : undefined;
 }
 
 /** Subtract `INCREMENTAL_MARGIN_MS` from a timestamp; returns undefined if input is undefined. */

@@ -76,6 +76,7 @@ import { createDeviceDoctorRunsTable } from "./repositories/DeviceDoctorRunRepos
 import { createAppliedMigrationsTable } from "./keyed-migrations.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import { createDocumentCaptionsTable } from "./document-captions.js";
+import { createSourceFrontiersTable } from "./repositories/SourceFrontierRepository.js";
 import { createPictureDocumentIndex } from "./picture-documents.js";
 import { addDocumentItemTranscribed, createDocumentItemTables } from "./document-items.js";
 import type Database from "better-sqlite3";
@@ -775,6 +776,7 @@ function runSchemaSetupInTxn(db: Db): void {
   createDocumentItemTables(db);
   addDocumentItemTranscribed(db);
   createDocumentCaptionsTable(db);
+  createSourceFrontiersTable(db);
   createPictureDocumentIndex(db);
   // Schema setup precedes migrations on an upgrade, so the column the counts
   // are kept from may not be there yet; the migration that adds it creates

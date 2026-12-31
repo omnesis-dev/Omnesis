@@ -97,7 +97,7 @@ public final class AgentCoordinator {
 
     /// Per-turn streaming error (rendered inline under the assistant
     /// bubble). Cleared at the next user send.
-    public private(set) var lastTurnError: String?
+    public internal(set) var lastTurnError: String?
 
     /// Failure to deliver the user's explicit stop request. Kept separate
     /// from the streamed turn error because the turn is still authoritative
@@ -184,7 +184,7 @@ public final class AgentCoordinator {
     /// The draft key of the submission in flight. Its words stay in the draft
     /// store until the gateway acknowledges them, but not in the composer.
     private var draftSubmissionKey: String?
-    public private(set) var submissionError: Error?
+    public internal(set) var submissionError: Error?
     private let draftStore = ConversationDraftStore()
     public private(set) var dismissedConversationActivity = ConversationActivityDismissal()
 
@@ -1639,7 +1639,7 @@ public final class AgentCoordinator {
                 }
                 return false
             }
-            lastTurnError = "Send failed: \(error)"
+            reportRefusedSend(error)
             return false
         }
     }

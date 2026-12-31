@@ -518,6 +518,39 @@ describe("entries another program owns", () => {
     expect(absent.calls.filter(([, verb]) => verb === "lookup").flat()).not.toContain("cli|0a");
   });
 
+  test("a search the keyring dropped is asked again, and only that one", async () => {
+    const notImplemented =
+      "Call failed: Method SearchItems is not implemented on interface org.freedesktop.Secret.Service";
+    const unknownMethod =
+      "Error: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method SearchItems is not implemented";
+    async function ask(failures: number, stderr: string, reply = "aoao 0 0\n") {
+      const f = keyring(reply);
+      let searches = 0;
+      const runCommand: SecretCommandRunner = async (cmd, args, options) => {
+        if (!args.includes("SearchItems")) return f.options.runCommand(cmd, args, options);
+        return ++searches <= failures
+          ? { code: 1, stdout: "", stderr }
+          : { code: 0, stdout: reply, stderr: "" };
+      };
+      const answer = await confirmOsSecretEntriesAbsent(["cli|0a"], {
+        ...f.options,
+        runCommand,
+      }).catch((error: Error) => error.message);
+      return { answer, searches };
+    }
+    expect(await ask(1, notImplemented)).toEqual({ answer: true, searches: 2 });
+    expect(await ask(3, unknownMethod)).toEqual({ answer: true, searches: 4 });
+    expect(await ask(1, notImplemented, present)).toEqual({ answer: false, searches: 2 });
+    expect(await ask(Infinity, notImplemented)).toEqual({
+      answer: expect.stringContaining("could not confirm absence"),
+      searches: 4,
+    });
+    expect(await ask(1, "Call failed: Connection timed out")).toEqual({
+      answer: expect.stringContaining("could not confirm absence"),
+      searches: 1,
+    });
+  });
+
   test("the keyring crate's own attribute names address Codex's entries", async () => {
     const f = keyring("aoao 0 0\n");
     await createSecretStore({ ...f.options, layout: "keyring-crate" }).delete("cli|0a");

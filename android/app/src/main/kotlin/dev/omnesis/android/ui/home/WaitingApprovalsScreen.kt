@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.home
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Menu
@@ -19,17 +20,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.ui.access.AccessNotice
 import dev.omnesis.android.ui.common.GroupedPage
 import dev.omnesis.android.ui.common.PageHeader
 import dev.omnesis.android.ui.common.PullToRefresh
 import dev.omnesis.android.ui.common.RowGroup
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -45,7 +52,19 @@ fun WaitingApprovalsScreen(
 ) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { onRefresh() }
+    val refresh by rememberUpdatedState(onRefresh)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) { refresh() }
+    // Requests that could not be read are read again while the page is open.
+    LaunchedEffect(waiting.failed, lifecycle) {
+        if (!waiting.failed) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(RETRY_MILLIS)
+                refresh()
+            }
+        }
+    }
     WaitingApprovalsContent(
         waiting = waiting,
         onOpenMenu = onOpenMenu,
@@ -55,7 +74,7 @@ fun WaitingApprovalsScreen(
             scope.launch {
                 refreshing = true
                 try {
-                    onRefresh()
+                    refresh()
                 } finally {
                     refreshing = false
                 }
@@ -63,6 +82,8 @@ fun WaitingApprovalsScreen(
         },
     )
 }
+
+private const val RETRY_MILLIS = 20_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +115,9 @@ internal fun WaitingApprovalsContent(
         PullToRefresh(refreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.padding(padding)) {
             GroupedPage {
                 val entries = waiting.entries
-                if (entries.isEmpty()) {
+                if (waiting.failed) {
+                    Box(Modifier.testTag("approvals.unread")) { AccessNotice(stringResource(R.string.approvals_unread), error = true) }
+                } else if (entries.isEmpty()) {
                     PageHeader(stringResource(R.string.approvals_empty_title), detail = stringResource(R.string.approvals_empty_body))
                 }
                 RowGroup {

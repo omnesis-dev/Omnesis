@@ -40,7 +40,10 @@ export function upsertSourceWatermark(db: Db, sourceId: string, watermark: Sourc
              upstream_cut_digest = excluded.upstream_cut_digest,
              detail = excluded.detail,
              generation = source_watermarks.generation + 1,
-             committed_at = excluded.committed_at`,
+             committed_at = excluded.committed_at
+           -- That something was read says less than any other claim, and does
+           -- not take one back.
+           WHERE excluded.guarantee <> 'observation' OR source_watermarks.guarantee = 'observation'`,
         )
         .run(
           sourceId,

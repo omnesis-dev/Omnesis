@@ -10,14 +10,24 @@ import Foundation
 /// dedups against its cursor, so returning already-seen visits is harmless.
 public protocol CoreLocationVisitProviding: Sendable {
     func drainVisits() async -> [RawVisit]
+
+    /// Whether iOS lets this phone record visits now. Visits recorded
+    /// earlier are still drained without it.
+    func isRecording() async -> Bool
 }
 
 /// In-memory fake for tests — returns whatever it was seeded with.
 public final class FakeVisitProvider: CoreLocationVisitProviding, @unchecked Sendable {
     public var visits: [RawVisit]
+    public var recording: Bool
 
-    public init(visits: [RawVisit] = []) {
+    public init(visits: [RawVisit] = [], recording: Bool = true) {
         self.visits = visits
+        self.recording = recording
+    }
+
+    public func isRecording() async -> Bool {
+        recording
     }
 
     public func drainVisits() async -> [RawVisit] {
@@ -73,6 +83,11 @@ public final class CoreLocationVisitProvider: NSObject, CoreLocationVisitProvidi
 
     public func drainVisits() async -> [RawVisit] {
         store.retained()
+    }
+
+    /// Visits are only delivered dependably with Always access.
+    public func isRecording() async -> Bool {
+        manager.authorizationStatus == .authorizedAlways
     }
 
     public func locationManager(_: CLLocationManager, didVisit visit: CLVisit) {

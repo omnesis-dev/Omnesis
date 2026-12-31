@@ -125,6 +125,19 @@ extension PreviewSnapshotTests {
         )
     }
 
+    func testPolicyReplacedLineMarksWholeWords() {
+        policyShot(
+            PrivacyPolicyDiffView(
+                before: "# Everyday policy\nApproval required: health, home.",
+                after: "# Everyday policy\nAllowed when asked: wealth, home."
+            )
+            .padding(Theme.Spacing.md)
+            .background(Theme.bgPrimary),
+            "111uu-policy-replaced-line",
+            height: 260
+        )
+    }
+
     func testPolicyCreate() {
         policyShot(
             PrivacyPolicyCreateSheet(previewName: "Travel desk", previewTemplates: PreviewMocks.privacyPolicyTemplates),

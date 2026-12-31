@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isSnapshotLedger, makeCursorValidator } from "@omnesis/source-sdk";
-import type { SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
+import type { ReadCycle, SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
 
 /** Microsoft Graph `dateTimeTimeZone` (start/end of an event). */
 export interface GraphDateTimeTimeZone {
@@ -148,6 +148,21 @@ export interface OutlookCalendarCursor extends SyncCursor {
    * work instead of the whole cycle's progress.
    */
   pendingCalendars?: string[];
+  /** When this cycle began and what it could not read; set while `pendingCalendars` is. */
+  cycle?: ReadCycle;
+  /**
+   * When the last completed cycle began. The claim of completeness reaches
+   * only this far: an event moved between two calendars while a cycle
+   * reads them can be seen in neither, and the next cycle finds it.
+   */
+  lastCycleStartedAt?: string;
+  /**
+   * The calendars on the account that have been read to their end at least
+   * once. One of them that Graph refuses is a loss, for as long as it is
+   * refused; one never read is a part of the account Omnesis does not have. An
+   * absent list stands for the calendars that have a link.
+   */
+  followedCalendars?: string[];
   /** The `@odata.nextLink` mid-way through the calendar at the head of the queue. */
   resumeLink?: string;
   /**

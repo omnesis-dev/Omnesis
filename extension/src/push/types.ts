@@ -166,4 +166,19 @@ export interface DrainResult {
    * worker uses this to schedule the next `chrome.alarms` wake-up.
    */
   nextEligibleAt: number | null;
+  /**
+   * What this pass has to say about how current the browser is, for
+   * `PushClient.reportFrontier`, or `null` when there is nothing to add.
+   */
+  frontier: FrontierPass | null;
+}
+
+/** How current a drain pass left the browser's captures. Instants are epoch-ms. */
+export interface FrontierPass {
+  /** When the pass began: everything captured before it was in the queue. */
+  readStartedAt: number;
+  /** Captures still waiting to be delivered. */
+  queued?: { count: number; oldestAt: number };
+  /** The gateway refused some pages for good, so they are missing from it. */
+  refused?: true;
 }

@@ -87,6 +87,13 @@ class JourneyUITestCase: XCTestCase {
         }
     }
 
+    /// Menu → Sources. Choosing a row closes the drawer, which disables it.
+    func openSources() {
+        let sources = app.buttons["menu.sources"]
+        openMenu(until: sources)
+        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") { sources.tap() }
+    }
+
     /// Opens Search from the drawer and runs `query`. Choosing a row closes
     /// the drawer, which disables every row in it, so a row still enabled after
     /// the tap means the tap was cancelled and is made again.
@@ -119,6 +126,42 @@ class JourneyUITestCase: XCTestCase {
     func tap(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 30) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(what) never appeared")
         element.tap()
+    }
+
+    /// Waits for `element`, scrolls to it when it is off the screen, and taps it.
+    /// A form builds only the rows near the screen, so one far below does not
+    /// exist until then.
+    func press(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        reach(element)
+        XCTAssertTrue(element.exists, "\(what) never appeared", file: file, line: line)
+        // The rows of the models page are off while a change is being saved.
+        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 30), "\(what) cannot be pressed", file: file, line: line)
+        element.tap()
+    }
+
+    func expect(_ text: String, within timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+        let shown = element(containing: text)
+        if !shown.waitForExistence(timeout: timeout / 2) { reach(shown) }
+        XCTAssertTrue(shown.waitForExistence(timeout: timeout / 2), "“\(text)” is nowhere on the page", file: file, line: line)
+    }
+
+    /// Scrolls until `element` can be touched, down the page first and then back up.
+    func reach(_ element: XCUIElement) {
+        if element.waitForExistence(timeout: 5), element.isHittable { return }
+        for scroll in [{ self.app.swipeUp() }, { self.app.swipeDown() }] {
+            for _ in 0 ..< 5 {
+                scroll()
+                if element.exists, element.isHittable { return }
+            }
+        }
+    }
+
+    /// Keeps a picture of the screen with the results, for a person to look at.
+    func photograph(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     static func answer(_ alert: XCUIElement) -> Bool {

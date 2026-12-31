@@ -119,6 +119,18 @@ describe("WhatsAppMessagesSource", () => {
     expect(recovered.documents).toHaveLength(1);
   });
 
+  test("a sync before WhatsApp delivered its queue drains the store and dates no read", async () => {
+    let caughtUp = false;
+    source = new WhatsAppMessagesSource(store, undefined, { isCaughtUp: () => caughtUp });
+    store.addMessages([makeMsg()]);
+    const behind = await source.sync(null);
+    expect(behind.documents).toHaveLength(1);
+    expect(behind.frontier).toEqual({ upstreamRead: false });
+
+    caughtUp = true;
+    expect((await source.sync(behind.cursor)).frontier).toBeUndefined();
+  });
+
   test("has correct id and providerId", () => {
     expect(source.id).toBe(SourceId("whatsapp-messages"));
     expect(source.providerId).toBe(ProviderId("whatsapp"));

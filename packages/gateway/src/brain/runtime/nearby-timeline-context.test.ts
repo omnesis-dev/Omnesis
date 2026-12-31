@@ -167,7 +167,8 @@ describe("nearby timeline loading", () => {
     const rendered = renderNearbyTimelineContext(context).join("\n");
     expect(rendered).toContain("The live temporal read failed; do not infer absence");
     expect(rendered).toContain("entry-gone");
-    expect(rendered).toContain("no all-sources-through-capture watermark");
+    expect(rendered).toContain('"sourcesBehind":[]');
+    expect(rendered).toContain("may be missing here");
   });
 
   test("keeps one query page and reports bounded freshness even when no item is selected", async () => {

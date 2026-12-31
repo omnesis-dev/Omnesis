@@ -4,7 +4,12 @@
 import { needsReconnecting } from "../devices/kinds.js";
 import { isPlain } from "../../app/failures.js";
 import type { App } from "../../app/app.js";
-import type { HealthNotice, MemberHealth, SourceHealth } from "../../library/health.js";
+import type {
+  HealthNotice,
+  MemberHealth,
+  SourceCurrency,
+  SourceHealth,
+} from "../../library/health.js";
 import type { SourceRow } from "../../library/library.js";
 import type { PictureWork } from "../../library/picture-work.js";
 import type { Status } from "../../protocol/shapes.js";
@@ -209,6 +214,44 @@ export function progressLabel(app: App, health: MemberHealth): string {
   return [stage, count].filter(Boolean).join(" · ") || "Starting…";
 }
 
+const MAY_BE_BEHIND: Status = { kind: "attention", label: "May be behind" };
+
+/** Dates closer together than this read as the same moment. */
+const SAME_MOMENT_MS = 60_000;
+
+/**
+ * How current a source, or one device's part of it, is: its dates, strongest claim first, then a
+ * sentence where the dates alone would claim too much or say nothing.
+ */
+export function currencyFacts(
+  app: App,
+  { standard, checkedThrough, vouchedThrough, setAside }: SourceCurrency,
+): { readonly dates: readonly string[]; readonly note?: string } {
+  if (standard === "clock") {
+    return { dates: [], note: "The version of Omnesis on this device doesn’t report this yet." };
+  }
+  const vouched = standard === "vouched" ? vouchedThrough : undefined;
+  const dates: string[] = [];
+  if (vouched) dates.push(`Everything through ${app.formats.dateTime(vouched)}`);
+  if (
+    checkedThrough &&
+    (!vouched || Date.parse(checkedThrough) - Date.parse(vouched) >= SAME_MOMENT_MS)
+  ) {
+    dates.push(`Last looked ${app.formats.dateTime(checkedThrough)}`);
+  }
+  if (setAside) return { dates, note: "Omnesis is not waiting for this device." };
+  if (dates.length === 0) return { dates, note: "No read has finished yet." };
+  if (standard === "read") {
+    return {
+      dates,
+      note: "Omnesis can look at this source, but it can’t prove that nothing is missing.",
+    };
+  }
+  return vouched
+    ? { dates }
+    : { dates, note: "No read has confirmed yet that everything arrived." };
+}
+
 /** One state for a source, or nothing while it is not known. */
 export function sourceStatus(
   app: App,
@@ -238,8 +281,10 @@ export function sourceStatus(
   switch (health.state) {
     case "synced":
     case "completed":
+      if (health.currency?.stopped) return MAY_BE_BEHIND;
       return { kind: "ready", label: "Up to date" };
     case "idle":
+      if (health.currency?.stopped) return MAY_BE_BEHIND;
       // Items arrive when an app sends them, so there is no first collection to wait for.
       return source.pushBased === true
         ? { kind: "ready", label: "Automatic" }

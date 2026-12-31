@@ -65,6 +65,8 @@ data class SkippedPush(
     val refusals: Int,
     /** When the client gave up. */
     val atMillis: Long,
+    /** The sync generation it was skipped in, when the gateway names one. A later one reads everything again. */
+    val writeEpoch: Long? = null,
 )
 
 /**
@@ -158,12 +160,13 @@ class PushRefusalLedger(
      * first, so a source that keeps producing undeliverable data cannot grow
      * this without bound.
      */
-    fun recordSkipped(unit: String, now: Instant, run: RefusalRun? = openRun): SkippedPush {
+    fun recordSkipped(unit: String, now: Instant, run: RefusalRun? = openRun, writeEpoch: Long? = null): SkippedPush {
         val entry = SkippedPush(
             sourceId = sourceId,
             unit = unit,
             refusals = run?.count ?: 0,
             atMillis = now.toEpochMilli(),
+            writeEpoch = writeEpoch,
         )
         write(keySkipped, JSON.encodeToString(SKIPPED_LIST, (skipped + entry).takeLast(maxSkipped)))
         // Another unit can have failed while a multi-page source awaited cursor acceptance.
@@ -177,6 +180,12 @@ class PushRefusalLedger(
             val raw = read(keySkipped) ?: return emptyList()
             return runCatching { JSON.decodeFromString(SKIPPED_LIST, raw) }.getOrDefault(emptyList())
         }
+
+    /**
+     * Whether anything given up on is still missing in the sync generation [writeEpoch]: neither
+     * discarded by the owner nor read again by a resync since.
+     */
+    fun isMissing(writeEpoch: Long?): Boolean = skipped.any { it.writeEpoch == null || it.writeEpoch == writeEpoch }
 
     /**
      * Forgets what this source gave up on. The units themselves are not

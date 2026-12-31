@@ -515,6 +515,16 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
     expect(result.cursor.phase).toBe("sync-db");
     expect((result.cursor as NotionDatabasesCursor).currentDbIndex).toBe(1);
     expect(result.hasMore).toBe(true);
+    expect(result.frontier).toBeUndefined();
+
+    // The cycle ends saying which database it left out, whichever came last.
+    const onlyBad = await source.syncStructured({
+      ...cursor,
+      databases: cursor.databases.slice(0, 1),
+    });
+    const end = onlyBad.hasMore ? await source.syncStructured(onlyBad.cursor) : onlyBad;
+    expect(end.hasMore).toBe(false);
+    expect(end.frontier).toEqual({ gaps: ["DB 0"] });
   });
 
   test("successful sync clears the skip-list entry for that DB", async () => {

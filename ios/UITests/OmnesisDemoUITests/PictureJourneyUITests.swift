@@ -209,28 +209,9 @@ final class PictureJourneyUITests: JourneyUITestCase {
 
     /// Menu → Sources → the page of one source.
     private func open(source: String) {
-        let sources = app.buttons["menu.sources"]
-        openMenu(until: sources)
-        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") { sources.tap() }
+        openSources()
         press(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", source)).firstMatch, "the row of \(source)")
         XCTAssertTrue(app.navigationBars[source].waitForExistence(timeout: 30), "\(source) did not open")
-    }
-
-    /// Waits for `element`, scrolls to it when it is off the screen, and taps it.
-    /// A form builds only the rows near the screen, so one far below does not
-    /// exist until then.
-    private func press(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        reach(element)
-        XCTAssertTrue(element.exists, "\(what) never appeared", file: file, line: line)
-        // The rows of the models page are off while a change is being saved.
-        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 30), "\(what) cannot be pressed", file: file, line: line)
-        element.tap()
-    }
-
-    private func expect(_ text: String, within timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
-        let shown = element(containing: text)
-        if !shown.waitForExistence(timeout: timeout / 2) { reach(shown) }
-        XCTAssertTrue(shown.waitForExistence(timeout: timeout / 2), "“\(text)” is nowhere on the page", file: file, line: line)
     }
 
     /// The headline once nothing is left to do: "3 pictures described", never "13 pictures described".
@@ -238,15 +219,5 @@ final class PictureJourneyUITests: JourneyUITestCase {
         let shown = app.staticTexts[headline]
         if !shown.waitForExistence(timeout: 15) { reach(shown) }
         XCTAssertTrue(shown.waitForExistence(timeout: 15), "“\(headline)” is nowhere on the page", file: file, line: line)
-    }
-
-    private func reach(_ element: XCUIElement) {
-        if element.waitForExistence(timeout: 5), element.isHittable { return }
-        for scroll in [{ self.app.swipeUp() }, { self.app.swipeDown() }] {
-            for _ in 0 ..< 5 {
-                scroll()
-                if element.exists, element.isHittable { return }
-            }
-        }
     }
 }

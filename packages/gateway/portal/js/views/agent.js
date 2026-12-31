@@ -26,7 +26,7 @@ import { html } from "htm/preact";
 import { t } from "../lib/i18n.js";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 
-import { conversationDraftRevision, migrateLandingDraft, migrateClarificationDraft, submissionForRetry, clearPendingSubmission, readPendingSubmission, readConversationDraft, writeConversationDraft, clearConversationDraft } from "../lib/conversation-draft.js";
+import { conversationDraftRevision, migrateLandingDraft, carryConversationDraft, migrateClarificationDraft, submissionForRetry, clearPendingSubmission, readPendingSubmission, readConversationDraft, writeConversationDraft, clearConversationDraft } from "../lib/conversation-draft.js";
 import { ConversationControls } from "../components/agent/conversation-controls.js";
 import { recordConsumedQueueReceipts, handoffQueuedMessages, newQueueHandoffIds, visibleQueueControls, withOptimisticQueuedMessage, withoutOptimisticQueuedMessage } from "../lib/queue-handoff.js";
 import { createAgentClient } from "../lib/agent-client.js";
@@ -318,7 +318,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
   }
   const [editPrompt, setEditPrompt] = useState(null);
   const [unconfirmed, setUnconfirmed] = useState(null);
-  const composerDraftKey = convoId ?? (shouldReplaceLandingUrl(window.location.pathname) ? "new" : (state.sessionId ?? "new"));
+  const composerDraftKey = state.notFoundConvoId ? "new" : convoId ?? (shouldReplaceLandingUrl(window.location.pathname) ? "new" : (state.sessionId ?? "new"));
   const controlsRequestRef = useRef(0);
   const activeSubmissionsRef = useRef(new Map());
   async function refreshControls(sessionId = activeSessionIdRef.current) {
@@ -486,6 +486,14 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     }
   }
 
+  // Nothing can be asked in a conversation the library no longer has. Words
+  // not sent there move to a new one, where the composer already shows them.
+  function conversationGone(id) {
+    carryConversationDraft(id, "new");
+    dispatch({ kind: "conversation-not-found", convoId: id });
+    lastLoadedConvoIdRef.current = id;
+  }
+
   async function resumeConversation(id) {
     if (!clientRef.current) return;
     sendGenerationRef.current += 1;
@@ -529,8 +537,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       } catch (err) {
         if (loadSeq !== sessionLoadSeqRef.current) return;
         if (err?.status === 404) {
-          dispatch({ kind: "conversation-not-found", convoId: id });
-          lastLoadedConvoIdRef.current = id;
+          conversationGone(id);
           return;
         }
         dispatch({ kind: "session-failed", error: err.message ?? String(err) });
@@ -599,8 +606,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       // page — the user can either click "+ New" or pick another from
       // the rail.
       if (err?.status === 404) {
-        dispatch({ kind: "conversation-not-found", convoId: id });
-        lastLoadedConvoIdRef.current = id;
+        conversationGone(id);
         return;
       }
       dispatch({ kind: "session-failed", error: err.message ?? String(err) });
@@ -1059,6 +1065,7 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
     // the next controls snapshot reconcile that placeholder, so nothing on
     // screen waits for the HTTP round trip.
     let optimistic = null;
+    let gone = false;
     try {
       submission = submissionForRetry(sessionId, text, {
         mode: options.mode ?? "queue",
@@ -1085,7 +1092,31 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
         optimistic = "queue";
         setControls((prev) => withOptimisticQueuedMessage(prev, sessionId, submission));
       }
-      const result = await requestConversationSubmission(clientRef.current, sessionId, submission, state.busy);
+      const client = clientRef.current;
+      const submit = () => requestConversationSubmission(client, sessionId, submission, state.busy);
+      const result = await submit().catch(async (error) => {
+        if (error.status !== 404) throw error;
+        // The gateway lets go of a conversation nobody used for a while, and has
+        // not seen this message. One it cannot open again was deleted.
+        const session = await activatePendingSession(client, { resumeFromId: sessionId }).catch((refusal) => {
+          gone = refusal.status === 404;
+          throw refusal;
+        });
+        if (agentRequestIsCurrent(sendGeneration, sendGenerationRef.current, sessionId, activeSessionIdRef.current)) {
+          dispatch(resumedConversationAction(session));
+          dispatchSessionReplay(dispatchConversationEvent, session.replayEvents);
+          if (!session.busy) {
+            dispatch({
+              kind: "user-send",
+              text,
+              optimisticId: submission.clientMessageId,
+              deepResearch: options.deepResearch === true,
+            });
+          }
+          attachToSession(sessionId, session.eventCursor);
+        }
+        return submit();
+      });
       if (result?.submission?.status === "failed") {
         clearPendingSubmission(sessionId, submission.clientMessageId);
         throw new Error(result.submission.error || t("agent.view.messageFailed"));
@@ -1103,6 +1134,11 @@ export function AgentView({ convoId, experimental = false, developer = false }) 
       }
       return true;
     } catch (err) {
+      if (gone && agentRequestIsCurrent(sendGeneration, sendGenerationRef.current, sessionId, activeSessionIdRef.current)) {
+        conversationGone(sessionId);
+        refreshConversations();
+        return false;
+      }
       if (submission && err.status >= 400 && err.status < 500) clearPendingSubmission(sessionId, submission.clientMessageId);
       if (agentRequestIsCurrent(sendGeneration, sendGenerationRef.current, sessionId, activeSessionIdRef.current)) {
         if (firstId && !submission) {

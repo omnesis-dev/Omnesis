@@ -21,8 +21,13 @@
 # runs the scripted models. Their tests follow one another, so a second try
 # starts over on a new gateway.
 #
-# iOS runs `MobileJourneyUITests`, `SourceFilterFolderGestureUITests` and then
-# `PictureJourneyUITests` on the simulator named by
+# The source-date journeys, too, have a gateway of their own, where
+# `packages/collector/src/e2e/source-dates-stage.ts` put devices that stopped
+# reporting days and weeks ago. An answer given there stands, so a second try
+# is on a new gateway as well.
+#
+# iOS runs `MobileJourneyUITests`, `SourceFilterFolderGestureUITests`,
+# `SourceDatesJourneyUITests` and then `PictureJourneyUITests` on the simulator named by
 # OMNESIS_JOURNEY_IOS_SIMULATOR. Android needs an emulator already
 # booted and visible to adb — the CI lane boots one; locally, start your AVD
 # first — and runs `:app:connectedPlayDebugAndroidTest`, which holds only the
@@ -428,9 +433,10 @@ prepare_android_device() {
     >/dev/null 2>&1 || true
 }
 
-# Runs the journeys of one phase, `stable`, `photos` or `pictures`, as Gradle's
+# Runs the journeys of one phase, `stable`, `photos`, `dates` or `pictures`, as Gradle's
 # connected tests, keeping their artifacts under the name in $2.
 PICTURE_JOURNEYS=PictureJourneyTest
+DATE_JOURNEYS=SourceDatesJourneyTest
 # These switch Image Understanding on, which only an experimental gateway has.
 PHOTO_JOURNEYS=(ChosenPhotosJourneyTest PhotoCopiesJourneyTest)
 run_android() {
@@ -454,6 +460,7 @@ run_android() {
 
   local filter="${OMNESIS_JOURNEY_ONLY:+$package.$OMNESIS_JOURNEY_ONLY}"
   [[ "$phase" == pictures ]] && filter="${filter:-$package.$PICTURE_JOURNEYS}"
+  [[ "$phase" == dates ]] && filter="${filter:-$package.$DATE_JOURNEYS}"
   [[ "$phase" == photos ]] && filter="${filter:-$photo_journeys}"
   local attempt=0 status=0
   while :; do
@@ -474,7 +481,7 @@ run_android() {
     if [[ -n "$filter" ]]; then
       args+=(-Pandroid.testInstrumentationRunnerArguments.class="$filter")
     else
-      args+=(-Pandroid.testInstrumentationRunnerArguments.notClass="$package.$PICTURE_JOURNEYS,$photo_journeys")
+      args+=(-Pandroid.testInstrumentationRunnerArguments.notClass="$package.$PICTURE_JOURNEYS,$package.$DATE_JOURNEYS,$photo_journeys")
     fi
     if [[ -n "$STAGE" ]]; then
       args+=(
@@ -539,13 +546,14 @@ run_android() {
   # when every journey ran and passed in some attempt.
   if [[ -z "${OMNESIS_JOURNEY_ONLY:-}" ]]; then
     python3 - "$ARTIFACTS/test-results/$name" "$ROOT/android/app/src/androidTest/kotlin/dev/omnesis/android/journeys" \
-      "$phase" "$PICTURE_JOURNEYS" "${PHOTO_JOURNEYS[@]}" <<'PY' || return 1
+      "$phase" "$PICTURE_JOURNEYS" "$DATE_JOURNEYS" "${PHOTO_JOURNEYS[@]}" <<'PY' || return 1
 import pathlib, re, sys
 import xml.etree.ElementTree as ElementTree
 results, sources = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-phase, pictures, *photos = sys.argv[3:]
+phase, pictures, dates, *photos = sys.argv[3:]
 def phase_of(source):
-    return "pictures" if source.stem == pictures else "photos" if source.stem in photos else "stable"
+    own = {pictures: "pictures", dates: "dates", **dict.fromkeys(photos, "photos")}
+    return own.get(source.stem, "stable")
 selected = [source for source in sources.glob("*.kt") if phase_of(source) == phase]
 declared = {name for source in selected for name in re.findall(r"@Test\s+fun\s+(\w+)\s*\(", source.read_text())}
 passed, skipped = set(), set()
@@ -608,10 +616,13 @@ if [[ ! -f "$HOME/.config/omnesis/models/$MODEL_FILE" ]]; then
 fi
 
 # A blank slate; the model link survives.
-if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
-  "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
-  find "$OMNESIS_CONFIG_DIR" -mindepth 1 -maxdepth 1 -not -name models -exec rm -rf {} +
-fi
+clear_gateway() {
+  if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
+    "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
+    find "$OMNESIS_CONFIG_DIR" -mindepth 1 -maxdepth 1 -not -name models -exec rm -rf {} +
+  fi
+}
+clear_gateway
 
 # The credentials the journeys pair with.
 TOKEN=""
@@ -697,12 +708,45 @@ run_picture_journeys() {
   return 1
 }
 
+# A new gateway that holds only the devices and sources the source-date journeys look at.
+start_dates_gateway() {
+  local log="$ARTIFACTS/dates-gateway-start.log"
+  echo "→ Booting the gateway of the source-date journeys on ${URL}…"
+  clear_gateway
+  {
+    OMNESIS_EXPERIMENTAL=1 "$ROOT/scripts/synth-gateway.sh" start --bare &&
+      NODE_EXTRA_CA_CERTS="$OMNESIS_CONFIG_DIR/tls/cert.pem" "$ROOT/node_modules/.bin/tsx" \
+        "$ROOT/packages/collector/src/e2e/source-dates-stage.ts" "$URL" "$OMNESIS_CONFIG_DIR"
+  } >>"$log" 2>&1 || {
+    cat "$log" >&2
+    exit 1
+  }
+  read_credentials
+}
+
+# Runs the source-date journeys with $1, which takes the name to keep artifacts under.
+run_date_journeys() {
+  local attempt
+  for ((attempt = 1; attempt <= RETRIES + 1; attempt++)); do
+    start_dates_gateway
+    if RETRIES=0 "$1" "dates-$attempt"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 only="${OMNESIS_JOURNEY_ONLY:-}"
 export URL
 if [[ "$PLATFORM" == android ]]; then
   android_pictures() { run_android pictures "$1"; }
   if [[ "$only" == "$PICTURE_JOURNEYS"* ]]; then
     run_picture_journeys android_pictures
+    finish
+  fi
+  android_dates() { run_android dates "$1"; }
+  if [[ "$only" == "$DATE_JOURNEYS"* ]]; then
+    run_date_journeys android_dates
     finish
   fi
   # A photo missing from the phone's library is deleted after one snapshot
@@ -730,7 +774,10 @@ JSON
     wait_for_corpus
     run_android photos photos
   fi
-  [[ -n "$only" ]] || run_picture_journeys android_pictures
+  if [[ -z "$only" ]]; then
+    run_date_journeys android_dates
+    run_picture_journeys android_pictures
+  fi
   finish
 fi
 
@@ -751,6 +798,12 @@ if [[ "$only" == "$IOS_PICTURE_CLASS"* ]]; then
   run_picture_journeys ios_pictures
   finish
 fi
+IOS_DATE_CLASS=SourceDatesJourneyUITests
+ios_dates() { run_ios "$1" "$IOS_DATE_CLASS"; }
+if [[ "$only" == "$IOS_DATE_CLASS"* ]]; then
+  run_date_journeys ios_dates
+  finish
+fi
 start_gateway
 wait_for_corpus
 if [[ "$only" != "$IOS_FILTER_CLASS"* ]]; then
@@ -761,6 +814,7 @@ if [[ -z "$only" || "$only" == "$IOS_FILTER_CLASS"* ]]; then
   run_ios filters "$IOS_FILTER_CLASS"
 fi
 if [[ -z "$only" ]]; then
+  run_date_journeys ios_dates
   run_picture_journeys ios_pictures
 fi
 finish

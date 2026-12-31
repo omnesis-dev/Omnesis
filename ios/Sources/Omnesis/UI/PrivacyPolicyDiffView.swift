@@ -7,7 +7,7 @@ import Foundation
 import SwiftUI
 
 /// What changed between two texts of a policy, line by line: removed lines, added lines and the
-/// unchanged ones around them, with the changed characters of a replaced line marked.
+/// unchanged ones around them, with the changed words of a replaced line marked.
 @available(iOS 17.0, *)
 struct PrivacyPolicyDiffView: View {
     private struct Request: Hashable {

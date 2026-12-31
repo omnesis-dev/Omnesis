@@ -44,7 +44,7 @@ struct DesktopSourceHealthView: View {
                     Spacer()
                 }.padding(.horizontal, DesktopDesignTokens.Space.medium).padding(.bottom, DesktopDesignTokens.Space.small)
             }
-            if current, reports.contains(where: { !$0.displayNotices.isEmpty }) {
+            if current, reports.contains(where: { !$0.collectionNotes.isEmpty }) {
                 DesktopRowSeparator()
                 DesktopListRow(title: "Collection notes", detail: notesSummary, action: { showDetails = true })
                     .accessibilityIdentifier("source-health-details-\(source.id)")
@@ -77,9 +77,14 @@ struct DesktopSourceHealthView: View {
         return status.title
     }
 
+    /// The notes by name, so one that matters is seen without opening their page.
     private var notesSummary: String {
-        let count = reports.reduce(0) { $0 + $1.displayNotices.count }
-        return count == 1 ? reports.lazy.flatMap(\.displayNotices).first?.title ?? "1 note" : "\(count) notes"
+        var titles: [String] = []
+        for title in reports.flatMap(\.collectionNotes).map(\.title) where !titles.contains(title) {
+            titles.append(title)
+        }
+        let more = titles.count > 2 ? ["\(titles.count - 2) more"] : []
+        return (titles.prefix(2) + more).joined(separator: " · ")
     }
 
     private func member(_ report: DesktopSourceHealth) -> some View {
@@ -142,9 +147,9 @@ struct DesktopSourceNotesPage: View {
 
     var body: some View {
         DesktopPage(title: "Collection notes", width: DesktopDesignTokens.Layout.formWidth) {
-            ForEach(reports.filter { !$0.displayNotices.isEmpty }) { report in
+            ForEach(reports.filter { !$0.collectionNotes.isEmpty }) { report in
                 DesktopSection(title: reports.count > 1 ? name(report.deviceId) : nil) {
-                    ForEach(report.displayNotices) { notice in
+                    ForEach(report.collectionNotes) { notice in
                         DesktopStatusCard(
                             kind: notice.severity == "error" ? .failed : .attention,
                             title: notice.title,

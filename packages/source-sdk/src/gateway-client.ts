@@ -18,6 +18,7 @@ import type {
   FilterListReceipt,
   PendingContentPass,
   ResyncContent,
+  SourceFrontierReport,
 } from "@omnesis/types";
 import type { SourceWatermark, SyncCursor } from "./source.js";
 import type { PendingStructuredPage, PrepareStructuredPage } from "./pending-source-page.js";
@@ -920,6 +921,8 @@ export interface GatewayClient {
     sourceVersion?: number;
     /** What the source said about having read everything; see `SyncResult.fullReadComplete`. */
     fullReadComplete?: boolean;
+    /** How current the page leaves the source; see `SourceFrontierReport`. */
+    frontier?: SourceFrontierReport;
   }): Promise<UpsertWithCursorResponse>;
 
   /**

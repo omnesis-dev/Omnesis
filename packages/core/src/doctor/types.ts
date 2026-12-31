@@ -331,6 +331,8 @@ export interface SyncStatusEntry {
   remediation?: SyncRemediation;
   /** Source-authored remediation sentence; present only when state is `stale`. */
   staleHint?: string;
+  /** How current the source is, on a gateway that keeps track of it. */
+  currency?: import("@omnesis/types").SourceCurrencyView;
   permissionHealth?: {
     state:
       "healthy" | "permission-degraded" | "background-access-missing" | "unavailable" | "unknown";

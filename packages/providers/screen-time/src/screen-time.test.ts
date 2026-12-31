@@ -621,6 +621,18 @@ describe("KnowledgeDbReader", () => {
     expect(invalidDurationCount).toBe(0);
     expect(reader.countSessions()).toBe(0);
     reader.close();
+
+    // The source says it read nothing, not that there was nothing to read.
+    const instance = await definition.create!({
+      accountId: "local",
+      sourceId: SourceId("screen-time:local"),
+      providerId: ProviderId("screen-time:local"),
+      config: { dbPath },
+    });
+    const read = await instance.syncStructured!(null);
+    const end = await instance.syncStructured!(read.cursor);
+    expect(end.hasMore).toBe(false);
+    expect(end.frontier).toEqual({ upstreamRead: false });
   });
 
   test("a store whose layout is unrecognised says so, rather than blaming macOS pruning", async () => {

@@ -211,10 +211,18 @@ export class BeeperSource {
   ): Promise<SyncResult<BeeperCursor>> {
     if (!this.accounts) await this.loadAccounts(signal);
     const issues = this.issuesFor(pass);
+    // Beeper answers from its own copy. While it is cut off from the network, or
+    // still catching up with it, that copy says nothing about the network itself.
+    const status = this.accounts?.get(this.opts.account)?.status?.trim();
+    const live = !status || status === "connected";
     delete cur.pass;
     this.accounts = undefined;
     log.info("Cycle complete");
-    return syncPage([], cur, { hasMore: false, issues });
+    return syncPage([], cur, {
+      hasMore: false,
+      issues,
+      ...(live ? {} : { frontier: { upstreamRead: false } }),
+    });
   }
 
   /** Where a new cycle stops listing: never before the history window or the cutoff. */

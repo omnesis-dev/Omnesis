@@ -22,6 +22,7 @@ import {
   type DurableStore,
   type FetchLike,
   type FetchLikeResponse,
+  type FrontierPass,
   type PagePreviewUpload,
   type PageVisit,
   type QueueItem,
@@ -29,6 +30,7 @@ import {
 import { networkReason, parseEmptyDocumentProbe } from "./delivery-response.js";
 import { boundedGatewayReason } from "./response-body.js";
 import { PushTransport } from "./transport.js";
+import { FRONTIER_STATE_KEY, FrontierReporter, isCapture } from "./frontier.js";
 import type { DocumentInput } from "@omnesis/types";
 
 export interface PushClientConfig {
@@ -134,6 +136,7 @@ export class PushClient {
   private readonly observability: PushObservability;
   private readonly transport: PushTransport;
   private readonly store: DurableStore;
+  private readonly frontier: FrontierReporter;
 
   constructor(config: PushClientConfig) {
     this.store = config.store;
@@ -148,6 +151,7 @@ export class PushClient {
       config.requestTimeoutMs ?? 4_000,
       config.clientVersion,
     );
+    this.frontier = new FrontierReporter(config.store, this.transport, this.now);
     this.observability = new PushObservability(
       config.store,
       config.observationSessionId,
@@ -295,6 +299,7 @@ export class PushClient {
 
     let delivered = 0;
     let dropped = 0;
+    let refusedCapture = false;
     let suppressed = 0;
     const retained: QueueItem[] = [];
     // Track the corpus-affecting signal: did any document deliver (clears a
@@ -356,6 +361,7 @@ export class PushClient {
           stopNotBefore = now + PROBE_INTERVAL_MS;
         } else {
           dropped += 1;
+          refusedCapture ||= isCapture(item);
           permanentFailures.push({
             reason: outcome.reason,
             status: outcome.status,
@@ -492,7 +498,17 @@ export class PushClient {
       dropped,
       suppressed,
       nextEligibleAt: remaining.length ? Math.min(...remaining.map((i) => i.notBefore)) : null,
+      frontier: await this.frontier.passToReport(now, all, remaining, refusedCapture),
     };
+  }
+
+  /**
+   * Tell the gateway how current a drain pass left this browser. Separate from
+   * the pass, so the caller can first check that the browser was able to see
+   * its pages, and need not hold the queue while it is sent. Never rejects.
+   */
+  reportFrontier(pass: FrontierPass): Promise<void> {
+    return this.frontier.send(pass);
   }
 
   /** Backoff interval for a given attempt count, honouring an explicit Retry-After. */
@@ -654,6 +670,7 @@ function recentFromItem(
 export async function clearPushQueue(store: DurableStore): Promise<void> {
   await new PersistentQueue(store).clear();
   await store.set(PREVIEW_LEDGER_KEY, "");
+  await store.set(FRONTIER_STATE_KEY, "");
 }
 
 export { clearPushDataLoss, clearPushHealth, clearPushObservability, clearPushServerState };

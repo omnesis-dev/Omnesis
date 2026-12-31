@@ -364,3 +364,77 @@ test("a retry keeps its known scoped access warning without turning unrelated st
   ).toEqual([]);
   expect(buildSourceNotices({ ...base, state: "synced" })).toEqual([]);
 });
+
+describe("how current it is", () => {
+  const now = Date.parse("2026-03-10T10:00:00.000Z");
+  const kinds = (currency: NonNullable<DisplaySyncStatus["currency"]>, extra = {}) =>
+    buildSourceNotices({ ...base, ...extra, currency }, { now }).map((n) => n.kind);
+
+  test("a current source says nothing", () => {
+    expect(kinds({ standard: "vouched", vouchedThrough: "2026-03-10T09:55:00.000Z" })).toEqual([]);
+    expect(kinds({ standard: "clock" })).toEqual([]);
+  });
+
+  test("a stopped source tells a lost claim from lost reads", () => {
+    const title = (currency: NonNullable<DisplaySyncStatus["currency"]>) =>
+      buildSourceNotices({ ...base, currency }, { now })[0]!.title;
+    const checkedThrough = "2026-03-10T09:00:00.000Z";
+    expect(title({ standard: "read", stopped: true })).toBe("It has stopped reporting");
+    expect(title({ standard: "vouched", stopped: true, checkedThrough })).toBe(
+      "It can no longer tell whether anything is missing",
+    );
+    // A read that vouched moves both dates, so equal ones mean that no read followed.
+    const vouchedThrough = checkedThrough;
+    expect(title({ standard: "vouched", stopped: true, checkedThrough, vouchedThrough })).toBe(
+      "It has stopped reporting",
+    );
+    expect(
+      title({
+        standard: "vouched",
+        stopped: true,
+        checkedThrough: "2026-03-06T09:00:00.000Z",
+        vouchedThrough: "2026-03-05T09:00:00.000Z",
+      }),
+    ).toBe("It has stopped reporting");
+  });
+
+  test("a failing source is not also called stopped, and names what it blocks", () => {
+    const heldWatches = [
+      { id: "w1", name: "No reply from Jamie", dueAt: "2026-03-10T09:50:00.000Z" },
+    ];
+    expect(
+      kinds(
+        { standard: "vouched", stopped: true, heldWatches },
+        { state: "error", errorMessage: "timed out" },
+      ),
+    ).toEqual(["error", "holding-watches"]);
+    // An ordinary wait of a few minutes is not a warning.
+    expect(kinds({ standard: "vouched", heldWatches })).toEqual([]);
+  });
+
+  test("a quiet device is asked about with both answers", () => {
+    const [notice] = buildSourceNotices(
+      { ...base, currency: { standard: "read", quiet: true, stopped: true } },
+      { now },
+    );
+    expect(notice).toMatchObject({
+      kind: "quiet-device",
+      actions: ["keep-waiting", "stop-waiting"],
+    });
+  });
+
+  test("a device set aside can be taken back", () => {
+    const [notice] = buildSourceNotices(
+      { ...base, currency: { standard: "read", setAside: true } },
+      { now },
+    );
+    expect(notice).toMatchObject({ kind: "set-aside", actions: ["keep-waiting"] });
+  });
+
+  test("unread parts and a backlog are named", () => {
+    expect(kinds({ standard: "vouched", gaps: ["Archive"], queued: { count: 2 } }).sort()).toEqual([
+      "unread-parts",
+      "waiting-to-send",
+    ]);
+  });
+});

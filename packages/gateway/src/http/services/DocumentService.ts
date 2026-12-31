@@ -15,6 +15,7 @@ import {
   type DocumentInput,
   type ResyncContent,
   type Scope,
+  type SourceFrontierReport,
 } from "@omnesis/types";
 import { admitContentPassDocuments } from "../../data/content-pass-admission.js";
 import { planRestorerSnapshot } from "../../absence/restorer-snapshot.js";
@@ -179,6 +180,10 @@ export interface DocumentServiceDeps {
   /** The multi-store source/provider wipes behind `deleteAllBySource` / `deleteAllByProvider`. */
   sourceDataRemoval: SourceDataRemovalService;
   indexerWake?: () => void;
+  /** A device's report on a source is stored, and the data it speaks for announced. */
+  onFrontierCommitted?: (sourceId: string, deviceId: string) => void;
+  /** Resolves once documents still being made from data a source already pushed are stored. */
+  settlePushedData?: (sourceId: string) => Promise<void>;
   onDocumentsUpserted?: (sourceId: string, count: number) => void;
   /**
    * The preview store, whose rows go with their documents on every delete
@@ -214,6 +219,8 @@ export interface DocumentServiceDeps {
 interface CursorUpsertRequest {
   snapshotDeviceId?: string;
   inventoryDeviceId?: string;
+  /** The device behind the page, whose reading of the source it speaks for. */
+  reporterDeviceId?: string;
   inventoryLeaseGeneration?: string;
   assertSourceWireAuthority?: () => void;
   pageWriteAuthority?: () => SourcePageWriteAuthority;
@@ -264,6 +271,10 @@ interface CursorUpsertRequest {
     wipeEpoch?: number;
     consentExpiresAt?: string | null;
     watermark?: UpsertWithCursorArgs["watermark"];
+    /** What the page's run says about how current it leaves the source. */
+    frontier?: SourceFrontierReport;
+    /** Lists a host publishes between its pages, which are no part of its walk. */
+    filterLists?: readonly unknown[];
     meta?: UpsertWithCursorArgs["meta"];
     /** The source version the host sent with the page; absent from a host that sends none. */
     sourceVersion?: number;
@@ -1273,6 +1284,10 @@ export class DocumentService {
         pendingPageId: body.pendingPageId,
         consentExpiresAt: body.consentExpiresAt,
         watermark: body.hasMore ? undefined : body.watermark,
+        frontier:
+          args.reporterDeviceId && (body.frontier || !body.filterLists?.length)
+            ? { deviceId: args.reporterDeviceId, report: body.frontier }
+            : undefined,
         meta,
       },
       getUrlCanonicalizerSpecs(),
@@ -1370,6 +1385,9 @@ export class DocumentService {
         result.itemDeclarationChanges,
       );
     }
+    // Only now has everything the page carried been announced.
+    if (args.reporterDeviceId && body.frontier)
+      this.deps.onFrontierCommitted?.(body.sourceId, args.reporterDeviceId);
 
     if (this.deps.onDocumentsUpserted && acceptedDocuments.length > 0) {
       const bySource = new Map<string, number>();
@@ -2039,6 +2057,29 @@ export class DocumentService {
     assertSourceWireAuthority?: () => void,
   ): Promise<void> {
     return this.sourceSyncState.setMeta(sourceId, meta, assertSourceWireAuthority);
+  }
+
+  /** A report that travels without a page, from a device that delivers in separate requests. */
+  async reportFrontier(
+    sourceId: string,
+    deviceId: string | null,
+    report: SourceFrontierReport,
+  ): Promise<boolean> {
+    const id = SourceId(sourceId);
+    // A source nobody added yet has nothing to be current about.
+    if (!deviceId || !getSource(this.deps.db, id) || isSourceRemoved(this.deps.db, id))
+      return false;
+    await this.deps.settlePushedData?.(sourceId);
+    await this.deps.writeGate.commitSourceFrontier({
+      sourceId,
+      deviceId,
+      hasMore: false,
+      // What is still queued has not been read into Omnesis.
+      delivered: (report.queued?.count ?? 0) === 0,
+      report,
+    });
+    this.deps.onFrontierCommitted?.(sourceId, deviceId);
+    return true;
   }
 
   setLegacySyncState(

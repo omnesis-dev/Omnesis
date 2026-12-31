@@ -3,22 +3,41 @@
 
 package dev.omnesis.android.ui.access
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.transport.dto.AccessAuthorizationRequest
 import dev.omnesis.android.transport.dto.AccessOverview
 import dev.omnesis.android.transport.dto.AccessWatchApproval
+import dev.omnesis.android.ui.pairing.VerificationCode
+
+/** The code of the request, for the owner to compare with the one the assistant's sign-in page shows. */
+@Composable
+internal fun CodeComparison(code: String) {
+    Column(Modifier.fillMaxWidth().padding(bottom = AccessUi.SectionGap - OmSpacing.md)) {
+        AccessSectionHeading(stringResource(R.string.access_auth_compare_code))
+        AccessGap(AccessUi.HeadingGap)
+        VerificationCode(
+            code,
+            Modifier.fillMaxWidth().background(AccessUi.colors.surface, RoundedCornerShape(12.dp)).padding(16.dp).testTag("access.code"),
+            TextAlign.Center,
+        )
+    }
+}
 
 /**
  * The last look before access is granted: which connection gets it and which access level it uses.

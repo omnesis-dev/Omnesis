@@ -197,6 +197,20 @@ class PushRefusalLedgerTest {
     }
 
     @Test
+    fun `what was given up on is missing until it is discarded or read again`() {
+        val l = ledger()
+        assertEquals(false, l.isMissing(4))
+        l.recordSkipped("unit-1", t0, writeEpoch = 4)
+        assertEquals(true, l.isMissing(4))
+        assertEquals("a resync started a new generation", false, l.isMissing(5))
+
+        l.recordSkipped("unit-2", t0)
+        assertEquals("nothing says when it was read again", true, l.isMissing(5))
+        l.clearSkipped()
+        assertEquals(false, l.isMissing(5))
+    }
+
+    @Test
     fun `clearing the markers leaves the open run alone`() {
         // Forgetting what was skipped is not evidence that what is currently
         // being refused has started getting through.

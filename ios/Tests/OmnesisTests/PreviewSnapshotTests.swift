@@ -1812,7 +1812,7 @@ final class PreviewSnapshotTests: XCTestCase {
     /// A system sheet is presented asynchronously and only after its host is
     /// attached to a window. This variant exercises the real detent, drag
     /// indicator, and presentation background before capturing both themes.
-    private func snapshotPresented(
+    func snapshotPresented(
         _ view: some View,
         name: String
     ) {
@@ -11639,7 +11639,7 @@ final class PreviewSnapshotTests: XCTestCase {
             .environment(AppStore.preview())
             .environment(\.dynamicTypeSize, .accessibility2),
             name: "195q-access-authorization-connection-new-level-large-type",
-            size: CGSize(width: 393, height: 2800)
+            size: CGSize(width: 393, height: 2700)
         )
     }
 

@@ -68,6 +68,7 @@ describe("a source whose store is absent", () => {
     expect(result.deletedExternalIds).toEqual([]);
     expect(result.hasMore).toBe(false);
     expect(result.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
+    expect(result.frontier).toEqual({ upstreamRead: false });
     // The whole point: the bookmark survives the outage.
     expect(result.cursor).toEqual(stored);
   });

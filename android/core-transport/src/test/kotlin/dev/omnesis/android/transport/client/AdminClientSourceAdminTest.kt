@@ -8,6 +8,7 @@ import dev.omnesis.android.transport.ResyncNotOffered
 import dev.omnesis.android.transport.dto.HistoryImportSpec
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SourceWaitingDecision
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -73,6 +74,14 @@ class AdminClientSourceAdminTest {
         assertEquals(listOf("b"), outcome.deviceIds)
         gateway.server.takeRequest()
         assertEquals("""{"mode":"from-scratch","deviceId":"b"}""", sentBody())
+    }
+
+    @Test fun a_waiting_answer_names_the_source_device_and_decision() = runTest {
+        answer("""{"ok":true}""")
+        gateway.client.decideWaiting("notes:local", "dev_travel", SourceWaitingDecision.STOP_WAITING)
+        val request = gateway.server.takeRequest()
+        assertEquals("POST /admin/sources/notes:local/devices/dev_travel/waiting", "${request.method} ${request.path}")
+        assertEquals("""{"decision":"stop-waiting"}""", request.body.readUtf8())
     }
 
     @Test fun a_sync_reads_both_answer_shapes() = runTest {

@@ -207,6 +207,8 @@ export default defineProvider<CoinbaseContext>({
       description:
         "Crypto balances, holdings, and trade activity from Coinbase — read-only, point-in-time balance and holding snapshots plus orders and fills",
       unitName: "transactions",
+      // One pass per UTC day, however often the source is synced.
+      frontier: { vouches: false, normalDelayMs: 24 * 60 * 60 * 1000 },
       icon: coinbaseIcon,
       defaultSourcePrior: -0.04,
       defaultSyncInterval: "2h",

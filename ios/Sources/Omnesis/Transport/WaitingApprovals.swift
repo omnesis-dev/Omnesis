@@ -9,6 +9,8 @@ struct PendingDecisions: Equatable, Sendable {
     var watchRequests = 0
     var instructionChanges = 0
     var taskConfirmations = 0
+    /// Some of them could not be read, so a count of none does not mean that nothing waits.
+    var failed = false
 
     var total: Int {
         heldAnswers + watchRequests + instructionChanges + taskConfirmations
@@ -21,15 +23,55 @@ struct PendingDecisions: Equatable, Sendable {
 /// taken from the envelope. `status=pending` already excludes a decision whose deadline has lapsed.
 ///
 /// Watch decisions are counted wherever the Watches surface exists (`watches` is non-nil). Each is best-effort on its
-/// own: a gateway that does not serve the route must not take the held answers down with it.
+/// own: one that cannot be read must not take the held answers down with it. A gateway without the route has none of
+/// that kind; any other failure marks the counts as incomplete.
 func readPendingDecisions(client: PrivacyClient, watches: WatchesClient?) async throws -> PendingDecisions {
     var decisions = try await PendingDecisions(heldAnswers: client.listApprovals(status: "pending", limit: 1).totalCount)
     guard let watches else { return decisions }
-    decisions.watchRequests = await (try? client.listSubscriptionApprovals(status: "pending", limit: 1))?.totalCount ?? 0
-    let pending = try? await watches.pendingDecisions()
-    decisions.instructionChanges = pending?.instructionChanges ?? 0
-    decisions.taskConfirmations = pending?.taskConfirmations ?? 0
+    do {
+        decisions.watchRequests = try await client.listSubscriptionApprovals(status: "pending", limit: 1).totalCount
+    } catch {
+        decisions.failed = !gatewayLacksRoute(error)
+    }
+    do {
+        let pending = try await watches.pendingDecisions()
+        decisions.instructionChanges = pending.instructionChanges
+        decisions.taskConfirmations = pending.taskConfirmations
+    } catch {
+        if !gatewayLacksRoute(error) { decisions.failed = true }
+    }
     return decisions
+}
+
+extension PendingDecisions {
+    /// The counts, or none of them marked as failed when they could not be read.
+    static func read(client: PrivacyClient, watches: WatchesClient?) async -> PendingDecisions {
+        do {
+            return try await readPendingDecisions(client: client, watches: watches)
+        } catch {
+            return PendingDecisions(failed: !gatewayLacksRoute(error))
+        }
+    }
+}
+
+/// The authorization requests that wait for the owner, newest first.
+struct PendingAccess: Equatable, Sendable {
+    var requests: [AccessPendingRequest] = []
+    /// They could not be read, so an empty list does not mean that none waits.
+    var failed = false
+
+    static func read(client: AccessClient) async -> PendingAccess {
+        do {
+            return try await PendingAccess(requests: client.overview().pendingRequests ?? [])
+        } catch {
+            return PendingAccess(failed: !gatewayLacksRoute(error))
+        }
+    }
+}
+
+/// Whether a read of what waits failed because this gateway does not have that kind of request, so none waits.
+func gatewayLacksRoute(_ error: any Error) -> Bool {
+    error as? GatewayClient.Error == .notFound
 }
 
 /// A kind of decision that waits for the owner, the ones that expire soonest first.
@@ -61,8 +103,11 @@ struct WaitingApprovals: Equatable, Sendable {
 
     /// The kinds something waits of.
     let entries: [Entry]
+    /// Some requests could not be read, so no entries does not mean that nothing waits.
+    let failed: Bool
 
-    init(devices: Int, access: Int, decisions: PendingDecisions) {
+    init(devices: Int, access: Int, decisions: PendingDecisions, failed: Bool = false) {
+        self.failed = failed || decisions.failed
         let counts: [WaitingApprovalKind: Int] = [
             .devices: devices,
             .access: access,
