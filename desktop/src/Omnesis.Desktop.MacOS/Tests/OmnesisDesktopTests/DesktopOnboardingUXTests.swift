@@ -339,7 +339,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
         let content = ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 DesktopChatGPTInstructions(mcpURL: address)
-                DesktopChatGPTFinishInstructions()
+                DesktopAssistantSignInCard(kind: .chatgpt, progress: .waiting)
             }.padding(24)
         }.environment(\.openURL, OpenURLAction { url in
             opened.append(url.absoluteString)
@@ -399,7 +399,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Other assistants", in: view))
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("developer mode", in: view))
         }
-        try await render(DesktopChatGPTFinishInstructions().padding(24), "assistant-chatgpt-install") { view in
+        try await render(DesktopAssistantSignInCard(kind: .chatgpt, progress: .waiting).padding(24), "assistant-chatgpt-install") { view in
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("@Omnesis", in: view))
         }
     }

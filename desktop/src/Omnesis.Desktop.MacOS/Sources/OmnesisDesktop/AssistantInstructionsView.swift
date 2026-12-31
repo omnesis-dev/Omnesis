@@ -41,21 +41,6 @@ struct DesktopChatGPTInstructions: View {
 }
 
 /// The last step after allowing ChatGPT: install the plugin and mention it in a chat.
-struct DesktopChatGPTFinishInstructions: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            Text("Install and use Omnesis in ChatGPT").font(DesktopDesignTokens.Typography.section).accessibilityAddTraits(.isHeader)
-            Text("In your personal plugins, select + on Omnesis, then start a new chat and mention @Omnesis.")
-                .fixedSize(horizontal: false, vertical: true)
-            Link("Open My ChatGPT Plugins", destination: URL(string: "https://chatgpt.com/plugins?view=personal")!).desktopButtonLink()
-                .accessibilityIdentifier("assistant-personal-plugins-link")
-        }
-        .padding(DesktopDesignTokens.Space.regular).frame(maxWidth: .infinity, alignment: .leading)
-        .background(DesktopTheme.elevated, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large))
-        .overlay(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large).strokeBorder(DesktopTheme.border))
-    }
-}
-
 struct DesktopAssistantStep<Content: View>: View {
     let number: Int
     @ViewBuilder var content: () -> Content

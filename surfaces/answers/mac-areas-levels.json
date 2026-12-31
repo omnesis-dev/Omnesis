@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants/levels"],
+  "owed": {
+    "portal": "Notice while the level editor is open that the level changed elsewhere, as DesktopLevelReview.swift does. A refused save already offers the latest version, and the terms, the search among sources and notes are already there.",
+    "phones": "Notice while the level editor is open that the level changed elsewhere, as DesktopLevelReview.swift does. A refused save already offers the latest version, and a level's page already says what it allows of watches and new sources."
+  }
+}

@@ -10,11 +10,14 @@ enum DesktopDevicePage: Identifiable {
     case request(GatewayPairingApprovalRequest)
     /// What to know once it was refused.
     case denied(GatewayPairingApprovalRequest)
+    /// A computer on the owner's Tailscale network that asks to collect.
+    case join(DesktopTailscaleJoinRequest)
 
     var id: String {
         switch self {
         case .request(let request): "request:\(request.requestId)"
         case .denied(let request): "denied:\(request.requestId)"
+        case .join(let request): "join:\(request.id)"
         }
     }
 }
@@ -46,6 +49,7 @@ private struct DesktopDevicePageView: View {
         switch page {
         case .request(let request): DesktopDeviceRequestView(request: request) { page = $0 }
         case .denied(let request): DesktopDeviceDeniedView(request: request)
+        case .join(let request): DesktopTailscaleJoinView(request: request)
         }
     }
 }
@@ -93,7 +97,6 @@ enum DesktopDeviceRequestCopy {
 
     static let otherGoogleAccount = "This isn’t the Google account you connected with."
     static let removedBefore = "You removed this device before. Approve only if it’s back in your hands."
-    static let changed = "This request changed while you were reading it. Look at it again before you decide."
 
     private static func kind(_ kind: String) -> String? {
         switch kind {
@@ -185,8 +188,7 @@ struct DesktopDeviceRequestView: View {
         ) {
             if let failure { DesktopInlineFailure(message: failure).accessibilityIdentifier("device-request-failure") }
             if listed == nil, !deciding {
-                DesktopStatusCard(kind: .off, title: "This request was already answered or has expired.")
-                    .accessibilityIdentifier("request-gone")
+                DesktopRequestGoneCard()
             } else {
                 question
             }
@@ -268,7 +270,7 @@ struct DesktopDeviceRequestView: View {
             // The code the owner compared is the one on this page, so a newer one is read before it is approved.
             if approve, let listed, listed.verificationCode != request.verificationCode || listed.name != request.name {
                 request = listed
-                throw DesktopAPIError.message(DesktopDeviceRequestCopy.changed)
+                throw DesktopAPIError.message(DesktopRequestCopy.changed)
             }
             deciding = true
             defer { deciding = false }
@@ -338,6 +340,74 @@ struct DesktopDeviceDeniedView: View {
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { throw error }
             failure = DesktopPlainFailure.message(error, fallback: "This could not be changed. Try again in Settings.")
+            throw error
+        }
+    }
+}
+
+extension DesktopTailscaleJoinRequest {
+    /// The computer it asks from, with its system where that is known.
+    var computer: String {
+        os.map { "\(machine) (\($0))" } ?? machine
+    }
+}
+
+/// One computer on the owner's Tailscale network that asks to collect: which one, as whom, and the answer.
+struct DesktopTailscaleJoinView: View {
+    @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let request: DesktopTailscaleJoinRequest
+    @State private var failure: String?
+    @State private var deciding = false
+
+    /// It was answered on another device, or its time ran out.
+    private var gone: Bool {
+        !deciding && !store.approvals.stillWaits(DesktopApprovalTarget(kind: .tailscaleJoin, id: request.id))
+    }
+
+    var body: some View {
+        DesktopPage(
+            title: "\(request.name) wants to collect for your library", subtitle: "Approve only if you are setting it up now.",
+            icon: AnyView(DesktopIdentityIcon(art: DesktopIdentityArt(symbol: "desktopcomputer"), size: 34)),
+            width: DesktopDesignTokens.Layout.readingWidth
+        ) {
+            if let failure { DesktopInlineFailure(message: failure).accessibilityIdentifier("decision-failure") }
+            DesktopFactsCard(items: [("Computer", request.computer), ("Asks through Tailscale as", request.login)]) { EmptyView() }
+            if gone {
+                DesktopRequestGoneCard()
+            } else {
+                if let expiry = request.expiry {
+                    TimelineView(.periodic(from: .now, by: 20)) { time in
+                        Text(DesktopApprovalsSection.expirySentence(Int64(expiry.timeIntervalSince1970 * 1000), now: time.date) + ".")
+                            .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
+                    }
+                }
+                HStack(alignment: .top, spacing: DesktopDesignTokens.Space.small) {
+                    Spacer()
+                    DesktopActionButton(
+                        title: "Deny", workingTitle: "Denying…", doneTitle: "Denied", showsFailure: false,
+                        identifier: "tailscale-join-deny"
+                    ) { try await decide(false) }
+                    DesktopActionButton(
+                        title: "Approve", workingTitle: "Approving…", doneTitle: "Approved", primary: true, showsFailure: false,
+                        identifier: "tailscale-join-approve"
+                    ) { try await decide(true) }
+                }
+                .disabled(deciding)
+            }
+        }
+    }
+
+    /// Sends the answer. A refusal throws so the button shows it failed; the page says why.
+    private func decide(_ approve: Bool) async throws {
+        deciding = true
+        defer { deciding = false }
+        failure = nil
+        do {
+            try await store.answerJoin(request, approve: approve)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
             throw error
         }
     }

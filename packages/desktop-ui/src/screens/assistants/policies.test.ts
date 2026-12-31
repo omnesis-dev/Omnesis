@@ -180,6 +180,20 @@ describe("one policy", () => {
     expect(ui.find("policy-review")).toBeUndefined();
   });
 
+  it("reads a history that did not load again when asked", async () => {
+    let failing = true;
+    library.on("GET", `${PATH}/p2/history`, () => {
+      if (failing) throw new Error("offline");
+      return { versions: [versionOf(2, "edit")], pageInfo: { hasMore: false } };
+    });
+    await open("p2");
+    expect(ui.text()).toContain("The version history could not be read.");
+    failing = false;
+    await ui.act("try-again");
+    expect(ui.text()).not.toContain("The version history could not be read.");
+    expect(badge(ui.get("policy-version-2"))).toBe("Current");
+  });
+
   it("saves the text that was compared, from the version it was compared with", async () => {
     await open("p2");
     await ui.act("policy-editor", "change", "Share little.\nNever share health.");

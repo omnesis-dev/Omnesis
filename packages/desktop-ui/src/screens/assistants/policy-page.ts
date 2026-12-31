@@ -344,7 +344,7 @@ export class PolicyScreen extends Screen {
         title: "Version history",
         description: "Restoring a version adds it as a new one. Nothing is removed.",
       },
-      history.trouble.render(),
+      history.value ? history.trouble.render() : history.problem(),
       history.value === undefined && history.waiting && ui.skeleton({ shape: "rows", count: 3 }),
       history.value?.versions.map((version) => {
         const isCurrent = version.number === current.version;

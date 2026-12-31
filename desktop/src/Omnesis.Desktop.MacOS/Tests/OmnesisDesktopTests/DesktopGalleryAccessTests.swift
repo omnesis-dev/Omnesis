@@ -34,6 +34,20 @@ final class DesktopGalleryAccessTests: XCTestCase {
         try await photograph("assistant") { page, _ in
             try await self.openAssistant(page)
             try await page.shows(id: "assistant-disconnect")
+            try await page.shows("Signed in from claude-code")
+            try await page.shows(id: "assistant-sign-in-s1")
+        }
+        try await photograph("rename") { page, library in
+            library.answer("PATCH /admin/access/principals/c1", .status(500))
+            try await self.openAssistant(page)
+            try await page.press("assistant-rename")
+            try await page.press(titled: "Rename")
+            try await page.shows("This assistant could not be renamed. Try again.")
+        }
+        try await photograph("assistant-policy") { page, _ in
+            try await self.openAssistant(page)
+            try await page.press("assistant-policy-open")
+            try await page.shows("Balanced")
         }
         try await photograph("disconnect-question") { page, _ in
             try await self.openAssistant(page)
@@ -90,11 +104,48 @@ final class DesktopGalleryAccessTests: XCTestCase {
             try await page.press("assistant-access-notes")
             try await page.press("access-level-review")
             try await page.press("access-level-save")
-            try await page.shows("These permissions changed elsewhere")
+            try await page.shows("nothing was saved. Your changes are kept")
         }
         try await photograph("level-delete") { page, _ in
             try await page.choose("Delete Level…", fromMenu: "Actions for access level Family")
             try await page.shows("Delete the access level “Family”?")
+        }
+    }
+
+    private static let elsewhere = Access.overview(levels: [
+        Access.level("everyday", "Every day", connections: 1).replacingOccurrences(of: #""revision":1,"rules":[{"#, with: #""revision":2,"rules":[{"#),
+        Access.family,
+    ])
+
+    func testALevelThatChangesWhileItsPageIsOpen() async throws {
+        let usual = DesktopLevelEditor.rereads
+        DesktopLevelEditor.rereads = .milliseconds(200)
+        defer { DesktopLevelEditor.rereads = usual }
+        try await photograph("level-followed") { page, library in
+            try await self.editLevel(page)
+            library.answer("GET /admin/access", Self.elsewhere)
+            try await page.shows("Every day")
+            try await page.hides("This access level changed elsewhere")
+        }
+        try await photograph("level-moved") { page, library in
+            try await self.editLevel(page)
+            try await page.type("Workdays", into: "access-level-name")
+            library.answer("GET /admin/access", Self.elsewhere)
+            try await page.shows(id: "access-level-moved")
+            XCTAssertFalse(try page.enabled("access-level-review"))
+        }
+        try await photograph("level-latest") { page, library in
+            try await self.editLevel(page)
+            try await page.type("Workdays", into: "access-level-name")
+            library.answer("GET /admin/access", Self.elsewhere)
+            try await page.press("access-level-latest")
+            try await page.shows("Every day")
+            try await page.hides("This access level changed elsewhere")
+        }
+        try await photograph("level-gone") { page, library in
+            try await self.editLevel(page)
+            library.answer("GET /admin/access", Access.overview(levels: [Access.family]))
+            try await page.shows("This access level was deleted on another device.")
         }
     }
 

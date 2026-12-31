@@ -66,6 +66,7 @@ final class DesktopGalleryDevicesTests: XCTestCase {
         }
         try await photograph("one", [Self.list: Self.roster(Self.desk)]) { page, _ in
             try await page.shows(id: "device-row-Desk")
+            try await page.shows("Use your library everywhere")
         }
         let lost = Self.roster(Self.desk, Self.device("phone-1", "Maya’s phone", "ios", online: false, reconnect: true))
         try await photograph("reconnect", [Self.list: lost]) { page, _ in
@@ -94,11 +95,13 @@ final class DesktopGalleryDevicesTests: XCTestCase {
 
     func testRemovingADevice() async throws {
         let two = Self.roster(Self.desk, Self.phone)
-        try await photograph("remove", [Self.list: two]) { page, _ in
+        let review = "GET /admin/devices/phone-1/forget-impact"
+        let none = PortalFixture.Reply.json(#"{"fingerprint":"\#(String(repeating: "a", count: 64))","sources":[]}"#)
+        try await photograph("remove", [Self.list: two, review: none]) { page, _ in
             try await page.choose("Remove…", fromMenu: "Actions for Maya’s phone")
             try await page.shows("Remove Maya’s phone?")
         }
-        try await photograph("remove-failed", [Self.list: two]) { page, library in
+        try await photograph("remove-failed", [Self.list: two, review: none]) { page, library in
             try await page.choose("Remove…", fromMenu: "Actions for Maya’s phone")
             for path in ["DELETE /admin/devices/phone-1", "POST /admin/devices/phone-1/revoke"] {
                 library.answer(path, .status(500))
@@ -107,10 +110,36 @@ final class DesktopGalleryDevicesTests: XCTestCase {
             try await page.shows("Maya’s phone could not be removed. Try again.")
         }
         let removed = Self.roster(Self.desk, Self.device("phone-1", "Maya’s phone", "ios", online: false, removed: true))
-        let none = PortalFixture.Reply.json(#"{"fingerprint":"\#(String(repeating: "a", count: 64))","sources":[]}"#)
-        try await photograph("forget", [Self.list: removed, "GET /admin/devices/phone-1/forget-impact": none]) { page, _ in
+        try await photograph("forget", [Self.list: removed, review: none]) { page, _ in
             try await page.choose("Forget…", fromMenu: "Actions for Maya’s phone")
             try await page.shows("Forget Maya’s phone?")
+        }
+    }
+
+    /// A computer that collects goes for good, and what it collected stays unless the owner says otherwise twice.
+    func testRemovingAComputerThatCollects() async throws {
+        let answers = [Self.list: Self.roster(Self.desk, Self.studio), "GET /admin/devices/studio/forget-impact": Self.impact]
+        let gone = "DELETE /admin/devices/studio"
+        try await photograph("remove-collector", answers) { page, library in
+            try await page.choose("Remove…", fromMenu: "Actions for Studio")
+            try await page.shows(id: "device-remove-data-keep")
+            try await page.shows("Remove Studio")
+            XCTAssertFalse(library.wasAsked(gone))
+        }
+        try await photograph("remove-collector-kept", answers.merging([gone: .json("{}")]) { $1 }) { page, library in
+            try await page.choose("Remove…", fromMenu: "Actions for Studio")
+            try await page.shows(id: "device-remove-confirm")
+            library.answer(Self.list, Self.roster(Self.desk))
+            try await page.press("device-remove-confirm")
+            try await page.waits(for: "the removal") { library.wasAsked(gone) }
+            try await page.shows("Use your library everywhere")
+        }
+        try await photograph("remove-collector-delete", answers) { page, library in
+            try await page.choose("Remove…", fromMenu: "Actions for Studio")
+            try await page.press("device-remove-data-delete")
+            try await page.press("device-remove-confirm")
+            try await page.shows("Remove Studio and delete what it collected?")
+            XCTAssertFalse(library.wasAsked(gone), "Deleting is asked about a second time")
         }
     }
 

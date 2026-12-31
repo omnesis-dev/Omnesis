@@ -10,6 +10,8 @@ import SwiftUI
 /// Each pairing destination has one card.
 struct DesktopAddDeviceView: View {
     @Environment(DesktopStore.self) private var store
+    /// Only the phones, when that is what the owner asked to connect.
+    var phones = false
     @State private var chosen: DesktopDeviceKind?
     @State private var columns = 2
 
@@ -31,9 +33,13 @@ struct DesktopAddDeviceView: View {
     }
 
     var body: some View {
-        DesktopPage(title: "Connect a device", subtitle: "Choose what you want to connect.") {
-            DesktopTileGrid(uniformText: true, columnCount: columns) {
-                ForEach(Self.offered) { kind in
+        DesktopPage(
+            title: phones ? "Connect your phone" : "Connect a device",
+            subtitle: phones ? "Which phone do you use?" : "Choose what you want to connect.",
+            width: phones ? DesktopDesignTokens.Layout.readingWidth : DesktopDesignTokens.Layout.generalWidth
+        ) {
+            DesktopTileGrid(uniformText: true, columnCount: phones ? min(2, columns) : columns) {
+                ForEach(Self.offered.filter { !phones || $0.isPhone }) { kind in
                     DesktopIconTile(title: kind.title, detail: Self.detail(kind), art: DesktopDeviceIcon.art(kind: kind.rawValue)) {
                         chosen = kind
                     }.accessibilityIdentifier("connect-device-\(kind.rawValue)")
@@ -77,10 +83,43 @@ struct DesktopReconnectDeviceView: View {
 
 // MARK: - One-time code (computers, browsers, command line)
 
+/// The devices as they were when a code was made, revoked ones included, which tells the one that used it.
+struct DesktopDeviceBaseline {
+    private struct Pairing: Equatable {
+        let pairedAt: Double?
+        let revokedAt: Double?
+
+        init(_ device: DesktopDevice) {
+            pairedAt = device.pairedAt
+            revokedAt = device.revokedAt
+        }
+    }
+
+    private let pairings: [String: Pairing]
+
+    init(_ devices: [DesktopDevice]) {
+        pairings = Dictionary(devices.map { ($0.id, Pairing($0)) }) { first, _ in first }
+    }
+
+    /// The device that joined since: one that was not there or, for a repair, that one once it is paired again.
+    func joined(_ devices: [DesktopDevice], repairing id: String?) -> DesktopDevice? {
+        devices.first { device in
+            guard device.revokedAt == nil else { return false }
+            if let id { return device.id == id && pairings[id] != Pairing(device) }
+            return pairings[device.id] == nil
+        }
+    }
+}
+
 @MainActor @Observable
 final class DesktopCodePairing {
     private(set) var code: PendingPairing?
     private(set) var failure: String?
+    /// The device that joined with this page's code. Nil until that happens.
+    private(set) var joined: DesktopDevice?
+    /// How often the library is asked whether the code was used.
+    var readInterval: Duration = .seconds(2)
+    private var observation: Task<Void, Never>?
     /// The attempt issuing a code now; a newer attempt, a closed page or another connection orphans it,
     /// and an orphaned attempt withdraws whatever code it receives.
     private var creating: UUID?
@@ -109,7 +148,10 @@ final class DesktopCodePairing {
         await withdraw()
         shownContext = context
         failure = nil
+        joined = nil
         do {
+            let before = await Self.devices(kind: kind, context: context)
+            guard generation == attempt, !presentationClosed else { return }
             let pending = try await context.perform(discard: { code, api in await Self.revoke(code.pairingCode, api: api) }) {
                 try await (renewal ? $0.admin : $0.stepUpAdmin).createPairing(kind: kind, repairDeviceId: repairDeviceId)
             }
@@ -119,11 +161,43 @@ final class DesktopCodePairing {
             }
             code = pending
             issued = (pending.pairingCode, context.api)
+            observe(pending, kind: kind, repairDeviceId: repairDeviceId, before: before, attempt: attempt, context: context)
         } catch {
             guard generation == attempt, !DesktopPlainFailure.isCancellation(error) else { return }
             failure = DesktopStepUpMessage.pairing(error, device: "device", renewal: renewal)
                 ?? DesktopPlainFailure.message(error, fallback: "A code could not be created. Try again.")
         }
+    }
+
+    /// Asks the library until the code runs out which device used it. The list does not say which code a device
+    /// used, so one counts as joined only when it differs from what was there before.
+    private func observe(
+        _ code: PendingPairing, kind: String, repairDeviceId: String?, before: [DesktopDevice]?, attempt: UUID, context: DesktopAPIContext
+    ) {
+        observation = context.run { [weak self, readInterval] scope in
+            var baseline = before.map(DesktopDeviceBaseline.init)
+            while Date().timeIntervalSince1970 * 1000 < Double(code.expiresAt) {
+                do { try await Task.sleep(for: readInterval) } catch { return }
+                let devices = await Self.devices(kind: kind, context: scope)
+                guard let self, self.generation == attempt, !Task.isCancelled else { return }
+                guard let devices else { continue }
+                guard let known = baseline else {
+                    baseline = DesktopDeviceBaseline(devices)
+                    continue
+                }
+                guard let device = known.joined(devices, repairing: repairDeviceId) else { continue }
+                // The code did its job: there is nothing left to withdraw.
+                self.issued = nil
+                self.code = nil
+                self.joined = device
+                return
+            }
+        }
+    }
+
+    /// The devices of `kind`, or nil when they could not be read.
+    private static func devices(kind: String, context: DesktopAPIContext) async -> [DesktopDevice]? {
+        try? await context.perform { try await $0.devices() }.filter { $0.kind == kind }
     }
 
     /// Drops what an earlier connection issued when the app's connection changes; its code is withdrawn.
@@ -133,6 +207,7 @@ final class DesktopCodePairing {
         generation = UUID()
         creating = nil
         failure = nil
+        joined = nil
         await withdraw()
     }
 
@@ -145,6 +220,8 @@ final class DesktopCodePairing {
     }
 
     private func withdraw() async {
+        observation?.cancel()
+        observation = nil
         code = nil
         guard let issued else { return }
         self.issued = nil
@@ -162,6 +239,7 @@ final class DesktopCodePairing {
 
 struct DesktopCodePairingView: View {
     @Environment(DesktopStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     let kind: DesktopDeviceKind
     var repairing: DesktopDeviceRow?
     @State private var pairing: DesktopCodePairing
@@ -263,59 +341,16 @@ struct DesktopCodePairingView: View {
 
     var body: some View {
         DesktopPage(title: title, width: DesktopDesignTokens.Layout.formWidth) {
-            if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
-            ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $openedDevice) }
-            DesktopRowGroup {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    if index > 0 { DesktopRowSeparator() }
-                    HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
-                        Text("\(index + 1)").font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
-                            .frame(width: 22, height: 22).background(DesktopTheme.accent.opacity(0.14), in: Circle())
-                            .foregroundStyle(DesktopTheme.accent)
-                        Text(step).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }.padding(DesktopDesignTokens.Space.medium)
-                }
-            }
-            if kind == .cli {
-                Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopButtonLink()
-            } else if kind == .browser, let install = extensionInstall {
-                Button(install.label.asButtonTitle) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
-                    .accessibilityIdentifier("pairing-install-extension")
-            }
-            if offersMacSignIn {
-                DesktopSection(title: "Advanced") {
-                    Button("Connect Without the App…") {
-                        guard loadedEpoch == store.apiContextEpoch else { return }
-                        computerCodeEpoch = store.apiContextEpoch
-                    }
-                    .buttonStyle(DesktopButtonStyle())
-                    .disabled(loadedEpoch != store.apiContextEpoch)
-                    .accessibilityIdentifier("pairing-without-app")
-                }
-            } else if needsAddress, !addressReady, advanced || pairing.code == nil {
-                if let failure = addressFailure {
-                    DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: { addressRetry += 1 })
-                        .accessibilityIdentifier("computer-address-failure")
-                } else {
-                    DesktopStatusCard(
-                        kind: .working,
-                        title: "Getting your library’s secure address…",
-                        message: "The \(kind == .collector ? "command and code" : kind == .cli ? "command" : "code") will appear here when the address is ready."
-                    )
-                    .accessibilityIdentifier("computer-address-waiting")
-                }
-            } else if let failure = pairing.failure {
-                DesktopStatusCard(kind: .failed, title: failure) {
-                    Button("Try Again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
-                }
-            } else if let code = pairing.code {
-                codeCard(code)
-                if kind == .collector, let address { DesktopCollectorInstallCommand(address: address) }
+            if let joined = pairing.joined {
+                DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected") {
+                    Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("pairing-done")
+                }.accessibilityIdentifier("pairing-joined")
             } else {
-                DesktopLoadingRows(count: 1)
+                waiting
             }
         }
+        .onChange(of: pairing.joined?.id) { Task { await store.refresh() } }
         .task(id: Request(epoch: store.apiContextEpoch, advanced: advanced, retry: addressRetry)) {
             await pairing.follow(store.apiContext)
             guard let context = store.apiContext else { return }
@@ -342,6 +377,63 @@ struct DesktopCodePairingView: View {
                     if let context = store.apiContext { await connections.load(context: context) }
                 }
             }
+        }
+    }
+
+    /// What to do on the other side, and the code once there is one.
+    @ViewBuilder
+    private var waiting: some View {
+        if let hold = connections.hold { DesktopSecurityHoldBanner(hold: hold) { reviewingHold = true } }
+        ForEach(store.approvals.deviceRequests) { request in DesktopDeviceJoinCard(request: request, opened: $openedDevice) }
+        DesktopRowGroup {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                if index > 0 { DesktopRowSeparator() }
+                HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.medium) {
+                    Text("\(index + 1)").font(DesktopDesignTokens.Typography.secondary.weight(.semibold))
+                        .frame(width: 22, height: 22).background(DesktopTheme.accent.opacity(0.14), in: Circle())
+                        .foregroundStyle(DesktopTheme.accent)
+                    Text(step).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }.padding(DesktopDesignTokens.Space.medium)
+            }
+        }
+        if kind == .cli {
+            Link("Get Omnesis", destination: URL(string: "https://omnesis.dev/#install")!).desktopButtonLink()
+        } else if kind == .browser, let install = extensionInstall {
+            Button(install.label.asButtonTitle) { store.openBrowser(install.url) }.buttonStyle(DesktopButtonStyle())
+                .accessibilityIdentifier("pairing-install-extension")
+        }
+        if offersMacSignIn {
+            DesktopSection(title: "Advanced") {
+                Button("Connect Without the App…") {
+                    guard loadedEpoch == store.apiContextEpoch else { return }
+                    computerCodeEpoch = store.apiContextEpoch
+                }
+                .buttonStyle(DesktopButtonStyle())
+                .disabled(loadedEpoch != store.apiContextEpoch)
+                .accessibilityIdentifier("pairing-without-app")
+            }
+        } else if needsAddress, !addressReady, advanced || pairing.code == nil {
+            if let failure = addressFailure {
+                DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: { addressRetry += 1 })
+                    .accessibilityIdentifier("computer-address-failure")
+            } else {
+                DesktopStatusCard(
+                    kind: .working,
+                    title: "Getting your library’s secure address…",
+                    message: "The \(kind == .collector ? "command and code" : kind == .cli ? "command" : "code") will appear here when the address is ready."
+                )
+                .accessibilityIdentifier("computer-address-waiting")
+            }
+        } else if let failure = pairing.failure {
+            DesktopStatusCard(kind: .failed, title: failure) {
+                Button("Try Again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
+            }
+        } else if let code = pairing.code {
+            codeCard(code)
+            if kind == .collector, repairing == nil, let address { DesktopCollectorInstallCommand(address: address) }
+        } else {
+            DesktopLoadingRows(count: 1)
         }
     }
 
@@ -464,7 +556,9 @@ struct DesktopInlineCodePairing: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            if let failure = pairing.failure {
+            if let joined = pairing.joined {
+                DesktopStatusCard(kind: .ready, title: "\(joined.name) is connected").accessibilityIdentifier("pairing-joined")
+            } else if let failure = pairing.failure {
                 DesktopStatusCard(kind: .failed, title: failure) {
                     Button("Try Again") { create() }.buttonStyle(DesktopButtonStyle(primary: true))
                 }.accessibilityIdentifier("inline-pairing-error")

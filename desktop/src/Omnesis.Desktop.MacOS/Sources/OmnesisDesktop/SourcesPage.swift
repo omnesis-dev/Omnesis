@@ -50,6 +50,7 @@ struct DesktopSourcesView: View {
     @Environment(\.desktopLibraryNavigator) private var navigator
     @State private var showCollecting = false
     @State private var showingSafari = false
+    @State private var connectingPhone = false
     @State private var suggestionWidth: CGFloat = 0
     @State private var browsingRecent: DesktopSource?
     @State private var importing: DesktopSource?
@@ -118,6 +119,7 @@ struct DesktopSourcesView: View {
             DesktopAddSourcePage(selection: selection, health: health, live: live).environment(store)
         }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
+        .desktopPage(isPresented: $connectingPhone) { DesktopAddDeviceView(phones: true).environment(store) }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
         }
@@ -496,7 +498,8 @@ struct DesktopSourcesView: View {
                             detail: "Add your health data, photos and notes from your phone.",
                             art: DesktopIdentityArt(color: "#FFFFFF", background: "#3A7BE0", symbol: "iphone"),
                             badgedIcon: true
-                        ) { store.destination = .devices }
+                        ) { connectingPhone = true }
+                            .accessibilityIdentifier("sources-phone")
                     }
                     if let capture = options.browser {
                         DesktopIconTile(

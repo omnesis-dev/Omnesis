@@ -198,6 +198,7 @@ final class DesktopGalleryAuditTests: XCTestCase {
         try await photograph("direct") { page in
             try await page.press("audit-direct-s1")
             try await page.shows(id: "direct-call-k2")
+            try await page.shows("without a privacy check")
         }
     }
 }

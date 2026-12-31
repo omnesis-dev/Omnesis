@@ -18,6 +18,8 @@ struct DesktopAssistantAccessView: View {
     @State private var moving = false
     @State private var confirmingDisconnect = false
     @State private var didOfferDisconnect = false
+    @State private var renaming = false
+    @State private var newName = ""
     @StateObject private var runner = DesktopActionRunner()
 
     @MainActor init(
@@ -32,12 +34,30 @@ struct DesktopAssistantAccessView: View {
         _model = State(initialValue: DesktopAssistantPermissions(principalId: principalId, grantId: grantId))
     }
 
+    private var subtitle: String {
+        guard let connection = model.connection, let overview = model.overview,
+              let entry = DesktopAssistantEntry.entries(overview).first(where: { $0.grantId == connection.grant.id })
+        else { return "Connection details" }
+        let app = entry.clientName.flatMap { $0 == entry.name ? nil : "Signed in from \($0)" }
+        return [app, entry.use].compactMap { $0 }.joined(separator: " · ")
+    }
+
     var body: some View {
         DesktopPage(
             title: model.connection?.principal.name ?? "Assistant",
-            subtitle: "Connection details",
+            subtitle: subtitle,
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
+            if let connection = model.connection {
+                Button("Rename…") {
+                    newName = connection.principal.name
+                    renaming = true
+                }
+                .buttonStyle(DesktopButtonStyle()).disabled(runner.isWorking("rename"))
+                .accessibilityIdentifier("assistant-rename")
+            }
+        } content: {
+            if case .failed(let message) = runner.phase("rename") { DesktopInlineFailure(message: message) }
             if let failure = model.loadFailure {
                 DesktopInlineFailure(message: failure, retryTitle: "Try Again") { reload() }
             } else if let connection = model.connection, let overview = model.overview {
@@ -46,10 +66,16 @@ struct DesktopAssistantAccessView: View {
                     move: { moving = true },
                     edit: { editingLevel = DesktopLevelSelection(level: $0, overview: overview) }
                 )
+                DesktopSignInsSection(signIns: connection.grant.credentials.filter { $0.revokedAt == nil })
                 disconnectSection
             } else {
                 DesktopLoadingRows(count: 2)
             }
+        }
+        .alert("Rename “\(model.connection?.principal.name ?? "")”", isPresented: $renaming) {
+            TextField("Name", text: $newName)
+            Button("Rename") { rename() }.disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
         }
         .desktopPage(isPresented: $moving) {
             DesktopAssistantMoveView(model: model, context: context)
@@ -115,6 +141,15 @@ struct DesktopAssistantAccessView: View {
         context?.run { scope in await model.load(context: scope) }
     }
 
+    private func rename() {
+        guard let context, let principalId = model.principalId else { return }
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        runner.run("rename") {
+            try await DesktopAssistantPermissions.rename(principalId, to: name, context: context)
+            await model.load(context: context)
+        }
+    }
+
     private func disconnect(deletingLevel: Bool) {
         guard let context else { return }
         runner.run("disconnect") {
@@ -122,6 +157,39 @@ struct DesktopAssistantAccessView: View {
             let name = model.connection?.principal.name ?? "The assistant"
             onDisconnected(outcome ?? "\(name) was disconnected.")
             dismiss()
+        }
+    }
+}
+
+/// Every sign-in of one connection: which app, since when, and when it last used the library.
+struct DesktopSignInsSection: View {
+    let signIns: [AccessCredentialSummary]
+
+    var body: some View {
+        if !signIns.isEmpty {
+            DesktopSection(title: "Sign-ins") {
+                DesktopRowList(items: signIns) { signIn in
+                    DesktopListRow(
+                        title: signIn.clientName.flatMap { $0.isEmpty ? nil : $0 } ?? "An assistant", detail: Self.detail(signIn),
+                        art: DesktopAssistantBrand.art(for: signIn.clientName), status: Self.status(signIn)
+                    )
+                    .accessibilityIdentifier("assistant-sign-in-\(signIn.id)")
+                }
+            }
+        }
+    }
+
+    static func detail(_ signIn: AccessCredentialSummary) -> String {
+        let since = signIn.createdAt.flatMap { DesktopFriendlyDate.short(DesktopFriendlyDate.date(milliseconds: $0)) }
+        let used = signIn.lastUsedAt.flatMap { DesktopFriendlyDate.relative(Date(timeIntervalSince1970: Double($0) / 1000)) }
+        return [since.map { "Signed in \($0)" }, used.map { "last used \($0)" } ?? "not used yet"].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func status(_ signIn: AccessCredentialSummary) -> (DesktopStatusKind, String)? {
+        switch signIn.status {
+        case "active": nil
+        case "pending": (.attention, "Finishing sign-in")
+        default: (.attention, "Signed out")
         }
     }
 }
@@ -150,7 +218,7 @@ struct DesktopConnectionDetails: View {
                         .accessibilityIdentifier("assistant-access-move")
                 }
                 DesktopRowSeparator()
-                DesktopLevelTerms(draft: draft, overview: overview)
+                DesktopLevelTerms(draft: draft, overview: overview, policyLink: "assistant-policy-open")
             }
             if let level = connection.level {
                 HStack {

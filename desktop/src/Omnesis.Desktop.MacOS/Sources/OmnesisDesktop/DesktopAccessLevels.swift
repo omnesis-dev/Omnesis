@@ -37,22 +37,35 @@ struct DesktopAccessGroups {
 struct DesktopLevelTerms: View {
     let draft: DesktopGrantDraft
     let overview: AccessOverview
+    /// Names the link to the policy that answers are checked against, where the terms offer it.
+    let policyLink: String?
 
     init(level: AccessLevelSummary, overview: AccessOverview) {
         self.init(draft: DesktopGrantDraft(rules: level.rules, fallbackPolicyFamilyId: overview.defaultPolicyFamilyId ?? ""), overview: overview)
     }
 
-    init(draft: DesktopGrantDraft, overview: AccessOverview) {
+    init(draft: DesktopGrantDraft, overview: AccessOverview, policyLink: String? = nil) {
         self.draft = draft
         self.overview = overview
+        self.policyLink = policyLink
     }
 
     var body: some View {
+        terms
+        if let policyLink, let policy = draft.reviewingPolicy(in: overview) {
+            DesktopRowSeparator()
+            DesktopPolicyLink(title: "Read “\(policy.name)”", familyId: policy.id, name: policy.name, identifier: policyLink)
+        }
+    }
+
+    private var terms: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
             term("Answers", draft.answer.map { answer in
                 let policy = overview.policyFamilies.first { $0.id == answer.policyFamilyId }?.name ?? "Privacy policy"
-                return (answer.reviewed ? "Reviewed by \(policy)" : "Without review") + " · " +
-                    sources(answer.sources, filters: answer.filters)
+                return [
+                    answer.reviewed ? "Reviewed by \(policy)" : "Without review",
+                    sources(answer.sources, filters: answer.filters), answer.watches.term,
+                ].compactMap { $0 }.joined(separator: " · ")
             })
             term("Originals", draft.direct.map { sources($0, filters: draft.directFilters) })
             term("Add notes", draft.notes ? "Allowed" : nil)
@@ -74,7 +87,47 @@ struct DesktopLevelTerms: View {
         let count = boundary.sourceIds.count
         let listed = count == 1 ? "1 source" : "\(count) sources"
         let scope = boundary.readsEverySource ? "All sources" : boundary.allowsFutureSources ? "All except \(listed)" : listed
-        return filters.policies.isEmpty ? scope : scope + " · Filtered"
+        return [
+            scope, filters.policies.isEmpty ? nil : "Filtered",
+            // "All sources" already holds for the ones to come.
+            boundary.readsEverySource ? nil : boundary.allowsFutureSources ? "New sources: Automatic" : "New sources: Blocked",
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension AccessWatchApproval {
+    /// Whether an assistant may be told later about something new, or nil when it may not.
+    var term: String? {
+        switch self {
+        case .off: nil
+        case .policy: "Keeps watches your privacy policy allows"
+        case .ask: "Keeps watches you approve"
+        }
+    }
+}
+
+extension DesktopGrantDraft {
+    func reviewingPolicy(in overview: AccessOverview) -> AccessPolicyFamilySummary? {
+        guard let answer, answer.reviewed else { return nil }
+        return overview.policyFamilies.first { $0.id == answer.policyFamilyId }
+    }
+}
+
+/// Opens a privacy policy from where it is applied.
+struct DesktopPolicyLink: View {
+    let title: String
+    let familyId: String
+    let name: String
+    let identifier: String
+    @Environment(DesktopStore.self) private var store
+    @State private var reading = false
+
+    var body: some View {
+        Button(title) { reading = true }
+            .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+            .padding(DesktopDesignTokens.Space.medium)
+            .accessibilityIdentifier(identifier)
+            .desktopPage(isPresented: $reading) { DesktopPrivacyPolicyView(familyId: familyId, name: name).environment(store) }
     }
 }
 
@@ -88,6 +141,8 @@ struct DesktopAccessLevels<Row: View>: View {
     @State private var deleting: AccessLevelSummary?
     @State private var renaming: AccessLevelSummary?
     @State private var newName = ""
+    @State private var openedPolicy: AccessPolicyFamilySummary?
+    @Environment(DesktopStore.self) private var store
     @StateObject private var runner = DesktopActionRunner()
 
     var body: some View {
@@ -113,6 +168,7 @@ struct DesktopAccessLevels<Row: View>: View {
                 DesktopRowList(items: grouped.others, row: row)
             }
         }
+        .desktopPage(item: $openedPolicy) { DesktopPrivacyPolicyView(familyId: $0.id, name: $0.name).environment(store) }
         .alert("Rename access level", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { level in
             TextField("Access level name", text: $newName)
             Button("Rename") { change(level, name: newName.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -138,6 +194,9 @@ struct DesktopAccessLevels<Row: View>: View {
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("access-level-\(level.id)")
                 DesktopRowMenu(label: "Actions for access level \(level.name)") {
+                    if let policy = DesktopGrantDraft(rules: level.rules, fallbackPolicyFamilyId: "").reviewingPolicy(in: overview) {
+                        Button("Read “\(policy.name)”") { openedPolicy = policy }
+                    }
                     Button("Rename Level…") {
                         newName = level.name
                         renaming = level
@@ -173,7 +232,10 @@ struct DesktopAccessLevels<Row: View>: View {
                 }
                 reload()
             } catch {
-                throw DesktopAssistantPermissions.refusal(error, fallback: "Couldn’t update this level. Try again.")
+                throw DesktopAssistantPermissions.refusal(
+                    error, fallback: "Couldn’t update this level. Try again.",
+                    inUse: "Something uses this access level now, so it was not deleted."
+                )
             }
         }
     }
@@ -200,17 +262,27 @@ extension DesktopAssistantPermissions {
                 }
             }
         } catch {
-            throw Self.refusal(error, fallback: "Couldn’t save this access level. Reopen it to check for changes.")
+            throw Self.refusal(
+                error, fallback: "Couldn’t save this access level. Try again.",
+                stale: "This access level changed elsewhere, so nothing was saved. Your changes are kept."
+            )
         }
     }
 }
 
 struct DesktopLevelEditor: View {
+    /// How often the level is read again while its page is open.
+    @MainActor static var rereads = Duration.seconds(30)
+
     let selection: DesktopLevelSelection
     let context: DesktopAPIContext?
     let reload: () async -> Void
     @State private var model: DesktopAssistantPermissions
     @State private var name: String
+    /// The level as it was when the owner began, which is what a save is bound to; nil for a new one.
+    @State private var level: AccessLevelSummary?
+    /// The access levels and connections as they are now, once read.
+    @State private var latest: AccessOverview?
     @State private var models = DesktopAnswerModelProbe()
     @State private var saving = false
     @State private var failure: String?
@@ -225,6 +297,7 @@ struct DesktopLevelEditor: View {
         self.context = context
         self.reload = reload
         _name = State(initialValue: selection.level?.name ?? "")
+        _level = State(initialValue: selection.level)
         _model = State(initialValue: DesktopAssistantPermissions(level: selection.level, overview: selection.overview))
     }
 
@@ -234,15 +307,29 @@ struct DesktopLevelEditor: View {
     }
 
     private var problem: String? {
-        accessLevelNameProblem(name, id: model.levelId, levels: selection.overview.levels) ?? model.problem
+        accessLevelNameProblem(name, id: model.levelId, levels: (latest ?? selection.overview).levels) ?? model.problem
+    }
+
+    private var current: AccessLevelSummary? {
+        latest?.levels.first { $0.id == level?.id }
+    }
+
+    /// The level was changed or deleted elsewhere since the owner began.
+    private var moved: Bool {
+        latest != nil && level != nil && current?.revision != level?.revision
+    }
+
+    private var changed: Bool {
+        model.hasChanges || name.trimmingCharacters(in: .whitespacesAndNewlines) != (level?.name ?? "")
     }
 
     var body: some View {
         DesktopPage(
-            title: selection.level?.name ?? "New access level",
+            title: level?.name ?? "New access level",
             subtitle: "Choose what assistants and integrations can use.",
             width: DesktopDesignTokens.Layout.readingWidth
         ) {
+            if moved { movedCard }
             TextField("Access level name", text: $name).desktopField()
                 .accessibilityIdentifier("access-level-name")
             DesktopAssistantPermissionsEditor(
@@ -254,11 +341,21 @@ struct DesktopLevelEditor: View {
         .frame(minHeight: 0, maxHeight: .infinity)
         .disabled(saving)
         .task(id: context?.id) { await models.load(context) }
+        .task(id: context?.id) {
+            guard let context else { return }
+            while !Task.isCancelled, context.isCurrent {
+                latest = await DesktopLevelReviewView.read(context) ?? latest
+                do { try await Task.sleep(for: Self.rereads) } catch { return }
+            }
+        }
+        // What was only looked at follows the level. What was changed is never replaced by itself.
+        .onChange(of: current?.revision) { if moved, !changed, !reviewing, current != nil { loadLatest() } }
         .onChange(of: context?.id) { dismiss() }
         .desktopPage(isPresented: $reviewing, key: reviewPage) {
-            if let level = selection.level {
+            if let level {
                 DesktopLevelReviewView(
-                    model: model, level: level, name: name.trimmingCharacters(in: .whitespacesAndNewlines), context: context
+                    model: model, level: level, name: name.trimmingCharacters(in: .whitespacesAndNewlines), context: context,
+                    latest: $latest
                 ) {
                     await reload()
                     guard navigator?.closeWithOpener(id: reviewPage) != true else { return }
@@ -269,9 +366,32 @@ struct DesktopLevelEditor: View {
         }
     }
 
+    private var movedCard: some View {
+        DesktopStatusCard(
+            kind: .attention,
+            title: current == nil ? "This access level was deleted on another device." : "This access level changed elsewhere",
+            message: current == nil ? nil
+                : "Your changes are kept here, but can’t be saved over it. Loading the latest version discards them."
+        ) {
+            Button(current == nil ? "Close" : "Load the Latest Version") {
+                if current == nil { dismiss() } else { loadLatest() }
+            }
+            .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("access-level-latest")
+        }
+        .accessibilityIdentifier("access-level-moved")
+    }
+
+    private func loadLatest() {
+        guard let latest, let current else { return }
+        level = current
+        name = current.name
+        model = DesktopAssistantPermissions(level: current, overview: latest)
+        failure = nil
+    }
+
     private var actions: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            if let level = selection.level {
+            if let level {
                 Text(Self.usage(level) + ". Changes apply to everyone using this level.")
                     .font(DesktopDesignTokens.Typography.secondary)
                     .foregroundStyle(DesktopTheme.secondary)
@@ -286,10 +406,10 @@ struct DesktopLevelEditor: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("access-level-cancel")
-                if let level = selection.level {
+                if level != nil {
                     Button("Review Changes…") { reviewing = true }
                         .buttonStyle(DesktopButtonStyle(primary: true))
-                        .disabled(problem != nil || (level.name == name.trimmingCharacters(in: .whitespacesAndNewlines) && !model.hasChanges))
+                        .disabled(problem != nil || moved || !changed)
                         .accessibilityIdentifier("access-level-review")
                 } else {
                     DesktopActionButton(

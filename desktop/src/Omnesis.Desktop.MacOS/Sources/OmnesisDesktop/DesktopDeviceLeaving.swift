@@ -58,11 +58,14 @@ struct DesktopLeavingSource: Identifiable {
     let type: String
     let note: String?
 
-    init(_ source: DeviceForgetImpact.Source) {
+    /// `account` is the account it reads, in the owner's words.
+    init(_ source: DeviceForgetImpact.Source, account: String?) {
         id = source.id
         type = source.type
-        note = source.otherDeviceCount > 0 ? "Your other computers keep collecting it"
+        let fate = source.otherDeviceCount > 0 ? "Your other computers keep collecting it"
             : source.deleteScope == "none" ? "What’s in your library stays" : nil
+        let parts = [account, fate].compactMap(\.self)
+        note = parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -79,7 +82,9 @@ struct DesktopDeviceHistoryChoice: View {
 
     var body: some View {
         DesktopSection(title: "Sources \(device) collects") {
-            DesktopRowList(items: impact.sources.map(DesktopLeavingSource.init)) { source in
+            DesktopRowList(items: impact.sources.map { source in
+                DesktopLeavingSource(source, account: store.sources.first { $0.id == source.id }.flatMap(store.sourceAccount))
+            }) { source in
                 let identity = store.sourceIdentity(source.id, sourceType: source.type)
                 DesktopListRow(title: identity.name, detail: source.note, art: identity.art)
             }
@@ -126,9 +131,10 @@ struct DesktopDeviceHistoryChoice: View {
     }
 }
 
-/// Forgetting a device that collected: its sources and the choice about what it collected.
-struct DesktopForgetDeviceView: View {
+/// Removing or forgetting a device that collected: its sources and the choice about what it collected.
+struct DesktopLeavingDeviceView: View {
     let device: DesktopDeviceRow
+    let farewell: DesktopDeviceFarewell
     @State var impact: DeviceForgetImpact
     /// Reads the library's devices again once this one is gone.
     let finished: @MainActor () -> Void
@@ -141,10 +147,17 @@ struct DesktopForgetDeviceView: View {
 
     private var deletes: Bool { data == .delete && impact.offersDeletion }
 
+    private var verb: String { farewell == .remove ? "Remove" : "Forget" }
+
+    private var subtitle: String {
+        if farewell == .remove { return "It stops reaching your library right away and leaves your devices for good." }
+        return "It leaves your devices for good." + (impact.offersDeletion ? " Choose what happens to what it collected." : "")
+    }
+
     var body: some View {
         DesktopPage(
-            title: "Forget \(device.name)",
-            subtitle: "It leaves your devices for good." + (impact.offersDeletion ? " Choose what happens to what it collected." : ""),
+            title: "\(verb) \(device.name)",
+            subtitle: subtitle,
             width: DesktopDesignTokens.Layout.formWidth
         ) {
             if let failure { DesktopInlineFailure(message: failure).accessibilityIdentifier("device-remove-failure") }
@@ -155,22 +168,22 @@ struct DesktopForgetDeviceView: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(DesktopButtonStyle()).disabled(working)
                     .accessibilityIdentifier("device-remove-cancel")
-                Button(working ? "Forgetting…" : deletes ? "Forget and Delete…" : "Forget", role: .destructive) {
-                    if deletes { confirming = true } else { forget() }
+                Button(working ? (farewell == .remove ? "Removing…" : "Forgetting…") : deletes ? "\(verb) and Delete…" : verb, role: .destructive) {
+                    if deletes { confirming = true } else { leave() }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true)).disabled(working)
                 .accessibilityIdentifier("device-remove-confirm")
             }
         }
-        .confirmationDialog("Forget \(device.name) and delete what it collected?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Forget and Delete", role: .destructive) { forget() }
+        .confirmationDialog("\(verb) \(device.name) and delete what it collected?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("\(verb) and Delete", role: .destructive) { leave() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("What only \(device.name) collected is removed from your library. Your original mail, messages and files are not touched.")
         }
     }
 
-    private func forget() {
+    private func leave() {
         guard !working, let context = store.apiContext else { return }
         working = true
         failure = nil
@@ -187,7 +200,7 @@ struct DesktopForgetDeviceView: View {
                 if let next = try? await DesktopDeviceLeaving.impact(of: device.id, context: context) { impact = next }
             } catch {
                 guard !DesktopPlainFailure.isCancellation(error) else { return }
-                failure = DesktopDevicesModel.failure(error, fallback: "\(device.name) could not be forgotten. Try again.")
+                failure = DesktopDevicesModel.failure(error, fallback: "\(device.name) could not be \(farewell == .remove ? "removed" : "forgotten"). Try again.")
             }
         }
     }
