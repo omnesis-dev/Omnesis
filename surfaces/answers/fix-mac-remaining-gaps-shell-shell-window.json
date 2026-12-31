@@ -1,9 +1,0 @@
-{
-  "journeys": ["shell", "shell/window"],
-  "notNeeded": {
-    "portal": "The sidebar's mark for an answer under way is answered under ask. A reset that could not be prepared says so once, beside its button, as on Linux and Windows.",
-    "ios": "The sidebar's mark for an answer under way is answered under ask. A reset that could not be prepared says so once, beside its button, as on Linux and Windows.",
-    "android": "The sidebar's mark for an answer under way is answered under ask. A reset that could not be prepared says so once, beside its button, as on Linux and Windows.",
-    "linux-windows": "The sidebar's mark for an answer under way is answered under ask. A reset that could not be prepared says so once, beside its button, as on Linux and Windows."
-  }
-}
