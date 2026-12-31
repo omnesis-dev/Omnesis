@@ -91,6 +91,37 @@ describe("the installer compiler", () => {
     expect(readdirSync(folder)).toEqual([]);
   });
 
+  test("a host that is briefly unavailable is asked again", async () => {
+    const wait = vi.fn(async () => {});
+    const run = vi.fn();
+    const fetchFile = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 502 })
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockImplementationOnce(response(Buffer.from("invented")));
+    await expect(acquireInnoSetup(folder, { fetchFile, run, wait })).rejects.toThrow(
+      "pinned checksum",
+    );
+    expect(fetchFile).toHaveBeenCalledTimes(3);
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  test("a host that stays unavailable fails with its answer", async () => {
+    const wait = vi.fn(async () => {});
+    const fetchFile = vi.fn(async () => ({ ok: false, status: 503 }));
+    await expect(acquireInnoSetup(folder, { fetchFile, wait })).rejects.toThrow("failed: 503");
+    expect(fetchFile).toHaveBeenCalledTimes(3);
+  });
+
+  test("a file that is not there is not asked for again", async () => {
+    const wait = vi.fn();
+    const fetchFile = vi.fn(async () => ({ ok: false, status: 404 }));
+    await expect(acquireInnoSetup(folder, { fetchFile, wait })).rejects.toThrow("failed: 404");
+    expect(fetchFile).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+  });
+
   test("one already unpacked is used without a download", async () => {
     const compiler = write(folder, `inno-setup-${INNO_SETUP.version}/ISCC.exe`, "");
     const fetchFile = vi.fn();
