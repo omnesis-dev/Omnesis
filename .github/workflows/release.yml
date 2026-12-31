@@ -698,6 +698,9 @@ jobs:
   # ------------------------------------------------------------------
   images:
     needs: [verify, packages]
+    # A skipped desktop build counts against the default success() check of every
+    # job after it, so this names the results it waits for.
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.packages.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     permissions:
@@ -852,7 +855,7 @@ jobs:
   # ------------------------------------------------------------------
   images-manifest:
     needs: [verify, images]
-    if: needs.verify.outputs.images_armed == 'true'
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.verify.outputs.images_armed == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
