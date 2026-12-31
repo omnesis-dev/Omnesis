@@ -82,6 +82,10 @@ final class DesktopGalleryModelServicesTests: XCTestCase {
             XCTAssertFalse(library.wasAsked(Self.sealedCheck))
         }
         try await Gallery.photograph("allowed", Models.models(), works) { page, library in
+            library.answer([Models.overview: Models.models([
+                "allowRemoteInference": true,
+                "backends": ["sealed": Models.server("https://sealed.example.com/v1", ["sealed-1": ["agent"]], preset: "sealed")],
+            ])], onceAsked: Self.sealedCheck)
             try await self.connectSealed(page)
             try await page.press(titled: "Allow and Connect")
             try await page.waits(for: "the model for answers") { Self.changes(library).contains { $0["assignments"] != nil } }
