@@ -44,8 +44,13 @@ describe("Beeper descriptor contract", () => {
       "<svg",
     );
     expect(entry.urlPatterns).toBeUndefined();
+    expect(entry).toMatchObject({
+      conversational: true,
+      readsAttachments: true,
+      pictureCopies: true,
+    });
     expect(entry.selfIdentity).toBeUndefined();
-    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 2 });
+    expect(entry.contract).toMatchObject({ apiVersion: 2, outputRevision: 3 });
   });
 
   test("declares exactly the types, roles and fields the real sync path emits", async () => {
@@ -82,9 +87,11 @@ describe("Beeper descriptor contract", () => {
     expect(docs).toHaveLength(1);
     const [doc] = docs;
     expect(entry.documentEventProfile).toBe(beeperDocumentProfile);
-    expect(beeperDocumentProfile.documentTypes).toEqual([doc.metadata.documentType]);
+    // `attachment`, and `mentioned` on a picture without text, come from files (`media.test.ts`).
+    expect(beeperDocumentProfile.documentTypes).toEqual([doc.metadata.documentType, "attachment"]);
     expect(beeperDocumentProfile.personRoles).toEqual([
       ...new Set(doc.metadata.people!.map((p) => p.role)),
+      "mentioned",
     ]);
     for (const field of beeperDocumentProfile.metadataFields ?? []) {
       expect(get(doc, field.path), field.path).toBeDefined();

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 John Randall
 
+import { resolveAttachmentConfig } from "@omnesis/core";
 import { config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
 import { BeeperClient } from "./client.js";
 import { grantState, readGrant, StoredTokens } from "./credentials.js";
 import { beeperIcon, networkIcon } from "./icons.js";
+import { MediaStore } from "./media-store.js";
+import { BeeperMedia } from "./media.js";
 import { authenticate, cleanupCredentials, discoverAccounts } from "./provider.js";
 import { BeeperSource } from "./source.js";
 import { beeperStateSpec, decodeBeeperCursor } from "./state.js";
-import { DEFAULT_HISTORY_DAYS } from "./types.js";
+import { DEFAULT_HISTORY_DAYS, DEFAULT_TUNING } from "./types.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 export { BeeperClient, DEFAULT_BASE_URL, READ_PATHS } from "./client.js";
@@ -59,8 +62,11 @@ const settings = config.object({
  * activity moving, so none is emitted or declared.
  */
 export const beeperDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["conversation"],
-  personRoles: ["participant"],
+  // An attachment is a file's text, or a line describing a picture without any
+  // (on which everybody in the chat is `mentioned`), a child of the day it was
+  // sent on. The chat fields below describe the conversation.
+  documentTypes: ["conversation", "attachment"],
+  personRoles: ["participant", "mentioned"],
   // Every document declares one item per message. Beeper states who wrote a
   // message, whether it was edited, which message it answers and whether its
   // sender is a network bot; it does not state mentions.
@@ -228,11 +234,15 @@ export default defineProvider<BeeperContext>({
       defaultSyncInterval: "15m",
       config: settings,
       multiDevice: { mode: "exclusive" },
+      conversational: true,
+      readsAttachments: true,
+      pictureCopies: true,
       contentRetention: "best-effort",
       documentEventProfile: beeperDocumentProfile,
       contract: {
         apiVersion: 2,
-        outputRevision: 2,
+        // Revision 3 transcribes voice notes and writes a document for each file.
+        outputRevision: 3,
         state: beeperStateSpec,
         requires: ["state-envelope", "typed-config"],
       },
@@ -241,6 +251,9 @@ export default defineProvider<BeeperContext>({
       // links to the wrong document.
       async create(options, ctx) {
         const host = options.host;
+        // The host's clock, where it lends one, measures the history window.
+        const now = host ? () => host.now().getTime() : Date.now;
+        const store = new MediaStore(host);
         const source = new BeeperSource({
           client: ctx.client,
           account: ctx.beeperAccount,
@@ -249,8 +262,23 @@ export default defineProvider<BeeperContext>({
           historyDays: Number(options.config?.historyDays ?? DEFAULT_HISTORY_DAYS),
           dataCutoff: options.dataCutoff,
           ...(host?.ingestion?.phoneRegion ? { phoneRegion: host.ingestion.phoneRegion } : {}),
-          // The host's clock, where it lends one, measures the history window.
-          ...(host ? { now: () => host.now().getTime() } : {}),
+          now,
+          media: {
+            store,
+            reader: new BeeperMedia({
+              client: ctx.client,
+              store,
+              sourceId: options.sourceId,
+              attachmentConfig: resolveAttachmentConfig(options.sourceConfig, {
+                defaultEnabled: true,
+              }),
+              ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
+              ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+              ...(host?.pictures ? { pictures: host.pictures } : {}),
+              now,
+              downloadTimeoutMs: DEFAULT_TUNING.downloadTimeoutMs,
+            }),
+          },
         });
         return {
           // The network's own mark. Beeper's account ids start with the bridge

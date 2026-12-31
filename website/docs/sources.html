@@ -908,11 +908,23 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             when you want one copy.
           </li>
           <li>
-            <strong>What is not indexed.</strong> Attachment files: a message shows each
-            attachment's kind and name, and a voice note's transcription where Beeper made one.
-            Unread, pinned, snooze and reminder state. Messages deleted on the network are left out
-            the next time their day is rendered, and a day whose every message was deleted leaves
-            the index.
+            <strong>Voice notes, pictures and files.</strong> Omnesis reads the files sent in a chat
+            through Beeper's own API. A voice note becomes words in its chat's day: Beeper's own
+            transcription where it made one, otherwise the one from your transcription model. The
+            text of a document, and the text in a picture, becomes an attachment document linked to
+            the day it was sent on. Messages come first and files follow, newest first, up to 200
+            voice notes and other files a sync, so a long history fills in over several syncs. A
+            file that does not download is tried again at growing intervals for about a week, then
+            left until a resync; one Beeper no longer has is left out. Only files Beeper itself
+            serves are read: Omnesis never contacts a web address found in a message.
+            <code>extractAttachments: false</code> on the source leaves documents and pictures
+            unread; voice notes are still transcribed.
+          </li>
+          <li>
+            <strong>What is not indexed.</strong> What a video shows, and stickers: a message shows
+            their kind and name. Unread, pinned, snooze and reminder state. Messages deleted on the
+            network are left out the next time their day is rendered, and a day whose every message
+            was deleted leaves the index.
           </li>
         </ul>
 

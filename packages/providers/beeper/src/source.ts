@@ -41,6 +41,11 @@
  * source of truth; the API's WebSocket is at-most-once with no replay and is
  * not used.
  *
+ * Files are read after the chats (`media.ts`), a few chat-days per call and a
+ * capped number per cycle, so text is searchable first and a long backlog of
+ * photos never holds back new messages. Only a walk from a watermark reads the
+ * files of its chats at once, while they fit one call.
+ *
  * Deliberately not done, and why:
  *  - No snapshot, and no deletion inferred from an absence. Beeper holds a
  *    window of each network's history, not an archive, and that window
@@ -53,8 +58,6 @@
  *    as more than one.
  *  - Edits, reactions and deletions that leave a chat's last activity where it
  *    was are picked up the next time the chat has activity, or on a resync.
- *  - Attachment files are not downloaded; a message carries each attachment's
- *    kind, name and, for a voice note, the transcription Beeper made.
  *  - Contact lists are not read. A participant carries the same identifiers a
  *    contact does, and a contact nobody has talked to is not a conversation.
  */
@@ -63,6 +66,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { createLogger } from "@omnesis/core";
 import { applyDataCutoff, syncPage } from "@omnesis/source-sdk";
 import { SyncError, continuationExternalIds } from "@omnesis/types";
+import { mediaBudget, messagesByDay } from "./media.js";
 import { emptiedDays, normalizeChat } from "./normalizer.js";
 import {
   DAY_MS,
@@ -77,8 +81,10 @@ import {
 import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { BeeperClient } from "./client.js";
+import type { BeeperMedia, MediaBudget } from "./media.js";
+import type { MediaStore } from "./media-store.js";
 import type { BeeperCursor, BeeperPass, BeeperWalk } from "./state.js";
-import type { BeeperAccount, BeeperMessage, BeeperTuning } from "./types.js";
+import type { BeeperAccount, BeeperChat, BeeperMessage, BeeperTuning } from "./types.js";
 
 const log = createLogger("source:beeper");
 
@@ -94,6 +100,22 @@ export interface BeeperSourceOptions {
   phoneRegion?: string;
   now?: () => number;
   tuning?: Partial<BeeperTuning>;
+  /** Reads the files sent in chats; without it a message shows their kind and name alone. */
+  media?: { reader: BeeperMedia; store: MediaStore };
+}
+
+/** A chat's messages from some day on, as one read found them. */
+interface ChatRead {
+  chat: BeeperChat;
+  messages: BeeperMessage[];
+  /** Older messages that replies on the read days answer. */
+  parents: BeeperMessage[];
+  skipped: number;
+  truncated: boolean;
+  /** The first day to render. */
+  fromDay: string;
+  /** The oldest day read, when Beeper did not finish loading it. */
+  partialDay?: string;
 }
 
 export class BeeperSource {
@@ -102,6 +124,8 @@ export class BeeperSource {
   private readonly cutoffMs: number | undefined;
   /** The account list of the running cycle, by account id. Re-read when absent. */
   private accounts: Map<string, BeeperAccount> | undefined;
+  /** The chat whose files are being read, so its next days need no new read. */
+  private open: { asked: string; read: ChatRead } | undefined;
 
   constructor(opts: BeeperSourceOptions) {
     this.opts = opts;
@@ -112,7 +136,7 @@ export class BeeperSource {
 
   async sync(cursor: BeeperCursor | null, opts?: SyncOptions): Promise<SyncResult<BeeperCursor>> {
     try {
-      return await this.step(cursor, opts?.signal);
+      return await this.step(cursor, opts);
     } catch (err) {
       if (err instanceof SyncError || opts?.signal?.aborted) throw err;
       throw new SyncError("unknown", err instanceof Error ? err.message : String(err), {
@@ -123,8 +147,13 @@ export class BeeperSource {
 
   private async step(
     prior: BeeperCursor | null,
-    signal: AbortSignal | undefined,
+    opts: SyncOptions | undefined,
   ): Promise<SyncResult<BeeperCursor>> {
+    const signal = opts?.signal;
+    const media = this.opts.media;
+    // A first sync and a resync alike start from no cursor.
+    if (!prior) await media?.store.readAgain();
+    else await media?.store.open();
     const cur: BeeperCursor = structuredClone(prior ?? { v: 1 });
 
     if (!cur.pass) {
@@ -140,11 +169,17 @@ export class BeeperSource {
     if (!pass.walk) {
       // A cursor written by an earlier build may carry a queue of accounts
       // still to walk; an empty one means the walk is done.
-      if (pass.walked || pass.queue?.length === 0) return this.finish(cur, pass, signal);
+      if (pass.walked || pass.queue?.length === 0) {
+        const page = await this.filesPage(cur, pass, opts);
+        return page ?? this.finish(cur, pass, signal);
+      }
       delete pass.queue;
       const account = this.opts.account;
-      const watermark = cur.accounts?.[account]?.watermark;
-      const floor = this.floorFor(watermark);
+      const known = cur.accounts?.[account];
+      const watermark = known?.watermark;
+      const files = media?.reader.active === true;
+      // The files of days already indexed are found by walking them once more.
+      const floor = this.floorFor(files && !known?.files ? undefined : watermark);
       pass.walk = {
         account,
         floor,
@@ -152,6 +187,7 @@ export class BeeperSource {
         // A first walk reads every chat above the history window whole, so
         // only a walk from a watermark has replies to look for.
         ...(watermark !== undefined ? { searching: true, searched: {} } : {}),
+        ...(files ? { files } : {}),
         listing: true,
         pending: [],
         seen: {},
@@ -174,7 +210,7 @@ export class BeeperSource {
     }
 
     if (walk.listing) {
-      await this.listPage(pass, walk, cur.accounts?.[walk.account]?.recent ?? {}, signal);
+      await this.listPage(pass, walk, this.unchanged(cur, walk), signal);
       return syncPage([], cur, { hasMore: true });
     }
 
@@ -195,7 +231,15 @@ export class BeeperSource {
             Object.entries({ ...before?.recent, ...walk.seen }).filter(([, at]) => at > keepAfter),
           ),
           ...(before?.split ? { split: before.split } : {}),
+          ...(walk.files ? { files: true } : {}),
         },
+      };
+    } else if (walk.files && cur.accounts?.[walk.account]?.watermark !== undefined) {
+      // Its files were found all the same: a network that stays disconnected
+      // must not have its whole history window walked again every cycle.
+      cur.accounts = {
+        ...cur.accounts,
+        [walk.account]: { ...cur.accounts[walk.account]!, files: true },
       };
     }
     delete pass.walk;
@@ -217,6 +261,7 @@ export class BeeperSource {
     const live = !status || status === "connected";
     delete cur.pass;
     this.accounts = undefined;
+    this.open = undefined;
     log.info("Cycle complete");
     return syncPage([], cur, {
       hasMore: false,
@@ -225,10 +270,188 @@ export class BeeperSource {
     });
   }
 
+  /** Chats the last cycle read, by activity; none when this walk goes over them for their files. */
+  private unchanged(cur: BeeperCursor, walk: BeeperWalk): Readonly<Record<string, number>> {
+    const known = cur.accounts?.[walk.account];
+    return walk.files && !known?.files ? {} : (known?.recent ?? {});
+  }
+
+  /**
+   * One step of reading the files that are due, once the walk is done;
+   * undefined when none is, or the cycle has read its share.
+   */
+  private async filesPage(
+    cur: BeeperCursor,
+    pass: BeeperPass,
+    opts: SyncOptions | undefined,
+  ): Promise<SyncResult<BeeperCursor> | undefined> {
+    const media = this.opts.media;
+    if (!media?.reader.active) return undefined;
+    const signal = opts?.signal;
+    const target = pass.filesOf;
+    let docs: DocumentInput[] = [];
+    let deleted: string[] = [];
+    if (target) {
+      const budget = mediaBudget(this.tuning.filesPerCall, opts?.run?.deadline);
+      try {
+        ({ docs, deleted } = await this.readFiles(cur, target, budget, signal));
+      } catch (err) {
+        if (signal?.aborted || (err instanceof SyncError && err.kind === "auth")) throw err;
+        // The chat could not be read again. Its files wait their turn; a
+        // Beeper that is closed is reported by the next cycle's first request.
+        log.warn(`The files of a chat could not be read this cycle: ${describe(err)}`);
+        await media.reader.postpone(target.chatId, target.days, "chat not read");
+        budget.halted = true;
+      }
+      delete pass.filesOf;
+      // At least one, so a step that finds nothing to read still counts.
+      pass.filesRead = budget.halted
+        ? this.tuning.filesPerCycle
+        : (pass.filesRead ?? 0) + Math.max(1, budget.attempted);
+    }
+    const deadline = opts?.run?.deadline;
+    const more =
+      (pass.filesRead ?? 0) < this.tuning.filesPerCycle &&
+      (deadline === undefined || !media.reader.endsSoon(deadline));
+    const next = more ? media.store.nextDue(this.now(), this.tuning.filesPerCall) : undefined;
+    if (!target && !next) return undefined;
+    if (next) pass.filesOf = next;
+    // With nothing left to read, the next call closes the cycle.
+    else pass.filesRead = this.tuning.filesPerCycle;
+    return syncPage(applyDataCutoff(docs, this.cutoffDate(), log, "chat-days"), cur, {
+      hasMore: true,
+      ...(deleted.length > 0 ? { deletedExternalIds: deleted } : {}),
+    });
+  }
+
+  /** Read the due files of some days of one chat, and render those days again. */
+  private async readFiles(
+    cur: BeeperCursor,
+    target: { chatId: string; days: string[] },
+    budget: MediaBudget,
+    signal: AbortSignal | undefined,
+  ): Promise<{ docs: DocumentInput[]; deleted: string[] }> {
+    const { chatId, days } = target;
+    if (!this.accounts) await this.loadAccounts(signal);
+    const fromDay = days.reduce((min, day) => (day < min ? day : min));
+    let read = this.open?.read;
+    if (!read || read.chat.id !== chatId || this.open!.asked > fromDay) {
+      // Back to the oldest day this cycle can reach in the chat, so the steps
+      // that follow, each on older days, do not read it from the start again.
+      const ahead = this.opts.media!.store.nextDue(this.now(), this.tuning.filesPerCycle, chatId);
+      const asked = [fromDay, ...(ahead?.days ?? [])].reduce((a, b) => (a < b ? a : b));
+      const fresh = await this.readChat(chatId, asked, signal);
+      // The walk rendered every day; one read in part here would replace it.
+      if (fresh?.partialDay) fresh.fromDay = dayAfter(fresh.partialDay);
+      this.open = fresh ? { asked, read: fresh } : undefined;
+      read = fresh ?? undefined;
+    }
+    if (!read) {
+      await this.opts.media!.reader.postpone(chatId, days, "chat not listed");
+      return { docs: [], deleted: [] };
+    }
+    const wanted = new Set(days);
+    const { docs, retired } = await this.render(read, budget, signal, wanted);
+    const whole = read.skipped === 0 && !read.truncated;
+    const byDay = messagesByDay(read.messages, fromDay);
+    for (const day of days) {
+      await this.opts.media!.reader.settle(
+        { chat: read.chat, day, messages: byDay.get(day) ?? [] },
+        whole,
+        budget,
+      );
+    }
+    const account = this.opts.account;
+    const split = { ...cur.accounts?.[account]?.split };
+    noteSplit(split, docs);
+    this.keepSplit(cur, account, split);
+    if (budget.attempted > 0) log.info(`Read ${budget.attempted} files of a chat`);
+    return { docs, deleted: retired };
+  }
+
+  /**
+   * A chat's days as documents, with the transcripts and attachments of their
+   * files; only the days in `only`, when given.
+   */
+  private async render(
+    read: ChatRead,
+    budget: MediaBudget,
+    signal: AbortSignal | undefined,
+    only?: ReadonlySet<string>,
+  ): Promise<{ docs: DocumentInput[]; retired: string[] }> {
+    const { chat, fromDay } = read;
+    const media = this.opts.media?.reader;
+    const cutoffDay = this.cutoffMs === undefined ? "" : utcDay(this.cutoffMs);
+    const files = [...messagesByDay(read.messages, fromDay)]
+      .filter(([day]) => media?.active && day >= cutoffDay && (!only || only.has(day)))
+      // Newest first, as the days most likely to be looked for.
+      .sort(([a], [b]) => (a < b ? 1 : -1))
+      .map(([day, messages]) => ({ chat, day, messages }));
+
+    const spoken = new Map<string, BeeperMessage>();
+    for (const day of files) {
+      for (const message of await media!.transcribe(day, budget, signal)) {
+        spoken.set(message.id, message);
+      }
+    }
+    const docs = normalizeChat(
+      chat,
+      [...read.messages.map((message) => spoken.get(message.id) ?? message), ...read.parents],
+      {
+        providerId: this.opts.providerId,
+        sourceId: this.opts.sourceId,
+        account: this.accounts?.get(chat.accountID),
+        phoneRegion: this.opts.phoneRegion,
+      },
+      fromDay,
+    ).filter((doc) => !only || only.has(String(doc.metadata.extra?.date)));
+
+    // The day's first document is the parent of all its attachments.
+    const parents = new Map(docs.map((doc) => [doc.externalId, doc]));
+    const retired: string[] = [];
+    for (const day of files) {
+      const parent = parents.get(chatDayExternalId(chat.id, day.day));
+      if (!parent) {
+        await media!.forget(day);
+        continue;
+      }
+      const attached = await media!.attachments(day, parent, budget, signal);
+      docs.push(...attached.documents);
+      retired.push(...attached.retired);
+    }
+    return { docs, retired };
+  }
+
+  /** A chat and its messages from `fromDay` on; null when Beeper has no such chat. */
+  private async readChat(
+    chatId: string,
+    fromDay: string,
+    signal: AbortSignal | undefined,
+  ): Promise<ChatRead | null> {
+    const chat = await this.opts.client.getChat(chatId, this.tuning.maxParticipants, signal);
+    if (!chat) return null;
+    const read = await this.readMessages(chatId, fromDay, signal);
+    const parents = await this.readParents(chatId, read.messages, read.fromDay, signal);
+    return { chat, ...read, parents };
+  }
+
+  /** Remember how many documents each long day has; nothing when there is none. */
+  private keepSplit(cur: BeeperCursor, account: string, split: Record<string, number>): void {
+    const { split: before, ...state } = cur.accounts?.[account] ?? {};
+    if (Object.keys(split).length > 0) {
+      cur.accounts = { ...cur.accounts, [account]: { ...state, split } };
+    } else if (before) {
+      cur.accounts = { ...cur.accounts, [account]: state };
+    }
+  }
+
+  private now(): number {
+    return (this.opts.now ?? Date.now)();
+  }
+
   /** Where a new cycle stops listing: never before the history window or the cutoff. */
   private floorFor(watermark: number | undefined): number {
-    const now = (this.opts.now ?? Date.now)();
-    const window = now - (this.opts.historyDays ?? DEFAULT_HISTORY_DAYS) * DAY_MS;
+    const window = this.now() - (this.opts.historyDays ?? DEFAULT_HISTORY_DAYS) * DAY_MS;
     const floor = watermark !== undefined ? watermark - LATE_ARRIVAL_WINDOW_MS : window;
     return this.cutoffMs !== undefined ? Math.max(floor, this.cutoffMs - 1) : floor;
   }
@@ -385,46 +608,44 @@ export class BeeperSource {
     let skipped = 0;
     let truncated = 0;
     const seen: Record<string, number> = {};
+    // A walk of the whole window only notes its files, so every chat's text comes first.
+    const watermark = cur.accounts?.[walk.account]?.watermark;
+    const whole = watermark === undefined;
+    const indexedTo = whole ? undefined : utcDay(watermark);
+    const relisting = walk.files === true && !cur.accounts?.[walk.account]?.files;
+    const budget = mediaBudget(whole || relisting ? 0 : this.tuning.filesPerCall);
 
     for (const ref of batch) {
-      const chat = await this.opts.client.getChat(ref.chatId, this.tuning.maxParticipants, signal);
-      if (!chat) {
+      const read = await this.readChat(ref.chatId, fromDay, signal);
+      if (!read) {
         skipped++;
         log.warn("Beeper returned no readable chat for a listed chat; skipped this cycle");
         continue;
       }
-      const read = await this.readMessages(ref.chatId, fromDay, signal);
       skipped += read.skipped;
       if (read.truncated) truncated++;
-      const parents = await this.readParents(ref.chatId, read.messages, read.fromDay, signal);
+      // A day before the last one indexed is stored whole: one read in part must not
+      // replace the whole one.
+      if (indexedTo !== undefined && read.partialDay && read.partialDay < indexedTo) {
+        read.fromDay = dayAfter(read.partialDay);
+      }
+
       try {
-        const rendered = normalizeChat(
-          chat,
-          [...read.messages, ...parents],
-          {
-            providerId: this.opts.providerId,
-            sourceId: this.opts.sourceId,
-            account: this.accounts?.get(chat.accountID),
-            phoneRegion: this.opts.phoneRegion,
-          },
-          read.fromDay,
-        );
+        const { docs: rendered, retired } = await this.render(read, budget, signal);
         // A message that could not be read may be the one that still renders,
         // so a day is only called empty when every message of the chat parsed.
         const emptied = read.skipped === 0 ? emptiedDays(read.messages, read.fromDay) : [];
         docs.push(...rendered);
-        for (const doc of rendered) {
-          // Only a day written as more than one document is remembered.
-          if (!doc.continuation || doc.continuation.parts === 1) delete split[doc.externalId];
-          else if (doc.continuation.part === 1) split[doc.continuation.of] = doc.continuation.parts;
-        }
+        deleted.push(...retired);
+        noteSplit(split, rendered);
         for (const day of emptied) {
-          const base = chatDayExternalId(chat.id, day);
+          const base = chatDayExternalId(read.chat.id, day);
           deleted.push(...continuationExternalIds(base, split[base] ?? 1));
           delete split[base];
         }
         seen[ref.chatId] = ref.activityAt;
       } catch (err) {
+        if (signal?.aborted || (err instanceof SyncError && err.kind === "auth")) throw err;
         skipped++;
         log.warn(`A chat could not be rendered and was skipped: ${describe(err)}`);
       }
@@ -434,18 +655,12 @@ export class BeeperSource {
     // leaves the cursor exactly as it was handed in.
     walk.pending.splice(0, batch.length);
     for (const [chatId, activity] of Object.entries(seen)) remember(walk, chatId, activity);
-    const state = cur.accounts?.[walk.account];
-    if (Object.keys(split).length > 0) {
-      cur.accounts = { ...cur.accounts, [walk.account]: { ...state, split } };
-    } else if (state?.split) {
-      const { split: _none, ...rest } = state;
-      cur.accounts = { ...cur.accounts, [walk.account]: rest };
-    }
+    this.keepSplit(cur, walk.account, split);
     pass.skipped += skipped;
     pass.truncated += truncated;
     if (docs.length > 0) log.info(`Read ${batch.length} chats → ${docs.length} chat-day documents`);
     if (deleted.length > 0)
-      log.info(`Named ${deleted.length} documents of emptied chat-days deleted`);
+      log.info(`Named ${deleted.length} documents of emptied chat-days or removed files deleted`);
     return { docs, deleted };
   }
 
@@ -462,18 +677,18 @@ export class BeeperSource {
     chatId: string,
     fromDay: string,
     signal: AbortSignal | undefined,
-  ): Promise<{ messages: BeeperMessage[]; skipped: number; truncated: boolean; fromDay: string }> {
+  ): Promise<Omit<ChatRead, "chat" | "parents">> {
     const dayStart = utcDayStart(fromDay);
     const messages: BeeperMessage[] = [];
     let skipped = 0;
     let truncated = false;
+    let partialDay: string | undefined;
     let waits = 0;
     let cursor: string | undefined;
     for (let pages = 0; ; pages++) {
       if (pages >= this.tuning.maxMessagePagesPerChat) {
         // The oldest day read may be incomplete; render from the day after it.
-        const oldest = Math.min(...messages.map((m) => m.time));
-        const firstWhole = utcDay(utcDayStart(utcDay(oldest)) + DAY_MS);
+        const firstWhole = dayAfter(oldestDay(messages));
         log.warn(`A chat has more history than one cycle reads; rendering from ${firstWhole}`);
         return {
           messages,
@@ -494,6 +709,7 @@ export class BeeperSource {
         }
         log.warn("Beeper did not finish loading a chat's older messages; rendering what it has");
         truncated = true;
+        if (messages.length > 0) partialDay = oldestDay(messages);
         break;
       }
       waits = 0;
@@ -504,7 +720,7 @@ export class BeeperSource {
       cursor = page.oldestCursor;
     }
     if (skipped > 0) log.warn(`Skipped ${skipped} unreadable messages in a chat`);
-    return { messages, skipped, truncated, fromDay };
+    return { messages, skipped, truncated, fromDay, ...(partialDay ? { partialDay } : {}) };
   }
 
   /**
@@ -575,6 +791,7 @@ export class BeeperSource {
         message: `${pass.skipped} chats, accounts or messages from Beeper could not be read and were skipped.`,
       });
     }
+    issues.push(...(this.opts.media?.reader.issues() ?? []));
     if (pass.truncated > 0) {
       issues.push({
         code: "beeper-history-truncated",
@@ -587,6 +804,14 @@ export class BeeperSource {
     }
     return issues;
   }
+}
+
+function oldestDay(messages: readonly BeeperMessage[]): string {
+  return utcDay(messages.reduce((min, message) => Math.min(min, message.time), Infinity));
+}
+
+function dayAfter(day: string): string {
+  return utcDay(utcDayStart(day) + DAY_MS);
 }
 
 /**
@@ -619,6 +844,16 @@ function accountGoneError(account: string): SyncError {
  */
 function remember(walk: BeeperWalk, key: string, activity: number): void {
   if (activity > walk.target - LATE_ARRIVAL_WINDOW_MS) walk.seen[key] = activity;
+}
+
+/** Note how many documents each rendered day took; only a day of more than one is kept. */
+function noteSplit(split: Record<string, number>, docs: readonly DocumentInput[]): void {
+  for (const doc of docs) {
+    // An attachment is no day, though a long one is split too.
+    if (doc.metadata.documentType !== "conversation") continue;
+    if (!doc.continuation || doc.continuation.parts === 1) delete split[doc.externalId];
+    else if (doc.continuation.part === 1) split[doc.continuation.of] = doc.continuation.parts;
+  }
 }
 
 function describe(err: unknown): string {
