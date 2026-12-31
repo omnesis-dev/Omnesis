@@ -52,6 +52,32 @@ final class DesktopAuditTimelineTests: XCTestCase {
         XCTAssertEqual(DesktopAuditFeed.waiting(model).count, 1)
     }
 
+    func testAnAnswerHeldBeforeTheLoadedOnesIsPinned() async throws {
+        let loaded = [exchange("e1", .shared, at: 3000), exchange("e2", .needsReview, at: 2000, held: true)]
+        let page = try JSONDecoder().decode(PrivacyApprovalPage.self, from: Data(#"""
+        {"approvals":[{"id":"a-old","taskId":"old","workflowId":"w","conversationId":"c","workflowName":"Answer",
+        "status":"pending","createdAt":1,"expiresAt":9000,"resolvedAt":null}],"nextCursor":null,"totalCount":2}
+        """#.utf8))
+        let model = AuditTimelineModel(loaders: .init(
+            answers: { _ in .init(items: loaded, nextCursor: "older") },
+            direct: { _ in [] },
+            waiting: { page },
+            held: { id in
+                PrivacyApprovalDetail(
+                    id: id, taskId: "old", workflowId: "w", conversationId: "c", workflowName: "Answer", status: .pending,
+                    createdAt: 1, expiresAt: 9000, resolvedAt: nil, workflowPurpose: "Answer", question: "An older question",
+                    candidateAnswer: "An invented answer",
+                    review: PrivacyReviewRecord(
+                        recipeVersion: "1", provider: nil, model: nil, confidence: nil, policyRevision: "1", findings: [], rationale: ""
+                    )
+                )
+            }
+        ))
+        await model.refresh()
+        // The oldest loaded row sits on the window's boundary; it waits all the same.
+        XCTAssertEqual(DesktopAuditFeed.waiting(model).map(\.id), ["answer:e2", "answer:old"])
+    }
+
     func testKindAndOutcomeFiltersNarrowTheTimeline() async throws {
         let model = try await timeline(
             [exchange("e1", .shared, at: 3000), exchange("e2", .notShared, at: 2000)],

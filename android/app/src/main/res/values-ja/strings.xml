@@ -412,6 +412,7 @@
     <string name="watch_instruction_change_unread">Watchの指示を読み込めませんでした。</string>
     <string name="privacy_watch_instruction_change_title">%1$sがWatchの発火時の動作を変更しようとしています</string>
     <string name="privacy_watch_waiting_for_you">あなたの対応待ち</string>
+    <string name="privacy_answers_waiting_error">確認待ちの回答を読み込めませんでした: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="other">%d件のWatchがあなたを待っています</item>
     </plurals>

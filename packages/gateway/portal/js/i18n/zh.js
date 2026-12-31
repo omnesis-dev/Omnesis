@@ -133,6 +133,7 @@ export const zh = {
   "audit.timeline.stalled": "无法完整分页加载更早的活动。请刷新后重试。",
   "audit.timeline.filterLabel": "按{label}筛选审计：{selected}",
   "audit.timeline.loadError": "无法加载{label}：{error}",
+  "audit.timeline.waitingError": "无法加载等待您处理的回答：{error}",
   "audit.timeline.directLimit": "Direct 历史仅保留最近 {limit} 个会话。时间线显示 {date} 之后的活动。",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "单个 Watch",

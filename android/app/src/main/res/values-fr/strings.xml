@@ -420,6 +420,7 @@
     <string name="watch_instruction_change_unread">Impossible de charger les consignes de la watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s veut changer ce que fait une watch quand elle se déclenche</string>
     <string name="privacy_watch_waiting_for_you">Vous attend</string>
+    <string name="privacy_answers_waiting_error">Impossible de charger les réponses qui vous attendent : %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="one">Une watch vous attend</item>
         <item quantity="other">%d watches vous attendent</item>

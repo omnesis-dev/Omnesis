@@ -124,11 +124,12 @@ struct AuditTimelineContent<Pinned: View, Requests: View>: View {
         var narrowing = filter
         narrowing.kind = kind
         if !applyingOutcome { narrowing.outcome = .all }
+        let pinned = Set(model.pinnedAnswers.map(\.taskId))
         return model.window(for: kind).entries.filter { entry in
             if let scope = model.scope { return scope.matches(entry) && narrowing.matches(entry) }
             switch entry.value {
             case .answer(let exchange):
-                if privacyExchangeIsPendingReview(exchange) { return false }
+                if pinned.contains(exchange.taskId) { return false }
             case .review(let approval):
                 if approval.status == "pending" { return false }
             case .direct, .activity:

@@ -150,6 +150,7 @@ fun PrivacyScreen(
                 vm.load(showLoadingIndicator = false)
                 directVm?.load(showLoadingIndicator = false)
             },
+            onRetryHeld = vm::refreshHeldAnswers,
             onRetrySource = { source -> if (source == AuditSource.DIRECT) directVm?.load() else vm.retry(source) },
             onLoadOlder = vm::loadOlder,
             onApprove = vm::approve,
@@ -174,6 +175,7 @@ fun PrivacyContent(
     onApprove: (String) -> Unit = {},
     onDeny: (String) -> Unit = {},
     onDismissResolution: () -> Unit = {},
+    onRetryHeld: () -> Unit = {},
     onRetrySource: (AuditSource) -> Unit = {},
     onLoadOlder: (Collection<AuditSource>) -> Unit = {},
     initialKind: AuditKind = AuditKind.ALL,
@@ -228,6 +230,7 @@ fun PrivacyContent(
                     onApprove = onApprove,
                     onDeny = onDeny,
                     onDismissResolution = onDismissResolution,
+                    onRetryHeld = onRetryHeld,
                     onRetrySource = onRetrySource,
                     onLoadOlder = onLoadOlder,
                     initialKind = initialKind,
@@ -251,6 +254,7 @@ private fun PrivacyBody(
     onApprove: (String) -> Unit,
     onDeny: (String) -> Unit,
     onDismissResolution: () -> Unit,
+    onRetryHeld: () -> Unit,
     onRetrySource: (AuditSource) -> Unit,
     onLoadOlder: (Collection<AuditSource>) -> Unit,
     initialKind: AuditKind,
@@ -296,6 +300,7 @@ private fun PrivacyBody(
                     onApprove = onApprove,
                     onDeny = onDeny,
                     onDismissResolution = onDismissResolution,
+                    onRetryHeld = onRetryHeld,
                     onRetrySource = onRetrySource,
                     onLoadOlder = onLoadOlder,
                     initialKind = initialKind,
@@ -320,6 +325,7 @@ private fun AuditTimelinePane(
     onApprove: (String) -> Unit,
     onDeny: (String) -> Unit,
     onDismissResolution: () -> Unit,
+    onRetryHeld: () -> Unit,
     onRetrySource: (AuditSource) -> Unit,
     onLoadOlder: (Collection<AuditSource>) -> Unit,
     initialKind: AuditKind,
@@ -358,13 +364,23 @@ private fun AuditTimelinePane(
             }
         }
 
+        state.held.error?.let { error ->
+            item("pending-error") {
+                PrivacyBanner(
+                    message = stringResource(R.string.privacy_answers_waiting_error, privacyErrorMessage(error)),
+                    kind = PrivacyBannerKind.ERROR,
+                    action = { PrivacyTextLink("Retry", onRetryHeld) },
+                )
+            }
+        }
         if (view.pinnedAnswers.isNotEmpty()) {
             item("pending-heading") {
+                val waiting = maxOf(state.held.total, view.pinnedAnswers.size)
                 PrivacySectionHeading(
-                    if (view.pinnedAnswers.size == 1) {
+                    if (waiting == 1) {
                         "One answer is waiting for you"
                     } else {
-                        "${view.pinnedAnswers.size} answers are waiting for you"
+                        "$waiting answers are waiting for you"
                     },
                 )
             }

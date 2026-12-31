@@ -133,6 +133,7 @@ export const de = {
   "audit.timeline.stalled": "Ältere Aktivität konnte nicht vollständig geladen werden. Zum erneuten Versuch aktualisieren.",
   "audit.timeline.filterLabel": "Audit nach {label} filtern: {selected}",
   "audit.timeline.loadError": "{label} konnte nicht geladen werden: {error}",
+  "audit.timeline.waitingError": "Die Antworten, die auf dich warten, konnten nicht geladen werden: {error}",
   "audit.timeline.directLimit": "Der Direct-Verlauf ist auf die letzten {limit} Sitzungen begrenzt. Die Zeitleiste zeigt Aktivität ab dem {date}.",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "Eine Watch",

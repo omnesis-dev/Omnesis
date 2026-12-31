@@ -412,6 +412,7 @@
     <string name="watch_instruction_change_unread">无法加载此 Watch 的指令。</string>
     <string name="privacy_watch_instruction_change_title">%1$s 想更改 Watch 触发时的操作</string>
     <string name="privacy_watch_waiting_for_you">等你处理</string>
+    <string name="privacy_answers_waiting_error">无法加载等待您处理的回答：%1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="other">有 %d 个 Watch 在等你</item>
     </plurals>

@@ -420,6 +420,7 @@
     <string name="watch_instruction_change_unread">No se pudieron cargar las instrucciones del watch.</string>
     <string name="privacy_watch_instruction_change_title">%1$s quiere cambiar lo que hace un watch al activarse</string>
     <string name="privacy_watch_waiting_for_you">Esperando tu respuesta</string>
+    <string name="privacy_answers_waiting_error">No se pudieron cargar las respuestas que te esperan: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="one">Un watch espera tu respuesta</item>
         <item quantity="other">%d watches esperan tu respuesta</item>

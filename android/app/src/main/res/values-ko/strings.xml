@@ -412,6 +412,7 @@
     <string name="watch_instruction_change_unread">Watch의 지침을 불러올 수 없습니다.</string>
     <string name="privacy_watch_instruction_change_title">%1$s에서 Watch 실행 시 동작을 변경하려고 합니다</string>
     <string name="privacy_watch_waiting_for_you">확인 대기</string>
+    <string name="privacy_answers_waiting_error">확인을 기다리는 답변을 불러올 수 없습니다: %1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="other">Watch %d개가 확인을 기다리고 있습니다</item>
     </plurals>

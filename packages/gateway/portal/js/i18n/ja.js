@@ -133,6 +133,7 @@ export const ja = {
   "audit.timeline.stalled": "以前のアクティビティをすべて読み込めませんでした。更新してもう一度お試しください。",
   "audit.timeline.filterLabel": "{label}で監査を絞り込み: {selected}",
   "audit.timeline.loadError": "{label}を読み込めませんでした: {error}",
+  "audit.timeline.waitingError": "確認待ちの回答を読み込めませんでした: {error}",
   "audit.timeline.directLimit": "Directの履歴は直近{limit}件のセッションに限られます。タイムラインには{date}より後のアクティビティが表示されます。",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "1件のWatch",

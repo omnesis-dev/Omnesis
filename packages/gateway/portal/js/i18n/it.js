@@ -140,6 +140,7 @@ export const it = {
   "audit.timeline.stalled": "Non è stato possibile caricare tutte le attività precedenti. Aggiorna per riprovare.",
   "audit.timeline.filterLabel": "Filtra audit per {label}: {selected}",
   "audit.timeline.loadError": "Impossibile caricare {label}: {error}",
+  "audit.timeline.waitingError": "Impossibile caricare le risposte in attesa di una tua decisione: {error}",
   "audit.timeline.directLimit": "La cronologia Direct è limitata alle {limit} sessioni più recenti. La sequenza mostra le attività successive a {date}.",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "Un watch",
