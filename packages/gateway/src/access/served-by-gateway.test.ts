@@ -18,15 +18,17 @@ vi.mock("node:tls", async (original) => {
   return { ...real, connect: vi.fn(real.connect) };
 });
 
+const NAMES = "DNS:gateway.example.org, IP Address:192.0.2.7";
+
 /** A connection that ends the way a test says, so no name is looked up. */
-function fakeSocket(raw: Buffer | undefined, authorized: boolean) {
+function fakeSocket(raw: Buffer | undefined, authorized: boolean, subjectaltname = NAMES) {
   const destroy = vi.fn();
   const setTimeout = vi.fn();
   const socket = Object.assign(new EventEmitter(), {
     destroy,
     setTimeout,
     authorized,
-    getPeerCertificate: () => ({ raw }),
+    getPeerCertificate: () => ({ raw, subject: {}, subjectaltname }),
   });
   vi.mocked(connect).mockReturnValueOnce(socket as unknown as TLSSocket);
   return { socket, destroy, setTimeout };
@@ -51,6 +53,7 @@ describe("probeServedCertificate", () => {
     expect(await probeServedCertificate(new URL(`https://127.0.0.1:${port}/mcp`))).toEqual({
       fingerprint,
       publiclyTrusted: false,
+      namesAddress: true,
     });
   });
 
@@ -80,8 +83,23 @@ describe("how probeServedCertificate connects", () => {
     expect(await answer).toEqual({
       fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/u),
       publiclyTrusted: true,
+      namesAddress: true,
     });
     expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ["https://gateway.example.org:7600/mcp", true],
+    ["https://localhost:7600/mcp", false],
+    ["https://192.0.2.7:7600/mcp", true],
+    ["https://192.0.2.8:7600/mcp", false],
+  ])("%s: whether the certificate names it, whoever vouches for it", async (url, named) => {
+    for (const trusted of [true, false]) {
+      const { socket } = fakeSocket(Buffer.from("certificate"), trusted);
+      const answer = probeServedCertificate(new URL(url));
+      socket.emit("secureConnect");
+      expect(await answer).toMatchObject({ publiclyTrusted: trusted, namesAddress: named });
+    }
   });
 
   test("an IP address is dialled without brackets and without a server name", async () => {
@@ -117,7 +135,11 @@ describe("createServedByGatewayCheck", () => {
   const DIRECT = "https://gateway.example.org:7600/mcp";
   const PROXIED = "https://gateway.example.org/mcp";
   const UNREACHABLE = "https://offline.example.org/mcp";
-  const SELF_SIGNED: PresentedCertificate = { fingerprint: OWN, publiclyTrusted: false };
+  const SELF_SIGNED: PresentedCertificate = {
+    fingerprint: OWN,
+    publiclyTrusted: false,
+    namesAddress: false,
+  };
 
   test("counts a resource as the gateway's only when it presents the gateway's certificate", async () => {
     const check = createServedByGatewayCheck({
@@ -125,14 +147,24 @@ describe("createServedByGatewayCheck", () => {
       probe: async (resource) =>
         (
           ({
-            [DIRECT]: { fingerprint: OWN, publiclyTrusted: false },
-            [PROXIED]: { fingerprint: "cd".repeat(32), publiclyTrusted: true },
+            [DIRECT]: { fingerprint: OWN, publiclyTrusted: false, namesAddress: false },
+            [PROXIED]: { fingerprint: "cd".repeat(32), publiclyTrusted: true, namesAddress: true },
           }) as Record<string, PresentedCertificate>
         )[resource.toString()] ?? null,
     });
     expect(Object.fromEntries(await check([DIRECT, PROXIED, UNREACHABLE]))).toEqual({
-      [DIRECT]: { servedByGateway: true, direct: true, publiclyTrusted: false },
-      [PROXIED]: { servedByGateway: false, direct: false, publiclyTrusted: true },
+      [DIRECT]: {
+        servedByGateway: true,
+        direct: true,
+        publiclyTrusted: false,
+        namesAddress: false,
+      },
+      [PROXIED]: {
+        servedByGateway: false,
+        direct: false,
+        publiclyTrusted: true,
+        namesAddress: true,
+      },
       [UNREACHABLE]: { servedByGateway: false, direct: false, publiclyTrusted: false },
     });
   });
@@ -148,8 +180,18 @@ describe("createServedByGatewayCheck", () => {
       probe: async () => SELF_SIGNED,
     });
     expect(Object.fromEntries(await check([DIRECT, FUNNEL]))).toEqual({
-      [DIRECT]: { servedByGateway: true, direct: true, publiclyTrusted: false },
-      [FUNNEL]: { servedByGateway: true, direct: false, publiclyTrusted: false },
+      [DIRECT]: {
+        servedByGateway: true,
+        direct: true,
+        publiclyTrusted: false,
+        namesAddress: false,
+      },
+      [FUNNEL]: {
+        servedByGateway: true,
+        direct: false,
+        publiclyTrusted: false,
+        namesAddress: false,
+      },
     });
   });
 
@@ -163,6 +205,7 @@ describe("createServedByGatewayCheck", () => {
       servedByGateway: true,
       direct: true,
       publiclyTrusted: false,
+      namesAddress: false,
     });
   });
 
@@ -193,7 +236,7 @@ describe("createServedByGatewayCheck", () => {
     const check = createServedByGatewayCheck({ fingerprint: () => OWN, probe, now: () => 0 });
 
     expect((await check([DIRECT])).get(DIRECT)?.publiclyTrusted).toBe(false);
-    presented = { fingerprint: "cd".repeat(32), publiclyTrusted: true };
+    presented = { fingerprint: "cd".repeat(32), publiclyTrusted: true, namesAddress: true };
     expect((await check([DIRECT])).get(DIRECT)?.publiclyTrusted).toBe(true);
     expect(probe).toHaveBeenCalledTimes(2);
     // A real answer is remembered as before.
@@ -216,7 +259,7 @@ describe("createServedByGatewayCheck", () => {
     const probe = vi
       .fn<(resource: URL) => Promise<PresentedCertificate | null>>()
       .mockRejectedValueOnce(new Error("socket failure"))
-      .mockResolvedValue({ fingerprint: OWN, publiclyTrusted: true });
+      .mockResolvedValue({ fingerprint: OWN, publiclyTrusted: true, namesAddress: true });
     const check = createServedByGatewayCheck({ fingerprint: () => OWN, probe });
     expect((await check([DIRECT])).get(DIRECT)).toEqual({
       servedByGateway: false,
@@ -230,7 +273,7 @@ describe("createServedByGatewayCheck", () => {
   });
 
   test("the port an address leaves out is the one its scheme implies", async () => {
-    const probe = async () => ({ fingerprint: OWN, publiclyTrusted: false });
+    const probe = async () => ({ fingerprint: OWN, publiclyTrusted: false, namesAddress: true });
     const on = async (listenPort: number, resource: string) =>
       (
         await createServedByGatewayCheck({ fingerprint: () => OWN, listenPort, probe })([resource])

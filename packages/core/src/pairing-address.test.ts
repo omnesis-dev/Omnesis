@@ -94,6 +94,53 @@ describe("judgePairingAddress", () => {
     expect(verdict).toMatchObject({ usable: true, systemTrust: true, reach: "tailnet" });
   });
 
+  test("a Tailscale address open to the Internet works without Tailscale, at that origin alone", () => {
+    const onInternet = (platform: PairingPlatform | null) => ({
+      ...context(platform, [TRUSTED]),
+      tailnetOriginOnInternet: (origin: string) => origin === TRUSTED,
+    });
+    expect(judgePairingAddress(TRUSTED, onInternet("ios"))).toMatchObject({
+      reach: "anywhere",
+      systemTrust: true,
+      summary: "Works from anywhere, with or without Tailscale on the phone.",
+    });
+    expect(judgePairingAddress(TRUSTED, onInternet(null))).toMatchObject({
+      summary: "Works from anywhere, with or without Tailscale on the device.",
+    });
+    expect(
+      judgePairingAddress("https://studio.tail-example.ts.net:8443", onInternet("android")),
+    ).toMatchObject({ reach: "tailnet" });
+    // Being open to the Internet does not make an iPhone accept an untrusted certificate.
+    expect(
+      judgePairingAddress(TRUSTED, { ...onInternet("ios"), isSystemTrusted: () => false }).usable,
+    ).toBe(false);
+  });
+
+  test("a refused Tailscale address points at the trusted one, and says how far it reaches", () => {
+    const reasonFor = (url: string, onInternet: boolean) => {
+      const verdict = judgePairingAddress(url, {
+        ...context("ios"),
+        trustedTailnetHost: "studio.tail-example.ts.net",
+        trustedTailnetHostOnInternet: onInternet,
+      });
+      return verdict.usable ? null : verdict.reason;
+    };
+    for (const url of ["https://100.101.102.103:7600", "https://studio.tail-example.ts.net:9000"]) {
+      expect(reasonFor(url, true)).toMatch(/which works from anywhere\.$/u);
+      expect(reasonFor(url, false)).toMatch(/while Tailscale is connected on the phone\.$/u);
+    }
+  });
+
+  test("the gateway's own computer is a simulator's to a phone, and a computer's to a command", () => {
+    const at = (platform: PairingPlatform | null) =>
+      judgePairingAddress("https://localhost:7600", context(platform));
+    expect(at("ios")).toMatchObject({ summary: expect.stringContaining("simulator") });
+    expect(at(null)).toMatchObject({
+      reach: "this-computer",
+      summary: "Works only on the computer this gateway runs on.",
+    });
+  });
+
   test("system trust is matched on the exact origin, port included", () => {
     const otherPort = "https://studio.tail-example.ts.net:8443";
     expect(judgePairingAddress(otherPort, context("ios", [TRUSTED])).usable).toBe(false);

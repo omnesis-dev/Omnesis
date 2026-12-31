@@ -93,11 +93,36 @@ describe("GatewayAddresses", () => {
           url: PUBLISHED,
           servesGateway: true,
           publicGateway: false,
+          publicUrls: [],
           taken: [],
         }),
       },
     });
-    expect(await published.published()).toBe(PUBLISHED);
+    expect(await published.published()).toEqual({ origin: PUBLISHED, internet: false });
+  });
+
+  test("Tailscale's address answers the Internet only through Funnel, and only while the owner lets the API", async () => {
+    const at = async (funnel: boolean, api?: boolean) =>
+      addresses({
+        hostTailscale: {
+          status: async () => ({
+            state: "available",
+            dnsName: "studio.tail0000.ts.net",
+            version: "1.104.6",
+            port: 8443,
+            url: PUBLISHED,
+            servesGateway: true,
+            publicGateway: funnel,
+            publicUrls: funnel ? [PUBLISHED] : [],
+            taken: [],
+          }),
+        },
+        ...(api === undefined ? {} : { apiAnswersInternet: () => api }),
+      }).published();
+    expect(await at(true)).toEqual({ origin: PUBLISHED, internet: true });
+    expect(await at(true, true)).toEqual({ origin: PUBLISHED, internet: true });
+    expect(await at(true, false)).toEqual({ origin: PUBLISHED, internet: false });
+    expect(await at(false, true)).toEqual({ origin: PUBLISHED, internet: false });
   });
 
   test("what the owner declared and what an address presents stay two separate answers", async () => {

@@ -5160,6 +5160,12 @@ p.devices-pair-expiry {
   font-size: 12px;
   line-height: 1.5;
 }
+.devices-command-address {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
 .devices-phone-reach {
   display: flex;
   gap: 10px;

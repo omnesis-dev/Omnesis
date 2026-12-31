@@ -9,8 +9,8 @@
 // OAuth flow, so nothing here carries a credential.
 
 import { AGENT_ICONS } from "./agent-brand.js";
-import { DOCS, hostedClientAddress, localClientAddress } from "./public-address.js";
-import { awayChoices } from "./agent-location.js";
+import { DOCS, hostedClientAddress, localClientAddress, tailscaleNeeded } from "./public-address.js";
+import { awayChoices, harnessAddress } from "./agent-location.js";
 
 export { isPrivateAddress, usesNonStandardPort } from "./public-address.js";
 
@@ -62,6 +62,16 @@ export function mainAddressCertificate(oauth) {
 }
 
 /**
+ * Whether the certificate at the main address names it. One that does not is
+ * refused there even by a client told to trust it. Only an explicit "no"
+ * counts: a gateway that does not say is taken to serve one that does.
+ */
+function certificateNamesAddress(oauth) {
+  const main = oauth.resources?.find((entry) => entry.resource === oauth.resource);
+  return main?.namesAddress !== false;
+}
+
+/**
  * The file an agent trusts this gateway's certificate by, when the gateway
  * names one of a kind the agent accepts: `agent.certificateTrust.kinds` lists
  * the certificate kinds its trust setting works for.
@@ -76,20 +86,19 @@ function agentTrustFile(agent, certificate) {
  * gateway accepts, without its `/mcp`. The gateway's own listener comes first,
  * then any other address that presents its certificate — a proxy in front of
  * it that serves the same one — because the machine can check the gateway's
- * certificate at either; proxies with their own certificate come last.
+ * certificate at either; proxies with their own certificate come after them,
+ * and last the addresses whose certificate does not name them, which the
+ * machine refuses.
  */
 export function harnessAddresses(oauth) {
   const resources = oauth.resources?.length
     ? oauth.resources
     : [{ resource: oauth.resource, servedByGateway: false, direct: false }];
-  const rank = (address) => Number(address.direct) * 2 + Number(address.servedByGateway);
+  const rank = (address) =>
+    Number(address.namesAddress !== false) * 4 + Number(address.direct) * 2 + Number(address.servedByGateway);
   return [...resources]
     .sort((left, right) => rank(right) - rank(left))
-    .map(({ resource, servedByGateway, direct }) => ({
-      gatewayUrl: resource.replace(/\/mcp$/u, ""),
-      servedByGateway,
-      direct,
-    }));
+    .map(harnessAddress);
 }
 
 /**
@@ -144,16 +153,20 @@ function harnessCommands(harness, oauth, address, pairingCode) {
  *   cannot reach, it is `blocked` and has no commands or instructions,
  *   because none of them could work. Any other agent gets an `addressNotice`,
  *   and is `blocked`, only for an Omnesis address that cannot be used right
- *   now (see `localClientAddress`).
+ *   now, or one that says its computer has to be on the owner's Tailscale
+ *   network (see `localClientAddress`).
  * - `needsTrustedCertificate` marks agents that only accept a certificate an
  *   authority they trust issued. Where the gateway's address serves one no
  *   public authority issued, the agent is `blocked` too, unless
  *   `certificateTrust` names the setting that makes it trust the file the
  *   gateway offers for its kind of certificate: then the agent gets a
  *   `trustStep`, a command to run before its own. The file is only offered
- *   where the main address presents the gateway's own certificate.
+ *   where the main address presents the gateway's own certificate, and only
+ *   where that certificate names the address.
  * - `pairs` marks the managed integrations, which pair the machine they run on
- *   as an agent device before signing in.
+ *   as an agent device before signing in. They trust the gateway's own
+ *   certificate by its fingerprint, but refuse an address it does not name:
+ *   there the agent is `blocked`, with that address's host in `unnamedHost`.
  *
  * `location` is where the agent runs (see `agent-location.js`). On this
  * computer or another one at home, the agents that connect from their
@@ -162,15 +175,15 @@ function harnessCommands(harness, oauth, address, pairingCode) {
  * from the dialog and saves there, since the gateway's own copy is on another
  * machine.
  *
- * @param {{ resource: string, resources?: Array<{ resource: string, servedByGateway: boolean, direct: boolean, publiclyTrusted?: boolean, certificatePending?: boolean }>, tlsFingerprintSha256?: string | null, certificate?: { kind: string, trustFile: string | null } | null }} oauth
- * @param {{ harnessAddress?: { gatewayUrl: string, servedByGateway: boolean, direct: boolean }, pairingCode?: string, relay?: { state: string, url?: string }, tailscale?: { state: string, url?: string }, location?: "machine" | "home" | "away" }} [options]
+ * @param {{ resource: string, resources?: Array<{ resource: string, servedByGateway: boolean, direct: boolean, publiclyTrusted?: boolean, certificatePending?: boolean, namesAddress?: boolean, pairsOnTailnetOnly?: boolean }>, tlsFingerprintSha256?: string | null, certificate?: { kind: string, trustFile: string | null } | null }} oauth
+ * @param {{ harnessAddress?: { gatewayUrl: string, servedByGateway: boolean, direct: boolean, namesAddress?: boolean, pairsOnTailnetOnly?: boolean }, pairingCode?: string, relay?: { state: string, url?: string }, tailscale?: { state: string, url?: string }, location?: "machine" | "home" | "away" }} [options]
  *   `oauth.resource` is the address selected in the dialog, `relay` the
  *   gateway's relay-hosted address, from `relayPublicAddress`, and `tailscale`
  *   its Tailscale device's address, from `tailscalePublicAddress`.
  */
-export function agentSetups(oauth, { harnessAddress, pairingCode, relay, tailscale, location = "away" } = {}) {
+export function agentSetups(oauth, { harnessAddress: pairsAt, pairingCode, relay, tailscale, location = "away" } = {}) {
   const url = shellQuote(oauth.resource);
-  const address = harnessAddress ?? harnessAddresses(oauth)[0];
+  const address = pairsAt ?? harnessAddresses(oauth)[0];
   const untrustedCertificate = servesUntrustedCertificate(oauth);
   const agents = [
     {
@@ -301,6 +314,8 @@ export function agentSetups(oauth, { harnessAddress, pairingCode, relay, tailsca
         { code: "/mcp" },
         " in Antigravity CLI, select omnesis and choose Authenticate, then approve in the browser that opens, or open the link it prints on any device. After you approve, the browser opens an Antigravity page with an authorization code: copy it and paste it into Antigravity.",
       ],
+      // It takes authorities from the system's store alone, so no setting of its own helps.
+      needsTrustedCertificate: "Antigravity only accepts a certificate issued by an authority it trusts",
       docs: `${DOCS}/connect#antigravity`,
     },
     {
@@ -329,20 +344,27 @@ export function agentSetups(oauth, { harnessAddress, pairingCode, relay, tailsca
   const reachable = location === "away" ? agents : agents.filter((agent) => !agent.needsPublicAddress);
   return reachable.map((listed) => {
     // Addresses at home need no notice about the relay or publishing: the dialog says what they are.
-    const addressNotice =
-      location !== "away"
-        ? null
-        : listed.needsPublicAddress
-          ? hostedClientAddress(listed, oauth.resource, relay, choices)
-          : localClientAddress(oauth.resource, relay, choices);
+    const addressNotice = listed.needsPublicAddress
+      ? hostedClientAddress(listed, oauth.resource, relay, choices)
+      : location === "away"
+        ? localClientAddress(listed, oauth.resource, relay, choices, address)
+        : // The address that stands in for this computer's own may be on the Tailscale network.
+          address.pairsOnTailnetOnly && (listed.pairs || oauth.resource.startsWith("https:"))
+          ? tailscaleNeeded(listed)
+          : null;
     const agent = addressNotice ? { ...listed, addressNotice } : listed;
     const blocked = { ...agent, blocked: true, commands: [], alternatives: false, note: [], headless: undefined };
     // An address that does not answer says nothing about the certificate behind it.
     if (addressNotice && !addressNotice.usable) return blocked;
-    const trustable = location !== "home" || !agent.certificateTrust?.gatewayComputerOnly;
+    if (agent.pairs && address.namesAddress === false)
+      return { ...blocked, addressNotice: undefined, unnamedHost: new URL(address.gatewayUrl).hostname };
+    const trustable =
+      certificateNamesAddress(oauth) &&
+      (location !== "home" || !agent.certificateTrust?.gatewayComputerOnly);
     const trustFile =
       untrustedCertificate && trustable ? agentTrustFile(agent, mainAddressCertificate(oauth)) : null;
-    if (agent.needsTrustedCertificate && untrustedCertificate && !trustFile) return blocked;
+    if (agent.needsTrustedCertificate && untrustedCertificate && !trustFile)
+      return { ...blocked, addressNotice: undefined };
     if (!trustFile) return agent;
     const { variable } = agent.certificateTrust;
     if (location === "home") return { ...agent, trustStep: homeTrustStep(variable, oauth.certificate) };

@@ -10,6 +10,7 @@ import {
   type NetworkIdentity,
   type PairingAddressOption,
   type PairingAddressPlan,
+  type PairingCertificatePin,
   type PairingPlatform,
 } from "@omnesis/core";
 import {
@@ -203,16 +204,60 @@ function sameOrigin(a: string, b: string): boolean {
   }
 }
 
+/** The address a command on another machine is printed with. */
+export interface CommandAddress {
+  gatewayUrl: string;
+  /** What the command needs to trust the gateway's own certificate there. */
+  pin?: PairingCertificatePin;
+  /** Where the address works, when the gateway judged it. */
+  summary?: string;
+  /** Why commands there would fail, or why every address of the gateway would. */
+  refused?: string[];
+}
+
 /**
- * The address to print in a command another machine will run. This CLI often
- * reaches the gateway at `localhost`, which names nothing on another machine;
- * then the gateway's own recommendation for the code stands in. Without one,
- * `cliUrl` is printed, beside the note that says to replace it.
+ * The address to print in a command another machine will run: the one asked
+ * for, else the one this CLI uses, else the gateway's own recommendation for
+ * the code. This CLI often reaches the gateway at `localhost`, which names
+ * nothing on another machine, or at an address the device would refuse. A
+ * gateway that cannot judge its addresses leaves the CLI's own, beside the
+ * note that says to replace it.
  */
-export async function urlForOtherMachine(pairingCode: string, cliUrl: string): Promise<string> {
-  if (classifyPairingHost(pairingHost(new URL(cliUrl))) !== "loopback") return cliUrl;
+export async function addressForOtherMachine(
+  pairingCode: string,
+  cliUrl: string,
+  askedFor?: string,
+): Promise<CommandAddress> {
+  const loopback = classifyPairingHost(pairingHost(new URL(cliUrl))) === "loopback";
   const plan = await fetchPairingAddressPlan(pairingCode).catch(() => null);
-  return plan?.recommendedUrl ?? cliUrl;
+  if (!plan) return { gatewayUrl: askedFor ?? cliUrl };
+  const at = (url: string) => plan.addresses.find((o) => sameOrigin(o.gatewayUrl, url));
+  const given = (gatewayUrl: string, option: PairingAddressOption | undefined): CommandAddress => {
+    if (!option) return { gatewayUrl };
+    if (!option.usable) return { gatewayUrl, refused: [option.reason] };
+    return {
+      gatewayUrl,
+      summary: option.summary,
+      ...(option.certificatePin ? { pin: option.certificatePin } : {}),
+    };
+  };
+  if (askedFor) return given(askedFor, at(askedFor));
+  if (!loopback && at(cliUrl)?.usable !== false) return given(cliUrl, at(cliUrl));
+  if (plan.recommendedUrl) return given(plan.recommendedUrl, at(plan.recommendedUrl));
+  const refused = refusedOptions(plan).map((o) => `${o.label} · ${o.host}: ${o.reason}`);
+  return { gatewayUrl: cliUrl, ...(refused.length > 0 ? { refused } : {}) };
+}
+
+/** What is said about the address under a pairing code's instructions. */
+export function commandAddressLines(address: CommandAddress): string[] {
+  if (address.refused) {
+    return [
+      "",
+      `${c.yellow}This device can't pair at ${address.gatewayUrl}:${c.reset}`,
+      ...address.refused.map((reason) => `  ${c.dim}${reason}${c.reset}`),
+    ];
+  }
+  return address.summary ? ["", `${c.dim}${address.gatewayUrl}: ${address.summary}${c.reset}`] : [];
 }
 
 /** The gateway's address plan for a code; null when the gateway predates the route. */

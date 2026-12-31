@@ -2793,6 +2793,25 @@
       "value": "192.168.1.90",
       "paths": ["packages/gateway/src/remote-access/gateway-network.test.ts"],
       "reason": "invented address fixture for a range boundary"
+    },
+    {
+      "value": "192.168.1.20",
+      "paths": [
+        "android/app/src/test/kotlin/dev/omnesis/android/ui/access/AgentConnectGuideTest.kt",
+        "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/client/AccessConnectionsClientTest.kt",
+        "packages/gateway/src/remote-access/mcp-addresses.test.ts"
+      ],
+      "reason": "Invented addresses for pairing and agent address tests and previews."
+    },
+    {
+      "value": "192.168.1.21",
+      "paths": ["packages/gateway/src/remote-access/gateway-network.test.ts"],
+      "reason": "Invented addresses for pairing and agent address tests and previews."
+    },
+    {
+      "value": "192.168.1.30",
+      "paths": ["packages/gateway/src/http/services/PairingQrService.test.ts"],
+      "reason": "Invented addresses for pairing and agent address tests and previews."
     }
   ],
   "tailnetIps": [
@@ -2930,6 +2949,21 @@
         "packages/gateway/portal/js/views/access/public-address.test.ts"
       ],
       "reason": "invented address fixture for a range boundary"
+    },
+    {
+      "value": "100.64.0.7",
+      "paths": ["ios/Sources/Omnesis/UI/PreviewMocks+AgentAccess.swift"],
+      "reason": "Invented addresses for pairing and agent address tests and previews."
+    },
+    {
+      "value": "100.101.102.103",
+      "paths": ["packages/gateway/src/remote-access/mcp-addresses.test.ts"],
+      "reason": "Invented addresses for pairing and agent address tests and previews."
+    },
+    {
+      "value": "fd7a:115c:a1e0::7",
+      "paths": ["packages/gateway/src/remote-access/mcp-addresses.test.ts"],
+      "reason": "Invented addresses for pairing and agent address tests and previews."
     }
   ],
   "names": [

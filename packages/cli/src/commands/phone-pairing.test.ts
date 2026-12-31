@@ -2,7 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { phonePairingLines, showPhonePairing, urlForOtherMachine } from "./phone-pairing.js";
+import {
+  addressForOtherMachine,
+  commandAddressLines,
+  phonePairingLines,
+  showPhonePairing,
+} from "./phone-pairing.js";
 import type { PairingAddressPlan } from "@omnesis/core";
 
 vi.mock("qrcode-terminal", () => ({ default: { generate: vi.fn() } }));
@@ -273,36 +278,98 @@ describe("showPhonePairing", () => {
   });
 });
 
-describe("urlForOtherMachine", () => {
+describe("addressForOtherMachine", () => {
+  const LOOPBACK = "https://localhost:7600";
+  const CODE = "ABCDEF0123";
+  const certificatePin = {
+    fingerprint: `sha256:${"ab".repeat(32)}`,
+    publicKey: "sha256//Zm9vYmFy",
+  };
+
   beforeEach(() => vi.stubEnv("OMNESIS_TOKEN", `omn_${"a".repeat(32)}`));
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
-  const plan = (recommendedUrl: string | null): Response =>
-    Response.json({ platform: null, addresses: [], recommendedUrl, awayFromHome: null });
+  const answers = (
+    addresses: PairingAddressPlan["addresses"],
+    recommendedUrl: string | null = trustedName.gatewayUrl,
+  ) =>
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(async () =>
+          Response.json({ platform: null, addresses, recommendedUrl, awayFromHome: null }),
+        ),
+    );
 
-  it.each(["https://localhost:7600", "https://127.0.0.1:7600", "https://[::1]:7600"])(
+  it.each([LOOPBACK, "https://127.0.0.1:7600", "https://[::1]:7600"])(
     "replaces %s, which names nothing on another machine, with the gateway's recommendation",
     async (cliUrl) => {
-      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(plan(trustedName.gatewayUrl)));
-      expect(await urlForOtherMachine("ABCDEF0123", cliUrl)).toBe(trustedName.gatewayUrl);
+      answers([trustedName, local]);
+      expect(await addressForOtherMachine(CODE, cliUrl)).toEqual({
+        gatewayUrl: trustedName.gatewayUrl,
+        summary: trustedName.summary,
+      });
     },
   );
 
-  it("keeps an address other machines can use without asking", async () => {
-    const request = vi.fn();
-    vi.stubGlobal("fetch", request);
-    expect(await urlForOtherMachine("ABCDEF0123", local.gatewayUrl)).toBe(local.gatewayUrl);
-    expect(request).not.toHaveBeenCalled();
+  it("keeps an address other machines can use, with what they need to trust it", async () => {
+    answers([trustedName, { ...local, certificatePin }]);
+    expect(await addressForOtherMachine(CODE, local.gatewayUrl)).toEqual({
+      gatewayUrl: local.gatewayUrl,
+      summary: local.summary,
+      pin: certificatePin,
+    });
   });
 
-  it("keeps its own address when the gateway recommends none or cannot say", async () => {
-    const own = "https://localhost:7600";
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(plan(null)));
-    expect(await urlForOtherMachine("ABCDEF0123", own)).toBe(own);
+  it("replaces an address the device would refuse, unless it was asked for", async () => {
+    answers([trustedName, refusedIp]);
+    expect((await addressForOtherMachine(CODE, refusedIp.gatewayUrl)).gatewayUrl).toBe(
+      trustedName.gatewayUrl,
+    );
+    expect(await addressForOtherMachine(CODE, LOOPBACK, refusedIp.gatewayUrl)).toEqual({
+      gatewayUrl: refusedIp.gatewayUrl,
+      refused: [refusedIp.reason],
+    });
+  });
+
+  it("prefers the address asked for, known to the gateway or not", async () => {
+    answers([trustedName, local]);
+    expect((await addressForOtherMachine(CODE, LOOPBACK, local.gatewayUrl)).summary).toBe(
+      local.summary,
+    );
+    const own = "https://proxy.example.org";
+    expect(await addressForOtherMachine(CODE, LOOPBACK, own)).toEqual({ gatewayUrl: own });
+    expect(await addressForOtherMachine(CODE, own)).toEqual({ gatewayUrl: own });
+  });
+
+  it("with no address that works, says why for each", async () => {
+    answers([refusedIp], null);
+    const address = await addressForOtherMachine(CODE, LOOPBACK);
+    expect(address.refused).toEqual([`Tailscale IP · 100.101.102.103: ${refusedIp.reason}`]);
+    const said = plain(commandAddressLines(address));
+    expect(said).toContain(`This device can't pair at ${LOOPBACK}:`);
+    expect(said).toContain(refusedIp.reason);
+  });
+
+  it("keeps its own address when the gateway lists none or cannot say", async () => {
+    answers([], null);
+    expect(await addressForOtherMachine(CODE, LOOPBACK)).toEqual({ gatewayUrl: LOOPBACK });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    expect(await urlForOtherMachine("ABCDEF0123", own)).toBe(own);
+    const address = await addressForOtherMachine(CODE, LOOPBACK);
+    expect(address).toEqual({ gatewayUrl: LOOPBACK });
+    expect(commandAddressLines(address)).toEqual([]);
+    expect(await addressForOtherMachine(CODE, LOOPBACK, local.gatewayUrl)).toEqual({
+      gatewayUrl: local.gatewayUrl,
+    });
+  });
+
+  it("says where the address works under the instructions", () => {
+    expect(plain(commandAddressLines({ gatewayUrl: "https://a.example", summary: "Works." }))).toBe(
+      "\nhttps://a.example: Works.",
+    );
   });
 });

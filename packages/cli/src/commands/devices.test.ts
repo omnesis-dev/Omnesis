@@ -1157,6 +1157,32 @@ describe("pairInstructionLines — per-kind redeem guidance", () => {
     expect(joined("collector")).toContain("--save ~/.config/omnesis/collector-token");
   });
 
+  it("carries the fingerprint in every command, and holds curl to the public key", () => {
+    const pin = { fingerprint: `sha256:${"ab".repeat(32)}`, publicKey: "sha256//Zm9vYmFy" };
+    const device = { name: "workstation" };
+    for (const kind of ["cli", "agent", "collector", "integration"] as const) {
+      for (const out of [
+        pairInstructionLines(kind, CODE, URL, undefined, pin),
+        repairInstructionLines(kind, device, CODE, URL, undefined, pin),
+      ]) {
+        const commands = out.filter((line) => /^\s+(\x1b\[[0-9;]*m)*(omnesis|curl) /u.test(line));
+        expect(commands.length, kind).toBeGreaterThan(0);
+        for (const command of commands)
+          expect(command).toContain(
+            command.includes("/devices/pair")
+              ? `curl --insecure --pinnedpubkey '${pin.publicKey}' -X POST ${URL}/devices/pair`
+              : ` --trust-fingerprint ${pin.fingerprint}`,
+          );
+      }
+      // Without the key there is no curl that could check the gateway.
+      const unkeyed = pairInstructionLines(kind, CODE, URL, undefined, {
+        fingerprint: pin.fingerprint,
+      });
+      expect(unkeyed.join("\n")).not.toContain("curl");
+      expect(joined(kind)).not.toMatch(/fingerprint|insecure/u);
+    }
+  });
+
   it("opens every kind with a blank spacer line", () => {
     for (const kind of ["portal", "cli", "browser", "agent", "collector"] as const) {
       expect(pairInstructionLines(kind, CODE, URL)[0]).toBe("");

@@ -882,7 +882,8 @@ OMNESIS_GATEWAY_URL=https://omnesis.example.com:7600</pre>
           gateway through documents under <code>/.well-known/</code>, so forward the whole origin,
           not just a path. The host's own collector and CLI keep dialling the gateway directly, so
           the gateway URL in <code>.env</code> names <code>localhost</code>, which the self-signed
-          certificate covers.
+          certificate covers. Pairing instructions give other devices the proxy's address alone,
+          because nothing answers at the computer's own network addresses.
         </p>
         <div class="term">
           <div class="term-bar">
@@ -1076,6 +1077,11 @@ omnesis.example.com {
             </p>
           </div>
         </div>
+        <p>
+          <code>omnesis devices pair</code> and the portal's Devices page also print the commands to
+          run, with an address the new machine can use and, where the gateway serves its own
+          certificate, the fingerprint. If no address would work, they say why instead.
+        </p>
         <p>
           The role checks the gateway's certificate against the fingerprint, pairs, registers the
           collector service with the gateway URL, waits for the gateway to accept the device, and

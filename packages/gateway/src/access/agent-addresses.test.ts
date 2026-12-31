@@ -3,7 +3,11 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { fixedPublicAddress } from "../public-address.js";
-import { createAgentAddresses, type AgentAddressesOptions } from "./agent-addresses.js";
+import {
+  agentSignInOrigins,
+  createAgentAddresses,
+  type AgentAddressesOptions,
+} from "./agent-addresses.js";
 import type { ServedResource } from "./served-by-gateway.js";
 
 const DOMAIN = "https://omnesis.example.org";
@@ -21,6 +25,7 @@ function mcp(over: Partial<Mcp> = {}): Mcp {
     settle: async () => {},
     answersAt: () => true,
     hostReach: () => null,
+    pairsOnTailnetOnly: () => false,
     homeNetwork: async () => null,
     ...over,
   };
@@ -126,5 +131,111 @@ describe("createAgentAddresses", () => {
       port: 7601,
       gatewayUrl: LOOPBACK,
     });
+  });
+
+  test("says where pairing a machine needs Tailscale, whatever MCP does there", async () => {
+    const overview = await createAgentAddresses({
+      publicAddress: fixedPublicAddress(DOMAIN, [`${TAILSCALE}/mcp`]),
+      mcpAddresses: mcp({
+        hostReach: (url) => (url.startsWith(TAILSCALE) ? "public" : null),
+        pairsOnTailnetOnly: (url) => url.startsWith(TAILSCALE),
+      }),
+    })(`${DOMAIN}/admin/access`);
+    expect(overview!.resources).toEqual([
+      { resource: `${DOMAIN}/mcp`, ...UNSEEN },
+      {
+        resource: `${TAILSCALE}/mcp`,
+        ...UNSEEN,
+        tailscaleHost: "public",
+        pairsOnTailnetOnly: true,
+      },
+    ]);
+  });
+
+  describe("the address an integration on this computer pairs at", () => {
+    const at = async (met: Record<string, ServedResource>) =>
+      (await createAgentAddresses({
+        publicAddress: fixedPublicAddress(DOMAIN, [`${TAILSCALE}/mcp`]),
+        loopbackBaseUrl: LOOPBACK,
+        gatewayAddresses: facts(met),
+      })(`${DOMAIN}/admin/access`))!.thisComputer;
+    const named = { namesAddress: true };
+    const unnamed = { [LOOPBACK]: { ...OWN, namesAddress: false } };
+
+    test("is the loopback address while the certificate there names it, or nothing answered", async () => {
+      const own = { state: "off", resource: null, gatewayUrl: LOOPBACK };
+      expect(await at({ [LOOPBACK]: { ...OWN, ...named } })).toEqual(own);
+      expect(await at({})).toEqual(own);
+    });
+
+    test("is another of the gateway's addresses when it does not, a direct one first", async () => {
+      const proxied: ServedResource = { ...OWN, direct: false, ...named };
+      expect(
+        await at({
+          ...unnamed,
+          [`${DOMAIN}/mcp`]: proxied,
+          [`${TAILSCALE}/mcp`]: { ...OWN, ...named },
+        }),
+      ).toEqual({ state: "off", resource: null, gatewayUrl: TAILSCALE });
+      expect((await at({ ...unnamed, [`${DOMAIN}/mcp`]: proxied })).gatewayUrl).toBe(DOMAIN);
+    });
+
+    test("is one behind a proxy's own public certificate when none presents the gateway's", async () => {
+      const proxy: ServedResource = { ...TRUSTED, ...named };
+      expect((await at({ ...unnamed, [`${DOMAIN}/mcp`]: proxy })).gatewayUrl).toBe(DOMAIN);
+      expect(
+        (
+          await at({
+            ...unnamed,
+            [`${DOMAIN}/mcp`]: proxy,
+            [`${TAILSCALE}/mcp`]: { ...OWN, direct: false, ...named },
+          })
+        ).gatewayUrl,
+      ).toBe(TAILSCALE);
+    });
+
+    test("stays the loopback address, marked, when no address would do instead", async () => {
+      expect(
+        await at({
+          ...unnamed,
+          // One presents a certificate nobody vouches for, and the gateway's does not name the other.
+          [`${DOMAIN}/mcp`]: { ...UNSEEN, ...named },
+          [`${TAILSCALE}/mcp`]: { ...OWN, namesAddress: false },
+        }),
+      ).toEqual({ state: "off", resource: null, gatewayUrl: LOOPBACK, namesAddress: false });
+    });
+  });
+});
+
+describe("agentSignInOrigins", () => {
+  const REQUEST = `${DOMAIN}/admin/devices/pairing-addresses`;
+  const origins = async (options: Parameters<typeof agentSignInOrigins>[0]) =>
+    [...(await agentSignInOrigins(options, REQUEST))].sort();
+
+  test("are those that answer MCP, and this computer's", async () => {
+    const settle = vi.fn(async () => {});
+    expect(
+      await origins({
+        publicAddress: fixedPublicAddress(DOMAIN, [`${TAILSCALE}/mcp`]),
+        loopbackBaseUrl: LOOPBACK,
+        mcpAddresses: mcp({ settle, answersAt: (url) => !url.startsWith(TAILSCALE) }),
+      }),
+    ).toEqual([LOOPBACK, DOMAIN].sort());
+    expect(settle).toHaveBeenCalled();
+  });
+
+  test("include the home network's only while agents there may sign in", async () => {
+    const home = (allowed: boolean) =>
+      origins({
+        publicAddress: fixedPublicAddress(DOMAIN),
+        mcpAddresses: mcp({ homeNetwork: async () => ({ allowed, origins: [HOME] }) }),
+      });
+    expect(await home(true)).toEqual([DOMAIN, HOME].sort());
+    expect(await home(false)).toEqual([DOMAIN]);
+  });
+
+  test("without a public address are this computer's alone, or none", async () => {
+    expect(await origins({ loopbackBaseUrl: LOOPBACK })).toEqual([LOOPBACK]);
+    expect(await origins({})).toEqual([]);
   });
 });

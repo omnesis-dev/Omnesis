@@ -34,7 +34,7 @@ export function mountOAuthAccessRoutes(
     /** See `mountOAuthAuthorizationRoutes`. */
     mcpAddresses?: Pick<
       McpAddresses,
-      "answersAt" | "settle" | "hostReach" | "homeResource" | "homeNetwork"
+      "answersAt" | "settle" | "hostReach" | "pairsOnTailnetOnly" | "homeResource" | "homeNetwork"
     >;
     /** See `mountOAuthAuthorizationRoutes`. */
     localMcp?: () => import("../../local-mcp-listener.js").LocalMcpState;

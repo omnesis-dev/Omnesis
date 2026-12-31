@@ -44,6 +44,7 @@ function hostTailscale(servesGateway: boolean): HostTailscale {
     url: "https://gateway.example.ts.net:8443",
     servesGateway,
     publicGateway: false,
+    publicUrls: [],
     taken: [],
   };
 }

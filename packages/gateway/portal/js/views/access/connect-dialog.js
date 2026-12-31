@@ -160,6 +160,9 @@ function CertificateTrustStep({ agent }) {
   </div>`;
 }
 
+/** A phrase as the start of a sentence, where nothing leads into it. */
+const sentenceStart = (phrase) => phrase.charAt(0).toLocaleUpperCase() + phrase.slice(1);
+
 /**
  * For an agent on another computer at home that cannot trust the certificate
  * this gateway serves there: said before anything else, with what works
@@ -169,6 +172,8 @@ function CertificateTrustStep({ agent }) {
 function HomeTrustNotice({ agent, certificate, onLocation, machinePlain }) {
   const kinds = agent.certificateTrust?.kinds ?? [];
   const selfSigned = certificate?.kind === "self-signed";
+  const offersMkcert =
+    selfSigned && kinds.includes("mkcert") && !agent.certificateTrust?.gatewayComputerOnly;
   return html`<div class="access-agent-public is-warning" role="alert">
     <p>
       <strong>${t("access.connect.homeCantConnect", { name: agent.name })}</strong>${" "}
@@ -181,9 +186,9 @@ function HomeTrustNotice({ agent, certificate, onLocation, machinePlain }) {
     <p>
       ${machinePlain &&
       html`${t("access.connect.homeIfCanRunOnMachine", { name: agent.name })}${" "}
-        <button type="button" class="access-link-button" onClick=${() => onLocation("machine")}>${t("access.connect.chooseOnThisComputer")}</button>${t("access.connect.thatAddressNeedsNoCert")}${" "}`}${selfSigned && kinds.includes("mkcert") && !agent.certificateTrust?.gatewayComputerOnly
-        ? html`${machinePlain ? t("access.connect.orPrefix") : ""}<${ExternalLink} href=${PUBLISH_DOCS.certificates}>${t("access.connect.giveMkcertCert")}<//>${t("access.connect.trustsWithOneSetting", { name: agent.name })}.${" "}`
-        : ""}${t("access.connect.otherwiseFromAway")}${" "}
+        <button type="button" class="access-link-button" onClick=${() => onLocation("machine")}>${t("access.connect.chooseOnThisComputer")}</button>${t("access.connect.thatAddressNeedsNoCert")}${" "}`}${offersMkcert
+        ? html`${machinePlain ? t("access.connect.orPrefix") : ""}<${ExternalLink} href=${PUBLISH_DOCS.certificates}>${machinePlain ? t("access.connect.giveMkcertCert") : sentenceStart(t("access.connect.giveMkcertCert"))}<//>${t("access.connect.trustsWithOneSetting", { name: agent.name })}.${" "}`
+        : ""}${t(machinePlain || offersMkcert ? "access.connect.otherwiseFromAway" : "access.connect.onlyFromAway")}${" "}
       <a
         href=${CONNECTIVITY_PAGE}
         onClick=${(event) => {
@@ -191,6 +196,27 @@ function HomeTrustNotice({ agent, certificate, onLocation, machinePlain }) {
           navigate(CONNECTIVITY_PAGE);
         }}
       >${t("access.connect.settingsConnectivity")}</a>.
+    </p>
+  </div>`;
+}
+
+/**
+ * For a managed integration at an address the gateway's certificate does not
+ * name: its command would use up the code and then refuse the certificate.
+ * `elsewhere` says an address away from home would do instead.
+ */
+function UnnamedAddressNotice({ agent, pickAnother, elsewhere, onLocation }) {
+  return html`<div class="access-agent-public is-warning" role="alert">
+    <p>
+      <strong>${t("access.connect.unnamedTitle", { name: agent.name })}</strong>${" "}
+      ${t("access.connect.unnamedBody", { host: agent.unnamedHost })}
+    </p>
+    <p>
+      ${pickAnother
+        ? t("access.connect.unnamedPickAnother")
+        : elsewhere
+          ? html`<button type="button" class="access-link-button" onClick=${() => onLocation("away")}>${t("access.connect.unnamedElsewhere")}</button>`
+          : html`<${ExternalLink} href=${PUBLISH_DOCS.certificates}>${t("access.connect.unnamedFix")}<//>`}
     </p>
   </div>`;
 }
@@ -357,7 +383,7 @@ function AgentCommand({ agent, command, labelled }) {
  * picks it there (`addressSelectable`), a managed integration pairs against
  * that address and offers no second choice of its own.
  */
-function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location = "away", locationHarness = null, onLocation, machinePlain = false }) {
+function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location = "away", locationHarness = null, onLocation, machinePlain = false, awayPairs = false }) {
   const [selectedId, setSelectedId] = useState(null);
   const [commandIdx, setCommandIdx] = useState(0);
   const [addressIdx, setAddressIdx] = useState(0);
@@ -371,7 +397,10 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
   const selectedAddress = everyAddress.find(
     (address) => address.gatewayUrl === oauth.resource.replace(/\/mcp$/u, ""),
   );
-  const addresses = addressSelectable && selectedAddress ? [selectedAddress] : everyAddress;
+  // Its own list never offers an address the machine would refuse while another would do.
+  const named = everyAddress.filter((address) => address.namesAddress !== false);
+  const addresses =
+    addressSelectable && selectedAddress ? [selectedAddress] : named.length > 0 ? named : everyAddress;
   const harnessAddress = addresses[Math.min(addressIdx, addresses.length - 1)];
   const agents = agentSetups(oauth, {
     harnessAddress,
@@ -465,6 +494,14 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
     ${selected &&
     html`<div class="access-agent-steps" id="access-agent-steps" data-agent=${selected.id}>
       ${selected.addressNotice && html`<${AddressNotice} agent=${selected} />`}
+      ${selected.unnamedHost &&
+      html`<${UnnamedAddressNotice}
+        agent=${selected}
+        pickAnother=${(addressSelectable || location === "home") &&
+        oauth.resources.some((entry) => entry.namesAddress !== false && entry.resource !== oauth.resource)}
+        elsewhere=${location !== "away" && awayPairs}
+        onLocation=${onLocation}
+      />`}
       ${selected.blocked &&
       selected.addressNotice?.usable !== false &&
       selected.needsTrustedCertificate &&
@@ -476,6 +513,7 @@ function AgentSetupPicker({ oauth, relay, tailscale, addressSelectable, location
           : html`<${TrustedCertificateNotice} agent=${selected} certificate=${mainAddressCertificate(oauth)} />`)}
       ${selected.trustStep && html`<${CertificateTrustStep} agent=${selected} />`}
       ${selected.pairs &&
+      !selected.blocked &&
       html`<${HarnessPairing}
         agentName=${selected.name}
         addresses=${addresses}
@@ -636,7 +674,7 @@ export function ConnectAgentDialog({ oauth: overviewOauth, relay = NO_RELAY, tai
   const options = {
     machine: machine.resource ? [{ resource: machine.resource }] : [],
     home: home.allowed ? home.entries : [],
-    // Without the relay or a Tailscale address there is one address away from home, and no choice.
+    // Without the relay or a Tailscale address there is no choice to make away from home.
     away: away.selectable ? away.options : away.initial ? [{ resource: away.initial }] : [],
   }[location];
   const fallback = location === "away" ? away.initial : (options[0]?.resource ?? null);
@@ -731,6 +769,11 @@ export function ConnectAgentDialog({ oauth: overviewOauth, relay = NO_RELAY, tai
           locationHarness=${locationHarnessAddress(overviewOauth, location, address)}
           onLocation=${setLocation}
           machinePlain=${machine.plain}
+          awayPairs=${away.options.some(
+            (option) =>
+              !option.problem &&
+              overviewOauth.resources?.find((entry) => entry.resource === option.resource)?.namesAddress !== false,
+          )}
         />`}
       <//>
       ${oauth &&

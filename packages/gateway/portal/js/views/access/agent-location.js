@@ -6,8 +6,8 @@
 //
 // - `machine`: on the computer the gateway runs on. It uses the plain-HTTP
 //   loopback address, which needs no certificate; while that address does not
-//   answer, the gateway's HTTPS loopback address, with what stands in the
-//   plain one's way.
+//   answer, the HTTPS address the gateway gives this computer, with what stands
+//   in the plain one's way.
 // - `home`: on another computer on the same network. It uses the gateway's
 //   home-network addresses, once the owner lets agents there sign in, and has
 //   to trust the certificate the gateway serves there.
@@ -19,6 +19,7 @@
 // not answer says why instead.
 
 import { addressChoices, leadsWithLocalAddress, NO_RELAY, NO_TAILSCALE } from "./public-address.js";
+import { t } from "../../lib/i18n.js";
 import { LOCAL_MCP_KEYS } from "../remote-access/at-home.js";
 
 export const AGENT_LOCATIONS = ["machine", "home", "away"];
@@ -37,17 +38,42 @@ export const LOCATION_LABELS = {
  * - `plain`: it is the plain-HTTP loopback address, which needs no certificate.
  * - `state`: where that plain address stands (`listening`, `starting`, `off`,
  *   `container`, `port-in-use`, `failed`), and `port` the port it uses.
+ * - `needsTrust`: no public authority vouches for the certificate there, so an
+ *   agent has to be told to trust it.
  */
 export function machineAddress(oauth) {
   const local = oauth?.thisComputer;
   if (local?.state === "listening" && local.resource)
-    return { resource: local.resource, plain: true, state: "listening", port: local.port ?? null };
+    return { resource: local.resource, plain: true, state: "listening", port: local.port ?? null, needsTrust: false };
   const https = local?.gatewayUrl
     ? `${local.gatewayUrl}/mcp`
     : leadsWithLocalAddress(oauth)
       ? oauth.resource
       : null;
-  return { resource: https, plain: false, state: local?.state ?? "off", port: local?.port ?? null };
+  return {
+    resource: https,
+    plain: false,
+    state: local?.state ?? "off",
+    port: local?.port ?? null,
+    needsTrust: https !== null && machineEntry(oauth, https).publiclyTrusted !== true,
+  };
+}
+
+/**
+ * What an HTTPS address for agents on this computer presents: as the overview
+ * found it where it lists the address; otherwise it is the loopback address,
+ * which no public authority vouches for.
+ */
+function machineEntry(oauth, resource) {
+  return (
+    oauth.resources?.find((entry) => entry.resource === resource) ?? {
+      resource,
+      servedByGateway: true,
+      direct: true,
+      publiclyTrusted: false,
+      ...(oauth.thisComputer?.namesAddress === false ? { namesAddress: false } : {}),
+    }
+  );
 }
 
 /**
@@ -62,7 +88,8 @@ export function machineProblem(machine) {
       return [
         `The address that needs no certificate couldn't start: port ${machine.port} is in use by another program. Set `,
         { code: LOCAL_MCP_KEYS.port },
-        " to a free port in Settings, Config, then restart the gateway. Until then the address below needs a certificate step, and Claude Code can't use it.",
+        " to a free port in Settings, Config, then restart the gateway.",
+        ...(machine.needsTrust ? [` ${t("access.connect.machineNeedsTrust")}`] : []),
       ];
     case "failed":
       return [
@@ -126,14 +153,18 @@ export function locationOauth(oauth, location, resource) {
   }
   const machine = machineAddress(oauth);
   if (machine.plain) return { ...oauth, resource, resources: [] };
-  // The plain address presents no certificate at all. The HTTPS one presents the gateway's
-  // own, as the overview found it where it checked; otherwise no public authority vouches
-  // for a loopback name.
-  const known = oauth.resources?.find((entry) => entry.resource === resource);
+  // The plain address presents no certificate at all.
+  return { ...oauth, resource, resources: [machineEntry(oauth, resource)] };
+}
+
+/** One MCP resource as the address an agent machine pairs against. */
+export function harnessAddress({ resource, servedByGateway, direct, namesAddress, pairsOnTailnetOnly }) {
   return {
-    ...oauth,
-    resource,
-    resources: [known ?? { resource, servedByGateway: true, direct: true, publiclyTrusted: false }],
+    gatewayUrl: resource.replace(/\/mcp$/u, ""),
+    servedByGateway,
+    direct,
+    ...(namesAddress === false ? { namesAddress } : {}),
+    ...(pairsOnTailnetOnly ? { pairsOnTailnetOnly } : {}),
   };
 }
 
@@ -141,13 +172,14 @@ export function locationOauth(oauth, location, resource) {
 export function locationHarnessAddress(oauth, location, resource) {
   if (location === "machine") {
     const gatewayUrl = oauth.thisComputer?.gatewayUrl ?? resource?.replace(/\/mcp$/u, "");
-    return gatewayUrl?.startsWith("https:") ? { gatewayUrl, servedByGateway: true, direct: true } : null;
+    if (!gatewayUrl?.startsWith("https:")) return null;
+    const entry = machineEntry(oauth, `${gatewayUrl}/mcp`);
+    // This computer reaches its own Tailscale address whether or not another one could.
+    return harnessAddress({ ...entry, pairsOnTailnetOnly: entry.pairsOnTailnetOnly && !entry.tailscaleHost });
   }
   if (location === "home") {
     const entry = homeAddresses(oauth).entries.find((candidate) => candidate.resource === resource);
-    return entry
-      ? { gatewayUrl: resource.replace(/\/mcp$/u, ""), servedByGateway: entry.servedByGateway, direct: entry.direct }
-      : null;
+    return entry ? harnessAddress(entry) : null;
   }
   return null;
 }

@@ -26,6 +26,7 @@ function access(over: Partial<Extract<HostTailscale, { state: "available" }>> = 
     url: URL_,
     servesGateway: true,
     publicGateway: true,
+    publicUrls: [URL_],
     taken: [],
     ...over,
   };

@@ -25,6 +25,71 @@ function network(options: Partial<ConstructorParameters<typeof GatewayNetwork>[0
   return new GatewayNetwork({ discoverIdentities: async () => IDENTITIES, ...options });
 }
 
+describe("where the gateway listens", () => {
+  const HOSTS = {
+    loopback: "localhost",
+    lan: "192.168.1.20",
+    otherLan: "192.168.1.21",
+    localName: "omnesis.local",
+    tailnetName: "studio.tail-example.ts.net",
+    tailnetAddress: "100.101.102.103",
+    publicName: "omnesis.example.com",
+    publicAddress: "203.0.113.7",
+  };
+  const answeredAt = (listenAddress?: string, inContainer = false) =>
+    Object.entries(HOSTS)
+      .filter(([, host]) => network({ listenAddress, inContainer }).unanswered(host) === null)
+      .map(([name]) => name);
+
+  it.each([undefined, "", "0.0.0.0", "::", "[::]"])(
+    "listening on every interface (%s), every address answers",
+    (address) => {
+      expect(answeredAt(address)).toEqual(Object.keys(HOSTS));
+      expect(network({ listenAddress: address }).loopbackOnly).toBe(false);
+    },
+  );
+
+  it.each(["127.0.0.1", "localhost", "::1", "[::1]"])(
+    "listening on %s, only the gateway's own computer reaches it",
+    (address) => {
+      expect(answeredAt(address)).toEqual(["loopback"]);
+      expect(network({ listenAddress: address }).loopbackOnly).toBe(true);
+      expect(network({ listenAddress: address }).unanswered(HOSTS.lan)).toContain("OMNESIS_BIND");
+    },
+  );
+
+  it("listening on one address, that address answers and the names that resolve on its network", () => {
+    expect(answeredAt(HOSTS.lan)).toEqual(["lan", "localName", "publicName"]);
+    expect(answeredAt(HOSTS.tailnetAddress)).toEqual([
+      "tailnetName",
+      "tailnetAddress",
+      "publicName",
+    ]);
+    expect(network({ listenAddress: HOSTS.lan }).unanswered(HOSTS.otherLan)).toContain(HOSTS.lan);
+    expect(network({ listenAddress: HOSTS.lan }).loopbackOnly).toBe(false);
+  });
+
+  it("in a container, Docker's forwarding reaches any address but the loopback one", () => {
+    expect(answeredAt("172.18.0.2", true)).toEqual(Object.keys(HOSTS));
+    expect(answeredAt("127.0.0.1", true)).toEqual(["loopback"]);
+  });
+
+  it("offers MCP agents only the home addresses it listens on", async () => {
+    const at = (listenAddress: string) =>
+      network({
+        listenPort: 7600,
+        listenAddress,
+        advertisedLocalName: () => "omnesis.local",
+        hostNames: () => [HOSTS.otherLan],
+      }).homeNetworkOrigins();
+    expect(await at("127.0.0.1")).toEqual([]);
+    expect(await at(HOSTS.lan)).toEqual([
+      "https://omnesis.local:7600",
+      "https://192.168.1.20:7600",
+    ]);
+  });
+});
+
 describe("the home network's addresses for MCP agents", () => {
   it("lists the advertised .local name first, then the LAN addresses, and nothing on Tailscale", async () => {
     const native = network({ listenPort: 7600, advertisedLocalName: () => "omnesis.local" });

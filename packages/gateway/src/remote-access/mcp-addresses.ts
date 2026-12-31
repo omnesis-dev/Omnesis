@@ -59,7 +59,7 @@
  * it being the gateway's public address.
  */
 
-import { assertNever, createLogger } from "@omnesis/core";
+import { assertNever, classifyPairingHost, createLogger, pairingHost } from "@omnesis/core";
 import { publicPathAllowed } from "../tailscale-embed/caller.js";
 import type { RemoteAccessSettingsStore } from "./settings.js";
 import type { HostAccess, HostMcpReach } from "./host-access.js";
@@ -231,6 +231,8 @@ interface HostLookup {
   servesGateway: boolean;
   /** Funnel is on for the gateway's port. */
   funnel: boolean;
+  /** Every origin on this name that Funnel forwards to the gateway. */
+  publicOrigins: string[];
   at: number;
 }
 
@@ -488,9 +490,9 @@ export class McpAddresses {
   }
 
   /**
-   * Bring what `refusal`, `answersAt`, `hostReach` and `hostIssuer` match against up to
-   * date: the first caller waits for this computer's MagicDNS name, and once it is a
-   * minute old it is looked up again in the background.
+   * Bring what `refusal`, `answersAt`, `hostReach`, `pairsOnTailnetOnly` and `hostIssuer`
+   * match against up to date: the first caller waits for this computer's MagicDNS name, and
+   * once it is a minute old it is looked up again in the background.
    */
   async settle(): Promise<void> {
     if (!this.options.host) return;
@@ -512,11 +514,35 @@ export class McpAddresses {
   /**
    * How far MCP at `url` answers when it is this computer's Tailscale address: on the
    * owner's Tailscale network only, or on the Internet too. Null for any other address.
+   * Funnel opens one port: the same name on another, such as the gateway's own, stays on
+   * the Tailscale network.
    */
   hostReach(url: string): "private" | "public" | null {
     const host = this.hostLookup;
     if (!this.options.host || !host?.dnsName || addressHostname(url) !== host.dnsName) return null;
-    return this.options.host.mcpReach(host.funnel) === "public" ? "public" : "private";
+    return this.options.host.mcpReach(this.onFunnel(url)) === "public" ? "public" : "private";
+  }
+
+  /**
+   * Whether a machine has to be on the owner's Tailscale network to pair at `url`. The
+   * gateway's own Tailscale device never opens the device API to the Internet, whatever it
+   * does with MCP; this computer's address does only through Funnel, while the owner lets
+   * the API answer there.
+   */
+  pairsOnTailnetOnly(url: string): boolean {
+    const { tailscale, host } = this.options;
+    const hostname = addressHostname(url);
+    if (!hostname) return false;
+    if (classifyPairingHost(pairingHost(new URL(url))) === "tailnet-address") return true;
+    if (hostname === addressHostname(tailscale?.tailnetOrigin())) return true;
+    if (!host || hostname !== this.hostLookup?.dnsName) return false;
+    return !(this.onFunnel(url) && host.apiAnswersInternet());
+  }
+
+  /** Whether Funnel forwards this exact origin to the gateway. */
+  private onFunnel(url: string): boolean {
+    const origin = originOf(url);
+    return origin !== null && (this.hostLookup?.publicOrigins.includes(origin) ?? false);
   }
 
   /**
@@ -670,8 +696,15 @@ export class McpAddresses {
                 url: status.url,
                 servesGateway: status.servesGateway,
                 funnel: status.funnel,
+                publicOrigins: status.publicUrls.map((url) => new URL(url).origin),
               }
-            : { dnsName: null, url: null, servesGateway: false, funnel: false },
+            : {
+                dnsName: null,
+                url: null,
+                servesGateway: false,
+                funnel: false,
+                publicOrigins: [],
+              },
         (error: unknown) => {
           log.warn(
             `Could not ask Tailscale on this computer for its name: ${error instanceof Error ? error.message : String(error)}`,
@@ -683,6 +716,7 @@ export class McpAddresses {
             url: this.hostLookup?.url ?? null,
             servesGateway: this.hostLookup?.servesGateway ?? false,
             funnel: this.hostLookup?.funnel ?? false,
+            publicOrigins: this.hostLookup?.publicOrigins ?? [],
           };
         },
       )

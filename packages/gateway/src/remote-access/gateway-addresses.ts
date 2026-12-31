@@ -33,6 +33,16 @@ export interface TailnetAddress {
   trusted: boolean;
 }
 
+/** Where Tailscale on this computer publishes the gateway. */
+export interface PublishedAddress {
+  origin: string;
+  /**
+   * The gateway's pages and device API answer the Internet there. Otherwise a
+   * device reaches them only while it is on the owner's Tailscale network.
+   */
+  internet: boolean;
+}
+
 export interface GatewayAddressesOptions {
   /** The addresses on the network the gateway's computer is on. */
   network: GatewayNetwork;
@@ -45,6 +55,8 @@ export interface GatewayAddressesOptions {
   >;
   /** Tailscale already on this computer, when the gateway listens on a port it can forward to. */
   hostTailscale?: Pick<HostTailscaleService, "status">;
+  /** Whether the owner lets the gateway's pages and device API answer requests through Funnel. */
+  apiAnswersInternet?: () => boolean;
   /** The addresses the owner declared publicly trusted, such as `gateway.publicBaseUrl`. */
   declared: () => readonly string[];
   /** The hosts the served certificate covers with a publicly trusted chain, at any port. */
@@ -77,12 +89,15 @@ export class GatewayAddresses {
   }
 
   /**
-   * The origin Tailscale on this computer forwards to the gateway, or null.
+   * The address Tailscale on this computer forwards to the gateway, or null.
    * Tailscale presents a publicly trusted certificate there, at that port
    * alone, whatever certificate the gateway serves itself.
    */
-  async published(): Promise<string | null> {
-    return this.serve ? this.serve.current() : null;
+  async published(): Promise<PublishedAddress | null> {
+    const served = await this.serve?.current();
+    if (!served) return null;
+    const internet = served.funnel && (this.options.apiAnswersInternet?.() ?? true);
+    return { origin: served.origin, internet };
   }
 
   /** The addresses the owner declared publicly trusted, as they wrote them. */
