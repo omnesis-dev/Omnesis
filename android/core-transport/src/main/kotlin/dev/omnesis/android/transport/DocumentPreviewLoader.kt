@@ -55,12 +55,12 @@ class DocumentPreviewLoader(
             .apply { cached?.etag?.let { header("If-None-Match", it) } }
             .get()
             .build()
-        val response = try {
-            http.client.newCall(request).await()
-        } catch (e: IOException) {
-            return cached?.data ?: throw GatewayException.Network(e)
-        }
         return withContext(Dispatchers.IO) {
+            val response = try {
+                http.client.newCall(request).await()
+            } catch (e: IOException) {
+                return@withContext cached?.data ?: throw GatewayException.Network(e)
+            }
             response.use {
                 when {
                     it.code == 304 && cached != null -> {

@@ -26,16 +26,21 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.time.Duration
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 @PublishedApi
 internal val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-/** Suspends until the OkHttp call completes; cancels the call on coroutine cancellation. */
+/**
+ * Suspends until the OkHttp call completes; cancels the call on coroutine cancellation.
+ *
+ * A reply that arrives as the caller goes away is closed here, since nobody else can. Closing can touch
+ * the socket, so call this from [Dispatchers.IO], and read the reply without leaving it.
+ */
 suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
-        override fun onResponse(call: Call, response: Response) = cont.resume(response)
+        override fun onResponse(call: Call, response: Response) =
+            cont.resume(response) { _, unread, _ -> unread.close() }
         override fun onFailure(call: Call, e: IOException) {
             if (cont.isActive) cont.resumeWithException(e)
         }
@@ -101,15 +106,14 @@ class GatewayHttp(
         val requestClient = if (!callClient.retryOnConnectionFailure && (readOnly || request.method in setOf("GET", "HEAD"))) {
             callClient.newBuilder().retryOnConnectionFailure(true).build()
         } else callClient
-        val response = try {
-            requestClient.newCall(request).await()
-        } catch (e: IOException) {
-            throw GatewayException.Network(e)
-        }
-        // Reading the response body is blocking I/O; the call resumes on the
-        // caller's dispatcher (often Main), so move the read to IO to avoid
-        // NetworkOnMainThreadException.
+        // Reading and closing a response is blocking I/O, and the caller's dispatcher is often Main.
+        // The wait is in here too: a cancellation between it and the read would leave the response open.
         return withContext(Dispatchers.IO) {
+            val response = try {
+                requestClient.newCall(request).await()
+            } catch (e: IOException) {
+                throw GatewayException.Network(e)
+            }
             response.use {
                 val body = try {
                     it.body?.string().orEmpty()
@@ -207,12 +211,12 @@ suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String, noStore
         .apply { if (noStore) header("Cache-Control", "no-store") }
         .get()
         .build()
-    val response = try {
-        client.newCall(request).await()
-    } catch (e: IOException) {
-        throw GatewayException.Network(e)
-    }
     return withContext(Dispatchers.IO) {
+        val response = try {
+            client.newCall(request).await()
+        } catch (e: IOException) {
+            throw GatewayException.Network(e)
+        }
         response.use {
             when {
                 it.isSuccessful -> it.body?.bytes() ?: ByteArray(0)
