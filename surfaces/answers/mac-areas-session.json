@@ -1,6 +1,0 @@
-{
-  "journeys": ["connection"],
-  "notNeeded": {
-    "linux-windows": "Already names what a direct session read; the Mac page now uses the same words."
-  }
-}

@@ -1,0 +1,8 @@
+{
+  "journeys": ["all"],
+  "notNeeded": {
+    "portal": "Filled buttons already have dark text on the light fills of the dark theme there; the iPhone app takes the same colours.",
+    "android": "Filled buttons already have dark text on the light fills of the dark theme there; the iPhone app takes the same colours.",
+    "desktop": "Filled buttons already have dark text on the light fills of the dark theme there; the iPhone app takes the same colours."
+  }
+}

@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/photos"],
-  "notNeeded": {
-    "android": "Only iCloud changes a photo's identifier after the photo is taken. The Android app names a photo by its MediaStore id, which it has from the start and which does not change."
-  }
-}

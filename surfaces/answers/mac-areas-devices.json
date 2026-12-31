@@ -1,7 +1,0 @@
-{
-  "journeys": ["devices"],
-  "notNeeded": {
-    "portal": "Forgetting a device already asks whether to keep or delete what it collected, and revoking says it keeps it. The Mac app and the Linux and Windows apps remove in one step, so they ask there.",
-    "phones": "Forgetting a device already asks whether to keep or delete what it collected, and revoking keeps it. The computers remove in one step, so they ask there."
-  }
-}

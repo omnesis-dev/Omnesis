@@ -1,7 +1,0 @@
-{
-  "journeys": ["assistants/policies"],
-  "notNeeded": {
-    "macos": "Already reads an open policy list or page again and offers Try Again.",
-    "linux-windows": "Already reads an open policy list or page again and offers Try Again."
-  }
-}
