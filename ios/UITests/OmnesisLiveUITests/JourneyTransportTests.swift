@@ -88,7 +88,9 @@ final class JourneyTransportProbeTests: XCTestCase {
         WithholdingGateway.reset(status: 503)
         try gateway().waitForTransport(budget: 30, attempt: 0.5)
         XCTAssertEqual(WithholdingGateway.requests, 1)
-        XCTAssertEqual(logged, [])
+        // A fresh test process can take seconds over its first request, so only the absence
+        // of a retried probe is asserted, not how long the one probe took.
+        XCTAssertFalse(logged.contains { $0.contains(" failed with ") }, "\(logged)")
     }
 
     func testPhasesSayHowFarTheRequestGot() {

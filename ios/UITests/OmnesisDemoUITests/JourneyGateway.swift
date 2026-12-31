@@ -283,6 +283,7 @@ struct JourneyGateway {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        let began = Date()
         let delegate = PinnedLeafDelegate(fingerprint: fingerprint)
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
@@ -301,14 +302,16 @@ struct JourneyGateway {
         task.resume()
         let finished = done.wait(timeout: .now() + timeout + 15) == .success
         if !finished { task.cancel() }
-        let elapsed = Date().timeIntervalSince(started)
+        let elapsed = Date().timeIntervalSince(began)
         // A timeout says nothing about how far the request got. The phases separate a
-        // simulator that never connected from a gateway that never answered (#2355).
+        // simulator that never connected from a gateway that never answered, and `setup`
+        // the time this process took to create the session and the task at all (#2355).
         var failure: NSError?
         if finished, case .failure(let error)? = outcome { failure = error as NSError }
         if logPhases || !finished || failure != nil || elapsed >= 5 {
             let ending = !finished ? "had no completion" : failure.map { "failed with \($0.domain) \($0.code)" } ?? "answered"
-            log("\(method) \(path) \(ending) after \(String(format: "%.2f", elapsed)) s: \(delegate.phases(within: 2))")
+            let setup = String(format: "%.2f", started.timeIntervalSince(began))
+            log("\(method) \(path) \(ending) after \(String(format: "%.2f", elapsed)) s: setup=\(setup)s \(delegate.phases(within: 2))")
         }
         guard finished, let outcome else {
             throw JourneyGatewayError.timedOut(path)
