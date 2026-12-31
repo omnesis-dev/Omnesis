@@ -199,6 +199,22 @@ final class DesktopGalleryBackupsTests: XCTestCase {
         }
     }
 
+    /// The copies are on this Mac, so they are there while its library is closed.
+    func testRecoveryCopiesWithoutALibrary() async throws {
+        var service: DesktopGalleryService?
+        try await DesktopGallery.photograph("gallery-settings-recovery-copies-closed") {
+            let open = try await DesktopGalleryService(["recoveryCopies": .result(Self.copies())])
+            service = open
+            let library = try await DesktopGalleryLibrary(Self.answers(), bridge: open.bridge)
+            library.store.api = nil
+            return library.settings(.backups, service: open)
+        } prepare: { page in
+            try await page.press(titled: "Recovery copies")
+            try await page.shows("Omnesis 1.1.0")
+            XCTAssertTrue(try XCTUnwrap(service).received("recoveryCopies"))
+        }
+    }
+
     func testReadingTheCopiesAgain() async {
         var answer: String?
         let flow = DesktopRecoveryCopiesFlow { _, _ in

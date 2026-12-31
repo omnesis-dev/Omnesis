@@ -3,6 +3,7 @@
 
 import DesktopCore
 import Foundation
+import Omnesis
 @testable import OmnesisDesktop
 import XCTest
 
@@ -245,6 +246,61 @@ final class DesktopArtifactDownloadTests: XCTestCase {
         XCTAssertEqual(committed.committedCopy?.destination, destination)
         XCTAssertEqual(try Data(contentsOf: destination), ArtifactFixtureProtocol.bytes)
         XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
+    }
+
+    /// An export, and a library that asks for the owner's passkey before it hands over a readable copy.
+    private func readable() throws -> (PortalFixture, DesktopArtifact, URL) {
+        let ceremony = String(repeating: "c", count: 43), hash = String(repeating: "0", count: 64)
+        let fixture = try PortalFixture { request in
+            switch request.url?.path {
+            case "/admin/step-up/page":
+                return .json(#"{"ceremony":"\#(ceremony)","page":"https://library.example.com/portal/step-up#\#(ceremony)","expiresAt":1}"#)
+            case "/admin/step-up/page/result":
+                return .json(#"{"stepUpId":"invented-step-up","expiresAt":1}"#)
+            case let path? where path.hasSuffix("/readable-download"):
+                if request.value(forHTTPHeaderField: "X-Omnesis-Step-Up") == "invented-step-up" { return .archive(Data(count: 1024)) }
+                return .status(428, #"""
+                {"code":"STEP_UP_REQUIRED","error":"Confirm it is you.",
+                 "detail":{"method":"POST","path":"\#(path)","bodySha256":"\#(hash)","options":"/admin/step-up/options"}}
+                """#)
+            default: return .status(404)
+            }
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("omnesis-readable-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock {
+            fixture.cleanup()
+            try? FileManager.default.removeItem(at: root)
+        }
+        let export = try JSONDecoder().decode(DesktopArtifact.self, from: Data(
+            #"{"id":"\#(String(repeating: "a", count: 64))","kind":"export","createdAt":"2030-01-01T00:00:00.000Z","bytes":1024,"encrypted":true,"protection":"encrypted-payloads"}"#
+                .utf8
+        ))
+        return (fixture, export, root.appendingPathComponent("export.tar"))
+    }
+
+    func testAReadableCopyIsSavedOnceTheOwnerConfirmsIt() async throws {
+        let (fixture, export, destination) = try readable()
+        let downloader = DesktopArtifactDownloader { page, scheme in
+            try XCTUnwrap(URL(string: "\(scheme)://done?ceremony=\(XCTUnwrap(page.fragment))"))
+        }
+        try await downloader.save(export, api: fixture.api, destination: destination, readableExport: true) { _ in }
+        XCTAssertEqual(try Data(contentsOf: destination), Data(count: 1024))
+    }
+
+    func testAReadableCopyTheOwnerDoesNotConfirmIsNotSaved() async throws {
+        let (fixture, export, destination) = try readable()
+        let downloader = DesktopArtifactDownloader { _, _ in throw GatewayStepUpError.cancelled }
+        do {
+            try await downloader.save(export, api: fixture.api, destination: destination, readableExport: true) { _ in }
+            XCTFail("A copy nobody confirmed must not be saved")
+        } catch {
+            XCTAssertEqual(
+                DesktopStepUpMessage.readableCopy(error),
+                "Your passkey is needed to save a readable copy. Try again to confirm it’s you."
+            )
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
     func testDownloadDelegateRefusesRedirectWithoutForwardingCredential() throws {

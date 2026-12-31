@@ -4,7 +4,7 @@
 import AppKit
 import DesktopCore
 import Foundation
-import Omnesis
+@testable import Omnesis
 @testable import OmnesisDesktop
 import SwiftUI
 import XCTest
@@ -126,6 +126,16 @@ private final class DesktopChatScrollObservationCapture: @unchecked Sendable {
 
 @MainActor
 final class DesktopAskStateTests: XCTestCase {
+    func testCopyKeepsTheParagraphsOfAnAnswerAndIsNotOfferedWithoutWords() {
+        func answer(_ parts: [AgentPart]) -> AgentAssistantTurn {
+            AgentAssistantTurn(id: "answer", parts: parts, stopReason: "end_turn")
+        }
+        XCTAssertEqual(answer([.text("Two drafts are late.\n"), .thinking("Looking"), .text("Maya has both.")]).copyText,
+                       "Two drafts are late.\n\nMaya has both.")
+        XCTAssertNil(answer([.thinking("Looking"), .text(" \n")]).copyText)
+        XCTAssertNil(answer([]).copyText)
+    }
+
     /// How long a state wait may take before it fails. Every wait returns as soon as its state holds, so this only
     /// bounds a failure; it is generous because hosted Intel runners lay out several times slower.
     private static let stateDeadline: Duration = .seconds(15)

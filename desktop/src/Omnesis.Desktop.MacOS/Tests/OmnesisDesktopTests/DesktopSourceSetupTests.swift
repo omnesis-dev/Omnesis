@@ -1271,6 +1271,61 @@ final class DesktopSourceSetupTests: XCTestCase {
         XCTAssertTrue(flow.keptPausedAfterMove)
     }
 
+    func testSigningInAgainAsksForNothingTheSourceAlreadyHas() async throws {
+        let fixture = try fixture { request in
+            switch request.url?.path {
+            case "/admin/sources":
+                return #"{"items":[{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local","members":["local"]}]}"#
+            case "/admin/auth-flows": return #"{"flowId":"flow-1"}"#
+            case "/admin/auth-flows/flow-1": return #"{"state":"completed"}"#
+            default: return "{}"
+            }
+        }
+        defer { fixture.close() }
+        let flow = try DesktopSourceFlow(
+            descriptor: basicDescriptor(extra: #","params":[{"name":"server","label":"Server","type":"string","required":true}]"#),
+            api: fixture.api, accountId: "example-account", hostId: "local", repairSourceId: "fixture-source"
+        )
+        XCTAssertTrue(flow.askedParams.isEmpty)
+        await flow.begin()
+        XCTAssertEqual(flow.fieldProblems, [:])
+        XCTAssertTrue(fixture.script.requests.contains { $0.httpMethod == "POST" && $0.url?.path == "/admin/auth-flows" })
+        await flow.cancel()
+    }
+
+    func testAMoveAsksOnlyForWhatTheNewComputerKeepsAndLeavesTheOtherSettingsAlone() async throws {
+        let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"other","multiDeviceMode":"exclusive","config":{"params":{"depth":"4"}}}"#
+        let revision = String(repeating: "a", count: 64)
+        let sent = Locked<[String: Any]?>(nil)
+        let fixture = try fixture { request in
+            if request.httpMethod == "PATCH" {
+                let body = try Self.body(request)
+                sent.withLock { $0 = body }
+                return "{}"
+            }
+            return request.url?.path == "/admin/sources" ? #"{"items":[\#(source)]}"# : #"{"source":\#(source),"revision":"\#(revision)"}"#
+        }
+        defer { fixture.close() }
+        let descriptor = try basicDescriptor(
+            extra: #","params":[{"name":"depth","label":"Depth","type":"string","required":true},{"name":"folder","label":"Folder","type":"string","scope":"member"}]"#
+        )
+        let flow = try DesktopSourceFlow(
+            descriptor: descriptor, api: fixture.api, movingSource: decode(DesktopSource.self, source)
+        )
+        XCTAssertEqual(flow.askedParams.map(\.name), ["folder"])
+        flow.accounts = ["example-account"]
+        flow.selectedAccounts = ["example-account"]
+        flow.params = ["folder": "/fictional/library"]
+        await flow.add()
+        XCTAssertNotNil(flow.pendingMove)
+        await flow.confirmMove()
+        XCTAssertNil(flow.error)
+        let body = try XCTUnwrap(sent.withLock { $0 })
+        XCTAssertEqual(body["deviceId"] as? String, "local")
+        XCTAssertNil(body["config"], "What the source has for every computer is not sent, so it cannot be emptied")
+        XCTAssertEqual((body["memberConfig"] as? [String: Any])?["params"] as? [String: String], ["folder": "/fictional/library"])
+    }
+
     func testSettingsWithoutARevisionNeverEnableUnsafeWrites() async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"local","config":{}}"#
         let fixture = try fixture { request in

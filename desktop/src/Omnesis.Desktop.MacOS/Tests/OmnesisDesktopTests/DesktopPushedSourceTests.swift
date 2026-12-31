@@ -87,6 +87,17 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(menu.detachable, ["local", "studio"])
     }
 
+    func testAComputerThatMustConnectAgainIsNotOffered() throws {
+        let devices = try decode([DesktopDevice].self, #"""
+        [{"id":"local","name":"local","kind":"collector","online":true},
+         {"id":"spare","name":"spare","kind":"collector","online":true,"needsPairing":true}]
+        """#)
+        let menu = try DesktopSourceMenu(
+            source: source(#""members":["local"],"multiDeviceMode":"replicated","joinCandidates":["spare"]"#), devices: devices, descriptor: nil
+        )
+        XCTAssertEqual(menu.joinCandidates, [])
+    }
+
     func testSourceThatOneComputerOwnsOffersNoSharing() throws {
         let menu = try DesktopSourceMenu(
             source: source(#""members":["local"],"joinCandidates":["spare"]"#),

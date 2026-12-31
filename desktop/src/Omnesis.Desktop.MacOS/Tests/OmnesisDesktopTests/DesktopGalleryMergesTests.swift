@@ -70,6 +70,28 @@ final class DesktopGalleryMergesTests: XCTestCase {
         }
     }
 
+    /// Groups may wait on a later page, after one that shows none or whose groups are all decided.
+    func testNothingLeftToShowReadsTheNextPage() async throws {
+        let list = "GET /people/merge-candidates", second = list + "?status=pending&clusterLimit=25&cursor=second"
+        let later = People.suggestion().replacingOccurrences(of: #""k1""#, with: #""k2""#).replacingOccurrences(of: #""c1""#, with: #""c3""#)
+        for first in [[], [People.suggestion()]] {
+            let library = try await DesktopGalleryLibrary(People.duplicates().merging([
+                list: People.page(first, next: "second", extra: #","counts":{"pending":2,"accepted":0,"denied":0}"#),
+                second: People.page([later]),
+            ]) { $1 })
+            let context = try XCTUnwrap(library.store.apiContext)
+            let model = DesktopMergeCandidatesModel()
+            await model.load(status: .pending, query: "", context: context)
+            if let cluster = model.clusters.first, !first.isEmpty {
+                XCTAssertEqual(cluster.id, "k1")
+                try await model.decide(cluster, same: true, status: .pending, query: "", context: context)
+            }
+            XCTAssertEqual(model.clusters.map(\.id), ["k2"])
+            XCTAssertNil(model.failure)
+            XCTAssertFalse(model.hasMore)
+        }
+    }
+
     // MARK: Merge decisions
 
     private func decisions(
