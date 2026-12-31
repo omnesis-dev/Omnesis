@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 
-import { WatchStateStore } from "@omnesis/watch";
+import { Ontology, validateWatch, WatchStateStore } from "@omnesis/watch";
 import { runSchemaSetup } from "../data/schema.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { WatchDefinitionStore } from "./definitions.js";
@@ -30,6 +30,7 @@ import { watchPauses } from "./pause.js";
 import { WatchEngineHost } from "./engine-host.js";
 import { buildOntologySnapshot } from "./ontology.js";
 import { WatchJournalStore } from "./store.js";
+import { watchSurfaceReading } from "./surface.js";
 import { journalDocumentHistories, type JournalHistoryReader } from "./journal-document.js";
 import { WatchTraceStore } from "./traces.js";
 import { WriteLease } from "./write-lease.js";
@@ -199,6 +200,33 @@ function addWatch(dsl: unknown, fromSeq: number, id = "w-1"): void {
     fromSeq,
     note: null,
   });
+}
+
+/**
+ * Store a watch the way adding one does: validated against the ontology as it
+ * stands, with the surface that validation read recorded beside it.
+ */
+async function addWatchAsTheRouteDoes(dsl: unknown): Promise<void> {
+  const snapshot = await buildOntologySnapshot({
+    db,
+    analyticsDb: null,
+    semanticallyIndexed: () => true,
+  });
+  const reading = watchSurfaceReading(dsl, Ontology.parse(snapshot));
+  expect(validateWatch(dsl, reading).valid, "the fixture watch does not validate").toBe(true);
+  definitions.put(
+    {
+      id: "w-1",
+      name: (dsl as { watch: { name: string } }).watch.name,
+      status: "active",
+      dsl,
+      addedAt: at(1),
+      fromSeq: 0,
+      note: null,
+      referenceDigest: reading.digest(),
+    },
+    { digest: reading.digest(), entries: reading.surfaceEntries() },
+  );
 }
 
 beforeEach(() => {
@@ -567,6 +595,56 @@ describe("a watch the install has moved out from under", () => {
     // it moved" are the same status and the same cause, and send an operator
     // to different places.
     expect(definitions.get("w-1")?.note).toContain("never recorded");
+  });
+
+  it("re-stamps a watch stored with the surface it was added against, before any pass", async () => {
+    // How a watch is added: validated against the ontology as it stands and
+    // stored with what that validation read. The install's shape can grow in
+    // the moments before the runtime's first pass over it — a source
+    // declaring itself while the watch is being added — and that growth must
+    // be told apart from a change under the watch, not held as unproven.
+    const before = await fingerprint();
+    await addWatchAsTheRouteDoes(fromAlice(before));
+    db.prepare(
+      `INSERT INTO source_document_profiles (source_type, profile_json, published_at)
+       VALUES ('fictional-ledger', ?, 1)`,
+    ).run(
+      JSON.stringify({ documentTypes: ["receipt"], personRoles: ["sender"], metadataFields: [] }),
+    );
+    const after = await fingerprint();
+    expect(after, "the fixture did not move the fingerprint").not.toBe(before);
+
+    journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "one")] });
+    const result = await host().evaluate();
+
+    expect(result.paused, "growth elsewhere held a watch added a moment before").toBe(0);
+    expect(result.firings).toBe(1);
+    expect(definitions.get("w-1")).toMatchObject({ status: "active", note: null });
+    const stored = definitions.get("w-1")!.dsl as { watch: { ontology_fingerprint: string } };
+    expect(stored.watch.ontology_fingerprint).toBe(after);
+  });
+
+  it("still holds a watch added against a surface that then moved under it", async () => {
+    // The same record is what keeps the guard: a profile change to the source
+    // the watch reads, landing before its first pass, holds it for review.
+    await addWatchAsTheRouteDoes(fromAlice(await fingerprint()));
+    db.prepare(
+      "UPDATE source_document_profiles SET profile_json = ? WHERE source_type = 'gmail'",
+    ).run(
+      JSON.stringify({
+        documentTypes: ["email"],
+        personRoles: ["sender", "recipient"],
+        metadataFields: [{ path: "extra.label", type: "string", description: "label" }],
+      }),
+    );
+
+    journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "one")] });
+    const result = await host().evaluate();
+
+    expect(result.paused).toBe(1);
+    expect(definitions.get("w-1")?.status).toBe("paused");
+    expect(definitions.get("w-1")?.note).toContain("the ontology it reads has changed");
+    expect(definitions.get("w-1")?.note).not.toContain("never recorded");
   });
 });
 
