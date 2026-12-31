@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -672,6 +673,50 @@ class PhotosSyncCoordinatorTest {
         assertEquals(requests.size + 2, server.requestCount)
         assertEquals(1, settings.pushRefusals.openRun?.count)
         assertTrue(settings.pushRefusals.skipped.isEmpty())
+    }
+
+    @Test
+    fun `a pass that is cut short keeps the pages it already sent`() = runTest {
+        repeat(25) { insertImage(1_000L + it) }
+        val settings = enabledSettings().apply { lastReconcileAt = fixedClock() }
+        enqueueOk("""{"lastSyncedAt":"2026-07-05T12:00:00Z"}""")
+        repeat(2) {
+            enqueueOk("""{"ingested":10,"rejected":[]}""")
+            enqueueOk()
+        }
+        server.enqueue(MockResponse().setResponseCode(503))
+
+        val cut = coordinator(settings).syncNow()
+
+        assertEquals(true, (cut as PhotosSyncCoordinator.SyncResult.Failed).retryable)
+        val saved = persistedCursors()
+        assertEquals(listOf(1_009L, 1_019L), saved.map { it["lastAssetDateAddedSec"]!!.jsonPrimitive.long })
+val totals = progressReports().filter { it["phase"]!!.jsonPrimitive.content == "analysing" }.map { it["total"]!!.jsonPrimitive.long }
+        assertEquals("every page counts against the whole library", setOf(25L), totals.toSet())
+
+        val analysed = mutableListOf<AnalysisTier>()
+        enqueueOk("""{"cursor":${saved.last()},"lastSyncedAt":"2026-07-05T12:00:00Z"}""")
+        enqueueOk("""{"ingested":5,"rejected":[]}""")
+        enqueueOk()
+
+        assertEquals(PhotosSyncCoordinator.SyncResult.Success(5), coordinator(settings, analysisCalls = analysed).syncNow())
+        assertEquals("only the photos after the last page sent are analysed again", 5, analysed.size)
+    }
+
+    @Test
+    fun `a pass ends after its share of a large library`() = runTest {
+        repeat(PhotosSyncCoordinator.PASS_LIMIT + 5) { insertImage(1_000L + it) }
+        val settings = enabledSettings().apply { lastReconcileAt = fixedClock() }
+        enqueueOk("""{"lastSyncedAt":"2026-07-05T12:00:00Z"}""")
+        repeat(PhotosSyncCoordinator.PASS_LIMIT / PhotosSource.PAGE_LIMIT) {
+            enqueueOk("""{"ingested":10,"rejected":[]}""")
+            enqueueOk()
+        }
+
+        val result = coordinator(settings).syncNow()
+
+        assertEquals(PhotosSyncCoordinator.SyncResult.Success(PhotosSyncCoordinator.PASS_LIMIT), result)
+        assertEquals("SCREENSHOTS", persistedCursors().last()["phase"]!!.jsonPrimitive.content)
     }
 
     @Test
