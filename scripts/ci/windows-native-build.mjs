@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join, win32 } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { bootstrapWindowsPlatform } from "../lib/bootstrap-platform.mjs";
+import { installNodeHeaders } from "./node-headers.mjs";
 
 /** How often a running step says it is still running, and how long since it last wrote to stderr. */
 export const BUILD_HEARTBEAT_MS = 30_000;
@@ -189,16 +189,6 @@ export function windowsProcessTree(root, env = process.env) {
   });
 }
 
-/**
- * How many times header preparation runs `node-gyp install`. The headers come
- * from nodejs.org, and a download that ends early makes node-gyp exit partway
- * through extraction ("Completion callback never invoked!"), so a failed
- * install is retried from an empty directory before the build gives up.
- */
-export const HEADER_INSTALL_ATTEMPTS = 3;
-/** The pause before installing the headers again. */
-export const HEADER_INSTALL_RETRY_DELAY_MS = 5_000;
-
 /** The caller owns scratch until every operation using these headers positively joins. */
 export async function prepareWindowsNodeBuild({
   scratch,
@@ -212,7 +202,7 @@ export async function prepareWindowsNodeBuild({
   npmEntry,
   headersComplete,
   gypEntry,
-  retryDelayMs = HEADER_INSTALL_RETRY_DELAY_MS,
+  retryDelayMs,
   report = (line) => process.stderr.write(`${line}\n`),
 }) {
   signal?.throwIfAborted();
@@ -226,51 +216,19 @@ export async function prepareWindowsNodeBuild({
     )
       delete childEnv[key];
   }
-  const devdir = join(scratch, "headers");
-  const headers = join(devdir, version);
   const options = { cwd, env: childEnv, signal, timeoutMs: 180_000, completion: "root" };
-  // A thrown failure (a timeout, an abort, an unconfirmed cleanup) is not
-  // retried: only an install that ended on its own leaves nothing still
-  // writing into the directory that the next attempt starts from.
-  for (let attempt = 1; ; attempt++) {
-    signal?.throwIfAborted();
-    const code = await run(
-      // Verbose logging names each file as the headers tarball is extracted, so
-      // a slow or stalled extraction shows how far it got and when.
-      [
-        nodeGyp,
-        "install",
-        version,
-        `--devdir=${devdir}`,
-        `--arch=${arch}`,
-        "--ensure",
-        "--loglevel=verbose",
-      ],
-      options,
-    );
-    const outcome =
-      code !== 0
-        ? `exited with code ${code}`
-        : (await headersComplete(headers, version, "win32", arch))
-          ? undefined
-          : "left incomplete headers";
-    if (outcome === undefined) break;
-    report(
-      `[windows-native-build] node-gyp install attempt ${attempt} of ${HEADER_INSTALL_ATTEMPTS} ${outcome}`,
-    );
-    // `--ensure` accepts whatever an earlier attempt left behind, so every
-    // attempt after a failure starts from an empty directory.
-    await removeScratch(devdir);
-    if (attempt >= HEADER_INSTALL_ATTEMPTS)
-      throw new Error(
-        `Could not prepare complete headers for the running Node version and architecture after ${HEADER_INSTALL_ATTEMPTS} attempts`,
-      );
-    if (retryDelayMs > 0) await delay(retryDelayMs, undefined, { signal });
-  }
-  for (const configuration of ["Release", "Debug"]) {
-    await mkdir(join(headers, configuration), { recursive: true });
-    await copyFile(join(headers, arch, "node.lib"), join(headers, configuration, "node.lib"));
-  }
+  const headers = await installNodeHeaders({
+    nodeGyp,
+    devdir: join(scratch, "headers"),
+    version,
+    platform: "win32",
+    arch,
+    run,
+    options,
+    headersComplete,
+    retryDelayMs,
+    report: (line) => report(`[windows-native-build] ${line}`),
+  });
   childEnv.npm_package_config_node_gyp_arch = arch;
   childEnv.npm_package_config_node_gyp_target = version;
   childEnv.npm_package_config_node_gyp_nodedir = headers;

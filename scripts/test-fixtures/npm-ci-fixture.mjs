@@ -13,6 +13,7 @@ export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
   if (clean) {
     for (const file of [
       "scripts/ci/npm-ci.mjs",
+      "scripts/ci/node-headers.mjs",
       "scripts/lib/bootstrap-platform.mjs",
       "scripts/lib/check-process-runtime.mjs",
       "packages/core/src/parent-shutdown.ts",
