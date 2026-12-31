@@ -340,6 +340,14 @@ final class FindingThingsTests: XCTestCase {
         XCTAssertEqual(session.requests.count, 1)
     }
 
+    func testPeopleOnMoreResultsThanOneRequestTakes() async throws {
+        _ = try await client(#"{"docs":{}}"#).documentPeople(ids: (0 ..< 210).map { "d\($0)" })
+        let asked = try session.requests.map {
+            try JSONDecoder().decode([String: [String]].self, from: XCTUnwrap($0.httpBody))["ids"]?.count
+        }
+        XCTAssertEqual(asked, [200, 10])
+    }
+
     func testPeopleFillFourPlacesAndTheLastCountsTheRest() {
         func people(_ ids: [String], total: Int? = nil) -> DocumentPeople {
             DocumentPeople(people: ids.map { .init(personId: $0, canonicalName: $0, isSelf: nil) }, total: total)

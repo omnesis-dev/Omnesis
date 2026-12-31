@@ -2107,6 +2107,14 @@
     <string name="search_pictures_show_only">Mostrar só imagens</string>
     <string name="search_pictures_only">Mostrando só imagens</string>
     <string name="search_pictures_show_all">Mostrar todos os resultados</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s resultado</item>
+        <item quantity="other">%1$s resultados</item>
+    </plurals>
+    <string name="search_results_first">Primeiros %1$s resultados</string>
+    <string name="search_results_loading_more">Carregando mais resultados…</string>
+    <string name="search_results_more_failed">Não foi possível carregar mais resultados.</string>
+    <string name="search_owner_unknown">O Omnesis ainda não sabe qual pessoa é você. Informe em Pessoas.</string>
     <string name="source_admin_details">Detalhes</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Se, no momento da execução, cada dispositivo mantiver os próprios dados, o que este dispositivo enviou será excluído.</string>
@@ -2623,4 +2631,13 @@
     <string name="agent_failure_timeout">Seu modelo de IA demorou demais para responder. Tente de novo ou escolha outro modelo.</string>
     <string name="agent_failure_connection_cut">A conexão com seu modelo de IA foi interrompida. Pergunte de novo.</string>
     <string name="agent_failure_other">O Omnesis não conseguiu terminar esta resposta. Pergunte de novo.</string>
+    <string name="outside_ai_title">Usar serviços de IA fora do computador da sua biblioteca</string>
+    <string name="outside_ai_on">Os serviços que você escolheu recebem o que precisam para o trabalho.</string>
+    <string name="outside_ai_off">Nada é enviado a um serviço de IA. O trabalho que precisa de um é ignorado.</string>
+    <string name="outside_ai_section">Serviços de IA externos</string>
+    <string name="outside_ai_footer">A busca funciona sem nenhum serviço de IA.</string>
+    <string name="outside_ai_confirm_title">Enviar informações a serviços de IA?</string>
+    <string name="outside_ai_confirm_message">Os serviços de IA que você escolheu receberão da sua biblioteca o que precisam para o trabalho.</string>
+    <string name="outside_ai_allow">Permitir</string>
+    <string name="outside_ai_save_failed">O Omnesis não conseguiu salvar esta escolha. Tente novamente.</string>
 </resources>

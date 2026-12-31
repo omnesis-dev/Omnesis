@@ -21,6 +21,16 @@ struct SearchFacets: Equatable {
         sources = Self.counts(results.map(\.sourceId))
     }
 
+    private init(types: [SearchFacet], sources: [SearchFacet]) {
+        self.types = types
+        self.sources = sources
+    }
+
+    /// These counts, without a line that `first` had too little to show.
+    func keepingLines(of first: SearchFacets) -> SearchFacets {
+        SearchFacets(types: first.types.count > 1 ? types : [], sources: first.sources.count > 1 ? sources : [])
+    }
+
     /// Equal counts keep the order the results came in.
     private static func counts(_ values: [String]) -> [SearchFacet] {
         var order: [String] = []

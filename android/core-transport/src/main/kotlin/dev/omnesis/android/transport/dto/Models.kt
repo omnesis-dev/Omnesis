@@ -222,8 +222,9 @@ data class InferenceOverview(
     /**
      * Whether the gateway may send inference content off its host. Off, a
      * backend whose URL is not on the host needs the operator's consent first.
+     * Null when the gateway does not say.
      */
-    val allowRemoteInference: Boolean = false,
+    val allowRemoteInference: Boolean? = null,
     /** The TypeSafe endpoint the Decision model would use; absent on older gateways. */
     val typesafe: TypeSafeEndpointStatus? = null,
     /** Models that ship with the gateway's operating system; empty off macOS and on older gateways. */
@@ -401,6 +402,8 @@ data class ResolvedAssignment(
     val backendKey: String? = null,
     /** Whether an API key is configured (a backend's decision API, or TypeSafe). */
     val hasApiKey: Boolean? = null,
+    /** Whether the endpoint is on the gateway's computer; null when the gateway does not say. */
+    val onHost: Boolean? = null,
 )
 
 /**

@@ -2107,6 +2107,14 @@
     <string name="search_pictures_show_only">Show only pictures</string>
     <string name="search_pictures_only">Showing only pictures</string>
     <string name="search_pictures_show_all">Show all results</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s result</item>
+        <item quantity="other">%1$s results</item>
+    </plurals>
+    <string name="search_results_first">First %1$s results</string>
+    <string name="search_results_loading_more">Loading more results…</string>
+    <string name="search_results_more_failed">More results could not be loaded.</string>
+    <string name="search_owner_unknown">Omnesis doesn’t know which person is you yet. Tell it in People.</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">If each device keeps its own data by the time this runs, what this device sent is deleted.</string>
@@ -2622,4 +2630,13 @@
     <string name="agent_failure_timeout">Your AI model took too long to answer. Try again, or choose another model.</string>
     <string name="agent_failure_connection_cut">The connection to your AI model was cut off. Try asking again.</string>
     <string name="agent_failure_other">Omnesis couldn’t finish this answer. Try asking again.</string>
+    <string name="outside_ai_title">Use AI services outside your library’s computer</string>
+    <string name="outside_ai_on">The services you chose receive what their work needs.</string>
+    <string name="outside_ai_off">Nothing is sent to an AI service. Work that needs one is skipped.</string>
+    <string name="outside_ai_section">External AI services</string>
+    <string name="outside_ai_footer">Search works without any AI service.</string>
+    <string name="outside_ai_confirm_title">Send information to AI services?</string>
+    <string name="outside_ai_confirm_message">The AI services you chose will receive what their work needs from your library.</string>
+    <string name="outside_ai_allow">Allow</string>
+    <string name="outside_ai_save_failed">Omnesis couldn’t save this choice. Try again.</string>
 </resources>

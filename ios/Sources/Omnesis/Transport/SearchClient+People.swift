@@ -29,13 +29,17 @@ extension SearchClient {
     /// by document id. Documents with nobody on them may be left out.
     func documentPeople(ids: [String]) async throws -> [String: DocumentPeople] {
         struct Wrap: Decodable { let docs: [String: DocumentPeople]? }
-        guard !ids.isEmpty else { return [:] }
-        let (data, _) = try await dispatch(
-            method: "POST",
-            path: "/documents/people-bulk",
-            body: encoder.encode(["ids": ids])
-        )
-        return try decodeOrThrow(Wrap.self, from: data).docs ?? [:]
+        var found: [String: DocumentPeople] = [:]
+        // The gateway takes 200 documents a request.
+        for start in stride(from: 0, to: ids.count, by: 200) {
+            let (data, _) = try await dispatch(
+                method: "POST",
+                path: "/documents/people-bulk",
+                body: encoder.encode(["ids": Array(ids[start ..< min(start + 200, ids.count)])])
+            )
+            try found.merge(decodeOrThrow(Wrap.self, from: data).docs ?? [:]) { _, latest in latest }
+        }
+        return found
     }
 
     // MARK: - Merge rules

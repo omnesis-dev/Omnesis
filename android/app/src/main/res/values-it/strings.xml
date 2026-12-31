@@ -2097,6 +2097,14 @@
     <string name="search_pictures_show_only">Mostra solo le immagini</string>
     <string name="search_pictures_only">Sono mostrate solo le immagini</string>
     <string name="search_pictures_show_all">Mostra tutti i risultati</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s risultato</item>
+        <item quantity="other">%1$s risultati</item>
+    </plurals>
+    <string name="search_results_first">Primi %1$s risultati</string>
+    <string name="search_results_loading_more">Caricamento di altri risultati…</string>
+    <string name="search_results_more_failed">Impossibile caricare altri risultati.</string>
+    <string name="search_owner_unknown">Omnesis non sa ancora quale persona sei. Indicalo in Persone.</string>
     <string name="source_admin_details">Dettagli</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Se al momento dell’operazione ogni dispositivo ha dati propri, ciò che questo dispositivo ha inviato viene eliminato.</string>
@@ -2613,4 +2621,13 @@
     <string name="agent_failure_timeout">Il tuo modello di IA ha impiegato troppo tempo a rispondere. Riprova o scegli un altro modello.</string>
     <string name="agent_failure_connection_cut">La connessione al tuo modello di IA si è interrotta. Ripeti la domanda.</string>
     <string name="agent_failure_other">Omnesis non è riuscito a completare questa risposta. Ripeti la domanda.</string>
+    <string name="outside_ai_title">Usa servizi di IA esterni al computer della tua libreria</string>
+    <string name="outside_ai_on">I servizi che hai scelto ricevono ciò che serve al loro lavoro.</string>
+    <string name="outside_ai_off">Non viene inviato nulla a un servizio di IA. Il lavoro che ne richiede uno viene saltato.</string>
+    <string name="outside_ai_section">Servizi di IA esterni</string>
+    <string name="outside_ai_footer">La ricerca funziona senza alcun servizio di IA.</string>
+    <string name="outside_ai_confirm_title">Inviare informazioni a servizi di IA?</string>
+    <string name="outside_ai_confirm_message">I servizi di IA che hai scelto riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
+    <string name="outside_ai_allow">Consenti</string>
+    <string name="outside_ai_save_failed">Omnesis non è riuscito a salvare questa scelta. Riprova.</string>
 </resources>

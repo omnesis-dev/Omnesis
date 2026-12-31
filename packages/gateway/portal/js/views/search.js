@@ -5,7 +5,7 @@ import { html } from "htm/preact";
 import { sourceTypeOf } from "../lib/source-id.js";
 import { sourceIsExperimental, sourceLabel } from "../lib/format.js";
 import { buildSourceChips } from "../lib/search-source-filter.js";
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "preact/hooks";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "preact/hooks";
 import {
   search,
   getSearchReadiness,
@@ -18,6 +18,7 @@ import {
 } from "../api.js";
 import { SearchSourcePicker } from "../components/search-source-picker.js";
 import { Loading } from "../components/loading.js";
+import { LoadMore } from "../components/load-more.js";
 import { ResultCard } from "../components/result-card.js";
 import { ImageMatchBar } from "../components/image-match-bar.js";
 import { FacetPanel } from "../components/facets.js";
@@ -27,6 +28,7 @@ import { IndexerWarmingCard } from "../components/indexer-warming-card.js";
 import { STORAGE_PREFIXES } from "../lib/storage.js";
 import { t, tRich } from "../lib/i18n.js";
 import { replaceUrl } from "../lib/router.js";
+import { addingResults, firstLimit, nextLimit, ownerUnknown, searchComplete } from "../lib/search-paging.js";
 import { SearchProvenance } from "../components/search-provenance.js";
 import { provenanceForResults, provenancePanels, provenanceDocumentIds, graphContextNotice } from "../lib/search-provenance.js";
 
@@ -63,9 +65,6 @@ function loadSearchCache() {
   }
 }
 
-/** The most picture matches the gateway counts, so all of them fit one page. */
-const MOST_IMAGE_MATCHES = 50;
-
 function clearSearchCache() {
   sessionStorage.removeItem(SEARCH_CACHE_KEY);
 }
@@ -99,13 +98,19 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
   const [response, setResponse] = useState(cached?.response || null);
   // Whether the results shown are the picture matches alone.
   const [imagesOnly, setImagesOnly] = useState(cached?.imagesOnly || false);
+  // Whether the gateway has no more results than those shown.
+  const [complete, setComplete] = useState(
+    () => cached?.complete ?? searchComplete(cached?.results ?? [], firstLimit(cached?.imagesOnly)),
+  );
+  // Asking for more of the same results: "idle", "loading" or "failed".
+  const [more, setMore] = useState("idle");
   const [peopleByDoc, setPeopleByDoc] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [completedQuery, setCompletedQuery] = useState(
     typeof cached?.response?.query?.original === "string" ? cached.response.query.original : null,
   );
-  const [provenanceByDoc, setProvenanceByDoc] = useState({});
+  const [agentContext, setAgentContext] = useState(null);
   const [contextDocuments, setContextDocuments] = useState({});
   const [contextNotice, setContextNotice] = useState(null);
   const searchSequence = useRef(0);
@@ -129,10 +134,10 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
   const inputRef = useRef(null);
 
   // The unmount snapshot reads the latest committed search state.
-  const stateRef = useRef({ query, verbose, results, response, imagesOnly });
+  const stateRef = useRef({ query, verbose, results, response, imagesOnly, complete });
   useLayoutEffect(() => {
-    stateRef.current = { query, verbose, results, response, imagesOnly };
-  }, [query, verbose, results, response, imagesOnly]);
+    stateRef.current = { query, verbose, results, response, imagesOnly, complete };
+  }, [query, verbose, results, response, imagesOnly, complete]);
 
   // Pick corpus-anchored example values once at mount. Best-effort:
   // any failure leaves `exampleAnchors` null and the help block falls
@@ -196,7 +201,7 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
       searchSequence.current++;
       const s = stateRef.current;
       if (s.results) {
-        saveSearchCache({ query: s.query, verbose: s.verbose, results: s.results, response: s.response, imagesOnly: s.imagesOnly, scrollY: window.scrollY });
+        saveSearchCache({ query: s.query, verbose: s.verbose, results: s.results, response: s.response, imagesOnly: s.imagesOnly, complete: s.complete, scrollY: window.scrollY });
       }
     };
   }, []);
@@ -207,7 +212,8 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
     setLoading(true);
     setError(null);
     setCompletedQuery(null);
-    setProvenanceByDoc({});
+    setMore("idle");
+    setAgentContext(null);
     setContextDocuments({});
     setContextNotice(null);
     // Capability belongs to this request epoch; do not reuse a previous grant.
@@ -216,15 +222,17 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
       .then((current) => { if (sequence === searchSequence.current) setReadiness(current); })
       .catch(() => {});
     try {
-      const res = await search(text, { verbose: v, ...(picturesOnly ? { imagesOnly: true, limit: MOST_IMAGE_MATCHES } : {}) });
+      const res = await search(text, { verbose: v, ...(picturesOnly ? { imagesOnly: true, limit: firstLimit(true) } : {}) });
       if (sequence !== searchSequence.current) return;
+      const isComplete = searchComplete(res.results || [], firstLimit(picturesOnly));
       setResponse(res);
       setResults(res.results || []);
+      setComplete(isComplete);
       setImagesOnly(picturesOnly);
       setCompletedQuery(text);
       syncQueryToUrl(text, picturesOnly);
       setPeopleByDoc({});
-      saveSearchCache({ query: text, verbose: v, results: res.results || [], response: res, imagesOnly: picturesOnly, scrollY: 0 });
+      saveSearchCache({ query: text, verbose: v, results: res.results || [], response: res, imagesOnly: picturesOnly, complete: isComplete, scrollY: 0 });
       const ids = (res.results || []).map((x) => x.documentId).filter(Boolean);
       if (ids.length > 0) {
         getDocumentsPeopleBulk(ids)
@@ -251,6 +259,30 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
     }
   }, []);
 
+  // The gateway ranks a longer list each time; what is already on the page
+  // keeps its place, and only the results it did not have are added.
+  async function loadMore() {
+    if (complete || more === "loading" || loading || !completedQuery) return;
+    const sequence = searchSequence.current;
+    const limit = nextLimit(results);
+    setMore("loading");
+    try {
+      const res = await search(completedQuery, { verbose, limit, ...(imagesOnly ? { imagesOnly: true } : {}) });
+      if (sequence !== searchSequence.current) return;
+      const next = addingResults(results, res.results || [], limit);
+      setResults(next.results);
+      setComplete(next.complete);
+      setMore("idle");
+      const ids = next.added.map((result) => result.documentId).filter(Boolean);
+      const bulk = await getDocumentsPeopleBulk(ids).catch(() => null);
+      if (bulk?.docs && sequence === searchSequence.current) setPeopleByDoc((shown) => ({ ...shown, ...bulk.docs }));
+    } catch (err) {
+      if (sequence !== searchSequence.current) return;
+      console.error("Loading more results failed:", err);
+      setMore("failed");
+    }
+  }
+
   // A query in the URL that the page does not already show is searched, on
   // arrival and when a link changes it while the page is open.
   useEffect(() => {
@@ -271,13 +303,14 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
 
   // Diagnostic context is never cached. A capability change or a newer search
   // invalidates the in-flight response before it can attach to another query.
+  const hasResults = Boolean(results?.length);
   useEffect(() => {
     let cancelled = false;
     const sequence = searchSequence.current;
-    setProvenanceByDoc({});
+    setAgentContext(null);
     setContextDocuments({});
     setContextNotice(null);
-    if (readiness?.agentContextAvailable === true && completedQuery && results?.length) {
+    if (readiness?.agentContextAvailable === true && completedQuery && hasResults) {
       searchAgentContext(completedQuery)
         .then(async (context) => {
           if (cancelled || sequence !== searchSequence.current) return;
@@ -287,7 +320,7 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
           } catch { /* Missing summaries retain linked document placeholders. */ }
           if (!cancelled && sequence === searchSequence.current) {
             setContextDocuments(documents);
-            setProvenanceByDoc(provenanceForResults(context, results));
+            setAgentContext(context);
           }
         })
         .catch((err) => {
@@ -300,7 +333,8 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
         });
     }
     return () => { cancelled = true; };
-  }, [completedQuery, results, readiness?.agentContextAvailable]);
+  }, [completedQuery, hasResults, readiness?.agentContextAvailable]);
+  const provenanceByDoc = useMemo(() => provenanceForResults(agentContext, results ?? []), [agentContext, results]);
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -425,7 +459,9 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
       ${!loading && !error && hasSearched && results.length === 0 && html`
         <div class="empty-state">
           <h2>${t("content.search.noResultsTitle")}</h2>
-          <p>${t("content.search.noResultsBody")}</p>
+          <p>${ownerUnknown(response)
+            ? tRich("content.search.ownerUnknown", { people: html`<a href="/portal/people">${t("nav.label.people")}</a>` })
+            : t("content.search.noResultsBody")}</p>
         </div>
       `}
 
@@ -437,7 +473,9 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
         <div>
           ${verbose && response && html`<${PipelineDebug} response=${response} />`}
           ${contextNotice && html`<p class="search-context-notice" role="status">${contextNotice}</p>`}
-          <div class="results-count">${results.length === 1 ? t("content.search.resultOne", { count: results.length }) : t("content.search.resultMany", { count: results.length })}</div>
+          <div class="results-count">${!complete
+            ? t("content.search.resultsFirst", { count: results.length })
+            : results.length === 1 ? t("content.search.resultOne", { count: results.length }) : t("content.search.resultMany", { count: results.length })}</div>
           <div class="results-layout">
             <div class="result-list">
               ${results.map((r) => html`
@@ -452,6 +490,13 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
 
                 </div>
               `)}
+              <${LoadMore}
+                hasMore=${!complete && Boolean(completedQuery)}
+                loading=${more === "loading"}
+                error=${more === "failed" ? t("content.search.moreFailed") : null}
+                onLoadMore=${loadMore}
+                label=${t("content.search.loadMore")}
+              />
             </div>
             <${FacetPanel} results=${results} onFilter=${handleFilter} />
           </div>
