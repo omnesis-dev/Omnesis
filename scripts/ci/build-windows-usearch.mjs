@@ -15,7 +15,8 @@ import {
 } from "./windows-native-build.mjs";
 export { runNode };
 import { resolveUsearch } from "../native-vector-compat.mjs";
-import { completeNodeHeaders, hasCleanupFailure, npmJavaScriptEntry } from "./npm-ci.mjs";
+import { hasCleanupFailure, npmJavaScriptEntry } from "./npm-ci.mjs";
+import { completeNodeHeaders } from "./node-headers.mjs";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
 /** Compile against this Node's complete headers, then prove the resulting installed binary. */
