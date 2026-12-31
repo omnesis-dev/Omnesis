@@ -144,7 +144,7 @@ private final class WithholdingGateway: URLProtocol {
             // The reply never comes; the loader reports the request's own timeout.
             let client = client
             DispatchQueue.global().asyncAfter(deadline: .now() + request.timeoutInterval) { [weak self] in
-                guard let self, !stopped.withLock({ isStopped }) else { return }
+                guard let self, !stopped.withLock({ self.isStopped }) else { return }
                 client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             }
             return
