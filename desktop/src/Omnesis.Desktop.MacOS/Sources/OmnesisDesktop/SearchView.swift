@@ -263,7 +263,8 @@ struct DesktopSearchView: View {
         submit()
     }
 
-    private func nothingFound(_ query: String) -> some View {
+    @ViewBuilder private func nothingFound(_ query: String) -> some View {
+        pictureMatches
         DesktopEmptyState(
             symbol: "text.magnifyingglass",
             title: "No results for “\(query)”",

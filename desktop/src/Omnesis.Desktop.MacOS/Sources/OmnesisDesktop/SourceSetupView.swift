@@ -203,7 +203,7 @@ struct SourceSetupView: View {
     }
 
     @ViewBuilder private var form: some View {
-        let params = flow.descriptor.params ?? []
+        let params = flow.askedParams
         let host = flow.deviceId
         if flow.onlyOthersCollect {
             Text("This Mac can’t collect \(flow.descriptor.name). \(computer) can, and what it collects is searchable here too.")

@@ -6,13 +6,11 @@ import DesktopCore
 import SwiftUI
 
 struct DesktopRecoveryCopiesSection: View {
-    var context: DesktopAPIContext?
     @Environment(DesktopStore.self) private var store
     @State private var flow: DesktopRecoveryCopiesFlow?
     @State private var confirmRetry = false
     var loadCatalog = true
-    init(flow: DesktopRecoveryCopiesFlow? = nil, loadCatalog: Bool = true, context: DesktopAPIContext? = nil) {
-        self.context = context
+    init(flow: DesktopRecoveryCopiesFlow? = nil, loadCatalog: Bool = true) {
         _flow = State(initialValue: flow)
         self.loadCatalog = loadCatalog
     }
@@ -55,8 +53,8 @@ struct DesktopRecoveryCopiesSection: View {
         .task {
             if flow == nil { flow = DesktopRecoveryCopiesFlow { [weak store] name, params in
                 guard let store else { throw DesktopRecoveryCopiesFlow.Failure("Reopen Omnesis to continue.") }
-                guard let context else { throw CancellationError() }
-                return try await context.perform { _ in try await store.request(name, params: params) }
+                // The copies are on this Mac, so they are read and removed whether or not a library is open.
+                return try await store.request(name, params: params)
             } }
             guard loadCatalog else { return }
             while !Task.isCancelled {

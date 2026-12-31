@@ -211,4 +211,27 @@ final class DesktopApprovalRenderTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Summarise each invoice in one line.", in: $0))
         }
     }
+
+    /// A library that takes this decision only in the browser is opened at the watch, not at its first page.
+    func testAWatchChangeDecidedInTheBrowserOpensItsWatch() async throws {
+        let store = try waitingStore()
+        let change = try XCTUnwrap(store.approvals.watchChanges.first)
+        let fixture = try PortalFixture { _ in .status(404) }
+        defer { fixture.cleanup() }
+        store.api = fixture.api
+        store.approvals.features.capabilities = try JSONDecoder().decode(GatewayCapabilities.self, from: Data("{}".utf8))
+        var opened: [URL] = []
+        store.openURL = { opened.append($0); return true }
+        let state = WatchInstructionsState(
+            current: nil,
+            change: WatchInstructionsChange(
+                id: "c1", proposed: PrivacyWatchInstructions(instructions: "Add each invoice to the Q4 budget review.", prefer: .freshRun),
+                requestedAt: Date()
+            )
+        )
+        try await DrawnPage.press(
+            DesktopWatchChangeView(change: change, model: DesktopWatchChangeModel(state: state)), store, "watch-change-browser"
+        ) { !opened.isEmpty }
+        XCTAssertTrue(try XCTUnwrap(opened.first).path.hasSuffix("/" + change.watchId), "\(opened)")
+    }
 }

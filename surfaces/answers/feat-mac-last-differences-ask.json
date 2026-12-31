@@ -1,0 +1,8 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "Drafts there belong to their conversation, and copying an answer keeps its paragraphs apart.",
+    "phones": "Drafts there belong to their conversation, and copying an answer keeps its paragraphs apart.",
+    "linux-windows": "Drafts there belong to their conversation, and copying an answer keeps its paragraphs apart."
+  }
+}

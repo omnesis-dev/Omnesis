@@ -498,7 +498,7 @@ export class NotesModel extends Model {
 function saveFailure(note: Submission, error: unknown): string {
   if (note.kind === "text") return plainFailure(error, "Your note was not saved. Try again.");
   if (isRefusal(error, 409) || isRefusal(error, 503)) {
-    return "Your library can’t write down speech right now. The recording is kept until you close Omnesis.";
+    return "Your library can’t write down speech right now.";
   }
   if (isRefusal(error, 413)) return "This recording is too long for one note.";
   return plainFailure(error, "Your recording was not saved. Try again.");
