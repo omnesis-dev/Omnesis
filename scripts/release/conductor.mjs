@@ -92,11 +92,7 @@ function run(command, args) {
 
 /** Run git for its result, failure included, as the release checks expect. */
 function runGit(root, args) {
-  const result = spawnSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
   return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
