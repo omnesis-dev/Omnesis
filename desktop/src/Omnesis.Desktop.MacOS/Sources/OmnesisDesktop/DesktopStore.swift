@@ -1144,6 +1144,8 @@ final class DesktopStore {
         if let error = envelope.error, !expectedCancellation, !automaticCancellation, !rejectedBackup, !unpreparedReset, scheduled == nil {
             // A refused platform step says why; the runtime only reports that it was cancelled.
             failure = command?.hasPrefix("update") == true ? updatePlatformFailure ?? error.message : error.message
+            // The page that offers to sign in again keeps its button, and says why this sign-in did not work.
+            if command == "connect", state.needsPairingRepair { refusedStep = failure }
             if command == "updateStatus" {
                 updateStatusNeedsRetry = true
                 updateStatusFailure = failure

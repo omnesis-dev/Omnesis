@@ -195,7 +195,7 @@ final class DesktopGalleryPage {
         try await settle()
     }
 
-    /// Opens a button's menu and chooses an entry of it. An open menu holds the main thread, so the entry is chosen
+    /// Opens a button's menu and chooses an entry of it or of a menu inside it. An open menu holds the main thread, so the entry is chosen
     /// from within the menu's own loop, and a menu without it closes again. A button without an identifier is found by
     /// its label.
     func choose(_ title: String, from id: String) async throws {
@@ -212,11 +212,13 @@ final class DesktopGalleryPage {
             guard let menu = notification.object as? NSMenu else { return }
             RunLoop.main.perform(inModes: [.eventTracking, .common]) {
                 MainActor.assumeIsolated {
-                    let index = menu.items.firstIndex { $0.title == title }
-                    offered.withLock { $0 = menu.items.map(\.title) }
-                    chosen.withLock { $0 = index != nil }
+                    let menus = [menu] + menu.items.compactMap(\.submenu)
+                    menus.forEach { $0.update() }
+                    let holder = menus.first { $0.items.contains { $0.title == title } }
+                    offered.withLock { $0 = menus.flatMap(\.items).map(\.title) }
+                    chosen.withLock { $0 = holder != nil }
                     menu.cancelTrackingWithoutAnimation()
-                    if let index { menu.performActionForItem(at: index) }
+                    if let holder { holder.performActionForItem(at: holder.indexOfItem(withTitle: title)) }
                 }
             }
         }

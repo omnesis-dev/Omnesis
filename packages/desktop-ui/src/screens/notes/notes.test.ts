@@ -243,7 +243,9 @@ describe("speaking a note", () => {
     await ui.act("notes-dictate");
     await ui.act("notes-recording-save");
     await sent(ui);
-    expect(ui.get("notes-save-failed").props.text).toContain("can’t write down speech right now");
+    expect(ui.get("notes-save-failed").props.text).toBe(
+      "Your library can’t write down speech right now.",
+    );
     expect(existsSync(path)).toBe(true);
     await ui.act("notes-retry-previous");
     await sent(ui, 2);

@@ -502,7 +502,7 @@ struct DesktopWatchChangeView: View {
                         }
                         .accessibilityIdentifier("watch-change-approve")
                     } else {
-                        Button("Open in Browser") { store.openPortal() }.buttonStyle(DesktopButtonStyle(primary: true))
+                        Button("Open in Browser") { store.openWatchInBrowser(change.watchId) }.buttonStyle(DesktopButtonStyle(primary: true))
                             .accessibilityIdentifier("watch-change-browser")
                     }
                 }

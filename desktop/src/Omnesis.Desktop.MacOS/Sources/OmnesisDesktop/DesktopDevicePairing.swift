@@ -184,11 +184,17 @@ struct DesktopCodePairingView: View {
         kind == .collector && repairing == nil && computerCodeEpoch == store.apiContextEpoch
     }
 
-    private var installAddressReady: Bool {
-        connections.gatewayOrigin != nil && connections.readiness == .ready
+    /// Whether what is connected needs the library's address beside its code. A computer that reconnects already has it.
+    private var needsAddress: Bool {
+        kind != .collector || advanced
     }
 
-    private var installAddressFailure: String? {
+    private var addressReady: Bool {
+        if connections.gatewayOrigin != nil { return connections.readiness == .ready }
+        return !advanced && address != nil && !connections.waitingForAddress
+    }
+
+    private var addressFailure: String? {
         if connections.waitingForAddress { return nil }
         if connections.readiness == .notConnected { return connections.readiness?.message }
         return connections.failure
@@ -287,15 +293,15 @@ struct DesktopCodePairingView: View {
                     .disabled(loadedEpoch != store.apiContextEpoch)
                     .accessibilityIdentifier("pairing-without-app")
                 }
-            } else if advanced, !installAddressReady {
-                if let failure = installAddressFailure {
+            } else if needsAddress, !addressReady, advanced || pairing.code == nil {
+                if let failure = addressFailure {
                     DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: { addressRetry += 1 })
                         .accessibilityIdentifier("computer-address-failure")
                 } else {
                     DesktopStatusCard(
                         kind: .working,
                         title: "Getting your library’s secure address…",
-                        message: "The command and code will appear here when the address is ready."
+                        message: "The \(kind == .collector ? "command and code" : kind == .cli ? "command" : "code") will appear here when the address is ready."
                     )
                     .accessibilityIdentifier("computer-address-waiting")
                 }
@@ -313,11 +319,11 @@ struct DesktopCodePairingView: View {
         .task(id: Request(epoch: store.apiContextEpoch, advanced: advanced, retry: addressRetry)) {
             await pairing.follow(store.apiContext)
             guard let context = store.apiContext else { return }
-            if advanced {
-                // An address-less code cannot form an install command. Wait before issuing
-                // the credential so its lifetime starts when the person can actually use it.
+            if needsAddress {
+                // A code cannot be used without the address. Wait before issuing the credential
+                // so its lifetime starts when the person can actually use it.
                 await connections.loadReadyAddress(context: context)
-                guard installAddressReady else { return }
+                guard addressReady else { return }
             } else {
                 await connections.load(context: context)
             }

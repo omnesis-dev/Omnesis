@@ -112,6 +112,8 @@ final class DesktopApprovalCenter {
     var failure: String?
     /// The lists of requests whose last read failed: they may lack one that waits.
     private var unread: Set<DesktopApprovalTopic> = []
+    /// What the library offers could not be read, so a list it has may not have been asked for.
+    private var featuresUnread = false
     /// The item a notification, the sidebar or an arrival asked to open, until its page takes it.
     private(set) var opening: DesktopApprovalTarget?
     /// Grows with every list applied, so a page waiting to open an item looks again.
@@ -139,7 +141,7 @@ final class DesktopApprovalCenter {
 
     /// Whether something may wait that no list shows.
     var unchecked: Bool {
-        !unread.isEmpty
+        !unread.isEmpty || featuresUnread
     }
 
     var assistantCount: Int {
@@ -228,6 +230,7 @@ final class DesktopApprovalCenter {
         baselined = []
         failure = nil
         unread = []
+        featuresUnread = false
         opening = nil
         lastSignal = nil
         featuresRead = nil
@@ -344,8 +347,10 @@ final class DesktopApprovalCenter {
         forceFeatures: Bool = false
     ) async {
         if readsFeatures, forceFeatures || featuresRead.map({ Date().timeIntervalSince($0) > 60 }) ?? true {
-            if let status: DesktopApprovalFeatures.Status = try? await context.request("GET", "status") {
-                guard isCurrent(context) else { return }
+            let status: DesktopApprovalFeatures.Status? = try? await context.request("GET", "status")
+            guard isCurrent(context) else { return }
+            featuresUnread = status == nil
+            if let status {
                 features = DesktopApprovalFeatures(status)
                 featuresRead = Date()
             }
@@ -360,7 +365,11 @@ final class DesktopApprovalCenter {
         async let watches = topics.contains(.watches) ? Self.readWatches(context, enabled: features.watches) : nil
         let (page, access, devices, joinList, watchLists) = await (answerPage, overview, devicePage, joins, watches)
         guard isCurrent(context) else { return }
-        for (topic, failed) in [(DesktopApprovalTopic.answers, page == nil), (.access, access == nil)] where topics.contains(topic) {
+        let failures: [(DesktopApprovalTopic, Bool)] = [
+            (.answers, page == nil), (.access, access == nil), (.devices, devices == nil || joinList == nil),
+            (.watches, watchLists?.requests == nil || watchLists?.changes == nil),
+        ]
+        for (topic, failed) in failures where topics.contains(topic) {
             if failed { unread.insert(topic) } else { unread.remove(topic) }
         }
         // Keep the Sources suggestion on the same accepted snapshot as pending assistants.
@@ -369,7 +378,7 @@ final class DesktopApprovalCenter {
         apply(
             answers: reads.accept(page?.approvals, for: .answer, read: read),
             connections: pending,
-            deviceRequests: reads.accept(devices?.items, for: .device, read: read),
+            deviceRequests: reads.accept(devices, for: .device, read: read),
             joinRequests: reads.accept(joinList, for: .tailscaleJoin, read: read),
             watchRequests: reads.accept(watchLists?.requests, for: .watchRequest, read: read),
             watchChanges: reads.accept(watchLists?.changes, for: .watchChange, read: read)
@@ -388,8 +397,10 @@ final class DesktopApprovalCenter {
         try? await context.request("GET", "admin/access")
     }
 
-    private static func readDevices(_ context: DesktopAPIContext) async -> GatewayPairingApprovals? {
-        try? await context.perform { try await $0.admin.pairingApprovals() }
+    /// A library without an account has no such requests, and answers that there is no such list.
+    private static func readDevices(_ context: DesktopAPIContext) async -> [GatewayPairingApprovalRequest]? {
+        do { return try await context.perform { try await $0.admin.pairingApprovals() }.items }
+        catch GatewayClient.Error.notFound { return [] } catch { return nil }
     }
 
     private static func readJoins(_ context: DesktopAPIContext, enabled: Bool) async -> [DesktopTailscaleJoinRequest]? {

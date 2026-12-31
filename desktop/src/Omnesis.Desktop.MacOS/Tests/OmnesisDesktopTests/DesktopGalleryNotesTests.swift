@@ -149,6 +149,13 @@ final class DesktopGalleryNotesTests: XCTestCase {
             model.editText = "Three tins of blue paint for the hallway"
             try await page.press("notes-edit-save")
             try await page.shows("Your change was not saved. Try again.")
+            try await page.shows(id: "notes-change-failed")
+            XCTAssertNil(model.failure, "The notes themselves are fine")
+            model.editing = nil
+            try await page.hides("Your change was not saved. Try again.")
+            try await page.choose("Edit…", from: "Note actions")
+            try await page.press("notes-edit-save")
+            try await page.shows(id: "notes-change-failed")
         }
         try await photograph("delete", notes) { page, _ in
             try await page.choose("Delete…", from: "Note actions")

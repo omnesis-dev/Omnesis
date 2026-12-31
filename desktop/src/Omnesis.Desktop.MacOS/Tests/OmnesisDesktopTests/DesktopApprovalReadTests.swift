@@ -96,6 +96,35 @@ final class DesktopApprovalReadTests: XCTestCase {
         XCTAssertFalse(center.unchecked)
     }
 
+    func testDevicesAndWatchesThatCouldNotBeReadAreSaidToo() async throws {
+        let whole = library(watches: true, tailscale: true)
+        for path in ["/admin/tailscale/join-requests", "/admin/privacy/subscription-approvals", "/admin/watch/watches", "/status"] {
+            var answers = whole
+            answers[path] = "not an answer"
+            ApprovalLibraryProtocol.serve(answers)
+            let center = DesktopApprovalCenter()
+            center.notifier = RecordingApprovalNotifier()
+            let scope = try context()
+            await center.refresh(context: scope)
+            XCTAssertTrue(center.unchecked, path)
+            ApprovalLibraryProtocol.serve(whole)
+            await center.refresh(context: scope, forceFeatures: true)
+            XCTAssertFalse(center.unchecked, path)
+        }
+    }
+
+    func testDeviceRequestsThatCouldNotBeReadAreSaidAndALibraryWithoutThemIsNot() async throws {
+        for (answer, unchecked) in [("not an answer", true), (nil, false)] as [(String?, Bool)] {
+            var answers = library(watches: false, tailscale: false)
+            answers["/admin/cloud-pairing/requests"] = answer
+            ApprovalLibraryProtocol.serve(answers)
+            let center = DesktopApprovalCenter()
+            center.notifier = RecordingApprovalNotifier()
+            await center.refresh(context: try context())
+            XCTAssertEqual(center.unchecked, unchecked, answer ?? "404")
+        }
+    }
+
     func testWatchesAreNeitherReadNorShownWhileTheLabKeepsThemOff() async throws {
         ApprovalLibraryProtocol.serve(library(watches: false, tailscale: false))
         let center = DesktopApprovalCenter()

@@ -31,6 +31,15 @@ final class StoragePresentationTests: XCTestCase {
         XCTAssertEqual(DesktopStorageSnapshot.cutoff(Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00.000Z")
     }
 
+    func testRemovingHistoryStopsAtTheStartOfTheDayPickedWhateverTimeThePickerHolds() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        for hour in [0, 9, 23] {
+            let picked = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: hour, minute: 30)))
+            XCTAssertEqual(DesktopStorageSnapshot.cleanupCutoff(picked, calendar: calendar), "2026-03-09T23:00:00.000Z")
+        }
+    }
+
     func testCancelledAndPendingDeletionNeverClaimCompletion() throws {
         let decoder = JSONDecoder()
         let cancelled = try decoder.decode(

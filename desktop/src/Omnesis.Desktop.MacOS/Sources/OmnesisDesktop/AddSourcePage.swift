@@ -219,7 +219,12 @@ extension DesktopDescriptor {
     /// Whether a computer has something to ask before it can collect a source others collect.
     var asksToJoin: Bool {
         hasAuthFlow || credentials != nil || permissionRequirements?.isEmpty == false
-            || memberScopedParamNames?.isEmpty == false || params?.contains { $0.scope == "member" } == true
+            || !memberParamNames.isEmpty
+    }
+
+    /// The settings each computer keeps for itself.
+    var memberParamNames: Set<String> {
+        Set(memberScopedParamNames ?? []).union((params ?? []).filter { $0.scope == "member" }.map(\.name))
     }
 }
 

@@ -3,6 +3,7 @@
 
 import DesktopCore
 import Foundation
+import Omnesis
 
 /// Per-task redirects are refused; the existing session retains its TLS pin delegate.
 final class ArtifactRedirectRefusal: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -42,9 +43,12 @@ final class DesktopArtifactSaveReceipt: @unchecked Sendable {
 
 actor DesktopArtifactDownloader {
     private let beforeCommit: (@Sendable () -> Void)?
+    private let confirm: GatewayStepUp.Confirm
 
-    init(beforeCommit: (@Sendable () -> Void)? = nil) {
+    /// - Parameter confirm: how the owner confirms a readable copy with their passkey, when the library asks for it.
+    init(beforeCommit: (@Sendable () -> Void)? = nil, confirm: @escaping GatewayStepUp.Confirm = DesktopStepUpBrowser.confirm) {
         self.beforeCommit = beforeCommit
+        self.confirm = confirm
     }
 
     func save(
@@ -73,7 +77,7 @@ actor DesktopArtifactDownloader {
         }
         let file = try PrivateSaveFile(url: destination)
         do {
-            let (bytes, response) = try await api.session.bytes(for: request, delegate: ArtifactRedirectRefusal())
+            let (bytes, response) = try await answer(to: request, api: api)
             guard let response = response as? HTTPURLResponse, response.statusCode == 200,
                   response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first?.lowercased() == "application/x-tar"
             else {
@@ -123,5 +127,22 @@ actor DesktopArtifactDownloader {
             file.discard()
             throw error
         }
+    }
+
+    /// The library's answer, once the owner confirmed the request if the library asked for that.
+    private func answer(to request: URLRequest, api: DesktopAPI) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        let session = api.session
+        let stepUp = GatewayStepUp(request: { try await session.data(for: $0) }, confirm: confirm)
+        var answer = try await session.bytes(for: request, delegate: ArtifactRedirectRefusal())
+        for _ in 0 ..< GatewayStepUp.maxConfirmations {
+            guard (answer.1 as? HTTPURLResponse)?.statusCode == 428 else { break }
+            var refusal = Data()
+            for try await byte in answer.0.prefix(65536) {
+                refusal.append(byte)
+            }
+            guard let confirmed = try await stepUp.confirmed(request, refusedWith: (refusal, answer.1)) else { break }
+            answer = try await session.bytes(for: confirmed, delegate: ArtifactRedirectRefusal())
+        }
+        return answer
     }
 }
