@@ -239,7 +239,6 @@ struct DesktopModelCapabilityPage: View {
                 }
                 .disabled(applying != nil)
                 .accessibilityIdentifier("model-backend-" + role)
-                if service.confidential { DesktopPrivateMark() }
             }
             if service.choices.count + service.others.count >= 8 || filtering {
                 DesktopSearchField(prompt: "Filter models", text: $query, focused: $searchFocused, identifier: "model-search-" + role) {}

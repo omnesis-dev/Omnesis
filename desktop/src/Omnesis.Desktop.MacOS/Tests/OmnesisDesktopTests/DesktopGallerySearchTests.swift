@@ -277,7 +277,7 @@ final class DesktopGallerySearchTests: XCTestCase {
 
     /// A source chosen without words lists what it holds.
     func testASourceWithoutWords() async throws {
-        try await photograph("source-only") { page in
+        try await photograph("source-only", ["POST /search": Answers.results([Answers.hits[0], Answers.hits[4]])]) { page in
             try await page.press("library-search-sources")
             try await page.press("search-source-option-notes")
             try await page.press(titled: "Done")
