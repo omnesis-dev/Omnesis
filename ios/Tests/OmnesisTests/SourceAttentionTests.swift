@@ -39,6 +39,40 @@ final class SourceAttentionTests: XCTestCase {
         XCTAssertEqual(attention.lapsed.map(\.deviceId), ["laptop"])
     }
 
+    private func device(_ id: String, revoked: Bool = true, needsPairing: Bool? = true, kind: String = "collector") -> DeviceRecord {
+        var device = DeviceRecord(id: id, name: id.capitalized, kind: kind, pairedAt: 0, revokedAt: revoked ? 1 : nil)
+        device.needsPairing = needsPairing
+        return device
+    }
+
+    func testADeviceToPairAgainSpeaksForAllItReads() throws {
+        let sources = [source("mail:me", on: "laptop"), source("files:x", members: ["laptop"]), source("notes:x")]
+        let known = try statuses(#"""
+        [{"sourceId":"mail:me","deviceId":"laptop","state":"needs-auth","providerId":"example:me"},
+         {"sourceId":"files:x","state":"synced","members":[
+          {"sourceId":"files:x","deviceId":"studio","state":"synced"},
+          {"sourceId":"files:x","deviceId":"laptop","state":"error","remediation":{"summary":"Pair again","steps":[]}}]},
+         {"sourceId":"notes:x","state":"error","remediation":{"summary":"Allow files","steps":[]}}]
+        """#)
+        let attention = SourceAttention(sources: sources, statuses: known, lostDevices: [device("laptop"), device("spare")])
+        XCTAssertEqual(attention.reconnects.map(\.device.id), ["laptop"])
+        XCTAssertEqual(attention.reconnects.first?.sourceIds, ["files:x", "mail:me"])
+        XCTAssertEqual(attention.devicesToReconnect(for: "files:x").map(\.id), ["laptop"])
+        XCTAssertTrue(attention.devicesToReconnect(for: "notes:x").isEmpty)
+        XCTAssertFalse(attention.needsSignIn("mail:me"))
+        XCTAssertEqual(attention.remediations.map(\.sourceIds), [["notes:x"]])
+        XCTAssertNil(SourceAttention.signIn(behind: sources[0], sources: sources, statuses: known, lostDevices: [device("laptop")]))
+        XCTAssertFalse(attention.isEmpty)
+    }
+
+    func testOnlyADeviceTheGatewaySaysToPairAgainIsOffered() {
+        XCTAssertTrue(device("laptop").isToPairAgain)
+        XCTAssertFalse(device("laptop", needsPairing: nil).isToPairAgain, "an older gateway")
+        XCTAssertFalse(device("laptop", needsPairing: false).isToPairAgain)
+        XCTAssertFalse(device("laptop", revoked: false).isToPairAgain)
+        XCTAssertFalse(device("browser", kind: "portal").isToPairAgain)
+    }
+
     func testTheSoonestDeadlineSpeaksForAGroup() throws {
         let attention = try SourceAttention(sources: [source("bank:me"), source("cards:me")], statuses: statuses(#"""
         [{"sourceId":"bank:me","state":"auth-expiring","providerId":"example:me","consentExpiresAt":"2030-03-02T00:00:00.000Z"},

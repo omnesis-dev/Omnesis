@@ -66759,6 +66759,64 @@
         }
       }
     },
+    "Looking for something else?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchen Sie etwas anderes?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Buscas otra cosa?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous cherchez autre chose ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerchi qualcos’altro?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのソースをお探しですか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 것을 찾고 있나요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurando outra coisa?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ищете что-то другое?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在找别的数据源？"
+          }
+        }
+      }
+    },
     "MCP server": {
       "localizations": {
         "de": {
@@ -70525,6 +70583,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "需要重新配对"
+          }
+        }
+      }
+    },
+    "Needs reconnecting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muss neu verbunden werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay que volver a conectarlo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À reconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da riconnettere"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再接続が必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 연결해야 함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa ser reconectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужно подключить снова"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新连接"
           }
         }
       }
@@ -81429,6 +81545,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omnesis 无法在此自行更改文字规则。请以文本编辑策略。"
+          }
+        }
+      }
+    },
+    "Omnesis can’t collect %@ there until you do.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis dahin kann Omnesis %@ dort nicht erfassen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis no puede recopilar %@ allí hasta que lo hagas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attendant, Omnesis ne peut pas y collecter %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché non lo fai, Omnesis non può raccogliere %@ da lì."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再接続するまで、Omnesisはそこから%@を収集できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 연결할 때까지 Omnesis는 거기에서 %@을(를) 수집할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até lá, o Omnesis não consegue coletar %@ ali."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока вы этого не сделаете, Omnesis не сможет собирать там %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接之前，Omnesis 无法从那里收集 %@。"
           }
         }
       }
@@ -112401,6 +112575,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "部分请求无法检查。Omnesis 会继续尝试。"
+          }
+        }
+      }
+    },
+    "Some sources are only on a Mac, an iPhone or an Android phone. Connect one, and what it can collect appears here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manche Quellen gibt es nur auf einem Mac, einem iPhone oder einem Android-Telefon. Verbinden Sie eines davon, und was es erfassen kann, erscheint hier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas fuentes solo están en un Mac, un iPhone o un teléfono Android. Conecta uno y aquí aparecerá lo que puede recopilar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certaines sources n’existent que sur un Mac, un iPhone ou un téléphone Android. Connectez-en un et ce qu’il peut collecter apparaîtra ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcune sorgenti sono solo su un Mac, un iPhone o un telefono Android. Collegane uno e ciò che può raccogliere apparirà qui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のソースはMac、iPhone、Androidスマートフォンにしかありません。接続すると、そのデバイスで収集できるものがここに表示されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 소스는 Mac, iPhone 또는 Android 휴대폰에만 있습니다. 기기를 연결하면 수집할 수 있는 항목이 여기에 표시됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas fontes só existem em um Mac, um iPhone ou um telefone Android. Conecte um deles e o que ele pode coletar aparecerá aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Некоторые источники есть только на Mac, iPhone или телефоне Android. Подключите устройство, и здесь появится то, что оно может собирать."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些数据源只存在于 Mac、iPhone 或 Android 手机上。连接其中一台设备后，它能收集的内容会显示在这里。"
           }
         }
       }
@@ -158111,6 +158343,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "model-id"
+          }
+        }
+      }
+    },
+    "needs reconnecting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "muss neu verbunden werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hay que volver a conectarlo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "à reconnecter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "da riconnettere"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再接続が必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 연결해야 함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "precisa ser reconectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нужно подключить снова"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新连接"
           }
         }
       }

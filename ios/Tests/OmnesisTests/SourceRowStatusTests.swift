@@ -37,6 +37,12 @@ final class SourceRowStatusTests: XCTestCase {
         XCTAssertEqual(line.noticeSeverity, .warning)
     }
 
+    func testPairingADeviceAgainComesBeforeAnythingElse() {
+        let line = SourceRowStatus(state: "error", ago: nil, notices: [failed], percentIndexed: 40, needsReconnecting: true)
+        XCTAssertEqual(line.text, "Needs reconnecting · 40% ready to search")
+        XCTAssertEqual(line.noticeSeverity, .warning)
+    }
+
     func testANoteIsLeftToTheSourcePageAndPausingCoversAnyProblem() {
         XCTAssertEqual(text("synced", notices: [note]), "Synced 3h ago")
         XCTAssertEqual(text("paused", notices: [folder]), "Paused")

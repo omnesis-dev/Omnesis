@@ -1600,6 +1600,7 @@
     <string name="source_admin_member_syncing">同期中</string>
     <string name="source_admin_member_needs_sign_in">サインインが必要</string>
     <string name="source_admin_member_error">エラー</string>
+    <string name="source_admin_member_needs_reconnecting">再接続が必要です</string>
     <string name="source_admin_member_synced">%1$sに同期</string>
     <string name="source_admin_member_offline">オフライン</string>
     <string name="source_admin_member_standby">待機</string>
@@ -2088,6 +2089,8 @@
     <string name="add_source_copy_code">コードをコピー</string>
     <string name="add_source_connect_computer">コンピュータを接続</string>
     <string name="add_source_more_sources">その他のソース</string>
+    <string name="add_source_elsewhere_title">ほかのソースをお探しですか？</string>
+    <string name="add_source_elsewhere_body">一部のソースはMac、iPhone、Androidスマートフォンにしかありません。接続すると、そのデバイスで収集できるものがここに表示されます。</string>
     <string name="add_source_move_instead">別のコンピュータに移す</string>
     <string name="add_source_not_back">戻ってきませんでしたか？</string>
     <string name="add_source_other_way">別の方法を試す</string>
@@ -2141,6 +2144,10 @@
     <string name="source_state_syncing">同期中</string>
     <string name="source_state_synced">同期済み</string>
     <string name="source_state_error">同期できませんでした</string>
+    <string name="source_reconnect">%1$sを再接続</string>
+    <string name="source_reconnect_body">再接続するまで、Omnesisはそこから%1$sを収集できません。</string>
+    <string name="source_reconnect_device">再接続</string>
+    <string name="source_state_needs_reconnecting">再接続が必要です</string>
     <string name="source_state_needs_sign_in">サインインが必要</string>
     <string name="source_state_expiring">サインインの期限が近づいています</string>
     <string name="source_state_stale">新しいデータなし</string>

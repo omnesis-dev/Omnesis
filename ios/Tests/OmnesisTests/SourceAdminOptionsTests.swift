@@ -149,6 +149,9 @@ final class SourceAdminOptionsTests: XCTestCase {
         XCTAssertEqual(state("studio", nil), .needsSignIn)
         XCTAssertEqual(state("travel", nil), .standby)
         XCTAssertEqual(try state("travel", device("travel", #","online":false"#)), .offline)
+        let lost = try state("studio", device("studio", #","revokedAt":1,"needsPairing":true"#))
+        XCTAssertEqual(lost, .needsReconnecting)
+        XCTAssertTrue(lost.needsAttention)
         record.leaseHolder = nil
         XCTAssertEqual(state("travel", nil), .idle)
     }

@@ -37,6 +37,7 @@ internal fun sourceRowStatus(row: SourceRowUi): Pair<String, Color> {
     val problem = row.worstNotice?.takeIf { !row.paused && it.severity >= NoticeSeverity.WARNING }
     val stateColor = OmTheme.colors.pill(row.syncState, row.paused).foreground
     val (text, color) = when {
+        row.needsReconnecting -> stringResource(R.string.source_state_needs_reconnecting) to OmTheme.colors.warning
         !row.paused && row.syncState in PROBLEM_STATES -> sourceStateLabel(row.syncState) to stateColor
         problem != null -> problem.title to severityGlyph(problem.severity).second
         else -> sourceStatusText(row.syncState, row.paused, row.lastSyncAt.takeUnless { row.paused }) to stateColor

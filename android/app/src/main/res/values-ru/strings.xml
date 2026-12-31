@@ -1642,6 +1642,7 @@
     <string name="source_admin_member_syncing">синхронизируется</string>
     <string name="source_admin_member_needs_sign_in">нужен вход</string>
     <string name="source_admin_member_error">ошибка</string>
+    <string name="source_admin_member_needs_reconnecting">нужно подключить снова</string>
     <string name="source_admin_member_synced">синхронизировано %1$s</string>
     <string name="source_admin_member_offline">не в сети</string>
     <string name="source_admin_member_standby">в резерве</string>
@@ -2199,6 +2200,8 @@
     <string name="add_source_copy_code">Скопировать код</string>
     <string name="add_source_connect_computer">Подключить компьютер</string>
     <string name="add_source_more_sources">Другие источники</string>
+    <string name="add_source_elsewhere_title">Ищете что-то другое?</string>
+    <string name="add_source_elsewhere_body">Некоторые источники есть только на Mac, iPhone или телефоне Android. Подключите устройство, и здесь появится то, что оно может собирать.</string>
     <string name="add_source_move_instead">Перенести на другой компьютер</string>
     <string name="add_source_not_back">Не вернулось?</string>
     <string name="add_source_other_way">Попробовать другой способ</string>
@@ -2252,6 +2255,10 @@
     <string name="source_state_syncing">Синхронизируется</string>
     <string name="source_state_synced">Синхронизировано</string>
     <string name="source_state_error">Ошибка синхронизации</string>
+    <string name="source_reconnect">Переподключить %1$s</string>
+    <string name="source_reconnect_body">Пока вы этого не сделаете, Omnesis не сможет собирать там %1$s.</string>
+    <string name="source_reconnect_device">Подключить снова</string>
+    <string name="source_state_needs_reconnecting">Нужно подключить снова</string>
     <string name="source_state_needs_sign_in">Нужен вход</string>
     <string name="source_state_expiring">Вход скоро истечёт</string>
     <string name="source_state_stale">Нет новых данных</string>

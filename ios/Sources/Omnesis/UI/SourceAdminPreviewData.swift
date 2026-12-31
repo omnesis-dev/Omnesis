@@ -42,6 +42,18 @@ enum SourceAdminPreviewData {
                 {"sourceId":"notes:local","deviceId":"dev_travel","state":"needs-auth"}]}
     """)
 
+    /// The second of the devices once its access is gone, and what the gateway then says of the source it read.
+    static let lostDevice: DeviceRecord = decode("""
+    {"id":"dev_travel","name":"travel-laptop","kind":"collector","pairedAt":0,"revokedAt":1,"online":false,"needsPairing":true}
+    """)
+    static let lostDeviceStatus: SourceSyncStatus = decode("""
+    {"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-06T09:00:00Z",
+     "members":[{"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-06T09:00:00Z"},
+                {"sourceId":"notes:local","deviceId":"dev_travel","state":"error",
+                 "errorMessage":"This device needs to be paired again",
+                 "remediation":{"summary":"This device needs to be paired again","steps":["Open Devices"]}}]}
+    """)
+
     /// A source nothing was heard from for too long, with a watch waiting for it.
     static let stoppedStatus: SourceSyncStatus = decode("""
     {"sourceId":"notes:local","deviceId":"dev_studio","state":"synced","lastSyncAt":"2026-01-02T09:00:00Z",

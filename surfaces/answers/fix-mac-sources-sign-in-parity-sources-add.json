@@ -1,7 +1,0 @@
-{
-  "journeys": ["sources/add"],
-  "owed": {
-    "portal": "Say under the kinds of source on the add page that some are only on a Mac, an iPhone or an Android phone, and lead to Devices, as add.ts and AddSourcePage.swift do (Looking for something else?). A wrong account already offers Try again there, and a form's fields already stand in the source's order.",
-    "phones": "Say under the kinds of source on the add page that some are only on a Mac, an iPhone or an Android phone, and lead to Devices, as add.ts and AddSourcePage.swift do (Looking for something else?). A wrong account already offers Try again there, and a form's fields already stand in the source's order."
-  }
-}

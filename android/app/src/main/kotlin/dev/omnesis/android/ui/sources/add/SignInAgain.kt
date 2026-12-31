@@ -33,6 +33,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.SignInBrowser
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.sourcesetup.ListedSource
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
@@ -41,6 +42,8 @@ import dev.omnesis.android.ui.access.AccessPrimaryButton
 import dev.omnesis.android.ui.common.AttentionNotice
 import dev.omnesis.android.ui.common.GroupedSecondaryButton
 import dev.omnesis.android.ui.common.NoteTone
+import dev.omnesis.android.ui.devices.DevicesViewModel
+import dev.omnesis.android.ui.devices.PairDeviceHost
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
@@ -199,17 +202,30 @@ private fun RetryButton(flow: SignInAgainFlow) {
     AccessPrimaryButton(stringResource(R.string.add_source_try_again), enabled = true, onClick = flow::retrySignIn)
 }
 
-/** The sources that wait for the person, with the way to sign in again to each. */
+/** The sources that wait for the person, with the way to sign in again to each, or to pair their device again. */
 @Composable
-internal fun SourceAttentionHost(attention: SourceAttention, names: AttentionNames, vm: SignInAgainViewModel, onChange: () -> Unit) {
+internal fun SourceAttentionHost(
+    attention: SourceAttention,
+    names: AttentionNames,
+    vm: SignInAgainViewModel,
+    onReconnect: (DeviceRecord) -> Unit,
+    onChange: () -> Unit,
+) {
     val hasSignIns = attention.lapsed.isNotEmpty() || attention.expiring.isNotEmpty()
     LaunchedEffect(hasSignIns) { if (hasSignIns) vm.loadOffers() }
-    SourceAttentionSection(attention, names, vm.offers.associate { it.provider.id to it.provider.name }) { vm.open(it, names) }
+    SourceAttentionSection(attention, names, vm.offers.associate { it.provider.id to it.provider.name }, onReconnect = onReconnect) { vm.open(it, names) }
     SignInAgainHost(vm, onChange)
 }
 
+/** The pairing [pairing] has open, over whatever screen asked for it. [onEnd] is called when it closes, as the device may be back. */
+@Composable
+internal fun ReconnectHost(pairing: DevicesViewModel, onEnd: () -> Unit) {
+    PairingEnds(pairing, onEnd)
+    PairDeviceHost(pairing)
+}
+
 /**
- * What waits for the person: a sign-in to renew, or a permission to give on a computer. Each shows its title alone
+ * What waits for the person: a device to pair again, a sign-in to renew, or a permission to give on a computer. Each shows its title alone
  * until it is opened, so the sources stay in view beneath several of them. [startOpen] opens them all from the start.
  */
 @Composable
@@ -219,6 +235,7 @@ internal fun SourceAttentionSection(
     /** Each provider's own name, once the catalogue has been read. */
     providerNames: Map<String, String>,
     startOpen: Boolean = false,
+    onReconnect: (DeviceRecord) -> Unit = {},
     onSignIn: (SignInAgainGroup) -> Unit,
 ) {
     if (attention.isEmpty) return
@@ -228,6 +245,17 @@ internal fun SourceAttentionSection(
         Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg).padding(top = OmSpacing.md),
         verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
     ) {
+        attention.reconnects.forEach { group ->
+            val title = stringResource(R.string.source_reconnect, names.device(group.device.id))
+            AttentionNotice("reconnect ${group.device.id}", NoteTone.WARNING, title, startOpen) {
+                Text(
+                    stringResource(R.string.source_reconnect_body, names.sources(group.sourceIds)),
+                    style = SetupBody,
+                    color = OmTheme.colors.textSecondary,
+                )
+                GroupedSecondaryButton(stringResource(R.string.source_reconnect_device)) { onReconnect(group.device) }
+            }
+        }
         attention.lapsed.forEach { group ->
             SignInCard(
                 group, NoteTone.DANGER, stringResource(R.string.add_source_needs_reauth, provider(group)),

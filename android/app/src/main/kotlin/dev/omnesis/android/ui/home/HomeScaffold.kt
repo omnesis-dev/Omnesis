@@ -889,6 +889,7 @@ fun HomeScaffold(
                     onOpenSettings = openSettings,
                     onOpenSource = { nav.navigate("source/${Uri.encode(it)}") },
                     onOpenPhoneSources = { nav.navigate(PHONE_SETUP_ROUTE) { launchSingleTop = true } },
+                    onOpenDevices = { nav.navigate(DEVICES_ROUTE) { launchSingleTop = true } },
                     onChange = {
                         val list = runCatching { nav.getBackStackEntry("sources") }.getOrNull()
                         setOfNotNull(nav.previousBackStackEntry, list).forEach { it.savedStateHandle[SOURCES_CHANGED] = true }

@@ -1604,6 +1604,7 @@
     <string name="source_admin_member_syncing">sincronizzazione in corso</string>
     <string name="source_admin_member_needs_sign_in">richiede accesso</string>
     <string name="source_admin_member_error">errore</string>
+    <string name="source_admin_member_needs_reconnecting">da riconnettere</string>
     <string name="source_admin_member_synced">sincronizzato %1$s</string>
     <string name="source_admin_member_offline">offline</string>
     <string name="source_admin_member_standby">in attesa</string>
@@ -2115,6 +2116,8 @@
     <string name="add_source_copy_code">Copia codice</string>
     <string name="add_source_connect_computer">Collega un computer</string>
     <string name="add_source_more_sources">Altre sorgenti</string>
+    <string name="add_source_elsewhere_title">Cerchi qualcos’altro?</string>
+    <string name="add_source_elsewhere_body">Alcune sorgenti sono solo su un Mac, un iPhone o un telefono Android. Collegane uno e ciò che può raccogliere apparirà qui.</string>
     <string name="add_source_move_instead">Spostala su un altro computer</string>
     <string name="add_source_not_back">Non è tornato?</string>
     <string name="add_source_other_way">Prova un altro modo</string>
@@ -2168,6 +2171,10 @@
     <string name="source_state_syncing">Sincronizzazione</string>
     <string name="source_state_synced">Sincronizzata</string>
     <string name="source_state_error">Sincronizzazione non riuscita</string>
+    <string name="source_reconnect">Riconnetti %1$s</string>
+    <string name="source_reconnect_body">Finché non lo fai, Omnesis non può raccogliere %1$s da lì.</string>
+    <string name="source_reconnect_device">Riconnetti</string>
+    <string name="source_state_needs_reconnecting">Da riconnettere</string>
     <string name="source_state_needs_sign_in">Accesso necessario</string>
     <string name="source_state_expiring">Accesso in scadenza</string>
     <string name="source_state_stale">Nessun dato nuovo</string>
