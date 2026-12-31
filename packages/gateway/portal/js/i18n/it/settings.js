@@ -444,6 +444,8 @@ export const settings = {
   "settings.models.enabled": "Attivo",
   "settings.models.configuredUnavailable": "Configurato ma non disponibile",
   "settings.models.needsAttention": "Richiede attenzione",
+  "settings.models.starting": "Avvio in corso",
+  "settings.models.startingModel": "Avvio di {using}",
   "settings.models.notConfigured": "Non configurato",
   "settings.models.localSetup.downloading": "Configurazione · {done} di {total}",
   "settings.models.localSetup.retrying": "Configurazione di {model} · nuovo tentativo a breve",

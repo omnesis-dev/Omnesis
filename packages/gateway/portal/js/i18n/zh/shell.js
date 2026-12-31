@@ -46,6 +46,7 @@ export const shell = {
   "shell.convos.empty": "还没有对话。",
   "shell.convos.untitled": "（无标题）",
   "shell.convos.unreadSr": "未读。",
+  "shell.convos.workingSr": "正在撰写回答。",
   "shell.convos.pinned": "已置顶",
   "shell.convos.options": "对话选项",
   "shell.convos.pin": "置顶",

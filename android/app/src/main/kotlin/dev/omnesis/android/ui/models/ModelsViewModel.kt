@@ -67,6 +67,11 @@ class ModelsViewModel @Inject constructor(
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
 
+    /** Capabilities whose model was just chosen and is still loading. */
+    private val modelStarting = ModelStarting()
+    private val _starting = MutableStateFlow<Set<String>>(emptySet())
+    val starting = _starting.asStateFlow()
+
     private val _outside = MutableStateFlow(OutsideServicesChoice())
     val outside = _outside.asStateFlow()
 
@@ -89,7 +94,7 @@ class ModelsViewModel @Inject constructor(
     /** How far the gateway has got with its pictures; null on a gateway that cannot search them. */
     val imageSearch = session.imageSearch
 
-    /** Active download-progress poll loop, cancelled when nothing is downloading. */
+    /** Active poll loop, cancelled when nothing is downloading or starting. */
     private var pollJob: Job? = null
     private val behaviorBaseline = BehaviorSaveBaseline()
     private var overviewGeneration = 0L
@@ -134,7 +139,7 @@ class ModelsViewModel @Inject constructor(
                                     behaviorBaseline.replace(fresh.modelSettings)
                                     _behaviorError.update { null }
                                     _state.update { Loadable.Content(fresh) }
-                                    scheduleDownloadPoll(fresh)
+                                    schedulePoll(fresh)
                                     loadLogos(fresh)
                                     _behaviorStatus.update { BehaviorFeedback(request.role, "Saved") }
                                     _notice.update { null }
@@ -178,7 +183,7 @@ class ModelsViewModel @Inject constructor(
                         overview.recentModels[role]?.let { entries -> _recent.update { entries } }
                     }
                     _state.update { Loadable.Content(overview) }
-                    scheduleDownloadPoll(overview)
+                    schedulePoll(overview)
                     loadLogos(overview)
                 },
                 onFailure = { e -> _state.update { Loadable.Error(e) } },
@@ -203,11 +208,21 @@ class ModelsViewModel @Inject constructor(
             runCatching { overviewReader.read() }.onSuccess { fresh ->
                 if (!behaviorSaves.hasWork) behaviorBaseline.replace(fresh.modelSettings)
                 _state.update { Loadable.Content(fresh) }
-                scheduleDownloadPoll(fresh)
+                schedulePoll(fresh)
                 loadLogos(fresh)
             }
             session.refreshStatus()
         }
+    }
+
+    /** The Decision model's setup saved a model, or took a provider away. */
+    fun decisionChanged(change: DecisionChange) {
+        when (change) {
+            DecisionChange.CHOSEN -> modelStarting.chosen(DecisionSetup.ROLE)
+            DecisionChange.CLEARED -> modelStarting.cleared(DecisionSetup.ROLE)
+            DecisionChange.KEPT -> Unit
+        }
+        refresh()
     }
 
     /** Refresh only diagnostics so a background recovery never replaces unsaved picker controls. */
@@ -282,18 +297,24 @@ class ModelsViewModel @Inject constructor(
     }
 
     /**
-     * While any GGUF download is in flight, re-fetch the overview every second so
-     * the progress bar advances and a completed/cancelled download flips the row
-     * back. Mirrors the portal's `useVisiblePoll(refresh, 1000, …)`.
+     * While any GGUF download is in flight or a model just chosen is loading, re-fetch
+     * the overview every second so the progress bar advances, a completed/cancelled
+     * download flips the row back and a started model stops saying so. Mirrors the portal's `useVisiblePoll(refresh, 1000, …)`.
      */
-    private fun scheduleDownloadPoll(overview: ModelsOverview) {
+    private fun schedulePoll(overview: ModelsOverview) {
         pollJob?.cancel()
         pollJob = null
-        if (overview.activeDownloads.isEmpty()) return
+        _starting.value = modelStarting.roles(overview)
+        if (overview.activeDownloads.isEmpty() && _starting.value.isEmpty()) return
         pollJob = viewModelScope.launch {
             while (isActive) {
                 delay(1000)
-                val fresh = runCatching { overviewReader.read() }.getOrNull() ?: continue
+                val fresh = runCatching { overviewReader.read() }.getOrNull()
+                if (fresh == null) {
+                    // The minute ends even while the gateway does not answer.
+                    (_state.value as? Loadable.Content)?.let { _starting.value = modelStarting.roles(it.value) }
+                    continue
+                }
                 if (!behaviorSaves.hasWork) {
                     val previousSettings = (_state.value as? Loadable.Content)?.value?.modelSettings
                     behaviorBaseline.replace(fresh.modelSettings)
@@ -307,7 +328,8 @@ class ModelsViewModel @Inject constructor(
                     }
                 }
                 _state.update { Loadable.Content(fresh) }
-                if (fresh.activeDownloads.isEmpty()) return@launch
+                _starting.value = modelStarting.roles(fresh)
+                if (fresh.activeDownloads.isEmpty() && _starting.value.isEmpty()) return@launch
             }
         }
     }
@@ -383,7 +405,7 @@ class ModelsViewModel @Inject constructor(
                 behaviorBaseline.replace(overview.modelSettings,
                     preserveRoles = behaviorSaves.protectedRoles - role)
                 _state.update { Loadable.Content(overview) }
-                scheduleDownloadPoll(overview)
+                schedulePoll(overview)
                 loadLogos(overview)
                 _behaviorEpoch.update { it + 1 }
             },
@@ -433,6 +455,7 @@ class ModelsViewModel @Inject constructor(
                 }
             }.fold(
                 onSuccess = {
+                    modelStarting.chosen(role)
                     overviewGeneration++
                     load()
                     refreshRecent(role)
@@ -500,6 +523,7 @@ class ModelsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { session.requireSession().admin.assignCapability(role, null) }.fold(
                 onSuccess = {
+                    modelStarting.cleared(role)
                     overviewGeneration++
                     load()
                     session.refreshStatus()

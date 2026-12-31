@@ -925,7 +925,7 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
                     ? html`<a href=${loginFlow.verificationUri} target="_blank" rel="noreferrer">${loginFlow.verificationUri}</a>`
                     : html`<span>${t("settings.modelCfg.codex.waitingLink")}</span>`}
                   ${loginFlow.userCode
-                    ? html`<${CopyValue} text=${loginFlow.userCode} title=${t("settings.modelCfg.codex.copyCode")}><strong>${loginFlow.userCode}</strong><//>`
+                    ? html`<${CopyValue} text=${loginFlow.userCode} title=${t("settings.modelCfg.codex.copyCode")}><code>${loginFlow.userCode}</code><//>`
                     : html`<strong>${t("settings.modelCfg.codex.codePending")}</strong>`}
                   ${loginFlow.expiresAt ? html`<span>${t("settings.modelCfg.codex.expires", { time: new Date(loginFlow.expiresAt).toLocaleTimeString(getLocale()) })}</span>` : null}
                 </div>

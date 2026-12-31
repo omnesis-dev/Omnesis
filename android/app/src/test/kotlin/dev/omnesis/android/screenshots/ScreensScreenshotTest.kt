@@ -298,6 +298,19 @@ class ScreensScreenshotTest {
     }
 
     @Test
+    fun main_menu_drawer_answering_dark() = capture("main_menu_drawer_answering_dark", dark = true) { AnsweringMenuSample() }
+
+    @Test
+    fun main_menu_drawer_answering_light() = capture("main_menu_drawer_answering_light", dark = false) { AnsweringMenuSample() }
+
+    @Composable
+    private fun AnsweringMenuSample() {
+        MainMenuDrawer(currentRoute = "agent", conversations = sampleConversations, conversationsLoading = false,
+            onNewConversation = {}, onNavigate = {}, onResumeConversation = {}, onDeleteConversation = {}, onOpenSettings = {},
+            answeringConversations = setOf("s3"))
+    }
+
+    @Test
     fun main_menu_drawer_notes_dark() = capture("main_menu_drawer_notes_dark", dark = true) {
         NotesMenuSample()
     }

@@ -1560,6 +1560,7 @@
     <string name="document_date_after">晚于</string>
     <string name="document_date_since">自</string>
     <string name="document_date_until">截至</string>
+    <string name="conversations_answering">正在撰写回答</string>
     <string name="conversations_search">搜索对话</string>
     <string name="conversations_search_clear">清除搜索</string>
     <string name="conversations_searching">正在搜索…</string>
@@ -2421,6 +2422,7 @@
     <string name="models_health_footer">请求成功或更换模型后，此警告会消失。</string>
     <string name="models_in_use">使用中</string>
     <string name="models_unavailable">不可用</string>
+    <string name="models_starting">正在启动</string>
     <string name="models_recently_used">最近使用</string>
     <string name="models_providers">提供商</string>
     <string name="models_no_providers">目前还没有可用的模型。请添加后端或安装本地模型。</string>
@@ -2615,4 +2617,5 @@
     <string name="outside_ai_confirm_many">%1$s 会从你的资料库中收到其工作所需的信息。</string>
     <string name="outside_ai_allow">允许</string>
     <string name="outside_ai_save_failed">Omnesis 无法保存此选择。请重试。</string>
+    <string name="document_timeline_failed">无法加载时间线</string>
 </resources>

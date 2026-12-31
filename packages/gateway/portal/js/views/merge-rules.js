@@ -12,6 +12,7 @@ import { t } from "../lib/i18n.js";
 import { navigate } from "../lib/router.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { LoadMore } from "../components/load-more.js";
+import { PageState } from "../components/page-state.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 
 /**
@@ -249,7 +250,7 @@ export function MergeRulesView() {
       `}
 
       ${page.loading && html`<${Loading} label=${t("content.mergeRules.loadingRules")} />`}
-      ${page.error && html`<div class="sql-error">${page.error.message}</div>`}
+      ${page.error && html`<${PageState} title=${t("content.mergeRules.loadError")} error=${page.error} onRetry=${page.reload} />`}
 
       ${page.loaded && identities.length === 0 && !requestedQuery && triggerFilter === "all" && html`
         <div class="pc-empty-state">

@@ -1596,6 +1596,7 @@
     <string name="document_date_after">после</string>
     <string name="document_date_since">с</string>
     <string name="document_date_until">по</string>
+    <string name="conversations_answering">Пишется ответ</string>
     <string name="conversations_search">Поиск по беседам</string>
     <string name="conversations_search_clear">Очистить поиск</string>
     <string name="conversations_searching">Поиск…</string>
@@ -2532,6 +2533,7 @@
     <string name="models_health_footer">Предупреждение исчезнет после успешного запроса или смены модели.</string>
     <string name="models_in_use">Используется</string>
     <string name="models_unavailable">Недоступна</string>
+    <string name="models_starting">Запускается</string>
     <string name="models_recently_used">Недавно использованные</string>
     <string name="models_providers">Провайдеры</string>
     <string name="models_no_providers">Пока нечему выполнять эту задачу. Добавьте бэкенд или установите локальную модель.</string>
@@ -2732,4 +2734,5 @@
     <string name="outside_ai_confirm_many">%1$s будут получать из вашей библиотеки то, что нужно для их работы.</string>
     <string name="outside_ai_allow">Разрешить</string>
     <string name="outside_ai_save_failed">Не удалось сохранить этот выбор. Повторите попытку.</string>
+    <string name="document_timeline_failed">Не удалось загрузить хронологию</string>
 </resources>

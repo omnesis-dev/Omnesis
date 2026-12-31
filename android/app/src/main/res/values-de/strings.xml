@@ -1572,6 +1572,7 @@
     <string name="document_date_after">nach</string>
     <string name="document_date_since">seit</string>
     <string name="document_date_until">bis</string>
+    <string name="conversations_answering">Antwort wird geschrieben</string>
     <string name="conversations_search">Unterhaltungen suchen</string>
     <string name="conversations_search_clear">Suche löschen</string>
     <string name="conversations_searching">Suche läuft…</string>
@@ -2458,6 +2459,7 @@
     <string name="models_health_footer">Diese Warnung verschwindet nach einer erfolgreichen Anfrage oder wenn das Modell gewechselt wird.</string>
     <string name="models_in_use">In Verwendung</string>
     <string name="models_unavailable">Nicht verfügbar</string>
+    <string name="models_starting">Startet</string>
     <string name="models_recently_used">Zuletzt verwendet</string>
     <string name="models_providers">Anbieter</string>
     <string name="models_no_providers">Noch nichts kann diese Aufgabe übernehmen. Fügen Sie ein Backend hinzu oder installieren Sie ein lokales Modell.</string>
@@ -2654,4 +2656,5 @@
     <string name="outside_ai_confirm_many">%1$s erhalten aus Ihrer Bibliothek, was sie für ihre Arbeit brauchen.</string>
     <string name="outside_ai_allow">Erlauben</string>
     <string name="outside_ai_save_failed">Omnesis konnte diese Auswahl nicht speichern. Versuchen Sie es erneut.</string>
+    <string name="document_timeline_failed">Zeitleiste konnte nicht geladen werden</string>
 </resources>

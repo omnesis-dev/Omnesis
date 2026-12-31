@@ -1562,6 +1562,7 @@
     <string name="document_date_after">dopo</string>
     <string name="document_date_since">dal</string>
     <string name="document_date_until">fino al</string>
+    <string name="conversations_answering">Risposta in corso di scrittura</string>
     <string name="conversations_search">Cerca conversazioni</string>
     <string name="conversations_search_clear">Cancella ricerca</string>
     <string name="conversations_searching">Ricerca…</string>
@@ -2448,6 +2449,7 @@
     <string name="models_health_footer">Questo avviso scompare dopo una richiesta riuscita o quando cambia il modello.</string>
     <string name="models_in_use">In uso</string>
     <string name="models_unavailable">Non disponibile</string>
+    <string name="models_starting">Avvio in corso</string>
     <string name="models_recently_used">Usati di recente</string>
     <string name="models_providers">Provider</string>
     <string name="models_no_providers">Ancora niente può farlo. Aggiungi un backend o installa un modello locale.</string>
@@ -2645,4 +2647,5 @@
     <string name="outside_ai_confirm_many">%1$s riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
     <string name="outside_ai_allow">Consenti</string>
     <string name="outside_ai_save_failed">Omnesis non è riuscito a salvare questa scelta. Riprova.</string>
+    <string name="document_timeline_failed">Impossibile caricare la cronologia</string>
 </resources>

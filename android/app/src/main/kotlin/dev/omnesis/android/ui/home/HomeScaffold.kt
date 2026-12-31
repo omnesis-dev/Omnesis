@@ -734,6 +734,7 @@ fun HomeScaffold(
                 currentRoute = currentRoute,
                 conversations = agentState.conversations,
                 conversationsLoading = agentState.conversationsLoading,
+                answeringConversations = agentState.answeringConversations,
                 conversationsPaging = agentState.conversationsPaging,
                 conversationsError = agentState.conversationsError,
                 conversationActionError = agentState.conversationActionError,

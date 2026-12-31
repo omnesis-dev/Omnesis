@@ -6,7 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CapabilityGrid } from "./models.js";
+import { CapabilityDetail, CapabilityGrid } from "./models.js";
+import { modelChosen, modelCleared } from "../lib/model-starting.js";
 
 describe("models landing layout", () => {
   let host: HTMLElement;
@@ -78,6 +79,38 @@ describe("models landing layout", () => {
     }), host); });
     expect(host.querySelectorAll(".cap-grid .cap-card")).toHaveLength(2);
     expect([...host.querySelectorAll(".cap-card-desc")].map((node) => node.textContent)).toEqual(capabilities.map((cap) => cap.description));
+  });
+
+  it("says that a model just chosen is starting, and then what it is", async () => {
+    const capability = { role: "agent", title: "Agent", description: "Answers questions.", icon: "bot", section: "cognition" };
+    const overview = (available) => ({
+      capabilities: [capability],
+      inference: { assignments: { agent: { kind: "http", available, backendKey: "local", model: "example-model" } } },
+      assignmentDisplays: { agent: { providerId: "local", modelName: "Example model", providerLabel: "Local server" } },
+    });
+    const show = async (available) => {
+      await act(async () => { render(h("div", null,
+        h(CapabilityGrid, { overview: overview(available), onConfigureBackends: vi.fn() }),
+        h(CapabilityDetail, { role: "agent", overview: overview(available) }),
+      ), host); });
+    };
+
+    await show(false);
+    expect(host.querySelector(".cap-card-warn")).not.toBeNull();
+    expect(host.querySelector(".cap-detail-warn")).not.toBeNull();
+
+    modelChosen("agent");
+    await show(false);
+    expect(host.querySelector(".cap-card-setup")?.textContent).toBe("Starting");
+    expect(host.querySelector(".cap-card-warn")).toBeNull();
+    expect(host.querySelector(".cap-detail-starting")?.textContent?.trim()).toBe("Starting Example model · Local server");
+    expect(host.querySelector(".cap-detail-warn")).toBeNull();
+
+    await show(true);
+    expect(host.querySelector(".cap-card-tick")).not.toBeNull();
+    expect(host.querySelector(".cap-card-setup")).toBeNull();
+    expect(host.querySelector(".cap-detail-starting")).toBeNull();
+    modelCleared("agent");
   });
 
   it("shows the saved model-native behavior on a configured capability card", async () => {

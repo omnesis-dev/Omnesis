@@ -3,6 +3,7 @@
 
 import { html } from "htm/preact";
 import { Loading } from "./loading.js";
+import { PageState } from "./page-state.js";
 import { useState, useEffect } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { getDocumentGraph } from "../api.js";
@@ -302,6 +303,7 @@ function GraphTabBody({
  */
 function TimelineTabBody({ documentId }) {
   const [state, setState] = useState({ status: "loading", events: null, error: null });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -313,10 +315,10 @@ function TimelineTabBody({ documentId }) {
       })
       .catch((err) => {
         if (cancelled) return;
-        setState({ status: "error", events: null, error: err?.message ?? String(err) });
+        setState({ status: "error", events: null, error: err });
       });
     return () => { cancelled = true; };
-  }, [documentId]);
+  }, [documentId, attempt]);
 
   const { previews, captions } = useDocumentPictures(timelineDocumentIds(state.events));
 
@@ -324,7 +326,7 @@ function TimelineTabBody({ documentId }) {
     return html`<div class="graph-card-tab-body"><${Loading} label=${t("content.graphCard.loadingTimeline")} /></div>`;
   }
   if (state.status === "error") {
-    return html`<div class="graph-card-tab-body graph-card-timeline-msg">${t("content.graphCard.errorTimeline", { error: state.error })}</div>`;
+    return html`<div class="graph-card-tab-body"><${PageState} title=${t("content.graphCard.errorTimeline")} error=${state.error} onRetry=${() => setAttempt((n) => n + 1)} /></div>`;
   }
   return html`
     <div class="graph-card-tab-body graph-card-timeline">

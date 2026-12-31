@@ -131,7 +131,31 @@ class ModelPendingScreenshotTest {
     @Test @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
     fun older_gateway() = capture("older-gateway") { List(overview()) }
 
+    @Composable
+    private fun StartingList() = ModelsContent(
+        Loadable.Content(overview(down = setOf("ocr"))), ConnectionState.Connected("d", "Gateway", listOf("admin")),
+        onBack = {}, onRetry = {}, starting = setOf("ocr"),
+    )
+
+    @Test @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun list_starting() = capture("list-starting") { StartingList() }
+
+    @Test @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun list_starting_dark() = capture("list-starting-dark", dark = true) { StartingList() }
+
     // --- Each model's page ---
+
+    @Composable
+    private fun StartingPage() {
+        val overview = overview(down = setOf("ocr"))
+        Box(Modifier.padding(top = 32.dp)) {
+            ModelPickerContent(overview.capabilities.single { it.role == "ocr" }, overview, currentlyConfigured = true, starting = true)
+        }
+    }
+
+    @Test fun ocr_starting() = capture("ocr-starting") { StartingPage() }
+
+    @Test fun ocr_starting_dark() = capture("ocr-starting-dark", dark = true) { StartingPage() }
 
     @Composable
     private fun Page(pending: ModelPending, search: ImageSearchStatus? = null, captions: ImageCaptionsStatus? = null) {

@@ -1572,6 +1572,7 @@
     <string name="document_date_after">depois</string>
     <string name="document_date_since">desde</string>
     <string name="document_date_until">até</string>
+    <string name="conversations_answering">Resposta sendo escrita</string>
     <string name="conversations_search">Buscar conversas</string>
     <string name="conversations_search_clear">Limpar busca</string>
     <string name="conversations_searching">Buscando…</string>
@@ -2458,6 +2459,7 @@
     <string name="models_health_footer">Este aviso some depois de uma solicitação bem-sucedida ou quando o modelo muda.</string>
     <string name="models_in_use">Em uso</string>
     <string name="models_unavailable">Indisponível</string>
+    <string name="models_starting">Iniciando</string>
     <string name="models_recently_used">Usados recentemente</string>
     <string name="models_providers">Provedores</string>
     <string name="models_no_providers">Nada consegue fazer isso ainda. Adicione um backend ou instale um modelo local.</string>
@@ -2655,4 +2657,5 @@
     <string name="outside_ai_confirm_many">%1$s receberão da sua biblioteca o que precisam para o trabalho.</string>
     <string name="outside_ai_allow">Permitir</string>
     <string name="outside_ai_save_failed">O Omnesis não conseguiu salvar esta escolha. Tente novamente.</string>
+    <string name="document_timeline_failed">Não foi possível carregar a linha do tempo</string>
 </resources>
