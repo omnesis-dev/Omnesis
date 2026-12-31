@@ -80,6 +80,8 @@ final class DesktopSourceSettingsFlow {
     }
 
     private var requiredDeviceId: String?
+    /// The computer these settings were opened for has to connect to the library again before they open.
+    private(set) var awaitsReconnection = false
     private(set) var selectedDeviceId: String
     var sharedValues: [String: String] = [:] {
         didSet { forgetProblems(oldValue, sharedValues) }
@@ -178,6 +180,7 @@ final class DesktopSourceSettingsFlow {
         try check(current)
         let policy = DesktopSourceActionPolicy(source: row, devices: roster)
         let members = policy.members
+        awaitsReconnection = requiredDeviceId.map(policy.disconnectedMembers.contains) ?? false
         if let requiredDeviceId, !policy.canRepair(requiredDeviceId) {
             throw DesktopAPIError
                 .message(
