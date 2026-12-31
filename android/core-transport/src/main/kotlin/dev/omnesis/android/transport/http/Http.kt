@@ -6,6 +6,9 @@ package dev.omnesis.android.transport.http
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.OmnesisJson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -26,6 +29,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.time.Duration
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resumeWithException
 
 @PublishedApi
@@ -34,18 +38,34 @@ internal val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 /**
  * Suspends until the OkHttp call completes; cancels the call on coroutine cancellation.
  *
- * A reply that arrives as the caller goes away is closed here, since nobody else can. Closing can touch
- * the socket, so call this from [Dispatchers.IO], and read the reply without leaving it.
+ * A reply that arrives as the caller goes away is closed here, since nobody else can. Read the
+ * reply with [read], which closes it too.
  */
 suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
-        override fun onResponse(call: Call, response: Response) =
-            cont.resume(response) { _, unread, _ -> unread.close() }
+        override fun onResponse(call: Call, response: Response) = cont.resume(response) { _, unread, _ ->
+            // Closing can touch the socket, and this may run on the caller's thread, often Main.
+            Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { unread.close() })
+        }
         override fun onFailure(call: Call, e: IOException) {
             if (cont.isActive) cont.resumeWithException(e)
         }
     })
     cont.invokeOnCancellation { runCatching { cancel() } }
+}
+
+/**
+ * Hands the reply to [body] off the caller's thread, since reading blocks, and closes it whatever
+ * happens. A caller cancelled before the read begins still gets here, so the reply cannot be left open.
+ */
+internal suspend fun <T> Response.read(body: (Response) -> T): T {
+    val caller = currentCoroutineContext()
+    return withContext(NonCancellable + Dispatchers.IO) {
+        use {
+            caller.ensureActive()
+            body(it)
+        }
+    }
 }
 
 /**
@@ -106,44 +126,40 @@ class GatewayHttp(
         val requestClient = if (!callClient.retryOnConnectionFailure && (readOnly || request.method in setOf("GET", "HEAD"))) {
             callClient.newBuilder().retryOnConnectionFailure(true).build()
         } else callClient
-        // Reading and closing a response is blocking I/O, and the caller's dispatcher is often Main.
-        // The wait is in here too: a cancellation between it and the read would leave the response open.
-        return withContext(Dispatchers.IO) {
-            val response = try {
-                requestClient.newCall(request).await()
+        val response = try {
+            requestClient.newCall(request).await()
+        } catch (e: IOException) {
+            throw GatewayException.Network(e)
+        }
+        return response.read {
+            val body = try {
+                it.body?.string().orEmpty()
             } catch (e: IOException) {
-                throw GatewayException.Network(e)
-            }
-            response.use {
-                val body = try {
-                    it.body?.string().orEmpty()
-                } catch (e: IOException) {
-                    // Preserve known auth failures. Other refusals can depend on an envelope
-                    // code, so never turn a truncated response into a permanent verdict.
-                    when {
-                        it.isSuccessful -> throw GatewayException.Network(e)
-                        it.code == 401 || it.code == 403 -> ""
-                        else -> throw IOException("Gateway error response was interrupted", e)
-                    }
+                // Preserve known auth failures. Other refusals can depend on an envelope
+                // code, so never turn a truncated response into a permanent verdict.
+                when {
+                    it.isSuccessful -> throw GatewayException.Network(e)
+                    it.code == 401 || it.code == 403 -> ""
+                    else -> throw IOException("Gateway error response was interrupted", e)
                 }
-                if (it.isSuccessful) {
-                    body
-                } else {
-                    val envelope = parseErrorEnvelope(body)
-                    throw when (it.code) {
-                        401 -> GatewayException.Unauthorized()
-                        403 -> GatewayException.Forbidden(envelope?.message, envelope?.code)
-                        404 -> GatewayException.NotFound(envelope?.message)
-                        else ->
-                            GatewayException.ServerError(
-                                it.code,
-                                envelope?.message ?: body,
-                                envelope?.code,
-                                envelope?.detail,
-                                envelope?.userMessage,
-                                it.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { seconds -> seconds >= 0 },
-                            )
-                    }
+            }
+            if (it.isSuccessful) {
+                body
+            } else {
+                val envelope = parseErrorEnvelope(body)
+                throw when (it.code) {
+                    401 -> GatewayException.Unauthorized()
+                    403 -> GatewayException.Forbidden(envelope?.message, envelope?.code)
+                    404 -> GatewayException.NotFound(envelope?.message)
+                    else ->
+                        GatewayException.ServerError(
+                            it.code,
+                            envelope?.message ?: body,
+                            envelope?.code,
+                            envelope?.detail,
+                            envelope?.userMessage,
+                            it.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { seconds -> seconds >= 0 },
+                        )
                 }
             }
         }
@@ -211,20 +227,18 @@ suspend fun GatewayHttp.getBytes(segments: List<String>, accept: String, noStore
         .apply { if (noStore) header("Cache-Control", "no-store") }
         .get()
         .build()
-    return withContext(Dispatchers.IO) {
-        val response = try {
-            client.newCall(request).await()
-        } catch (e: IOException) {
-            throw GatewayException.Network(e)
-        }
-        response.use {
-            when {
-                it.isSuccessful -> it.body?.bytes() ?: ByteArray(0)
-                it.code == 401 -> throw GatewayException.Unauthorized()
-                it.code == 403 -> throw GatewayException.Forbidden()
-                it.code == 404 -> throw GatewayException.NotFound()
-                else -> throw GatewayException.ServerError(it.code, null)
-            }
+    val response = try {
+        client.newCall(request).await()
+    } catch (e: IOException) {
+        throw GatewayException.Network(e)
+    }
+    return response.read {
+        when {
+            it.isSuccessful -> it.body?.bytes() ?: ByteArray(0)
+            it.code == 401 -> throw GatewayException.Unauthorized()
+            it.code == 403 -> throw GatewayException.Forbidden()
+            it.code == 404 -> throw GatewayException.NotFound()
+            else -> throw GatewayException.ServerError(it.code, null)
         }
     }
 }

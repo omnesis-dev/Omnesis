@@ -7,6 +7,7 @@ import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.Whoami
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
@@ -28,7 +29,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class GatewayHttpTest {
 
@@ -109,7 +111,7 @@ class GatewayHttpTest {
 
     /** Answers every call at once, so a test decides what happens to the caller around the reply. */
     private class ReplyingCall(private val request: Request, private val beforeReply: () -> Unit) : Call by OkHttpClient().newCall(request) {
-        val closed = AtomicBoolean()
+        val closed = CountDownLatch(1)
 
         override fun cancel() = Unit
 
@@ -117,7 +119,7 @@ class GatewayHttpTest {
             beforeReply()
             val body = object : ForwardingSource(Buffer().writeUtf8("late")) {
                 override fun close() {
-                    closed.set(true)
+                    closed.countDown()
                     super.close()
                 }
             }.buffer().asResponseBody()
@@ -133,7 +135,7 @@ class GatewayHttpTest {
         waiting = launch(start = CoroutineStart.LAZY) { call.await() }
         waiting.join()
         assertTrue(waiting.isCancelled)
-        assertTrue(call.closed.get())
+        assertTrue(call.closed.await(5, TimeUnit.SECONDS))
     }
 
     @Test
@@ -152,6 +154,20 @@ class GatewayHttpTest {
         waiting.cancel()
         waiting.join()
         assertFalse(read)
-        assertTrue(call.closed.get())
+        assertTrue(call.closed.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun a_reply_is_closed_when_its_caller_leaves_between_receiving_and_reading_it() = runTest {
+        val call = ReplyingCall(Request.Builder().url(server.url("/")).build()) {}
+        var read = false
+        val waiting = launch {
+            val reply = call.await()
+            coroutineContext.cancel()
+            reply.read { read = true }
+        }
+        waiting.join()
+        assertFalse(read)
+        assertTrue(call.closed.await(5, TimeUnit.SECONDS))
     }
 }

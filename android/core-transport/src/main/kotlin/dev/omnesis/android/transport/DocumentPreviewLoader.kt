@@ -6,6 +6,7 @@ package dev.omnesis.android.transport
 import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.http.GatewayHttp
 import dev.omnesis.android.transport.http.await
+import dev.omnesis.android.transport.http.read
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -55,39 +56,37 @@ class DocumentPreviewLoader(
             .apply { cached?.etag?.let { header("If-None-Match", it) } }
             .get()
             .build()
-        return withContext(Dispatchers.IO) {
-            val response = try {
-                http.client.newCall(request).await()
-            } catch (e: IOException) {
-                return@withContext cached?.data ?: throw GatewayException.Network(e)
-            }
-            response.use {
-                when {
-                    it.code == 304 && cached != null -> {
-                        validated[key] = capturedAt
-                        cached.data
-                    }
-                    it.isSuccessful -> {
-                        val bytes = try {
-                            it.body?.bytes() ?: ByteArray(0)
-                        } catch (e: IOException) {
-                            return@use cached?.data ?: throw GatewayException.Network(e)
-                        }
-                        if (bytes.isEmpty()) throw GatewayException.InvalidResponse("empty preview")
-                        cache.store(key, DocumentPreviewCache.Entry(bytes, it.header("ETag")), generation)
-                        validated[key] = capturedAt
-                        bytes
-                    }
-                    it.code == 401 -> throw GatewayException.Unauthorized()
-                    it.code == 403 -> throw GatewayException.Forbidden()
-                    it.code == 404 -> {
-                        validated.remove(key)
-                        cache.remove(key)
-                        throw GatewayException.NotFound()
-                    }
-                    it.code >= 500 && cached != null -> cached.data
-                    else -> throw GatewayException.ServerError(it.code, null)
+        val response = try {
+            http.client.newCall(request).await()
+        } catch (e: IOException) {
+            return cached?.data ?: throw GatewayException.Network(e)
+        }
+        return response.read {
+            when {
+                it.code == 304 && cached != null -> {
+                    validated[key] = capturedAt
+                    cached.data
                 }
+                it.isSuccessful -> {
+                    val bytes = try {
+                        it.body?.bytes() ?: ByteArray(0)
+                    } catch (e: IOException) {
+                        return@read cached?.data ?: throw GatewayException.Network(e)
+                    }
+                    if (bytes.isEmpty()) throw GatewayException.InvalidResponse("empty preview")
+                    cache.store(key, DocumentPreviewCache.Entry(bytes, it.header("ETag")), generation)
+                    validated[key] = capturedAt
+                    bytes
+                }
+                it.code == 401 -> throw GatewayException.Unauthorized()
+                it.code == 403 -> throw GatewayException.Forbidden()
+                it.code == 404 -> {
+                    validated.remove(key)
+                    cache.remove(key)
+                    throw GatewayException.NotFound()
+                }
+                it.code >= 500 && cached != null -> cached.data
+                else -> throw GatewayException.ServerError(it.code, null)
             }
         }
     }
