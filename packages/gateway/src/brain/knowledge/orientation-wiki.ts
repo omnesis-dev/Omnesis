@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isBrainExcludedSource } from "../source-exclusion.js";
-import { isRoutingReference } from "./routing-terms.js";
+import { cuePrefix, isRoutingReference } from "./routing-terms.js";
 import { common, descriptiveConnection, words } from "./orientation-openings.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { orientationPages } from "./orientation-pages.js";
@@ -45,7 +45,7 @@ export function wikiCandidates(
   const targeted = db.prepare<[string, string, number, number, string], Claim>(
     eligible + " AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
   );
-  const terms = words(w.query.slice(0, 1024));
+  const terms = words(cuePrefix(w.query, 1024));
   const references = new Set([...terms].filter(isRoutingReference));
   const matches = (row: Claim) => {
     const tokens = words(row.text);

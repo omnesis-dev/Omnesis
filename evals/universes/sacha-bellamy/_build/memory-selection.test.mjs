@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { choices } from "../../../brain-life/sections/margins.mts";
 import { fit, probabilities, recommend } from "../../../brain-life/sections/fit.mts";
-import { read, summarize } from "../../../brain-life/sections/selection.mts";
+import { unpack as read, summarize, frontier } from "../../../brain-life/sections/selection.mts";
 
 const empty = { ids: [], features: [], bytes: 0 };
 const row = (ids, ...features) => ({ ids, features, bytes: 27 });
@@ -131,6 +131,8 @@ it("uses the answer key only for grading and detects broken joins", () => {
       complete: 0,
       missing: 1,
     });
+    expect(frontier(rated, 3805)).toMatchObject({ total: 2, opened: 0, bytes: 0 });
+    expect(frontier(rated, 3806)).toMatchObject({ total: 2, opened: 2, bytes: 3806 });
     expect(read(root, ["another"])).toEqual([]);
     for (const part of [
       { id: "z" },

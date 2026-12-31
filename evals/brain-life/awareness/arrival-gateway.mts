@@ -31,7 +31,7 @@ import {
   restoreQuestion,
 } from "./arrival-opening.mjs";
 import { citation, evidence, receipts } from "./arrival-proof.mjs";
-import { lifeRoot } from "./matched-overview.mjs";
+import { lifeRoot, sameLifeRoot } from "./matched-overview.mjs";
 import { annotationError, annotationErrors } from "./annotation-errors.mjs";
 
 export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -167,7 +167,7 @@ export function materialize(
   if (
     position < 0 ||
     (direct.overview !== focused.overview && direct.overview !== blank.overview) ||
-    lifeRoot(focused.overview) !== lifeRoot(blank.overview) ||
+    !sameLifeRoot(lifeRoot(focused.overview), lifeRoot(blank.overview)) ||
     !focused.text.startsWith(focused.overview) ||
     (which === "originals" ? !!blank.overview : !blank.overview) ||
     !direct.text ||

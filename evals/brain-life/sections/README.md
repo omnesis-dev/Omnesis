@@ -148,3 +148,75 @@ required document uses its whole body as the quote.
   known, request kind, necessary originals and their exact excerpts in
   matching order. A missing detail has no required original. Every
   question remains in the export, including one blocked before ranking.
+
+## Separate independent books
+
+Cirrus and Elm use the same sizes and constraints as the first three
+libraries. Each has 61 originals, ten topics and 60 requests, including
+ten asking for a missing detail. A separate author made each library.
+The question writer saw only titles, headings and original
+bodies. They could not choose examples from the wiki’s summaries or
+the algorithm’s retrieved results. An independent model review checked
+each question against the source material before revisions and scoring.
+These are fictional, model-authored requests and model reviews.
+
+The original `all` command keeps its three libraries. Use `independent`
+in place of `all` for the two separate books, or name one directly.
+Avoid using their scores for development before committing to a method.
+The checks on the story structure and quotation keys run independently
+of these quality measurements.
+
+## Why the reader never sees some subjects
+
+On Dune and Pool, join the three exported files by presentation ID.
+Keep ordinary requests requiring at least one original, then group
+them by the first recorded rejection. Of the 43 misses before selection,
+22 lacked an exact match in the visible directory. Fourteen of these
+were indirect questions. The combined length, comparison, time, number
+and qualification checks deferred 20 requests, six of them indirect.
+One further prompt did not trigger a page cue. The same order of checks
+can hide other reasons to defer. In the busy view 52 of 100 answerable
+questions stopped at a competing highlight before the directory check.
+A deferral here leaves ordinary search available. It does not establish
+that a check is wrong or that skipping it would give a good answer.
+
+A separate study of [predicted questions](ANTICIPATE.md) tests the
+other side of the problem. When there is a match, is there enough
+evidence to justify interrupting the ordinary search?
+
+## Replay after the routing change
+
+[Matching complete titles](FOCUS.md) changes which pages are available.
+The earlier results here and in [Selection](SELECTION.md) and
+[Anticipate](ANTICIPATE.md) use the earlier page index. To check their
+sensitivity, regenerate both exports as above on this revision, then
+run the same fitted and vector comparisons. The writer inputs, outputs,
+training questions and decision rules stay fixed. Refit the coefficients
+and calibration on the updated **development** examples.
+
+All 2,160 assignments, sets of records actually opened and answer keys
+matched the first run. The candidates changed on 24 requests. Each
+went from no page cue to a qualified candidate list. Sixteen contained
+all the required records. These counts include repeat presentations.
+In the two later books, two extra ordinary requests reached a page.
+One had an answer and the other did not. The upper bound on complete
+sets rose from 57 to 58 out of 100. The original procedure still
+opened 18 complete sets in 26 attempts. The learned selector at the
+same byte cap went from 18 of 20 to 17 of 19.
+
+The vector methods changed more. At the same cap, ranking by the
+difference between two predicted questions now gave 20 complete sets in
+20 openings. The earlier run gave 12 in 20. Ranking by predicted questions
+alone gave 19 of 20. Ranking by document bodies gave 13 of 18. These are
+pooled budget comparisons, where the reader gets to see the entire
+batch of scores. At the fixed threshold the difference method opened
+only twice in ordinary use. At twice the byte cap it delivered 32 complete
+sets, eight openings for absent details, and one partial set. It still
+missed the [decision criteria](ANTICIPATE.md#fixed-reading-procedure).
+To separate training from selection, swap just the candidate rows for
+the earlier six books and Ink, leaving Dune and Pool fixed. The difference
+method gets 12 of 20 with the old training rows on **either** test export,
+and 20 of 20 with the new training rows on either. Seven newly eligible
+ordinary training examples can reverse which method looks best.
+This replay uses the same stories and cannot count as an independent
+win. The alternatives remain outside normal chat.

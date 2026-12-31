@@ -3,7 +3,10 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { hash } from "../interpretations/world.mjs";
+import { candidates, cost, partitions, type StudyBook } from "./reach.mjs";
 import { fit, recommend } from "./fit.mjs";
 import { choices, type Input } from "./margins.mjs";
 
@@ -53,9 +56,72 @@ function load<T extends z.ZodType>(dir: string, name: string, schema: T) {
     .map((s) => schema.parse(JSON.parse(s)));
 }
 
-const development = ["d", "e", "f", "g", "h", "i", "ink"];
-const holdout = ["dune", "pool"];
-export function read(dir: string, books: string[]) {
+const development = ["d", "e", "f", "g", "h", "i", "ink"] as const;
+const holdout = ["dune", "pool"] as const;
+type Assignment = z.infer<typeof assignment>;
+type Candidate = z.infer<typeof input>;
+type Answer = z.infer<typeof gold>;
+
+// Check the replay's joins and accounting before trusting a training or
+// grading target. Whether the gateway chose to offer a page in this run
+// is an observation. The book, key, quoted text and costs are fixed.
+export function originalRows(names: readonly StudyBook[]) {
+  const checks = new Map<string, (job: Assignment, v: Candidate, y: Answer) => void>();
+  for (const book of names)
+    for (const mode of ["ordinary", "short", "busy"] as const)
+      for (const { rows, edition, asks } of partitions(book, mode))
+        for (const { q, key } of asks) {
+          const id = hash(JSON.stringify([book, mode, q])).slice(0, 24);
+          if (checks.has(id)) throw Error("Repeated assignment");
+          checks.set(id, (job, v, y) => {
+            if (
+              job.book !== book ||
+              job.mode !== mode ||
+              job.id !== id ||
+              !isDeepStrictEqual(y, { id, ...key })
+            )
+              throw Error("Changed assignment or key");
+            const page =
+              v.gate === "eligible" ? edition.pages.find((p) => p.id === key.page) : undefined;
+            const sample = candidates(
+              q,
+              {
+                gate: v.gate,
+                page: page && {
+                  title: page.title,
+                  pageId: page.id,
+                  candidates: page.claims.map((c) => ({
+                    doc: c.doc,
+                    claimId: c.id,
+                    section: c.section ?? "",
+                    claim: c.text,
+                    body: rows.get(c.doc)!.body,
+                  })),
+                },
+              },
+              rows,
+            );
+            if (!isDeepStrictEqual(v, { id, ...sample })) throw Error("Changed evidence or costs");
+            const original = cost(sample, job.opened);
+            if (!original || original.units > sample.budgetUnits || original.bytes !== job.bytes)
+              throw Error("Changed opening budget");
+          });
+        }
+  return checks;
+}
+
+export function read(dir: string, books: readonly StudyBook[]) {
+  const checks = originalRows(books);
+  const rows = unpack(dir, books, checks);
+  if (rows.length !== checks.size) throw Error("Incomplete assignment");
+  return rows;
+}
+
+export function unpack(
+  dir: string,
+  books: readonly string[],
+  checks?: ReturnType<typeof originalRows>,
+) {
   const jobs = load(dir, "assignment", assignment);
   const x = load(dir, "candidates", input);
   const y = load(dir, "gold", gold);
@@ -71,6 +137,11 @@ export function read(dir: string, books: string[]) {
       key = y[i]!;
     if (id !== v.id || id !== key.id || key.need.length !== key.quotes.length)
       throw Error("Assignment alignment");
+    if (checks) {
+      const check = checks.get(id);
+      if (!check) throw Error("Unknown assignment");
+      check(jobs[i]!, v, key);
+    }
     if (
       v.candidates.some((c) =>
         key.need.some((doc, j) => c.doc === doc && !c.body.includes(key.quotes[j]!)),
@@ -209,14 +280,12 @@ export function summarize(rows: Forecast[], threshold: number | "original") {
 const ridge = 0.5;
 const second = 0.05;
 const threshold = 0.6;
-function fitOnce(training: Row[]) {
+export function fitOnce(training: Row[]) {
   const augmented = development.flatMap((b) => perturb(training.filter((r) => r.book === b)));
   return fit([...training, ...augmented], ridge);
 }
 
-function report(rows: Forecast[]) {
-  const original = summarize(rows, "original");
-  const model = summarize(rows, threshold);
+export function frontier(rows: Forecast[], budget: number) {
   const ordered = rows.filter((r) => r.pick.ids.length).sort((a, b) => b.score - a.score);
   let used = 0,
     count = 0;
@@ -224,16 +293,21 @@ function report(rows: Forecast[]) {
     let j = i;
     while (j < ordered.length && ordered[j]!.score === ordered[i]!.score)
       used += ordered[j++]!.pick.bytes;
-    if (used > original.bytes) break;
+    if (used > budget) break;
     count = i = j;
   }
   // Keep the denominator, including ineligible subjects and whole tie groups.
   const keep = new Set(ordered.slice(0, count));
-  const matched = summarize(
+  return summarize(
     rows.map((r) => ({ ...r, score: keep.has(r) ? 1 : 0 })),
     1,
   );
-  return { original, model, matched, ungated: summarize(rows, 0) };
+}
+
+function report(rows: Forecast[]) {
+  const original = summarize(rows, "original");
+  const model = summarize(rows, threshold);
+  return { original, model, matched: frontier(rows, original.bytes), ungated: summarize(rows, 0) };
 }
 
 function time(rows: Row[], weights: readonly number[]) {

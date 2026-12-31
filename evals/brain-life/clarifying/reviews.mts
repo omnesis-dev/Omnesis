@@ -61,7 +61,7 @@ function read(bank: Bank, reader: Reader, root: string) {
 
 export function review(
   root: string,
-  reader: Reader | "draft",
+  reader: Reader | "draft" | "names" | "outcomes" | "prefetch",
   { log, data }: Pick<ReturnType<typeof measurement>, "log" | "data">,
 ) {
   const { cases, summary } = verifiedDialogue(root, log, data);

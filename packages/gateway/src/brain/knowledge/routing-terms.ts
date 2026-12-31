@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+/** A cut inside a word or a compound reference can invent an exact
+ * match. Use the same bounded text for routing and phrase checks. */
+export function cuePrefix(message: string, limit: 1024 | 4096) {
+  if (message.length <= limit) return message;
+  const prefix = message.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
+  const next = message.slice(prefix.length, prefix.length + 3);
+  if (!/^[-_/‐]?[\p{L}\p{M}\p{N}]/u.test(next)) return prefix;
+  const chars = [...prefix];
+  while (chars.length && /^[-_/‐\p{L}\p{M}\p{N}]/u.test(chars[chars.length - 1]!)) chars.pop();
+  return chars.join("");
+}
+
 const filler = new Set(
   "about above after before been being could email from have into more must other over record records should some than that their them then there these they this those through under update updated what when where which will with would your yours sent subject reply message https http www example".split(
     " ",

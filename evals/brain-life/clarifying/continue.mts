@@ -7,7 +7,22 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { jsonReply, MAX_ROUNDS, type RunModel } from "../dialogue-protocol.mjs";
 import { digest } from "../dialogue-run.mjs";
-import { compile, draft, guidance, type Ask, type RecordProof, type Reply } from "./draft.mjs";
+import {
+  compile,
+  draft,
+  guidance,
+  direct,
+  naming,
+  namedDelivery,
+  byOutcome,
+  outcomes,
+  outcomeGuide,
+  namingGuide,
+  seek,
+  type Ask,
+  type RecordProof,
+  type Reply,
+} from "./draft.mjs";
 
 const offer = z.object({
   properties: z.object({ next: z.object({ anyOf: z.array(z.record(z.string(), z.unknown())) }) }),
@@ -17,13 +32,16 @@ const option = z.object({
 });
 const lookups = new Set(["knowledge_recall", "knowledge_fetch", "search_many", "fetch_many"]);
 const insufficient = z.strictObject({ insufficient: z.string().trim().min(1).max(400) });
-const prepared = z.strictObject({
-  next: z.union([
-    draft,
-    insufficient,
-    z.strictObject({ tool: z.string(), arguments: z.record(z.string(), z.unknown()) }),
-  ]),
-});
+type Format = "draft" | "names" | "outcomes";
+type Method = Format | "prefetch";
+type Step = "seek" | Format;
+const lookup = z.strictObject({ tool: z.string(), arguments: z.record(z.string(), z.unknown()) });
+const decision = {
+  seek: z.strictObject({ next: lookup }),
+  outcomes: z.strictObject({ next: z.union([lookup, outcomes, insufficient]) }),
+  names: z.strictObject({ next: z.union([lookup, direct, naming, insufficient]) }),
+  draft: z.strictObject({ next: z.union([lookup, draft, insufficient]) }),
+};
 const message = z.object({
   role: z.string(),
   content: z.string().nullable(),
@@ -100,7 +118,7 @@ function accepted(p: Pending, history: Conversation) {
 
 // Use the actual tool schemas. This is a replacement for how the reader
 // groups its final actions. Its lookup actions and round limits are the same.
-export function planOffer(schema: unknown) {
+export function planOffer(schema: unknown, step: Step = "draft") {
   const { anyOf } = offer.parse(schema).properties.next;
   const available = new Set<string>();
   const reads = anyOf.filter((item) => {
@@ -110,16 +128,24 @@ export function planOffer(schema: unknown) {
     available.add(name);
     return lookups.has(name);
   });
-  const strict = (value: typeof insufficient | typeof draft) => {
+  const strict = (value: z.ZodType) => {
     const { $schema, ...body } = z.toJSONSchema(value, { target: "draft-7" });
     if (!$schema) throw Error("Invalid response schema");
     return body;
   };
+  const endings =
+    step === "seek"
+      ? []
+      : step === "names"
+        ? [direct, naming, insufficient]
+        : step === "outcomes"
+          ? [outcomes, insufficient]
+          : [draft, insufficient];
   return {
     available,
     format: {
       type: "object",
-      properties: { next: { anyOf: [...reads, strict(draft), strict(insufficient)] } },
+      properties: { next: { anyOf: [...reads, ...endings.map(strict)] } },
       additionalProperties: false,
       required: ["next"],
     },
@@ -128,7 +154,7 @@ export function planOffer(schema: unknown) {
 
 const free = { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
 const encode = (next: unknown) => JSON.stringify({ next });
-export function planned(base: RunModel): RunModel {
+export function planned(base: RunModel, method: Method = "draft"): RunModel {
   let pending: Pending | undefined;
   return async (system, input, signal, schema, cited) => {
     const last = pending;
@@ -138,7 +164,9 @@ export function planned(base: RunModel): RunModel {
     const user = history.findLastIndex((m) => m.role === "user");
     const left = MAX_ROUNDS - (history.length - 1 - user) / 2;
     if (user < 0 || left < 1 || !Number.isInteger(left)) throw Error("Unexpected turn history");
-    const { format, available } = planOffer(schema);
+    const formatAfterRead = method === "prefetch" ? "outcomes" : method;
+    const step: Step = method !== "draft" && user === history.length - 1 ? "seek" : formatAfterRead;
+    const { format, available } = planOffer(schema, step);
     if (last && accepted(last, history)) {
       const [next, reply] = last.tail;
       if ("answer" in next) return { ...free, text: encode(next) };
@@ -149,16 +177,47 @@ export function planned(base: RunModel): RunModel {
     }
     if (left < 3 || !available.has("annotate_many") || !available.has("ask_clarification"))
       return base(system, input, signal, schema, cited);
-    const out = await base(system + "\n" + guidance, input, signal, format, cited);
+    // Every question in this bank requires personal evidence. Start
+    // the first read locally using the last two owner messages only.
+    // No earlier answer, candidate, document or private key is a hint.
+    if (method === "prefetch" && step === "seek" && available.has("knowledge_recall")) {
+      const question = history
+        .filter((m) => m.role === "user")
+        .slice(-2)
+        .map((m) => m.content?.trim())
+        .join("\n")
+        .trim();
+      if (history[user]!.content?.trim() && question.length <= 640) {
+        return {
+          ...free,
+          text: encode({ tool: "knowledge_recall", arguments: { question, limit: 8 } }),
+        };
+      }
+    }
+    const instructions =
+      step === "seek"
+        ? seek
+        : step === "names"
+          ? namingGuide
+          : step === "outcomes"
+            ? outcomeGuide
+            : guidance;
+    if (!format.properties.next.anyOf.length) return base(system, input, signal, schema, cited);
+    const out = await base(system + "\n" + instructions, input, signal, format, cited);
     let text = "";
     try {
-      const { next } = prepared.parse(jsonReply(out.text));
+      const { next } = decision[step].parse(jsonReply(out.text));
       if ("tool" in next) {
         if (lookups.has(next.tool) && available.has(next.tool)) text = encode(next);
       } else if ("insufficient" in next) {
         text = encode({ answer: next.insufficient });
       } else {
-        const [sent, ...tail] = compile(next, !!cited, left);
+        const [sent, ...tail] =
+          step === "draft"
+            ? compile(draft.parse(next), !!cited, left)
+            : "groups" in next
+              ? byOutcome(next, history[user]!.content ?? "", !!cited, left)
+              : namedDelivery(next, !!cited, left);
         if (tail.length) pending = { prefix: digest(history), sent, tail };
         text = encode(sent);
       }
@@ -173,7 +232,7 @@ export function planned(base: RunModel): RunModel {
 // Exercise both continuations with real gateway receipts but no model.
 // Derive two labels from the first visible body. They are transport
 // placeholders, never a score or part of the paid schema.
-export function scripted(run: RunModel): RunModel {
+export function scripted(run: RunModel, method: Method = "draft"): RunModel {
   return async (...args) => {
     const out = await run(...args);
     const history = z.array(message).parse(JSON.parse(args[1]));
@@ -204,6 +263,31 @@ export function scripted(run: RunModel): RunModel {
       question: first ? "Which set?" : "",
       facts: first ? [] : [{ proof: [{ documentId, quote }], say: "Synthetic transport check." }],
     };
-    return { ...out, text: encode(proposal) };
+    if (method === "outcomes" || method === "prefetch") {
+      const names = first
+        ? candidates.flatMap((c) => c.identity)
+        : [{ documentId, quote: quote.slice(0, 32) }];
+      return {
+        ...out,
+        text: encode({
+          groups: names.map((name) => ({
+            names: [name],
+            facts: [{ proof: [{ documentId, quote }], say: "Synthetic transport check." }],
+          })),
+          prompt: "Which set?",
+          compareWords: "",
+        }),
+      };
+    }
+    const decision =
+      method === "draft"
+        ? proposal
+        : first
+          ? {
+              names: candidates.flatMap((c) => c.identity),
+              question: proposal.question,
+            }
+          : { facts: proposal.facts };
+    return { ...out, text: encode(decision) };
   };
 }

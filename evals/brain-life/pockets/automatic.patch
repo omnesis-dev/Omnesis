@@ -371,17 +371,17 @@ index 266567fef..d7c7cdd8d 100644
 +import { overviewOriginals } from "./overview-originals.js";
  import { ownerRouteLookup } from "./page-directory.js";
  import type { HighlightContext, OwnerOrientationRequest } from "./orientation-types.js";
-@@ -67,4 +68,5 @@ export function captureOwnerOrientation(
+@@ -71,4 +72,5 @@ export function captureOwnerOrientation(
        const rendered = renderOrientationBriefs(candidates, window, wiki.earlier);
        const { text, briefs, proposals, timing, earlier } = rendered;
 +      const shown = request.proposeExcerpts ? (root.shown ?? new Map<string, string>()) : undefined;
        const overview =
-         root.text +
-@@ -72,9 +74,36 @@ export function captureOwnerOrientation(
-           query: request.query,
-           displayed: [...briefs.today, ...briefs.week],
-+          shown,
-         });
+         checkRootAlone && !text
+@@ -78,9 +80,36 @@ export function captureOwnerOrientation(
+               query: request.query,
+               displayed: [...briefs.today, ...briefs.week],
++              shown,
+             });
        check();
        validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
        const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };

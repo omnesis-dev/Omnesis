@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../../data/migration-187-documents-source-external-index.js";
+import { cuePrefix } from "./routing-terms.js";
 import { knowledgeCueLookup, routingTerms, isRoutingReference } from "./cue-index.js";
 import { resolveKnowledgeDocumentAlias, unwithdrawnNodeSql } from "./document-context.js";
 import { availableWiki } from "./orientation-index.js";
@@ -176,7 +177,7 @@ function fold(text: string): string {
 // a title and handle already shown together in this same snapshot. The
 // separate named-page note can time out and an Earlier row can disappear.
 function compactRoutes(routes: MaintainedPage[], { query, displayed }: OwnerPageFocus) {
-  const question = query.slice(0, 1024);
+  const question = cuePrefix(query, 1024);
   const text = fold(question);
   // A routing reference contains a digit. Most titles need no segmentation.
   const codes = new Set(
@@ -298,7 +299,8 @@ export function rankPageCues(
   // remaining words to look for another, without rewarding an echo of
   // the already matched title. Preserve short reference numbers.
   const covered = new Set(named.flatMap((p) => routingTerms(p.title)));
-  const terms = routingTerms(message)
+  const input = cuePrefix(message, 4096);
+  const terms = routingTerms(input)
     .filter((term) => !covered.has(term))
     .slice(0, 24);
   const lookup = knowledgeCueLookup(db);
@@ -324,12 +326,13 @@ export function rankPageCues(
       }
     }
   }
-  // One ordinary word can name an entire page outside the recent window.
-  // Seek at most 24 × 4 short titles. A lone mention in the body, or even
-  // a fragment of a longer name, is still insufficient.
+  // One indexed term can stand for a whole heading when its other
+  // words are short or absent from the index. Seek at most 24 × 4
+  // titles. A lone mention in the body or a fragment is insufficient.
   const exact = new Set<string>();
   if (rare.size) {
     check?.();
+    const question = fold(input);
     const rows = db.prepare<[string], { id: string; title: string }>(
       `SELECT n.id, n.title FROM json_each(?) wanted CROSS JOIN knowledge_nodes n ON n.id=wanted.value
        WHERE n.kind='wiki' AND octet_length(n.title)<=${4 * TITLE_LIMIT}
@@ -337,7 +340,16 @@ export function rankPageCues(
     );
     for (const { id, title } of rows.iterate(JSON.stringify([...rare.keys()]))) {
       check?.();
-      if (pageNames(title).some(({ name }) => rare.get(id)!.has(name))) exact.add(id);
+      const anchors = [...rare.get(id)!];
+      if (
+        pageNames(title).some(
+          // An exact segmented word can occur without surrounding spaces.
+          ({ name }) =>
+            anchors.includes(name) ||
+            (question.includes(name) && anchors.some((term) => name.includes(term))),
+        )
+      )
+        exact.add(id);
     }
   }
   return [...scores]

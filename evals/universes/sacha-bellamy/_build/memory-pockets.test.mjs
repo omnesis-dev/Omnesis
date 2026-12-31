@@ -251,3 +251,22 @@ it("gives a writer only originals and checks page and overview references separa
     rootResult([received], { summary: [{ ...good, reference: a.source }, good, good] }),
   ).toEqual([{ ...good, pageId: p.id, title: p.title }]);
 });
+
+it("follows visible pages from whole overviews without pooling unrelated paragraphs", () => {
+  const relatedPages = [
+    { ref: "wiki:sky", title: "Altocumulus club" },
+    { ref: "wiki:moon", title: "Lunar atlas" },
+  ];
+  const text = "Altocumulus club meets at dawn.\n\nLunar atlas lists the basalt craters.";
+  const note = JSON.stringify({ text, relatedPages });
+  const ask = "Where are the basalt craters?";
+  const result = trace(note, ask);
+  expect(result.pages.map((p) => p.ref)).toEqual(["wiki:moon"]);
+  expect(result.hints[3]).toBe(true);
+  expect(trace(note, "Where next for the Altocumulus club?").pages[0].ref).toBe("wiki:sky");
+  expect(trace(JSON.stringify({ text }), ask).pages).toEqual([]);
+  expect(
+    trace(JSON.stringify({ text }) + "\n" + JSON.stringify([["Lunar atlas", "wiki:moon"]]), ask)
+      .pages[0].ref,
+  ).toBe("wiki:moon");
+});

@@ -48,8 +48,12 @@ export function captureOwnerOrientation(
               excerpts: { text, validUntil, highlights: "", candidates: [] },
             }
           : {};
+      // A first directory entry can arrive after we prepared a turn
+      // with only the root. Do not expand that turn on recheck. The
+      // host still requires identical text, deadlines and read offers.
+      const checkRootAlone = request.recheckChars === root.text.length;
       if (request.retainedOnly) {
-        const overview = root.text + otherPages(root.linked);
+        const overview = checkRootAlone ? root.text : root.text + otherPages(root.linked);
         check();
         return {
           overview,
@@ -67,11 +71,13 @@ export function captureOwnerOrientation(
       const rendered = renderOrientationBriefs(candidates, window, wiki.earlier);
       const { text, briefs, proposals, timing, earlier } = rendered;
       const overview =
-        root.text +
-        otherPages(root.linked, {
-          query: request.query,
-          displayed: [...briefs.today, ...briefs.week],
-        });
+        checkRootAlone && !text
+          ? root.text
+          : root.text +
+            otherPages(root.linked, {
+              query: request.query,
+              displayed: [...briefs.today, ...briefs.week],
+            });
       check();
       validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
       const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };

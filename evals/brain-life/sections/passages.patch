@@ -1,5 +1,5 @@
 diff --git a/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs b/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs
-index 84c1b5c61..850deea2d 100644
+index 9abee4316..ba62a32f7 100644
 --- a/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs
 +++ b/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs
 @@ -8,4 +8,7 @@ import { forecastPage } from "../../../brain-life/pockets/future.mts";
@@ -10,8 +10,8 @@ index 84c1b5c61..850deea2d 100644
 +import { generate } from "../../../brain-life/passages/turn.mts";
  import { assess } from "../../../brain-life/pockets/first.mts";
  import { banks, grade, sensitivity } from "../../../brain-life/pockets/run.mts";
-@@ -252,2 +255,79 @@ it("gives a writer only originals and checks page and overview references separa
-   ).toEqual([{ ...good, pageId: p.id, title: p.title }]);
+@@ -271,2 +274,79 @@ it("follows visible pages from whole overviews without pooling unrelated paragra
+   ).toBe("wiki:moon");
  });
 +
 +it("rechecks the selected records between a named page, transport and each citation", async () => {
@@ -91,7 +91,7 @@ index 84c1b5c61..850deea2d 100644
 +  }
 +});
 diff --git a/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts b/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts
-index aaf5ab71e..9befbc39f 100644
+index 55c7d8645..0d3dc6dee 100644
 --- a/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts
 +++ b/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts
 @@ -5,4 +5,8 @@ import "./synth-env.js";
@@ -129,14 +129,14 @@ index aaf5ab71e..9befbc39f 100644
 +}
 +
  const moved = "Did the instrument club move the pedal organ to the loft?";
- const question = "Which projects am I working on?";
-@@ -104,4 +130,5 @@ beforeAll(async () => {
-       behaviors: [
+ const placement = "Where do I keep the linoleum blocks?";
+@@ -114,4 +140,5 @@ beforeAll(async () => {
          { messageContains: question, plan: follow },
+         { messageContains: placement, plan: follow },
 +        { messageContains: holding, plan: readHolding },
          {
            messageContains: moved,
-@@ -325,2 +352,88 @@ it("does not promote a proposal when a page passes its summary to the owner", as
+@@ -402,2 +429,88 @@ it("does not promote a proposal when a page passes its summary to the owner", as
    });
  }, 180_000);
 +
@@ -284,11 +284,11 @@ index fcb6a1472..7a5f46c7a 100644
  }
 
 diff --git a/packages/gateway/src/brain/knowledge/orientation-wiki.ts b/packages/gateway/src/brain/knowledge/orientation-wiki.ts
-index 820c91fe2..5ee370fb0 100644
+index 2a00e70f2..a51b99b22 100644
 --- a/packages/gateway/src/brain/knowledge/orientation-wiki.ts
 +++ b/packages/gateway/src/brain/knowledge/orientation-wiki.ts
 @@ -5,5 +5,5 @@ import { isBrainExcludedSource } from "../source-exclusion.js";
- import { isRoutingReference } from "./routing-terms.js";
+ import { cuePrefix, isRoutingReference } from "./routing-terms.js";
  import { common, descriptiveConnection, words } from "./orientation-openings.js";
 -import { ownerRouteLookup } from "./page-directory.js";
 +import { ownerRouteLookup, pagesNamedIn } from "./page-directory.js";
@@ -622,10 +622,10 @@ index ae42199ec..3ff16466c 100644
 +  return found;
 +}
 diff --git a/packages/gateway/src/brain/knowledge/owner-orientation.ts b/packages/gateway/src/brain/knowledge/owner-orientation.ts
-index d7c7cdd8d..0cd69e74c 100644
+index a21271869..889e38d2c 100644
 --- a/packages/gateway/src/brain/knowledge/owner-orientation.ts
 +++ b/packages/gateway/src/brain/knowledge/owner-orientation.ts
-@@ -80,6 +80,6 @@ export function captureOwnerOrientation(
+@@ -86,6 +86,6 @@ export function captureOwnerOrientation(
        const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
        if (!proposals.length && !rendered.ambiguousBooking) {
 -        if (shown?.size && wiki.pair) {
@@ -635,51 +635,46 @@ index d7c7cdd8d..0cd69e74c 100644
            if (ids) {
              const records = liveOriginals(db, ids);
 diff --git a/packages/gateway/src/brain/knowledge/qualified-support.ts b/packages/gateway/src/brain/knowledge/qualified-support.ts
-index d34db0f6d..abb3c64ba 100644
+index 43072b588..e53caba48 100644
 --- a/packages/gateway/src/brain/knowledge/qualified-support.ts
 +++ b/packages/gateway/src/brain/knowledge/qualified-support.ts
-@@ -94,4 +94,6 @@ export function readQualifiedKnowledgeSupport(
+@@ -98,4 +98,6 @@ export function readQualifiedKnowledgeSupport(
      /** Optional owner previews can skip expensive originals, never grant support. */
      allowSourceRead?: (id: string) => boolean;
 +    /** Fresh map of full source references to compare locally in this read. */
 +    shortOriginals?: Map<string, string>;
      inspectDeadline?: (ref: string, until: number) => void;
    } = {},
-@@ -161,4 +163,5 @@ function qualifiedSupport(
-       nodeId,
+@@ -168,4 +170,5 @@ function qualifiedSupport(
        claims.slice(0, 16).map((claim) => claim.id),
+       options.inputs,
 +      options.shortOriginals,
      );
      for (const view of views) {
 diff --git a/packages/gateway/src/brain/knowledge/reference-reader.ts b/packages/gateway/src/brain/knowledge/reference-reader.ts
-index e65b9af89..49d807d17 100644
+index 72c8e445c..95382734e 100644
 --- a/packages/gateway/src/brain/knowledge/reference-reader.ts
 +++ b/packages/gateway/src/brain/knowledge/reference-reader.ts
-@@ -97,4 +97,5 @@ interface Evaluation {
-   nodes: Map<string, ReferencedNode>;
+@@ -131,4 +131,5 @@ interface Evaluation {
+   inputs?: KnowledgeProofInputs;
  }
 +const memoKey = (purpose: string, depth: number, ref: string) => `${purpose}:${depth}:${ref}`;
- const newEvaluation = (mayVerify?: Evaluation["mayVerify"]): Evaluation => ({
-   remaining: 8192,
-@@ -130,5 +131,9 @@ export class KnowledgeReferenceReader {
-    * an owner alias. Walk their ancestors together but apply each verdict
-    * only to that exact selector. Nested reads still resolve independently. */
--  claimReferences(nodeId: string, ids: readonly string[]): VerificationReferenceView[] {
-+  claimReferences(
-+    nodeId: string,
-+    ids: readonly string[],
+ const newEvaluation = (
+   mayVerify?: Evaluation["mayVerify"],
+@@ -172,4 +173,5 @@ export class KnowledgeReferenceReader {
+     ids: readonly string[],
+     inputs?: KnowledgeProofInputs,
 +    shortOriginals?: Map<string, string>,
-+  ): VerificationReferenceView[] {
+   ): VerificationReferenceView[] {
      if (ids.length > 16)
-       throw new KnowledgeStorageError("reference_invalid", "Too many support references");
-@@ -148,5 +153,5 @@ export class KnowledgeReferenceReader {
-         ids.map((id) => ({ id: nodeId, selector: { kind: "claim", id } })),
+@@ -194,5 +196,5 @@ export class KnowledgeReferenceReader {
        );
--      return ids.flatMap((id, i) => {
-+      const views = ids.flatMap((id, i) => {
+       missing.forEach((id, i) => fences.set(id, checked[i]!));
+-      return ids.flatMap((id) => {
++      const views = ids.flatMap((id) => {
          const claim = claims.find((c) => c.id === id);
-         const fence = fences[i];
-@@ -173,4 +178,20 @@ export class KnowledgeReferenceReader {
+         const fence = fences.get(id);
+@@ -219,4 +221,20 @@ export class KnowledgeReferenceReader {
          }
        });
 +      // The owner view can compare a small, preselected set of old
@@ -700,7 +695,7 @@ index e65b9af89..49d807d17 100644
 +      return views;
      })();
    }
-@@ -189,5 +210,5 @@ export class KnowledgeReferenceReader {
+@@ -236,5 +254,5 @@ export class KnowledgeReferenceReader {
        );
      // Depth participates in the key: reuse must never bypass the path depth limit.
 -    const key = `${purpose}:${depth}:${value}`;
@@ -708,7 +703,7 @@ index e65b9af89..49d807d17 100644
      const cached = evaluation.memo.get(key);
      if (cached) return cached;
 diff --git a/packages/gateway/src/brain/knowledge/root-context.test.ts b/packages/gateway/src/brain/knowledge/root-context.test.ts
-index 83f624ef8..0cdb12d29 100644
+index a59e0ea3c..f8e7768b2 100644
 --- a/packages/gateway/src/brain/knowledge/root-context.test.ts
 +++ b/packages/gateway/src/brain/knowledge/root-context.test.ts
 @@ -61,4 +61,28 @@ function save(overrides: Partial<SaveKnowledgeNodeInput> = {}) {
@@ -728,7 +723,7 @@ index 83f624ef8..0cdb12d29 100644
 +      ["source:record", ""],
 +      ["source:other", ""],
 +    ]);
-+    reader.claimReferences("orientation", ["stand", "echo"], selected);
++    reader.claimReferences("orientation", ["stand", "echo"], undefined, selected);
 +    return [...selected.values()];
 +  }
 +  // The prism comes through another page, so its body stays out.

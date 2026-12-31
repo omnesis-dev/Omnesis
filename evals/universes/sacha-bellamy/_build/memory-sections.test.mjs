@@ -3,14 +3,20 @@
 
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { catalog, choose, openVolume } from "../../../brain-life/sections/catalog.mts";
 import { books, collection, prepare, join } from "../../../brain-life/sections/cases.mts";
 import { candidates, cost, reachable } from "../../../brain-life/sections/reach.mts";
 import { evaluate, summary, views } from "../../../brain-life/sections/run.mts";
 
 it("gives each reader a separate life without questions, keys or answers", () => {
   const seen = new Set();
-  for (const book of books) {
-    const { edition, rows, requests } = collection(book, seen);
+  expect(choose("all")).toEqual(books);
+  expect(choose("independent")).toEqual(["cirrus", "elm"]);
+  expect(choose("cirrus")).toEqual(["cirrus"]);
+  expect(() => choose("../ink")).toThrow();
+  expect(() => openVolume("other")).toThrow();
+  for (const book of catalog) {
+    const { edition, rows, requests } = openVolume(book, seen);
     expect(rows.size).toBe(61);
     expect(edition.pages).toHaveLength(10);
     expect(requests).toHaveLength(60);

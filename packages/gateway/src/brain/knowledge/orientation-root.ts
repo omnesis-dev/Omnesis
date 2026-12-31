@@ -9,7 +9,7 @@ import {
 } from "./storage-read.js";
 import { parseClaimMarkup } from "./claims.js";
 import { uncoveredKnowledgeSpans } from "./coverage.js";
-import { routingTerms, isDistinctRoutingReference } from "./routing-terms.js";
+import { cuePrefix, routingTerms, isDistinctRoutingReference } from "./routing-terms.js";
 import { claimWindow } from "./evidence-chronology.js";
 import { proofPolicyCurrent } from "./proof-policy.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
@@ -26,7 +26,7 @@ const counsel =
 // The qualified reader can check sixteen claims. A longer root can only
 // render as individual observations. Give each supporting page a turn
 // before spending the remaining places in document order.
-function overviewSample(
+function overviewPlan(
   claims: KnowledgeClaim[],
   dependencies: KnowledgeDependency[],
   now: number,
@@ -34,20 +34,21 @@ function overviewSample(
   question: string,
 ) {
   const limit = 16;
-  if (claims.length <= limit) return;
   const parents = new Set(claims.map((claim) => claim.parentId));
   const byClaim = Map.groupBy(dependencies, (dep) => dep.claimId);
-  const clues = new Set(routingTerms(question.slice(0, 1024)));
+  const clues = new Set(routingTerms(cuePrefix(question, 1024)));
   const canFocus = clues.size >= 2 || [...clues].some(isDistinctRoutingReference);
   const eligible: { claim: KnowledgeClaim; via: string[]; score: number }[] = [];
   for (const claim of claims) {
     check();
     const deps = byClaim.get(claim.id);
     const window = claimWindow(claim, now);
+    // A complete overview can include nested evidence. Preserve its
+    // supporting routes, but never promote a fragment on its own.
+    const nested = claim.parentId !== null || parents.has(claim.id);
     if (
       !deps ||
-      claim.parentId ||
-      parents.has(claim.id) ||
+      (nested && claims.length > limit) ||
       claim.verification !== "verified" ||
       claim.epistemicStatus !== "asserted" ||
       claim.modality !== "observation" ||
@@ -67,7 +68,8 @@ function overviewSample(
     )
       continue;
     const via = support.filter((d) => d.ref.startsWith("wiki:")).map((d) => "wiki:" + d.targetId);
-    const shared = canFocus ? routingTerms(claim.text).filter((term) => clues.has(term)) : [];
+    const shared =
+      !nested && canFocus ? routingTerms(claim.text).filter((term) => clues.has(term)) : [];
     const score = shared.some(isDistinctRoutingReference)
       ? clues.size + 1
       : shared.length >= 2
@@ -75,12 +77,21 @@ function overviewSample(
         : 0;
     eligible.push({ claim, via, score });
   }
+  eligible.sort((a, b) => b.score - a.score);
+  if (claims.length <= limit) {
+    // All claims, including parents and qualifications, are still needed
+    // to decide if the saved text can be shown verbatim. Give matching
+    // observations first use of the source budget without losing any IDs.
+    const focus = new Set(eligible.filter((row) => row.score).map((row) => row.claim));
+    const inspect = focus.size ? [...focus, ...claims.filter((c) => !focus.has(c))] : undefined;
+    return { inspect, ranked: eligible, sample: undefined };
+  }
   // A specific question can bring a later chapter into the sample.
   // Keep ties in document order. Every selection still needs a live proof.
   const pages = new Set<string>();
   const first: typeof eligible = [];
   const rest: typeof eligible = [];
-  for (const row of eligible.sort((a, b) => b.score - a.score)) {
+  for (const row of eligible) {
     const before = pages.size;
     for (const ref of row.via) pages.add(ref);
     // A precise match can be backed by an original rather than a wiki.
@@ -88,7 +99,8 @@ function overviewSample(
     else if (rest.length < limit) rest.push(row);
     if (first.length === limit) break;
   }
-  return [...first, ...rest].slice(0, limit);
+  const sample = [...first, ...rest].slice(0, limit);
+  return { inspect: sample.map((row) => row.claim), ranked: sample, sample };
 }
 
 /** A navigation aid on a single owner turn. Unlike a background run with
@@ -127,8 +139,8 @@ export function ownerLifeOverview(
   const dependencies = getKnowledgeDependencies(db, root.id);
   const claims = readStoredKnowledgeClaims(db, root.id, dependencies);
   check();
-  const sample = overviewSample(claims, dependencies, now, check, question);
-  const capturedRefs = sample?.map(({ claim }) => rootRef + "#claim:" + claim.id);
+  const { inspect, ranked, sample } = overviewPlan(claims, dependencies, now, check, question);
+  const capturedRefs = inspect?.map((claim) => rootRef + "#claim:" + claim.id);
   // A current page may still depend on an expired nested claim, an
   // unresolved challenge or a task that is no longer readable.
   const limits = new Map<string, number>();
@@ -209,12 +221,11 @@ export function ownerLifeOverview(
   const pages: { ref: string; title: string }[] = [];
   // Give supporting pages the first routes. Context links and unused
   // alternatives can fill spare places without displacing them.
-  const shown = sample?.filter(({ claim }) => retained.has(rootRef + "#claim:" + claim.id));
-  const routes = shown
-    ? [...shown.map((row) => row.via), ...shown.map((row) => row.claim.refs)]
-    : claims
-        .filter((claim) => !("partial" in content) || retained.has(rootRef + "#claim:" + claim.id))
-        .map((claim) => claim.refs);
+  const visible = (claim: KnowledgeClaim) =>
+    !("partial" in content) || retained.has(rootRef + "#claim:" + claim.id);
+  const shown = ranked.filter(({ claim }) => visible(claim));
+  const others = sample ? shown.map((row) => row.claim) : claims.filter(visible);
+  const routes = [...shown.map((row) => row.via), ...others.map((claim) => claim.refs)];
   for (const refs of routes) {
     for (const value of refs) {
       if (seen.size >= 16 || pages.length >= 8) break;

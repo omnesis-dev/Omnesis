@@ -68,7 +68,10 @@ come before additional pages sharing the same opening words. Only the words
 used for those matches leave the pool of clues for other pages. With the Brain
 enabled, remaining distinctive claim terms can also surface up to two possible
 pages, including pages beyond the newest 500. This allows a comparison to find
-a second subject even when only one is named exactly.
+a second subject even when only one is named exactly. A single uncommon
+indexed term can also lead to an older heading made up of that term and
+short words. The question must contain the entire heading or title. At
+most 24 query terms can each nominate four short titles for this check.
 A pending index entry or an outdated projection cannot supply this hint.
 If lookup fails, ordinary search remains available.
 
@@ -89,6 +92,9 @@ pending correction. For matching, readable owners it reconstructs the
 checks that hold an out-of-date knowledge record and its dependent facts
 for review. A lost citation can already require review before the first
 record exists. Restoring that check keeps it out of morning suggestions.
+A task archived before its first sync also keeps the pending update
+that lets the Brain index it as history. The scan for older tasks
+only visits open tasks.
 Deletion requests, transaction guards and queue history are never replayed.
 A restore cannot recover a pending change that a previous restore already
 discarded. A receiving library with a recognized earlier schema needs an
@@ -1443,13 +1449,17 @@ summary, decide that a second reference proves the outcome, or distinguish
 a report about a plan from a report about execution. Check originals
 when that matters.
 
-When the overview has more than sixteen claims, check up to sixteen
-independent observations. The owner's question can bring a later
-observation forward by matching a distinctive reference or two subject
-terms. Try the best match first, even when its evidence is a direct
-original. Give each supporting wiki page a turn before filling the
-remaining spaces in priority order. Ties follow the saved page order.
-Do this before spending the read and output budgets. Recheck every chosen
+A distinctive reference or two subject terms in the owner's question
+can bring a later observation forward. Look for these cues in the first
+1,024 characters. Ignore a final word or reference cut short at that
+boundary. Check the matching observation first, before spending the
+read and output budgets, even when its evidence is a direct original.
+At sixteen claims or fewer, keep the whole overview in its saved order
+when it fits and all its claims pass. Prioritize the matching observation's
+supporting pages even then. When the overview has more than sixteen
+claims, select up to sixteen independent observations. Give each
+supporting wiki page a turn before filling the remaining spaces in
+priority order. Ties follow the saved page order. Recheck every chosen
 observation and leave out any with expired or unavailable support.
 At most eight readable pages get links. A context link or unchosen
 alternative may fill an unused place after the supporting pages. If a
@@ -1696,6 +1706,10 @@ batch that changes links invalidates the graph snapshot in the same
 transaction, including when it yields partway through an original.
 Finishing a scan without changing links leaves the snapshot current.
 Later requests in the same turn must also reproduce the original text exactly.
+When the initial view contained only the overview, a first directory
+entry can wait until the next turn. The reader can skip that addition
+if the refreshed overview alone has the length of the original view.
+The gateway still compares the entire text, expiration and read offers.
 If that fails, the agent continues without the optional context.
 
 Opening uses the same transport, permission and quote checks as repeat

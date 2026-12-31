@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { cuePrefix } from "./routing-terms.js";
 import { rankPageCues } from "./page-directory.js";
 import { availableWiki } from "./orientation-index.js";
 import type { OrientationWindow } from "./orientation-types.js";
@@ -85,7 +86,7 @@ export function orientationPages(db: Database.Database, w: OrientationWindow, ch
     .all()
     .map(({ id }) => id);
   if (!recent.length) return [];
-  const queries = w.query ? rankPageCues(db, w.query.slice(0, 1024), [], check) : [];
+  const queries = w.query ? rankPageCues(db, cuePrefix(w.query, 1024), [], check) : [];
   const current = db.prepare<[string]>(`
     SELECT 1 FROM knowledge_nodes n WHERE id=? AND validity='current' AND ${availableWiki}
     AND NOT EXISTS(SELECT 1 FROM knowledge_cue_pending p WHERE p.node_id=n.id)`);

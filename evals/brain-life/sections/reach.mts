@@ -12,7 +12,7 @@ import { instant, type History } from "../pockets/cases.mjs";
 import { collections, transfer, collection as pocket } from "../pockets/cross.mjs";
 import { crowded } from "../pockets/delivery.mjs";
 import { publishLibrary, supplied, type Edition, type Library } from "../pockets/library.mjs";
-import { books, collection, type Book } from "./cases.mjs";
+import { catalog, choose, openVolume, type Volume } from "./catalog.mjs";
 import { views } from "./run.mjs";
 
 const text = z.string().min(1);
@@ -160,10 +160,8 @@ async function inspect(db: Library["gatewayDb"], rows: Rows, question: string, m
 
 type Example = { q: string; key: Key };
 type Part = { rows: Rows; edition: Edition; asks: Example[] };
-function* partitions(
-  book: Book | (typeof collections)[number] | (typeof transfer)[number],
-  mode: Mode,
-): Generator<Part> {
+export type StudyBook = Volume | (typeof collections)[number] | (typeof transfer)[number];
+export function* partitions(book: StudyBook, mode: Mode): Generator<Part> {
   const letter = [...collections, ...transfer].find((k) => k === book);
   if (letter) {
     const stories = pocket(letter);
@@ -179,7 +177,7 @@ function* partitions(
       yield { edition, rows: h.rows, asks };
     }
   } else {
-    const data = collection(z.enum(books).parse(book));
+    const data = openVolume(z.enum(catalog).parse(book));
     for (const { rows, requests } of views(data, mode)) {
       const asks = requests.map(({ q, page, kind, proof }) => ({
         q,
@@ -219,12 +217,7 @@ function report(results: Result[]) {
 }
 
 async function run(selection: string, dir: string) {
-  const selected =
-    selection === "all"
-      ? books
-      : selection === "pockets"
-        ? [...collections, ...transfer]
-        : [z.enum(books).parse(selection)];
+  const selected = selection === "pockets" ? [...collections, ...transfer] : choose(selection);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (readdirSync(dir).length) throw Error("Output must be empty");
   const results: Result[] = [];
@@ -264,7 +257,7 @@ async function run(selection: string, dir: string) {
 if (import.meta.main) {
   const [selection, dir, ...rest] = process.argv.slice(2);
   if (!selection || !dir || rest.length)
-    throw Error("Expected all, pockets or a book and an empty directory");
+    throw Error("Expected all, independent, pockets or a book and an empty directory");
   const restore = isolate();
   try {
     await run(selection, dir);

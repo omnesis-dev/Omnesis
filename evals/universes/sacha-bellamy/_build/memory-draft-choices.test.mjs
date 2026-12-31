@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect, vi } from "vitest";
-import { compile, draft } from "../../../brain-life/clarifying/draft.mts";
+import { byOutcome, compile, draft, outcomes } from "../../../brain-life/clarifying/draft.mts";
 import { planned, planOffer } from "../../../brain-life/clarifying/continue.mts";
 import { study } from "../../../brain-life/clarifying/plan.mts";
 import { measurement } from "../../../brain-life/clarifying/run.mts";
@@ -245,10 +245,162 @@ it("cannot mix the earlier prompt comparison, the new reader and its control", (
     const capture = study("pilot", "draft", root, "dry", []);
     expect(capture.data.branches).toHaveLength(16);
     expect(study("pilot", "draft", root, "existing", []).id).toEqual(capture.id);
+    expect(() => study("pilot", "names", root, "existing", [])).toThrow();
+    expect(() => study("pilot", "outcomes", root, "existing", [])).toThrow();
+    expect(() => study("pilot", "prefetch", root, "existing", [])).toThrow();
     expect(() => study("pilot", "cards", root, "existing", [])).toThrow();
     expect(() => study("transfer", "draft", root, "existing", [])).toThrow();
     expect(() => measurement("pilot", "compare", root, "existing", [])).toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("limits the first choice of each new request to real lookups, including after a previous answer", async () => {
+  const lookup = { tool: "search_many", arguments: {} };
+  const direct = { facts: [fact] };
+  const base = vi
+    .fn()
+    .mockResolvedValueOnce(output(lookup))
+    .mockResolvedValueOnce(output(direct))
+    .mockResolvedValueOnce(output({ insufficient: "Nothing here." }));
+  const call = planned(base, "names");
+  const turn = (h) => call("Use sources", JSON.stringify(h), signal, wire, true);
+  const query = parse(await turn(user));
+  expect(query).toEqual(lookup);
+  const first = JSON.stringify(base.mock.calls[0][3]);
+  expect(first).toContain("knowledge_recall");
+  expect(first).not.toMatch(/insufficient|facts|names|ask_clarification/);
+  const found = extend(user, query, { items: [] });
+  expect(parse(await turn(found))).toEqual({
+    tool: "annotate_many",
+    arguments: { annotations: [a, time], finalAnswer: fact.say },
+  });
+  expect(JSON.stringify(base.mock.calls[1][3])).toContain("insufficient");
+  const next = [
+    ...found,
+    { role: "assistant", content: fact.say },
+    { role: "user", content: "And the other one?" },
+  ];
+  expect((await turn(next)).text).toBe("");
+  expect(JSON.stringify(base.mock.calls[2][3])).toBe(first);
+});
+it("reuses exactly the quoted names as card labels after receipt, with no second passage", async () => {
+  const base = vi.fn().mockResolvedValueOnce(output({ names: [a, b], question: "Which club?" }));
+  const run = planned(base, "names");
+  const call = (h) => run("Use sources", JSON.stringify(h), signal, wire, false);
+  const found = extend(user, { tool: "knowledge_recall", arguments: {} }, { items: [] });
+  const cite = parse(await call(found));
+  expect(cite).toEqual({ tool: "annotate_many", arguments: { annotations: [a, b] } });
+  const posted = parse(await call(extend(found, cite, record(a, b), "a2")));
+  expect(posted).toEqual({
+    tool: "ask_clarification",
+    arguments: { question: "Which club?", choices: [{ label: a.quote }, { label: b.quote }] },
+  });
+  expect(base).toHaveBeenCalledTimes(1);
+});
+it("blocks unoffered plans, duplicate labels, additional facts and oversized names", async () => {
+  const found = extend(user, { tool: "search_many", arguments: {} }, { items: [] });
+  const ask = { names: [a, b], question: "Which?" };
+  for (const wrong of [
+    choice(),
+    { ...ask, names: [a, a] },
+    { ...ask, facts: [fact] },
+    { ...ask, names: [a, { ...b, quote: "x".repeat(101) }] },
+    { facts: [] },
+  ]) {
+    const run = planned(async () => output(wrong), "names");
+    expect((await run("Use sources", JSON.stringify(found), signal, wire, false)).text).toBe("");
+  }
+});
+
+const otherTime = { documentId: "two", quote: "Doors open at ten." };
+const other = { proof: [b, otherTime], say: "The club starts at ten." };
+const groups = [
+  { names: [a], facts: [fact] },
+  { names: [b], facts: [other] },
+];
+const table = { groups, compareWords: "", prompt: "Which workshop?" };
+it("holds back both possible answers even after the reader has solved both", async () => {
+  const run = planned(async () => output(table), "outcomes");
+  const call = (h) => run("Use sources", JSON.stringify(h), signal, wire, true);
+  expect((await call(user)).text).toBe("");
+  const h = extend(user, { tool: "search_many", arguments: {} }, { items: [] });
+  const proposal = parse(await call(h));
+  expect(proposal).toEqual({ tool: "annotate_many", arguments: { annotations: [a, b] } });
+  const posted = parse(await call(extend(h, proposal, record(a, b), "a2")));
+  expect(posted).toEqual({
+    tool: "ask_clarification",
+    arguments: { question: table.prompt, choices: [{ label: a.quote }, { label: b.quote }] },
+  });
+  expect(JSON.stringify(posted)).not.toMatch(/nine|ten/);
+});
+it("delivers the common answer with both identities, and distinct answers on a requested comparison", () => {
+  const one = {
+    groups: [{ names: [a, b], facts: [fact] }],
+    prompt: table.prompt,
+    compareWords: "",
+  };
+  const direct = byOutcome(one, "When?", true, 5);
+  expect(direct).toEqual([
+    { tool: "annotate_many", arguments: { annotations: [a, b, time], finalAnswer: fact.say } },
+  ]);
+  expect(
+    byOutcome({ ...table, compareWords: "both" }, "Tell me both", true, 5)[0].arguments,
+  ).toEqual({
+    annotations: [a, time, b, otherTime],
+    finalAnswer: fact.say + " " + other.say,
+  });
+  expect(() => byOutcome({ ...table, compareWords: "both" }, "Which time?", true, 4)).toThrow();
+  expect(() => byOutcome({ ...table, groups: [groups[0], groups[0]] }, "When?", true, 4)).toThrow();
+  expect(() => byOutcome(table, "When?", true, 2)).toThrow();
+  expect(() =>
+    byOutcome({ ...one, groups: [{ names: [a], facts: Array(9).fill(fact) }] }, "When?", true, 5),
+  ).toThrow();
+  expect(outcomes.safeParse({ ...one, groups: [{ names: [], facts: [fact] }] }).success).toBe(
+    false,
+  );
+  expect(outcomes.safeParse({ ...one, groups: [{ names: [a], facts: [] }] }).success).toBe(false);
+  expect(outcomes.safeParse({ ...one, facts: [fact] }).success).toBe(false);
+});
+
+it("starts each turn from the last two owner messages and still waits for a real read", async () => {
+  const base = vi.fn().mockResolvedValue(output(table));
+  const run = planned(base, "prefetch");
+  const call = (h) => run("Use sources", JSON.stringify(h), signal, wire, true);
+  const out = await call(user);
+  const command = parse(out);
+  expect(command).toEqual({
+    tool: "knowledge_recall",
+    arguments: { question: user[0].content, limit: 8 },
+  });
+  expect(out).toMatchObject({ inputTokens: 0, outputTokens: 0, cachedTokens: 0 });
+  expect(base).not.toHaveBeenCalled();
+  const h = extend(user, command, { items: ["Extra text from a document"] });
+  const decision = parse(await call(h));
+  expect(decision).toEqual({ tool: "annotate_many", arguments: { annotations: [a, b] } });
+  const follow = [
+    { role: "user", content: "Other earlier question" },
+    { role: "assistant", content: "Other earlier answer" },
+    ...h,
+    { role: "assistant", content: "Which one did you mean?" },
+    { role: "user", content: "The Lapis guild." },
+  ];
+  expect(parse(await call(follow))).toEqual({
+    ...command,
+    arguments: { ...command.arguments, question: user[0].content + "\nThe Lapis guild." },
+  });
+  expect(base).toHaveBeenCalledTimes(1);
+});
+it("leaves overlong questions and missing recall tools to the reader", async () => {
+  const fallback = { tool: "search_many", arguments: {} };
+  const base = vi.fn().mockResolvedValue(output(fallback));
+  const run = planned(base, "prefetch");
+  const call = (h, s) => run("Use sources", JSON.stringify(h), signal, s, true);
+  const long = [{ role: "user", content: "ü".repeat(641) }];
+  expect(parse(await call(long, wire))).toEqual(fallback);
+  expect(
+    parse(await call(user, offer("search_many", "annotate_many", "ask_clarification"))),
+  ).toEqual(fallback);
+  expect(base).toHaveBeenCalledTimes(2);
 });

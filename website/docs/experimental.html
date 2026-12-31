@@ -2287,12 +2287,15 @@
           before using them to support another assertion. The root wiki is limited by
           <code>brain.knowledge.rootMaxChars</code> (8000 characters by default). During a
           conversation with Brain enabled, the agent can see a shorter view of a long overview. It
-          checks facts that match your question first and makes room for different subjects. A short
-          page directory puts matching titles and reference numbers first. Other recent subjects can
-          help with follow-up questions. The agent also checks how a summary is supported. For
-          example, a page that says a move was proposed cannot by itself establish that the move
-          happened. The proposal stays available to read. These checks depend on how the Brain
-          classified the earlier statement and can miss mistakes in the first summary.
+          checks matching facts first and makes room for different subjects. Even when the whole
+          overview fits, your question can bring a supporting link to the front. A short page
+          directory puts matching titles and reference numbers first. An uncommon word in a heading
+          you name can also help find an older page. Other recent subjects can help with follow-up
+          questions. If a turn starts with only the overview, a new directory entry can wait for the
+          next turn. The agent also checks how a summary is supported. For example, a page that says
+          a move was proposed cannot by itself establish that the move happened. The proposal stays
+          available to read. These checks depend on how the Brain classified the earlier statement
+          and can miss mistakes in the first summary.
         </p>
         <p>
           With Brain and knowledge reads on, your conversations can start with a life overview and

@@ -8,7 +8,8 @@ import { instant } from "../pockets/cases.mjs";
 import { publishLibrary } from "../pockets/library.mjs";
 import { follow } from "../pockets/play.mjs";
 import { trace } from "../pockets/trace.mjs";
-import { collection, books, type Book, type Collection } from "./cases.mjs";
+import { choose, openVolume } from "./catalog.mjs";
+import type { Collection } from "./cases.mjs";
 
 type Ask = Collection["requests"][number];
 
@@ -172,17 +173,13 @@ export function summary(trials: Trial[]) {
 }
 if (import.meta.main) {
   const [name, quick, ...rest] = process.argv.slice(2);
-  if (
-    rest.length ||
-    !(name === "all" || books.includes(name as Book)) ||
-    (quick && quick !== "quick")
-  )
-    throw Error("Expected a library or all, optionally followed by quick");
+  if (rest.length || !name || (quick && quick !== "quick"))
+    throw Error("Expected a library, all or independent, optionally followed by quick");
   const seen = new Set<string>();
   const restore = isolate();
   try {
-    for (const book of name === "all" ? books : [name as Book]) {
-      const c = collection(book, seen);
+    for (const book of choose(name)) {
+      const c = openVolume(book, seen);
       for (const mode of ["ordinary", "short", "busy"] as const) {
         const rows = await evaluate(c, mode, !!quick || mode !== "ordinary");
         if (rows.length !== c.requests.length) throw Error("Missing question");

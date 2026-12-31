@@ -5,8 +5,9 @@ import { z } from "zod";
 import { routingTerms } from "@omnesis/gateway/src/brain/knowledge/routing-terms.js";
 
 const pointer = z.object({ ref: z.string().startsWith("wiki:"), title: z.string() });
-const root = z.object({
-  observations: z.array(z.object({ text: z.string() })),
+export const rootView = z.object({
+  text: z.string().optional(),
+  observations: z.array(z.object({ text: z.string() })).optional(),
   relatedPages: z.array(pointer).optional(),
 });
 
@@ -21,20 +22,25 @@ export function trace(input: string, question: string) {
     pages.set(page.ref, { ...page, order });
   }
   for (const line of input.split("\n")) {
-    if (!line.includes("wiki:")) continue;
     if (line.startsWith("{")) {
-      const view = root.safeParse(JSON.parse(line));
+      const view = rootView.safeParse(JSON.parse(line));
       if (!view.success) continue;
       for (const p of view.data.relatedPages ?? []) add(p);
-      for (const o of view.data.observations) observations.push(o.text);
+      // Whole overviews can put all their links in a separate
+      // directory. Keep their paragraphs separate to avoid borrowing
+      // an unrelated subject's vocabulary.
+      for (const o of view.data.observations ?? []) observations.push(o.text);
+      if (view.data.text) observations.push(...view.data.text.split(/\n\n+/u));
+      continue;
     }
+    if (!line.includes("wiki:")) continue;
     if (line.startsWith("[[")) {
       for (const [title, ref] of z.array(z.tuple([z.string(), z.string()])).parse(JSON.parse(line)))
         add({ title, ref });
     }
     if (line.includes("knowledge_fetch")) {
       let rank = 1;
-      for (const hit of line.matchAll(/\[\{[^\[\]]+\}\]/gu)) {
+      for (const hit of line.matchAll(/\[\{[^[\]]+\}\]/gu)) {
         const batch = z.array(pointer).safeParse(JSON.parse(hit[0]));
         if (batch.success) for (const p of batch.data) add(p, rank++);
       }

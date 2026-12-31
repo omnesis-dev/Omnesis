@@ -5,7 +5,7 @@
  * directory and with the directory actually used by the matched control.
  * Read only structured links. A title or passage can itself resemble an ID. */
 import { z } from "zod";
-import { lifeRoot } from "./matched-overview.mjs";
+import { lifeRoot, sameLifeRoot } from "./matched-overview.mjs";
 
 const links = z.array(z.array(z.string()).min(4));
 const highlights = z.object({
@@ -23,7 +23,7 @@ export function routeDelta(native: { overview: string; text: string }, control: 
     throw Error("Unpaired highlights");
   const paired = control.slice(0, control.length - extra.length);
   const root = lifeRoot(native.overview);
-  if (lifeRoot(paired) !== root) throw Error("Unpaired route roots");
+  if (!sameLifeRoot(lifeRoot(paired), root)) throw Error("Unpaired route roots");
   const related = root ? (overview.parse(payload(root)).relatedPages ?? []) : [];
   const brief = extra ? highlights.parse(payload(extra)) : undefined;
   const rows = brief ? [...brief.Today, ...brief["This week"], ...(brief.Earlier ?? [])] : [];
@@ -32,7 +32,7 @@ export function routeDelta(native: { overview: string; text: string }, control: 
     ...rows.flatMap((row) => row.slice(3).filter((s) => s.startsWith("wiki:"))),
   ];
   function counts(text: string) {
-    const entries = text === root ? [] : directory.parse(payload(text));
+    const entries = text === lifeRoot(text) ? [] : directory.parse(payload(text));
     const result = new Map<string, number>();
     for (const ref of [...shared, ...entries.map(([, ref]) => ref)])
       result.set(ref, (result.get(ref) ?? 0) + 1);

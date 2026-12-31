@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { prepareTurnContext } from "../../agent/turn-context.js";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
+import { captureOwnerOrientation } from "./owner-orientation.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { ownerLifeOverview } from "./orientation-root.js";
@@ -26,9 +28,10 @@ function seed(
   claims: KnowledgeClaimState[] = [],
   options: {
     crossLinks?: string[];
-    projects?: boolean;
+    projects?: true | number;
     directTour?: boolean;
     padSources?: boolean;
+    nested?: boolean;
   } = {},
 ) {
   type Fact = { id: string; refs: string[]; text: string };
@@ -81,10 +84,14 @@ function seed(
     Array.from({ length: count }, (_, i) => `Tile ${i} is cooling.`),
   );
   const tour = topic("theatre", [touring]);
+  if (options.nested)
+    tiles[0]!.text = 'Tile 0 <claim id="heat" refs="wiki:kiln#claim:kiln0">is cooling.</claim>';
   if (options.crossLinks) tiles[0]!.refs.push(...options.crossLinks);
   if (options.directTour) tour[0]!.refs = ["source:theatre-note"];
   const projects = options.projects
-    ? gallery.flatMap(([title, text], i) => topic("project" + i, [text], title))
+    ? gallery
+        .slice(0, options.projects === true ? undefined : options.projects)
+        .flatMap(([title, text], i) => topic("project" + i, [text], title))
     : [];
   publish("overview", [...tiles, ...tour, ...projects], "root");
 }
@@ -206,6 +213,69 @@ const gallery = [
   ["Film", "The animation reel needs a green filter.", "Which filter fits the animation reel?"],
 ] as const;
 
+it("keeps the first supporting page when a complete overview includes a nested observation", () => {
+  seed(1, [], { projects: 7, nested: true });
+  const view = overview();
+  expect(JSON.parse(view.text.split("\n").at(-1)!).text).toContain("Tile 0 is cooling.");
+  expect([...view.linked][0]).toBe("wiki:kiln");
+  // A nested assertion cannot stand on its own when the whole text does not fit.
+  const narrow = overview(450, 20, "Which tile is cooling?");
+  expect(narrow.text).not.toContain("cooling.");
+  expect(narrow.linked.has("wiki:kiln")).toBe(false);
+});
+
+it("does not turn part of a longer reference into a complete overview match", () => {
+  seed(1, [], { projects: 11 });
+  const focused = (ref: string, suffix: string) =>
+    overview(8000, 20, ref.padStart(1024) + suffix).linked.has("wiki:project10");
+  expect(focused("PK9033", "B")).toBe(false);
+  expect(focused("PK9033", "-17")).toBe(false);
+  expect(focused("PK9033-", "17")).toBe(false);
+  expect(focused("PK9033-1", "7")).toBe(false);
+  expect(focused("PK9033", "? More")).toBe(true);
+});
+
+it.each([9, 16, 17])(
+  "keeps the matching support link on an overview of %i observations",
+  (size) => {
+    const count = size - 2; // The kiln and theatre come before the gallery.
+    seed(1, [], { projects: count });
+    const first = overview();
+    const ref = "wiki:project" + (count - 1);
+    expect(first.linked.has(ref)).toBe(false);
+    const [, fact, question] = gallery[count - 1]!;
+    const match = overview(8000, 20, question);
+    expect(match.text).toContain(fact);
+    expect([...match.linked][0]).toBe(ref);
+    expect(match.linked.size).toBe(8);
+    if (size <= 16) {
+      const whole = (value: typeof match) => JSON.parse(value.text.split("\n").at(-1)!).text;
+      expect(whole(match)).toContain(fact);
+      expect(whole(match)).toBe(whole(first));
+    }
+    const partial = overview(460, 20, question);
+    expect(partial.text.length).toBeLessThanOrEqual(460);
+    expect(partial.text).toContain(fact);
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES (?,15)").run(
+      "fixture:project" + (count - 1),
+    );
+    const removed = overview(8000, 20, question);
+    expect(removed.text).not.toContain(fact);
+    expect(removed.linked.has(ref)).toBe(false);
+  },
+);
+
+it("checks the matching claim first even if the overview has only nine observations", () => {
+  seed(1, [], { projects: 7, padSources: true });
+  const [, target, question] = gallery[6]!;
+  const first = overview();
+  expect(first.text).not.toContain(target);
+  const view = overview(8000, 20, question);
+  expect(view.text).toContain(target);
+  expect(view.linked.has("wiki:project6")).toBe(true);
+  expect(JSON.parse(view.text.split("\n").at(-1)!).observations.length).toBeLessThanOrEqual(5);
+});
+
 it("keeps the page answering the question even beyond the first sixteen projects", () => {
   seed(16, [], { projects: true });
   const generic = overview();
@@ -255,9 +325,14 @@ it("spends the original read budget on the match before checking earlier observa
   expect(view.linked.has("wiki:project19")).toBe(true);
   expect(JSON.parse(view.text.split("\n").at(-1)!).observations.length).toBeLessThanOrEqual(5);
 });
-it.each(["context", "alternative"])(
-  "prioritizes supporting routes when the first claim carries many %s links",
-  (kind) => {
+it.each([
+  ["context", true],
+  ["alternative", true],
+  ["context", 8],
+  ["alternative", 8],
+] as const)(
+  "prioritizes supporting routes despite many %s links (gallery %s)",
+  (kind, projects) => {
     const crossLinks = Array.from(
       { length: 8 },
       (_, i) => "wiki:project" + i + "#claim:project" + i + "0",
@@ -269,12 +344,85 @@ it.each(["context", "alternative"])(
             relations: Object.fromEntries(crossLinks.map((ref) => [ref, "context" as const])),
           }
         : { id: "kiln0", supportLogic: "any" };
-    seed(1, [first], { projects: true, crossLinks });
+    seed(1, [first], { projects, crossLinks });
     if (kind === "alternative")
       db.exec(`UPDATE knowledge_claims SET witness_refs_json='["wiki:kiln#claim:kiln0"]'
       WHERE node_id='overview' AND id='kiln0'`);
     const view = overview(8000, 20, "Which tile is cooling?");
     expect(view.linked.size).toBe(8);
     expect([...view.linked].slice(0, 2)).toEqual(["wiki:kiln", "wiki:theatre"]);
+  },
+);
+
+it.each([true, false])(
+  "preserves a current overview on the first directory addition (Brain on %s)",
+  async (brain) => {
+    seed(1);
+    const now = Date.parse("2026-05-10T12:00:00Z");
+    let version = 1;
+    const settings = () => ({ rootMaxChars: 2000, excludedSources: [] });
+    let substitute = false;
+    const capture = (request: Parameters<typeof captureOwnerOrientation>[1]) => {
+      const view = captureOwnerOrientation(db, request);
+      return substitute ? view.text.replace("bicycle", "tramcar") : (view.excerpts ?? view.text);
+    };
+    const prepare = () =>
+      prepareTurnContext(
+        {
+          ownerClock: () => now,
+          ownerOrientation: {
+            dataVersion: () => version,
+            settings,
+            read: (request) => Promise.resolve(capture(request)),
+            retained: (request) => Promise.resolve(capture({ ...request, retainedOnly: true })),
+          },
+        },
+        { kind: "operator" },
+        "How does the puppet theatre tour?",
+        () => brain,
+        "UTC",
+      )!(new AbortController().signal);
+
+    const first = await prepare();
+    const sameLength = await prepare();
+    const initial = first.systemPromptSection;
+    expect(initial).toContain(touring);
+    expect(sameLength.systemPromptSection).toBe(initial);
+    expect(initial).not.toContain("Maintained pages");
+    const { node } = saveKnowledgeNode(
+      db,
+      {
+        id: "other",
+        kind: "wiki",
+        title: "Workshop index",
+        expectedRevision: 0,
+        markdown: '<claim id="late" refs="source:kiln-note">Tile 0 is cooling.</claim>',
+        inputVersions: { "source:kiln-note": "v1" },
+      },
+      30,
+    );
+    upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+    version++;
+    expect(first.systemPromptSection).not.toContain(touring);
+    const next = await prepare();
+    expect(next.systemPromptSection).toContain("wiki:other");
+    await first.refresh!();
+    expect(first.systemPromptSection).toBe(initial);
+    // Equal length only guides selection. It cannot establish identity.
+    expect(sameLength.systemPromptSection).not.toContain(touring);
+    substitute = true;
+    await sameLength.refresh!();
+    expect(sameLength.systemPromptSection).not.toMatch(/bicycle|tramcar/u);
+    substitute = false;
+    // Withdrawing a page actually seen on the next turn still invalidates
+    // that turn. Losing the source of the overview invalidates both.
+    db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='other'");
+    version++;
+    await next.refresh!();
+    expect(next.systemPromptSection).not.toContain("wiki:other");
+    db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('fixture:theatre',35)");
+    version++;
+    await first.refresh!();
+    expect(first.systemPromptSection).not.toContain(touring);
   },
 );

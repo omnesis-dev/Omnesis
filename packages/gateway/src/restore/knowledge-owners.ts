@@ -8,7 +8,8 @@ import type { Db } from "../data/types.js";
 /**
  * An edit fences the old mirror and every claim that still relies on it.
  * A review can be the only remaining record of a deleted citation, even
- * before the first mirror exists. Rebuild those checks against the copied
+ * before the first mirror exists. The legacy scan visits open tasks only,
+ * so a task retired before that scan needs its update too. Check the copied
  * owners. Never carry over delete requests, writer guards or queue metadata.
  */
 export function restorePendingOwnerChecks(input: Db, output: Db, now: number): void {
@@ -23,9 +24,12 @@ export function restorePendingOwnerChecks(input: Db, output: Db, now: number): v
     WHERE (${owners}) AND ${knowledgeOwnerReadPredicate(output, "c.id")}
       AND ((n.kind=c.kind AND n.owner_id=c.id
             AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1)
-        OR (c.operation='review' AND n.id IS NULL AND NOT EXISTS(
-          SELECT 1 FROM knowledge_nodes other WHERE other.kind=c.kind AND other.owner_id=c.id
-        )))`);
+        OR (n.id IS NULL
+            AND (c.operation='review' OR (c.kind='loop' AND c.operation='update'
+              AND NOT EXISTS(SELECT 1 FROM open_loops WHERE id=c.id)))
+            AND NOT EXISTS(
+              SELECT 1 FROM knowledge_nodes other WHERE other.kind=c.kind AND other.owner_id=c.id
+            )))`);
   const pending = input.prepare<[], { kind: unknown; owner_id: unknown; operation: unknown }>(
     "SELECT kind,owner_id,operation FROM knowledge_owner_changes",
   );

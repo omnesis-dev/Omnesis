@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { boundedEditDistance } from "../../data/repositories/person-match.js";
-import { isRoutingReference } from "./cue-index.js";
+import { cuePrefix, isRoutingReference } from "./routing-terms.js";
 import {
   common,
   earlierContext,
@@ -141,7 +141,8 @@ export function renderOrientationBriefs(
   timing?: string[];
   validUntil?: number;
 } {
-  const query = words(w.query.slice(0, 1024));
+  const message = cuePrefix(w.query, 1024);
+  const query = words(message);
   const clock = clockFor(w.timeZone);
   const requested = query.size ? bookingDay(w) : undefined;
   const rowsFor = (item: Item) => {
@@ -485,7 +486,7 @@ export function renderOrientationBriefs(
       blocked.size ? rows.filter((row) => row.entry.kind !== "fact" || independent(row)) : rows,
       recent,
       query,
-      w.query.slice(0, 1024),
+      message,
     );
     if (background?.prior && render().length > BRIEF_CHARACTERS - 24)
       background = { recent: background.recent };
@@ -496,7 +497,7 @@ export function renderOrientationBriefs(
     ? proposeOriginals(
         chosen.filter((row) => alternatives.has(row.line) || independent(row)),
         query,
-        w.query.slice(0, 1024),
+        message,
         background,
         ranked,
       )

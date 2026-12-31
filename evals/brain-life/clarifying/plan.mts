@@ -14,7 +14,7 @@ import { align, conceal, review } from "./reviews.mjs";
 import { cases } from "./run.mjs";
 
 const lane = z.enum(["pilot", "transfer"]);
-const arm = z.enum(["cards", "draft"]);
+const arm = z.enum(["cards", "draft", "names", "outcomes", "prefetch"]);
 type Bank = z.infer<typeof lane>;
 type Arm = z.infer<typeof arm>;
 export function study(
@@ -42,11 +42,16 @@ export function study(
 }
 
 if (import.meta.main) {
-  const [cmd, which, treatment, ...args] = process.argv.slice(2);
+  const [command, which, treatment, ...args] = process.argv.slice(2);
+  const alternate = /^(assign|key)-(names|outcomes|prefetch)$/u.exec(command ?? "");
+  const cmd = alternate?.[1] ?? command;
   const bank = lane.parse(which);
   if ((cmd === "assign" || cmd === "key") && treatment && args.length === 1) {
     const read = (root: string, a: Arm) => review(root, a, study(bank, a, root, "existing"));
-    const batch = align(read(treatment, "cards"), read(args[0]!, "draft"));
+    const batch = align(
+      read(treatment, "cards"),
+      read(args[0]!, arm.parse(alternate?.[2] ?? "draft")),
+    );
     const result = conceal(batch, process.env.REVIEW_SEED ?? "");
     process.stdout.write(JSON.stringify(cmd === "assign" ? result.assignment : result.key) + "\n");
   } else if (cmd === "capture") {
@@ -58,7 +63,7 @@ if (import.meta.main) {
         ? mode === "dry"
           ? dryQuestion(base)
           : base
-        : planned(mode === "dry" ? scripted(base) : base),
+        : planned(mode === "dry" ? scripted(base, reader) : base, reader),
     );
   } else if (cmd === "report" && args.length === 1) {
     const reader = arm.parse(treatment);

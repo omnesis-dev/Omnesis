@@ -12,6 +12,8 @@ import { KNOWLEDGE_CONTEXT_READS, readPageNote } from "./context-reads.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { captureOwnerOrientation } from "./owner-orientation.js";
+import { orientationWindow } from "./orientation-clock.js";
+import { orientationPages } from "./orientation-pages.js";
 import {
   ownerRouteLookup,
   namedPagesNote,
@@ -239,6 +241,9 @@ it("routes older titles and rare one-word names beyond the recent scan while rec
   page("halo", "Parhelion", 1);
   page("fragment", "Parhelion optics", 1);
   page("lamp", "Halogen: service dates", 1);
+  page("ring", "La corolle — service", 1);
+  page("petal", "De corolle", 1);
+  page("cancel", "キャンセル", 1);
   publishKnowledgeCues(db, prepareKnowledgeCues(db));
   db.transaction(() => {
     for (let i = 0; i < 502; i++) page("newer" + i, "Calendar " + i, i + 2);
@@ -251,6 +256,40 @@ it("routes older titles and rare one-word names beyond the recent scan while rec
   expect(namedPagesNote(db, single, true)).toContain("wiki:halo");
   expect(namedPagesNote(db, single, true)).not.toContain("wiki:fragment");
   expect(namedPagesNote(db, "Halogen", true)).toContain("wiki:lamp");
+  // Only one word in either name has an index entry. Require the whole
+  // heading and distinguish a shared cue from a shared subject.
+  expect(namedPagesNote(db, "予約はキャンセルされました。", true)).toContain("wiki:cancel");
+  const split = " ".repeat(4096 - "La corolle".length) + "La corolle";
+  expect(namedPagesNote(db, split + "tte", true)).toBe("");
+  expect(namedPagesNote(db, split.slice(1) + "? Suite.", true)).toContain("wiki:ring");
+  const shorter = split.slice(-1024);
+  const cued = (query: string) =>
+    orientationPages(
+      db,
+      orientationWindow({
+        query,
+        tasks: false,
+        rootMaxChars: 2000,
+        excludedSources: [],
+        timeZone: "UTC",
+        now: 1000,
+      }),
+      () => {},
+    )
+      .filter((p) => p.cued)
+      .map((p) => p.id);
+  expect(cued(shorter + "tte")).not.toContain("ring");
+  expect(cued(shorter + "? Suite.")).toContain("ring");
+  const old = "Quand ouvre La COROLLE ?";
+  expect(namedPagesNote(db, old)).toBe("");
+  expect(namedPagesNote(db, old, true)).toContain("wiki:ring");
+  expect(namedPagesNote(db, old, true)).not.toContain("wiki:petal");
+  expect(namedPagesNote(db, "Corolle", true)).toBe("");
+  expect(namedPagesNote(db, "Voilà Corolle", true)).toBe("");
+  expect(namedPagesNote(db, "La tige de la fleur Corolle", true)).toBe("");
+  expect(namedPagesNote(db, "Wat is De corolle?", true)).toContain("wiki:petal");
+  db.prepare("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='ring'").run();
+  expect(namedPagesNote(db, old, true)).toBe("");
   expect(namedPagesNote(db, "observatory", true)).toBe("");
   db.prepare("UPDATE knowledge_nodes SET title='Halogen: parts' WHERE id='lamp'").run();
   expect(namedPagesNote(db, "Halogen", true)).toBe("");

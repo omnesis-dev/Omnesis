@@ -32,7 +32,7 @@ import {
   inspectDirectOpening,
   script,
 } from "../../../brain-life/awareness/arrival-gateway.mts";
-import { lifeRoot } from "../../../brain-life/awareness/matched-overview.mts";
+import { lifeRoot, sameLifeRoot } from "../../../brain-life/awareness/matched-overview.mts";
 import { routeDelta } from "../../../brain-life/awareness/route-deltas.mts";
 import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
 import { assess, report, reportDirect } from "../../../brain-life/awareness/arrival-score.mts";
@@ -65,7 +65,7 @@ function withImage(id, work) {
       const direct = captureOwnerOrientation(db, request(question(id)));
       expect(captureOwnerOrientation(db, request(""))).toEqual(blank);
       expect(stored.rows).toEqual(snap.rows);
-      expect(lifeRoot(direct.overview)).toBe(lifeRoot(blank.overview));
+      expect(sameLifeRoot(lifeRoot(direct.overview), lifeRoot(blank.overview))).toBe(true);
       return work({ stored, blank, direct, db });
     } finally {
       db.close();
@@ -1188,3 +1188,32 @@ it("locks the direct-only study to all twelve owner views and refuses invented c
   expect(() => reportDirect([{ ...rows[0], arm: "focused" }, ...rows.slice(1)])).toThrow();
   await expect(manual(command(["report", root], {}))).rejects.toThrow(/Changed arrival/);
 }, 30000);
+
+it("matches reordered links only for an otherwise identical whole root", () => {
+  const a = { ref: "wiki:bands", title: "Drum circle" };
+  const b = { ref: "wiki:drama", title: "Choir" };
+  const render = (links, overrides = {}) =>
+    "Root\n" +
+    JSON.stringify({
+      ref: "wiki:library",
+      revision: 2,
+      text: "There are two groups.",
+      relatedPages: links,
+      ...overrides,
+    });
+  const start = render([a, b]);
+  expect(sameLifeRoot(start, render([b, a]))).toBe(true);
+  for (const changed of [
+    "Other " + render([b, a]),
+    render([b]),
+    render([b, b]),
+    render([{ ...b, title: a.title }, a]),
+    render([b, a], { revision: 3 }),
+    render([b, a], { ref: "wiki:other" }),
+    render([b, a], { text: "Changed" }),
+    render([b, a], { partial: true }),
+    render([b, { ...a, observationNumbers: [1] }]),
+    render([b, a]) + " ",
+  ])
+    expect(sameLifeRoot(start, changed)).toBe(false);
+});

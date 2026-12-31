@@ -28,6 +28,7 @@ import { ownerDispatchStamp } from "../agent/returning-store.js";
 import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
+import { selectLegacyOwnerPage } from "../brain/knowledge/owner-conversion.js";
 import { advanceKnowledgeOwnerSync } from "../brain/knowledge/owner-sync.js";
 import { suggestedPages } from "../brain/knowledge/page-directory.js";
 import { readQualifiedKnowledgeSupport } from "../brain/knowledge/qualified-support.js";
@@ -1871,6 +1872,43 @@ test("a pending source review keeps observations out of the brief with or withou
     for (const id of ["mirrored", "notice"])
       expect(getKnowledgeNode(after, id)?.validity).toBe("stale");
     expect(currentMorningObservationIds(after, ids, 8)).toEqual(new Set(["personal"]));
+  } finally {
+    restored.close();
+  }
+});
+
+test("retirement before the first knowledge sync survives restore", () => {
+  const before = source as unknown as Db;
+  for (const id of ["late", "earlier", "erased", "active"])
+    createOpenLoop(
+      before,
+      {
+        id,
+        createdByRun: "run",
+        title: "Count the portfolios",
+        confidence: 0.9,
+        importance: 0.3,
+      },
+      1,
+    );
+  for (const id of ["late", "earlier", "erased"])
+    deleteOpenLoop(before, id, { retire: true, now: 2 });
+  source.exec(`
+    INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES ('erased',3);
+    UPDATE knowledge_owner_changes SET operation='delete' WHERE owner_id='earlier';
+  `);
+  expect(getKnowledgeNode(before, "late")).toBeNull();
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(restored.prepare("SELECT owner_id FROM knowledge_owner_changes").pluck().all()).toEqual([
+      "late",
+    ]);
+    expect(advanceKnowledgeOwnerSync(after, 10, 4).pending).toBe(false);
+    expect(getKnowledgeNode(after, "late")?.canonicalFields.state).toBe("retired");
+    expect(selectLegacyOwnerPage(after, "loop", "", 10, 4).ids).toEqual(["active"]);
+    for (const id of ["earlier", "erased"]) expect(getKnowledgeNode(after, id)).toBeNull();
   } finally {
     restored.close();
   }

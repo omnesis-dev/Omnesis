@@ -21,6 +21,7 @@ import {
 } from "./brain-bench/index.js";
 
 const moved = "Did the instrument club move the pedal organ to the loft?";
+const placement = "Where do I keep the linoleum blocks?";
 const question = "Which projects am I working on?";
 const archive = Array.from({ length: 16 }, (_, i) => `Album ${i + 1} is being digitized.`);
 const recital = "The string quartet is recording in the old mill.";
@@ -30,7 +31,8 @@ function overview(systemPrompt: string) {
   return text
     ? z
         .object({
-          observations: z.array(z.object({ text: z.string() })),
+          observations: z.array(z.object({ text: z.string() })).default([]),
+          text: z.string().optional(),
           relatedPages: z.array(z.object({ ref: z.string() })),
         })
         .parse(JSON.parse(text))
@@ -49,11 +51,18 @@ const origins = z.object({
     }),
   ),
 });
-function follow({ systemPrompt, history }: ConversationContext) {
+function follow({ systemPrompt, history, message }: ConversationContext) {
   const section = overview(systemPrompt);
-  const links = section?.relatedPages ?? [];
+  const focus = message.includes(placement);
+  const quote = section?.text?.split("\n\n").find((line) => line.includes("linoleum blocks"));
+  const links = focus
+    ? quote
+      ? section!.relatedPages.slice(0, 1)
+      : []
+    : (section?.relatedPages ?? []);
+  const expected = focus ? 1 : 2;
   const calls =
-    links.length === 2
+    links.length === expected
       ? [call("fetch_many", { documents: links.map(({ ref }) => ({ documentId: ref })) })]
       : [];
   const steps = collectToolSteps(
@@ -69,13 +78,13 @@ function follow({ systemPrompt, history }: ConversationContext) {
       );
       return source?.documentId ? [source.documentId] : [];
     });
-    if (sources.length === 2) {
+    if (sources.length === expected) {
       calls.push(
         call("fetch_many", { documents: sources.map((documentId) => ({ documentId })) }),
         call("annotate_many", {
           annotations: sources.map((documentId, i) => ({
             documentId,
-            quote: section.observations[i]!.text,
+            quote: quote ?? section.observations[i]!.text,
           })),
         }),
       );
@@ -103,6 +112,7 @@ beforeAll(async () => {
     agent: {
       behaviors: [
         { messageContains: question, plan: follow },
+        { messageContains: placement, plan: follow },
         {
           messageContains: moved,
           plan: () => ({
@@ -125,23 +135,9 @@ afterAll(async () => {
   await bench?.destroy();
 }, 60_000);
 
-it("starts a broad question from two projects, follows both links and loses an outdated project", async () => {
-  const collection = note({
-    externalId: "albums",
-    title: "Photo transfer",
-    content: archive.join("\n"),
-    ageDays: 60,
-  });
-  const music = note({
-    externalId: "session",
-    title: "Recording diary",
-    content: recital,
-    ageDays: 50,
-  });
-  await bench.push(collection);
-  await bench.push(music);
-  const [pictures, sound] = await Promise.all([bench.docId("albums"), bench.docId("session")]);
-  if (!pictures || !sound) throw Error("Missing originals");
+function installOverview(
+  chapters: Array<{ id: string; title: string; source: string; lines: string[] }>,
+) {
   // Install an old, fully reviewed overview. The live reader checks all
   // selected evidence again, including after the collector edits a premise.
   bench.withWriteHandle((db) => {
@@ -185,13 +181,33 @@ it("starts a broad question from two projects, follows both links and loses an o
     save(
       root.id,
       "Projects",
-      [
-        ...chapter("albums", "Photograph collection", pictures, archive),
-        ...chapter("quartet", "String quartet", sound, [recital]),
-      ],
+      chapters.flatMap(({ id, title, source, lines }) => chapter(id, title, source, lines)),
       root.revision,
     );
   });
+}
+
+it("starts a broad question from two projects, follows both links and loses an outdated project", async () => {
+  const collection = note({
+    externalId: "albums",
+    title: "Photo transfer",
+    content: archive.join("\n"),
+    ageDays: 60,
+  });
+  const music = note({
+    externalId: "session",
+    title: "Recording diary",
+    content: recital,
+    ageDays: 50,
+  });
+  await bench.push(collection);
+  await bench.push(music);
+  const [pictures, sound] = await Promise.all([bench.docId("albums"), bench.docId("session")]);
+  if (!pictures || !sound) throw Error("Missing originals");
+  installOverview([
+    { id: "albums", title: "Photograph collection", source: pictures, lines: archive },
+    { id: "quartet", title: "String quartet", source: sound, lines: [recital] },
+  ]);
 
   async function ask() {
     const start = bench.conversationCalls.length;
@@ -220,6 +236,63 @@ it("starts a broad question from two projects, follows both links and loses an o
   expect(after.first?.observations.map((f) => f.text)).toContain(archive[0]);
   expect(after.first?.observations.map((f) => f.text)).not.toContain(recital);
   expect(after.first?.relatedPages.map((p) => p.ref)).toEqual(["wiki:albums"]);
+  expect(after.tools).toEqual([]);
+}, 180_000);
+
+it("reaches the ninth subject from a whole overview and drops its route on correction", async () => {
+  const projects = [
+    ["loom", "Weaving", "Store the shuttle next to the linen."],
+    ["dye", "Indigo vat", "The dye samples are in the drying cabinet."],
+    ["tickets", "Spring gala", "Tickets are sold from the side entrance."],
+    ["posters", "Publicity", "The art class prints the posters on Thursdays."],
+    ["stage", "Lighting", "The stage lamps need amber filters."],
+    ["vases", "Stoneware", "Glaze tests go on the turntable."],
+    ["fabric", "Costumes", "The yellow felt is for the fox tails."],
+    ["loans", "Instruments", "Loaned drums stay on the trolley."],
+    ["press", "Relief printing", "The linoleum blocks go in the flat files."],
+  ] as const;
+  const chapters = [];
+  for (const [id, title, text] of projects) {
+    await bench.push(note({ externalId: id, title, content: text, ageDays: 60 }));
+    const source = await bench.docId(id);
+    if (!source) throw Error("Missing project note");
+    chapters.push({ id, title, source, lines: [text] });
+  }
+  installOverview(chapters);
+
+  const ask = async () => {
+    const start = bench.conversationCalls.length;
+    const { events } = await runAgentTurn(bench.harness, placement);
+    const turns = bench.conversationCalls
+      .slice(start)
+      .filter((c) => c.context.message.includes(placement));
+    return {
+      view: overview(turns[0]!.context.systemPrompt),
+      tools: collectToolSteps(turns.at(-1)!.context.history).map((t) => t.name),
+      citations: events.filter((e) => e.type === "agent.citation").map((e) => e.payload),
+    };
+  };
+  const before = await ask();
+  expect(before.view?.text).toBe(projects.map(([, , text]) => text).join("\n\n"));
+  expect(before.view?.relatedPages).toHaveLength(8);
+  expect(before.view?.relatedPages[0]?.ref).toBe("wiki:press");
+  expect(before.tools).toEqual(["fetch_many", "fetch_many", "annotate_many"]);
+  expect(before.citations).toMatchObject([
+    { documentId: chapters.at(-1)!.source, quote: projects.at(-1)![2] },
+  ]);
+
+  await bench.push(
+    note({
+      externalId: "press",
+      title: "Relief printing",
+      content: "The flat files are empty. We sent the blocks to the studio.",
+      ageDays: 1,
+    }),
+  );
+  const after = await ask();
+  expect(after.view?.observations.length).toBeGreaterThan(0);
+  expect(JSON.stringify(after.view)).not.toContain(projects.at(-1)![2]);
+  expect(after.view?.relatedPages.map((p) => p.ref)).not.toContain("wiki:press");
   expect(after.tools).toEqual([]);
 }, 180_000);
 

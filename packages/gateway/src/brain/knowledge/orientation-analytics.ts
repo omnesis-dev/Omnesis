@@ -7,7 +7,7 @@ import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.j
 import { raceAbort } from "../decision-call.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { bookingKey, compact } from "./orientation-booking.js";
-import { isRoutingReference } from "./routing-terms.js";
+import { cuePrefix, isRoutingReference } from "./routing-terms.js";
 import { common, namesBooking, words } from "./orientation-openings.js";
 import {
   bookingDay,
@@ -76,7 +76,7 @@ function transfer(
   w: ReturnType<typeof orientationWindow>,
   requested: RequestedBooking,
 ) {
-  const query = words(w.query.slice(0, 1024));
+  const query = words(cuePrefix(w.query, 1024));
   const references = new Set([...query].filter(isRoutingReference));
   const days = new Set<string>();
   const instants = new Set<number>();

@@ -766,6 +766,10 @@ tests when several possibilities need only one answer.
 [Questions in owner chat](clarifying/) exercises the real question control in a synthetic gateway. Each story tests the opening decision and whether a short follow-up reaches the right original. Some choices have the same answer and should never interrupt the owner.
 [Drafting with quotations](clarifying/DRAFT.md) tests whether choosing
 the evidence first improves the opening question and the later answer.
+[Short quoted names](clarifying/NAMING.md) checks whether a quotation
+can identify a choice without giving away its answer.
+[Grouping by outcome](clarifying/OUTCOMES.md) separates deciding what
+each alternative means from deciding whether the owner needs to choose.
 
 ## Can earlier lookups teach a new one?
 
@@ -780,7 +784,9 @@ plan](stages/) checks whether a wiki stores the correct stage of an action,
 an earlier useful detail and sufficient evidence when one source changes.
 
 [Choosing a complete set](sections/SELECTION.md) scores the cost of
-opening a pair, one or neither. [Corrections](stages/BOUNDARIES.md)
+opening a pair, one or neither. [Anticipating questions](sections/ANTICIPATE.md)
+tests a local index of likely questions and nearby missing details.
+[Corrections](stages/BOUNDARIES.md)
 and [reading the original in sequence](stages/PREMISE.md) test the
 difference between pointing to a real passage and drawing the right
 conclusion from it.

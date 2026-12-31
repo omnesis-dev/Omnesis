@@ -19,6 +19,8 @@ export interface OwnerOrientationRequest {
   tasks: boolean;
   excludedSources: readonly string[];
   rootMaxChars: number;
+  /** Length of a previously admitted view. Only an exact recheck can keep it. */
+  recheckChars?: number;
   schedule?: readonly OrientationScheduleEntry[];
   /** Skip both new horizons when background processing is disabled. */
   retainedOnly?: boolean;

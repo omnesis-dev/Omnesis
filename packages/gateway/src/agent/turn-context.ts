@@ -177,10 +177,15 @@ async function prepareOrientation(
   // still required on every retry so the leads cannot resurrect an edit.
   if (signal.aborted || !permitted()) return;
   const schedule = brain && source.schedule ? await source.schedule(request, signal) : undefined;
-  const capture = (at: number, stop: AbortSignal) =>
-    brain
-      ? source.read({ ...request, now: at, ...(schedule ? { schedule } : {}) }, stop)
-      : source.retained?.({ ...request, now: at }, stop);
+  const capture = (at: number, stop: AbortSignal, expected?: string) => {
+    const input = {
+      ...request,
+      now: at,
+      ...(schedule ? { schedule } : {}),
+      ...(expected === undefined ? {} : { recheckChars: expected.length }),
+    };
+    return brain ? source.read(input, stop) : source.retained?.(input, stop);
+  };
   // Usage, history and task projections can commit in a short burst.
   // The first retry is immediate. After two collisions, sample the cheap
   // version counter for a quiet interval before reloading the entire view.
@@ -210,7 +215,7 @@ async function prepareOrientation(
           version = current;
         }
       }
-      const snapshot = await Promise.race([capture(at, stop), expired]);
+      const snapshot = await Promise.race([capture(at, stop, expected), expired]);
       const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
       if (stop.aborted || !permitted() || (expected !== undefined && section !== expected)) return;
       // Bind the narrower post-delivery generation *inside* the stable
