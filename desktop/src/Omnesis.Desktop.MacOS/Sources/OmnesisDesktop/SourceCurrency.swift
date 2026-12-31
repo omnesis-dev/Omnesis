@@ -79,8 +79,8 @@ enum DesktopWaitingDecision: String, CaseIterable, Identifiable {
     /// A device already set aside is not being waited for, so waiting starts again.
     func title(for notice: DesktopSourceHealth.Notice) -> String {
         switch self {
-        case .keepWaiting: notice.isSetAside ? "Wait for it again" : "Keep waiting"
-        case .stopWaiting: "Stop waiting"
+        case .keepWaiting: notice.isSetAside ? "Wait for It Again" : "Keep Waiting"
+        case .stopWaiting: "Stop Waiting"
         }
     }
 }
