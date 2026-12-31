@@ -17,7 +17,7 @@ import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery
 import { KnowledgeUpkeep } from "./engine-upkeep.js";
 import { gateOrganizationSources } from "./organization-cohorts.js";
 import { relatedOriginals } from "./related-originals.js";
-import { replyTicketsCurrent } from "./reply-links.js";
+import { replyTicketsCurrent, type ReplyTicket } from "./reply-links.js";
 import { pendingReplyProfile } from "./reply-profile-change.js";
 import { reconsiderReplyProfile, selectReplyProfileReview } from "./reply-profile-review.js";
 import { directKnowledgeSelectionReads } from "./selection-reads.js";
@@ -437,7 +437,7 @@ it.each(["profile", "seed", "ack"])(
       sourceVersions: { ack: revision },
       tasksEnabled: tasks,
       cueTicket: knowledgeCueTicket(db)!,
-      replyTickets: new Map<string, string>(),
+      replyTickets: new Map<string, ReplyTicket>(),
     };
     expect(discoveryGateCurrent(db, gate, ["ack"])).toBe(true);
     if (change === "profile") publish();
@@ -499,6 +499,36 @@ it("shares one bounded header budget across a cohort and never treats exhaustion
       ),
     );
   }
+});
+
+it("charges rendered message checks to the same cohort budget as thread lookups", async () => {
+  const { db, publish, add } = fixture();
+  publish();
+  const reads = directKnowledgeSelectionReads(db);
+  const tickets = new Map<string, ReplyTicket>();
+  const render = db.prepare(
+    `UPDATE documents SET content='# '||title||char(10)||'**Team:** office'||char(10)||'---'||char(10)||'Approved.',content_hash='framed-'||id WHERE id=?`,
+  );
+  // Eight decisions, each with a declaration check, a seed probe and seven envelopes.
+  for (let group = 0; group < 8; group++) {
+    const threadId = "batch-" + group;
+    for (let i = 0; i < 7; i++) add(threadId + i, "key-" + i, undefined, { threadId });
+    const id = threadId + "0";
+    render.run(id);
+    const { replyTicket } = await reads.knowledgeMatchChanges({
+      id,
+      revision: readKnowledgeSourceRevision(db, id)!,
+      tasks: false,
+      excluded: [],
+    });
+    expect(replyTicket).toMatchObject({ declared: true });
+    tickets.set(id, replyTicket!);
+  }
+  const ids = [...tickets.keys()];
+  expect(replyTicketsCurrent(db, ids, tickets)).toBe(true);
+  add("extra", "another", undefined, { threadId: "batch-7" });
+  expect(replyTicketsCurrent(db, ids.slice(-1), tickets)).toBe(true);
+  expect(replyTicketsCurrent(db, ids, tickets)).toBe(false);
 });
 
 it("keeps a reply review pending across an identical save between cue selection and publication", () => {

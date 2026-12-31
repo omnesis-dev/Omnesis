@@ -1,0 +1,35 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-root.ts b/packages/gateway/src/brain/knowledge/orientation-root.ts
+index 4536b67d6..4b199af8e 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-root.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-root.ts
+@@ -42,0 +43 @@ function overviewPlan(
++  const frequency = new Map<string, number>();
+@@ -47,0 +49 @@ function overviewPlan(
++    shared: string[];
+@@ -79,0 +82 @@ function overviewPlan(
++    for (const term of shared) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+@@ -97,0 +101 @@ function overviewPlan(
++      shared,
+@@ -104,0 +109,3 @@ function overviewPlan(
++  // Terms copied from a title can identify the right page even when
++  // another observation on it would give a different answer. Look for
++  // one more clue that separates this observation from its peers.
+@@ -106 +113,13 @@ function overviewPlan(
+-    firstMatch?.score && firstMatch.score !== eligible[1]?.score ? firstMatch : undefined;
++    firstMatch?.score && firstMatch.single && firstMatch.score !== eligible[1]?.score
++      ? {
++          claim: firstMatch.claim,
++          single: firstMatch.single,
++          distinguishes(title: string) {
++            if (tickets.length) return true;
++            const subject = new Set(routingTerms(title));
++            return firstMatch.shared.some(
++              (term) => frequency.get(term) === 1 && !subject.has(term),
++            );
++          },
++        }
++      : undefined;
+@@ -303 +322,2 @@ export function ownerLifeOverview(
+-      related[0]!.ref === "wiki:" + ref.id
++      related[0]!.ref === "wiki:" + ref.id &&
++      match.distinguishes(related[0]!.title)

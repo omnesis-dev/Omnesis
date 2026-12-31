@@ -22,6 +22,12 @@ export function createKnowledgeSourceSupportIndex(db: Db): void {
     WHERE target_kind='source' AND relation='supports'`);
 }
 
+/** Seek the context of a question without reading ordinary citations. */
+export function createKnowledgeSourceContextIndex(db: Db): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS knowledge_source_context ON knowledge_dependencies(target_id)
+    WHERE target_kind='source' AND relation='context'`);
+}
+
 /** A derived lookup, never evidence. Keep neither quotations nor a second profile.
  * A generation is a queue ticket, not a wall clock or a reusable node revision. */
 export function createKnowledgeCueIndex(db: Db): void {
@@ -53,6 +59,7 @@ export function createKnowledgeCueIndex(db: Db): void {
       END;
   `);
   createKnowledgeSourceSupportIndex(db);
+  createKnowledgeSourceContextIndex(db);
   migrateKnowledgeAnswerRoutes(db);
   // Schema setup runs before keyed migrations. An older store still has
   // text postings, and its delete trigger must keep working until upgrade.

@@ -331,7 +331,7 @@ morning_brief_send(text, omittedObservationIds?, referenceDocumentIds?)  # the m
                                               -> {conversationId, shippedObservations}
 
 # Conversations and the note agent (not the Brain):
-task_list(view? | query?)                     -> {today, tasks: [{id, title, state, yours, …}]}
+task_list(view? | query? | resolvedQuery?)    -> {today, tasks: [{id, title, state, yours, …}]}
 task_create(title, description?, scheduledFor?, deadline?)
                                               -> {receipt, undoSeq, task}
 task_update(id, action, note?|reason?|to?|title?|description?|scheduledFor?|deadline?)

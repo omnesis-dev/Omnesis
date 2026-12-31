@@ -513,6 +513,13 @@
           a <a href="apps#voice-and-quick-capture">Tell Omnesis note</a>; its history records which.
         </p>
 
+        <p>
+          Ask the agent about a completed or canceled task using a few words from its title or
+          description. For completed tasks, you can also use words from the completion note. The
+          date of a result records when the task changed state in your journal. A reopened task
+          leaves those results.
+        </p>
+
         <h3 id="ios-task-widgets">iOS task widgets</h3>
         <p>
           Add <strong>Omnesis → Tasks</strong> from the Home Screen widget gallery. Choose small,
@@ -1362,20 +1369,21 @@
           reply came first, the Brain can bring it back for review when a page cites its parent.
           This check samples recent links and small threads. A one-word status from another account
           can also return for review when the question and both titles share a distinctive reference
-          and subject. The agent still needs evidence to change the page. If the evidence is
-          incomplete, the agent can search again without rereading the same records. For similar
-          names or several conditions, it can see up to eight unopened alternatives beside its first
-          reads. It can also preview up to 24 short search hits and choose which originals to open.
-          When a page cites a hit, the agent can use a name on that page to find another original.
-          For example, a shipping notice might identify the item needed to find its handling
-          instructions. The agent has to open a previewed record before citing it. A preview alone
-          never counts when the agent asks to skip an earlier read. To cite a result recalled in an
-          earlier turn, the agent must open the original again. A changed record stays eligible to
-          open again. The gateway checks quoted passages against the source before recording these
-          citations. The automatic batch skips a record larger than 128 KiB including the title and
-          metadata. The agent can open it separately. A provider’s update time stays separate from
-          the local write time, even when both have the same value. Automatic reads leave out
-          generated image descriptions. With
+          and subject. When the source identifies a message, the Brain can recognize a short answer
+          below the saved title and address fields. The agent still needs evidence to change the
+          page. If the evidence is incomplete, the agent can search again without rereading the same
+          records. For similar names or several conditions, it can see up to eight unopened
+          alternatives beside its first reads. It can also preview up to 24 short search hits and
+          choose which originals to open. When a page cites a hit, the agent can use a name on that
+          page to find another original. For example, a shipping notice might identify the item
+          needed to find its handling instructions. The agent has to open a previewed record before
+          citing it. A preview alone never counts when the agent asks to skip an earlier read. To
+          cite a result recalled in an earlier turn, the agent must open the original again. A
+          changed record stays eligible to open again. The gateway checks quoted passages against
+          the source before recording these citations. The automatic batch skips a record larger
+          than 128 KiB including the title and metadata. The agent can open it separately. A
+          provider’s update time stays separate from the local write time, even when both have the
+          same value. Automatic reads leave out generated image descriptions. With
           <a href="#image-understanding">Image Understanding</a> enabled, the agent can open a
           picture separately and cite its description with a note. Some models can send a reply and
           its quotations together to save a round trip. The gateway releases that reply only if
@@ -2134,13 +2142,20 @@
         <p>
           A short reply can settle a question on a page that never cited it. Before setting a
           routine update aside, Brain checks for related messages, distinctive terms and reference
-          numbers that connect it to an existing claim. A match prompts review. The agent still has
-          to check the subject, period and evidence before it changes anything. It can leave a
-          question open when a message only confirms a plan. If there is too little evidence, the
-          next review of the page can revisit the same message. Deferring the decision keeps the
-          question open without scheduling an immediate retry. When the reply clearly concerns one
-          claim on a current page, the Brain can check that claim along with any stale evidence. It
-          reviews the wider page when the scope is unclear.
+          numbers that connect it to an existing claim. For a direct reply, Brain checks open
+          questions separately, even when many other claims cite the same message. A match prompts
+          review. The agent still has to check the subject, period and evidence before it changes
+          anything. It can leave a question open when a message only confirms a plan. If there is
+          too little evidence, the next review of the page can revisit the same message. Deferring
+          the decision keeps the question open without scheduling an immediate retry. When the reply
+          clearly concerns one claim on a current page, the Brain can check that claim along with
+          any stale evidence. It reviews the wider page when the scope is unclear.
+        </p>
+        <p>
+          Suppose the first reply was “I'll check” and the question stayed open. A later “Approved”
+          in reply to that message can bring the question back for review. In a three-message thread
+          with clear reply links, Brain can ask the agent to read all three messages and check what
+          was approved.
         </p>
         <p>
           Sometimes a correction arrives before the page exists. When the page is published, the
@@ -2368,7 +2383,10 @@
         </p>
         <p>
           In your own chat, a partial description can bring up a relevant page even if you do not
-          remember its name. The agent can focus a page read on your question or search for original
+          remember its name. After reading the overview, the agent can follow a citation to a
+          specific statement on a longer page and see the statement's conditions and supporting
+          records, even if your question uses different words. It must still open the originals to
+          check them. The agent can also focus a page read on your question or search for original
           documents and open a small selection in one step. A reference number can lead to a
           follow-up that uses different wording. The agent can also follow a direct reply or a
           revision to find a correction. A recent match can help the agent spot another record that

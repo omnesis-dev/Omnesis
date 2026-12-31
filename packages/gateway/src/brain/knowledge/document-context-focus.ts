@@ -3,11 +3,49 @@
 
 import { isRoutingReference, routingReferences, routingTerms } from "./cue-index.js";
 import { claimWindow, scopedClaimWindow } from "./evidence-chronology.js";
+import { placementOnlySql } from "./nested-claims.js";
 import type Database from "better-sqlite3";
 
 export const MAX_KNOWLEDGE_FOCUS_CHARS = 640;
 export const CLAIM_EXCERPT_CHARS = 500;
 export const PROVENANCE_CHARS = 4000;
+const FOCUS_LIMIT = 8;
+
+/** A link identifies a premise even when the question and that statement
+ * share no words. Walk only its enclosing claims, in this same page. A cycle,
+ * missing parent or oversized group cannot supply a partial reading. */
+export function linkedClaimGroup(db: Database.Database, nodeId: string, claimId: string) {
+  const read = db.prepare<
+    [string, string],
+    { parent_id: string | null; meaning_revision: number; placement: number }
+  >(
+    `SELECT parent_id,meaning_revision,${placementOnlySql} AS placement FROM knowledge_claims c WHERE node_id=? AND id=?`,
+  );
+  const first = read.get(nodeId, claimId);
+  // The parent's excerpt contains its children. When those children
+  // carry additional qualifications it cannot stand in for them. The
+  // reverse direction still needs the enclosing conditions for a leaf.
+  if (!first || first.placement) return;
+  const ids = [claimId];
+  let parent = first.parent_id;
+  while (parent !== null) {
+    if (ids.length === FOCUS_LIMIT) return;
+    const enclosing = read.get(nodeId, parent);
+    if (!enclosing) return;
+    ids.push(parent);
+    parent = enclosing.parent_id;
+  }
+  const truncated = !!db
+    .prepare("SELECT 1 FROM knowledge_claims WHERE node_id=? LIMIT 1 OFFSET ?")
+    .get(nodeId, ids.length);
+  return {
+    ids,
+    truncated,
+    missingReference: false,
+    omittedMatch: false,
+    linkedClaim: { claimId, currentVersion: first.meaning_revision },
+  };
+}
 
 interface Candidate {
   id: string;
@@ -36,7 +74,7 @@ export function focusClaimGroups(
   check?: () => void,
 ) {
   const dateOnly = question === undefined;
-  const maxClaims = dateOnly ? limit : 8;
+  const maxClaims = dateOnly ? limit : FOCUS_LIMIT;
   const query = question?.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS) ?? "";
   const tokens = routingTerms(query);
   const codes = new Set(tokens.filter(isRoutingReference));

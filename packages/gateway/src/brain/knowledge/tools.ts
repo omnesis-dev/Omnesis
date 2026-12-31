@@ -25,6 +25,7 @@ import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
 import { evidencePairs } from "./evidence-pairs.js";
 import { comparisonParents, laterEvidenceCurrent, withLaterEvidence } from "./later-evidence.js";
+import { withReplyComparison } from "./reply-follow-up.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
 import {
   fitCandidateDecisions,
@@ -1540,6 +1541,12 @@ export function buildKnowledgeTools(
               "revision_conflict",
               "Maintenance scope changed. Fetch the current frontier.",
             );
+          packet = withReplyComparison(
+            service.deps.db,
+            packet,
+            context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
+            limit,
+          );
           frontierEditing.offered(
             items,
             delivery ? (commit) => delivery.stage(packet, commit) : undefined,

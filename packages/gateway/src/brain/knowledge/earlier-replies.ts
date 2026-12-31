@@ -17,6 +17,9 @@ export interface EarlierReply {
   revision: string;
   parentRevision: string;
   pageRevision: number;
+  /** The short text followed a declared message header. Recheck the
+   * profile on the writer without opening the body there. */
+  rendered?: boolean;
   via: "graph" | "profile" | "reference";
   reviewed: number;
   due: number | null;
@@ -46,8 +49,8 @@ function incomingMessages(
 export function standalone(db: Database.Database, excluded: readonly string[]) {
   const read = replyRead(db);
   let resolve: ReturnType<typeof prepareStandaloneMessage> | undefined;
-  return (id: string) =>
-    read && !read.get(id, 1) && (resolve ??= prepareStandaloneMessage(db, excluded))(id);
+  return (id: string, rendered?: boolean) =>
+    read && !read.get(id, 1) && (resolve ??= prepareStandaloneMessage(db, excluded))(id, rendered);
 }
 
 export function earlierReplyReader(db: Database.Database, excluded: readonly string[]) {
@@ -141,6 +144,7 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
         const consider = (
           { id, ...entry }: ReturnType<typeof screen>[number],
           via: EarlierReply["via"],
+          rendered?: boolean,
         ) => {
           const current = header(id)?.revision;
           if (
@@ -153,6 +157,7 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
             id,
             parent,
             via,
+            ...(rendered && { rendered }),
             revision: current,
             parentRevision: original.revision,
             pageRevision,
@@ -170,13 +175,13 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
           const asked = referenceSubject(claim.terms);
           if (asked)
             independent.push(() => {
-              const id = (byReference ??= earlierReferenceReader(db, header))(
+              const hit = (byReference ??= earlierReferenceReader(db, header))(
                 asked,
                 parent,
                 claim.statement,
               );
-              if (id && unlinked(id))
-                for (const entry of screen([id])) consider(entry, "reference");
+              if (hit && unlinked(hit.id, hit.rendered))
+                for (const entry of screen([hit.id])) consider(entry, "reference", hit.rendered);
             });
         }
         if (parents.has(parent)) continue;
@@ -232,7 +237,7 @@ export function earlierReplyWriter(db: Database.Database, excluded: readonly str
     // event order and one-word answer. A new parent can still supersede it.
     const current =
       r.via === "reference"
-        ? unlinked(r.id)
+        ? unlinked(r.id, r.rendered)
         : r.via === "profile"
           ? incomingMessages(db, parent.source, r.parent).includes(r.id)
           : read?.all(r.id, LINK_WINDOW).some((row) => row.target_doc_id === r.parent);

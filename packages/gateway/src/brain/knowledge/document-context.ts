@@ -7,6 +7,7 @@ import { chronologyGuidance, selectKnowledgeChronology } from "./evidence-chrono
 import {
   CLAIM_EXCERPT_CHARS,
   focusClaimGroups,
+  linkedClaimGroup,
   PROVENANCE_CHARS,
 } from "./document-context-focus.js";
 import { readFocusedKnowledgeSupport, readQualifiedKnowledgeSupport } from "./qualified-support.js";
@@ -25,6 +26,7 @@ import { resolveKnowledgeReference } from "./storage-validation.js";
 import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_PROVIDER_ID } from "./source-meta.js";
 import type { FreshKnowledgeProjection } from "./projection-read.js";
 import type { KnowledgeClaim } from "./types.js";
+import type { ToolContext } from "@omnesis/agent";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -139,7 +141,7 @@ export function readKnowledgeDocumentViews(
   db: Db,
   document: string | FreshKnowledgeProjection,
   options: KnowledgeAnswerOptions,
-  focus?: { question: string; asOf?: number },
+  focus?: ToolContext["knowledgeFocus"],
 ) {
   const node =
     typeof document === "string"
@@ -193,7 +195,7 @@ function readProvenance(
   node: { id: string; validity: string },
   characters: number,
   inputs?: ContextInputs,
-  focus?: ReturnType<typeof focusClaimGroups>,
+  focus?: Pick<ReturnType<typeof focusClaimGroups>, "ids" | "truncated">,
 ) {
   const dependencies = db
     .prepare<
@@ -434,30 +436,35 @@ function buildKnowledgeDocumentContext(
 function focusKnowledgeDocumentContext(
   db: Db,
   context: ReturnType<typeof buildKnowledgeDocumentContext>,
-  focus: { question: string; asOf?: number },
+  focus: NonNullable<ToolContext["knowledgeFocus"]>,
   allowVerifiedAnswers: boolean,
   inputs?: ContextInputs,
 ) {
   if (context.kind !== "wiki" && context.kind !== "root")
-    return { context, authorities: undefined };
+    return focus.claimId === undefined ? { context, authorities: undefined } : undefined;
   const at = focus.asOf ?? systemClock();
-  const dateOnly = focus.asOf !== undefined && !focus.question;
+  const link =
+    focus.claimId === undefined ? undefined : linkedClaimGroup(db, context.nodeId, focus.claimId);
+  if (focus.claimId !== undefined && !link) return;
+  const dateOnly = !link && focus.asOf !== undefined && !focus.question;
   // Retain the original timeline and item indices when everything fits. A
   // shortened per-claim preview alone does not justify dropping other dates.
   const keepOrder =
     dateOnly &&
     !context.provenance.truncated &&
     !context.provenance.claims.some((c) => c.truncated && c.excerpt.length < CLAIM_EXCERPT_CHARS);
-  const selected = keepOrder
-    ? undefined
-    : focusClaimGroups(
-        db,
-        context.nodeId,
-        dateOnly ? undefined : focus.question,
-        at,
-        PROVENANCE_LIMIT,
-        focus.asOf !== undefined,
-      );
+  const selected =
+    link ??
+    (keepOrder
+      ? undefined
+      : focusClaimGroups(
+          db,
+          context.nodeId,
+          dateOnly ? undefined : focus.question,
+          at,
+          PROVENANCE_LIMIT,
+          focus.asOf !== undefined,
+        ));
   const provenance = selected
     ? readProvenance(
         db,
@@ -467,6 +474,11 @@ function focusKnowledgeDocumentContext(
         selected,
       )
     : context.provenance;
+  if (
+    link &&
+    (provenance.claims.length !== link.ids.length || provenance.claims.some((c) => c.incomplete))
+  )
+    return;
   const checks = new ProofRechecks();
   const qualified =
     allowVerifiedAnswers &&
@@ -489,9 +501,9 @@ function focusKnowledgeDocumentContext(
   const { rows, reasons } = checks.present(db, context.nodeId, (id) =>
     resolveKnowledgeDocumentAlias(db, "wiki:" + id),
   );
-  const verifiedSupport =
+  const checkedSupport =
     qualified?.verifiedSupport ??
-    (focus.asOf === undefined
+    (!link && focus.asOf === undefined
       ? context.verifiedSupport.filter((view) =>
           provenance.claims.some(
             (claim) => !claim.incomplete && view.ref === `wiki:${context.nodeId}#claim:${claim.id}`,
@@ -499,23 +511,26 @@ function focusKnowledgeDocumentContext(
         )
       : []);
   for (const claim of provenance.claims) {
-    if (verifiedSupport.some((view) => view.ref === `wiki:${context.nodeId}#claim:${claim.id}`))
+    if (checkedSupport.some((view) => view.ref === `wiki:${context.nodeId}#claim:${claim.id}`))
       claim.verification = "verified";
     // On a complete current selection the stored verdict may predate a
     // challenge, or a bounded proof may have failed without a known cause.
     else if (
-      qualified &&
-      claim.verificationScope === "page_context" &&
+      (link || (qualified && claim.verificationScope === "page_context")) &&
       claim.verification === "verified"
     )
       claim.verification = "unverified";
   }
+  // Exact links share the same premise checks. They are navigation
+  // only, including when every premise still verifies.
+  const verifiedSupport = link ? [] : checkedSupport;
+  const authorities = link ? undefined : qualified?.authorities;
   const policy = {
     asOf: focus.asOf,
-    allowVerifiedAnswers: qualified?.authorities !== undefined,
+    allowVerifiedAnswers: authorities !== undefined,
   };
   return {
-    authorities: qualified?.authorities,
+    authorities,
     context: {
       ...context,
       answerPolicy: knowledgeAnswerPolicy(verifiedSupport, policy),
@@ -528,12 +543,15 @@ function focusKnowledgeDocumentContext(
           qualified?.truncated === true,
       },
       provenance,
+      ...(link ? { linkedClaim: link.linkedClaim } : {}),
       ...(rows.length ? { rechecks: rows } : {}),
       chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined, reasons),
       guidance:
-        (dateOnly
-          ? "This is the current summary viewed at the requested event time. "
-          : "This summary prioritizes question matches. ") +
+        (link
+          ? "Follow this claim and its enclosing conditions. Compare linkedClaim.currentVersion with observedVersion. "
+          : dateOnly
+            ? "This is the current summary viewed at the requested event time. "
+            : "This summary prioritizes question matches. ") +
         "Other claims or oversized groups may be omitted. Absence cannot establish a negative. " +
         (rows.length
           ? "Rechecks rank premises by affected claims. Batch their documentIds in fetch_many (omitted means here). Check originals for later updates or applicable dates. These leads can be incomplete. "
@@ -541,7 +559,9 @@ function focusKnowledgeDocumentContext(
         (selected?.missingReference
           ? "At least one requested identifier lacks a matching group here. Check the exact identifiers in original documents. "
           : "") +
-        knowledgeAnswerGuidance(verifiedSupport, policy) +
+        (link
+          ? "Reopen originals and check later evidence."
+          : knowledgeAnswerGuidance(verifiedSupport, policy)) +
         " " +
         chronologyGuidance,
     },

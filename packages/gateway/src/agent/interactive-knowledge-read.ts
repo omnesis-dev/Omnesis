@@ -15,6 +15,14 @@ const readArgs = z.strictObject({
   id: z.string().min(1).max(256),
   editing: z.boolean().optional(),
   cursor: z.string().uuid().optional().describe("Only for continuing an editing read."),
+  claimId: z
+    .string()
+    .max(128)
+    .refine(isClaimIdentifier)
+    .optional()
+    .describe(
+      "Follow a wiki premise with claimId=targetClaimId and id=documentId from provenance. A recheck gives claimId directly. Omit question and editing. Check the originals.",
+    ),
   question: z
     .string()
     .trim()
@@ -70,7 +78,7 @@ export function adaptInteractiveKnowledgeReads(
         "reference without a claim selector, or the documentId of its search hit. Normal reads return " +
         "the same document.batch result as fetch_many, including qualified knowledgeContext " +
         "and a turn-bound citation read. Follow knowledgeContext.answerPolicy: mode=verified_support permits answering only from exact returned verifiedSupport, preserving its qualifications, without reopening originals; cite this fetched maintained document, not unread originals. Missing policy or mode=source_checks requires supporting-source checks even when verifiedSupport is nonempty. Newest/current-status questions and conflicts still need later-evidence checks. This does not read cited original documents. " +
-        "Pass question to prioritize its matching claims and their evidence together, including disputes. A focused list can omit other claims. " +
+        "Pass question to prioritize matches, or claimId to follow a specific link with its enclosing claims and disputes. Other claims can be omitted. " +
         "For historical questions pass asOf (integer epoch milliseconds) to group currently readable sources by claim validity. This does not recover old revisions. " +
         "When editing=true returns jsonPart, concatenate parts in order. Repeat with the same id, editing=true and cursor=nextCursor until nextCursor is null. " +
         "Other record kinds use fetch_loop or scoped people/document/search tools.",
@@ -78,8 +86,11 @@ export function adaptInteractiveKnowledgeReads(
         const parsed = readArgs.safeParse(rawArgs);
         if (
           !parsed.success ||
-          ((parsed.data.asOf !== undefined || parsed.data.question !== undefined) &&
-            parsed.data.editing) ||
+          (parsed.data.claimId !== undefined && parsed.data.question !== undefined) ||
+          (parsed.data.editing &&
+            (parsed.data.asOf !== undefined ||
+              parsed.data.question !== undefined ||
+              parsed.data.claimId !== undefined)) ||
           (parsed.data.cursor !== undefined && !parsed.data.editing) ||
           !tool.schema.safeParse(parsed.data.editing ? rawArgs : { id: parsed.data.id }).success
         )
@@ -94,13 +105,13 @@ export function adaptInteractiveKnowledgeReads(
         if (!documentId) return unavailable();
         // Alias resolution itself restricts to wiki/root, applies authorization,
         // and never falls back to a raw canonical row or an arbitrary source ID.
-        const { question, asOf } = parsed.data;
-        // An empty host-only question denotes a date without a text filter.
+        const { question, asOf, claimId } = parsed.data;
+        // An empty host-only question denotes a date or link without a text filter.
         // Caller-supplied questions must be non-empty.
         const result = await fetchMany.invoke(
           { documents: [{ documentId }] },
-          question !== undefined || asOf !== undefined
-            ? { ...context, knowledgeFocus: { question: question ?? "", asOf } }
+          question !== undefined || asOf !== undefined || claimId !== undefined
+            ? { ...context, knowledgeFocus: { question: question ?? "", asOf, claimId } }
             : context,
         );
         if (

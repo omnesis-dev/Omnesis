@@ -32,6 +32,7 @@ import {
   createOrientationSlotIndex,
 } from "../brain/knowledge/orientation-index.js";
 import {
+  createKnowledgeSourceContextIndex,
   createKnowledgeSourceSupportIndex,
   migrateKnowledgeAnswerRoutes,
   migrateCompactKnowledgeCues,
@@ -688,6 +689,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
           db.exec(`ALTER TABLE ${table} ADD COLUMN verification_receipt TEXT`);
       }
     },
+  },
+  {
+    key: "2026-12-31-knowledge-source-context",
+    description: "Seek claims using a direct reply's parent as context",
+    invalidatesSourceCursors: false,
+    up: createKnowledgeSourceContextIndex,
   },
 ];
 

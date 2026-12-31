@@ -4,7 +4,7 @@
 import Database from "better-sqlite3";
 import { expect, it } from "vitest";
 import { routingReferences, routingTerms } from "./cue-index.js";
-import { focusClaimGroups } from "./document-context-focus.js";
+import { focusClaimGroups, linkedClaimGroup } from "./document-context-focus.js";
 import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
 
 it("keeps literal search spellings aligned with routed codes across width and normalization changes", () => {
@@ -55,6 +55,28 @@ function withDispatchPage(entries: string[], check: (db: Database.Database) => v
     db.close();
   }
 }
+
+it("follows only complete linked groups and caps cycles and nesting at the normal focus budget", () => {
+  withDispatchPage(
+    Array.from({ length: 9 }, (_, i) => "Window " + i),
+    (db) => {
+      const setParent = db.prepare(
+        "UPDATE knowledge_claims SET parent_id=? WHERE node_id='dispatch' AND id=?",
+      );
+      for (let i = 1; i <= 8; i++) setParent.run("c" + (i - 1), "c" + i);
+      const follow = (id: string) => linkedClaimGroup(db, "dispatch", id);
+      expect(follow("c7")).toMatchObject({
+        ids: ["c7", "c6", "c5", "c4", "c3", "c2", "c1", "c0"],
+        truncated: true,
+      });
+      expect(follow("c8")).toBeUndefined();
+      setParent.run("c7", "c4");
+      expect(follow("c7")).toBeUndefined();
+      setParent.run("unknown", "c4");
+      expect(follow("c7")).toBeUndefined();
+    },
+  );
+});
 
 it("ranks a shorthand reference above similar phrases while keeping numbered variants distinct", () => {
   withDispatchPage(

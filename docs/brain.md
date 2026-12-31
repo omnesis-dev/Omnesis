@@ -340,6 +340,29 @@ the action (`check_updates` or `check_dates`) and the selected claims it
 `affects`. An omitted `documentId` means this page. The agent can batch
 the listed pages with `fetch_many` and check the originals for updates.
 
+To follow one wiki premise in owner chat, copy the provenance item's
+`documentId` and `targetClaimId` into `knowledge_fetch({id, claimId})`.
+A page suggestion from the life overview supplies a page reference
+alone. Pass the question when opening it. To see the premises of the
+overview itself, open its full page and check the returned provenance.
+For a recheck, use its `claimId`. Omit `question` and `editing`. An optional
+`asOf` applies the usual event dates. This selects the named statement and
+its enclosing claims, including their conflicting pointers, even if the
+original question uses different words. The reader needs the whole group
+within eight claims and 32 pointers. A missing, oversized or inaccessible
+group returns unavailable without substituting nearby statements. The same
+holds for a parent whose text includes separately qualified children.
+Follow the child link to keep its own dates and the enclosing conditions.
+A current read checks for changed premises and reports bounded rechecks
+when available. Without current proof the linked claim cannot retain a
+stored verification verdict.
+
+This reads the current page. Compare `knowledgeContext.linkedClaim.currentVersion`
+with the referring item's `observedVersion` before assuming the link still
+means the same thing. The answer policy always requires source checks.
+Only the page has been read. Follow the [timetable comparison](../evals/brain-life/sections/FOCUS.md)
+for the measured limits of the shortcut.
+
 A conclusion inherits the checks of its enclosing assertions and required
 witnesses. Only the recorded witness of an alternative matters. A context
 link cannot create a warning. The gateway checks all intermediate pages
@@ -795,6 +818,10 @@ the same score if a concurrent edit made the first lookup unsafe. If the
 index is still changing, the source goes to the agent. A similar check keeps
 members of an organization group available when its lookup is incomplete.
 The writer also compares the bounded reply links used during selection.
+For a short reply under a matching message header, the writer checks
+the source declaration, draft status and split status again, even if
+the message had no parent. These can change while the document revision
+stays the same. The writer reads only metadata for this check.
 
 The same checks protect a source the agent reviewed. A page can appear after
 the first lookup or even while the agent is reading the reply. On delivery
@@ -831,8 +858,12 @@ rules and skips quotations and multiline replies.
 In both cases the claim and both titles must share a distinctive reference
 and two subject words. Generic claims use neither lookup. The reader checks
 the latest 32 screened organization decisions across all sources, once per
-batch of cue updates. Exactly one matching candidate of at most 128 bytes
-must postdate the original. Competing candidates, an explicit parent (even
+batch of cue updates. Exactly one matching candidate must postdate
+the original. The reader considers complete records up to 2 KiB and uses
+at most 128 bytes of reply text. Only for a declared message can the
+reader set aside a matching title and labeled fields above a separator.
+It skips drafts and split records. The writer rechecks that declaration
+without reading the body. Competing candidates, an explicit parent (even
 unresolved), a different code or uncertain timing keep the ordinary schedule
 in place. The normal review still has to read the originals and decide
 what, if anything, changed.
@@ -915,6 +946,26 @@ only frame the question marked `context`. A direct reply to the current
 revision of that original can also reopen the question. Sharing a thread or
 carrying incidental context alone cannot trigger that rule.
 
+A brief answer can arrive one message later. For example, a reviewer might
+leave a permit question open after reading “I'll check” and later see
+“Approved” in reply to that message. When ordinary matching requires no
+review, the router can reuse the earlier `insufficient_evidence` decision.
+A weak subject match alone cannot displace this fallback. The router needs
+a single current wiki question with just the opening message as context,
+the same page revision the reviewer saved and the same original versions.
+The source must identify both replies unambiguously in a three-message
+thread with one subject and strictly ordered dates. Competing uses of the
+replies, a second question, a branch or a conflicting link prevent this
+fallback. It checks only complete messages up to 2 KiB each. The last
+body must consist of a short decision with no other text.
+
+The writer checks the identifiers and earlier decision again before
+scheduling an `open_question` review. When space permits,
+`knowledge_next_frontier` can include a `replyCheck` with three references
+and a request to read them in order. It checks at most one thread per
+delivery. These pointers give no credit for reading, add no dependencies
+and leave the question open until the agent reviews the evidence.
+
 Maintenance can discard a pending hint for an older generation of an original
 only after confirming the newer generation is readable. A content change
 alone cannot prove that a hint is obsolete. A reader examines up to 128 keys
@@ -937,8 +988,13 @@ up to 12 recent links per direction before checking the other document.
 It selects up to 12 distinct neighbors plus a direct parent identified by
 message headers. Each neighbor has a separate lookup for up to 24 supporting
 claims. For a direct reply, the extra question lookup inspects up to 24
-dependency rows per parent. On a heavily cited original, the question can
-still fall outside this window.
+context links per parent. Ordinary citations cannot spend that allowance.
+The router keeps up to 16 linked records and 16 title or text matches.
+If those lists leave room, it can check up to four more records with
+questions about a direct parent, still within 32 records altogether.
+At equal relevance a question about the parent wins a tie with an incidental
+thread match. Other context links can still fill the question window,
+and a stronger match can take priority.
 
 A current page can start a smaller review when every incoming selection points
 to specific open questions or linked evidence. The initial list also includes
@@ -2412,6 +2468,33 @@ replace still-supported newer state. This is an authoring responsibility;
 structural claim validation alone cannot prove that a page is a useful or
 chronologically coherent synthesis.
 
+## Looking up a task in chat
+
+The Tasks opt-in gives the owner agent `task_list` independently of the Brain.
+An ordinary `query` searches Today (including today's resolutions), Month,
+Future, Anytime and Suggested by literal title or description text. It ignores
+`view`. The journal checks the text before hydrating documents or people.
+A plain `view: "done"` shows up to 50 recent resolutions.
+
+Use `task_list({resolvedQuery: "pottery order"})` on its own for an older
+outcome. The lookup matches the title or description of a retained task
+the user owns, including accepted suggestions. Only a completed task can
+also match its completion note. The lookup examines up to
+8,192 visible resolutions in last-update order. The gateway reads up to 512
+rows per worker call and checks permission and the selected tasks again
+before delivery. A delayed tool result rechecks the Tasks setting and
+refreshes the selection if the store changed. A newly added match may
+require another query. Hidden tasks do not consume the visible window. Results
+contain up to 60 matches with a soft budget of 12,000 bytes of task data.
+The tool keeps the first match whole. A visible window, match count or
+byte limit that omits results sets `truncated`.
+
+The timestamp `resolvedAt` records when the journal changed state. A canceled
+task is `dismissed`, a completed task is `done`, and neither proves what
+happened outside the journal. Reopened tasks leave these results immediately.
+The lookup never reads retirement traces. Background loop search and
+owner chat's active loop tools retain their own separate scopes.
+
 ## Changing the user's own tasks
 
 A loop the user owns — one they wrote, one from a note, or an accepted
@@ -3042,6 +3125,16 @@ in evidence. The existing complete-profile receipt and atomic multi-fact
 supersession protect reconciliation. Missing/truncated profile context or an
 unavailable verdict is auditable under existing fail-open semantics; unchanged
 ordinary proof refreshes still avoid a new value assessment.
+
+When a wiki claim is unchanged, unverified and has no pending proof, an
+unassigned verifier needs no copy of the original text. For direct support
+from whole ordinary sources the gateway rechecks access, authority policy
+and dependency revisions. The claim stays unverified and earns no credit
+toward less frequent reviews. Changing the claim, assigning a verifier,
+selecting a quotation or requiring attributed evidence still triggers a
+full evidence read. An explicit source review also skips the full read for
+the discovery decision it bypasses. Its bounded excerpt and any subsequent
+evidence reads still obey the ordinary rules.
 
 During a wiki review, a refused synthesis-value proposal need not cause repeated cosmetic rewrites.
 After reviewing every offered claim against current evidence, the Brain may retain the exact

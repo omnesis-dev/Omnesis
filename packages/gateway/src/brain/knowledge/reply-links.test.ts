@@ -51,7 +51,7 @@ it("fences only the indexed outgoing reply window, counting unresolved rows befo
   db.exec(`INSERT INTO document_links(source_doc_id,target_doc_id,link_type)
     VALUES('other','reply','replies-to'),('reply','other','part-of-thread');
     UPDATE document_links SET target_doc_id='ignored' WHERE id=1`);
-  expect(replyTicket(db, "reply")).toBe(first);
+  expect(replyTicket(db, "reply")).toEqual(first);
   db.exec("UPDATE document_links SET target_doc_id='second' WHERE id=2");
-  expect(replyTicket(db, "reply")).not.toBe(first);
+  expect(replyTicket(db, "reply")).not.toEqual(first);
 });

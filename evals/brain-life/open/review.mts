@@ -366,7 +366,15 @@ export function promptCost(
 
 export function work({ result, tasks, rubric }: Pick<Plan, "result" | "tasks" | "rubric">) {
   return {
-    ...spend(result.turns),
+    ...spend(result.drafts ?? result.turns),
+    ...(result.drafts
+      ? {
+          policy: result.policy,
+          controllerTurns: result.turns.length,
+          installed: result.drafts.filter((d) => d.installed).length,
+          draftBytes: result.drafts.reduce((n, d) => n + d.promptBytes, 0),
+        }
+      : {}),
     context: promptCost(result.turns),
     rubric,
     reviewsPlanned: tasks.length,
@@ -392,7 +400,8 @@ export function work({ result, tasks, rubric }: Pick<Plan, "result" | "tasks" | 
         at: s.at,
         runs: s.runs.length,
         nonCompletions: s.runs.filter((r) => r.status !== "completed").length,
-        calls: result.turns.filter((t) => t.episode === i).length,
+        ...(result.drafts ? { draft: result.drafts[i] } : {}),
+        calls: result.drafts ? 1 : result.turns.filter((t) => t.episode === i).length,
         tools: tools.length,
         decisions: decisionCost(
           s.runs,

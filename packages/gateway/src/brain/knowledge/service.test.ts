@@ -1925,61 +1925,126 @@ it.each(["resolution", "retained", "before-verification", "projection"] as const
   },
 );
 
-it("rechecks 64 retained claims over two large originals without fetching their bodies", async () => {
-  // Count materialized source text, independent of prepared statement reuse.
-  const bytes = 128 * 1024;
-  let reads = 0;
-  db.function("count_body", (body: unknown) => {
-    reads++;
-    return body as string;
-  });
-  db.exec(`ALTER TABLE documents RENAME TO originals;
+it.each([true, false])(
+  "rechecks 64 retained claims over two large originals without body reads (verifier assigned %s)",
+  async (assigned) => {
+    // Count materialized source text, independent of prepared statement reuse.
+    const bytes = 128 * 1024;
+    let reads = 0;
+    db.function("count_body", (body: unknown) => {
+      reads++;
+      return body as string;
+    });
+    db.exec(`ALTER TABLE documents RENAME TO originals;
     CREATE VIEW documents AS SELECT id, count_body(content) AS content, content_hash,
       'local' AS source_id FROM originals`);
-  const notes = Array.from({ length: 64 }, (_, i) => `Tray ${i} is ready.`);
-  for (const id of [0, 1]) {
-    const body = notes
-      .filter((_, i) => i % 2 === id)
-      .join("\n")
-      .padEnd(bytes, ".");
-    db.prepare("INSERT INTO originals VALUES(?,?,?)").run(`log-${id}`, body, `v${id}`);
-  }
-  const input = {
-    ...proposal("trays"),
-    markdown: notes
-      .map((note, i) => `<claim id="c${i}" refs="source:log-${i % 2}">${note}</claim>`)
-      .join("\n"),
-    inputVersions: { "source:log-0": "v0", "source:log-1": "v1" },
-  };
-  const verify = vi.fn(verifier.verify);
-  const brain = service({ ...verifier, verify });
-  const first = await brain.save(input);
-  // Before retention was checked up front, each dependency used this full read.
-  reads = 0;
-  for (const dep of getKnowledgeDependencies(db, input.id))
-    new KnowledgeReferenceReader(db).reference(dep.ref);
-  expect(reads).toBe(64);
-  reads = 0;
-  verify.mockClear();
-  const retained = await brain.save({ ...input, expectedRevision: first.node.revision });
-  expect(reads).toBe(0);
-  expect(verify).not.toHaveBeenCalled();
-  await brain.save({
-    ...input,
-    expectedRevision: retained.node.revision,
-    markdown: input.markdown.replace("Tray 13 is ready.", "Tray 13 is prepared."),
+    const notes = Array.from({ length: 64 }, (_, i) => `Tray ${i} is ready.`);
+    for (const id of [0, 1]) {
+      const body = notes
+        .filter((_, i) => i % 2 === id)
+        .join("\n")
+        .padEnd(bytes, ".");
+      db.prepare("INSERT INTO originals VALUES(?,?,?)").run(`log-${id}`, body, `v${id}`);
+    }
+    const input = {
+      ...proposal("trays"),
+      markdown: notes
+        .map((note, i) => `<claim id="c${i}" refs="source:log-${i % 2}">${note}</claim>`)
+        .join("\n"),
+      inputVersions: { "source:log-0": "v0", "source:log-1": "v1" },
+    };
+    const verify = vi.fn(verifier.verify);
+    const brain = service(assigned ? { ...verifier, verify } : null);
+    const first = await brain.save(input);
+    // Before retention was checked up front, each dependency used this full read.
+    reads = 0;
+    for (const dep of getKnowledgeDependencies(db, input.id))
+      new KnowledgeReferenceReader(db).reference(dep.ref);
+    expect(reads).toBe(64);
+    reads = 0;
+    verify.mockClear();
+    const retained = await brain.save({ ...input, expectedRevision: first.node.revision });
+    expect(reads).toBe(0);
+    expect(verify).not.toHaveBeenCalled();
+    const edit = {
+      ...input,
+      expectedRevision: retained.node.revision,
+      markdown: input.markdown.replace("Tray 13 is ready.", "Tray 13 is prepared."),
+    };
+    const edited = await brain.save(edit);
+    expect(reads).toBe(1);
+    if (!assigned) {
+      expect(
+        getKnowledgeClaims(db, input.id).filter((c) => c.verification === "unverified"),
+      ).toHaveLength(64);
+      expect(edited.node.metadata?.lastVerifiedAt).toBeNull();
+      expect(verify).not.toHaveBeenCalled();
+      reads = 0;
+      brain.deps.getEntailmentVerifier = async () => ({ ...verifier, verify });
+      await brain.save({ ...edit, expectedRevision: edited.node.revision });
+      expect(reads).toBe(64);
+      expect(verify).toHaveBeenCalledTimes(64);
+    } else {
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(verify.mock.calls[0]![0].evidence).toContain("Tray 13 is ready.");
+    }
+    expect(
+      getKnowledgeClaims(db, input.id).filter((c) => c.verification === "verified"),
+    ).toHaveLength(64);
+  },
+);
+
+it("keeps evidence reads for proof retries, changed authority and selected quotes without a verifier", async () => {
+  db.exec("ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'local'");
+  const brain = service();
+  const selected = await brain.evidence({
+    documentId: "evidence",
+    contentHash: "v1",
+    quote: "Friday.",
   });
-  expect(reads).toBe(1);
-  expect(verify).toHaveBeenCalledTimes(1);
-  expect(verify.mock.calls[0]![0].evidence).toContain("Tray 13 is ready.");
-  expect(
-    getKnowledgeClaims(db, input.id).filter((c) => c.verification === "verified"),
-  ).toHaveLength(64);
+  const input = {
+    ...proposal("dates"),
+    markdown: [
+      '<claim id="plain" refs="source:evidence">Friday workshop.</claim>',
+      '<claim id="pending" refs="source:evidence">A workshop is planned.</claim>',
+      `<claim id="quote" refs="${selected.ref}">Friday.</claim>`,
+    ].join("\n"),
+    inputVersions: { "source:evidence": "v1", [selected.ref]: "v1" },
+  };
+  await brain.save(input);
+  db.prepare(
+    "UPDATE knowledge_claims SET verifier='awaiting-direct-verification' WHERE node_id='dates' AND id='pending'",
+  ).run();
+  const read = vi.spyOn(KnowledgeReferenceReader.prototype, "reference");
+  try {
+    await brain.save({ ...input, expectedRevision: 1 });
+    expect(read.mock.calls.map(([ref]) => ref)).toEqual(["source:evidence", selected.ref]);
+    const results = getKnowledgeClaims(db, input.id);
+    expect(results.every((c) => c.verification === "unverified")).toBe(true);
+    expect(results.find((c) => c.id === "plain")?.verifier).toBeNull();
+    read.mockClear();
+    db.prepare("UPDATE documents SET source_id=?").run(OMNESIS_CHAT_SOURCE_ID);
+    await brain.save({ ...input, expectedRevision: 2 });
+    expect(read.mock.calls.map(([ref]) => ref)).toEqual([
+      "source:evidence",
+      "source:evidence",
+      selected.ref,
+    ]);
+    expect(getKnowledgeClaims(db, input.id).every((c) => c.verification === "unverified")).toBe(
+      true,
+    );
+  } finally {
+    read.mockRestore();
+  }
 });
 
-it.each(["body restored", "title restored", "removal pending"] as const)(
-  "rechecks a repeated original after yielding before dispatch when %s",
-  async (change) => {
+it.each(
+  ["body restored", "title restored", "removal pending"].flatMap((change) =>
+    [false, true].map((assigned) => ({ change, assigned })),
+  ),
+)(
+  "rechecks a repeated original after yielding when $change (verifier assigned $assigned)",
+  async ({ change, assigned }) => {
     db.exec(`ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'local';
       ALTER TABLE documents ADD COLUMN title TEXT DEFAULT 'Workshop';
       CREATE TABLE removed_sources(id TEXT PRIMARY KEY)`);
@@ -1990,7 +2055,7 @@ it.each(["body restored", "title restored", "removal pending"] as const)(
       markdown:
         '<claim id="event" refs="source:evidence">There is a workshop.</claim>\n<claim id="day" refs="source:evidence">It is on Friday.</claim>',
     };
-    const brain = service(verifier);
+    const brain = service(assigned ? verifier : null);
     await brain.save(input);
     const dispatch = vi.spyOn(brain.deps.writeGate, "knowledge.save");
     brain.deps.getEntailmentVerifier = async () => {
@@ -2002,7 +2067,7 @@ it.each(["body restored", "title restored", "removal pending"] as const)(
           db.exec("UPDATE documents SET title='Other'; UPDATE documents SET title='Workshop'");
         else db.exec("INSERT INTO removed_sources VALUES('local')");
       });
-      return verifier;
+      return assigned ? verifier : null;
     };
     await expect(brain.save({ ...input, expectedRevision: 1 })).rejects.toMatchObject({
       code: change === "removal pending" ? "reference_invalid" : "revision_conflict",

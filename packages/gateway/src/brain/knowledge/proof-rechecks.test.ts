@@ -170,50 +170,55 @@ it("checks later matches outside the page budget in span order and drops changed
   });
 });
 
-it("points at a live prerequisite through model serialization, without revealing the new record or changing maintenance proofs", async () => {
-  const { leaf } = chain();
-  expect((await read())?.readSnapshot?.focusedAuthorities?.size).toBe(1);
-  challenge("volume");
-  const count = () => db.prepare("SELECT total_changes()").pluck().get();
-  const before = count();
-  const result = await createFetchDocumentTool({ port: createGatewayDocumentPort(db) }).invoke(
-    { documentId: "wiki:packing" },
-    {
-      sessionId: "packing",
-      messageId: "turn",
-      abortSignal: new AbortController().signal,
-      knowledgeFocus: { question: "glaze" },
-    },
-  );
-  const serialized = serializeToolResultForModel(toolResultSchema.parse(result));
-  expect(JSON.parse(serialized)).toMatchObject({
-    document: {
-      knowledgeContext: {
-        answerPolicy: { mode: "source_checks" },
-        verifiedSupport: [],
-        rechecks: [
-          { documentId: leaf, claimId: "capacity", action: "check_updates", affects: ["jugs"] },
-        ],
-        provenance: { claims: [{ id: "jugs", verification: "unverified" }] },
-        chronology: { timeline: [{ claimId: "jugs", reason: "check_updates" }] },
+it.each([{ question: "glaze" }, { question: "", claimId: "jugs" }])(
+  "points at a live prerequisite through model serialization, without revealing the new record or changing maintenance proofs (%j)",
+  async (knowledgeFocus) => {
+    const { leaf } = chain();
+    expect((await read())?.readSnapshot?.focusedAuthorities?.size).toBe(1);
+    challenge("volume");
+    const count = () => db.prepare("SELECT total_changes()").pluck().get();
+    const before = count();
+    const result = await createFetchDocumentTool({ port: createGatewayDocumentPort(db) }).invoke(
+      { documentId: "wiki:packing" },
+      {
+        sessionId: "packing",
+        messageId: "turn",
+        abortSignal: new AbortController().signal,
+        knowledgeFocus,
       },
-    },
-  });
-  expect(serialized).not.toMatch(/later-note|Recheck the barrel|linked_evidence|witnessRefs/);
-  expect((await read())?.readSnapshot?.focusedAuthorities).toBeUndefined();
-  expect(new KnowledgeReferenceReader(db).reference("wiki:packing#claim:jugs").verified).toBe(true);
-  expect(count()).toBe(before);
-  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state'");
-  const restored = await read();
-  expect(restored?.readSnapshot?.focusedAuthorities?.size).toBe(1);
-  expect(JSON.stringify(restored?.document)).not.toContain("rechecks");
-  db.exec(
-    "UPDATE knowledge_routing_hints SET disposition='defer',basis='unattributed_change',result_revision=1",
-  );
-  expect(JSON.stringify((await read())?.document)).toContain("check_updates");
-  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('updates',21)");
-  expect((await read())?.readSnapshot?.focusedAuthorities?.size).toBe(1);
-});
+    );
+    const serialized = serializeToolResultForModel(toolResultSchema.parse(result));
+    expect(JSON.parse(serialized)).toMatchObject({
+      document: {
+        knowledgeContext: {
+          answerPolicy: { mode: "source_checks" },
+          verifiedSupport: [],
+          rechecks: [
+            { documentId: leaf, claimId: "capacity", action: "check_updates", affects: ["jugs"] },
+          ],
+          provenance: { claims: [{ id: "jugs", verification: "unverified" }] },
+          chronology: { timeline: [{ claimId: "jugs", reason: "check_updates" }] },
+        },
+      },
+    });
+    expect(serialized).not.toMatch(/later-note|Recheck the barrel|linked_evidence|witnessRefs/);
+    expect((await read())?.readSnapshot?.focusedAuthorities).toBeUndefined();
+    expect(new KnowledgeReferenceReader(db).reference("wiki:packing#claim:jugs").verified).toBe(
+      true,
+    );
+    expect(count()).toBe(before);
+    db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state'");
+    const restored = await read();
+    expect(restored?.readSnapshot?.focusedAuthorities?.size).toBe(1);
+    expect(JSON.stringify(restored?.document)).not.toContain("rechecks");
+    db.exec(
+      "UPDATE knowledge_routing_hints SET disposition='defer',basis='unattributed_change',result_revision=1",
+    );
+    expect(JSON.stringify((await read())?.document)).toContain("check_updates");
+    db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('updates',21)");
+    expect((await read())?.readSnapshot?.focusedAuthorities?.size).toBe(1);
+  },
+);
 
 it("deduplicates a diamond, ranks shared dependencies, and leaves an unchosen alternative and a context link alone", async () => {
   const volume = wiki("volume", capacity);
@@ -286,6 +291,20 @@ it.each([{ validFrom: Date.UTC(2200, 0, 1) }, { validUntil: Date.UTC(2020, 0, 1)
   "distinguishes an out-of-window premise (%j) from an update",
   async (bounds) => {
     const { leaf } = chain({ id: "capacity", ...bounds });
+    const linked = await createGatewayDocumentPort(db).fetch("wiki:packing", {
+      knowledgeFocus: { question: "", claimId: "jugs" },
+    });
+    expect(linked?.readSnapshot?.focusedAuthorities).toBeUndefined();
+    expect(linked?.document).toMatchObject({
+      knowledgeContext: {
+        answerPolicy: { mode: "source_checks" },
+        verifiedSupport: [],
+        provenance: { claims: [{ id: "jugs", verification: "unverified" }] },
+        rechecks: [
+          { documentId: leaf, claimId: "capacity", action: "check_dates", affects: ["jugs"] },
+        ],
+      },
+    });
     const result = await read();
     expect(result?.document).toMatchObject({
       knowledgeContext: {

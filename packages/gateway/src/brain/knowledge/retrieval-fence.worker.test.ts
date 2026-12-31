@@ -13,6 +13,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { getDocumentTitlesAndSources } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { Scheduler } from "../../scheduler/scheduler.js";
 import { PreemptBuffer } from "../../scheduler/preempt.js";
@@ -311,6 +312,14 @@ it("fences every hit on the worker exactly as the per-hit rule does on a direct 
   expect(verdict("missing", "fixture-notes")).toBe(true);
   expect(verdict("missing", KNOWLEDGE_SOURCE_ID)).toBe(false);
   expect(verdict("missing", undefined)).toBe(false);
+
+  // Task and brief links use the live document row. Duplicate and missing
+  // IDs must keep the same projection across the 500-ID chunk boundary.
+  const ids = refs.map((ref) => ref.documentId);
+  const repeated = Array.from({ length: Math.ceil(501 / ids.length) }, () => ids).flat();
+  expect(new Set(getDocumentTitlesAndSources(db, repeated).keys())).toEqual(
+    new Set(ids.filter((id) => perHitReadable(id))),
+  );
 
   expect(await worker.knowledgeDocumentsReadable(refs)).toEqual(expected);
   expect(knowledgeDocumentsReadable(db, refs)).toEqual(expected);

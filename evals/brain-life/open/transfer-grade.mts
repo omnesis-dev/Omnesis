@@ -186,7 +186,7 @@ export function transferReport(pair: Pair, episodes: Episode[], requireComplete 
         after.input + after.cached + after.output - before.input - before.cached - before.output,
     };
   });
-  const turns = pair.writer.turns;
+  const turns = pair.writer.drafts ?? pair.writer.turns;
   return {
     mode: pair.writer.mode,
     cutoff: pair.plan.cutoff,
@@ -194,6 +194,13 @@ export function transferReport(pair: Pair, episodes: Episode[], requireComplete 
     graded,
     finished,
     writer: {
+      ...(pair.writer.drafts
+        ? {
+            policy: pair.writer.policy,
+            installed: pair.writer.drafts.map((d) => d.installed),
+            controllerTurns: pair.writer.turns.length,
+          }
+        : {}),
       calls: turns.length,
       ms: turns.reduce((n, t) => n + t.ms, 0),
       tokens: turns.reduce(

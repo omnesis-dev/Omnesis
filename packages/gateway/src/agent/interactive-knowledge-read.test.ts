@@ -192,6 +192,14 @@ it.each([
   { question: "  " },
   { question: "p".repeat(641) },
   { question: 12 },
+  { claimId: "color", question: "green" },
+  { claimId: "color", editing: true },
+  { claimId: "color", cursor },
+  { claimId: "" },
+  { claimId: "color\n" },
+  { claimId: "wiki:page#claim:color" },
+  { claimId: "p".repeat(129) },
+  { claimId: 42 },
   { asOf: 42.5 },
   { asOf: 8640000000000001 },
   { asOf: "yesterday" },
@@ -209,7 +217,7 @@ it("passes a question only as host context, scoped to this individual read", asy
   const f = setup();
   expect(f.tool.schema.safeParse({ id: "page", question: "p".repeat(640) }).success).toBe(true);
   const batch = f.registry.find((tool) => tool.name === "fetch_many")!;
-  const args = { documents: [{ documentId: "wiki:page", question: "secret" }] };
+  const args = { documents: [{ documentId: "wiki:page", question: "secret", claimId: "color" }] };
   expect(batch.schema.parse(args)).toEqual({ documents: [{ documentId: "wiki:page" }] });
   await Promise.all([
     f.tool.invoke({ id: "page", question: "  delivery  " }, identity),

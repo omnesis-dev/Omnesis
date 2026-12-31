@@ -4,7 +4,7 @@
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { LINK_WINDOW, replyRead } from "./reply-links.js";
-import { messageReplies } from "./message-replies.js";
+import { routingParent } from "./message-replies.js";
 import type Database from "better-sqlite3";
 
 const structural = ["replies-to", "contains", "part-of-thread"] as const;
@@ -42,9 +42,9 @@ export function routingLinks(
   source: string,
   excluded: readonly string[],
 ) {
-  const parent = messageReplies(db, source, id).find((p) => p.direction === "outbound");
-  const linked = parent ? [{ documentId: parent.documentId, reply: true }] : [];
-  if (!replyRead(db)) return linked;
+  const parent = routingParent(db, source, id);
+  const linked = parent ? [{ documentId: parent.id, reply: true }] : [];
+  if (!replyRead(db)) return { linked, parent };
   const windows = [true, false].map((outbound) => ({ outbound, window: linkWindow(db, outbound) }));
   const candidates = new Map<string, LinkHeader & { reply: boolean; rank: number }>();
   for (const [rank, type] of structural.entries()) {
@@ -52,7 +52,7 @@ export function routingLinks(
       for (const row of window.all(id, type, LINK_WINDOW)) {
         if (
           row.id === id ||
-          row.id === parent?.documentId ||
+          row.id === parent?.id ||
           candidates.has(row.id) ||
           isBrainExcludedSource(excluded, row.source) ||
           isCognitionAuthoredDocument(row.source, row.kind)
@@ -72,5 +72,5 @@ export function routingLinks(
   );
   for (const row of ranked.slice(0, LINK_WINDOW))
     linked.push({ documentId: row.id, reply: row.reply });
-  return linked;
+  return { linked, parent };
 }

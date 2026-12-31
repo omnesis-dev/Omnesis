@@ -3880,6 +3880,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const noteAgent = new NoteAgent({
     db,
     tasks: taskService,
+    resolvedTaskReads: ioGate,
     writeGate,
     resolveBackend: resolveOwnerAgentBackend,
     isBackendRunnable: () =>
@@ -3990,6 +3991,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       : buildTaskTools({
           db,
           tasks: taskService,
+          resolvedTaskReads: ioGate,
           writeGate,
           origin: {
             surface: "conversation",

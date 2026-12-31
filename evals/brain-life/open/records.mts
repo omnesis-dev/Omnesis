@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createHash } from "node:crypto";
+import { hash, usage } from "./draft-meter.mjs";
+import { replayDrafts } from "./draft-log.mjs";
+import type { Policy } from "./draft.mjs";
+export { hash, usage } from "./draft-meter.mjs";
 import {
   lstatSync,
   mkdirSync,
@@ -37,7 +40,7 @@ const episodesSchema = z
   .min(1)
   .max(100);
 export type Episode = z.infer<typeof episodesSchema>[number];
-export type Options = { root: string; maxCalls: number } & (
+export type Options = { root: string; maxCalls: number; policy?: Policy } & (
   { mode: "dry"; guard?: never } | { mode: "live"; guard: string }
 );
 
@@ -99,8 +102,6 @@ export function checkedEpisodes(raw: unknown) {
   return episodes;
 }
 
-export const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const count = z.number().int().nonnegative();
 const positive = z.number().int().positive();
 const header = z
@@ -112,6 +113,7 @@ const header = z
       .optional(),
     mode: z.enum(["dry", "live"]),
     model: z.enum([MODEL, "scripted"]),
+    policy: z.enum(["full", "delta", "commitments"]).optional(),
     maxCalls: positive.max(1000),
     episodes: z.string(),
     implementation: z.string(),
@@ -143,7 +145,6 @@ const admission = z
         toolBytes === sizes.reduce((sum, n) => sum + n + 1, 1)),
     "Inconsistent tool definition sizes",
   );
-export const usage = z.object({ inputTokens: count, cachedTokens: count, outputTokens: count });
 const completion = z.strictObject({
   reservationHash: id,
   ms: count,
@@ -173,6 +174,7 @@ export function reserveCapture(
     ...(catalog !== undefined ? { catalog } : {}),
     mode,
     model: mode === "live" ? MODEL : "scripted",
+    ...(options.policy ? { policy: options.policy } : {}),
     maxCalls,
     episodes: hash(checkedEpisodes(episodes)),
     implementation,
@@ -187,6 +189,8 @@ export function reserveCapture(
   };
   put("run", config);
   return {
+    startDraft: (n: number, value: unknown) => put("draft-start-" + n, value),
+    finishDraft: (n: number, value: unknown) => put("draft-finish-" + n, value),
     start: (value: Admission) => {
       const record = admission.parse(value);
       put("start-" + record.number, record);
@@ -261,6 +265,15 @@ export function readOpen(root: string, raw: readonly Episode[]) {
       throw Error("Original inventory mismatch");
     return step;
   });
+  const drafts = config.policy
+    ? replayDrafts(
+        config.policy,
+        config.mode === "live",
+        episodes,
+        (name) => get(name, sums),
+        steps,
+      )
+    : undefined;
   const turns: Turn[] = [];
   const runs = new Map<string, Turn>();
   const requests = new Set<string>();
@@ -273,7 +286,8 @@ export function readOpen(root: string, raw: readonly Episode[]) {
       start.number !== n ||
       start.episode < (turns.at(-1)?.episode ?? 0) ||
       !steps[start.episode]?.runs.some((r) => r.id === start.runId) ||
-      (config.mode === "live") !== (start.guardExit === 0) ||
+      (config.mode === "live" && !drafts) !== (start.guardExit === 0) ||
+      (drafts && Object.values(finish.usage).some(Boolean)) ||
       (last && (last.episode !== start.episode || last.tool === null)) ||
       start.round !== (last?.round ?? 0) + 1 ||
       requests.has(start.requestHash) ||
@@ -301,5 +315,5 @@ export function readOpen(root: string, raw: readonly Episode[]) {
         throw Error("Unsettled or unmatched gateway run");
     }
   }
-  return { ...config, steps, turns };
+  return { ...config, steps, turns, ...(drafts ? { drafts } : {}) };
 }

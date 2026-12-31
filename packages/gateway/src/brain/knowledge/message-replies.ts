@@ -11,11 +11,16 @@ type Db = Database.Database;
 type Peer = { documentId: string; direction: "inbound" | "outbound"; edgeType: "replies-to" };
 const MAX_MEMBERS = 32;
 const RECHECK_MEMBERS = 8;
-// Room for two full threads or eight small threads and all eight seed probes.
+// Share this across the cohort, including seed and rendered-message probes.
 const MAX_GATE_HEADERS = 72;
 type SourceRead = Database.Statement<[string], { source_id: string }>;
 const sourceReads = new WeakMap<Db, SourceRead>();
 type Profile = ReturnType<typeof getSourceDocumentProfile>;
+export interface MessageParent {
+  id: string;
+  /** An entire three-message thread with no other declared parent. */
+  opening?: string;
+}
 type GateBudget = { remaining: number; profiles: Map<string, Profile> };
 type Recheck = { candidate?: (ids: string[]) => boolean };
 
@@ -73,7 +78,7 @@ export function messageReplies(
 ): Peer[] {
   check?.();
   if (!messageSource(db)) return [];
-  const parents = threadParents(db, source, from, { check, recheck });
+  const parents = threadParents(db, source, from, { check, recheck })?.parents;
   if (!parents) return [];
   const peers: Peer[] = [];
   const target = parents.get(from);
@@ -93,31 +98,71 @@ export function messageReplies(
  * Check only the seed's own declaration, even when the thread id or
  * referenced original is missing. Called on an authorized original. */
 export function prepareStandaloneMessage(db: Db, excluded: readonly string[]) {
+  return prepareMessageTest(db, excluded, "standalone");
+}
+
+/** A heading and field labels in an ordinary document are not a message.
+ * Check its declared family and draft flag before matching a rendered body.
+ * A direct reply can use this, too. Its parent is resolved separately. */
+export function isDeclaredMessage(db: Db, id: string) {
+  return prepareMessageTest(db, [], "declared")(id);
+}
+
+function prepareMessageTest(
+  db: Db,
+  excluded: readonly string[],
+  mode: "standalone" | "declared",
+  budget?: GateBudget,
+) {
   const source = messageSource(db);
   if (!source) return () => false;
-  const profiles = new Map<string, Profile>();
+  const profiles = budget?.profiles ?? new Map<string, Profile>();
+  const continued = db.prepare("SELECT 1 FROM document_continuations WHERE document_id=?");
   const read = db
     .prepare<[string], string>(
       `
  SELECT d.metadata FROM documents d WHERE d.id=? AND ${boundedOriginalHeaderSql}`,
     )
     .pluck();
-  return (id: string) => {
+  return (id: string, requireProfile = false) => {
     const row = source.get(id);
-    if (!row || isBrainExcludedSource(excluded, row.source_id)) return false;
+    if (!row || isBrainExcludedSource(excluded, row.source_id) || continued.get(id)) return false;
+    const ordinary = mode === "standalone" && !requireProfile;
     const type = sourceTypeOf(row.source_id);
     if (!profiles.has(type)) profiles.set(type, getSourceDocumentProfile(db, type));
     const spec = profiles.get(type)?.messageReply;
-    if (!spec) return true;
+    if (!spec) return ordinary;
+    if (budget) {
+      budget.remaining--;
+      if (budget.remaining < 0) return false;
+    }
     const raw = read.get(id);
     if (!raw || !spec.inReplyToPath || spec.inReplyToPath.length > 256) return false;
     const meta: unknown = JSON.parse(raw);
-    if (value(meta, "documentType") !== spec.documentType) return true;
+    if (value(meta, "documentType") !== spec.documentType) return ordinary;
     const draft = spec.draftPath ? value(meta, spec.draftPath) : undefined;
     return (
-      (draft === undefined || draft === false) && value(meta, spec.inReplyToPath) === undefined
+      (draft === undefined || draft === false) &&
+      (mode === "declared" || value(meta, spec.inReplyToPath) === undefined)
     );
   };
+}
+
+function parentOf(
+  thread: NonNullable<ReturnType<typeof threadParents>>,
+  id: string,
+): MessageParent | null {
+  const parent = thread.parents.get(id);
+  if (!parent) return null;
+  const opening = thread.parents.get(parent);
+  return opening && opening === thread.root ? { id: parent, opening } : { id: parent };
+}
+
+/** One authorized seed. Reuse the same bounded profile read for both hops. */
+export function routingParent(db: Db, source: string, id: string) {
+  if (!messageSource(db)) return null;
+  const thread = threadParents(db, source, id, {});
+  return thread ? parentOf(thread, id) : null;
 }
 
 /** One snapshot only. Share the resolved identifiers within a cohort and
@@ -126,18 +171,30 @@ export function prepareStandaloneMessage(db: Db, excluded: readonly string[]) {
 export function prepareMessageParents(
   db: Db,
   excluded: readonly string[] = [],
-): (id: string) => string | null | undefined {
+  scope: "cohort" | "trio" = "cohort",
+): (id: string, declared?: boolean) => MessageParent | null | undefined {
   const source = messageSource(db);
-  if (!source) return () => null;
-  const budget: GateBudget = { remaining: MAX_GATE_HEADERS, profiles: new Map() };
-  const resolved = new Map<string, string | null>();
-  return (id) => {
+  if (!source) return (_id, declared) => (declared ? undefined : null);
+  // Only a seed probe and three envelopes for a follow-up recheck.
+  const budget: GateBudget = {
+    remaining: scope === "trio" ? 4 : MAX_GATE_HEADERS,
+    profiles: new Map(),
+  };
+  const resolved = new Map<string, MessageParent | null>();
+  let declaration: ReturnType<typeof prepareMessageTest> | undefined;
+  return (id, declared) => {
+    // A declaration matters even without a thread. Charge its metadata
+    // read against the same budget before reusing any cached parent.
+    if (declared !== undefined) {
+      declaration ??= prepareMessageTest(db, excluded, "declared", budget);
+      if (declaration(id) !== declared || budget.remaining < 0) return undefined;
+    }
     if (resolved.has(id)) return resolved.get(id);
     const row = source.get(id);
     if (!row || isBrainExcludedSource(excluded, row.source_id)) return null;
-    const parents = threadParents(db, row.source_id, id, { budget });
+    const thread = threadParents(db, row.source_id, id, { budget });
     if (budget.remaining < 0) return undefined;
-    if (parents) for (const [key, parent] of parents) resolved.set(key, parent);
+    if (thread) for (const key of thread.parents.keys()) resolved.set(key, parentOf(thread, key));
     return resolved.get(id) ?? null;
   };
 }
@@ -147,7 +204,7 @@ function threadParents(
   source: string,
   from: string,
   { check, recheck, budget }: { check?: () => void; recheck?: Recheck; budget?: GateBudget },
-): Map<string, string | null> | undefined {
+) {
   const limit = recheck ? RECHECK_MEMBERS : MAX_MEMBERS;
   const type = sourceTypeOf(source);
   let profile = budget?.profiles.get(type);
@@ -233,6 +290,7 @@ function threadParents(
   if (budget) budget.remaining -= rows.length;
   if (rows.length > limit) return;
   const messages = new Map<string, { key: string; parent?: string }>();
+  let root: string | undefined;
   const owners = new Map<string, string | null>();
   for (const row of rows) {
     check?.();
@@ -251,7 +309,9 @@ function threadParents(
     if (draft !== undefined && draft !== false) continue;
     const key = identifier(value(meta, spec.messageIdPath));
     if (!key) continue;
-    messages.set(row.id, { key, parent: identifier(value(meta, spec.inReplyToPath)) });
+    const declared = value(meta, spec.inReplyToPath);
+    if (declared === undefined) root = row.id;
+    messages.set(row.id, { key, parent: identifier(declared) });
     owners.set(key, owners.has(key) ? null : row.id);
   }
   const parents = new Map<string, string | null>();
@@ -265,5 +325,13 @@ function threadParents(
         : null,
     );
   }
-  return parents;
+  // Missing, repeated or unresolved keys may still expose a legitimate
+  // direct reply. Never continue through them to an earlier message.
+  return {
+    parents,
+    root:
+      rows.length === 3 && messages.size === 3 && rows.every((row) => row.part === null)
+        ? root
+        : undefined,
+  };
 }

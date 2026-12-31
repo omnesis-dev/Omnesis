@@ -17,6 +17,7 @@ import { knowledgeClaimFingerprint } from "@omnesis/gateway/src/brain/knowledge/
 import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
 import { publishPage } from "../awareness/replay.mjs";
 import { openLibrary } from "../bridges/library.mjs";
+import { hash } from "../interpretations/world.mjs";
 import { instant, type History } from "./cases.mjs";
 import type { SaveKnowledgeNodeInput } from "@omnesis/gateway/src/brain/knowledge/types.js";
 
@@ -24,7 +25,14 @@ export type Library = Awaited<ReturnType<typeof openLibrary>>;
 type Db = Library["gatewayDb"];
 type Evidence = { link?: string; id: string; text: string; ref: string; revision: string | number };
 
-function save(db: Db, kind: "root" | "wiki", id: string, title: string, evidence: Evidence[]) {
+function save(
+  db: Db,
+  kind: "root" | "wiki",
+  id: string,
+  title: string,
+  evidence: Evidence[],
+  now: number,
+) {
   const input: SaveKnowledgeNodeInput = {
     id,
     kind,
@@ -48,11 +56,10 @@ function save(db: Db, kind: "root" | "wiki", id: string, title: string, evidence
       fingerprint: knowledgeClaimFingerprint(c, input.inputVersions, undefined, context.get(c.id)),
     },
   }));
-  publishPage(db, input, instant - 180000);
+  publishPage(db, input, now - 180000);
   if (
     kind === "wiki" &&
-    readQualifiedKnowledgeSupport(db, id, { now: instant }).verifiedSupport.length !==
-      evidence.length
+    readQualifiedKnowledgeSupport(db, id, { now }).verifiedSupport.length !== evidence.length
   )
     throw Error("Page proof did not qualify");
 }
@@ -83,7 +90,12 @@ export async function desk(h: History, prepared?: Edition) {
   return await publishLibrary(h.rows, prepared ?? supplied(h), !!prepared);
 }
 
-export async function publishLibrary(originals: History["rows"], edition: Edition, linked = true) {
+export async function publishLibrary(
+  originals: History["rows"],
+  edition: Edition,
+  linked = true,
+  now = instant,
+) {
   const source = await openLibrary(originals);
   const db = source.gatewayDb;
   try {
@@ -103,20 +115,24 @@ export async function publishLibrary(originals: History["rows"], edition: Editio
           section && section !== page.claims[i - 1]?.section ? "## " + section + "\n\n" : undefined;
         return { id, text, ref: "source:" + doc, revision, ...(link ? { link } : {}) };
       });
-      save(db, "wiki", page.id, page.title, claims);
+      save(db, "wiki", page.id, page.title, claims, now);
     }
+    const mentions = Map.groupBy(overview, (r) => r.pageId);
     for (const { pageId, reference, text } of overview) {
       const page = pages.find((p) => p.id === pageId);
       if (!page?.claims.some((c) => c.id === reference)) throw Error("Invalid overview proof");
       chapters.push({
-        id: pageId,
+        id:
+          mentions.get(pageId)!.length === 1
+            ? pageId
+            : hash(JSON.stringify([pageId, reference])).slice(0, 24),
         text,
         ref: "wiki:" + pageId + "#claim:" + reference,
         revision: 1,
         ...(linked ? { link: "[" + page.title + "](wiki:" + pageId + ")\n" } : {}),
       });
     }
-    if (chapters.length) save(db, "root", "overview", "Current context", chapters);
+    if (chapters.length) save(db, "root", "overview", "Current context", chapters, now);
     for (let i = 0; i < 20; i++) {
       const batch = prepareKnowledgeCues(db);
       if (!batch.length) return source;

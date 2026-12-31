@@ -14,6 +14,8 @@ export async function stopAmbientSync(
   if (inflight || timedOut) throw Error("Ambient collectors may have changed the episode");
 }
 
+export const episodeOwner = { name: "Sacha Bellamy" };
+
 export function openSettings(first: Episode) {
   return {
     initialClockMs: Date.parse(first.receivedAt ?? first.at),
@@ -22,7 +24,7 @@ export function openSettings(first: Episode) {
     syncSources: false,
     clock: "virtual",
     labFeatures: { brain: true, tasks: true, watches: false },
-    extraGatewayConfig: { self: { name: "Sacha Bellamy" } },
+    extraGatewayConfig: { self: { ...episodeOwner } },
     brain: {
       bootstrap: { enabled: false },
       mergeAdjudication: { enabled: false },

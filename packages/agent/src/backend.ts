@@ -149,8 +149,8 @@ export interface ToolContext {
   messageId: string;
   abortSignal?: AbortSignal;
   /** Host-selected focus for an authorized maintained-page fetch. It changes
-   * the order of supporting pointers, never document access or citation scope. */
-  knowledgeFocus?: { question: string; asOf?: number };
+   * which supporting pointers are shown, never document access or citation scope. */
+  knowledgeFocus?: { question: string; asOf?: number; claimId?: string };
   /** Search-assisted fetches only. Locate text inside the authorized current
    * document. Never display or grant citation rights to a cached snippet. */
   recallSnippets?: ReadonlyMap<string, string>;

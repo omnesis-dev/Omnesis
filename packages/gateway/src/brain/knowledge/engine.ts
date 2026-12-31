@@ -827,22 +827,25 @@ export class KnowledgeEngine {
           | undefined;
         if (item.status !== "offered") {
           const scope = captureDiscoveryScope(this.deps);
-          const source = item.nodeId.startsWith("source:")
-            ? this.source(item.nodeId.slice(7))
-            : null;
-          // The source became unreadable (deleted or excluded) after the
-          // frontier read above: it has nothing left to offer.
-          if (item.nodeId.startsWith("source:") && !source) {
+          const sourceId = item.nodeId.startsWith("source:") ? item.nodeId.slice(7) : null;
+          const isReview = !!this.deps.db
+            .prepare(
+              "SELECT 1 FROM knowledge_work WHERE batch_id=? AND subject_id=? AND reason='review'",
+            )
+            .get(batchId, sourceId ?? item.nodeId);
+          // An explicit review never asks for a discovery verdict. Check
+          // readability here and read the bounded excerpt only at delivery.
+          const decisionSource = sourceId !== null && !isReview ? this.source(sourceId) : null;
+          const source =
+            sourceId !== null && isReview
+              ? this.readSource<{ id: string }>(sourceId, "d.id")
+              : decisionSource;
+          if (sourceId !== null && !source) {
             await this.settle(item, runId, "unchanged", []);
             progressed = true;
             continue;
           }
           const node = source ? null : this.deps.service.fetch(item.nodeId, true);
-          const isReview = !!this.deps.db
-            .prepare(
-              "SELECT 1 FROM knowledge_work WHERE batch_id=? AND subject_id=? AND reason='review'",
-            )
-            .get(batchId, item.nodeId.startsWith("source:") ? item.nodeId.slice(7) : item.nodeId);
           // Only a selection in this exact readable snapshot bypasses the gate.
           const isDiscoveryTarget = current.isDiscoveryTarget;
           const rootOrientation = current.orientation;
@@ -953,8 +956,8 @@ export class KnowledgeEngine {
             : await judgeKnowledgeVerdict(
                 this.deps.decisions,
                 source ? "discovery" : "impact",
-                source
-                  ? discoveryDecisionState(source)
+                decisionSource
+                  ? discoveryDecisionState(decisionSource)
                   : {
                       inputVersions: item.inputVersions,
                       node,

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
+import { runMigrations } from "../../data/migrations.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { COGNITION_AUTHORED_SOURCES } from "../cognition-authored.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
@@ -436,6 +437,95 @@ it("seeks structural neighbors and reaches support behind a long run of context 
   expect([...statements.keys()].some((sql) => sql.includes("near_dup_edges"))).toBe(false);
 });
 
+it.each(
+  [
+    // Control, owner cap, shortlist cap, dependency cap and all three.
+    { facts: 0, peers: 0, pending: 0 },
+    { facts: 0, peers: 4, pending: 4 },
+    { facts: 0, peers: 16, pending: 0 },
+    { facts: 24, peers: 0, pending: 0 },
+    { facts: 70, peers: 16, pending: 4 },
+  ].flatMap((row) => [true, false].map((first) => ({ ...row, first }))),
+)(
+  "finds a terse reply's question among $facts facts and $peers neighboring pages ($pending pending, question first $first)",
+  ({ facts, peers, pending, first }) => {
+    const { store, check } = workshopGraph();
+    store.exec(`UPDATE documents SET content='Waiting for approval. Badge €50. Entries 1 to 69.' WHERE id='origin';
+      UPDATE documents SET content='Bookings 0 to 15 recorded, first four pending.' WHERE id='sibling';
+      INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,target_doc_id,resolved_at,created_at)
+      VALUES ('response','part-of-thread','sibling','sibling','sibling','2025-10-02','2025-10-02')`);
+    const origin = { "source:origin": readKnowledgeSourceRevision(store, "origin")! };
+    const sibling = { "source:sibling": readKnowledgeSourceRevision(store, "sibling")! };
+    const base = { kind: "wiki", title: "Review", expectedRevision: 0 } as const;
+    const target = () =>
+      saveKnowledgeNode(
+        store,
+        {
+          ...base,
+          id: "request",
+          inputVersions: origin,
+          markdown: '<claim id="ask" refs="source:origin">Was CAX376 approved?</claim>',
+          claims: [
+            {
+              id: "ask",
+              modality: "question",
+              epistemicStatus: "unsupported",
+              relations: { "source:origin": "context" },
+            },
+          ],
+        },
+        1,
+      );
+    store.transaction(() => {
+      if (first) target();
+      if (facts)
+        saveKnowledgeNode(
+          store,
+          {
+            ...base,
+            id: "list",
+            inputVersions: origin,
+            markdown: Array.from(
+              { length: facts },
+              (_, i) =>
+                `<claim id="badge-${i}" refs="source:origin">${i ? "Badge list entry " + i : "Badge €50"}.</claim>`,
+            ).join("\n"),
+          },
+          1,
+        );
+      for (let i = 0; i < peers; i++)
+        saveKnowledgeNode(
+          store,
+          {
+            ...base,
+            id: "other-" + i,
+            inputVersions: sibling,
+            markdown: `<claim id="status" refs="source:sibling">Booking ${i} ${i < pending ? "pending" : "recorded"}.</claim>`,
+          },
+          1,
+        );
+      if (!first) target();
+    })();
+    const response = store.prepare("UPDATE documents SET title=?,content=? WHERE id='response'");
+    const routes = check("response");
+    expect(routes).toHaveLength(Math.min(4, pending + 1));
+    expect(routes[0]).toMatchObject({
+      nodeId: "request",
+      claimId: "ask",
+      reason: "linked_evidence",
+    });
+    expect(routes.slice(1).every((m) => m.nodeId.startsWith("other-"))).toBe(true);
+    expect(check("response", ["material:one"]).some((m) => m.nodeId === "request")).toBe(false);
+    response.run("Re: workshop CAX379", "Yes.");
+    expect(check("response").some((m) => m.nodeId === "request")).toBe(false);
+    // A specific correction to a supported field must still win.
+    if (facts) {
+      response.run("Re: workshop", "€47 rather than €50.");
+      expect(check("response")[0]).toMatchObject({ nodeId: "list", claimId: "badge-0" });
+    }
+  },
+);
+
 it("routes a direct reply to a current question with only context, without treating that lead as proof", () => {
   const { store, check } = workshopGraph();
   const revision = readKnowledgeSourceRevision(store, "origin")!;
@@ -460,6 +550,11 @@ it("routes a direct reply to a current question with only context, without treat
     1,
   );
   publishKnowledgeCues(store, prepareKnowledgeCues(store));
+  // An installed page can predate the lookup. Rebuild its index from
+  // existing links without asking the agent to publish the question again.
+  store.exec(`DELETE FROM applied_migrations WHERE key='2026-12-31-knowledge-source-context';
+    DROP INDEX knowledge_source_context`);
+  runMigrations(store);
   const changes = () => store.prepare("SELECT total_changes()").pluck().get();
   const before = changes();
   const { statements, stop } = recordStatements(store);
@@ -472,9 +567,7 @@ it("routes a direct reply to a current question with only context, without treat
   const plan = [...statements]
     .filter(([sql]) => sql.includes("k.input_version_json=json_quote"))
     .flatMap(([sql, params]) => queryPlan(store, sql, params));
-  expect(plan).toContainEqual(
-    expect.stringMatching(/SEARCH knowledge_dependencies .*target_kind=\? AND target_id=\?/),
-  );
+  expect(plan).toContainEqual(expect.stringContaining("knowledge_source_context (target_id=?)"));
   for (const table of ["c", "d", "knowledge_source_revisions"])
     expect(
       plan.some((line) => line.startsWith("SEARCH " + table + " ")),

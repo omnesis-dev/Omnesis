@@ -93,7 +93,37 @@ type Arrival = "initial" | "late" | "reference" | "terms" | keyof typeof replace
 function replacementFor(profile: Arrival) {
   return profile === "replacement" || profile === "capacity" ? replacements[profile] : undefined;
 }
+// One original can support more details than the ordinary citation
+// shortlist holds. Only the last item is a question about that original.
+const cargo = [
+  "Rack one holds the red tandem.",
+  "Rack two holds the green solo boat.",
+  "The steering fin is in a canvas sleeve.",
+  "The long painter is coiled under the front seat.",
+  "Use the short painter for the second boat.",
+  "The tow belt travels in the blue crate.",
+  "There are three adult vests in the large sack.",
+  "Each whistle is tied to a vest.",
+  "The throw rope has an orange handle.",
+  "Pack the rescue sling in the outside net.",
+  "The chart tube belongs on the upper shelf.",
+  "Store the deck compass in its padded sleeve.",
+  "The repair tin contains two patches.",
+  "The foot pump needs the narrow adaptor.",
+  "Keep the deflated float bags flat.",
+  "Wrap the kneeling mats around the centre yoke.",
+  "Put the folding stands under the bottom rack.",
+  "A pair of foam blocks covers the rear crossbar.",
+  "Stow the ratchet straps in the grey bin.",
+  "The trailer board has a detachable cable.",
+  "The registration papers stay in the van.",
+  "The loading ramp folds in half.",
+  "Both trolley tyres were inflated before loading.",
+  "The spare wheel is under the frame.",
+];
 function kitFor(profile: Arrival) {
+  if (profile === "late")
+    return { ...checklist, content: [checklist.content, ...cargo].join("\n") };
   if (profile === "terms")
     return {
       ...numberedKit,
@@ -263,6 +293,11 @@ function startCanoeBench(profile: Arrival = "initial") {
               expectedRevision: 0,
               markdown: [
                 `<claim id="dock" refs="source:${booking.id}">The east dock is provisional for FRT629, pending assignment.</claim>`,
+                ...(profile === "late"
+                  ? cargo.map(
+                      (text, i) => `<claim id="cargo-${i}" refs="source:${kit.id}">${text}</claim>`,
+                    )
+                  : []),
                 packing(kit.id),
                 update
                   ? `<claim id="clasps" refs="source:${kit.id} ${update}">${packingLimit}</claim>`
@@ -352,14 +387,35 @@ function startCanoeBench(profile: Arrival = "initial") {
   });
 }
 
-async function publishReplyProfile(bench: BrainBench) {
+function dispatchNotice(externalId: string, body: string) {
+  const title = "Notice equipment list EQ-841";
+  return email({
+    externalId,
+    providerId: dispatch,
+    sourceId: dispatch,
+    title,
+    content: [
+      "# " + title,
+      "",
+      "**From:** Paddle desk <desk@example.org>",
+      "**To:** Handover <transfer@example.org>",
+      "**Subject:** " + title,
+      "",
+      "---",
+      "",
+      body,
+    ].join("\n"),
+    metadata: { extra: { stamp: externalId } },
+  });
+}
+async function publishReplyProfile(bench: BrainBench, sourceType = "packet") {
   expect(
     await bench.harness.gatewayJson("/admin/source-document-profiles", {
       method: "POST",
       body: JSON.stringify({
         entries: [
           {
-            sourceType: "packet",
+            sourceType,
             profile: {
               documentTypes: ["email"],
               messageReply: {
@@ -392,7 +448,7 @@ async function deliverConsent(bench: BrainBench, profile: "initial" | "late" = "
 async function checkConsentReview(
   bench: BrainBench,
   ack: string,
-  phase: "interpretation" | "review",
+  phase: "interpretation" | "organization",
   reason: ReturnType<typeof reasonFor> = "linked_evidence",
 ) {
   const runs = await bench.obs.runsForSource(ack);
@@ -407,7 +463,7 @@ async function checkConsentReview(
       tool: "knowledge_discovery_complete",
       args: expect.objectContaining({
         id: "source:" + ack,
-        phases: phase === "review" ? [] : expect.arrayContaining([phase]),
+        phases: phase === "organization" ? [phase] : expect.arrayContaining([phase]),
       }),
     }),
   );
@@ -634,18 +690,13 @@ it.each(["initial", "late", "reference", "replacement", "capacity"] as const)(
     // The request arrived second but was written first.
     const correction = replacementFor(profile);
     const unlinked = profile !== "late" && profile !== "initial";
-    const kit = unlinked ? { ...kitFor(profile), at: Date.now() - 60_000 } : checklist;
+    const kit = unlinked ? { ...kitFor(profile), at: Date.now() - 60_000 } : kitFor(profile);
     const bench = await startCanoeBench(profile);
     try {
       let ack: string;
       if (unlinked) {
-        const answer = email({
-          externalId: "equipment-approved",
-          providerId: dispatch,
-          sourceId: dispatch,
-          title: "Notice equipment list EQ-841",
-          content: correction?.update ?? "Agreed.",
-        });
+        await publishReplyProfile(bench, "synthetic");
+        const answer = dispatchNotice("equipment-approved", correction?.update ?? "Agreed.");
         await bench.push(answer);
         ack = await bench.docId(answer.externalId);
       } else {
@@ -673,6 +724,16 @@ it.each(["initial", "late", "reference", "replacement", "capacity"] as const)(
           .toBeUndefined();
         expect(coverage.get(ack)?.status).toBe("gated");
         expect(pageState(bench).markdown).not.toContain(ack);
+        expect(
+          bench.sql
+            .prepare(
+              "SELECT relation, COUNT(*) AS n FROM knowledge_dependencies WHERE node_id=? AND target_kind='source' AND target_id=? GROUP BY relation ORDER BY relation",
+            )
+            .all(page, await bench.docId(checklist.externalId)),
+        ).toEqual([
+          { relation: "context", n: 1 },
+          { relation: "supports", n: 25 },
+        ]);
         // No new document or page revision follows this declaration.
         await publishReplyProfile(bench);
       }
@@ -688,9 +749,9 @@ it.each(["initial", "late", "reference", "replacement", "capacity"] as const)(
         .get(page);
       expect(first?.markdown).toContain(correction?.original ?? "Should the spare clasps");
       expect(first?.markdown).not.toContain(ack);
-      // The two discovery phases already settled on the first arrival.
-      // Organization admission schedules a review with no new phase to settle.
-      await checkConsentReview(bench, ack, "review", reasonFor(profile));
+      // The due organization phase remains open until this review settles.
+      // Interpretation is still covered by the first arrival.
+      await checkConsentReview(bench, ack, "organization", reasonFor(profile));
       expect(pageState(bench).markdown).toContain("source:" + ack);
       const attempts = bench.sql
         .prepare<[string], { n: number }>(
@@ -706,7 +767,7 @@ it.each(["initial", "late", "reference", "replacement", "capacity"] as const)(
             .prepare("SELECT 1 FROM knowledge_checkpoints WHERE id=?")
             .get("knowledge:reply-profile:packet"),
         ).toBeUndefined();
-        await checkConsentReview(bench, ack, "review");
+        await checkConsentReview(bench, ack, "organization");
       }
     } finally {
       await bench.destroy();
@@ -718,13 +779,8 @@ it.each(["initial", "late", "reference", "replacement", "capacity"] as const)(
 it("compares a gated qualification at the first paid reading without creating another review", async () => {
   const bench = await startCanoeBench("terms");
   try {
-    const message = email({
-      externalId: "packing-exception",
-      sourceId: dispatch,
-      providerId: dispatch,
-      title: "Notice equipment list EQ-841",
-      content: packingLimit,
-    });
+    await publishReplyProfile(bench, "synthetic");
+    const message = dispatchNotice("packing-exception", packingLimit);
     await bench.push(message);
     const update = await bench.docId(message.externalId);
     const coverage = () =>

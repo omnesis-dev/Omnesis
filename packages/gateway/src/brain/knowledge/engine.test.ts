@@ -2380,6 +2380,56 @@ describe("knowledge coordinator", () => {
     );
   });
 
+  it("does not load the complete body to bypass a discovery gate during a scheduled review", async () => {
+    const content = "🌌\0" + "界".repeat(128_000);
+    source("storm", "r1", content);
+    await engine.tick();
+    const initial = batchFor("storm");
+    const original = (await engine.next(initial.id, initial.runId)).items[0]!;
+    await engine.completeSource(initial.id, initial.runId, original.id, original.inputFingerprint);
+    expect((await engine.next(initial.id, initial.runId)).done).toBe(true);
+    now += settings.knowledge.maxReviewIntervalMs + 1;
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "storm-review",
+        subjectId: "storm",
+        subjectKind: "source",
+        inputRevision: "r1",
+        reason: "review",
+        tier: "routine",
+        dueAt: now,
+      },
+      now,
+    );
+    await engine.tick();
+    const batch = batchFor("storm");
+    decisionStates = [];
+    const bytes: number[] = [];
+    const { stop } = recordStatements(db, (row) => {
+      const text = (row as { content?: unknown } | undefined)?.content;
+      if (typeof text === "string") bytes.push(Buffer.byteLength(text));
+    });
+    try {
+      const planned = await engine.next(batch.id, batch.runId, { preflight: true });
+      const item = (await engine.next(batch.id, batch.runId)).items.find(
+        (i) => i.id === "source:storm",
+      )!;
+      expect(item.review).toBe(true);
+      expect(item.source).toEqual(planned.items.find((i) => i.id === item.id)?.source);
+      expect(item.source).toMatchObject({
+        content: content.slice(0, 1000),
+        contentTruncated: true,
+      });
+      await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    } finally {
+      stop();
+    }
+    expect(decisionStates).toHaveLength(0);
+    expect(bytes.filter((n) => n > 4096)).toEqual([]);
+    expect(bytes.reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(2 * 4096);
+  });
+
   it("keeps the impact decision's original excerpt and dates without offer metadata", async () => {
     const content = "The workshop begins Friday.\0" + "🌌".repeat(16_000);
     source("input", "v1", content);
@@ -4483,6 +4533,20 @@ describe("knowledge coordinator", () => {
       await engine.next(batch.id, batch.runId);
       return true;
     }
+
+    it("does not extend the review interval for unseen proof when the verifier is absent", async () => {
+      db.prepare(
+        "UPDATE knowledge_claims SET verification='unverified', verifier=NULL WHERE node_id=?",
+      ).run(page);
+      service.deps.getEntailmentVerifier = async () => null;
+      const verified = node().metadata.lastVerifiedAt;
+      expect(await pass()).toBe(true);
+      expect(node().revision).toBe(2);
+      expect(node().metadata.lastVerifiedAt).toBe(verified);
+      expect(node().metadata.lastReviewedAt).toBeNull();
+      expect(node().metadata.quietReviews).toBeUndefined();
+      expect(service.reference(`wiki:${page}#claim:fact`).verified).toBe(false);
+    });
 
     it.each([false, true])(
       "runs the same day of review turns with receipt retention %s",

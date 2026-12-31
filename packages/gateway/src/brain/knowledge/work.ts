@@ -25,7 +25,7 @@ import {
   sourceHasDiscoveryObligation,
 } from "./discovery-gate.js";
 import { knowledgeCueTicket } from "./cue-index.js";
-import { replyTicketsCurrent } from "./reply-links.js";
+import { replyTicketsCurrent, type ReplyTicket } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
 import { KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
@@ -797,8 +797,8 @@ export function setKnowledgeFrontierOutcome(
 export interface KnowledgeDiscoveryGate {
   cueTicket: string;
   tasksEnabled: boolean;
-  /** Absent entries mean no resolved parents, which the writer also verifies. */
-  replyTickets?: ReadonlyMap<string, string>;
+  /** Parent links and any message declaration used in the comparison. */
+  replyTickets?: ReadonlyMap<string, ReplyTicket>;
 }
 
 export function discoveryGateCurrent(

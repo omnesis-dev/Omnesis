@@ -9,9 +9,19 @@ import { checkedEpisodes, stagedEpisodes, type Options } from "./records.mjs";
 import { transferFailure, transferPhase } from "./transfer-phase.mjs";
 
 export function transferSettings(argv: string[], env: NodeJS.ProcessEnv) {
-  const [stage, mode, root, cutoff, guard, ...extra] = argv;
+  const flag = argv[0];
+  const policy =
+    flag === "--full-draft"
+      ? "full"
+      : flag === "--delta-draft"
+        ? "delta"
+        : flag === "--commitments-draft"
+          ? "commitments"
+          : undefined;
+  const [stage, mode, root, cutoff, guard, ...extra] = policy ? argv.slice(1) : argv;
   const repo = resolve(import.meta.dirname, "../../..");
   if (
+    (policy && stage !== "capture") ||
     env.CI ||
     env.VITEST ||
     env.NODE_ENV === "test" ||
@@ -31,13 +41,16 @@ export function transferSettings(argv: string[], env: NodeJS.ProcessEnv) {
       : guard !== undefined)
   )
     throw Error(
-      "Expected manual capture|inspect|review|report dry|live /private/directory 1..6 [/absolute/guard]",
+      "Expected manual [--full-draft|--delta-draft|--commitments-draft] capture|inspect|review|report dry|live /private/directory 1..6 [/absolute/guard]",
     );
-  return { stage, mode, root, n: Number(cutoff), guard } as const;
+  return { stage, mode, root, n: Number(cutoff), guard, policy } as const;
 }
 
 async function main() {
-  const { stage, mode, root, n, guard } = transferSettings(process.argv.slice(2), process.env);
+  const { stage, mode, root, n, guard, policy } = transferSettings(
+    process.argv.slice(2),
+    process.env,
+  );
   const episodes = stagedEpisodes(
     checkedEpisodes(
       JSON.parse(readFileSync(new URL("./episodes.json", import.meta.url), "utf8")),
@@ -65,7 +78,7 @@ async function main() {
         ? { mode, root: join(root, "writer"), maxCalls: n * 100, guard: guard! }
         : { mode, root: join(root, "writer"), maxCalls: n * 100 };
     await transferPhase("capture", () =>
-      withForks(options, episodes, async (...args) => {
+      withForks({ ...options, policy }, episodes, async (...args) => {
         await captureChats(root, ...args, signature);
       }),
     );

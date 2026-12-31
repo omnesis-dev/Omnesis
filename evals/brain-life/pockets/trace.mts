@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { routingTerms } from "@omnesis/gateway/src/brain/knowledge/routing-terms.js";
 
-const pointer = z.object({ ref: z.string().startsWith("wiki:"), title: z.string() });
+const pointer = z.object({
+  ref: z.string().startsWith("wiki:"),
+  title: z.string(),
+  targetClaimId: z.string().optional(),
+});
 export const rootView = z.object({
   text: z.string().optional(),
   observations: z.array(z.object({ text: z.string() })).optional(),

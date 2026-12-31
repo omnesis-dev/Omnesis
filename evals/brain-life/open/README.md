@@ -2,6 +2,10 @@
 
 This manual transport starts an empty synthetic gateway with Sacha Bellamy as its owner. Feed it fictional document arrivals, revisions and withdrawals. The background agent decides which records deserve a page, what to write and what to leave alone. A separate grader can evaluate the resulting library. Keep questions, targets, gold citations and future events outside the writing process.
 
+For a controlled single-page alternative, see [drafts and tool execution](DRAFTS.md).
+That variant lets the model write once per date while code operates the tools.
+Its writer cost, prompt and scope differ from the autonomous trial below.
+
 ## Offline pilot
 
 From the repository root, choose a fresh private directory outside the checkout.

@@ -8,6 +8,7 @@ import { knowledgeSelectionReads } from "./selection-reads.js";
 import { discoveryDecisionState, judgeKnowledge, knowledgeRubricVersion } from "./decision.js";
 import { knowledgeHash } from "./storage-validation.js";
 import type { KnowledgeEngineDeps } from "./engine.js";
+import type { ReplyTicket } from "./reply-links.js";
 
 export interface OrganizationWorthSource {
   title: string;
@@ -32,7 +33,7 @@ export function captureDiscoveryScope(deps: KnowledgeEngineDeps) {
       excluded.every((source, index) => source === live[index])
     );
   };
-  const replyTickets = new Map<string, string>();
+  const replyTickets = new Map<string, ReplyTicket>();
   const matchChanges = async (id: string, revision: string) => {
     const { matches, replyTicket } = await knowledgeSelectionReads(deps).knowledgeMatchChanges({
       id,

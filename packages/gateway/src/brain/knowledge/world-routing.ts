@@ -3,19 +3,25 @@
 
 import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
+import { isDeclaredMessage } from "./message-replies.js";
+import { shortReplyText } from "./reply-content.js";
 import { corroboratedReply } from "./reply-counterpart.js";
 import { routedFieldComparison, routingTransition as transition } from "./routing-values.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
 import { knowledgeCueLookup, isRoutingReference, routingTerms } from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
-import { replyQuestions, replySupports } from "./reply-links.js";
+import { replyQuestions, replySupports, type DeferredQuestion } from "./reply-links.js";
+import { followUp } from "./reply-follow-up.js";
 import { routingLinks } from "./routing-links.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import type { KnowledgeNodeKind } from "./types.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
+const CANDIDATE_WINDOW = 16;
+const MAX_OWNERS = 4;
+
 export interface RoutingInput {
   id: string;
   revision: string;
@@ -28,12 +34,16 @@ export interface ReconciliationMatch {
   claimId: string;
   revision: number;
   kind: KnowledgeNodeKind;
+  followUp?: DeferredQuestion;
+  /** Only a complete rendered reply depends on the source's message declaration. */
+  declared?: boolean;
   reason: "linked_evidence" | "open_question" | "subject_update" | "possible_reply";
 }
 
 interface RankedMatch {
   priority: number;
   score: number;
+  directQuestion: boolean;
   match: ReconciliationMatch;
   /** A bare reference needs a single readable evidence set. */
   reliesOn?: string;
@@ -42,7 +52,10 @@ interface RankedMatch {
 
 function byRelevance(a: RankedMatch, b: RankedMatch): number {
   return (
-    b.priority - a.priority || b.score - a.score || a.match.nodeId.localeCompare(b.match.nodeId)
+    b.priority - a.priority ||
+    b.score - a.score ||
+    Number(b.directQuestion) - Number(a.directQuestion) ||
+    a.match.nodeId.localeCompare(b.match.nodeId)
   );
 }
 
@@ -102,7 +115,11 @@ const periods = (text: string) =>
 
 /** Candidate generation only. A match can require review but never grants
  * evidence authority, rewrites a claim, or resolves a user-owned task. */
-export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMatch[] {
+export function matchWorldChanges(
+  db: Db,
+  input: RoutingInput,
+  observeDeclaration?: (declared: boolean) => void,
+): ReconciliationMatch[] {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_cues'").get())
     return [];
   return db.transaction(() => {
@@ -114,9 +131,16 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
     const source = db
       .prepare<
         [string, string],
-        { title: string; body: string; sourceId: string; at: string | null; kind: string | null }
+        {
+          title: string;
+          body: string;
+          bytes: number;
+          sourceId: string;
+          at: string | null;
+          kind: string | null;
+        }
       >(
-        `SELECT substr(title,1,4096) title,substr(content,1,4096) body,source_id sourceId,source_created_at at, ${type} kind FROM documents d WHERE id=? AND ${knowledgeSourceRevisionSql()}=?`,
+        `SELECT substr(title,1,4096) title,substr(content,1,4096) body,octet_length(content) bytes,source_id sourceId,source_created_at at, ${type} kind FROM documents d WHERE id=? AND ${knowledgeSourceRevisionSql()}=?`,
       )
       .get(input.id, input.revision);
     if (
@@ -128,35 +152,51 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       return [];
     // Preserve the direction of an actual reply. Sharing a thread with a
     // source is weaker than replying directly to that source.
-    const linked = new Map<string, Map<string, boolean>>();
+    type Link = "neighbor" | "reply" | "question";
+    const linked = new Map<string, Map<string, Link>>();
     type Reference = { node_id: string; claim_id: string };
-    const link = (ref: Reference, reply: boolean) => {
-      const ids = linked.get(ref.node_id) ?? new Map<string, boolean>();
-      ids.set(ref.claim_id, reply || !!ids.get(ref.claim_id));
+    const link = (ref: Reference, kind: Link) => {
+      const ids = linked.get(ref.node_id) ?? new Map<string, Link>();
+      if (kind !== "neighbor" || !ids.has(ref.claim_id)) ids.set(ref.claim_id, kind);
       linked.set(ref.node_id, ids);
     };
     const parents = new Set<string>();
     const refs = replySupports(db);
-    for (const { documentId, reply } of routingLinks(
+    const { linked: related, parent: messageParent } = routingLinks(
       db,
       input.id,
       source.sourceId,
       input.excluded,
-    )) {
+    );
+    for (const { documentId, reply } of related) {
       if (!isKnowledgeEvidenceReadable(db, documentId)) continue;
       if (reply) parents.add(documentId);
-      for (const ref of refs.all(documentId)) link(ref, reply);
+      for (const ref of refs.all(documentId)) link(ref, reply ? "reply" : "neighbor");
     }
+    const questionOwners = new Set<string>();
     if (parents.size) {
       const questions = replyQuestions(db);
-      for (const parent of parents) for (const ref of questions.all(parent)) link(ref, true);
+      for (const parent of parents) {
+        for (const ref of questions.all(parent)) {
+          link(ref, "question");
+          questionOwners.add(ref.node_id);
+        }
+      }
     }
     const title = routingTerms(source.title);
     const replySubject = source.title
       .replace(/^re:\s*/iu, "")
       .trim()
       .toLowerCase();
-    const unquoted = source.body
+    // Do not turn a cut prefix into an apparent one-word decision.
+    const replyBody =
+      source.body.startsWith("# ") && Buffer.byteLength(source.body) === source.bytes
+        ? shortReplyText(source.title, source.body)
+        : undefined;
+    const declared = replyBody ? isDeclaredMessage(db, input.id) : undefined;
+    if (declared !== undefined) observeDeclaration?.(declared);
+    const text = declared && replyBody ? replyBody : source.body;
+    const unquoted = text
       .split(/^(?:On .+ wrote:|-----Original Message-----)\s*$/imu, 1)[0]!
       .replace(/^[ \t]*>.*$/gmu, "");
     const body = routingTerms(unquoted);
@@ -192,10 +232,26 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
           b[1] - a[1] ||
           a[0].localeCompare(b[0]),
       )
-      .slice(0, 16)
+      .slice(0, CANDIDATE_WINDOW)
       .map(([id]) => id);
-    const candidates = new Set([...Array.from(linked.keys()).slice(0, 16), ...lexical]);
-    if (!candidates.size) return [];
+    const candidates = new Set([
+      ...Array.from(linked.keys()).slice(0, CANDIDATE_WINDOW),
+      ...lexical,
+    ]);
+    // A terse reply often leaves the lexical window empty. Spend spare
+    // capacity on explicit questions without displacing either shortlist.
+    const limit = Math.min(candidates.size + MAX_OWNERS, 2 * CANDIDATE_WINDOW);
+    for (const id of questionOwners) {
+      if (candidates.size >= limit) break;
+      candidates.add(id);
+    }
+    // A lexical hit can fail a scope check or produce only an advisory
+    // hint. Neither should hide an independently established deferral.
+    const previousQuestion = () =>
+      !messageParent?.opening || linked.size || supplied.size
+        ? []
+        : followUp(db, input.id, messageParent, input.excluded);
+    if (!candidates.size) return previousQuestion();
     const response = replySignals(unquoted);
     // A bare field is useful only with a single coherent identity or a
     // reply to the precise supporting record. Never compare quoted history.
@@ -251,10 +307,11 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       const replyChanges: RankedMatch[] = [];
       const replyCodes = new Set<string>();
       for (const c of claims.all(id, JSON.stringify([...(linked.get(id)?.keys() ?? [])]))) {
-        const direct = !!linked.get(id)?.has(c.id);
+        const relation = linked.get(id)?.get(c.id);
+        const direct = relation !== undefined;
         const open =
           c.modality === "question" || c.epistemic_status !== "asserted" || signals.test(c.text);
-        const reply = !!linked.get(id)?.get(c.id);
+        const reply = relation === "reply" || relation === "question";
         if (!open && !changed && !(compare && (reply || supplied.size))) continue;
         // A late document may correct an earlier event. Preserve a link
         // or matching ticket, but downgrade a text-only match outside
@@ -348,6 +405,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         const candidate: RankedMatch = {
           ...(needsUniqueOwner && reference ? { reliesOn: reference } : {}),
           exactCurrentSubject: advisory && contemporaneous && exactSubject,
+          directQuestion: relation === "question",
           priority:
             (field ? 4 : 0) +
             (direct ? 4 : matchedCode ? (explicit.length ? 3 : 2) : advisory ? 0 : 1),
@@ -357,6 +415,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
             claimId: c.id,
             revision: n.revision,
             kind: n.kind,
+            ...(declared !== undefined && { declared }),
             reason: advisory
               ? "possible_reply"
               : direct
@@ -380,6 +439,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
           matches.push(replyChanges[0]!);
       }
     }
+    if (!matches.length) return previousQuestion();
     matches.sort(byRelevance);
     // Preserve the original breadth cap, then admit a few other affected
     // claims on each chosen page. Multiple related claims cost one review.
@@ -400,13 +460,17 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         // An explicit ticket on one claim outranks a reference inherited
         // from the page heading. Keep peers at the strongest tier only.
         if (page.length < 4 && priority.get(match.nodeId) === candidate.priority) page.push(match);
-      } else if (owners.size < 4) {
+      } else if (owners.size < MAX_OWNERS) {
         owners.set(match.nodeId, [match]);
         priority.set(match.nodeId, candidate.priority);
       }
     }
+    if (!owners.size) {
+      const deferred = previousQuestion();
+      if (deferred.length) return deferred;
+    }
     const [first, second] = hints.values();
-    if (owners.size < 4 && first && first.score !== second?.score)
+    if (owners.size < MAX_OWNERS && first && first.score !== second?.score)
       owners.set(first.match.nodeId, [first.match]);
     if (!owners.size && first && !supplied.size) {
       const tied = matches.filter((m) => m.score === first.score);

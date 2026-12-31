@@ -14,6 +14,7 @@ import { ANALYTICS_REPLICA_READS } from "../http/services/analytics-replica-read
 import { KNOWLEDGE_CONTEXT_READS } from "../brain/knowledge/context-reads.js";
 import { KNOWLEDGE_ENGINE_READS } from "../brain/knowledge/selection-reads.js";
 import { COLLISION_SWEEP_READS } from "../brain/rhythm/collision-sweep-reads.js";
+import { RESOLVED_TASK_READS } from "../brain/tasks/resolved-lookup.js";
 import { BRAIN_ADMIN_READS } from "../brain/admin-reads.js";
 import { SOURCE_BROWSE_READS } from "../agent/source-browse-reads.js";
 import { INVESTIGATION_READS } from "../watch/investigation-tools.js";
@@ -39,5 +40,6 @@ export const IO_READS = mergeReadPorts(
   ANALYTICS_REPLICA_READS,
   COLLISION_SWEEP_READS,
   BRAIN_ADMIN_READS,
+  RESOLVED_TASK_READS,
   INVESTIGATION_READS,
 );

@@ -61,13 +61,16 @@ export const KNOWLEDGE_ENGINE_READS = {
   knowledgeReplyProfileReview: selectReplyProfileReview,
   knowledgeSupersededRoutes: selectSupersededRoutes,
   knowledgeRoutePage: readRoutePage,
-  // Graph promotions and message profile changes are independent of source
-  // revisions. Match and capture both kinds of parent in one snapshot.
+  // Graph links and message declarations can change without a new revision.
+  // Keep the declaration even for a negative match on a complete message.
   knowledgeMatchChanges: (db: Database.Database, input: RoutingInput) =>
-    db.transaction(() => ({
-      matches: matchWorldChanges(db, input),
-      replyTicket: replyTicket(db, input.id, input.excluded),
-    }))(),
+    db.transaction(() => {
+      let declared: boolean | undefined;
+      const matches = matchWorldChanges(db, input, (value) => {
+        declared = value;
+      });
+      return { matches, replyTicket: replyTicket(db, input.id, input.excluded, declared) };
+    })(),
   /** Open batches whose run is over; see `listRecoverableKnowledgeBatches`. */
   knowledgeRecoverableBatches: listRecoverableKnowledgeBatches,
   /** The privacy subjects of a decision's request; see `captureDecisionPayloadSubjects`. */

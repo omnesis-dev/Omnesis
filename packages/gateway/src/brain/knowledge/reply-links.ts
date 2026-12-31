@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { originalVisibilityClause } from "./storage-source-fence.js";
-import { prepareMessageParents } from "./message-replies.js";
+import { prepareMessageParents, type MessageParent } from "./message-replies.js";
 import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
 
@@ -35,35 +36,62 @@ export function replyRead(db: Database.Database): ReplyRead | undefined {
   return read;
 }
 
-/** Both a resolved link and a newly published message profile can expose a
- * parent without changing either document's revision. Only identifiers
- * cross the reader boundary. Unresolved graph edges still consume a slot. */
-function ticket(read: ReplyRead | undefined, id: string, parent: string | null): string | null {
+export interface ReplyTicket {
+  parent?: string;
+  targets: string[];
+  deferred?: DeferredQuestion;
+  /** Absent for ordinary text. False means a new declaration could reveal a short reply. */
+  declared?: boolean;
+}
+
+/** Unresolved graph edges still consume a slot. Never pass message text
+ * or the source's metadata to the writer to recheck a match. */
+function ticket(
+  db: Database.Database,
+  read: ReplyRead | undefined,
+  id: string,
+  parent: MessageParent | null,
+  declared?: boolean,
+  excluded: readonly string[] = [],
+): ReplyTicket | null {
   const targets = read
     ?.all(id, LINK_WINDOW)
     .flatMap((row) => (row.target_doc_id === null ? [] : [row.target_doc_id]));
-  return parent || targets?.length ? JSON.stringify([parent, targets ?? []]) : null;
+  return parent || targets?.length || declared !== undefined
+    ? {
+        parent: parent?.id,
+        targets: targets ?? [],
+        deferred: deferredQuestion(db, id, parent, excluded),
+        declared,
+      }
+    : null;
 }
 
 export function replyTicket(
   db: Database.Database,
   id: string,
   excluded: readonly string[] = [],
-): string | null {
+  declared?: boolean,
+): ReplyTicket | null {
   // One seed and its entire thread always fit within the shared budget.
-  return ticket(replyRead(db), id, prepareMessageParents(db, excluded)(id) ?? null);
+  const parent = prepareMessageParents(db, excluded)(id) ?? null;
+  return ticket(db, replyRead(db), id, parent, declared, excluded);
 }
 
 export function replyTicketsCurrent(
   db: Database.Database,
   ids: readonly string[],
-  expected?: ReadonlyMap<string, string>,
+  expected?: ReadonlyMap<string, ReplyTicket>,
 ): boolean {
   const read = replyRead(db);
   const resolve = prepareMessageParents(db);
   return ids.every((id) => {
-    const parent = resolve(id);
-    return parent !== undefined && ticket(read, id, parent) === (expected?.get(id) ?? null);
+    const prior = expected?.get(id) ?? null;
+    const parent = resolve(id, prior?.declared);
+    return (
+      parent !== undefined &&
+      isDeepStrictEqual(ticket(db, read, id, parent, prior?.declared), prior)
+    );
   });
 }
 
@@ -80,11 +108,12 @@ export function replySupports(db: Database.Database): Database.Statement<[string
 export function replyQuestions(db: Database.Database): Database.Statement<[string], Reference> {
   return db.prepare<[string], Reference>(`
     SELECT k.node_id,k.claim_id FROM (
-      SELECT node_id,claim_id,target_id,relation,input_version_json FROM knowledge_dependencies
-      WHERE target_kind='source' AND target_id=? LIMIT 24
+      SELECT node_id,claim_id,target_id,input_version_json FROM knowledge_dependencies
+      INDEXED BY knowledge_source_context
+      WHERE target_kind='source' AND target_id=? AND relation='context' LIMIT 24
     ) k CROSS JOIN knowledge_claims c ON c.node_id=k.node_id AND c.id=k.claim_id
     CROSS JOIN documents d ON d.id=k.target_id
-    WHERE k.relation='context' AND c.modality='question' AND c.epistemic_status='unsupported'
+    WHERE c.modality='question' AND c.epistemic_status='unsupported'
       AND k.input_version_json=json_quote(${knowledgeSourceRevisionSql()})`);
 }
 
@@ -153,10 +182,10 @@ export function prepareReplyPromotion(db: Database.Database, id: string, target:
       db
         .prepare(
           `SELECT COUNT(*) FROM sqlite_schema
-          WHERE name IN ('knowledge_source_support','knowledge_discovery_coverage')`,
+          WHERE name IN ('knowledge_source_support','knowledge_source_context','knowledge_discovery_coverage')`,
         )
         .pluck()
-        .get() !== 2 ||
+        .get() !== 3 ||
       db
         .prepare(
           "SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name IN ('title','source_id','metadata','content_hash')",
@@ -170,3 +199,64 @@ export function prepareReplyPromotion(db: Database.Database, id: string, target:
   }
   return prepare(id, target);
 }
+
+/** The old review identifies a single question the editor left open
+ * after reading the middle message. Include its exact decision and
+ * both generations in the gate ticket. Only indexed key checks here,
+ * never message text. An independent graph declaration is ambiguous. */
+export function deferredQuestion(
+  db: Database.Database,
+  id: string,
+  parent: MessageParent | null | undefined,
+  excluded: readonly string[] = [],
+) {
+  if (!parent?.opening) return;
+  const graph = replyRead(db);
+  if (!graph) return;
+  const header = originalHeader(db, excluded);
+  const via = header(parent.id);
+  if (!via) return;
+  const rows = db
+    .prepare<
+      [string, string],
+      {
+        nodeId: string;
+        claimId: string;
+        revision: number | null;
+        reason: string;
+        disposition: string | null;
+        basis: string | null;
+      }
+    >(
+      `SELECT node_id nodeId,claim_id claimId,result_revision revision,reason,disposition,basis
+      FROM knowledge_routing_hints WHERE source_id=? AND source_revision=? LIMIT 2`,
+    )
+    .all(parent.id, via.revision);
+  const prior = rows[0];
+  if (
+    rows.length !== 1 ||
+    !prior ||
+    prior.reason !== "linked_evidence" ||
+    prior.disposition !== "defer" ||
+    prior.basis !== "insufficient_evidence" ||
+    prior.revision === null
+  )
+    return;
+  if (graph.get(id, 1) || graph.get(parent.id, 1) || graph.get(parent.opening, 1)) return;
+  const inbound = db.prepare(
+    "SELECT 1 FROM document_links INDEXED BY idx_document_links_target_type WHERE target_doc_id=? AND link_type='replies-to' LIMIT 1",
+  );
+  if (inbound.get(id) || inbound.get(parent.id) || inbound.get(parent.opening)) return;
+  const opening = header(parent.opening);
+  if (!opening) return;
+  return {
+    nodeId: prior.nodeId,
+    claimId: prior.claimId,
+    revision: prior.revision,
+    via: parent.id,
+    viaRevision: via.revision,
+    opening: parent.opening,
+    openingRevision: opening.revision,
+  };
+}
+export type DeferredQuestion = NonNullable<ReturnType<typeof deferredQuestion>>;

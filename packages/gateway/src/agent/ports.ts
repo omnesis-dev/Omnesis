@@ -804,6 +804,9 @@ function documentView(
           focus,
         )
       : undefined;
+  // A missing premise must not fall back to an ordinary read of neighboring
+  // claims or create a citation receipt for a page we did not deliver.
+  if (focus?.claimId !== undefined && !views?.focused) return null;
   const knowledgeContext = views?.context;
   // A derived description is separate from the original. If the visible
   // body lost a device caption, bind partial-read offsets to that body.

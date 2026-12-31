@@ -8,8 +8,11 @@ import { cueKey, prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.
 import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
 import { listOrganizationAdmissions } from "./organization.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { replyTicketsCurrent } from "./reply-links.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
+import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { saveKnowledgeNode } from "./storage.js";
-import { queryPlan, recordStatements } from "./test-utils.js";
+import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
 import {
   selectLaterEvidence,
   laterEvidenceCurrent,
@@ -29,6 +32,8 @@ function scene(
     fact?: string;
     before?: { text: string; modality?: "question" | "observation" }[];
     parent?: string;
+    letter?: boolean;
+    draft?: boolean;
   } = {},
 ) {
   const db = createFreshTestMemoryDatabase();
@@ -42,11 +47,11 @@ function scene(
   const version = (id: string) => readKnowledgeSourceRevision(db, id)!;
   const gate = (id: string, title: string, body: string, at = "2026-05-28") => {
     put.run({ 1: id, 2: "messages:test", 3: title, 4: body, 5: at });
-    if (opts.parent)
+    if (opts.parent || opts.letter)
       db.prepare("UPDATE documents SET metadata=? WHERE id=?").run(
         JSON.stringify({
           documentType: "letter",
-          extra: { stamp: "letter1", parent: opts.parent },
+          extra: { stamp: "letter1", parent: opts.parent, pending: opts.draft },
         }),
         id,
       );
@@ -458,6 +463,211 @@ const changedTerms = {
   fact: "The optics permit NX-0841 covers all lectures.",
   body: "The terms now cover invited lectures only.",
 };
+// Profiles describe a document family. The same body can be stored
+// alone or following a title and labeled Markdown fields.
+function framed(title: string, text: string, gap = "") {
+  return [
+    "# " + title,
+    "**From:** Dispatch <dispatch@example.org>",
+    "**To:** Workshop <team@example.org>",
+    "**Date:** 2026-05-28T09:30:00Z",
+    "---",
+    text,
+  ]
+    .map((line, index) => ([0, 3, 4].includes(index) ? line + gap : line))
+    .join("\n");
+}
+
+function declare(db: ReturnType<typeof scene>["db"]) {
+  upsertSourceDocumentProfiles(
+    db,
+    [
+      {
+        sourceType: "messages",
+        profile: {
+          documentTypes: ["letter"],
+          personRoles: [],
+          metadataFields: [],
+          messageReply: {
+            documentType: "letter",
+            messageIdPath: "extra.stamp",
+            inReplyToPath: "extra.parent",
+            draftPath: "extra.pending",
+          },
+        },
+      },
+    ],
+    3,
+  );
+}
+
+function renderedFee() {
+  const { db, ask } = scene({ letter: true, fact: fee, body: framed(replyTitle, "€51.") });
+  ask();
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const revision = readKnowledgeSourceRevision(db, "status")!;
+  const read = () =>
+    directKnowledgeSelectionReads(db).knowledgeMatchChanges({
+      id: "status",
+      revision,
+      excluded: [],
+      tasks: false,
+    });
+  return { db, read, revision };
+}
+
+it("rechecks a negative standalone match when the message declaration arrives during scoring", async () => {
+  const { db, read, revision } = renderedFee();
+  const before = await read();
+  expect(before.matches).toEqual([]);
+  const tickets = before.replyTicket ? new Map([["status", before.replyTicket]]) : undefined;
+  expect(replyTicketsCurrent(db, ["status"], tickets)).toBe(true);
+  declare(db);
+  expect(readKnowledgeSourceRevision(db, "status")).toBe(revision);
+  expect((await read()).matches).toMatchObject([{ claimId: "permit", reason: "subject_update" }]);
+  expect(replyTicketsCurrent(db, ["status"], tickets)).toBe(false);
+});
+
+it("commits a stable rendered correction using only indexed metadata and version checks", async () => {
+  const { db, read, revision } = renderedFee();
+  declare(db);
+  const { matches, replyTicket } = structuredClone(await read());
+  expect(JSON.stringify({ matches, replyTicket })).not.toMatch(/€|dispatch@example|NX-0841/);
+  const { statements, stop } = recordStatements(db);
+  expect(replyTicketsCurrent(db, ["status"], new Map([["status", replyTicket!]]))).toBe(true);
+  recordKnowledgeDiscoveryTargets(
+    db,
+    { sourceId: "status", sourceRevision: revision, nodeIds: ["optics"], routes: matches },
+    5,
+  );
+  stop();
+  expect(db.prepare("SELECT claim_id FROM knowledge_routing_hints").pluck().all()).toEqual([
+    "permit",
+  ]);
+  expect(
+    [...statements.keys()].some((sql) => /\b(?:content|markdown|plain_text)\b/.test(sql)),
+  ).toBe(false);
+  expect(ledgerScans(db, statements)).toEqual([]);
+});
+
+it.each([
+  "DELETE FROM source_document_profiles",
+  "UPDATE documents SET metadata=json_set(metadata,'$.extra.pending',1) WHERE id='status'",
+  "INSERT INTO document_continuations(document_id,provider_id,source_id,stream_id,base_external_id,part,parts) VALUES('status','fixture','messages:test','','status',1,2)",
+])(
+  "rejects a rendered correction that became ineligible before commit (case %#)",
+  async (change) => {
+    const { db, read, revision } = renderedFee();
+    declare(db);
+    const { matches, replyTicket } = await read();
+    expect(matches).toMatchObject([{ claimId: "permit", reason: "subject_update" }]);
+    const tickets = new Map([["status", replyTicket!]]);
+    expect(replyTicketsCurrent(db, ["status"], tickets)).toBe(true);
+    db.exec(change);
+    expect(readKnowledgeSourceRevision(db, "status")).toBe(revision);
+    expect((await read()).matches).toEqual([]);
+    expect(() =>
+      recordKnowledgeDiscoveryTargets(
+        db,
+        { sourceId: "status", sourceRevision: revision, nodeIds: ["optics"], routes: matches },
+        5,
+      ),
+    ).toThrow("message declaration");
+    expect(replyTicketsCurrent(db, ["status"], tickets)).toBe(false);
+    expect(db.prepare("SELECT 1 FROM knowledge_discovery_targets").get()).toBeUndefined();
+  },
+);
+
+for (const gap of ["", "\n"]) {
+  it.each([
+    [undefined, "Confirmed."],
+    [fee, "€51 instead of €46."],
+    ["The optics permit NX0841 opens at 11:45.", "12:15."],
+    ["The optics permit NX0841 limits cargo to 8 kg.", "6 kg."],
+  ] as const)(
+    "reopens and locates a short answer after the saved heading, gap " + gap.length + " case %#",
+    (fact, answer) => {
+      const body = framed(replyTitle, answer, gap);
+      const { db, ask, status, match } = scene({ fact, body, letter: true });
+      declare(db);
+      ask();
+      const updates = prepareKnowledgeCues(db);
+      publishKnowledgeCues(db, updates);
+      expect(status()).toEqual({ status: "gated", due: 0 });
+      expect(match()).toMatchObject([{ nodeId: "optics", claimId: "permit" }]);
+      expect(db.prepare("SELECT content FROM documents WHERE id='status'").pluck().get()).toBe(
+        body,
+      );
+      expect(JSON.stringify(updates)).not.toContain("dispatch@example.org");
+    },
+  );
+  it("offers the two originals for a framed qualification, gap " + gap.length, () => {
+    const { db, status } = scene({
+      ...changedTerms,
+      body: framed(replyTitle, changedTerms.body, gap),
+      letter: true,
+    });
+    declare(db);
+    expect(seek(db)).toMatchObject({ id: "status", parent: "request" });
+    expect(seek(db, ["messages"])).toBeUndefined();
+    expect(status()).toEqual({ status: "gated", due: 9000 });
+  });
+}
+
+it.each([
+  "plain document",
+  "without profile",
+  "draft",
+  "declared reply",
+  "continued",
+  "quoted",
+  "qualifier",
+  "second rule",
+  "oversize body",
+  "oversize header",
+  "different title",
+] as const)("keeps a framed record out of standalone review (%s)", (reason) => {
+  const reply =
+    reason === "quoted"
+      ? "> Confirmed."
+      : reason === "qualifier"
+        ? "Confirmed.\nOnly after inspection."
+        : reason === "second rule"
+          ? "Confirmed.\n---\nPending."
+          : reason === "oversize body"
+            ? "Confirmed." + " ".repeat(128)
+            : "Confirmed.";
+  const title = reason === "different title" ? "Another request" : replyTitle;
+  const simple = framed(title, reply);
+  const body = reason === "oversize header" ? simple.replace("Workshop", "x".repeat(2049)) : simple;
+  const { db, ask, status } = scene({
+    body,
+    letter: reason !== "plain document",
+    draft: reason === "draft",
+    parent: reason === "declared reply" ? "other" : undefined,
+  });
+  if (reason !== "without profile") declare(db);
+  if (reason === "continued")
+    db.exec(`INSERT INTO document_continuations(document_id,provider_id,source_id,stream_id,base_external_id,part,parts)
+    VALUES('status','fixture','messages:test','','status',1,2)`);
+  ask();
+  const batch = prepareKnowledgeCues(db);
+  expect(batch.flatMap((x) => x.replies ?? [])).toHaveLength(0);
+  publishKnowledgeCues(db, batch);
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+});
+
+it("withdraws a rendered shortcut after the source drops its declaration", () => {
+  const { db, ask, status } = scene({ body: framed(replyTitle, "Agreed."), letter: true });
+  declare(db);
+  ask();
+  const batch = prepareKnowledgeCues(db);
+  expect(batch.flatMap((x) => x.replies ?? [])).toMatchObject([{ rendered: true }]);
+  db.exec("DELETE FROM source_document_profiles");
+  publishKnowledgeCues(db, batch);
+  expect(status()).toEqual({ status: "gated", due: 9000 });
+});
+
 function seek(db: ReturnType<typeof scene>["db"], excluded: string[] = []) {
   return selectLaterEvidence(db, {
     excluded,

@@ -423,9 +423,9 @@ export class KnowledgeService {
         ).size
       );
     };
-    // Only an already proved whole-source claim can avoid framing the same
-    // body again. Resolve access, generation and source policy together for
-    // this claim. No decision or source text survives into the next read.
+    // Resolve access, generation and source policy together. An exact
+    // whole-source claim may already have a proof, or have no verifier
+    // and no outstanding obligation. Only the former carries authority.
     const retainedOriginals = this.deps.db.transaction(
       (refs: ClaimReference[], versions: KnowledgeDependencyVersions) => {
         for (const ref of refs) {
@@ -457,6 +457,12 @@ export class KnowledgeService {
           previous,
           (ref) => previousRelations.get(claim.id)?.get(ref) === "supports",
         );
+      const stillUnverified =
+        verifier === null &&
+        !resolutionFailed &&
+        previous?.verification === "unverified" &&
+        previous.verifier == null &&
+        previous.fingerprint === fingerprint;
       const support: VerificationReferenceView[] = [];
       let retained: boolean;
       const versions = new KnowledgeDependencyVersions(input.inputVersions);
@@ -464,7 +470,7 @@ export class KnowledgeService {
         retained = versions.run(
           () => {
             if (
-              unchanged &&
+              (unchanged || stillUnverified) &&
               input.kind === "wiki" &&
               (state.supportLogic ?? "all") === "all" &&
               claim.refs.length > 0 &&
@@ -492,7 +498,8 @@ export class KnowledgeService {
         checkAccess();
         throw error;
       }
-      if ((state.epistemicStatus ?? "asserted") !== "asserted") {
+      // Skipping unused evidence must never create a proof or affect cadence.
+      if ((retained && stillUnverified) || (state.epistemicStatus ?? "asserted") !== "asserted") {
         states.push(state);
         continue;
       }

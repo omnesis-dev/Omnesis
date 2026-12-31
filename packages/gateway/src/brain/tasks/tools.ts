@@ -13,6 +13,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { summaryExcerpt, type ToolHandle } from "@omnesis/agent";
+import { ownerDataVersion } from "../../agent/returning-store.js";
+import { labFeatureEnabled } from "../../lab/store.js";
+import { directReadPort } from "../../scheduler/read-port.js";
 import { cognitionSpendDay } from "../storage/spend.js";
 import { getObservation } from "../storage/observations.js";
 import { getOpenLoop } from "../storage/open-loops.js";
@@ -23,6 +26,13 @@ import {
   type TaskCommandResult,
 } from "../storage/tasks.js";
 import { isOwnedTask } from "../storage/types.js";
+import {
+  findResolvedTasks,
+  currentResolutions,
+  resolutionNote,
+  RESOLVED_TASK_READS,
+  type ResolvedTaskReads,
+} from "./resolved-lookup.js";
 import { TASK_VIEWS, TaskQueryService, type TaskItem, type TaskDocument } from "./views.js";
 import type { ToolResult } from "@omnesis/core";
 import type { TaskService } from "./service.js";
@@ -34,6 +44,7 @@ export interface TaskToolDeps {
   db: Database.Database;
   /** Applies task commands, with the cascades that follow a change. */
   tasks: Pick<TaskService, "apply">;
+  resolvedTaskReads?: ResolvedTaskReads;
   writeGate: Pick<WriteGate, "transitionObservation" | "setObservationUserAction">;
   origin: TaskCommandOrigin;
   /** Resolve and publish the originating conversation before creating a task. */
@@ -75,8 +86,13 @@ function invalid(message: string): ToolResult {
   return { kind: "error", code: "invalid_args", message };
 }
 
-function compact(item: TaskItem, documents: ReadonlyMap<string, TaskDocument>) {
+function compact(
+  item: TaskItem,
+  documents: ReadonlyMap<string, TaskDocument>,
+  resolution: boolean,
+) {
   const loop = item.row;
+  const completionNote = resolution ? resolutionNote(loop) : loop.completionNote;
   return {
     id: loop.id,
     title: loop.title,
@@ -91,7 +107,10 @@ function compact(item: TaskItem, documents: ReadonlyMap<string, TaskDocument>) {
     ...(loop.scheduledFor ? { scheduledFor: loop.scheduledFor } : {}),
     ...(item.dueDay ? { due: item.dueDay } : {}),
     ...(item.carried ? { carried: true } : {}),
-    ...(loop.completionNote ? { completionNote: loop.completionNote } : {}),
+    ...(completionNote ? { completionNote } : {}),
+    ...(resolution && loop.resolvedAt !== null
+      ? { resolvedAt: new Date(loop.resolvedAt).toJSON() }
+      : {}),
     ...(loop.proposedChange
       ? {
           proposedChange: {
@@ -102,6 +121,32 @@ function compact(item: TaskItem, documents: ReadonlyMap<string, TaskDocument>) {
         }
       : {}),
   };
+}
+
+/** Keep an outcome and its evidence together. A single large match is
+ * preferable to dropping a cancellation or clipping a completion note. */
+function compactPage(
+  tasks: TaskQueryService,
+  page: { items: TaskItem[]; truncated: boolean },
+  history: boolean,
+) {
+  const rows: ReturnType<typeof compact>[] = [];
+  let remaining = 12_000;
+  // Resolve links only for the next few hits on a broad history query.
+  const batchSize = history ? 5 : 60;
+  for (let offset = 0; offset < page.items.length; offset += batchSize) {
+    const batch = page.items.slice(offset, offset + batchSize);
+    const documents = tasks.documents(batch);
+    for (const item of batch) {
+      const row = compact(item, documents, history);
+      if (history) {
+        remaining -= Buffer.byteLength(JSON.stringify(row));
+        if (remaining < 0 && rows.length) return { tasks: rows, truncated: true };
+      }
+      rows.push(row);
+    }
+  }
+  return { tasks: rows, truncated: page.truncated };
 }
 
 function receipt(result: TaskCommandResult): ToolResult {
@@ -129,6 +174,8 @@ export function buildTaskTools(deps: TaskToolDeps): ToolHandle[] {
   const clock = deps.clock ?? Date.now;
   const idGen = deps.idGen ?? (() => randomUUID().replace(/-/g, "").slice(0, 16));
   const tasks = new TaskQueryService(deps.db);
+  const dataVersion = ownerDataVersion(deps.db);
+  const history = deps.resolvedTaskReads ?? directReadPort(RESOLVED_TASK_READS, deps.db);
   const apply = async (command: TaskCommand) => receipt(await deps.tasks.apply(command));
 
   const listSchema = z
@@ -145,48 +192,82 @@ export function buildTaskTools(deps: TaskToolDeps): ToolHandle[] {
         .max(100)
         .optional()
         .describe(
-          "Case-insensitive literal substring of title or description, not semantic search. Searches today, month, future, anytime and suggested together; view is ignored when query is present. Omit query to inspect waiting or done.",
+          "Literal title or description substring. Searches today, month, future, anytime and suggested together.",
+        ),
+      resolvedQuery: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe(
+          "Search completed or canceled tasks by title or description, and completed tasks by completion note. Use alone.",
         ),
     })
     .strict();
   const taskList: ToolHandle = {
     name: "task_list",
     description:
-      "List the user's tasks, or find one by a short case-insensitive literal substring. query searches today, month, future, anytime and suggested together; view is ignored when query is present. Omit query to inspect a specific view, such as waiting or done. Read before changing a task so you use its id.",
+      "List a task view or match a case-insensitive literal substring. Use query for current tasks, today's resolutions and suggestions. The view is ignored when query is present. Use resolvedQuery alone for older outcomes, most recently updated first. done means recorded complete, dismissed means canceled. resolvedAt dates the journal change. Check truncated before drawing conclusions. Read before changing a task.",
     schema: listSchema,
     summarize: (args) => {
-      const a = (args ?? {}) as { query?: unknown; view?: unknown };
-      return typeof a.query === "string" ? a.query : typeof a.view === "string" ? a.view : "";
+      const a = (args ?? {}) as { query?: unknown; resolvedQuery?: unknown; view?: unknown };
+      const term = a.resolvedQuery ?? a.query ?? a.view;
+      return typeof term === "string" ? term : "";
     },
-    async invoke(raw): Promise<ToolResult> {
+    async invoke(raw, context): Promise<ToolResult> {
       const parsed = listSchema.safeParse(raw);
       if (!parsed.success) return invalid(parsed.error.issues[0]?.message ?? "invalid arguments");
+      const { view, query, resolvedQuery } = parsed.data;
+      if (resolvedQuery && (view || query)) return invalid("Use resolvedQuery alone.");
+      const limit = !query && view === "done" ? 50 : 60;
+      const active = () => !context.abortSignal?.aborted && labFeatureEnabled(deps.db, "tasks");
+      const selected = resolvedQuery
+        ? await findResolvedTasks(history, resolvedQuery, limit, active)
+        : null;
       const day = cognitionSpendDay(clock());
-      let items: TaskItem[];
-      if (parsed.data.query) {
-        const needle = parsed.data.query.toLowerCase();
-        items = (["today", "month", "future", "anytime", "suggested"] as const)
-          .flatMap((view) => tasks.view(view as (typeof TASK_VIEWS)[number], day).tasks)
-          .filter(
-            (item, index, all) => all.findIndex((other) => other.row.id === item.row.id) === index,
-          )
-          .filter((item) =>
-            `${item.row.title} ${item.row.description}`.toLowerCase().includes(needle),
-          );
-      } else {
-        items = tasks.view((parsed.data.view ?? "today") as (typeof TASK_VIEWS)[number], day).tasks;
-      }
-      const visible = items.slice(0, 60);
-      const documents = tasks.documents(visible);
-      return {
-        kind: "structured",
-        resultType: "task.list",
-        data: {
-          today: day,
-          tasks: visible.map((item) => compact(item, documents)),
-          truncated: items.length > 60,
-        },
+      const disabled: ToolResult = {
+        kind: "error",
+        code: "feature_disabled",
+        message: "Tasks are disabled.",
       };
+      const changed: ToolResult = {
+        kind: "error",
+        code: "task_list_changed",
+        message: "The task journal changed. Repeat task_list.",
+      };
+      const deliver = deps.db.transaction((day: string): ToolResult => {
+        if (context.abortSignal?.aborted)
+          return { kind: "error", code: "canceled", message: "Task lookup canceled." };
+        if (!active() || (resolvedQuery && !selected)) return disabled;
+        const page = selected
+          ? currentResolutions(tasks, selected, limit)
+          : tasks.lookup(day, parsed.data, limit);
+        if (!page) return changed;
+        return {
+          kind: "structured",
+          resultType: "task.list",
+          data: { today: day, ...compactPage(tasks, page, !!resolvedQuery) },
+        };
+      });
+      // A provider may wait for sibling tools before publishing. During that
+      // wait the user can opt out, reopen a match or remove its evidence.
+      // Sample before opening the read snapshot to catch concurrent commits.
+      const revision = context.citationPublication && dataVersion();
+      const result = deliver(day);
+      if (result.kind === "structured" && context.citationPublication) {
+        context.citationPublication.check = () => {
+          try {
+            const current = cognitionSpendDay(clock());
+            return active() && current === day && revision !== -1 && dataVersion() === revision
+              ? result
+              : deliver(current);
+          } catch {
+            return changed;
+          }
+        };
+      }
+      return result;
     },
   };
 

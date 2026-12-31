@@ -3,6 +3,8 @@
 
 import { randomUUID } from "node:crypto";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
+import { isDeclaredMessage } from "./message-replies.js";
+import { followsCurrentReply } from "./reply-follow-up.js";
 import { assertKnowledgeRunFence, type KnowledgeRunFence } from "./run-fence.js";
 import { enqueueKnowledgeWork, findParkedKnowledgeWork, type KnowledgeWork } from "./work.js";
 import {
@@ -437,6 +439,18 @@ export function recordKnowledgeDiscoveryTargets(
     const revision = prepareKnowledgeEvidenceRevision(db)(input.sourceId);
     if (revision === null || revision !== input.sourceRevision)
       throw new KnowledgeStorageError("revision_conflict", "Discovery source changed");
+    // Every route in this selection used the same incoming record.
+    const declared = input.routes?.[0]?.declared;
+    if (declared !== undefined && isDeclaredMessage(db, input.sourceId) !== declared)
+      throw new KnowledgeStorageError("revision_conflict", "The message declaration changed");
+    if (
+      input.routes?.some(
+        (r) =>
+          r.followUp &&
+          (input.routes?.length !== 1 || !followsCurrentReply(db, input.sourceId, r.followUp)),
+      )
+    )
+      throw new KnowledgeStorageError("revision_conflict", "The earlier reply changed");
     const readTarget = prepareDiscoveryTarget(db);
     const insert = db.prepare(
       "INSERT OR IGNORE INTO knowledge_discovery_targets(source_id,source_revision,node_id,created_at) VALUES(?,?,?,?)",

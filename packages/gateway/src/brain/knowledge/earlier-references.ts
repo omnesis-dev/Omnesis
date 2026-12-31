@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { MAX_RENDERED_REPLY_BYTES, shortReplyText } from "./reply-content.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { isDistinctRoutingReference, isRoutingReference, routingTerms } from "./routing-terms.js";
 import { routedFieldComparison, routingTransition } from "./routing-values.js";
@@ -23,7 +24,8 @@ const recent = `
     WHERE phase='organization' AND policy_version=? AND status='gated'
     ORDER BY reviewed_at DESC,subject_id DESC LIMIT 32
   ) g CROSS JOIN documents d ON d.id=g.subject_id
-  WHERE g.reconsider_at IS NOT 0 AND octet_length(d.title)<=512 AND octet_length(d.content)<=128`;
+  WHERE g.reconsider_at IS NOT 0 AND octet_length(d.title)<=512
+    AND octet_length(d.content)<=${MAX_RENDERED_REPLY_BYTES}`;
 
 /** Share one recent window across a cue batch. Only open a possible
  * answer after checking both the reference and the subject. A second
@@ -48,7 +50,7 @@ export function screenedMessageReader(
   function lookup(id: string) {
     const row = read.get(id);
     const labels = row && referenceSubject(routingTerms(row.title));
-    return row && labels && { id, ...labels, at: Date.parse(row.at ?? "") };
+    return row && labels && { id, ...labels, title: row.title, at: Date.parse(row.at ?? "") };
   }
   function readRecent() {
     return db
@@ -70,15 +72,16 @@ export function screenedMessageReader(
         topics.filter((t) => row.topic.includes(t)).length >= 2,
     );
     if (!first || second) return;
-    const body = db
-      .prepare<[string], string>(
-        "SELECT content FROM documents WHERE id=? AND octet_length(content)<=128",
+    const content = db
+      .prepare<[string, number], string>(
+        "SELECT content FROM documents WHERE id=? AND octet_length(content)<=?",
       )
       .pluck()
-      .get(first.id)
-      ?.trim();
+      .get(first.id, MAX_RENDERED_REPLY_BYTES);
+    if (!content) return;
+    const body = shortReplyText(first.title, content);
     if (!body || /[<>“”«»"„\r\n]/u.test(body)) return;
-    return { id: first.id, code: request.code, body };
+    return { id: first.id, code: request.code, body, rendered: content.startsWith("# ") };
   };
 }
 
@@ -99,10 +102,10 @@ export function earlierReferenceReader(
       // A matching reference alone says nothing about a settled fact.
       // Use only a change the ordinary matcher can also recognize.
       return routedFieldComparison(body, new Set([asked.code]), true)?.(statement) === "different"
-        ? first.id
+        ? first
         : undefined;
     }
     const word = body.replace(/[.!。！]$/u, "");
-    return word && routingTransition.exec(word)?.[0] === word ? first.id : undefined;
+    return word && routingTransition.exec(word)?.[0] === word ? first : undefined;
   };
 }

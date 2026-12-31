@@ -13,6 +13,7 @@ import type { KnowledgeFrontierView } from "./engine.js";
 import type Database from "better-sqlite3";
 
 interface Pair {
+  rendered?: boolean;
   id: string;
   revision: string;
   parent: string;
@@ -40,7 +41,7 @@ export function laterEvidenceCurrent(
         AND status='gated' AND reconsider_at IS NOT 0`,
         )
         .get(pair.id, pair.revision, KNOWLEDGE_DISCOVERY_POLICY) &&
-      !!standalone(db, excluded)(pair.id) &&
+      !!standalone(db, excluded)(pair.id, pair.rendered) &&
       [pair.id, pair.parent].every(
         (id) => (tasks || !taskDocumentHidden(db, id)) && isKnowledgeEvidenceReadable(db, id),
       )
@@ -79,7 +80,13 @@ export function selectLaterEvidence(
         continue;
       const revision = header(id)?.revision;
       if (!revision) continue;
-      const pair = { id, revision, parent, parentRevision };
+      const pair = {
+        id,
+        revision,
+        parent,
+        parentRevision,
+        ...(hit.rendered && { rendered: true }),
+      };
       if (laterEvidenceCurrent(db, pair, excluded, tasks)) return pair;
     }
     return undefined;

@@ -3,10 +3,30 @@
 
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { prepareSeasons, attachQuestions } from "../../../brain-life/sections/seasons.mts";
+import { evaluateHint } from "../../../brain-life/sections/focus.mts";
 import { catalog, choose, openVolume } from "../../../brain-life/sections/catalog.mts";
 import { books, collection, prepare, join } from "../../../brain-life/sections/cases.mts";
 import { candidates, cost, reachable } from "../../../brain-life/sections/reach.mts";
 import { evaluate, summary, views } from "../../../brain-life/sections/run.mts";
+
+it("scores the original behind a link separately from the page and the answer", () => {
+  const c = collection("ink");
+  const page = c.edition.pages[0];
+  const q = c.requests.find((r) => r.page === page.id && r.kind === "compound");
+  const included = page.claims.find((k) => q.proof.some((p) => p.doc === k.doc));
+  const different = page.claims.find((k) => !q.proof.some((p) => p.doc === k.doc));
+  const link = { ref: "wiki:" + page.id, targetClaimId: included.id };
+  expect(evaluateHint(undefined, c, q)).toBe("none");
+  expect(evaluateHint(link, c, q)).toBe("partial");
+  expect(
+    evaluateHint(link, c, { ...q, proof: q.proof.filter((p) => p.doc === included.doc) }),
+  ).toBe("complete");
+  expect(evaluateHint(link, c, { ...q, proof: [] })).toBe("absent");
+  expect(evaluateHint(link, c, { ...q, page: c.edition.pages[1].id })).toBe("other_page");
+  expect(evaluateHint({ ...link, targetClaimId: different.id }, c, q)).toBe("other_claim");
+  expect(() => evaluateHint({ ...link, targetClaimId: "missing" }, c, q)).toThrow("Unresolvable");
+});
 
 it("gives each reader a separate life without questions, keys or answers", () => {
   const seen = new Set();
@@ -131,4 +151,50 @@ it("exposes only qualified originals and charges the serialized packet exactly o
   expect(reachable({ ...allowed, budgetUnits: wire.length }, key)).toBe(true);
   expect(allowed).not.toHaveProperty("need");
   expect(allowed).not.toHaveProperty("quotes");
+});
+
+it("keeps independent proof keys and three distinct observations per page in every season", () => {
+  const read = (name) =>
+    JSON.parse(
+      readFileSync(
+        new URL("../../../brain-life/sections/" + name + ".json", import.meta.url),
+        "utf8",
+      ),
+    );
+  const raw = read("seasons"),
+    asks = read("seasons-questions");
+  const prepared = prepareSeasons(raw);
+  for (const {
+    chapter,
+    collection: { rows, edition, requests },
+    now,
+  } of attachQuestions(prepared, asks)) {
+    expect(chapter).toBeTruthy();
+    expect(rows.size).toBe(24);
+    expect([...rows.values()].every((r) => Date.parse(r.at) < now)).toBe(true);
+    expect(edition.overview).toHaveLength(12);
+    expect(new Set(edition.overview.map((o) => o.reference)).size).toBe(12);
+    for (const p of edition.pages) {
+      expect(p.claims).toHaveLength(6);
+      expect(
+        edition.overview.filter(
+          (o) => p.claims.some((c) => c.id === o.reference) && p.id === o.pageId,
+        ),
+      ).toHaveLength(3);
+    }
+    expect(requests.filter((q) => q.kind === "simple")).toHaveLength(12);
+    expect(requests.filter((q) => q.kind === "detail")).toHaveLength(12);
+    expect(requests.filter((q) => q.proof.length === 2)).toHaveLength(4);
+    expect(requests.filter((q) => q.proof.length === 0)).toHaveLength(4);
+  }
+  const first = asks[0].pages[0].asks[0];
+  first.ids = [2];
+  expect(() => attachQuestions(prepared, asks)).toThrow("Misaligned question");
+  first.ids = [1];
+  first.quotes = ["This is an invented excerpt."];
+  expect(() => attachQuestions(prepared, asks)).toThrow("Invalid proof excerpt");
+  const records = raw[0].pages[0].records;
+  const present = records.find((r) => r.overview);
+  delete present.overview;
+  expect(() => prepareSeasons(raw)).toThrow("Expected three observations");
 });

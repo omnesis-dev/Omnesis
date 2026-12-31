@@ -20,6 +20,8 @@ import {
 } from "./records.mjs";
 import { ingestEpisode, openSettings, stopAmbientSync } from "./intake.mjs";
 import { serve, session } from "./transport.mjs";
+import { compose } from "./draft-log.mjs";
+import type { Draft } from "./draft.mjs";
 import type { BrainBench } from "../../../packages/collector/src/e2e/brain-bench/bench.js";
 import type { Original } from "./snapshot.mjs";
 
@@ -41,7 +43,18 @@ export const writerFingerprint = (
       "records.mts",
       "snapshot.mts",
       "dry.mts",
+      "draft.mts",
+      "draft-controller.mts",
+      "draft-tasks.mts",
+      "../../../packages/collector/src/e2e/brain-bench/knowledge-puppet.ts",
+      "../../../packages/collector/src/e2e/brain-bench/source-interpretations.ts",
       "../../../packages/collector/src/e2e/brain-bench/puppet-plan.ts",
+      "draft-log.mts",
+      "draft-meter.mts",
+      "../../../packages/agent/src/pending-document-reads.ts",
+      "../../../packages/gateway/src/brain/knowledge/wiki-inventory.ts",
+      "../../../packages/gateway/src/brain/knowledge/wiki-publication.ts",
+      "../../../packages/gateway/src/brain/knowledge/wiki-tool-reconciliation.ts",
       "../dialogue-bridge.mts",
       "../dialogue-protocol.mts",
       "../gateway.mts",
@@ -112,9 +125,14 @@ export async function runOpen(
           await import("../../../packages/collector/src/e2e/brain-bench/bench.js");
         const { snapshot, settle, observePlanning } = await import("./snapshot.mjs");
         const { episodeInventory, readyIndex } = await import("./transfer-roster.mjs");
+        const controller = options.policy
+          ? (await import("./draft-controller.mjs")).draftController()
+          : undefined;
+        let draft: Draft | undefined;
         const agent = session(
           capture,
-          check ? { run, check } : { script: (await import("./dry.mjs")).scripted() },
+          controller ??
+            (check ? { run, check } : { script: (await import("./dry.mjs")).scripted() }),
           options.maxCalls,
         );
         const bridge = await serve(agent, signal);
@@ -148,12 +166,33 @@ export async function runOpen(
               // the index matches. Recheck identity after each quota guard.
               const intake = Promise.withResolvers<string | undefined>();
               const prefix = episodes.slice(0, index + 1);
+              if (options.policy) {
+                stage = "draft";
+                draft = await compose(capture, options.policy, prefix, draft, run, check, limit);
+                stage = "intake";
+              }
               const fingerprint = bench.sql.transaction(() =>
                 hash(episodeInventory(bench.sql, prefix).identity),
               );
               agent.arm(index, episode.maxRuns, limit, async (ctx) => {
                 const expected = await intake.promise;
                 if (!expected || expected !== fingerprint()) return false;
+                if (controller && ctx.kind === "synthesis") {
+                  await controller.recover(ctx.runId, async (previous) => {
+                    const run = bench.runRow(previous);
+                    if (
+                      run?.status !== "completed" ||
+                      run.attempts !== 1 ||
+                      !bench.sql
+                        .prepare(
+                          "SELECT 1 FROM knowledge_batches WHERE run_id=? AND status='abandoned'",
+                        )
+                        .get(previous)
+                    )
+                      return;
+                    return (await bench.obs.executedTools(previous, 1)).at(-1);
+                  });
+                }
                 const row = bench.runRow(ctx.runId);
                 return (
                   row?.kind === ctx.kind &&
@@ -178,6 +217,7 @@ export async function runOpen(
                     await bench.clock.set(now);
                     await ingestEpisode(bench, episode, originals);
                     await readyIndex(bench.harness, bench.sql, limit);
+                    if (controller && draft) controller.arm(draft, originals);
                     verified = fingerprint();
                   } finally {
                     // Release a waiting turn on failed intake too, without

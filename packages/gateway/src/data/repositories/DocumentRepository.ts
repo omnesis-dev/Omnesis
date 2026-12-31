@@ -9,7 +9,10 @@ import {
   type SnapshotParamsBinding,
 } from "../../absence/snapshot-binding.js";
 import { assertImportWindowAuthority } from "../../absence/import-window.js";
-import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
+import {
+  isKnowledgeDocumentReadable,
+  knowledgeDocumentsReadable,
+} from "../../brain/knowledge/retrieval-fence.js";
 import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
 import { isBeforeRetentionCutoff } from "../../storage/retention-policy.js";
 import {
@@ -2127,8 +2130,12 @@ export function getDocumentTitlesAndSources(
         `SELECT id, title, source_id, source_created_at FROM documents WHERE id IN (${placeholders})`,
       )
       .all(...chunk);
-    for (const row of rows) {
-      if (isKnowledgeDocumentReadable(db, row.id, row.source_id))
+    const visible = knowledgeDocumentsReadable(
+      db,
+      rows.map((row) => ({ documentId: row.id, sourceId: row.source_id })),
+    );
+    for (const [index, row] of rows.entries()) {
+      if (visible[index])
         out.set(row.id, {
           title: row.title,
           sourceId: row.source_id,

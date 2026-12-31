@@ -18,6 +18,12 @@ it("distinguishes a current source from an exhaustive search", () => {
 });
 
 describe("maintained knowledge retrieval", () => {
+  it("teaches the exact owner link only on the owner recall path", () => {
+    const example = "knowledge_fetch({id: documentId, claimId: targetClaimId})";
+    expect(renderCognitionRetrievalGuidance({ ownerRecall: true })).toContain(example);
+    expect(renderCognitionRetrievalGuidance()).not.toContain(example);
+  });
+
   it("opens maintained pages before applying their returned answer policy", () => {
     const guidance = renderCognitionRetrievalGuidance();
     expect(guidance).toContain(
