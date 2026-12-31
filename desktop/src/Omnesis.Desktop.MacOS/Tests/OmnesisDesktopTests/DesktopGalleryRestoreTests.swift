@@ -235,6 +235,7 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             """#)
             try await open.page.shows("ABCD-EFGH", in: "account-step-code")
             try await open.page.shows(id: "account-step-local")
+            XCTAssertFalse(try open.page.enabled("account-step-cancel"), "The restore has its own Cancel")
         }
     }
 

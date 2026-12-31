@@ -95,8 +95,9 @@ final class DesktopGalleryPairingTests: XCTestCase {
             try await page.shows(id: "computer-address-waiting")
             XCTAssertFalse(library.wasAsked("POST /admin/devices/pair"))
         }
-        try await photograph("cli-no-address", "cli", ["GET /admin/cloud-relay": Access.unreachable]) { page, library in
-            try await page.press("connect-device-cli")
+        try await photograph("without-app-no-address", "collector", ["GET /admin/cloud-relay": Access.unreachable]) { page, library in
+            try await page.press("connect-device-collector")
+            try await page.press("pairing-without-app")
             try await page.shows(id: "computer-address-failure")
             XCTAssertFalse(library.wasAsked("POST /admin/devices/pair"))
         }

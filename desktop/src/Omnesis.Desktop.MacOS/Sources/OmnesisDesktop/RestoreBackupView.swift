@@ -111,7 +111,7 @@ struct DesktopRestoreBackupView: View {
                 message: "Open Omnesis there to restore a backup."
             )
         } else if let progress = signingIn {
-            DesktopAccountProgressView(progress: progress)
+            DesktopAccountProgressView(progress: progress, offersCancel: false)
         } else if flow.startupVerified {
             DesktopRecordingReviewScope(afterRestore: true) { restoredLibrary(recordingReview: $0) }
         } else if let outcome = flow.outcome {
