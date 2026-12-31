@@ -12,6 +12,7 @@
  */
 
 import { z } from "zod";
+import type { TranscriptionPlaceholderState } from "@omnesis/core";
 
 const timestamp = z
   .string()
@@ -59,7 +60,9 @@ export type BeeperAccount = z.infer<typeof accountSchema>;
 const transcriptionSchema = z.object({ transcription: z.string() });
 
 const attachmentSchema = z.object({
+  /** Usually the `mxc://` address Beeper serves the file at. */
   id: z.string().nullish(),
+  srcURL: z.string().nullish(),
   type: z.string().nullish(),
   mimeType: z.string().nullish(),
   fileName: z.string().nullish(),
@@ -70,7 +73,10 @@ const attachmentSchema = z.object({
   duration: z.number().nullish(),
   transcription: transcriptionSchema.nullish(),
 });
-export type BeeperAttachment = z.infer<typeof attachmentSchema>;
+export type BeeperAttachment = z.infer<typeof attachmentSchema> & {
+  /** Why a recording Omnesis transcribes shows no words. Never on the wire. */
+  placeholder?: TranscriptionPlaceholderState;
+};
 
 const reactionSchema = z.object({
   reactionKey: z.string().min(1),
@@ -320,6 +326,15 @@ export interface BeeperTuning {
   maxParentsPerChat: number;
   /** Longest one request may take. */
   requestTimeoutMs: number;
+  /** Longest one file may take: Beeper may have to fetch it from the network first. */
+  downloadTimeoutMs: number;
+  /** Voice notes, and as many other files, read in one `sync()` call. */
+  filesPerCall: number;
+  /**
+   * Files read in one cycle once its chats are read. The rest wait for the
+   * next cycle, so a long backlog never holds back new messages.
+   */
+  filesPerCycle: number;
 }
 
 export const DEFAULT_TUNING: BeeperTuning = {
@@ -332,6 +347,9 @@ export const DEFAULT_TUNING: BeeperTuning = {
   maxSearchPages: 50,
   maxParentsPerChat: 20,
   requestTimeoutMs: 30_000,
+  downloadTimeoutMs: 120_000,
+  filesPerCall: 10,
+  filesPerCycle: 200,
 };
 
 /** First-sync history window, in days, when the operator sets none. */
