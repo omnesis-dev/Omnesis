@@ -221,7 +221,7 @@ final class DesktopSourceSetupTests: XCTestCase {
         flow.answer = ["port": "abc", "region": "west"]
         await flow.submitAnswer()
         XCTAssertEqual(flow.fieldProblems, [
-            "host": "Enter server.", "port": "Digits only.", "region": "Choose one of the options for region.",
+            "host": "Enter the server.", "port": "Digits only.", "region": "Choose one of the options for region.",
         ])
         XCTAssertNil(flow.error)
         XCTAssertNil(flow.answerFailure)

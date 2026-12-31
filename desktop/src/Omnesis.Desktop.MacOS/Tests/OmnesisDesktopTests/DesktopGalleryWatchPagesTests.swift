@@ -151,7 +151,8 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
 
     func testOneThatCannotBeRead() async throws {
         let gone = [Self.page: PortalFixture.Reply.status(404), Self.page + "/firings": .status(404)]
-        try await photographOne("one-gone", gone) { page, _ in
+        try await photograph("one-gone", gone) { page, _ in
+            try await page.press(titled: "Ferry times change")
             try await page.shows("This watch could not be loaded. It may have been removed.")
             try await page.hides("Remove…")
         }
