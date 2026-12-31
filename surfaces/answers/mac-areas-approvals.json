@@ -1,7 +1,0 @@
-{
-  "journeys": ["assistants/approvals"],
-  "owed": {
-    "portal": "Say on the single approval page and the exchange page that a held answer changed or was answered elsewhere, and take the buttons away, as approval-link.js does: activity.js and exchange-detail.js read it once and keep them.",
-    "phones": "Say that a held answer changed while it was being read, and approve only the text that was shown: PrivacyApprovalRouteView.swift and PrivacyViewModel.kt replace it without a word. The exchange pages also keep their buttons once it was answered elsewhere."
-  }
-}
