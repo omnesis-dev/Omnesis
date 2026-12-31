@@ -157,7 +157,6 @@ describe("answer egress authority", () => {
     ["its device was revoked", "UPDATE devices SET revoked_at = 1"],
     ["the grant was revoked", "UPDATE access_grants SET revoked_at = 1"],
     ["the grant expired", "UPDATE access_grants SET expires_at = 1"],
-    ["the grant was revised", "UPDATE access_grants SET revision = revision + 1"],
     ["the grant lost Answer", "DELETE FROM access_grant_capabilities"],
     ["the connection was revoked", "UPDATE access_principals SET revoked_at = 1"],
   ])("withholds the answer from every later sign-in when %s", (_name, change) => {
@@ -166,6 +165,13 @@ describe("answer egress authority", () => {
     signIn("second-token");
     expect(() => collect("second-token")).toThrow(ended);
     expect(() => collect("second-token", "get_answer_status")).toThrow(ended);
+    expect(count("answer_egress_events")).toBe(0);
+    expect(count("access_audit_events")).toBe(0);
+  });
+
+  it("withholds the answer from a sign-in made before the grant was revised", () => {
+    db.exec("UPDATE access_grants SET revision = revision + 1");
+    expect(() => collect("first-token")).toThrow(ended);
     expect(count("answer_egress_events")).toBe(0);
     expect(count("access_audit_events")).toBe(0);
   });
