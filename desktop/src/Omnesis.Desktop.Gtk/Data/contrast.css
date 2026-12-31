@@ -36,6 +36,8 @@
 @define-color palette_violet @purple_4;
 @define-color palette_mint @green_5;
 @define-color palette_rose @red_4;
+@define-color palette_teal mix(@blue_5, @green_5, 0.5);
+@define-color palette_magenta mix(@purple_3, @red_3, 0.5);
 
 .omn-count,
 .omn-badge,

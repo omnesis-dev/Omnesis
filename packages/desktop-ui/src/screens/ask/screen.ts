@@ -226,6 +226,7 @@ export class AskScreen extends Screen {
             {
               name: "chat-transcript",
               conversation: chat.key,
+              atAnswer: chat.opensAtAnswer,
               ...(chat.hasOlder ? { onReachStart: () => void chat.loadOlder() } : {}),
             },
             chat.hasOlder &&

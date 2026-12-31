@@ -947,6 +947,50 @@ describe("a stored conversation", () => {
     expect(app.library.conversations.open).toBe("c2");
   });
 
+  it("opens at an answer the owner has not been shown, and else at its end", async () => {
+    await open();
+    const show = async (id: string, session: object): Promise<unknown> => {
+      library.serve(id);
+      library.session = session as typeof library.session;
+      showConversation(app, id);
+      await ui.settle();
+      return ui.get("chat-transcript").props.atAnswer;
+    };
+    const two = { messages: stored(2), messageCount: 2 };
+    expect(await show("c1", two)).toBe(true);
+    expect(await show("c2", { messages: stored(3), messageCount: 3 })).toBe(false);
+    expect(await show("c1", two)).toBe(false);
+    expect(await show("c2", { messages: stored(2), busy: true })).toBe(false);
+    expect(await show("c1", { messages: stored(4), messageCount: 4 })).toBe(true);
+  });
+
+  it("opens at the end of an answer the owner watched, and at the start of one they did not", async () => {
+    await begin();
+    const id = app.library.conversations.open!;
+    const again = async (): Promise<unknown> => {
+      for (const [next, count] of [
+        ["elsewhere", 1],
+        [id, 2],
+      ] as const) {
+        library.serve(next);
+        library.session = { messages: stored(count), messageCount: count };
+        showConversation(app, next);
+        await ui.settle();
+      }
+      return ui.get("chat-transcript").props.atAnswer;
+    };
+    await say("In May.");
+    await finish();
+    expect(await again()).toBe(false);
+
+    await begin();
+    ui.runtime.receive({ type: "app", name: "focus", value: false });
+    await say("In June.");
+    await finish();
+    ui.runtime.receive({ type: "app", name: "focus", value: true });
+    expect(await again()).toBe(true);
+  });
+
   it("counts as read only while the owner has the window in front of them", async () => {
     await begin();
     const looks = () =>

@@ -6,7 +6,6 @@ import { LibraryRefusal } from "../../library/api.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
-  aiServices,
   canCheck,
   catalogRole,
   currentChoice,
@@ -129,7 +128,7 @@ export class CapabilityScreen extends Screen {
       this.#picker(services, selected, chosen),
       nativeNotes(this.#app, nativeRuntimes(this.#role, overview), selected?.key),
       this.#fallback(capability, overview),
-      capability.providers ? this.#offers(capability.providers, overview) : this.#more(overview),
+      capability.providers ? this.#offers(capability.providers, overview) : this.#more(),
     );
   }
 
@@ -596,9 +595,9 @@ export class CapabilityScreen extends Screen {
     );
   }
 
-  #more(overview: ModelsOverview): UiNode {
+  #more(): UiNode {
     const kind = catalogRole(this.#role);
-    const offers = aiServices(overview, this.#ai.credentials).filter(
+    const offers = this.#ai.services.filter(
       (service) => !service.connected && kind !== undefined && service.works.includes(kind),
     );
     return ui.group(

@@ -534,7 +534,7 @@ internal sealed class SkeletonView : WinView<SkeletonProps>
 
 internal sealed class MeterView : WinView<MeterProps>
 {
-    private const int PaletteSize = 6;
+    private const int PaletteSize = 8;
     private readonly MeterEvents events;
     private readonly StackPanel panel = new() { Spacing = 8 };
     private readonly TextBlock label = Look.NewText("BodyStrongTextBlockStyle");

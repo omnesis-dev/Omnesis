@@ -154,7 +154,9 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public func sourceBytes() -> [String: Int64]? {
         guard let logical else { return nil }
         var bytes: [String: Int64] = [:]
-        for source in logical.sources { bytes[source.sourceId, default: 0] += max(0, source.payloadBytes) }
+        for source in logical.sources {
+            bytes[source.sourceId, default: 0] += max(0, source.payloadBytes)
+        }
         guard let index else { return bytes }
         let indexedText = index.sources.reduce(Int64(0)) { $0 + max(0, $1.textBytes) }
         let shared = index.lexicalBytes.map { max(0, $0) } ?? 0
@@ -170,8 +172,20 @@ public struct DesktopStorageSnapshot: Decodable, Sendable {
     public var diskRule: String? {
         guard let policy = pressure.policy, policy.maxDiskUsedPercent.isFinite, policy.minFreeBytes >= 0 else { return nil }
         let percent = policy.maxDiskUsedPercent.formatted(.number.precision(.fractionLength(0 ... 1)))
-        let free = ByteCountFormatter.string(fromByteCount: policy.minFreeBytes, countStyle: .file)
+        let free = Self.size(policy.minFreeBytes)
         return "Omnesis pauses collection before the disk is \(percent)% full or has less than \(free) free."
+    }
+
+    /// An amount in units of 1024, which the size limit is given in, so what is used and what is allowed compare.
+    public static func size(_ bytes: Int64, locale: Locale = .current) -> String {
+        let units = ["B", "KiB", "MiB", "GiB", "TiB"]
+        var amount = Double(max(0, bytes)), unit = 0
+        while amount >= 1024, unit < units.count - 1 {
+            amount /= 1024
+            unit += 1
+        }
+        let number = amount.formatted(.number.precision(.fractionLength(0 ... (unit == 0 ? 0 : 1))).locale(locale))
+        return "\(number) \(units[unit])"
     }
 
     public static func quotaBytes(gibibytes value: String) -> Int64? {

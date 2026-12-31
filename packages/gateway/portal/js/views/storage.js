@@ -22,7 +22,8 @@ const PRESSURE_REASON_KEYS = {
   "disk-reserve": "settings.storage.pressure.diskReserve",
   measurement: "settings.storage.pressure.measurement",
 };
-const COLORS = ["#58a6ff", "#a78bfa", "#34d399", "#fbbf24", "#fb7185", "#22d3ee", "#c084fc", "#94a3b8"];
+/** One for each kind of file a library keeps, so no two of them look alike. */
+const COLORS = ["#58a6ff", "#a78bfa", "#34d399", "#fbbf24", "#fb7185", "#22d3ee", "#e879f9", "#f97316", "#a3e635", "#94a3b8"];
 
 function UsageChart({ entries, label, renderLegend }) {
   const [hover, setHover] = useState(null);

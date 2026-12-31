@@ -1158,8 +1158,10 @@ public sealed record LandingProps
 /// <summary>A conversation that stays at its end while it grows, unless the reader scrolled away.</summary>
 public sealed record TranscriptProps
 {
-    /// <summary>A new value starts again from the top.</summary>
+    /// <summary>A new value opens it again, at its end.</summary>
     public required string Conversation { get; init; }
+    /// <summary>Opens with the start of its last answer at the top of the view, because that is still to be read.</summary>
+    public bool? AtAnswer { get; init; }
 }
 
 public sealed class TranscriptEvents(NodeEvents events)
