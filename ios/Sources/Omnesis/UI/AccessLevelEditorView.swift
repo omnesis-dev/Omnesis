@@ -144,6 +144,7 @@ struct AccessLevelEditorView: View {
         .interactiveDismissDisabled(changedDraft || saving || reloading)
         .onAppear { if openedClient == nil { openedClient = store.access } }
         .task(id: labelContextKey) { await resolveLabels() }
+        .rereadsWhileShown(enabled: isEditing && !conflict && !saving && !reloading) { await checkForChange() }
         .onChange(of: draft.name) { _, _ in nameTaken = false }
         .onChange(of: draft) { _, _ in refusal = nil }
         .onChange(of: draft.rule("answer") != nil) { _, enabled in if enabled { levelInUse = false } }
@@ -378,6 +379,15 @@ extension AccessLevelEditorView {
             self.error = failure == .revisionConflict || failure == .other ? error : nil
             conflict = failure == .missingLevel || failure == .revisionConflict
         }
+    }
+
+    /// Says that the level changed or was deleted elsewhere as soon as it did, rather than when it is saved.
+    func checkForChange() async {
+        guard let client = openedClient, client.isCurrent(store.access), let latest = try? await client.overview(),
+              client.isCurrent(store.access), !Task.isCancelled, !saving, !reloading, !conflict else { return }
+        let standing = AccessLevelStanding(id: original.id, revision: original.expectedRevision, in: latest)
+        missingLevel = standing == .missing
+        conflict = standing != .current
     }
 
     func reload() async {

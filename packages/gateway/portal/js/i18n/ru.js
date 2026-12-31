@@ -95,6 +95,8 @@ export const ru = {
   "watches.instructions.changeLede": "Запрошено {when}. Пока вы не одобрите, при срабатываниях действуют текущие инструкции.",
   "watches.instructions.changeTitle": "{agent} хочет изменить то, что происходит при срабатывании этого Watch",
   "watches.instructions.decideFailed": "Не удалось сохранить ваше решение.",
+  "watches.instructions.superseded": "С тех пор агент запросил другое изменение. Вот что ждёт сейчас.",
+  "watches.instructions.alreadyDecided": "Решение по этому изменению уже принято.",
   "watches.instructions.loadFailed": "Не удалось загрузить инструкции Watch.",
   "watches.estimate.rarely": "Редко: в недавней истории он бы не сработал.",
   "watches.needsApproval.short": "Нужно одобрение",

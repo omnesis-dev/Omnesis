@@ -570,6 +570,14 @@ extension AccessLevelDraft {
     }
 }
 
+/// The policy that reviews what a connection with these rules is answered, or nil when none does.
+func accessReviewingPolicy(rules: [AccessGrantRule], in overview: AccessOverview) -> (id: String, name: String?)? {
+    for case .reviewed(let family)? in rules.map(\.release) {
+        return (family, overview.policyFamilies.first { $0.id == family }?.name)
+    }
+    return nil
+}
+
 /// The code of the gateway's refusal to create, change or delete an access level, which it sends as a conflict.
 func accessLevelMutationCode(_ error: Error) -> String? {
     guard let error = error as? GatewayClient.Error, case .serverError(let status, _) = error, status == 409 else { return nil }
@@ -579,6 +587,18 @@ func accessLevelMutationCode(_ error: Error) -> String? {
 /// How a refused access-level save is presented. `refused` carries the gateway's sentence for a refusal the owner
 /// can act on, such as a filter entry on a field that is not ready.
 enum AccessLevelSaveFailure: Equatable { case nameTaken, levelInUse, missingLevel, revisionConflict, refused(String), other }
+
+/// What the gateway holds now of an access level that was opened at one of its revisions.
+enum AccessLevelStanding: Equatable {
+    case current, changed, missing
+
+    init(id: String?, revision: Int?, in overview: AccessOverview) {
+        guard let level = overview.levels.first(where: { $0.id == id }) else { self = .missing
+            return
+        }
+        self = level.revision == revision ? .current : .changed
+    }
+}
 
 /// A gateway can allow phone approvals while reserving access-level changes for its portal.
 let accessLevelPortalGuidance =

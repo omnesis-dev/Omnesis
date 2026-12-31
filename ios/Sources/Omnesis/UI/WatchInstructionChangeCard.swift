@@ -29,10 +29,12 @@ struct WatchInstructionChangePresentation: Equatable {
     /// The watch's page in the gateway's portal, offered where only the portal
     /// decides.
     var portalURL: URL?
+    /// The instructions could not be read, so whether a change waits is not known.
+    var unread = false
 
     /// Whether the card has anything to show.
     var isVisible: Bool {
-        state.change != nil || decided != nil || message != nil
+        state.change != nil || decided != nil || message != nil || unread
     }
 }
 
@@ -40,16 +42,6 @@ struct WatchInstructionChangePresentation: Equatable {
 /// answers (the same words on Android).
 var watchInstructionsPortalOnly: String {
     String(localized: "Your gateway takes this decision only in its web portal. Open the watch there to decide.")
-}
-
-/// What the card says when the change it showed no longer waits (the same
-/// words on Android).
-var watchInstructionsAlreadyDecided: String {
-    String(localized: "This change was already decided.")
-}
-
-var watchInstructionsSuperseded: String {
-    String(localized: "The agent asked for another change since. This is what waits now.")
 }
 
 /// The approve button's words: a passkey the gateway will ask for is named
@@ -86,12 +78,14 @@ extension AppStore {
 
 /// Reads a watch's instructions and decides a change waiting on it. Absent
 /// instructions (a watch no connected app keeps, or a gateway without them)
-/// leave the card empty and say nothing.
+/// leave the card empty and say nothing; ones that could not be read say so.
 @available(iOS 17.0, *)
 @MainActor
 @Observable
 final class WatchInstructionChangeController {
     private(set) var state: WatchInstructionsState?
+    /// Nothing is known yet, because the read failed.
+    private(set) var unread = false
     /// The gateway refused this app's decision as one only its portal takes.
     private(set) var portalOnly = false
     private(set) var deciding: WatchInstructionsDecision?
@@ -102,7 +96,7 @@ final class WatchInstructionChangeController {
     /// `decidable` is read from the store on every render, so a status that
     /// arrives after the page opened updates the card.
     func presentation(agentName: String, decidable: Bool, portalURL: URL?) -> WatchInstructionChangePresentation? {
-        guard let state else { return nil }
+        guard let state = state ?? (unread ? WatchInstructionsState(current: nil, change: nil) : nil) else { return nil }
         let presentation = WatchInstructionChangePresentation(
             agentName: agentName,
             state: state,
@@ -111,7 +105,8 @@ final class WatchInstructionChangeController {
             deciding: deciding,
             message: message,
             decided: decided,
-            portalURL: portalURL
+            portalURL: portalURL,
+            unread: unread
         )
         return presentation.isVisible ? presentation : nil
     }
@@ -127,13 +122,24 @@ final class WatchInstructionChangeController {
         do {
             let loaded = try await client.fetchInstructions(watchId: watchId)
             guard current == generation else { return }
+            if state?.change?.id != loaded.change?.id {
+                message = watchInstructionsMoved(from: state?.change?.id, to: loaded.change?.id)
+                if loaded.change != nil { decided = nil }
+            }
             state = loaded
+            unread = false
         } catch is CancellationError {
             return
         } catch {
+            guard current == generation, !Task.isCancelled else { return }
             // Nothing to decide on a watch the gateway keeps no instructions
             // for; any other failure leaves the last answer standing.
-            if current == generation, case GatewayClient.Error.notFound = error { state = nil }
+            if case GatewayClient.Error.notFound = error {
+                state = nil
+                unread = false
+            } else {
+                unread = state == nil
+            }
         }
     }
 
@@ -194,6 +200,7 @@ final class WatchInstructionChangeController {
 struct WatchInstructionChangeCard: View {
     let presentation: WatchInstructionChangePresentation
     var onDecide: (WatchInstructionsDecision) -> Void = { _ in }
+    var onRetry: () -> Void = {}
 
     var body: some View {
         if let change = presentation.state.change {
@@ -305,7 +312,17 @@ struct WatchInstructionChangeCard: View {
     /// After a decision, or a change that no longer waits: one line.
     @ViewBuilder
     private var settled: some View {
-        if let decided = presentation.decided {
+        if presentation.unread {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Label(String(localized: "The watch’s instructions could not be loaded."), systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(String(localized: "Try again"), action: onRetry)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("watch-instruction-change-retry")
+            }
+        } else if let decided = presentation.decided {
             Label(
                 decided == .approve
                     ? String(localized: "Approved. Firings now follow the new instructions.")
@@ -400,6 +417,11 @@ private struct WatchInstructionChangeHarness: View {
 @available(iOS 17.0, *)
 #Preview("Instruction change — failed") {
     WatchInstructionChangeHarness(presentation: PreviewMocks.watchInstructionChangeFailed)
+}
+
+@available(iOS 17.0, *)
+#Preview("Instruction change — could not be read") {
+    WatchInstructionChangeHarness(presentation: PreviewMocks.watchInstructionChangeUnread)
 }
 
 @available(iOS 17.0, *)

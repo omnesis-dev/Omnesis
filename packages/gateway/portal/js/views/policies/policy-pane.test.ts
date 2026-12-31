@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = vi.hoisted(() => ({ navigate: vi.fn() }));
 
+const signals = vi.hoisted(() => ({ emit: (_topic: string | null) => {} }));
+vi.mock("../../lib/portal-signals.js", async (importOriginal) =>
+  (await import("../../lib/portal-signals-fake.js")).mockPortalSignals(await importOriginal(), signals));
+
 const api = vi.hoisted(() => ({
   forkPrivacyPolicy: vi.fn(),
   getAccessOverview: vi.fn(),
@@ -110,6 +114,63 @@ describe("PrivacyPolicyPane", () => {
     await act(async () => { render(h(PrivacyPolicyPane, { policyId: DEFAULT_ID }), host); });
     await settle();
     expect(host.querySelector("textarea")?.getAttribute("data-wrap")).toBe("true");
+  });
+
+  const changed = { ...current, policy: "# Current\n\nShare nothing.\n", revision: "c".repeat(64), generation: 4 };
+  async function policyChangedElsewhere() {
+    api.getNamedPrivacyPolicy.mockResolvedValue({ ...changed, familyId: DEFAULT_ID, familyName: "Default policy" });
+    await act(async () => { signals.emit("access"); });
+    await settle();
+  }
+
+  it("shows the version saved elsewhere while the policy is only being read", async () => {
+    await act(async () => { render(h(PrivacyPolicyPane, { policyId: DEFAULT_ID }), host); });
+    await settle();
+    await policyChangedElsewhere();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe(changed.policy);
+    expect(host.querySelector(".privacy-banner")).toBeNull();
+    expect(api.getNamedPrivacyPolicyHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a draft when the policy is saved elsewhere, and closes a review made against the old version", async () => {
+    await act(async () => { render(h(PrivacyPolicyPane, { policyId: DEFAULT_ID }), host); });
+    await settle();
+    const editor = host.querySelector("textarea") as HTMLTextAreaElement;
+    editor.value = "# Current\n\nMy draft.\n";
+    await act(async () => { editor.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await act(async () => { button("Review and save").click(); });
+    await settle();
+    expect(document.body.textContent).toContain("Affected access");
+    await policyChangedElsewhere();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toContain("My draft.");
+    expect(host.textContent).toContain("The policy changed elsewhere.");
+    expect(document.body.textContent).not.toContain("Affected access");
+  });
+
+  it("tries again to read a policy, its history and its use", async () => {
+    const retry = async () => {
+      await act(async () => { button("Try again").click(); });
+      await settle();
+    };
+    api.getNamedPrivacyPolicy.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { render(h(PrivacyPolicyPane, { policyId: DEFAULT_ID }), host); });
+    await settle();
+    api.getNamedPrivacyPolicyHistory.mockRejectedValueOnce(new Error("history offline"));
+    await retry();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe(current.policy);
+    expect(host.textContent).toContain("history offline");
+    await retry();
+    expect(host.textContent).not.toContain("history offline");
+
+    const editor = host.querySelector("textarea") as HTMLTextAreaElement;
+    editor.value += "\nMore.\n";
+    await act(async () => { editor.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    api.getAccessOverview.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { button("Review and save").click(); });
+    await settle();
+    expect(button("Save policy").disabled).toBe(true);
+    await retry();
+    expect(button("Save policy").disabled).toBe(false);
   });
 
   it("does not interpret credential clauses outside the editable Markdown", async () => {

@@ -90,6 +90,9 @@ struct PrivacyPolicyScreen: View {
             guard previewEditing == nil else { return }
             await load()
         }
+        .rereadsWhileShown(enabled: previewEditing == nil && model.document != nil && !editorShown) {
+            await model.load(store.privacy, quiet: true)
+        }
         .sheet(isPresented: $editorShown) {
             PrivacyPolicyEditorSheet(model: model).omnesisColorScheme()
         }

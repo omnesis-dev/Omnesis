@@ -11,7 +11,9 @@ import {
   denyPrivacyApproval,
   getPrivacyApproval,
 } from "../../api.js";
+import { LoadFailure } from "../../components/load-failure.js";
 import { Loading } from "../../components/loading.js";
+import { usePortalSignal, useSignalFallback } from "../../lib/portal-signals.js";
 import { navigate } from "../../lib/router.js";
 import {
   errorMessage,
@@ -264,7 +266,7 @@ export function PrivacyApprovalRoute({ approvalId }) {
   const [resolution, setResolution] = useState(null);
   const generation = useRef(0);
 
-  useEffect(() => {
+  function load() {
     const current = ++generation.current;
     setApproval(null);
     setResolution(null);
@@ -284,14 +286,35 @@ export function PrivacyApprovalRoute({ approvalId }) {
       .finally(() => {
         if (generation.current === current) setLoading(false);
       });
-    return () => {
-      if (generation.current === current) generation.current += 1;
-    };
+  }
+
+  useEffect(() => {
+    load();
+    return () => { generation.current += 1; };
   }, [approvalId]);
+
+  // The answer can be decided on a phone, in another tab or by the owner's hook
+  // while it is read here. Its text never changes; only what may be done with it.
+  async function refresh() {
+    const current = generation.current;
+    try {
+      const detail = privacyApprovalDocument(await getPrivacyApproval(approvalId));
+      if (generation.current !== current || !detail) return;
+      setApproval(detail);
+      if (detail.status !== "pending") setError(null);
+    } catch (err) {
+      if (generation.current !== current || err?.status !== 404) return;
+      setApproval(null);
+      setError(errorMessage(err));
+    }
+  }
+  const waiting = !busy && approval?.status === "pending";
+  usePortalSignal("answers", refresh, { enabled: waiting });
+  useSignalFallback(refresh, { enabled: waiting });
 
   async function resolve(action) {
     if (busy) return;
-    const current = generation.current;
+    const current = ++generation.current;
     setBusy(action);
     setError(null);
     try {
@@ -348,7 +371,7 @@ export function PrivacyApprovalRoute({ approvalId }) {
           </div>`
         : null}
       ${!loading && !resolution && !approval && error
-        ? html`<div class="privacy-banner error" role="alert">${t("access.audit.activity.loadReviewFailed", { error })}</div>`
+        ? html`<${LoadFailure} message=${t("access.audit.activity.loadReviewFailed", { error })} onRetry=${load} />`
         : null}
     </div>
   `;

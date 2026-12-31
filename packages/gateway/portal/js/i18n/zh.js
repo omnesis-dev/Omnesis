@@ -95,6 +95,8 @@ export const zh = {
   "watches.instructions.changeLede": "提出时间：{when}。在你批准之前，触发时仍使用当前指令。",
   "watches.instructions.changeTitle": "{agent} 想更改此 Watch 触发时的处理方式",
   "watches.instructions.decideFailed": "无法保存你的决定。",
+  "watches.instructions.superseded": "agent 此后又请求了另一项更改。这是当前等待处理的内容。",
+  "watches.instructions.alreadyDecided": "此更改已处理过。",
   "watches.instructions.loadFailed": "无法加载此 Watch 的指令。",
   "watches.estimate.rarely": "很少：按近期历史，它不会触发。",
   "watches.needsApproval.short": "需要批准",

@@ -30,6 +30,7 @@ import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.GroupedSwitch
 import dev.omnesis.android.ui.common.GroupedTextField
+import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.PageHeader
 import dev.omnesis.android.ui.common.PickRow
 import dev.omnesis.android.ui.common.StatusLine
@@ -51,7 +52,7 @@ import dev.omnesis.android.ui.settings.gateway.WaitingRow
 @Composable
 internal fun AccessConnectionScreen(
     state: AccessConnectionState, actions: AccessConnectionActions, onClose: () -> Unit,
-    now: Long = System.currentTimeMillis(), removing: Boolean = false,
+    now: Long = System.currentTimeMillis(), removing: Boolean = false, onOpenPolicy: (familyId: String, name: String?) -> Unit = { _, _ -> },
 ) {
     val detail = state.detail(now)
     val back = when (state.page) {
@@ -70,7 +71,7 @@ internal fun AccessConnectionScreen(
         return
     }
     when (state.page) {
-        AccessConnectionState.Page.DETAIL -> ConnectionPage(state, detail, actions, leave, now, removing)
+        AccessConnectionState.Page.DETAIL -> ConnectionPage(state, detail, actions, leave, now, removing, onOpenPolicy)
         AccessConnectionState.Page.RENAME -> RenameConnectionPage(state, detail, actions, leave)
         AccessConnectionState.Page.MOVE -> MoveConnectionPage(state, detail, actions, leave)
         AccessConnectionState.Page.HOST -> AccessHostPage(state, detail, actions, leave, now)
@@ -89,6 +90,7 @@ internal fun AccessProblemGroup(problem: AccessWords?) {
 @Composable
 private fun ConnectionPage(
     state: AccessConnectionState, detail: AccessConnectionDetail, actions: AccessConnectionActions, back: () -> Unit, now: Long, startRemoving: Boolean,
+    openPolicy: (familyId: String, name: String?) -> Unit,
 ) {
     var removing by remember { mutableStateOf(startRemoving) }
     GatewaySettingsPage(stringResource(R.string.access_auth_review_row_connection), back) {
@@ -102,7 +104,7 @@ private fun ConnectionPage(
         }
         if (state.busy) GroupedSection { WaitingRow(stringResource(R.string.access_state_saving)) }
         AccessProblemGroup(state.problem)
-        ConnectionLevel(state, detail) { actions.show(AccessConnectionState.Page.MOVE) }
+        ConnectionLevel(state, detail, openPolicy) { actions.show(AccessConnectionState.Page.MOVE) }
         ConnectionFacts(detail, now)
         ConnectionActions(state, detail, actions) { removing = true }
     }
@@ -113,7 +115,9 @@ private fun ConnectionPage(
 }
 
 @Composable
-private fun ConnectionLevel(state: AccessConnectionState, detail: AccessConnectionDetail, change: () -> Unit) {
+private fun ConnectionLevel(
+    state: AccessConnectionState, detail: AccessConnectionDetail, openPolicy: (familyId: String, name: String?) -> Unit, change: () -> Unit,
+) {
     val move = stringResource(R.string.access_conn_move_title)
     GroupedSection(stringResource(R.string.access_connect_level_heading)) {
         GroupedRow(
@@ -125,8 +129,15 @@ private fun ConnectionLevel(state: AccessConnectionState, detail: AccessConnecti
                 }
             }),
         )
+        reviewingPolicy(detail.grant.rules)?.let { family ->
+            val name = state.overview.policyFamilies.firstOrNull { it.id == family }?.name
+            LinkRow(stringResource(R.string.policy_title), name) { openPolicy(family, name) }
+        }
     }
 }
+
+/** The policy family that reviews what a connection with these [rules] is answered, or null when none does. */
+internal fun reviewingPolicy(rules: List<AccessGrantRule>): String? = rules.firstNotNullOfOrNull { it.release?.policyFamilyId }
 
 @Composable
 private fun ConnectionFacts(detail: AccessConnectionDetail, now: Long) = GroupedSection(stringResource(R.string.access_auth_review_row_connection)) {

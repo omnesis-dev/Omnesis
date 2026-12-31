@@ -14,6 +14,7 @@ struct PrivacyPolicyEditorSheet: View {
     /// Whether the owner chose to edit the whole text rather than a section at a time.
     @State var asText = false
 
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var reviewing = false
     @State private var confirmingDiscard = false
@@ -33,6 +34,8 @@ struct PrivacyPolicyEditorSheet: View {
                     wholeText(readable: policy.rows != nil)
                 }
             }
+            // Not under a review: what is saved is what the owner compared, and the gateway refuses it over a newer text.
+            .rereadsWhileShown(enabled: !reviewing) { await model.load(store.privacy, quiet: true) }
             .navigationTitle(String(localized: "Edit policy"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

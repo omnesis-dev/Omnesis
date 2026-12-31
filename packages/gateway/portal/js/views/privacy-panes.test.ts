@@ -61,6 +61,8 @@ import { AuditTimeline } from "./audit/timeline.js";
 import { PrivacyView } from "./privacy.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { PrivacyExchangeDetailRoute } from "./audit/exchange-detail.js";
+// @ts-expect-error — portal is plain JS without sibling declarations.
+import { PrivacyApprovalRoute } from "./audit/activity.js";
 
 const CONVERSATION_ID = "conversation-invented";
 
@@ -200,6 +202,47 @@ describe("Privacy panes, mounted", () => {
     // The pinned exchange is not also listed below it.
     expect(rows[0]?.textContent).toContain("week 2");
     expect(text()).toContain("One answer is waiting for you");
+  });
+
+  const decisionButtons = () => [...host.querySelectorAll("button")]
+    .filter((node) => /^(Approve|Deny|Share|Don.t share)/.test(node.textContent?.trim() ?? ""));
+  const heldApproval = {
+    ...pendingExchange(1),
+    ...pendingExchange(1).approval,
+    conversationId: CONVERSATION_ID,
+    candidateAnswer: "Thursday at 15:00 is free.",
+  };
+
+  test("an open review loses its buttons once the answer is decided elsewhere", async () => {
+    vi.mocked(getPrivacyApproval).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { render(h(PrivacyApprovalRoute, { approvalId: "approval-1" }), host); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    vi.mocked(getPrivacyApproval).mockResolvedValue({ approval: heldApproval });
+    await act(async () => { host.querySelector<HTMLButtonElement>(".portal-load-failure button")!.click(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(host.querySelector(".privacy-review-card")).not.toBeNull();
+
+    // A read that fails keeps the review; the gateway checks the decision anyway.
+    vi.mocked(getPrivacyApproval).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { signals.emit("answers"); });
+    expect(host.querySelector(".privacy-review-card")).not.toBeNull();
+
+    vi.mocked(getPrivacyApproval).mockResolvedValue({ approval: { ...heldApproval, status: "released" } });
+    await act(async () => { signals.emit("answers"); });
+    expect(host.querySelector(".privacy-review-card")).toBeNull();
+    expect(text()).toContain("This review is already decided.");
+  });
+
+  test("an open exchange follows the decision on its held answer", async () => {
+    await mountDetail([pendingExchange(1)], "task-pending-1");
+    expect(decisionButtons().length).toBeGreaterThan(0);
+    vi.mocked(listPrivacyExchanges).mockResolvedValue({ exchanges: [{ ...sharedExchange(1), taskId: "task-pending-1" }] });
+    await act(async () => { signals.emit("answers"); });
+    await act(async () => {});
+    expect(decisionButtons()).toEqual([]);
+    const reads = vi.mocked(listPrivacyExchanges).mock.calls.length;
+    await act(async () => { signals.emit("answers"); });
+    expect(listPrivacyExchanges).toHaveBeenCalledTimes(reads);
   });
 
   test("a held answer signalled by the gateway is pinned without a reload or a loading state", async () => {

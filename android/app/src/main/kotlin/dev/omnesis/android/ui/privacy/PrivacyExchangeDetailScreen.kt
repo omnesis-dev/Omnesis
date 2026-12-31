@@ -56,6 +56,7 @@ import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.PrivacyExchangePresentation
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.ListPagingFooter
+import dev.omnesis.android.ui.common.RereadWhileShown
 import dev.omnesis.android.ui.common.rememberPrependPagingAnchor
 import kotlinx.coroutines.delay
 
@@ -107,6 +108,7 @@ fun PrivacyExchangeDetailScreen(
             )
         }
     }
+    RereadWhileShown(!needsPolling && shown.any(::privacyExchangeIsHeld)) { vm.refreshRunningExchange() }
     // The running answer's transcript, followed while the screen is in front.
     // It adds to the re-read above and never replaces it: a gateway with no
     // feed to offer leaves that re-read as the only source.
@@ -402,6 +404,7 @@ fun PrivacyApprovalScreen(
             kotlinx.coroutines.awaitCancellation()
         }
     }
+    RereadWhileShown(state.detail?.status == "pending" && state.resolution == null) { vm.reread() }
     PrivacyApprovalContent(
         state = state,
         onBack = onBack,
