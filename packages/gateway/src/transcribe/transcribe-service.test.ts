@@ -568,6 +568,11 @@ describe("TranscribeService", () => {
       reason: "No transcriber model is assigned.",
     });
     expect(readinessOf(localUnavailable)).toEqual({ runnable: false, reason: "not installed" });
+    const removed = { reason: 'Unknown backend "acme"', reasonCode: "service_removed" } as const;
+    expect(readinessOf({ role: "transcriber", kind: "unresolved", ...removed })).toEqual({
+      runnable: false,
+      ...removed,
+    });
     expect(readinessOf(httpAssignment)).toMatchObject({ runnable: false });
     expect(
       readinessOf({ ...httpAssignment, available: false, reason: "connect ECONNREFUSED" }),

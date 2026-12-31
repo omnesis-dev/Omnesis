@@ -86,7 +86,8 @@ final class DesktopAPI: @unchecked Sendable {
         _ method: String,
         _ path: String,
         body: [String: Any]? = nil,
-        expectedRevision: String? = nil
+        expectedRevision: String? = nil,
+        timeout: TimeInterval = 70
     ) async throws
         -> T {
         var request = try authorizedRequest(path, method: method)
@@ -96,7 +97,7 @@ final class DesktopAPI: @unchecked Sendable {
             }
             request.setValue("\"\(expectedRevision)\"", forHTTPHeaderField: "If-Match")
         }
-        request.timeoutInterval = 70
+        request.timeoutInterval = timeout
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -247,6 +248,12 @@ struct DesktopDevice: Decodable, Identifiable {
     let pairedAt: Double?
     let revokedAt: Double?
     let needsPairing: Bool?
+    let capabilities: Capabilities?
+
+    struct Capabilities: Decodable {
+        /// Whether its collector applies settings chosen while a source is added. An older one does not say.
+        let sourceSettings: Bool?
+    }
 }
 
 struct DesktopDescriptor: Decodable, Equatable, Identifiable {
@@ -273,6 +280,8 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     /// Setup sends lists as strings. The selected collector's setting of the same name
     /// records the list shape without adding advanced fields to the setup form.
     let settings: [Setting]?
+    /// The settings Omnesis keeps for a source of this kind.
+    let frameworkSettings: [Setting]?
 
     struct Setting: Decodable, Equatable {
         let name: String
@@ -280,10 +289,24 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
         let separator: String?
         let of: Element?
         let maxLength: Int?
+        /// Everything a form needs to ask for it.
+        let field: SourceSettingField
 
         struct Element: Decodable, Equatable {
             let kind: String
             let mustExist: String?
+        }
+
+        private enum CodingKeys: String, CodingKey { case name, kind, separator, of, maxLength }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            kind = try container.decode(String.self, forKey: .kind)
+            separator = try container.decodeIfPresent(String.self, forKey: .separator)
+            of = try container.decodeIfPresent(Element.self, forKey: .of)
+            maxLength = try container.decodeIfPresent(Int.self, forKey: .maxLength)
+            field = try SourceSettingField(from: decoder)
         }
     }
 

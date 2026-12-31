@@ -97,7 +97,7 @@ struct DesktopCheckboxStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Toggle(configuration).toggleStyle(.checkbox).labelsHidden()
+            Toggle(configuration).toggleStyle(.checkbox).tint(DesktopTheme.controlFill).labelsHidden()
                 .overlay {
                     if !configuration.isOn {
                         RoundedRectangle(cornerRadius: 4).strokeBorder(DesktopTheme.decorative)
@@ -116,5 +116,17 @@ struct DesktopCheckboxStyle: ToggleStyle {
 extension ToggleStyle where Self == DesktopCheckboxStyle {
     static var desktopCheckbox: DesktopCheckboxStyle {
         DesktopCheckboxStyle()
+    }
+}
+
+extension View {
+    /// One of a few choices side by side, drawn by the system in a fill its white words are readable on.
+    func desktopSegments() -> some View {
+        pickerStyle(.segmented).tint(DesktopTheme.controlFill)
+    }
+
+    /// The system's switch, in a fill its white knob stands out from.
+    func desktopSwitch() -> some View {
+        toggleStyle(.switch).tint(DesktopTheme.controlFill)
     }
 }

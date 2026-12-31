@@ -331,9 +331,13 @@ struct PrivacyExchangeLoadArbiter {
     }
 }
 
+private func privacyIsDrafting(_ exchange: PrivacyExchangePresentation) -> Bool {
+    privacyExchangeNeedsPolling(exchange) && privacyDisplayedAnswer(exchange) == nil
+}
+
 public func privacyDraftActorLabel(_ exchange: PrivacyExchangePresentation) -> String {
     if privacyAnswerGenerationFailed(exchange) { return "Omnesis could not draft an answer" }
-    return privacyExchangeNeedsPolling(exchange) && privacyDisplayedAnswer(exchange) == nil
+    return privacyIsDrafting(exchange)
         ? "Omnesis is drafting an answer"
         : "Omnesis drafted an answer"
 }
@@ -427,7 +431,9 @@ public func privacyExchangeDecisionCopy(_ exchange: PrivacyExchangePresentation)
     case .needsReview:
         return "Omnesis is holding this answer until you decide. Nothing has been shared."
     case .checking:
-        return "Omnesis is still checking this answer. Nothing has been shared."
+        return privacyIsDrafting(exchange)
+            ? "The privacy check starts once the answer is written. Nothing has been shared."
+            : "Omnesis is still checking this answer. Nothing has been shared."
     case .failed:
         if privacyReviewUnavailable(exchange.review?.fallbackCause) {
             return "Omnesis could not verify this automatically. Nothing was shared."

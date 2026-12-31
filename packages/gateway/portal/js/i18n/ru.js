@@ -133,6 +133,7 @@ export const ru = {
   "audit.timeline.stalled": "Не удалось полностью загрузить старую активность. Обновите страницу и попробуйте снова.",
   "audit.timeline.filterLabel": "Фильтр аудита по «{label}»: {selected}",
   "audit.timeline.loadError": "Ошибка загрузки ({label}): {error}",
+  "audit.timeline.waitingError": "Не удалось загрузить ответы, ожидающие вашего решения: {error}",
   "audit.timeline.directLimit": "История Direct ограничена последними сеансами: {limit}. Хронология показывает активность новее {date}.",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "Один Watch",

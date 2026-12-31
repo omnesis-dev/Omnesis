@@ -14,6 +14,7 @@ import {
   OlderPictures,
 } from "./ai-older-pictures.js";
 import { pendingText, waitingWork, type PendingWork } from "./ai-pending.js";
+import { modelReason } from "./ai-reason.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -32,6 +33,7 @@ const imageSearch = z.looseObject({
   failed: z.number().default(0),
   bytes: z.number().default(0),
   reason: z.string().nullish(),
+  reasonCode: z.string().nullish(),
   model: z.string().nullish(),
   /** Who receives the small copies, when the model runs outside the library's computer. */
   recipient: z.string().nullish(),
@@ -188,7 +190,7 @@ export class ImageSearch extends Model {
           name: "image-search-state",
           kind: "attention",
           title: "Pictures can’t be found by what they show right now",
-          message: state.reason ?? "The chosen model isn’t responding.",
+          message: modelReason(state) ?? "The chosen model isn’t responding.",
         },
         pendingText(this.#app, pending),
       );

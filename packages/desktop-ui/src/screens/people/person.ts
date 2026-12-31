@@ -13,7 +13,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { compareRoles, roleLabel, typeLabel } from "../library/document-facts.js";
 import { annotationDetail } from "../library/document-inspector.js";
-import { failureCard } from "../library/failure-card.js";
+import { failureCard, unavailableCard } from "../library/failure-card.js";
 import { openDocument, openPerson } from "../links.js";
 import { OwnerChooserScreen } from "../owner-question.js";
 import { itemTitle } from "../library/item-title.js";
@@ -36,6 +36,8 @@ import type { Chip, Span, SymbolName } from "../../protocol/shapes.js";
 import type { Annotation } from "../library/document-content.js";
 import type { PagedSearch } from "./paged-search.js";
 
+const GONE =
+  "This person is no longer in your library. They may have been removed or merged. Look for them again in People.";
 const ALIASES = 16;
 const AVATAR = 56;
 const OTHERS = 3;
@@ -102,6 +104,8 @@ export class PersonScreen extends Screen {
   readonly #ruleFailures = new Map<string, string>();
   #person: PersonRecord | undefined;
   #failure: string | undefined;
+  /** The library has no such person, which asking again would not change. */
+  #gone = false;
   #developer = false;
   #allAliases = false;
   #source: string | undefined;
@@ -139,11 +143,11 @@ export class PersonScreen extends Screen {
       if (this.disposed) return;
       this.#person = person;
       this.#failure = undefined;
+      this.#gone = false;
     } catch (error) {
       if (isAbort(error) || this.disposed) return;
-      this.#failure = isRefusal(error, 404)
-        ? "This person is no longer in your library."
-        : plainFailure(error, "This person could not be loaded.");
+      this.#gone = isRefusal(error, 404);
+      this.#failure = plainFailure(error, "This person could not be loaded.");
     }
     this.changed();
   }
@@ -238,12 +242,14 @@ export class PersonScreen extends Screen {
       return ui.page(
         { title: this.known || "Person", width: "wide" },
         this.known && ui.icon({ key: "avatar", icon: avatar(this.known), size: AVATAR }),
-        this.#failure
-          ? failureCard("person-failed", this.#failure, {
-              name: "person-retry",
-              again: () => void this.#load(),
-            })
-          : ui.skeleton({ key: "loading", shape: "rows", count: 8 }),
+        this.#gone
+          ? unavailableCard("person-gone", GONE, () => this.#app.nav.leave(this))
+          : this.#failure
+            ? failureCard("person-failed", this.#failure, {
+                name: "person-retry",
+                again: () => void this.#load(),
+              })
+            : ui.skeleton({ key: "loading", shape: "rows", count: 8 }),
       );
     }
     return ui.page(

@@ -26,7 +26,7 @@ class SilentLibrary extends Error {
   }
 }
 /** What the paired transport answers in the library's place when it cannot reach it. */
-const UNREACHED = new Set([502, 503, 504]);
+export const UNREACHED = new Set([502, 503, 504]);
 
 /** The authenticated request stays on the independently approved, TLS-pinned paired transport. */
 export async function readDesktopRemoteProtection(

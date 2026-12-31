@@ -46,6 +46,7 @@ enum DesktopGalleryAccess {
 
     nonisolated static func assistant(
         _ signIn: SignIn = .active,
+        id: String = "c1",
         client: String = "claude-code",
         clientId: String = "client-0",
         used: Int64? = nil
@@ -53,10 +54,11 @@ enum DesktopGalleryAccess {
         -> String {
         let revoked = signIn == .revoked ? "\(millis(-3600))" : "null"
         let state = signIn == .unknown ? "" : #""kind":"interactive","oauthClientId":"\#(clientId)","expiresAt":null,"#
+            + #""status":"\#(signIn == .pending ? "pending" : "active")","#
         return #"""
-        {"id":"c1","name":"Desk helper","kind":"interactive","revokedAt":null,"grants":[{"id":"c1","name":"Desk helper","revision":1,
+        {"id":"\#(id)","name":"Desk helper","kind":"interactive","revokedAt":null,"grants":[{"id":"\#(id)","name":"Desk helper","revision":1,
           "rules":\#(rules()),"levelId":"everyday","expiresAt":null,"revokedAt":null,"credentials":[{"id":"s1","label":"\#(client)",
-          \#(state)"status":"\#(signIn == .pending ? "pending" : "active")","revokedAt":\#(revoked),
+          \#(state)"revokedAt":\#(revoked),
           "lastUsedAt":\#(used.map(String.init) ?? "null"),"clientName":"\#(client)","createdAt":\#(millis(-86400))}]}]}
         """#
     }

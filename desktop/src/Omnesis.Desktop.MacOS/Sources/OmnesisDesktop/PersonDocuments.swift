@@ -30,6 +30,7 @@ struct DesktopPersonDocumentsSection: View {
     let loaded: Bool
     let hasMore: Bool
     var loadingMore = false
+    var failure: String?
     let open: (DesktopPersonDocument) -> Void
     let openPerson: (String, String) -> Void
     let loadMore: () -> Void
@@ -44,10 +45,13 @@ struct DesktopPersonDocumentsSection: View {
     }
 
     var body: some View {
+        let documents = kept
         let shown = documents.filter { filter.matches($0, sourceType: sourceType) }
         DesktopSection(title: title(shown.count)) {
             if documents.isEmpty {
-                if loaded {
+                if let failure {
+                    tryAgain(failure)
+                } else if loaded {
                     Text(person.isSelf ? "No documents mention you yet." : "No documents mention \(person.canonicalName) yet.")
                         .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 } else {
@@ -73,7 +77,9 @@ struct DesktopPersonDocumentsSection: View {
                         shown.compactMap { document in document.preview.map { (document.id, $0) } }, uniquingKeysWith: { first, _ in first }
                     )))
                 }
-                if hasMore {
+                if let failure {
+                    tryAgain(failure)
+                } else if hasMore {
                     Group {
                         if loadingMore {
                             DesktopLoadingRows(count: 2)
@@ -97,7 +103,17 @@ struct DesktopPersonDocumentsSection: View {
 
     @State private var footer: FooterPosition = .unknown
 
+    private var kept: [DesktopPersonDocument] {
+        documents.filter { !store.deletedDocuments.contains($0.id) }
+    }
+
+    private func tryAgain(_ failure: String) -> some View {
+        DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: loadMore)
+            .accessibilityIdentifier("person-documents-failure")
+    }
+
     private func title(_ shown: Int) -> String {
+        let documents = kept
         guard !documents.isEmpty else { return "Documents" }
         if filter == DesktopPersonDocumentFilter() { return "Documents (\(documents.count.formatted())\(hasMore ? "+" : ""))" }
         return "Documents (\(shown.formatted()) of \(documents.count.formatted())\(hasMore ? "+" : ""))"

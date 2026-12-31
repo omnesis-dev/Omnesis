@@ -30,6 +30,7 @@ import { randomUUID } from "node:crypto";
 
 import { assertNever, createLogger, type Logger } from "@omnesis/core";
 import {
+  validateWatch,
   watchDslSchema,
   type LoopBacktest,
   type Ontology,
@@ -39,6 +40,7 @@ import {
 } from "@omnesis/watch";
 import { ANCHOR_UNMINTED_NOTE, holdUnarmed, isUnarmedNote } from "./health.js";
 import { wakesAnAgent, type WakeBindings, type WakeTarget } from "./anchors.js";
+import { watchSurfaceReading } from "./surface.js";
 import type { CompileObserver } from "./compile-live.js";
 import type { WatchCompileRequester } from "./compile-run.js";
 import type { InFlightRequests } from "./in-flight-requests.js";
@@ -669,9 +671,10 @@ async function authorOneWatch(
     return armInstalled(deps, already, input);
   }
 
+  const ontology = await deps.ontology();
   const result = await compile({
     request: input.request,
-    ontology: await deps.ontology(),
+    ontology,
     authoredBy: input.authoredBy,
     ...requesterOf(input.delivery),
     ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
@@ -696,6 +699,14 @@ async function authorOneWatch(
   // Parsed after the block is written, so a delivery the DSL would refuse is a
   // refusal rather than a watch stored in a shape the runtime cannot read.
   const parsed = watchDslSchema.parse(document);
+  // What the compiled document reads of the ontology it was compiled against,
+  // recorded with it. The install's shape can grow before the first pass, and
+  // with nothing on record that pass would hold the watch as unproven rather
+  // than re-stamp it, though nothing it reads had moved.
+  const reading = watchSurfaceReading(document, ontology);
+  const surface = validateWatch(document, reading).valid
+    ? { digest: reading.digest(), entries: reading.surfaceEntries() }
+    : undefined;
   const fromSeq = deps.journal.head();
   const stored: StoredWatch = {
     id: input.replaces ?? input.watchId ?? randomUUID(),
@@ -705,7 +716,7 @@ async function authorOneWatch(
     addedAt: input.requestedAt ?? new Date().toISOString(),
     fromSeq,
     note: null,
-    referenceDigest: null,
+    referenceDigest: surface?.digest ?? null,
     compileRunId: result.compileRunId,
     requestKey: input.requestKey ?? null,
   };
@@ -717,7 +728,7 @@ async function authorOneWatch(
     const installed = await deps.writes.run(() => {
       if (deps.enabled && !deps.enabled()) return Promise.resolve(false);
       if (input.replaces !== undefined) deps.forget(input.replaces);
-      deps.definitions.put(stored);
+      deps.definitions.put(stored, surface);
       return Promise.resolve(true);
     });
     if (!installed)

@@ -86,8 +86,11 @@ import dev.omnesis.android.transport.dto.AgentTrailEventPerson
 import dev.omnesis.android.transport.dto.AgentTrailEventRelated
 import dev.omnesis.android.transport.dto.AgentTrailRecord
 import dev.omnesis.android.transport.dto.AgentTrailRecordKeyField
+import dev.omnesis.android.transport.phoneTime
 import dev.omnesis.android.ui.document.rememberDocumentPictures
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -217,7 +220,6 @@ object TrailTimelineFormat {
 
     private val weekday = DateTimeFormatter.ofPattern("EEE", Locale.US)
     private val mdy = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
-    private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
 
     /** YYYY-MM-DD prefix used to detect day boundaries between consecutive events. */
     fun dayKey(iso: String?): String = iso?.take(10) ?: ""
@@ -228,10 +230,10 @@ object TrailTimelineFormat {
         return "${weekday.format(dt)} · ${mdy.format(dt)}".uppercase(Locale.US)
     }
 
-    /** "10:08" 24-hour time label. Empty when unparseable. */
+    /** "10:08" or "10:08 AM", as the phone writes times. Empty when unparseable. */
     fun timeLabel(iso: String?): String {
         val dt = parse(iso) ?: return ""
-        return time.format(dt)
+        return phoneTime(dt.toInstant())
     }
 
     /** Verb phrase for a related-edge `linkType`, direction-aware. Another type is said in its own words. */
@@ -277,9 +279,10 @@ object TrailTimelineFormat {
         else -> "involves"
     }
 
-    private fun parse(iso: String?): OffsetDateTime? {
+    /** The moment in the phone's own time zone. */
+    private fun parse(iso: String?): ZonedDateTime? {
         if (iso.isNullOrBlank()) return null
-        return runCatching { OffsetDateTime.parse(iso) }.getOrNull()
+        return runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
     }
 }
 

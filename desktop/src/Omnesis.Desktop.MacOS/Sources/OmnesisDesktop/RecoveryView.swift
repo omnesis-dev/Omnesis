@@ -185,13 +185,24 @@ struct DesktopRecoveryView: View {
                         .accessibilityIdentifier("recovery-protection-code")
                 }
                 DesktopRowSeparator()
-                DesktopChecklistRow(kind: keptSeparately ? .ready : .attention, title: "3. Keep them apart") {
+                DesktopChecklistRow(
+                    kind: keptSeparately ? .ready : .attention, title: "3. Keep them apart",
+                    detail: "Whoever has both can open your backups."
+                ) {
                     Toggle("I keep the code apart from the file", isOn: $keptSeparately).toggleStyle(.desktopCheckbox)
                 }
             }
-            HStack {
-                Text("Your current key stays in place until you confirm.")
+            if fileSaved || codeSaved {
+                Text("What you saved works only once you confirm. If you leave this page first, delete those files.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("recovery-unconfirmed")
+            }
+            HStack {
+                if store.recoveryStatus?.hasEnvelope == true {
+                    Text("Your current key stays in place until you confirm.")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
                 Spacer()
                 Button(working("commit", "Confirm", "Saving…")) {
                     guard !store.busy else { return }

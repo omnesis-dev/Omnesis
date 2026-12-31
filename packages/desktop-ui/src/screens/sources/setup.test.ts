@@ -233,7 +233,7 @@ describe("a source on a computer", () => {
     await open("notes");
     expect(ui.get("source-setup-continue").props.title).toBe("Connect");
     await ui.act("source-setup-continue");
-    expect(ui.get("source-param-folder").props.error).toBe("Enter folder.");
+    expect(ui.get("source-param-folder").props.error).toBe("Enter the folder.");
     ui.results.set("pickFolder", ["/home/maya/Notes"]);
     await ui.act("source-param-folder-browse");
     await ui.act("source-setup-continue");
@@ -998,10 +998,10 @@ describe("a source with accounts", () => {
     await ui.act("source-credentials-id", "change", "wrong");
     await ui.act("source-credentials-connect");
     expect(ui.get("source-credentials-id").props.error).toBe(
-      "This doesn’t look like the Client ID. Looks like id-1234. Copy it again.",
+      "This doesn’t look like the client ID. Looks like id-1234. Copy it again.",
     );
     expect(ui.text()).toContain("Omnesis keeps them on this computer.");
-    expect(ui.get("source-credentials-secret").props.error).toBe("Enter the Client secret.");
+    expect(ui.get("source-credentials-secret").props.error).toBe("Enter the client secret.");
     await ui.act("source-credentials-id", "change", "id-1");
     await ui.act("source-credentials-secret", "change", "invented");
     await ui.act("source-credentials-connect");
@@ -1011,6 +1011,27 @@ describe("a source with accounts", () => {
     });
     await flow.say({ state: "completed", resolvedAccountId: "maya@example.com" });
     expect(added()).toHaveLength(1);
+  });
+
+  it("leads to Settings when the provider needs an address the library does not have", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          required: true,
+          fields: [{ name: "origin", label: "Origin", default: "{gatewayOrigin}" }],
+          wizard: GUIDE,
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", { items: [{ fileKey: "example", configured: false }] });
+    library.on("GET", "/admin/config", { config: {} });
+    library.on("GET", "/admin/cloud-relay", { account: { linked: false } });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.get("source-setup-error").props.message).toContain("Connect your Omnesis account");
+    await ui.act("source-recovery-settings");
+    expect(ui.page.props.title).toBe("Settings");
   });
 
   it("lets the owner choose the domain a provider sends the browser back to", async () => {

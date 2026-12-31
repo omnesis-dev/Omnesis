@@ -136,7 +136,11 @@ struct DesktopPrivacyPoliciesView: View {
             Text("The policy leaves the library. Its version history and past audit records are kept.")
         }
         .task(id: [store.apiContextEpoch, readAttempt]) {
-            if let context = store.apiContext { await model.load(context: context) }
+            guard let context = store.apiContext else { return }
+            while !Task.isCancelled, context.isCurrent {
+                await model.load(context: context)
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
         }
     }
 

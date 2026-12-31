@@ -54,7 +54,7 @@ struct DesktopInstallationReporting: View {
                             Toggle("Share installation reports", isOn: Binding(
                                 get: { status.enabled }, set: { save($0) }
                             ))
-                            .toggleStyle(.switch)
+                            .desktopSwitch()
                             .accessibilityIdentifier("reports-toggle")
                         }
                     }

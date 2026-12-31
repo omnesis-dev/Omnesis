@@ -626,8 +626,16 @@ public final class AgentCoordinator {
         transcriptPaging.isLoadingMore
     }
 
+    /// True when the last page of older messages asked for could not be read.
+    public var olderMessagesFailed: Bool {
+        transcriptPaging.paginationError != nil
+    }
+
     /// The words the conversation list is filtered by; nil lists every conversation.
     public private(set) var conversationQuery: String?
+
+    /// The words `conversations` was listed for.
+    private var listedConversationQuery: String?
 
     /// Filter the conversation list by title and content, then reload it.
     public func searchConversations(_ query: String?) async {
@@ -1824,18 +1832,22 @@ public final class AgentCoordinator {
         let generation = conversationListGeneration
         conversationsLoading = true
         conversationsLoadingMore = false
-        conversationsPagingTruncated = false
         conversationsPagingError = nil
+        let query = conversationQuery
         do {
-            let page = try await client.listConversationPage(query: conversationQuery)
+            let page = try await client.listConversationPage(query: query)
             guard generation == conversationListGeneration, self.client === client else { return }
-            conversations = Self.sortedPinnedFirst(page.conversations)
+            let older = query == listedConversationQuery ? Self.conversations(below: page, in: conversations) : []
+            listedConversationQuery = query
+            conversations = Self.sortedPinnedFirst(page.conversations + older)
             if let sessionId,
                let active = page.conversations.first(where: { $0.sessionId == sessionId }) {
                 activeConversationPinned = active.pinned
             }
-            conversationsNextCursor = page.nextCursor
-            conversationsPagingTruncated = false
+            if older.isEmpty {
+                conversationsNextCursor = page.nextCursor
+                conversationsPagingTruncated = false
+            }
             conversationsError = nil
             conversationsPagingError = nil
             conversationsLoading = false
@@ -1844,6 +1856,15 @@ public final class AgentCoordinator {
             conversationsError = error
             conversationsLoading = false
         }
+    }
+
+    /// The rows of the pages loaded after the first one, from where a fresh first page ends. None when that page holds
+    /// every conversation, or ends at one that is not known yet.
+    private static func conversations(below page: ConversationListPage, in known: [ConversationSummary]) -> [ConversationSummary] {
+        guard page.nextCursor != nil, let last = page.conversations.last,
+              let end = known.firstIndex(where: { $0.sessionId == last.sessionId }) else { return [] }
+        let fresh = Set(page.conversations.map(\.sessionId))
+        return known[(end + 1)...].filter { !fresh.contains($0.sessionId) }
     }
 
     public func loadMoreConversations() async {

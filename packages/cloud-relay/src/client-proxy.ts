@@ -210,7 +210,12 @@ export function createRelayClientProxy(
         return;
       }
       req.headers["x-omnesis-connection-path"] = path;
-      forwardHttp(req, res, lease, gateway.host);
+      forwardHttp(req, res, lease, gateway.host, (error) => {
+        if (!controller.signal.aborted)
+          log.warn(
+            `Relay adapter lost its ${path} route during a request: ${toErrorMessage(error)}`,
+          );
+      });
     })().catch((error: unknown) => {
       if (!controller.signal.aborted)
         log.warn(`Relay adapter could not open a route for a request: ${toErrorMessage(error)}`);

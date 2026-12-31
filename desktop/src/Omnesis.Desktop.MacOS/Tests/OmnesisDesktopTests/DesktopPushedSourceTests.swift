@@ -317,6 +317,51 @@ final class DesktopPushedSourceTests: XCTestCase {
         XCTAssertEqual(groups.first?.others.map(\.id), ["three"])
     }
 
+    func testOneComputerReadsAgainOnlyWhatIsItsOwn() throws {
+        func ways(_ mode: String, on device: String?) throws -> [DesktopSourceResync] {
+            try DesktopSourceResync.choices(decode(
+                DesktopSource.self,
+                #"{"id":"s","type":"t","accountId":"a","enabled":true,"deviceId":"local","multiDeviceMode":"\#(mode)","#
+                    + #""resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures","narrow":true}]}"#
+            ), on: device)
+        }
+        let all: [DesktopSourceResync] = [.everything(.inPlace), .only(.pictures), .everything(.fromScratch)]
+        XCTAssertEqual(try ways("replicated", on: nil), all)
+        XCTAssertEqual(try ways("partitioned", on: "local"), all)
+        XCTAssertEqual(try ways("replicated", on: "local"), [.everything(.inPlace)], "What the others share is not deleted")
+        XCTAssertEqual(try ways("handoff", on: "local"), [], "Its computers take turns")
+    }
+
+    func testSourcesOfOneAccountShareOneSignIn() throws {
+        func row(_ name: String, _ account: String?, expires: Bool = false, on device: String = "desk") throws -> DesktopSourceRow {
+            let id = "\(name):\(account ?? "none")-\(device)"
+            let source = try decode(
+                DesktopSource.self,
+                #"{"id":"\#(id)","type":"t","accountId":"a","enabled":true,"deviceId":"\#(device)"}"#
+            )
+            let provider = account.map { #""providerId":"\#($0)","# } ?? ""
+            let state = expires ? "auth-expiring" : "needs-auth"
+            return try DesktopSourceRow(
+                source: source, account: nil, identity: DesktopSourceIdentity(type: "t", name: name, art: DesktopIdentityArt()),
+                status: DesktopSourceStatus(
+                    kind: .attention, label: "Sign in", problem: expires ? .expiring(deviceId: device) : .signIn(deviceId: device)
+                ),
+                health: decode(
+                    DesktopSourceHealth.self, #"{"sourceId":"\#(id)",\#(provider)"deviceId":"\#(device)","state":"\#(state)"}"#
+                )
+            )
+        }
+        let groups = try DesktopSourceProblemGroup.groups([
+            row("Calendar", "example:maya", expires: true), row("Mail", "example:maya"), row("Contacts", "example:maya"),
+            row("Mail", "example:team"), row("Contacts", "example:maya", on: "laptop"),
+            row("Files", nil), row("Photos", nil),
+        ])
+        XCTAssertEqual(
+            groups.map(\.name), ["Mail and Contacts", "Mail", "Contacts", "Files", "Photos", "Calendar"],
+            "Another account, another computer and an account nobody names keep their own, and what still works comes last"
+        )
+    }
+
     func testTheSourcesOfADeviceThatMustConnectAgainShareOneRemedy() throws {
         func row(_ name: String, _ account: String, _ device: String) throws -> DesktopSourceRow {
             let source = try decode(

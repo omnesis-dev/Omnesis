@@ -386,6 +386,12 @@
     <string name="document_access_cannot_read">无法读取</string>
     <!-- Screen-reader text of one verdict row: the capability (Answer or Direct), Can read / Can’t read, then the gateway's reason. -->
     <string name="document_access_verdict_description">%1$s：%2$s。%3$s</string>
+    <string name="page_unavailable_person_title">此人已不在你的资料库中</string>
+    <string name="page_unavailable_person_detail">可能已被移除或合并。请在“人物”中重新查找。</string>
+    <string name="page_unavailable_document_title">此文档已不在你的资料库中</string>
+    <string name="page_unavailable_document_detail">它可能已被删除，或其来源已被移除。</string>
+    <string name="page_unavailable_owner_title">只有资料库的所有者可以查看此项</string>
+    <string name="page_unavailable_owner_detail">请在保存资料库的电脑上打开此文档，查看谁可以读取它。</string>
     <string name="document_filter_details_title">过滤详情</string>
     <string name="document_filter_none">无</string>
     <string name="document_filter_not_recorded">未记录</string>
@@ -412,6 +418,7 @@
     <string name="watch_instruction_change_unread">无法加载此 Watch 的指令。</string>
     <string name="privacy_watch_instruction_change_title">%1$s 想更改 Watch 触发时的操作</string>
     <string name="privacy_watch_waiting_for_you">等你处理</string>
+    <string name="privacy_answers_waiting_error">无法加载等待您处理的回答：%1$s</string>
     <plurals name="privacy_watches_waiting">
         <item quantity="other">有 %d 个 Watch 在等你</item>
     </plurals>
@@ -2616,6 +2623,10 @@
     <string name="agent_failure_timeout">您的 AI 模型回答用时过长。请重试，或选择其他模型。</string>
     <string name="agent_failure_connection_cut">与您的 AI 模型的连接中断了。请重新提问。</string>
     <string name="agent_failure_other">Omnesis 未能完成此回答。请重新提问。</string>
+    <string name="model_reason_service_removed">此功能使用的服务已被移除。请选择其他模型。</string>
+    <string name="model_reason_key_missing">缺少此服务的密钥。请重新添加，或选择其他模型。</string>
+    <string name="model_reason_not_downloaded">此模型尚未下载。请下载，或选择其他模型。</string>
+    <string name="model_reason_outside_off">这需要外部 AI 服务，但外部服务已关闭。请将其打开，或选择其他模型。</string>
     <string name="outside_ai_title">使用资料库所在电脑以外的 AI 服务</string>
     <string name="outside_ai_on">你选择的服务会收到其工作所需的信息。</string>
     <string name="outside_ai_off">不会向 AI 服务发送任何内容。需要 AI 服务的工作会被跳过。</string>

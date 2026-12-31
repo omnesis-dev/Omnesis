@@ -22,6 +22,7 @@ import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.transport.dto.PrivacyPolicyVersion
+import dev.omnesis.android.transport.phoneDateTime
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.GroupedRow
@@ -31,9 +32,6 @@ import dev.omnesis.android.ui.settings.gateway.Confirm
 import dev.omnesis.android.ui.settings.gateway.GatewaySettingsScaffold
 import dev.omnesis.android.ui.settings.gateway.GroupedColumn
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** Every saved version of one policy, newest first. */
 @Composable
@@ -75,10 +73,7 @@ private fun VersionRow(version: PrivacyPolicyVersion, isCurrent: Boolean, onClic
 private fun savedAt(epochMillis: Long): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(epochMillis, locale) {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(locale)
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(epochMillis))
+        phoneDateTime(Instant.ofEpochMilli(epochMillis), locale = locale)
     }
 }
 

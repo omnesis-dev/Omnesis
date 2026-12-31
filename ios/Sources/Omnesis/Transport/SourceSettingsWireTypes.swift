@@ -85,6 +85,8 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
     public let options: [SourceSettingOption]
     /// The kind of each entry of a `list`.
     public let elementKind: String?
+    /// `file` or `directory` when a path, or each path of a list, must name one.
+    public let mustExist: String?
     public let min: Double?
     public let max: Double?
     public let integer: Bool
@@ -118,6 +120,7 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
         defaultValue: JSONValue? = nil,
         options: [SourceSettingOption] = [],
         elementKind: String? = nil,
+        mustExist: String? = nil,
         min: Double? = nil,
         max: Double? = nil,
         integer: Bool = false,
@@ -140,6 +143,7 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
         self.defaultValue = defaultValue
         self.options = options
         self.elementKind = elementKind
+        self.mustExist = mustExist
         self.min = min
         self.max = max
         self.integer = integer
@@ -154,10 +158,13 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case name, kind, label, help, placeholder, required, scope, advanced, change
         case defaultValue = "default"
-        case options, of, min, max, integer, pattern, patternHint, maxLength, unit, owner, readOnly
+        case options, of, mustExist, min, max, integer, pattern, patternHint, maxLength, unit, owner, readOnly
     }
 
-    private struct Element: Decodable { let kind: String }
+    private struct Element: Decodable {
+        let kind: String
+        let mustExist: String?
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -172,7 +179,9 @@ public struct SourceSettingField: Decodable, Equatable, Sendable, Identifiable {
         change = try container.decodeIfPresent(String.self, forKey: .change)
         defaultValue = try container.decodeIfPresent(JSONValue.self, forKey: .defaultValue)
         options = try container.decodeIfPresent([SourceSettingOption].self, forKey: .options) ?? []
-        elementKind = (try? container.decodeIfPresent(Element.self, forKey: .of))?.kind
+        let element = try? container.decodeIfPresent(Element.self, forKey: .of)
+        elementKind = element?.kind
+        mustExist = try container.decodeIfPresent(String.self, forKey: .mustExist) ?? element?.mustExist
         min = try container.decodeIfPresent(Double.self, forKey: .min)
         max = try container.decodeIfPresent(Double.self, forKey: .max)
         integer = try container.decodeIfPresent(Bool.self, forKey: .integer) ?? false

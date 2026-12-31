@@ -365,6 +365,8 @@ private struct DesktopAskContent: View {
             existingRows = Set(engine.turns.map(\.id))
             operation = scroller.capturePrepend(rows: transcriptRows, isCurrent: current)
         })
+        if !loaded, current(), engine.olderMessagesFailed { chat.failure = DesktopChat.earlierFailure }
+        if loaded, chat.failure == DesktopChat.earlierFailure { chat.failure = nil }
         guard let operation else { return }
         guard loaded, current() else { scroller.cancelPrepend(operation)
             return
@@ -399,14 +401,26 @@ private struct DesktopAskContent: View {
                         .accessibilityIdentifier("chat-start-new")
                 }
             } else if chat.waitingToSend, chat.needsModel || chat.modelCheckFailure != nil {
-                Label("Omnesis will send your question as soon as an AI model can answer it.", systemImage: "clock")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    .accessibilityIdentifier("chat-held-question")
+                VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
+                    if chat.needsModel, chat.hasTranscript { AskChooseModelCard(chosen: chat.model, compact: true) }
+                    Label("Omnesis will send your question as soon as an AI model can answer it.", systemImage: "clock")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .accessibilityIdentifier("chat-held-question")
+                }
             } else if chat.needsModel, chat.hasTranscript {
                 AskChooseModelCard(chosen: chat.model, compact: true)
             } else if let failure = chat.modelCheckFailure ?? chat.failure {
-                Label(failure, systemImage: "wifi.exclamationmark")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: DesktopDesignTokens.Space.small) {
+                    Label(failure, systemImage: chat.canDismissFailure ? "exclamationmark.triangle" : "wifi.exclamationmark")
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("chat-notice")
+                    if chat.canDismissFailure {
+                        Spacer(minLength: 0)
+                        Button("Close", systemImage: "xmark") { chat.failure = nil }
+                            .labelStyle(.iconOnly).buttonStyle(DesktopButtonStyle(iconOnly: true)).help("Close")
+                            .accessibilityIdentifier("chat-notice-close")
+                    }
+                }
             }
         }
         .frame(maxWidth: DesktopDesignTokens.Layout.readingWidth, alignment: .leading)
@@ -494,7 +508,7 @@ struct AskModelHeader: View {
         let provider = DesktopAIProviderCatalog.plainProviderName(model.providerLabel)
         let name = DesktopAIProviderCatalog.plainModelName(model.modelName)
         if name.isEmpty { return "\(provider.isEmpty ? "The chosen model" : provider) isn’t responding." }
-        let unnamed = ["", "http", "local"].contains(provider.lowercased())
+        let unnamed = ["", DesktopAIProviderCatalog.privateModel, DesktopAIProviderCatalog.ownServer].contains(provider)
         return "\(name)\(unnamed ? "" : " from \(provider)") isn’t responding."
     }
 
@@ -558,7 +572,7 @@ private struct AskOriginCard: View {
         case "task":
             guard let task = origin.task else { return nil }
             var detail = [Self.state(task.state)]
-            if let due = task.due { detail.append("Due \(due)") }
+            if let due = task.due { detail.append("Due \(DesktopFriendlyDate.plainDay(due))") }
             if task.sourceCount > 0 { detail.append(task.sourceCount == 1 ? "1 document" : "\(task.sourceCount) documents") }
             return ("Task", "checklist", task.title, detail.joined(separator: " · "))
         case "daily_brief":

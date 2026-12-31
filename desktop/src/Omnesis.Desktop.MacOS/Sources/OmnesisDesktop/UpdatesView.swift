@@ -248,7 +248,7 @@ struct DesktopAutomaticUpdateSettings: View {
             DesktopRowGroup {
                 DesktopSettingsRow(title: "Check for updates automatically", detail: "Check GitHub daily while Omnesis runs in the background.") {
                     Toggle("Check for updates automatically", isOn: $schedule.checks)
-                        .toggleStyle(.switch).labelsHidden()
+                        .desktopSwitch().labelsHidden()
                         .accessibilityIdentifier("update-check-automatically")
                 }
                 Divider()
@@ -257,7 +257,7 @@ struct DesktopAutomaticUpdateSettings: View {
                     detail: "When you close all Omnesis windows, the app can pause collection and restart without making a backup."
                 ) {
                     Toggle("Install updates automatically", isOn: $schedule.installs)
-                        .toggleStyle(.switch).labelsHidden().disabled(!schedule.checks)
+                        .desktopSwitch().labelsHidden().disabled(!schedule.checks)
                         .accessibilityIdentifier("update-install-automatically")
                 }
             }

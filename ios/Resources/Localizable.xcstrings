@@ -120699,6 +120699,64 @@
         }
       }
     },
+    "The key for this service is missing. Add it again, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Schlüssel für diesen Dienst fehlt. Fügen Sie ihn erneut hinzu oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta la clave de este servicio. Vuelve a añadirla o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé de ce service est manquante. Ajoutez-la de nouveau ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manca la chiave di questo servizio. Aggiungila di nuovo o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサービスのキーがありません。もう一度追加するか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 서비스의 키가 없습니다. 키를 다시 추가하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave deste serviço está faltando. Adicione-a novamente ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ для этого сервиса отсутствует. Добавьте его снова или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少此服务的密钥。请重新添加，或选择其他模型。"
+          }
+        }
+      }
+    },
     "The PDFs already fetched are kept.": {
       "localizations": {
         "de": {
@@ -127481,6 +127539,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "该服务会在你批准之前收到拟披露的内容，并可决定所有待处理的隐私审批。"
+          }
+        }
+      }
+    },
+    "The service this used was removed. Choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der dafür verwendete Dienst wurde entfernt. Wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servicio que se usaba para esto se eliminó. Elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le service utilisé pour cela a été supprimé. Choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il servizio usato per questo è stato rimosso. Scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここで使っていたサービスは削除されました。別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기에 사용하던 서비스가 제거되었습니다. 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O serviço usado para isso foi removido. Escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервис, который здесь использовался, удалён. Выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此功能使用的服务已被移除。请选择其他模型。"
           }
         }
       }
@@ -135257,6 +135373,64 @@
         }
       }
     },
+    "This model isn’t downloaded. Download it, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Modell ist nicht heruntergeladen. Laden Sie es herunter oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo no está descargado. Descárgalo o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle n’est pas téléchargé. Téléchargez-le ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello non è stato scaricato. Scaricalo o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルはダウンロードされていません。ダウンロードするか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 모델은 다운로드되지 않았습니다. 다운로드하거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo não foi baixado. Baixe-o ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта модель не скачана. Скачайте её или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此模型尚未下载。请下载，或选择其他模型。"
+          }
+        }
+      }
+    },
     "This model no longer offers some of the saved reasoning settings. Choose another value, or the default.": {
       "localizations": {
         "de": {
@@ -135369,6 +135543,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "此模型不再提供部分已保存的推理设置。重置为模型默认值即可清除。"
+          }
+        }
+      }
+    },
+    "This needs an outside AI service, and those are turned off. Turn them on, or choose another model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür ist ein externer KI-Dienst nötig, und diese sind deaktiviert. Aktivieren Sie sie oder wählen Sie ein anderes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto necesita un servicio de IA externo, y están desactivados. Actívalos o elige otro modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela nécessite un service d’IA externe, et ces services sont désactivés. Activez-les ou choisissez un autre modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serve un servizio di IA esterno, ma questi servizi sono disattivati. Attivali o scegli un altro modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部のAIサービスが必要ですが、オフになっています。オンにするか、別のモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외부 AI 서비스가 필요하지만 꺼져 있습니다. 켜거나 다른 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso precisa de um serviço de IA externo, e eles estão desativados. Ative-os ou escolha outro modelo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этого нужен внешний сервис ИИ, а такие сервисы отключены. Включите их или выберите другую модель."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这需要外部 AI 服务，但外部服务已关闭。请将其打开，或选择其他模型。"
           }
         }
       }
@@ -157361,6 +157593,64 @@
         }
       }
     },
+    "Could not load the answers waiting for you: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Antworten, die auf dich warten, konnten nicht geladen werden: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar las respuestas que te esperan: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger les réponses qui vous attendent : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare le risposte in attesa di una tua decisione: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認待ちの回答を読み込めませんでした: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "확인을 기다리는 답변을 불러올 수 없습니다: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar as respostas que aguardam você: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить ответы, ожидающие вашего решения: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载等待您处理的回答：%@"
+          }
+        }
+      }
+    },
     "device": {
       "localizations": {
         "de": {
@@ -162642,6 +162932,354 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”在新的访问级别上将保留其当前权限。"
+          }
+        }
+      }
+    },
+    "This person is no longer in your library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Person ist nicht mehr in Ihrer Bibliothek"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta persona ya no está en tu biblioteca"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette personne n’est plus dans votre bibliothèque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa persona non è più nella tua libreria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この人物はライブラリにはもうありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 사람은 라이브러리에 더 이상 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pessoa não está mais na sua biblioteca"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого человека больше нет в вашей библиотеке"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此人已不在你的资料库中"
+          }
+        }
+      }
+    },
+    "They may have been removed or merged. Look for them again in People.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie wurde vielleicht entfernt oder zusammengeführt. Suchen Sie sie erneut unter Personen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que se haya eliminado o fusionado. Vuelve a buscarla en Personas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle a peut-être été supprimée ou fusionnée. Recherchez-la à nouveau dans Personnes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potrebbe essere stata rimossa o unita. Cercala di nuovo in Persone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除または統合された可能性があります。「人物」でもう一度探してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제되었거나 병합되었을 수 있습니다. 사람에서 다시 찾아보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ela pode ter sido removida ou unida. Procure-a de novo em Pessoas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Возможно, запись удалена или объединена. Найдите человека снова в разделе «Люди»."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可能已被移除或合并。请在“人物”中重新查找。"
+          }
+        }
+      }
+    },
+    "This document is no longer in your library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Dokument ist nicht mehr in Ihrer Bibliothek"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este documento ya no está en tu biblioteca"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce document n’est plus dans votre bibliothèque"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo documento non è più nella tua libreria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このドキュメントはライブラリにはもうありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 문서는 라이브러리에 더 이상 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este documento não está mais na sua biblioteca"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого документа больше нет в вашей библиотеке"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文档已不在你的资料库中"
+          }
+        }
+      }
+    },
+    "It may have been deleted, or its source removed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde vielleicht gelöscht oder seine Quelle entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que se haya eliminado, o que se haya quitado su fuente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il a peut-être été supprimé, ou sa source retirée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potrebbe essere stato eliminato, oppure la sua fonte è stata rimossa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除されたか、ソースが取り除かれた可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "삭제되었거나 소스가 제거되었을 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele pode ter sido excluído, ou sua fonte removida."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Возможно, он удалён или удалён его источник."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它可能已被删除，或其来源已被移除。"
+          }
+        }
+      }
+    },
+    "Only the library owner can check this": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das kann nur die Person prüfen, der die Bibliothek gehört"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo quien es propietario de la biblioteca puede comprobarlo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul le propriétaire de la bibliothèque peut le vérifier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo chi possiede la libreria può verificarlo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認できるのはライブラリの所有者だけです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "라이브러리 소유자만 확인할 수 있습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só o proprietário da biblioteca pode verificar isto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить это может только владелец библиотеки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有资料库的所有者可以查看此项"
+          }
+        }
+      }
+    },
+    "Open this document on the computer that keeps your library to see who can read it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie dieses Dokument auf dem Computer mit Ihrer Bibliothek, um zu sehen, wer es lesen kann."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre este documento en el ordenador que guarda tu biblioteca para ver quién puede leerlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez ce document sur l’ordinateur qui conserve votre bibliothèque pour voir qui peut le lire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri questo documento sul computer che conserva la tua libreria per vedere chi può leggerlo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰が読めるかを確認するには、ライブラリを保管しているコンピュータでこのドキュメントを開いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "누가 읽을 수 있는지 보려면 라이브러리를 보관하는 컴퓨터에서 이 문서를 여세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra este documento no computador que guarda sua biblioteca para ver quem pode lê-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы увидеть, кто может его читать, откройте документ на компьютере, где хранится ваша библиотека."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在保存资料库的电脑上打开此文档，查看谁可以读取它。"
           }
         }
       }

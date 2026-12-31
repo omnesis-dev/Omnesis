@@ -32,6 +32,7 @@ import {
   isLoopbackInferenceUrl,
   type CompleteCapability,
   type CompletionOptions,
+  type ModelReasonCode,
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { readStoredCaptions } from "../data/document-captions.js";
@@ -89,6 +90,8 @@ export interface ImageCaptionStatus {
   /** Pictures still to describe; the older ones are not among them when only new ones are. */
   waiting: number;
   reason?: string;
+  /** Set beside `reason` when it is one that clients say in their own words. */
+  reasonCode?: ModelReasonCode;
 }
 
 export interface ImageCaptionDetails extends ImageCaptionStatus {
@@ -145,7 +148,7 @@ interface Model {
   saw: boolean;
 }
 
-type Usable = { model: Model } | { reason: string } | null;
+type Usable = { model: Model } | { reason: string; reasonCode?: ModelReasonCode } | null;
 
 export class ImageCaptionService {
   private readonly state: CaptionState;
@@ -228,7 +231,7 @@ export class ImageCaptionService {
   }
 
   status(): ImageCaptionStatus {
-    const { state, described, images, nothing, failed, waiting, reason } = this.read();
+    const { state, described, images, nothing, failed, waiting, reason, reasonCode } = this.read();
     return {
       state,
       described,
@@ -237,6 +240,7 @@ export class ImageCaptionService {
       failed,
       waiting,
       ...(reason === undefined ? {} : { reason }),
+      ...(reasonCode === undefined ? {} : { reasonCode }),
     };
   }
 
@@ -273,7 +277,14 @@ export class ImageCaptionService {
       ...(recipient === null ? {} : { recipient }),
     };
     if (!assigned) return { ...base, state: "off" };
-    if ("reason" in assigned) return { ...base, state: "unavailable", reason: assigned.reason };
+    if ("reason" in assigned) {
+      return {
+        ...base,
+        state: "unavailable",
+        reason: assigned.reason,
+        ...(assigned.reasonCode ? { reasonCode: assigned.reasonCode } : {}),
+      };
+    }
     if (typeof assigned.model.sees === "string") {
       return { ...base, state: "unavailable", reason: assigned.model.sees };
     }
@@ -311,7 +322,8 @@ export class ImageCaptionService {
 
   private assigned(resolved: ResolvedAssignment = this.deps.resolveAssigned()): Usable {
     if (resolved.kind === "disabled") return null;
-    if (resolved.kind === "unresolved") return { reason: resolved.reason };
+    if (resolved.kind === "unresolved")
+      return { reason: resolved.reason, reasonCode: resolved.reasonCode };
     if (
       resolved.kind !== "http" &&
       resolved.kind !== "anthropic" &&
@@ -321,13 +333,16 @@ export class ImageCaptionService {
       return { reason: IMAGE_CAPTIONER_BACKEND_REASON };
     }
     if (recipientOf(resolved) !== null && !resolved.allowRemoteInference) {
-      return { reason: REMOTE_NOT_ALLOWED };
+      return { reason: REMOTE_NOT_ALLOWED, reasonCode: "remote_inference_disabled" };
     }
     if (!resolved.available) {
-      return { reason: resolved.reason ?? "The image description model is not available." };
+      return {
+        reason: resolved.reason ?? "The image description model is not available.",
+        reasonCode: resolved.reasonCode,
+      };
     }
     const signature = JSON.stringify([
-      { ...resolved, reason: undefined },
+      { ...resolved, reason: undefined, reasonCode: undefined },
       resolved.kind === "http" ? this.deps.getBackendApiKey?.(resolved.backendKey) : null,
     ]);
     if (this.model?.signature === signature) return { model: this.model.model };
@@ -340,7 +355,14 @@ export class ImageCaptionService {
     }
     if (!completer) return { reason: "The image description model cannot be used right now." };
     const id = createHash("sha256")
-      .update(JSON.stringify({ ...resolved, reason: undefined, modelControls: undefined }))
+      .update(
+        JSON.stringify({
+          ...resolved,
+          reason: undefined,
+          reasonCode: undefined,
+          modelControls: undefined,
+        }),
+      )
       .digest("hex");
     const seenAt = this.state.modelSeenAt(id);
     const model: Model = {

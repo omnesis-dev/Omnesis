@@ -62,6 +62,8 @@ import dev.omnesis.android.ui.access.AccessUi
 import dev.omnesis.android.ui.access.accessManagementError
 import dev.omnesis.android.ui.access.title
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.PageUnavailable
+import dev.omnesis.android.ui.common.PageUnavailableView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -136,8 +138,13 @@ fun DocumentAccessContent(
                 is Loadable.Error -> {
                     // A gateway refusal says what to do; anything else is a page that could not be read.
                     val failure = state.throwable
-                    Text(if (failure is GatewayException) accessManagementError(failure, reading = true) else stringResource(R.string.document_access_unreadable), style = AccessType.Subtitle, color = colors.secondary)
-                    AccessTextAction(stringResource(R.string.access_action_try_again), onClick = onRetry)
+                    val unavailable = PageUnavailable.readingDocumentAccess(failure)
+                    if (unavailable != null) {
+                        PageUnavailableView(unavailable, onBack)
+                    } else {
+                        Text(if (failure is GatewayException) accessManagementError(failure, reading = true) else stringResource(R.string.document_access_unreadable), style = AccessType.Subtitle, color = colors.secondary)
+                        AccessTextAction(stringResource(R.string.access_action_try_again), onClick = onRetry)
+                    }
                 }
                 is Loadable.Content -> AuditBody(state.value)
             }

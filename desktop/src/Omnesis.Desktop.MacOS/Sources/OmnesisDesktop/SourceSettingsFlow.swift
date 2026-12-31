@@ -80,6 +80,8 @@ final class DesktopSourceSettingsFlow {
     }
 
     private var requiredDeviceId: String?
+    /// The computer these settings were opened for has to connect to the library again before they open.
+    private(set) var awaitsReconnection = false
     private(set) var selectedDeviceId: String
     var sharedValues: [String: String] = [:] {
         didSet { forgetProblems(oldValue, sharedValues) }
@@ -177,6 +179,7 @@ final class DesktopSourceSettingsFlow {
         try check(current)
         let policy = DesktopSourceActionPolicy(source: row, devices: roster)
         let members = policy.members
+        awaitsReconnection = requiredDeviceId.map(policy.disconnectedMembers.contains) ?? false
         if let requiredDeviceId, !policy.canRepair(requiredDeviceId) {
             throw DesktopAPIError
                 .message(
@@ -197,6 +200,7 @@ final class DesktopSourceSettingsFlow {
         let collector = roster.contains { $0.id == selected && $0.collects }
         if !policy.canRepair(selected) || descriptor == nil || !collector {
             selectedDescriptor = nil
+            omnesisSettings.askedElsewhere = []
             descriptorDeviceId = nil
             snapshot = global
             selectedDeviceId = selected
@@ -225,6 +229,7 @@ final class DesktopSourceSettingsFlow {
             snapshot = global
             memberSnapshot = local
             selectedDescriptor = scoped
+            omnesisSettings.askedElsewhere = Set((scoped.params ?? []).map(\.name))
             descriptorDeviceId = selected
             selectedDeviceId = selected
             sharedValues = shared

@@ -178,7 +178,7 @@ struct DesktopWatchesView: View {
 
     var body: some View {
         DesktopPage(title: "Watches", subtitle: "What your assistants keep an eye on in your library.") {
-            if let failure = list.changeFailure {
+            if let failure = list.changeFailure, failure != list.failure {
                 DesktopInlineFailure(message: failure).accessibilityIdentifier("watches-change-failure")
             }
             if let failure = list.failure {

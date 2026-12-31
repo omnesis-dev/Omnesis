@@ -203,7 +203,7 @@ final class DesktopGallerySourceCurrencyTests: XCTestCase {
             + "sure that everything has arrived.",
         "steps": [
             "Open Omnesis on the device to let it catch up.",
-            "Or choose in Sources to stop waiting for it. Unpairing the device does the same.",
+            "Or stop waiting for it. Unpairing the device does the same.",
         ],
         "actions": ["keep-waiting", "stop-waiting"],
     ]

@@ -6,18 +6,21 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { completeNodeHeaders, HEADER_INSTALL_ATTEMPTS } from "./node-headers.mjs";
 import {
+  clearFailedInstall,
   droppedOptionalPackages,
   hasCleanupFailure,
   npmCi,
@@ -52,6 +55,117 @@ function records(path) {
 
 /** The steps of an installation on Windows on ARM have their own suite below. */
 const windowsOnArm = process.platform === "win32" && process.arch === "arm64";
+
+describe("what a failed install leaves behind", () => {
+  function checkout() {
+    const cwd = join(temporary(), "checkout");
+    for (const tree of ["node_modules", "packages/a/node_modules", "packages/b/node_modules"])
+      mkdirSync(join(cwd, tree, "left", "dist"), { recursive: true });
+    writeFileSync(
+      join(cwd, "package-lock.json"),
+      JSON.stringify({
+        packages: {
+          "": {},
+          "packages/a": {},
+          "node_modules/left": {},
+          "node_modules/left/node_modules/deep": {},
+          "packages/a/node_modules/left": {},
+          "packages/b/node_modules/left": {},
+        },
+      }),
+    );
+    return cwd;
+  }
+  const notEmpty = () =>
+    Object.assign(new Error("ENOTEMPTY: directory not empty"), { code: "ENOTEMPTY" });
+  const leftovers = (cwd) =>
+    readdirSync(dirname(cwd)).filter((name) => name.startsWith("checkout.leftovers-"));
+  const trees = (cwd) =>
+    ["node_modules", "packages/a/node_modules", "packages/b/node_modules"].filter((tree) =>
+      existsSync(join(cwd, tree)),
+    );
+  const clear = async (cwd, options) => {
+    let said = "";
+    await clearFailedInstall(cwd, {
+      output: (text) => (said += text),
+      retryDelayMs: 0,
+      ...options,
+    });
+    return said;
+  };
+
+  test("is removed at the root and in each workspace, without a word", async () => {
+    const cwd = checkout();
+    expect(await clear(cwd)).toBe("");
+    expect(trees(cwd)).toEqual([]);
+    expect(existsSync(join(cwd, "packages", "a"))).toBe(true);
+    expect(leftovers(cwd)).toEqual([]);
+  });
+
+  test("is removed once whatever held it lets go", async () => {
+    const cwd = checkout();
+    let refusals = 3;
+    const remove = async (...args) => {
+      if (refusals-- > 0) throw notEmpty();
+      return rm(...args);
+    };
+    expect(await clear(cwd, { remove })).toBe("");
+    expect(trees(cwd)).toEqual([]);
+    expect(leftovers(cwd)).toEqual([]);
+  });
+
+  test("is moved out of the checkout when it can't be removed", async () => {
+    const cwd = checkout();
+    const held = join(cwd, "packages", "a", "node_modules");
+    let tries = 0;
+    const remove = async (path, options) => {
+      if (path !== held) return rm(path, options);
+      tries++;
+      throw notEmpty();
+    };
+    const said = await clear(cwd, { remove });
+    expect(tries).toBe(5);
+    expect(trees(cwd)).toEqual([]);
+    const [aside, ...others] = leftovers(cwd);
+    expect(others).toEqual([]);
+    expect(existsSync(join(dirname(cwd), aside, "node_modules", "left"))).toBe(true);
+    expect(said).toContain("Could not remove");
+    expect(said).toContain("ENOTEMPTY: directory not empty");
+  });
+
+  test("is named, and left to npm, when it can't be moved either", async () => {
+    const cwd = checkout();
+    const refuse = async () => {
+      throw notEmpty();
+    };
+    const said = await clear(cwd, { remove: refuse, move: refuse });
+    expect(said.trim().split("\n")).toHaveLength(3);
+    expect(said).toContain("or move it");
+    expect(leftovers(cwd)).toEqual([]);
+    expect(trees(cwd)).toHaveLength(3);
+  });
+
+  test("is cleared without a lock, or with one npm will refuse", async () => {
+    const cwd = checkout();
+    writeFileSync(join(cwd, "package-lock.json"), "{");
+    await clear(cwd);
+    expect(trees(cwd)).toEqual(["packages/a/node_modules", "packages/b/node_modules"]);
+    rmSync(join(cwd, "package-lock.json"));
+    expect(await clear(cwd)).toBe("");
+  });
+
+  test.skipIf(windowsOnArm)(
+    "is gone before npm installs again, and the failure stays in the output",
+    async () => {
+      const f = fixture(["litter", "refuse-litter"]);
+      const { code, stderr } = await f.start().result;
+      expect(code, stderr).toBe(0);
+      expect(stderr).toContain("npm ci failed (attempt 1 of 3)");
+      expect(records(f.events).filter(({ stage }) => stage === "ci")).toHaveLength(2);
+    },
+    60_000,
+  );
+});
 
 describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
   test("prepares exact-version/architecture headers before literal npm invocation in a clean checkout", async () => {

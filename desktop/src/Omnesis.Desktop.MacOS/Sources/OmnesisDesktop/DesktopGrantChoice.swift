@@ -98,8 +98,6 @@ struct DesktopGrantChoice: Equatable {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static let changed = "This request changed while you were reading it. Look at it again before you decide."
-
     /// Whether the library refused because what the owner was shown is no longer so.
     static func isStale(_ error: Error) -> Bool {
         ["stale-revision", "stale-level-revision", "stale-grant-revision", "inactive-grant", "not-found"].contains(code(error) ?? "")
@@ -107,7 +105,7 @@ struct DesktopGrantChoice: Equatable {
 
     /// The library's refusal in plain words, where it is about this choice.
     static func refusal(_ error: Error) -> String? {
-        if isStale(error) { return changed }
+        if isStale(error) { return DesktopRequestCopy.changed }
         return code(error) == "level-name-taken" ? "An access level already uses this name. Choose another." : nil
     }
 
@@ -121,8 +119,6 @@ struct DesktopGrantChoiceForm: View {
     @Binding var choice: DesktopGrantChoice
     let requiresAnswer: Bool
     let overview: AccessOverview
-    @Environment(DesktopStore.self) private var store
-    @State private var openedPolicy: AccessPolicyFamilySummary?
 
     private var connections: [DesktopReplaceableConnection] {
         DesktopReplaceableConnection.all(in: overview)
@@ -160,7 +156,6 @@ struct DesktopGrantChoiceForm: View {
                 if let level = choice.level(in: overview) { terms(level.name, rules: level.rules) }
             }
         }
-        .desktopPage(item: $openedPolicy) { DesktopPrivacyPolicyView(familyId: $0.id, name: $0.name).environment(store) }
     }
 
     private var choices: [DesktopRadioChoice<DesktopGrantChoice.Access>] {
@@ -190,17 +185,9 @@ struct DesktopGrantChoiceForm: View {
 
     private func terms(_ title: String, rules: [AccessGrantRule]) -> some View {
         let draft = DesktopGrantDraft(rules: rules, fallbackPolicyFamilyId: overview.defaultPolicyFamilyId ?? "")
-        let policy = overview.policyFamilies.first { draft.answer?.reviewed == true && $0.id == draft.answer?.policyFamilyId }
         return DesktopSection(title: title) {
             DesktopRowGroup {
-                DesktopLevelTerms(draft: draft, overview: overview)
-                if let policy {
-                    DesktopRowSeparator()
-                    Button("Read “\(policy.name)”") { openedPolicy = policy }
-                        .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
-                        .padding(DesktopDesignTokens.Space.medium)
-                        .accessibilityIdentifier("connection-policy-open")
-                }
+                DesktopLevelTerms(draft: draft, overview: overview, policyLink: "connection-policy-open")
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("connection-terms")

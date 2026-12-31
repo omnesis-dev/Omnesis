@@ -43,14 +43,32 @@ public struct ModelCredentialEntry: Decodable, Equatable, Sendable, Identifiable
 }
 
 /// The JSON-safe credential spec from a provider entry. Only the fields the
-/// credential form renders are decoded; the setup `wizard` blob is ignored
-/// (the phone shows a compact inline form, not the full CLI/portal wizard).
+/// credential form renders are decoded, and from the setup `wizard` only the
+/// page where a key is made (the phone shows a compact inline form, not the
+/// full CLI/portal wizard).
 /// Mirrors `SerializedProviderCredentialsSpec` in `@omnesis/core`.
 public struct CredentialSpec: Decodable, Equatable, Sendable {
     public let fields: [CredentialField]
+    /// The provider's page where a key is made.
+    public let keyPage: URL?
 
-    public init(fields: [CredentialField]) {
+    public init(fields: [CredentialField], keyPage: URL? = nil) {
         self.fields = fields
+        self.keyPage = keyPage
+    }
+
+    private struct WizardStep: Decodable { let url: String? }
+
+    private struct Wizard: Decodable { let steps: [WizardStep]? }
+
+    private enum CodingKeys: String, CodingKey { case fields, wizard }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        fields = try values.decode([CredentialField].self, forKey: .fields)
+        let wizard = try? values.decodeIfPresent(Wizard.self, forKey: .wizard)
+        keyPage = wizard?.steps?.lazy.compactMap { $0.url.flatMap(URL.init(string:)) }
+            .first { $0.scheme?.lowercased() == "https" && $0.host != nil }
     }
 }
 

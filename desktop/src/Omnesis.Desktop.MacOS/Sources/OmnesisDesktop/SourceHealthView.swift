@@ -109,7 +109,11 @@ struct DesktopSourceHealthView: View {
     }
 
     private func needsAction(_ report: DesktopSourceHealth) -> Bool {
-        source.enabled && (report.needsAccessRecovery || (report.needsSignIn && canSignIn && repairDevice(report) != nil))
+        source.enabled && (report.needsAccessRecovery || (asksForSignIn(report) && canSignIn && repairDevice(report) != nil))
+    }
+
+    private func asksForSignIn(_ report: DesktopSourceHealth) -> Bool {
+        report.needsSignIn || report.signInExpires
     }
 
     /// The one fix a computer's report asks for: access, or signing in again.
@@ -118,7 +122,7 @@ struct DesktopSourceHealthView: View {
             Button("Give Access") { reviewAccess(report.deviceId) }
                 .accessibilityLabel("Give Access on \(deviceName(report.deviceId))")
                 .accessibilityIdentifier("source-access-\(source.id)-\(report.deviceId ?? "unknown")")
-        } else if report.needsSignIn, canSignIn, let deviceId = repairDevice(report) {
+        } else if asksForSignIn(report), canSignIn, let deviceId = repairDevice(report) {
             Button("Sign In Again") { signIn(deviceId) }
                 .accessibilityIdentifier("source-reauth-\(source.id)-\(deviceId)")
                 .accessibilityLabel("Sign In Again for \(signInAccount) on \(deviceName(deviceId))")

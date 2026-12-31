@@ -27,6 +27,7 @@ import dev.omnesis.android.ui.devices.IntegrationAccess
 import dev.omnesis.android.ui.devices.IntegrationLevelRow
 import dev.omnesis.android.ui.devices.IntegrationPairFields
 import dev.omnesis.android.ui.devices.IntegrationRedeemSteps
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +52,10 @@ class AgentAccessScreenshotTest {
 
     /** Dates are shown in local time; every render draws them in UTC so they read the same on any host. */
     @Before fun utc() { TimeZone.setDefault(TimeZone.getTimeZone("UTC")) }
+
+    private val hostZone = TimeZone.getDefault()
+
+    @After fun restoreZone() { TimeZone.setDefault(hostZone) }
 
     private fun render(slug: String, dark: Boolean, content: @Composable () -> Unit) {
         compose.setContent {

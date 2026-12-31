@@ -160,7 +160,7 @@ final class DesktopGalleryUpdatesTests: XCTestCase {
     }
 
     func testTheWholeWindowWhileTheUpdateIsFinished() async throws {
-        try await whileHeld("held", ["status": Self.status]) { try await $0.shows("Omnesis is finishing an update") }
+        try await whileHeld("held", ["status": Self.status]) { try await $0.shows("An update isn’t finished") }
         try await whileHeld("held-failed", ["status": Self.status, "updateStatus": .fails("The new version did not start.")]) { page in
             try await page.shows("The new version did not start.")
         }

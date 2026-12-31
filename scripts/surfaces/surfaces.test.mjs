@@ -234,6 +234,7 @@ describe("this repository", () => {
       ({ where }) => where.macos?.state !== where["linux-windows"]?.state,
     );
     expect(differ.map(({ id }) => id)).toEqual([
+      "assistants",
       "notes",
       "notes/quick",
       "phone-sources/safari",

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../api.js", () => ({
   approvePrivacyApproval: vi.fn(), denyPrivacyApproval: vi.fn(), getPrivacyApproval: vi.fn(),
+  listPrivacyApprovals: vi.fn(async () => ({ approvals: [], nextCursor: null, totalCount: 0 })),
   listPrivacyExchangeFeed: vi.fn(), listDirectAuditSessions: vi.fn(),
   listSubscriptionApprovals: vi.fn(), listWatchAgentActivity: vi.fn(), getWatchV2Watch: vi.fn(),
 }));

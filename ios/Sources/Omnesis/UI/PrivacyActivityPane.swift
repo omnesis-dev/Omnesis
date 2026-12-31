@@ -16,12 +16,6 @@ import SwiftUI
 // chronology, grouped by local day, newest first, and narrowed by kind and by
 // agent (`AuditTimelineModel`, matching the portal's Audit timeline).
 
-/// How many pending exchanges get a full review card. Pending items are few by
-/// construction — they expire — but the cap keeps one runaway integration from
-/// turning the landing into an unreadable stack; the rest stay visible as
-/// timeline rows saying "Needs your review".
-private let maxPinnedPrivacyReviews = 5
-
 @available(iOS 17.0, *)
 struct PrivacyActivityPane: View {
     @Environment(AppStore.self) private var store
@@ -202,21 +196,33 @@ struct PrivacyActivityPane: View {
     // MARK: Pinned
 
     private func pending(_ model: AuditTimelineModel) -> [PrivacyPendingReview] {
-        model.exchanges
-            .filter(privacyExchangeIsPendingReview)
-            .prefix(maxPinnedPrivacyReviews)
-            .compactMap { PrivacyPendingReview(exchange: $0) }
+        model.pinnedAnswers.compactMap { PrivacyPendingReview(exchange: $0) }
     }
 
     @ViewBuilder
     private func pinnedReviews(_ model: AuditTimelineModel) -> some View {
         let items = pending(model)
+        let count = max(model.waitingCount, items.count)
+        if let error = model.heldError {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                PrivacyBanner(
+                    text: String(
+                        localized: "Could not load the answers waiting for you: \(GatewayErrorView.classify(error).title)"
+                    ),
+                    tone: .error
+                )
+                Button("Retry") { Task { await model.refreshHeld() } }
+                    .scaledFont(size: 13, weight: .semibold)
+                    .foregroundStyle(Theme.accent)
+                    .frame(minHeight: 44)
+            }
+        }
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 Text(
-                    items.count == 1
+                    count == 1
                         ? "One answer is waiting for you"
-                        : "\(items.count) answers are waiting for you"
+                        : "\(count) answers are waiting for you"
                 )
                 .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(Theme.textPrimary)

@@ -21,6 +21,8 @@ public static class Palette
     public static readonly PaletteColor Violet = new(0x6642AA, 0xBFA6F5);
     public static readonly PaletteColor Mint = new(0x19734B, 0x86D9AB);
     public static readonly PaletteColor Rose = new(0xAC395D, 0xF49BAD);
+    public static readonly PaletteColor Teal = new(0x00838F, 0x3CC8D6);
+    public static readonly PaletteColor Magenta = new(0xA21CAF, 0xEE82EE);
     public static readonly PaletteColor Hover = new(0xE8EBEF, 0x253143);
     public static readonly PaletteColor Selected = new(0xE0E5ED, 0x1D3552);
     public static readonly PaletteColor Pressed = new(0xD7DDE7, 0x253950);

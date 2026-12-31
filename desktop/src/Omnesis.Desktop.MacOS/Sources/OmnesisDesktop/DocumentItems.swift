@@ -17,19 +17,18 @@ struct DesktopDocumentBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            if let series = content.document.continuation, series.parts > 1, (1 ... series.parts).contains(series.part) {
-                parts(series)
-            }
+            parts(place: "")
             if let itemId, content.itemLayout?.anchor(forItem: itemId) == nil {
                 Text("The original entry isn’t available here.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
-            if let layout = content.itemLayout, !layout.segments.isEmpty {
+            let segments = content.segments
+            if let layout = content.itemLayout, !segments.isEmpty {
                 let wording = DocumentItemWording(
                     noun: content.document.itemNoun, showsDay: !layout.singleDay, locale: locale, timeZone: timeZone
                 )
                 LazyVStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-                    ForEach(layout.segments) { segment in
+                    ForEach(segments) { segment in
                         switch segment {
                         case .text(_, let markdown): DesktopAnswerText(text: markdown).textSelection(.enabled)
                         case .item(let block):
@@ -45,20 +44,34 @@ struct DesktopDocumentBody: View {
                     if !Task.isCancelled { show(anchor) }
                 }
             } else {
-                DesktopAnswerText(text: content.document.content.isEmpty ? "This document has no text." : content.document.content)
+                let text = content.text
+                DesktopAnswerText(text: text.isEmpty ? "This document has no text." : text)
                     .lineSpacing(3).textSelection(.enabled)
             }
+            parts(place: "-end")
+        }
+        .environment(\.desktopLibraryLink) { url in
+            guard let navigator, let ref = content.document(linkedAs: url), let id = ref.targetDocId else { return false }
+            navigator.open(.document(.init(id: id, title: ref.targetTitle ?? "Document", originalURL: nil)))
+            return true
         }
     }
 
-    private func parts(_ series: DocumentContinuation) -> some View {
+    /// Above the text, and again where the reader reaches its end.
+    @ViewBuilder private func parts(place: String) -> some View {
+        if let series = content.document.continuation, series.parts > 1, (1 ... series.parts).contains(series.part) {
+            parts(series, place: place)
+        }
+    }
+
+    private func parts(_ series: DocumentContinuation, place: String) -> some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
             if series.part > 1, let previous = series.previous, navigator != nil {
-                Button("Previous Part") { open(previous) }.accessibilityIdentifier("document-previous-part")
+                Button("Previous Part") { open(previous) }.accessibilityIdentifier("document-previous-part" + place)
             }
             Text("Part \(series.part) of \(series.parts)").foregroundStyle(DesktopTheme.secondary)
             if series.part < series.parts, let next = series.next, navigator != nil {
-                Button("Next Part") { open(next) }.accessibilityIdentifier("document-next-part")
+                Button("Next Part") { open(next) }.accessibilityIdentifier("document-next-part" + place)
             }
         }
         .font(DesktopDesignTokens.Typography.secondary)

@@ -1,7 +1,8 @@
 {
   "title": "Assistants: connecting them and what each may do",
   "where": {
-    "all": "yes"
+    "all": "yes",
+    "macos": "simpler: An assistant is connected at the library's Omnesis address. Any other public address is offered in the portal."
   },
   "files": {
     "portal": [
@@ -40,6 +41,9 @@
   "journeys": {
     "approvals": {
       "title": "Approvals: requests and held answers that wait for the owner",
+      "where": {
+        "macos": "yes"
+      },
       "files": {
         "portal": [
           "views/approvals.js",
@@ -81,6 +85,9 @@
     },
     "levels": {
       "title": "Access levels and which items of a source an assistant sees",
+      "where": {
+        "macos": "yes"
+      },
       "files": {
         "portal": [
           "views/access/level-*.js",
@@ -116,6 +123,9 @@
     },
     "policies": {
       "title": "Privacy policies",
+      "where": {
+        "macos": "yes"
+      },
       "files": {
         "portal": ["views/policies.js", "views/policies/", "lib/policy-*.js"],
         "ios": [
@@ -140,6 +150,9 @@
     },
     "activity": {
       "title": "Activity: what assistants asked and received",
+      "where": {
+        "macos": "yes"
+      },
       "files": {
         "portal": ["views/privacy.js", "views/audit/", "views/shared/privacy-vocabulary.js"],
         "ios": [

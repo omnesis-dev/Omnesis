@@ -16,7 +16,9 @@ struct DesktopRetentionPreview: View {
             Text("Current limit · \(current)").foregroundStyle(DesktopTheme.secondary)
             if let preview {
                 if let cutoff = preview.cutoff, let days {
-                    Text("Keep the last \(days) days. Today that would remove history before \(cutoff.formatted(date: .abbreviated, time: .shortened)).")
+                    Text(
+                        "Keep the last \(days) days. Today that would remove history before \(cutoff.formatted(date: .abbreviated, time: .shortened))."
+                    )
                 } else {
                     Text("Keep everything still in the library. Removed history won’t return.")
                 }
@@ -43,19 +45,10 @@ struct DesktopRetentionPreview: View {
         .accessibilityIdentifier("storage-retention-preview")
     }
 
-    /// Nothing to remove is an amount like the others: "0 KB", not the "Zero KB" of a sentence.
-    private static let sizes: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
-        formatter.allowsNonnumericFormatting = false
-        return formatter
-    }()
-
     private func metric(_ title: String, _ bytes: Int64, _ outcome: Point.Outcome) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-            Text(Self.sizes.string(fromByteCount: bytes))
+            Text(DesktopStorageSnapshot.size(bytes))
                 .font(DesktopDesignTokens.Typography.body.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(color(outcome))
         }
@@ -110,11 +103,11 @@ struct DesktopRetentionPreview: View {
             .frame(height: 110)
             .overlay(alignment: .bottom) { DesktopTheme.border.frame(height: 1) }
             HStack {
-                Text(first)
+                Text(DesktopFriendlyDate.plainDay(first))
                 Spacer()
                 Text("Storage by month · Line shows cumulative size")
                 Spacer()
-                if first != last { Text(last) }
+                if first != last { Text(DesktopFriendlyDate.plainDay(last)) }
             }.font(DesktopDesignTokens.Typography.metadata)
         }
         .accessibilityElement(children: .combine)

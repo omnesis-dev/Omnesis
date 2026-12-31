@@ -3,6 +3,10 @@
 
 package dev.omnesis.android.ui.privacy
 
+import dev.omnesis.android.transport.GatewayException
+import dev.omnesis.android.transport.dto.PrivacyApprovalDetail
+import dev.omnesis.android.transport.dto.PrivacyApprovalSummary
+import dev.omnesis.android.transport.dto.PrivacyApprovalsPage
 import dev.omnesis.android.transport.dto.PrivacyConversationDetail
 import dev.omnesis.android.transport.dto.PrivacyExchangeApproval
 import dev.omnesis.android.transport.dto.PrivacyExchangeFeedPage
@@ -139,6 +143,65 @@ class PrivacyViewModelRaceTest {
         assertTrue(feed.none { it is AuditTimelineEntry.Answer && it.exchange.taskId in pinnedIds })
         // The overflow stays visible in the feed rather than disappearing.
         assertEquals(3, feed.size)
+    }
+
+    private fun waiting(vararg ids: Int) = PrivacyApprovalsPage(
+        approvals = ids.map { PrivacyApprovalSummary(id = "approval-$it", status = "pending", expiresAt = it.toLong()) },
+        totalCount = ids.size,
+    )
+
+    private fun heldDetail(id: String) = PrivacyApprovalDetail(
+        id = id,
+        taskId = "task-$id",
+        status = "pending",
+        question = "What changed?",
+        candidateAnswer = "An invented held answer.",
+    )
+
+    @Test
+    fun anAnswerHeldBeforeTheLoadedFeedIsPinnedOnceAndCanBeNamed() = runTest {
+        val loaded = listOf(pendingExchange("task-1", "approval-1"), exchange("task-shared"))
+        val read = mutableListOf<String>()
+        val held = readHeldAnswers(loaded, HeldAnswers(), { waiting(1, 90) }) { read += it; heldDetail(it) }
+
+        assertEquals(listOf("approval-90"), read)
+        val state = PrivacyUiState(loading = false, exchanges = loaded, held = held)
+        assertEquals(listOf("approval-90", "approval-1"), state.pendingReviews.map { it.approval?.id })
+        assertEquals(2, held.total)
+        assertEquals("", conversationIdForApproval(state, "approval-90"))
+
+        // One already read is kept; once the feed reaches it, it is pinned from there alone.
+        readHeldAnswers(loaded, held, { waiting(1, 90) }) { error("read again") }
+        val reached = state.copy(exchanges = loaded + pendingExchange("task-90", "approval-90"))
+        assertEquals(listOf("approval-1", "approval-90"), reached.pendingReviews.map { it.approval?.id })
+    }
+
+    @Test
+    fun theSoonestToLapseArePinnedAndTheRestAreCounted() = runTest {
+        val held = readHeldAnswers(emptyList(), HeldAnswers(), { waiting(7, 6, 5, 4, 3, 2) }, ::heldDetail)
+        assertEquals((2..6).map { "approval-$it" }, held.answers.map { it.approval?.id })
+        assertEquals(6, held.total)
+    }
+
+    @Test
+    fun aGatewayWithoutTheListPinsTheLoadedAnswersAndReportsNothing() = runTest {
+        for (failure in listOf(GatewayException.NotFound(), GatewayException.Decoding("no totalCount"))) {
+            val held = readHeldAnswers(emptyList(), HeldAnswers(), { throw failure }, ::heldDetail)
+            assertEquals(HeldAnswers(), held)
+        }
+    }
+
+    @Test
+    fun aHeldAnswerThatCannotBeReadIsReportedAndOneAlreadyDecidedIsNot() = runTest {
+        val held = readHeldAnswers(emptyList(), HeldAnswers(), { waiting(1, 2, 3) }) {
+            when (it) {
+                "approval-1" -> throw GatewayException.NotFound()
+                "approval-2" -> throw IllegalStateException("fictional outage")
+                else -> heldDetail(it)
+            }
+        }
+        assertEquals(listOf("approval-3"), held.answers.map { it.approval?.id })
+        assertEquals("fictional outage", held.error?.message)
     }
 
     @Test

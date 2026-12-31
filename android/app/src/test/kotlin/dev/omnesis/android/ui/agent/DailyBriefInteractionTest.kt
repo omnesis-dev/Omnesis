@@ -116,7 +116,7 @@ class DailyBriefInteractionTest {
         node("dailyBrief.separator.2026-10-14").assertIsDisplayed()
         // The latest day's separator does not fold, so TalkBack hears just its day.
         node("dailyBrief.separator.2026-10-14").assertContentDescriptionEquals("Today")
-        compose.onNodeWithContentDescription("Morning brief, sent at 07:05").assertExists()
+        compose.onNodeWithContentDescription("Morning brief, sent at 7:05", substring = true).assertExists()
         compose.onNodeWithText("Based on 3 things").assertExists()
         compose.onNodeWithText("The venue deposit is due on Friday.").assertExists()
         // The composer speaks to the brief.
@@ -147,7 +147,7 @@ class DailyBriefInteractionTest {
     fun a_long_conversation_opens_at_its_latest_brief() {
         start(days = 14)
         node("dailyBrief.separator.2026-10-14").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Morning brief, sent at 07:05").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Morning brief, sent at 7:05", substring = true).assertIsDisplayed()
         node("dailyBrief.separator.2026-10-01").assertDoesNotExist()
     }
 

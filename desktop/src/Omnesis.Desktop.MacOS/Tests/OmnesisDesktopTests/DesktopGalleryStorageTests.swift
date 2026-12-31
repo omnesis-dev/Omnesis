@@ -29,7 +29,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
     """#
 
     nonisolated static func measured(
-        pressure: String = roomy, limit: Int64? = nil, months keeps: Int? = nil, jobs: String = ""
+        pressure: String = roomy, limit: Int64? = nil, months keeps: Int? = nil, jobs: String = "", trims: String = ""
     )
         -> PortalFixture.Reply {
         .json(#"""
@@ -43,7 +43,7 @@ final class DesktopGalleryStorageTests: XCTestCase {
            {"sourceId":"files:projects","payloadBytes":3000,"months":[]}]},
          "index":{"lexicalBytes":0,"sources":[]},
          "retention":[\#(keeps.map { #"{"sourceId":"\#(source)","maxAgeDays":\#($0)}"# } ?? "")],
-         "cleanupJobs":[\#(jobs)]}
+         "cleanupJobs":[\#(jobs)],"trimJobs":[\#(trims)]}
         """#)
     }
 
@@ -198,10 +198,23 @@ final class DesktopGalleryStorageTests: XCTestCase {
             try await page.shows("Removes backups (the newest one stays)")
         }
         try await photograph("cleanup-running", Self.measured(jobs: Self.job("running", removed: 1))) { page in
-            try await page.reveal(text: "Removing history… 1 removed")
+            try await page.reveal(text: "1 removed, 0 kept for safety")
         }
         try await photograph("cleanup-stopped", Self.measured(jobs: Self.job("failed", removed: 1, pending: true))) { page in
-            try await page.reveal(text: "Cleanup needs attention.")
+            try await page.reveal(text: "Some items still have to go.")
+            try await page.shows("Not finished")
+        }
+        try await photograph("cleanup-cancelled", Self.measured(jobs: Self.job("cancelled", removed: 1))) { page in
+            try await page.reveal(text: "1 removed, 0 kept for safety")
+            try await page.shows("Stopped")
+        }
+    }
+
+    func testHistoryBeingRemovedByItsLimit() async throws {
+        try await photograph("history-removing", Self.measured(
+            months: 90, trims: #"{"sourceId":"\#(Self.source)","state":"running"}"#
+        )) { page in
+            try await page.reveal(text: "Removing older history…")
         }
     }
 

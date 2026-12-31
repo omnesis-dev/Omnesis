@@ -142,6 +142,7 @@ export const en = {
   "audit.timeline.stalled": "Older activity could not be paged completely. Refresh to try again.",
   "audit.timeline.filterLabel": "Filter audit by {label}: {selected}",
   "audit.timeline.loadError": "Could not load {label}: {error}",
+  "audit.timeline.waitingError": "Could not load the answers waiting for you: {error}",
   "audit.timeline.directLimit": "Direct history is limited to its {limit} most recent sessions. The timeline shows activity newer than {date}.",
   "audit.timeline.watch": "Watch",
   "audit.timeline.oneWatch": "One watch",

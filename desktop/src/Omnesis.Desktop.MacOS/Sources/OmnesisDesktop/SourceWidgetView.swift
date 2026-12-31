@@ -24,8 +24,7 @@ struct SourceWidgetConfiguration {
         guard account.account?.linked == true, let text = SourceValidation.publicOrigin(account.publicOrigin),
               let origin = URL(string: text),
               identity.gatewayFingerprint.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
-            throw DesktopAPIError
-                .message("Connect your Omnesis account in Settings before opening this provider’s secure connection window.")
+            throw DesktopAPIError.message(DesktopSourceFlow.needsOmnesisAccount)
         }
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw URLError(.unknown) }
@@ -50,6 +49,7 @@ struct SourceWidgetConfiguration {
 }
 
 struct SourceWidgetView: View {
+    @Environment(DesktopStore.self) private var store
     let flow: DesktopSourceFlow
     let widget: AuthSnapshot.Widget
     @State private var configuration: SourceWidgetConfiguration?
@@ -67,8 +67,14 @@ struct SourceWidgetView: View {
                     }
                 }.frame(minHeight: 420)
             }
-            if let failure { Text(failure).foregroundStyle(DesktopTheme.danger) }
-            else if configuration == nil { DesktopActivityIndicator("Opening secure account connection…") }
+            if let failure {
+                DesktopStatusCard(kind: .failed, title: failure) {
+                    if failure == DesktopSourceFlow.needsOmnesisAccount {
+                        Button("Open Settings") { store.openSettings("general") }.buttonStyle(DesktopButtonStyle(primary: true))
+                            .accessibilityIdentifier("source-recovery-settings")
+                    }
+                }.accessibilityIdentifier("source-auth-attention")
+            } else if configuration == nil { DesktopActivityIndicator("Opening secure account connection…") }
         }.task(id: widget.kind) {
             do { configuration = try await SourceWidgetConfiguration.load(flow: flow, widget: widget) }
             catch { failure = DesktopSourceText.plain(error, fallback: "Omnesis couldn’t finish this step. Try again.") }

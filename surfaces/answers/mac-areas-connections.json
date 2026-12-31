@@ -1,0 +1,7 @@
+{
+  "journeys": ["assistants"],
+  "owed": {
+    "portal": "After a new assistant is allowed, follow its sign-in and say whether it reached the library, as DesktopAssistantSignIn.swift does: access.js shows one notice and returns to the list, where a row says No sign-in yet. Renaming, the sign-ins, notes without a source and the policy are already there.",
+    "phones": "After a new assistant is allowed, follow its sign-in: AccessAuthorizationView.swift and AccessAuthorizationScreen.kt stay on one sentence, and the connect guide says it is connected as soon as it is allowed, before it signed in (AgentSetup.swift, AgentSetup.kt). A connection's page also needs a way to read its privacy policy."
+  }
+}

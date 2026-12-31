@@ -73,6 +73,9 @@ async function open(id?: string): Promise<void> {
   await ui.act("assistant-watches");
   if (id) await ui.act(`watch-${id}`);
 }
+const unreachable = (): never => {
+  throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" });
+};
 const changeable = (): string[] =>
   (ui.get("watch-w1").props.menu as { id: string }[]).map(({ id }) => id);
 
@@ -117,9 +120,32 @@ describe("the list of watches", () => {
     expect(ui.find("watches-change-failure")).toBeDefined();
     expect(changeable()).toContain("pause");
   });
+
+  it("says once that the library can’t be reached", async () => {
+    await open();
+    library.on("POST", `${PATH}/pause`, unreachable);
+    library.on("GET", ROOT, unreachable);
+    await ui.act("watch-w1", "menu", "pause");
+    expect(ui.find("watches-failure")).toBeDefined();
+    expect(ui.find("watches-change-failure")).toBeUndefined();
+  });
 });
 
 describe("one watch", () => {
+  it("offers no change to one that cannot be opened", async () => {
+    offers("watchOwnerPause");
+    await open("w1");
+    expect(ui.find("watch-remove")).toBeDefined();
+    app.nav.back();
+    library.on("GET", PATH, () => {
+      throw refusal(404);
+    });
+    await ui.act("watch-w1");
+    expect(ui.find("watch-failure")).toBeDefined();
+    expect(ui.find("watch-pause")).toBeUndefined();
+    expect(ui.find("watch-remove")).toBeUndefined();
+  });
+
   it("shows what it looks for, what it found and where matches go", async () => {
     await open("w1");
     const text = ui.text();

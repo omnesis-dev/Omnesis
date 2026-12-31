@@ -16,19 +16,29 @@ import {
 import type { App } from "../../app/app.js";
 import type { DeviceRow } from "../../library/library.js";
 
-/** Removes a device that collects, once its owner chose what happens to what it collected. */
-export class RemoveDeviceScreen extends Screen {
+/** How a device leaves: removed while it still uses the library, or forgotten after it lost its access. */
+export type Farewell = "remove" | "forget";
+
+export const farewells: { readonly [farewell in Farewell]: { verb: string; done: string } } = {
+  remove: { verb: "Remove", done: "removed" },
+  forget: { verb: "Forget", done: "forgotten" },
+};
+
+/** Takes leave of a device that collected, once its owner chose what happens to what it collected. */
+export class LeavingDeviceScreen extends Screen {
   readonly #app: App;
   readonly #device: DeviceRow;
+  readonly #farewell: Farewell;
   #review: LeavingImpact;
   #data: Keep = "keep";
   #working = false;
   #failure: string | undefined;
 
-  constructor(app: App, device: DeviceRow, review: LeavingImpact) {
+  constructor(app: App, device: DeviceRow, farewell: Farewell, review: LeavingImpact) {
     super();
     this.#app = app;
     this.#device = device;
+    this.#farewell = farewell;
     this.#review = review;
   }
 
@@ -36,11 +46,15 @@ export class RemoveDeviceScreen extends Screen {
     const app = this.#app;
     const { name } = this.#device;
     const deletes = this.#data === "delete";
+    const { verb } = farewells[this.#farewell];
     return ui.page(
       {
         name: "device-remove-review",
-        title: `Remove ${name}`,
-        subtitle: "It stops reaching your library right away and leaves your devices for good.",
+        title: `${verb} ${name}`,
+        subtitle:
+          this.#farewell === "remove"
+            ? "It stops reaching your library right away and leaves your devices for good."
+            : "It leaves your devices for good.",
         width: "reading",
       },
       this.#failure !== undefined &&
@@ -66,27 +80,28 @@ export class RemoveDeviceScreen extends Screen {
         }),
         ui.button({
           name: "device-remove-confirm",
-          title: deletes ? "Remove and Delete…" : "Remove",
+          title: deletes ? `${verb} and Delete…` : verb,
           style: "destructive",
           busy: this.#working,
           disabled: this.#working,
-          onActivate: () => app.run(this.#remove()),
+          onActivate: () => app.run(this.#leave()),
         }),
       ),
     );
   }
 
-  async #remove(): Promise<void> {
+  async #leave(): Promise<void> {
     const app = this.#app;
     const { id, name } = this.#device;
+    const { verb, done } = farewells[this.#farewell];
     if (this.#working) return;
     const data = this.#data;
     if (data === "delete") {
       const agreed = await app.nav.confirm({
         name: "device-remove-delete",
-        title: `Remove ${name} and delete what it collected?`,
+        title: `${verb} ${name} and delete what it collected?`,
         message: `What only ${name} collected is removed from your library. Your original mail, messages and files are not touched.`,
-        action: "Remove and Delete",
+        action: `${verb} and Delete`,
         destructive: true,
       });
       if (!agreed || this.disposed) return;
@@ -101,7 +116,7 @@ export class RemoveDeviceScreen extends Screen {
     } catch (error) {
       if (isAbort(error)) return;
       if (impactChanged(error)) await this.#reviewAgain();
-      else this.#failure = plainFailure(error, `${name} could not be removed. Try again.`);
+      else this.#failure = plainFailure(error, `${name} could not be ${done}. Try again.`);
     } finally {
       this.#working = false;
       if (!this.disposed) this.changed();

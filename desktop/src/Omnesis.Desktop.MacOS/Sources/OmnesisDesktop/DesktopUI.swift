@@ -129,6 +129,17 @@ enum DesktopStatusKind: Equatable {
         }
     }
 
+    /// The colour of its words on `tint`.
+    var words: Color {
+        switch self {
+        case .ready: DesktopTheme.Words.success
+        case .working: DesktopTheme.Words.accent
+        case .attention: DesktopTheme.Words.warning
+        case .failed: DesktopTheme.Words.danger
+        case .paused, .off: DesktopTheme.secondary
+        }
+    }
+
     var tint: Color {
         switch self {
         case .ready: DesktopTheme.success.opacity(0.12)
@@ -151,12 +162,13 @@ struct DesktopStatusBadge: View {
         HStack(spacing: 5) {
             Image(systemName: kind.symbol).font(.system(size: compact ? 11 : 12, weight: .semibold))
                 .symbolEffect(.pulse, isActive: !reduceMotion && kind == .working)
+                .foregroundStyle(kind.color)
             Text(label)
                 .font(compact ? DesktopDesignTokens.Typography.caption.weight(.medium) : DesktopDesignTokens.Typography.metadata
                     .weight(.medium))
                 .lineLimit(1)
         }
-        .foregroundStyle(kind.color)
+        .foregroundStyle(kind.words)
         .padding(.horizontal, compact ? 6 : 8).padding(.vertical, compact ? 2 : 4)
         .background(kind.tint, in: Capsule())
         .accessibilityElement(children: .combine)

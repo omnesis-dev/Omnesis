@@ -14,6 +14,8 @@ struct DesktopDocumentInspector: View {
     @Environment(\.desktopLibraryNavigator) private var navigator
     let content: DesktopDocumentContent
     var context: DesktopAPIContext?
+    /// More may still come: people, dates and connections are read after the document itself.
+    var loading = false
     let loadMore: @MainActor (DesktopDocumentPagedList) async throws -> Void
 
     var body: some View {
@@ -44,6 +46,10 @@ struct DesktopDocumentInspector: View {
                 DesktopInspectorCard(title: "Connections", identifier: "document-connections") {
                     DesktopDocumentConnections(content: content, attachmentInfos: facts.attachmentInfos, context: context, loadMore: loadMore)
                 }
+            }
+            if loading {
+                DesktopLoadingRows(count: 3, style: .compact).accessibilityLabel("Loading more about this document…")
+                    .accessibilityIdentifier("document-surroundings-loading")
             }
             DesktopInspectorCard(title: "Identifiers", identifier: "document-identifiers") {
                 identifiers
@@ -79,7 +85,7 @@ struct DesktopDocumentInspector: View {
         if let ingested = Self.date(document.ingestedAt) { DesktopInspectorField(label: "Added to library", value: ingested) }
         if let address = facts.sourceURL, !address.isEmpty {
             DesktopInspectorField(label: "Address") {
-                if let url = URL(string: address), DesktopAnswerBlock.allowsLink(url) {
+                if let url = ItemAddress.original(address) {
                     Link(address, destination: url).desktopTextLink().lineLimit(2).truncationMode(.middle).help(address)
                 } else {
                     Text(address).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(address)

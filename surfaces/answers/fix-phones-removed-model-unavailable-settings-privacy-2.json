@@ -1,7 +1,0 @@
-{
-  "journeys": ["settings/privacy"],
-  "notNeeded": {
-    "macos": "The desktop apps name the services in the same words in their own change, feat/desktop-same-apps.",
-    "linux-windows": "The desktop apps name the services in the same words in their own change, feat/desktop-same-apps."
-  }
-}

@@ -72,16 +72,16 @@ final class AnswerPresentationTests: XCTestCase {
         XCTAssertEqual(DesktopAnswerBlock.parse("| Item | Owner |"), [.paragraph("| Item | Owner |")])
     }
 
-    func testAnswerLinksCannotOpenLocalFilesOrExecuteSchemes() throws {
+    /// Anyone may have written the text around a link, so it opens a site, a mail or a call and nothing else.
+    func testLinksInTextOpenNoOtherApplication() throws {
         for value in [
-            "file:///tmp/example",
-            "javascript:alert(1)",
-            "https://user:secret@example.com",
-            "http://example.com",
-            "omnesis://delete",
+            "file:///tmp/example", "javascript:alert(1)", "https://user:secret@example.com", "omnesis://delete",
+            "notes://show?id=1", "smb://example.com/share", "https:",
         ] {
-            XCTAssertFalse(try DesktopAnswerBlock.allowsLink(XCTUnwrap(URL(string: value))))
+            XCTAssertFalse(try ItemAddress.isFollowed(XCTUnwrap(URL(string: value))), value)
         }
-        XCTAssertTrue(try DesktopAnswerBlock.allowsLink(XCTUnwrap(URL(string: "https://example.com/evidence"))))
+        for value in ["https://example.com/evidence", "http://example.com", "mailto:maya@example.com", "tel:+15550100123"] {
+            XCTAssertTrue(try ItemAddress.isFollowed(XCTUnwrap(URL(string: value))), value)
+        }
     }
 }

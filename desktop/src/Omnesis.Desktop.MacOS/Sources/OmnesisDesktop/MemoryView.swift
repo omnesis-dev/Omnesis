@@ -17,6 +17,8 @@ struct DesktopMemoryView: View {
     @State private var usageRequest = UUID()
     @State private var working = false
     @State private var loaded = false
+    /// The limits the library has, to tell whether there is anything to save.
+    @State private var current = Limits()
     @State private var restartConfirmation = false
     @State private var awaitingRestart = false
     @State private var saved = false
@@ -27,6 +29,16 @@ struct DesktopMemoryView: View {
         self.context = context
         _residentBytes = State(initialValue: initialUsage)
         _loaded = State(initialValue: initialUsage != nil)
+    }
+
+    /// Each limit as typed; nil lets Omnesis decide.
+    private struct Limits: Equatable {
+        var library: String?
+        var charts: String?
+    }
+
+    private var chosen: Limits {
+        Limits(library: automatic ? nil : budget, charts: analyticsAutomatic ? nil : analyticsBudget)
     }
 
     private var home: Bool {
@@ -68,8 +80,8 @@ struct DesktopMemoryView: View {
                     if !valid { DesktopInlineNotice(tone: .error, text: "Enter at least 256 MiB, or choose Automatic.") }
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
                         Button(working ? "Saving…" : "Save Limits") { context?.run { _ in await save() } }
-                            .buttonStyle(DesktopButtonStyle(primary: !saved))
-                            .disabled(working || store.busy || !loaded || !valid)
+                            .buttonStyle(DesktopButtonStyle(primary: chosen != current))
+                            .disabled(working || store.busy || !loaded || !valid || chosen == current)
                             .accessibilityIdentifier("memory-save")
                         if working { DesktopActivityIndicator().controlSize(.small) }
                     }
@@ -80,9 +92,12 @@ struct DesktopMemoryView: View {
         }
         .task(id: context?.id) { await load() }
         .desktopSettingsKeepsCurrent(every: { .seconds(10) }, id: context?.id) { await readUsage() }
-        .onChange(of: [automatic ? "automatic" : budget, analyticsAutomatic ? "automatic" : analyticsBudget]) { _, _ in
-            saved = false
-            restarted = false
+        .onChange(of: chosen) { _, _ in
+            // Saved limits still wait for a restart while the next ones are being typed.
+            if restarted {
+                saved = false
+                restarted = false
+            }
         }
         .onChange(of: store.restartGeneration) { _, _ in
             guard awaitingRestart else { return }
@@ -110,7 +125,7 @@ struct DesktopMemoryView: View {
         } else if let residentBytes {
             DesktopStatusCard(
                 kind: .ready,
-                title: "Your library is using \(ByteCountFormatter.string(fromByteCount: residentBytes, countStyle: .memory))",
+                title: "Your library is using \(DesktopStorageSnapshot.size(residentBytes))",
                 message: home ? "Measured on this Mac." : "Measured on \(store.state.homeName ?? "your library computer")."
             )
             .accessibilityIdentifier("memory-usage")
@@ -162,7 +177,7 @@ struct DesktopMemoryView: View {
                     Text("Automatic").tag(true)
                     Text("Custom").tag(false)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                .desktopSegments().labelsHidden().frame(width: 170)
             }
         }
     }
@@ -182,6 +197,7 @@ struct DesktopMemoryView: View {
             analyticsAutomatic = reply.config.gateway?.analyticsMemoryLimitMb == nil
             budget = String(reply.config.gateway?.memoryLimitMb ?? 2048)
             analyticsBudget = String(reply.config.gateway?.analyticsMemoryLimitMb ?? 512)
+            current = chosen
             if !preserveSaved {
                 saved = false
                 restarted = false
@@ -225,11 +241,13 @@ struct DesktopMemoryView: View {
         else if let value = DesktopMemorySettings.mebibytes(analyticsBudget) { analytics = value }
         else { return }
         do {
+            let limits = chosen
             let _: ConfigReply = try await context.request(
                 "PATCH",
                 "admin/config",
                 body: ["gateway": ["memoryLimitMb": memory, "analyticsMemoryLimitMb": analytics]]
             )
+            current = limits
             saved = true
             restarted = false
             problem = nil

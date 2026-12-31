@@ -40,13 +40,18 @@ enum DesktopAuditFeed {
     /// The pinned items: held answers and watch requests waiting for a decision, newest first.
     @MainActor
     static func waiting(_ model: AuditTimelineModel) -> [AuditTimelineEntry] {
-        model.window(for: .all).entries.filter { entry in
+        // A held answer older than the loaded ones is not in the window, and still waits.
+        let loaded = model.window(for: .all).entries.filter { entry in
             switch entry.value {
             case .answer(let exchange): isWaiting(exchange)
             case .review(let approval): approval.status == "pending"
             case .direct, .activity: false
             }
         }
+        let shown = Set(loaded.map(\.id))
+        let waiting = model.heldBeyondLoaded + model.exchanges.filter(isWaiting)
+        let older = waiting.map(AuditTimelineEntry.answer).filter { !shown.contains($0.id) }
+        return loaded + older.sorted { $0.at > $1.at }
     }
 
     /// Whether recent privacy checks could not finish, so that more answers than usual wait for the owner. Nil when
@@ -168,7 +173,7 @@ struct DesktopAuditView: View {
                     privacy: DesktopApprovalCenter.privacy(context.api),
                     watches: DesktopApprovalCenter.watches(context.api),
                     watchesEnabled: store.approvals.features.watches
-                ))
+                ), heldLimit: AuditTimelineModel.pageSize)
                 made = model
                 madeFor = context.id
                 filter = AuditTimelineFilter()
@@ -270,7 +275,7 @@ struct DesktopAuditTimelineContent: View {
                 Picker("Show", selection: Binding(get: { kind }, set: { filter.kind = $0 })) {
                     ForEach(timeline.kinds) { option in Text(option.label).tag(option) }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .desktopSegments().labelsHidden().fixedSize()
                 .accessibilityIdentifier("audit-kind")
             }
             if agents.count > 1 || filter.agent != nil {

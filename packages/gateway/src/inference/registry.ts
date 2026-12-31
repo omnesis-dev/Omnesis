@@ -593,6 +593,7 @@ export class InferenceRegistry {
               status: "unreachable",
               hasApiKey,
               reason: secretError,
+              reasonCode: "api_key_missing",
             },
           });
           if (!unchanged) this.clearVerifyCache(key);
@@ -732,9 +733,19 @@ export class InferenceRegistry {
       if (!experimentalEnabled())
         return { role, kind: "unresolved", reason: "Speech to speech requires experimental mode." };
       if (!this.allowRemoteInference)
-        return { role, kind: "unresolved", reason: CLOUD_EGRESS_DISABLED_REASON };
+        return {
+          role,
+          kind: "unresolved",
+          reason: CLOUD_EGRESS_DISABLED_REASON,
+          reasonCode: "remote_inference_disabled",
+        };
       if (!entry.config.apiKey)
-        return { role, kind: "unresolved", reason: "Speech to speech requires an OpenAI API key." };
+        return {
+          role,
+          kind: "unresolved",
+          reason: "Speech to speech requires an OpenAI API key.",
+          reasonCode: "api_key_missing",
+        };
       return {
         role,
         kind: "http",
@@ -844,6 +855,7 @@ export class InferenceRegistry {
       role,
       kind: "unresolved",
       reason: `Unknown backend "${prefix}" in assignment "${value}"`,
+      reasonCode: "service_removed",
     };
   }
 
@@ -942,6 +954,7 @@ export class InferenceRegistry {
         status: "unreachable",
         hasApiKey: false,
         reason,
+        reasonCode: "api_key_missing",
       };
       return { status: "unreachable", models: [], reason };
     }
@@ -1835,6 +1848,7 @@ export class InferenceRegistry {
         : fileExists
           ? undefined
           : `Model file not found at ${modelPath}`,
+      ...(!notAChatModel && !fileExists ? { reasonCode: "model_not_downloaded" as const } : {}),
     };
   }
 
@@ -1863,6 +1877,11 @@ export class InferenceRegistry {
         : available
           ? undefined
           : "Anthropic API key not configured. Set it from the portal's Settings → Models tab.",
+      ...(!allowRemoteInference
+        ? { reasonCode: "remote_inference_disabled" as const }
+        : available
+          ? {}
+          : { reasonCode: "api_key_missing" as const }),
     };
   }
 
@@ -2010,13 +2029,19 @@ export class InferenceRegistry {
     // without a key (one off this host still needs remote inference, as any
     // HTTP backend does).
     if (!allowRemoteInference && !onHost) {
-      return { ...base, available: false, reason: CLOUD_EGRESS_DISABLED_REASON };
+      return {
+        ...base,
+        available: false,
+        reason: CLOUD_EGRESS_DISABLED_REASON,
+        reasonCode: "remote_inference_disabled",
+      };
     }
     if (!hasApiKey && !selfHosted) {
       return {
         ...base,
         available: false,
         reason: "TypeSafe API key not configured. Set it from the portal's Settings → Models tab.",
+        reasonCode: "api_key_missing",
       };
     }
     return { ...base, available: true };
@@ -2050,7 +2075,14 @@ export class InferenceRegistry {
         reason: `Decision assignment must include a model id, e.g. "${backendKey}/${preset?.decision?.suggestedModels[0] ?? "<model>"}"`,
       };
     }
-    if (cfg.apiKeySecretError) return { ...base, available: false, reason: cfg.apiKeySecretError };
+    if (cfg.apiKeySecretError) {
+      return {
+        ...base,
+        available: false,
+        reason: cfg.apiKeySecretError,
+        reasonCode: "api_key_missing",
+      };
+    }
     if (base.protocol === "workers-ai" && !isWorkersAiModelId(model)) {
       return {
         ...base,
@@ -2059,13 +2091,19 @@ export class InferenceRegistry {
       };
     }
     if (!this.allowRemoteInference && !onHost) {
-      return { ...base, available: false, reason: CLOUD_EGRESS_DISABLED_REASON };
+      return {
+        ...base,
+        available: false,
+        reason: CLOUD_EGRESS_DISABLED_REASON,
+        reasonCode: "remote_inference_disabled",
+      };
     }
     if ((cfg.keyRequired ?? preset?.decision?.keyRequired ?? false) && !cfg.apiKey) {
       return {
         ...base,
         available: false,
         reason: `${preset?.name ?? backendKey} needs an API key. Add it to the "${backendKey}" backend in Settings → Models.`,
+        reasonCode: "api_key_missing",
       };
     }
     return { ...base, available: true };
@@ -2112,7 +2150,12 @@ export class InferenceRegistry {
         ? { modelBehavior: this.modelSettings[role]!.values }
         : {}),
       available: true,
-      reason: allowRemoteInference ? undefined : CLOUD_EGRESS_DISABLED_REASON,
+      ...(allowRemoteInference
+        ? {}
+        : {
+            reason: CLOUD_EGRESS_DISABLED_REASON,
+            reasonCode: "remote_inference_disabled" as const,
+          }),
     };
   }
 
@@ -2141,7 +2184,12 @@ export class InferenceRegistry {
         ? { modelBehavior: this.modelSettings[role]!.values }
         : {}),
       available: true,
-      reason: allowRemoteInference ? undefined : CLOUD_EGRESS_DISABLED_REASON,
+      ...(allowRemoteInference
+        ? {}
+        : {
+            reason: CLOUD_EGRESS_DISABLED_REASON,
+            reasonCode: "remote_inference_disabled" as const,
+          }),
     };
   }
 

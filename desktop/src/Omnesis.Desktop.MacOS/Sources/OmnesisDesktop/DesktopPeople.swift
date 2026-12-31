@@ -125,7 +125,7 @@ struct DesktopPeopleView: View {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 DesktopSearchField(prompt: "Search people", text: $query, focused: $searchFocused, identifier: "people-search") {}
                     .frame(maxWidth: 420)
-                if owner.needsOwner, !owner.showsCard {
+                if asksOwner, owner.needsOwner, !owner.showsCard {
                     Button("Who Are You?") { choosingOwner = true }
                         .accessibilityIdentifier("people-choose-owner")
                 }
@@ -138,7 +138,7 @@ struct DesktopPeopleView: View {
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityIdentifier("people-merges")
             }
-            if query.isEmpty {
+            if query.isEmpty, asksOwner {
                 DesktopOwnerQuestionCard(question: owner, choose: { choosingOwner = true }) { id, name in
                     navigator?.open(.person(DesktopPersonSelection(id: id, name: name)))
                 }
@@ -173,27 +173,8 @@ struct DesktopPeopleView: View {
                                       message: "Try part of a name, an email address or a phone number.")
                 }
             } else {
-                let rows = listed
-                DesktopRowGroup {
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { person in
-                            DesktopPersonRow(person: person, sources: sourceArt(person.sourceIds ?? [])) {
-                                navigator?.open(.person(DesktopPersonSelection(id: person.id, name: person.canonicalName)))
-                            }
-                            .onAppear {
-                                if person.id == rows.last?.id, let context {
-                                    context.run { scope in await model.loadMore(query: query, context: scope) }
-                                }
-                            }
-                            if person.id != rows.last?.id { DesktopRowSeparator() }
-                        }
-                        if model.loadingMore { DesktopLoadingRows(count: 2, style: .compact).padding() }
-                    }
-                }
-                if let failure = model.moreFailure {
-                    DesktopInlineFailure(message: failure, retryTitle: "Try Again") {
-                        context?.run { scope in await model.loadMore(query: query, context: scope) }
-                    }
+                DesktopPeopleRows(model: model, people: listed, query: query, context: context) { person in
+                    navigator?.open(.person(DesktopPersonSelection(id: person.id, name: person.canonicalName)))
                 }
             }
         }
@@ -229,9 +210,43 @@ struct DesktopPeopleView: View {
         return model.people.filter(\.isSelf) + model.people.filter { !$0.isSelf }
     }
 
+    private var asksOwner: Bool {
+        owner.asks(people: max(model.stats?.totalPeople ?? 0, model.people.count))
+    }
+
     private var subtitle: String? {
         guard let total = model.stats?.totalPeople, total > 0 else { return nil }
         return total == 1 ? "1 person across your sources" : "\(total.formatted()) people across your sources"
+    }
+}
+
+/// People as rows, with the next page read once the last of them shows.
+struct DesktopPeopleRows: View {
+    @Environment(DesktopStore.self) private var store
+    let model: DesktopPeopleModel
+    let people: [PersonSummary]
+    let query: String
+    let context: DesktopAPIContext?
+    let choose: (PersonSummary) -> Void
+
+    var body: some View {
+        DesktopRowGroup {
+            LazyVStack(spacing: 0) {
+                ForEach(people) { person in
+                    DesktopPersonRow(person: person, sources: sourceArt(person.sourceIds ?? [])) { choose(person) }
+                        .onAppear { if person.id == people.last?.id { loadMore() } }
+                    if person.id != people.last?.id { DesktopRowSeparator() }
+                }
+                if model.loadingMore { DesktopLoadingRows(count: 2, style: .compact).padding() }
+            }
+        }
+        if let failure = model.moreFailure {
+            DesktopInlineFailure(message: failure, retryTitle: "Try Again", retry: loadMore)
+        }
+    }
+
+    private func loadMore() {
+        context?.run { scope in await model.loadMore(query: query, context: scope) }
     }
 
     private func sourceArt(_ sourceIds: [String]) -> [DesktopSourceIdentity] {
@@ -394,9 +409,7 @@ struct DesktopMergePickerView: View {
             } else if candidates.isEmpty {
                 DesktopEmptyState(symbol: "person.2.slash", title: "No one to merge with", message: "Try another name or address.")
             } else {
-                DesktopRowList(items: candidates) { candidate in
-                    DesktopPersonRow(person: candidate, sources: []) { choice = candidate }
-                }
+                DesktopPeopleRows(model: model, people: candidates, query: query, context: context) { choice = $0 }
             }
         }
         .onAppear { focused = true }

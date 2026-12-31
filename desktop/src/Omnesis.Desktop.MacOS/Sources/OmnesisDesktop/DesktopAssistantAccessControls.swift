@@ -19,6 +19,9 @@ struct DesktopAccessSourcePicker: View {
     var filters: FilterActions?
     var canToggle: (String, Bool) -> Bool = { _, _ in true }
     @State private var editing: Selection?
+    @State private var query = ""
+    /// From this many on, a list is searched rather than read.
+    private static let searchedFrom = 9
 
     struct FilterActions {
         let context: DesktopAPIContext?
@@ -38,6 +41,14 @@ struct DesktopAccessSourcePicker: View {
     }
 
     @Environment(DesktopStore.self) private var store
+
+    private var shown: [AccessSourceInstance] {
+        let wanted = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard sources.count >= Self.searchedFrom, !wanted.isEmpty else { return sources }
+        return sources.filter { source in
+            [accountLabel(source), source.id, store.sourceIdentity(source.id).name].contains { $0.localizedStandardContains(wanted) }
+        }
+    }
 
     private var allowedCount: Int {
         sources.filter { isAllowed($0.id) }.count
@@ -59,8 +70,14 @@ struct DesktopAccessSourcePicker: View {
                         .accessibilityIdentifier("\(identifier)-block-all")
                 }
             }
+            if sources.count >= Self.searchedFrom {
+                TextField("Find a source", text: $query).desktopField().accessibilityIdentifier("\(identifier)-search")
+                if shown.isEmpty {
+                    Text("No sources match.").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                }
+            }
             DesktopRowGroup {
-                ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, source in
                     if index > 0 { DesktopRowSeparator() }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {
@@ -77,7 +94,7 @@ struct DesktopAccessSourcePicker: View {
                         }
                     }
                 }
-                if !sources.isEmpty { DesktopRowSeparator() }
+                if !shown.isEmpty { DesktopRowSeparator() }
                 Toggle(isOn: Binding(get: { allowsFuture }, set: setFuture)) {
                     Text("Also sources you add later").font(DesktopDesignTokens.Typography.body)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

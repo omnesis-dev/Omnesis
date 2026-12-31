@@ -39,6 +39,7 @@ struct DesktopImageSearch: Decodable, Equatable {
         case .indexing where status.servingPrevious:
             "Preparing for the new model: \(status.embedded.formatted()) of \(Self.count(status.images))"
         case .indexing: "\(status.embedded.formatted()) of \(Self.count(status.images)) searchable"
+        case .ready where status.images == 0: "No small copies yet"
         case .ready: "\(Self.count(status.embedded)) searchable"
         case .off, .unavailable: nil
         }
@@ -51,6 +52,10 @@ struct DesktopImageSearch: Decodable, Equatable {
             status.failed > 0
                 ? "The model could not read \(Self.count(status.failed)). "
                 + (status.failed == 1 ? "It can still be found by its text." : "They can still be found by their text.")
+                : nil,
+            status.images == 0
+                ? olderPictures == nil
+                ? "New pictures get a small copy as they sync. Resync a source to include older ones." : "New pictures get one as they sync."
                 : nil,
             sentTo,
         ].compactMap(\.self)
@@ -131,7 +136,7 @@ struct DesktopImageSearchSection: View {
             if let waiting { DesktopModelPendingCard(pending: waiting) }
         case .unavailable:
             let title = "Pictures can’t be found by what they show right now"
-            let reason = search.status.reason ?? "The chosen model isn’t responding."
+            let reason = search.status.plainReason ?? "The chosen model isn’t responding."
             if let waiting {
                 DesktopModelPendingCard(pending: waiting, problem: (title, reason))
             } else {
@@ -143,11 +148,11 @@ struct DesktopImageSearchSection: View {
                 ? DesktopStatusProgress(fraction: min(1, Double(search.status.embedded) / Double(search.status.images))) : nil
             Group {
                 if let waiting {
-                    DesktopModelPendingCard(pending: waiting, notes: search.notes) { again }
+                    DesktopModelPendingCard(pending: waiting, notes: search.notes) { again(search) }
                 } else {
                     DesktopStatusCard(
                         kind: indexing ? .working : .ready, title: search.progress ?? "", message: search.notes, progress: progress
-                    ) { again }
+                    ) { again(search) }
                         .accessibilityIdentifier("image-search-state")
                 }
             }
@@ -163,10 +168,13 @@ struct DesktopImageSearchSection: View {
         }
     }
 
-    private var again: some View {
-        Button("Read All Pictures Again") { confirmAgain = true }
-            .buttonStyle(DesktopButtonStyle()).disabled(working != nil)
-            .accessibilityIdentifier("image-search-reembed")
+    @ViewBuilder
+    private func again(_ search: DesktopImageSearch) -> some View {
+        if search.status.images > 0 {
+            Button("Read All Pictures Again") { confirmAgain = true }
+                .buttonStyle(DesktopButtonStyle()).disabled(working != nil)
+                .accessibilityIdentifier("image-search-reembed")
+        }
     }
 
     private func copies(_ search: DesktopImageSearch) -> some View {

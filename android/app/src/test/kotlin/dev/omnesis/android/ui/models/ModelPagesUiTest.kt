@@ -51,8 +51,22 @@ class ModelPagesUiTest {
         show {
             ModelsContent(Loadable.Content(sampleModelsOverview().withRemovedBackend(*roles)), connected, onBack = {}, onRetry = {})
         }
-        compose.onAllNodesWithText(REMOVED_BACKEND_REASON, substring = true).assertCountEquals(roles.size)
+        compose.onAllNodesWithText(REMOVED_BACKEND_WORDS, substring = true).assertCountEquals(roles.size)
         compose.onAllNodesWithText("Not configured", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun an_older_gateway_s_own_sentence_is_shown_as_it_came() {
+        val overview = sampleModelsOverview().withRemovedBackend("ocr", reasonCode = null)
+        show { ModelsContent(Loadable.Content(overview), connected, onBack = {}, onRetry = {}) }
+        compose.onAllNodesWithText(REMOVED_BACKEND_REASON, substring = true).assertCountEquals(1)
+    }
+
+    @Test fun every_reason_the_gateway_names_has_words() {
+        for (code in listOf("service_removed", "api_key_missing", "model_not_downloaded", "remote_inference_disabled")) {
+            assertTrue(code, modelReasonRes(code) != null)
+        }
+        assertEquals(null, modelReasonRes("something_newer"))
+        assertEquals(null, modelReasonRes(null))
     }
 
     @Test fun the_picker_names_the_choice_that_is_gone_and_can_clear_it() {
@@ -68,7 +82,7 @@ class ModelPagesUiTest {
         }
         compose.onNodeWithText("studio/small").assertExists()
         compose.onNodeWithText("Unavailable").assertExists()
-        compose.onNodeWithText(REMOVED_BACKEND_REASON).assertExists()
+        compose.onNodeWithText(REMOVED_BACKEND_WORDS).assertExists()
         compose.onNodeWithText("Clear assignment").performScrollTo().performClick()
         assertEquals(1, cleared)
     }
@@ -78,7 +92,7 @@ class ModelPagesUiTest {
         show { DecisionSetupContent(overview.capabilities.first { it.role == "decision" }, overview, DecisionUiState()) }
         compose.onNodeWithText("studio/small").assertExists()
         compose.onNodeWithText("Unavailable").assertExists()
-        compose.onNodeWithText(REMOVED_BACKEND_REASON).assertExists()
+        compose.onNodeWithText(REMOVED_BACKEND_WORDS).assertExists()
         compose.onNodeWithText("Clear assignment").assertExists()
         compose.onNodeWithText("Change provider").performClick()
         compose.onNodeWithText("Choose a provider").assertExists()
