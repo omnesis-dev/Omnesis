@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources/add", "sources/settings", "sources"],
-  "notNeeded": {
-    "portal": "A move there sends only the computer, signing in again asks for no setup form, and computers that can join are the ones the library names, which leaves out one that must be paired again.",
-    "phones": "A move there sends only the computer, signing in again asks for no setup form, and computers that can join are the ones the library names, which leaves out one that must be paired again.",
-    "linux-windows": "A move there sends only the computer, signing in again asks for no setup form, and computers that can join are the ones the library names, which leaves out one that must be paired again."
-  }
-}

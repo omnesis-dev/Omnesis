@@ -1,7 +1,0 @@
-{
-  "journeys": ["setup"],
-  "notNeeded": {
-    "phones": "A refused sign-in already keeps its reason and a way to try again.",
-    "linux-windows": "A refused sign-in already keeps its reason and a way to try again."
-  }
-}

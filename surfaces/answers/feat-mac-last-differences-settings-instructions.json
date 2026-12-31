@@ -1,8 +1,0 @@
-{
-  "journeys": ["settings/instructions"],
-  "notNeeded": {
-    "portal": "Only the ChatGPT sign-in in the same file changed.",
-    "phones": "Only the ChatGPT sign-in in the same file changed.",
-    "linux-windows": "Only the ChatGPT sign-in in the same file changed."
-  }
-}
