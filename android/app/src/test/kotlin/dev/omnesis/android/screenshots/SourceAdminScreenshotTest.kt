@@ -26,6 +26,7 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.client.HistoryImportEvent
 import dev.omnesis.android.transport.dto.DeviceCurrency
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.HistoryImportSpec
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.ResyncMode
@@ -195,6 +196,18 @@ class SourceAdminScreenshotTest {
 
     @Test fun a_stopped_source_with_a_held_watch() = both("source_stopped") {
         SourceDetailContent(Loadable.Content(stopped), onBack = {}, onRetry = {}, onOpenRecent = {})
+    }
+
+    @Test fun a_device_to_pair_again() = both("source_reconnect") {
+        val lost = DeviceRecord(travel.id, travel.name, "collector", revokedAt = 1, needsPairing = true)
+        val hosts = listOf(
+            SourceHostDeviceUi(studio.id, studio.name, state = MemberState.Synced, lastSyncAt = "2026-01-20T09:00:00Z"),
+            SourceHostDeviceUi(
+                travel.id, travel.name, state = MemberState.NeedsReconnecting,
+                notices = listOf(NoticeUi(NoticeSeverity.ERROR, "This device needs to be paired again")),
+            ),
+        )
+        SourceDetailContent(Loadable.Content(detail(shared, hosts).copy(reconnects = listOf(lost))), onBack = {}, onRetry = {}, onOpenRecent = {})
     }
 
     @Test fun a_device_that_went_quiet() = both("source_quiet_device") {

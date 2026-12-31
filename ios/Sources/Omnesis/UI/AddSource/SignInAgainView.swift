@@ -122,8 +122,8 @@ struct SignInAgainView: View {
     }
 }
 
-/// The sources that wait for the person: a sign-in to renew, or a permission
-/// to give on a computer. Each shows its title alone until it is opened, so
+/// The sources that wait for the person: a device to pair again, a sign-in to
+/// renew, or a permission to give on a computer. Each shows its title alone until it is opened, so
 /// the sources stay in view beneath several of them.
 struct SourceAttentionSection: View {
     let attention: SourceAttention
@@ -131,20 +131,39 @@ struct SourceAttentionSection: View {
     /// The sign-in the person asked for. The screen around this section shows
     /// it, as the section goes once nothing waits any more.
     @Binding var signingIn: SignInAgainGroup?
+    /// The device the person asked to pair again, shown the same way.
+    @Binding var reconnecting: DeviceRecord?
     /// Each provider's own name, once the catalogue has been read.
     @State private var providerNames: [String: String] = [:]
     @State private var open: Set<String>
 
     /// `initiallyOpen` names the notices, by group, that start opened, for previews and snapshots.
-    init(attention: SourceAttention, store: AppStore, signingIn: Binding<SignInAgainGroup?>, initiallyOpen: Set<String> = []) {
+    init(
+        attention: SourceAttention,
+        store: AppStore,
+        signingIn: Binding<SignInAgainGroup?>,
+        reconnecting: Binding<DeviceRecord?>,
+        initiallyOpen: Set<String> = []
+    ) {
         self.attention = attention
         self.store = store
         _signingIn = signingIn
+        _reconnecting = reconnecting
         _open = State(initialValue: initiallyOpen)
     }
 
     var body: some View {
         VStack(spacing: Theme.Spacing.sm) {
+            ForEach(attention.reconnects) { group in
+                AttentionNotice(tone: .warning, title: AddSourceCopy.reconnect(group.device.name), isOpen: isOpen(group.id)) {
+                    Text(AddSourceCopy.reconnectBody(names(group.sourceIds)))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(AddSourceCopy.reconnectDevice) { reconnecting = group.device }
+                        .buttonStyle(GroupedSecondaryButtonStyle())
+                }
+            }
             ForEach(attention.lapsed) { group in
                 card(
                     group,
@@ -293,12 +312,21 @@ private struct RemediationSteps: View {
 extension AppStore {
     /// What needs the person among the sources the gateway lists.
     var sourceAttention: SourceAttention {
-        SourceAttention(sources: listedSourceRecords, statuses: syncStatusesBySource)
+        SourceAttention(
+            sources: listedSourceRecords,
+            statuses: syncStatusesBySource,
+            lostDevices: adminCoord.devicesToPairAgain
+        )
     }
 
     /// The sign-in `source` runs on, when it runs on one.
     func signInBehind(_ source: SourceRecord) -> SignInAgainGroup? {
-        SourceAttention.signIn(behind: ListedSource(source), sources: listedSourceRecords, statuses: syncStatusesBySource)
+        SourceAttention.signIn(
+            behind: ListedSource(source),
+            sources: listedSourceRecords,
+            statuses: syncStatusesBySource,
+            lostDevices: adminCoord.devicesToPairAgain
+        )
     }
 
     private var listedSourceRecords: [ListedSource] {
@@ -327,6 +355,25 @@ extension View {
     /// Signs in again over whatever screen asked for it.
     func signInAgainSheet(_ group: Binding<SignInAgainGroup?>) -> some View {
         modifier(SignInAgainSheet(group: group))
+    }
+
+    /// Pairs a device again over whatever screen asked for it.
+    func reconnectSheet(_ device: Binding<DeviceRecord?>) -> some View {
+        modifier(ReconnectSheet(device: device))
+    }
+}
+
+private struct ReconnectSheet: ViewModifier {
+    @Binding var device: DeviceRecord?
+    @Environment(AppStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.sheet(
+            item: $device,
+            // The sources come back once the device has used its code.
+            onDismiss: { Task { await store.refreshSources() } },
+            content: { PairDeviceView(repairTarget: $0) }
+        )
     }
 }
 

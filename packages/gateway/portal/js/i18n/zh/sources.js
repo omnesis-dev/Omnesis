@@ -308,6 +308,8 @@ export const sources = {
   "sources.add.filterLabel": "筛选数据源",
   "sources.add.noMatch": "没有匹配“{filter}”的数据源。",
   "sources.add.accountsHint": "打开一个账号，查看它收集的内容。",
+  "sources.add.moreTitle": "在找别的数据源？",
+  "sources.add.moreBody": "有些数据源只存在于 Mac、iPhone 或 Android 手机上。连接其中一台设备后，它能收集的内容会显示在这里。",
   "sources.add.configuredCount": {
     "other": "已添加 {count} 个数据源。"
   },

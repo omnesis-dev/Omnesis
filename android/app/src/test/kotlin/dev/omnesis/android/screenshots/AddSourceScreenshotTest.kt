@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.SourceRemediation
 import dev.omnesis.android.transport.dto.SourceSettingField
@@ -37,6 +38,7 @@ import dev.omnesis.android.ui.sources.add.AddedSources
 import dev.omnesis.android.ui.sources.add.AttentionNames
 import dev.omnesis.android.ui.sources.add.CredentialsAsk
 import dev.omnesis.android.ui.sources.add.CredentialsWizard
+import dev.omnesis.android.ui.sources.add.ReconnectGroup
 import dev.omnesis.android.ui.sources.add.RemediationGroup
 import dev.omnesis.android.ui.sources.add.FakeSignInBrowser
 import dev.omnesis.android.ui.sources.add.ScriptedSetupGateway
@@ -188,7 +190,7 @@ class AddSourceScreenshotTest {
     @Test
     fun `the catalogue`() {
         for ((name, shown) in listOf("add_source_catalogue" to catalogue, "add_source_catalogue_empty" to SetupCatalogue())) {
-            capture(name) { AddSourceFrame("Add a source", {}) { AddSourceCatalogue(Loadable.Content(shown), "", {}, {}, {}, {}, {}, {}) } }
+            capture(name) { AddSourceFrame("Add a source", {}) { AddSourceCatalogue(Loadable.Content(shown), "", {}, {}, {}, {}, {}, {}, {}) } }
         }
     }
 
@@ -319,9 +321,12 @@ class AddSourceScreenshotTest {
         val group = SignInAgainGroup("example-mail", "maya@example.com", studio.id, listOf("example-mail:maya@example.com"), "example-mail")
         val names = AttentionNames(
             mapOf("example-mail:maya@example.com" to "Example Mail", "example-notes:local" to "Example Notes"),
-            mapOf(studio.id to studio.name),
+            mapOf(studio.id to studio.name, "dev-laptop" to "Travel laptop"),
         )
         val attention = SourceAttention(
+            reconnects = listOf(
+                ReconnectGroup(DeviceRecord("dev-laptop", "Travel laptop", "collector", revokedAt = 1, needsPairing = true), listOf("example-notes:local")),
+            ),
             lapsed = listOf(group),
             expiring = listOf(group.copy(providerType = "example-bank", isExpiring = true, expiresAt = SourceMoment.instant("2030-03-01"))),
             remediations = listOf(

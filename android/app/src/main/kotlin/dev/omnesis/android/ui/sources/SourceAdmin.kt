@@ -97,11 +97,12 @@ internal fun sourceAdminUi(
 }
 
 /** What one device of a shared source is doing, most telling first. */
-enum class MemberState { Syncing, NeedsSignIn, Error, Synced, Offline, Standby, Idle }
+enum class MemberState { NeedsReconnecting, Syncing, NeedsSignIn, Error, Synced, Offline, Standby, Idle }
 
 internal fun memberState(record: SourceRecord, status: SourceSyncStatus?, device: DeviceRecord?, deviceId: String): MemberState {
     val own = status?.forDevice(deviceId)
     return when {
+        device?.isToPairAgain == true -> MemberState.NeedsReconnecting
         own?.state == "syncing" -> MemberState.Syncing
         own?.state == "needs-auth" -> MemberState.NeedsSignIn
         own?.state == "error" -> MemberState.Error
@@ -114,6 +115,7 @@ internal fun memberState(record: SourceRecord, status: SourceSyncStatus?, device
 }
 
 internal fun memberStateLabel(res: Resources, state: MemberState, lastSyncAt: String?): String = when (state) {
+    MemberState.NeedsReconnecting -> res.getString(R.string.source_admin_member_needs_reconnecting)
     MemberState.Syncing -> res.getString(R.string.source_admin_member_syncing)
     MemberState.NeedsSignIn -> res.getString(R.string.source_admin_member_needs_sign_in)
     MemberState.Error -> res.getString(R.string.source_admin_member_error)

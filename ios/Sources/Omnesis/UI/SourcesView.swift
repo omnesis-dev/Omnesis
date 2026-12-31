@@ -26,6 +26,7 @@ struct SourcesView: View {
     @Binding var menuOpen: Bool
     @State private var isAdding = false
     @State private var signingInAgain: SignInAgainGroup?
+    @State private var reconnecting: DeviceRecord?
 
     init(menuOpen: Binding<Bool>) {
         self._menuOpen = menuOpen
@@ -55,6 +56,7 @@ struct SourcesView: View {
                     AddSourceCatalogueView { isAdding = false }
                 }
                 .signInAgainSheet($signingInAgain)
+                .reconnectSheet($reconnecting)
                 .refreshable {
                     await store.refreshSources()
                     await store.refreshGatewayStats()
@@ -110,8 +112,10 @@ struct SourcesView: View {
 
                     let attention = store.sourceAttention
                     if !attention.isEmpty {
-                        SourceAttentionSection(attention: attention, store: store, signingIn: $signingInAgain)
-                            .padding(.horizontal, Theme.Spacing.lg)
+                        SourceAttentionSection(
+                            attention: attention, store: store, signingIn: $signingInAgain, reconnecting: $reconnecting
+                        )
+                        .padding(.horizontal, Theme.Spacing.lg)
                     }
 
                     // A source whose pushes the gateway is refusing still
@@ -207,10 +211,11 @@ struct SourcesView: View {
             }
             return lhs.accountId.localizedCaseInsensitiveCompare(rhs.accountId) == .orderedAscending
         }
+        let disconnected = Set(store.sourceAttention.reconnects.flatMap(\.sourceIds))
         return VStack(spacing: 0) {
             ForEach(sorted) { source in
                 NavigationLink(value: SourcePage(sourceId: source.id)) {
-                    SourceRowView(source: source, store: store)
+                    SourceRowView(source: source, store: store, needsReconnecting: disconnected.contains(source.id))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sources.row.\(source.id)")
@@ -384,6 +389,7 @@ private struct RemovingSourceRow: View {
 private struct SourceRowView: View {
     let source: SourceRecord
     let store: AppStore
+    let needsReconnecting: Bool
 
     var body: some View {
         let status = store.syncStatusesBySource[source.id]
@@ -392,7 +398,8 @@ private struct SourceRowView: View {
             state: state,
             ago: formatTimeAgo(status?.lastSyncAt),
             notices: status?.allDisplayNotices ?? [],
-            percentIndexed: store.indexStats?.bySource?[source.id]?.percentIndexed
+            percentIndexed: store.indexStats?.bySource?[source.id]?.percentIndexed,
+            needsReconnecting: needsReconnecting
         )
         SourceRowLayout(
             sourceId: source.id,

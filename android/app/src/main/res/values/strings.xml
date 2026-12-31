@@ -1614,6 +1614,7 @@
     <string name="source_admin_member_syncing">syncing now</string>
     <string name="source_admin_member_needs_sign_in">needs sign-in</string>
     <string name="source_admin_member_error">error</string>
+    <string name="source_admin_member_needs_reconnecting">needs reconnecting</string>
     <string name="source_admin_member_synced">synced %1$s</string>
     <string name="source_admin_member_offline">offline</string>
     <string name="source_admin_member_standby">standby</string>
@@ -2117,6 +2118,8 @@
     <string name="add_source_copy_code">Copy code</string>
     <string name="add_source_connect_computer">Connect a computer</string>
     <string name="add_source_more_sources">More sources</string>
+    <string name="add_source_elsewhere_title">Looking for something else?</string>
+    <string name="add_source_elsewhere_body">Some sources are only on a Mac, an iPhone or an Android phone. Connect one, and what it can collect appears here.</string>
     <string name="add_source_move_instead">Move it to another computer</string>
     <string name="add_source_not_back">It did not come back?</string>
     <string name="add_source_other_way">Try another way</string>
@@ -2170,6 +2173,10 @@
     <string name="source_state_syncing">Syncing</string>
     <string name="source_state_synced">Synced</string>
     <string name="source_state_error">Sync failed</string>
+    <string name="source_reconnect">Reconnect %1$s</string>
+    <string name="source_reconnect_body">Omnesis can’t collect %1$s there until you do.</string>
+    <string name="source_reconnect_device">Reconnect</string>
+    <string name="source_state_needs_reconnecting">Needs reconnecting</string>
     <string name="source_state_needs_sign_in">Sign-in needed</string>
     <string name="source_state_expiring">Sign-in expires soon</string>
     <string name="source_state_stale">No new data</string>

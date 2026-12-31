@@ -1,6 +1,0 @@
-{
-  "journeys": ["connection"],
-  "notNeeded": {
-    "macos": "Only the source report gained fields: how current it is and the answers of a notice. The Mac app reads the same fields in SourceHealth.swift and SourceCurrency.swift, which belong to the sources journey."
-  }
-}

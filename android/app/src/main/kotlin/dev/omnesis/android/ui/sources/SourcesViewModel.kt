@@ -14,6 +14,7 @@ import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.sources.SourceChange
 import dev.omnesis.android.sources.SourceChanges
+import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.IndexStats
@@ -97,6 +98,8 @@ data class SourceRowUi(
     val progressTotal: Int? = null,
     /** The gateway's most serious notice about the source, on any of its devices. */
     val worstNotice: NoticeUi? = null,
+    /** A device that reads it has to be paired again, which comes before anything else about it. */
+    val needsReconnecting: Boolean = false,
 )
 
 /** A source whose data is still being deleted. */
@@ -111,7 +114,7 @@ data class SourcesContent(
      */
     val refreshError: Throwable? = null,
     val removals: List<SourceRemovalUi> = emptyList(),
-    /** Sign-ins to renew and permissions to give, across every source. */
+    /** Devices to pair again, sign-ins to renew and permissions to give, across every source. */
     val attention: SourceAttention = SourceAttention(),
     val deviceNames: Map<String, String> = emptyMap(),
 )
@@ -154,7 +157,7 @@ class SourcesViewModel @Inject constructor(
         val syncById: Map<String, SourceSyncStatus>,
         val status: StatusSnapshot?,
         val index: IndexStats?,
-        val deviceNames: Map<String, String>,
+        val devices: List<DeviceRecord>,
     )
 
     private val _state = MutableStateFlow<Loadable<SourcesContent>>(Loadable.Loading)
@@ -222,7 +225,7 @@ class SourcesViewModel @Inject constructor(
                         syncById = sync.await().associateBy { it.sourceId },
                         status = status.await(),
                         index = index.await(),
-                        deviceNames = devices.await().associate { it.id to it.name },
+                        devices = devices.await(),
                     )
                 }
             }.fold(
@@ -361,6 +364,8 @@ class SourcesViewModel @Inject constructor(
         // never reach a mutating action.
         val all = snap.sources +
             snap.inner.map { SourceRecord(id = it.id, type = it.id, accountId = it.id) }
+        val attention = SourceAttention.of(snap.sources.listed(), snap.syncById, snap.devices)
+        val disconnected = attention.reconnects.flatMapTo(HashSet()) { it.sourceIds }
         val internalIds = snap.inner.map { it.id }.toSet()
         val rows = all
             .map { record ->
@@ -379,6 +384,7 @@ class SourcesViewModel @Inject constructor(
                     progressDone = st?.progress?.processed,
                     progressTotal = st?.progress?.total,
                     worstNotice = if (record.archived) null else worstNotice(st),
+                    needsReconnecting = record.id in disconnected,
                 )
             }
             .sortedWith(compareBy({ it.label.lowercase() }, { it.account.orEmpty().lowercase() }))
@@ -405,8 +411,8 @@ class SourcesViewModel @Inject constructor(
             overview,
             rows,
             removals = snap.pendingRemovals.map { SourceRemovalUi(it.id, catalog.label(it.id), catalog.iconModel(it.id)) },
-            attention = SourceAttention.of(snap.sources.listed(), snap.syncById),
-            deviceNames = snap.deviceNames,
+            attention = attention,
+            deviceNames = snap.devices.associate { it.id to it.name },
         )
     }
 }

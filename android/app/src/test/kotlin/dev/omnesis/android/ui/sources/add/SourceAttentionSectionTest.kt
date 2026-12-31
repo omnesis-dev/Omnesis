@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.DeviceRecord
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -46,5 +47,25 @@ class SourceAttentionSectionTest {
 
         title.performClick()
         compose.onNodeWithText("Sign in again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a device to pair again leads to pairing that device`() {
+        val laptop = DeviceRecord("laptop", "Travel laptop", "collector", revokedAt = 1, needsPairing = true)
+        val asked = mutableListOf<DeviceRecord>()
+        compose.setContent {
+            OmnesisTheme {
+                SourceAttentionSection(
+                    SourceAttention(reconnects = listOf(ReconnectGroup(laptop, listOf("mail:maya")))),
+                    AttentionNames(mapOf("mail:maya" to "Example Mail"), mapOf("laptop" to "Travel laptop")),
+                    emptyMap(),
+                    onReconnect = { asked += it },
+                ) {}
+            }
+        }
+        compose.onNodeWithText("Reconnect Travel laptop").performClick()
+        compose.onNodeWithText("Omnesis can’t collect Example Mail there until you do.").assertIsDisplayed()
+        compose.onNodeWithText("Reconnect").performClick()
+        compose.runOnIdle { assertEquals(listOf(laptop), asked) }
     }
 }

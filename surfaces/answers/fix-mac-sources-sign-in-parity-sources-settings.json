@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources/settings"],
-  "notNeeded": {
-    "portal": "Each of them already shows what is wrong with a setting beside its field; only the Mac put it above the form.",
-    "phones": "Each of them already shows what is wrong with a setting beside its field; only the Mac put it above the form.",
-    "linux-windows": "Each of them already shows what is wrong with a setting beside its field; only the Mac put it above the form."
-  }
-}

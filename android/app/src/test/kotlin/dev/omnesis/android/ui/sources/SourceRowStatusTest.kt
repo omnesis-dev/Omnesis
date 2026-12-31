@@ -64,6 +64,14 @@ class SourceRowStatusTest {
     }
 
     @Test
+    fun `pairing a device again comes before anything else`() {
+        assertEquals(
+            listOf("Needs reconnecting · 40% ready to search"),
+            texts(row.copy(syncState = "error", needsReconnecting = true, percentIndexed = 40.0)),
+        )
+    }
+
+    @Test
     fun `a note is left to the source's page, and pausing covers any problem`() {
         assertEquals(
             listOf("Synced", "Paused", "Paused"),

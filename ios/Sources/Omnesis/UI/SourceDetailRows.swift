@@ -13,7 +13,9 @@ struct SourceDetailHeader: View {
     var body: some View {
         let status = store.syncStatusesBySource[source.id]
         let raw = source.archived ? "historical" : !source.enabled ? "paused" : (status?.state ?? "idle")
-        let color = Theme.pillColor(forState: raw, paused: !source.enabled && !source.archived).foreground
+        let isLost = !store.sourceAttention.devicesToReconnect(for: source.id).isEmpty
+        let color = isLost ? Theme.warning
+            : Theme.pillColor(forState: raw, paused: !source.enabled && !source.archived).foreground
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.md) {
                 SourceIconView(sourceId: source.id, store: store, size: 48)
@@ -28,7 +30,10 @@ struct SourceDetailHeader: View {
                 }
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                StatusLine(text: SourceDetailCopy.status(raw, ago: formatTimeAgo(status?.lastSyncAt)), color: color)
+                StatusLine(
+                    text: isLost ? AddSourceCopy.needsReconnecting : SourceDetailCopy.status(raw, ago: formatTimeAgo(status?.lastSyncAt)),
+                    color: color
+                )
                 if let progress = status?.runningProgress {
                     SyncProgressLine(progress: progress, unitName: status?.unitName, color: Theme.textSecondary)
                 }
@@ -48,17 +53,27 @@ struct SourceProblemSection: View {
     let source: SourceRecord
     /// Set when the fix is to sign in again.
     var onSignIn: (() -> Void)?
+    let onReconnect: (DeviceRecord) -> Void
     @State private var presentation: SourceNoticesPresentation?
 
     var body: some View {
-        let sections = store.syncStatusesBySource[source.id].map { store.noticeSections(for: $0, source: source) } ?? []
+        let lost = store.sourceAttention.devicesToReconnect(for: source.id)
+        ForEach(lost) { reconnect($0) }
+        // What a lost device last said is out of date, and pairing it again comes before any of it.
+        let sections = (store.syncStatusesBySource[source.id].map { store.noticeSections(for: $0, source: source) } ?? [])
+            .filter { section in !lost.contains { $0.id == section.id } }
         let all = sections.flatMap { section in section.notices.map { (section: section, notice: $0) } }
         if let worst = all.map(\.notice.severity).max(), let first = all.first(where: { $0.notice.severity == worst }) {
             let waiting = first.notice.actions.isEmpty ? nil : first.section.waiting
             Section {
                 // An answer is about one device, so that device is always named.
-                problem(first.notice, device: sections.count > 1 || waiting != nil ? first.section.deviceName : nil)
-                    .listRowSeparator(onSignIn == nil && waiting == nil ? .automatic : .hidden, edges: .bottom)
+                problem(
+                    first.notice.title,
+                    device: sections.count > 1 || !lost.isEmpty || waiting != nil ? first.section.deviceName : nil,
+                    detail: first.notice.detail,
+                    severity: first.notice.severity
+                )
+                .listRowSeparator(onSignIn == nil && waiting == nil ? .automatic : .hidden, edges: .bottom)
                 if let onSignIn {
                     Button(AddSourceCopy.signInAgain, action: onSignIn)
                         .buttonStyle(GroupedConfirmButtonStyle())
@@ -80,18 +95,36 @@ struct SourceProblemSection: View {
         }
     }
 
-    private func problem(_ notice: SourceNotice, device: String?) -> some View {
+    private func reconnect(_ device: DeviceRecord) -> some View {
+        Section {
+            problem(
+                AddSourceCopy.reconnect(device.name),
+                detail: AddSourceCopy.reconnectBody(store.sourceNames([source.id]).joined()),
+                severity: .warning
+            )
+            .listRowSeparator(.hidden, edges: .bottom)
+            Button(AddSourceCopy.reconnectDevice) { onReconnect(device) }
+                .buttonStyle(GroupedConfirmButtonStyle())
+                .listRowSeparator(.hidden, edges: .top)
+                .accessibilityIdentifier("source.reconnect")
+        }
+    }
+
+    private func problem(
+        _ title: String, device: String? = nil, detail: String?, severity: SourceNotice.Severity
+    )
+        -> some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                Text(notice.title).font(.headline).foregroundStyle(Theme.textPrimary)
+                Text(title).font(.headline).foregroundStyle(Theme.textPrimary)
                 if let device { Text(SourceDetailCopy.onDevice(device)).font(.footnote).foregroundStyle(Theme.textSecondary) }
-                if let detail = notice.detail, !detail.isEmpty {
+                if let detail, !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(Theme.textSecondary).lineLimit(6)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: notice.severity.symbolName).foregroundStyle(notice.severity.color)
+            Image(systemName: severity.symbolName).foregroundStyle(severity.color)
         }
         .accessibilityElement(children: .combine)
         .hairlineFromEdge()

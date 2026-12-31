@@ -41,6 +41,7 @@ final class AdminCoordinator {
     private(set) var internalSources: [InternalSource] = []
     private(set) var syncStatusesBySource: [String: SourceSyncStatus] = [:]
     private(set) var deviceNamesById: [String: String] = [:]
+    var devicesToPairAgain: [DeviceRecord] = []
     private(set) var sourcesLoading: Bool = false
     /// Last error from `refreshSources()`, kept raw so `GatewayErrorView` can
     /// classify it (URL failure → "Couldn't connect to gateway", auth failure →
@@ -439,6 +440,7 @@ final class AdminCoordinator {
         sources = []
         syncStatusesBySource = [:]
         deviceNamesById = [:]
+        devicesToPairAgain = []
         noticeRefresher.cancel()
     }
 
@@ -475,11 +477,9 @@ final class AdminCoordinator {
                 !s.sources.contains { $0.id == internalSource.id }
             }
             if !removedIds.isEmpty { onSourcesRemoved(removedIds, sourceRegistryRevision) }
-            var names: [String: String] = [:]
-            for dev in d {
-                names[dev.id] = dev.name
-            }
-            deviceNamesById = names
+            let names = d.map { ($0.id, $0.name) }
+            deviceNamesById = Dictionary(names, uniquingKeysWith: { $1 })
+            devicesToPairAgain = d.filter(\.isToPairAgain)
             var byId: [String: SourceSyncStatus] = [:]
             for sn in st {
                 byId[sn.sourceId] = sn
