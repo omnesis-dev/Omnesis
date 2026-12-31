@@ -20,6 +20,7 @@
       "lib/decision-models.js",
       "lib/image-search.js",
       "lib/model-pending.js",
+      "lib/model-starting.js",
       "lib/model-format.js",
       "components/backend-option-card.js",
       "components/capability-icon.js",

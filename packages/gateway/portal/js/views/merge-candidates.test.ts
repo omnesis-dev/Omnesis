@@ -53,6 +53,16 @@ afterEach(async () => {
 const mount = async () => { await act(async () => render(h(MergeCandidatesView, {}), host)); await flush(); };
 
 describe("possible duplicates", () => {
+  it("offers to try again when the list did not load", async () => {
+    api.listMergeCandidates.mockRejectedValueOnce(new Error("The gateway did not answer"));
+    await mount();
+    expect(host.querySelector(".portal-page-state h2").textContent).toBe("Couldn't load possible duplicates");
+    serve(candidate("c1", "k1", jamie, jay, "merge"));
+    await press(host.querySelector(".portal-page-state button"));
+    expect(host.querySelector(".portal-page-state")).toBeNull();
+    expect(group().textContent).toContain("Jamie Lopez");
+  });
+
   it("ticks everyone, unless an opinion on the group is not that they are the same", async () => {
     serve(
       candidate("c1", "k1", jamie, jay, "merge"),

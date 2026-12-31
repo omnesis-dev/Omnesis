@@ -33,6 +33,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -64,6 +67,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
 
     private var composerAccount = ""
     private var controlsJob: Job? = null
+    private var answersJob: Job? = null
     private val submissionsInFlight = mutableSetOf<String>()
     private var submissionDeliveryError: Pair<String, String>? = null
 
@@ -368,6 +372,8 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         /** Bumped whenever a fresh conversation must reset and refocus the local composer. */
         val composerGeneration: Long = 0,
         val conversations: List<ConversationSummary> = emptyList(),
+        /** Conversations whose answer is being written, also after they are left. */
+        val answeringConversations: Set<String> = emptySet(),
         val conversationsLoading: Boolean = false,
         val conversationsPaging: CursorPagingState = CursorPagingState(),
         val conversationsError: String? = null,
@@ -496,13 +502,67 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         composerAccount = account
         _state.value = UiState(hasClient = true, composer = composerStore.read(account, null))
         startEventStream()
+        followAnswers()
         scope.launch { bootstrap() }
+    }
+
+    /**
+     * Keeps [UiState.answeringConversations]. The conversation on the surface says itself whether
+     * its answer is being written. An answer goes on after its conversation is left, so its end
+     * has to be asked for.
+     */
+    private fun followAnswers() {
+        answersJob?.cancel()
+        answersJob = scope.launch {
+            launch {
+                // While a transcript loads, nothing is known about its answer yet.
+                _state.map { st -> st.sessionId?.takeIf { !st.transcriptLoading }?.let { it to st.chat.busy } }
+                    .distinctUntilChanged()
+                    .collect { open -> open?.let { (id, busy) -> setAnswering(id, busy) } }
+            }
+            _state.map { st -> st.answeringConversations.any { it != st.sessionId } }
+                .distinctUntilChanged()
+                .collectLatest { left ->
+                    while (left) {
+                        delay(ANSWERING_POLL_MS)
+                        if (appForeground) checkAnswers()
+                    }
+                }
+        }
+    }
+
+    private fun setAnswering(id: String, answering: Boolean) = _state.update {
+        it.copy(answeringConversations = if (answering) it.answeringConversations + id else it.answeringConversations - id)
+    }
+
+    /** Takes the mark off the conversations left behind whose answer ended. */
+    private suspend fun checkAnswers() {
+        val c = client ?: return
+        val left = _state.value.let { st -> st.answeringConversations.filter { it != st.sessionId } }
+        var ended = false
+        for (id in left) {
+            val busy = try {
+                c.controls(id).busy
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // A conversation the gateway let go of has no answer under way.
+                e !is GatewayException.NotFound
+            }
+            if (client !== c) return
+            if (busy || _state.value.sessionId == id) continue
+            setAnswering(id, false)
+            ended = true
+        }
+        if (ended) scope.launch { refreshConversations() }
     }
 
     /** Drop client + event stream. Called on unpair / re-pair. */
     fun teardown() {
         controlsJob?.cancel()
         controlsJob = null
+        answersJob?.cancel()
+        answersJob = null
         stopSeenLease()
         visibleConversationId = null
         streamJob?.cancel()
@@ -542,6 +602,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
         this.client = client
         this.events = events
         _state.value = initial
+        followAnswers()
     }
 
     /** Test seam: run the launch path [rebuild] starts, and return once it has chosen. */
@@ -2195,6 +2256,7 @@ class AgentCoordinator @Inject constructor(private val composerStore: AgentCompo
     internal companion object {
         const val TAG = "Omnesis:agent"
         const val CONTROLS_POLL_MS = 2_000L
+        const val ANSWERING_POLL_MS = 3_000L
         const val CONVERSATION_SEARCH_DEBOUNCE_MS = 250L
         // A 0.6.x gateway has no queue-controls route; re-check rarely in case it is upgraded.
         const val CONTROLS_UNSUPPORTED_POLL_MS = 60_000L

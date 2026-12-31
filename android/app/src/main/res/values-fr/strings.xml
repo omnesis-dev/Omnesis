@@ -1565,6 +1565,7 @@
     <string name="document_date_after">après</string>
     <string name="document_date_since">depuis</string>
     <string name="document_date_until">jusqu’à</string>
+    <string name="conversations_answering">Réponse en cours de rédaction</string>
     <string name="conversations_search">Rechercher des conversations</string>
     <string name="conversations_search_clear">Effacer la recherche</string>
     <string name="conversations_searching">Recherche…</string>
@@ -2451,6 +2452,7 @@
     <string name="models_health_footer">Cet avertissement disparaît après une requête réussie ou lorsque le modèle change.</string>
     <string name="models_in_use">En cours d’utilisation</string>
     <string name="models_unavailable">Indisponible</string>
+    <string name="models_starting">Démarrage</string>
     <string name="models_recently_used">Utilisés récemment</string>
     <string name="models_providers">Fournisseurs</string>
     <string name="models_no_providers">Rien ne peut encore remplir ce rôle. Ajoutez un backend ou installez un modèle local.</string>
@@ -2647,4 +2649,5 @@
     <string name="outside_ai_confirm_message">Les services d’IA que vous avez choisis recevront de votre bibliothèque ce dont ils ont besoin pour leur travail.</string>
     <string name="outside_ai_allow">Autoriser</string>
     <string name="outside_ai_save_failed">Omnesis n’a pas pu enregistrer ce choix. Réessayez.</string>
+    <string name="document_timeline_failed">Impossible de charger la chronologie</string>
 </resources>

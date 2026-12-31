@@ -79,6 +79,8 @@ fun DecisionSetupContent(
     overview: ModelsOverview,
     ui: DecisionUiState,
     actions: DecisionActions = DecisionActions(),
+    /** Its model was just chosen and is still loading. */
+    starting: Boolean = false,
     previewStep: DecisionStep? = null,
     previewProvider: Provider? = null,
     previewForm: DecisionFormValues? = null,
@@ -133,6 +135,7 @@ fun DecisionSetupContent(
                 overview = overview,
                 ui = ui,
                 actions = actions,
+                starting = starting,
                 onChange = { step = DecisionStep.Providers },
             )
             DecisionStep.Providers -> DecisionProvidersPane(
@@ -175,19 +178,20 @@ private fun DecisionHomePane(
     overview: ModelsOverview,
     ui: DecisionUiState,
     actions: DecisionActions,
+    starting: Boolean,
     onChange: () -> Unit,
 ) = GroupedSheetPage(cap.title, detail = cap.description) {
     val assignment = DecisionSetup.assignment(overview)
     val display = overview.assignmentDisplays[DecisionSetup.ROLE]
     val assigned = DecisionSetup.assignedBackend(overview)
     val verifyTarget = assigned?.value ?: DecisionSetup.assignedTypeSafeModel(overview)?.let { "typesafe/$it" }
-    val unavailable = assignment?.available == false
+    val unavailable = !starting && assignment?.available == false
     GroupedSection(header = stringResource(R.string.models_in_use)) {
         val where = assigned?.decision?.let(DecisionSetup::where)
         GroupedRow(
             display?.modelName?.takeIf { it.isNotBlank() } ?: assignment?.model.orEmpty(),
             caption = listOfNotNull(display?.providerLabel?.takeIf { it.isNotBlank() }, where).joinToString(" · ").ifEmpty { null },
-            value = stringResource(if (unavailable) R.string.models_unavailable else R.string.gateway_settings_available),
+            value = stringResource(modelStatus(starting, unavailable)),
             valueColor = if (unavailable) OmTheme.colors.warning else null,
             titleMark = shieldMark(display?.confidential == true),
             note = assignment?.reason?.takeIf { unavailable && it.isNotBlank() },

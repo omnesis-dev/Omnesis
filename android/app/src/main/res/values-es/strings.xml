@@ -1565,6 +1565,7 @@
     <string name="document_date_after">después del</string>
     <string name="document_date_since">desde</string>
     <string name="document_date_until">hasta</string>
+    <string name="conversations_answering">Escribiendo la respuesta</string>
     <string name="conversations_search">Buscar conversaciones</string>
     <string name="conversations_search_clear">Borrar búsqueda</string>
     <string name="conversations_searching">Buscando…</string>
@@ -2451,6 +2452,7 @@
     <string name="models_health_footer">Este aviso desaparece tras una solicitud correcta o al cambiar de modelo.</string>
     <string name="models_in_use">En uso</string>
     <string name="models_unavailable">No disponible</string>
+    <string name="models_starting">Iniciándose</string>
     <string name="models_recently_used">Usados recientemente</string>
     <string name="models_providers">Proveedores</string>
     <string name="models_no_providers">Todavía nada puede hacer esto. Añade un backend o instala un modelo local.</string>
@@ -2647,4 +2649,5 @@
     <string name="outside_ai_confirm_message">Los servicios de IA que elegiste recibirán de tu biblioteca lo que necesitan para su trabajo.</string>
     <string name="outside_ai_allow">Permitir</string>
     <string name="outside_ai_save_failed">Omnesis no pudo guardar esta elección. Inténtalo de nuevo.</string>
+    <string name="document_timeline_failed">No se pudo cargar la cronología</string>
 </resources>

@@ -1,9 +1,0 @@
-{
-  "journeys": ["ask"],
-  "notNeeded": {
-    "linux-windows": "Only the look of the Mac window's own toolbar buttons; what they do is unchanged.",
-    "portal": "Only the look of the Mac window's own toolbar buttons; what they do is unchanged.",
-    "ios": "Only the look of the Mac window's own toolbar buttons; what they do is unchanged.",
-    "android": "Only the look of the Mac window's own toolbar buttons; what they do is unchanged."
-  }
-}

@@ -1,0 +1,8 @@
+{
+  "journeys": ["devices", "setup", "assistants", "settings"],
+  "notNeeded": {
+    "portal": "Codes in a normal weight: the portal's codes are in style.css, changed here too; Android's code to connect an assistant is already in a normal weight, and the desktop apps already show their codes lighter.",
+    "android": "Codes in a normal weight: the portal's codes are in style.css, changed here too; Android's code to connect an assistant is already in a normal weight, and the desktop apps already show their codes lighter.",
+    "desktop": "Codes in a normal weight: the portal's codes are in style.css, changed here too; Android's code to connect an assistant is already in a normal weight, and the desktop apps already show their codes lighter."
+  }
+}

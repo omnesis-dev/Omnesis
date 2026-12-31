@@ -37,6 +37,9 @@ struct ModelsView: View {
     @State private var overviewRefreshGate = ModelOverviewRefreshGate()
     @State private var pictureWork: PictureWork?
     @State private var pendingFeed = ModelPendingFeed()
+    @State private var modelStarting = ModelStarting()
+    /// The capabilities whose model is loading, as of the last overview.
+    @State private var starting: Set<String> = []
 
     /// Preview-only flag: when true, `.task` never reaches the gateway, so a
     /// seeded snapshot renders deterministically. Always false in production.
@@ -87,6 +90,12 @@ struct ModelsView: View {
                     refresh: { await refreshOverview() }
                 )
             }
+            .task(id: starting.isEmpty) {
+                while !starting.isEmpty {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    if scenePhase == .active { await refreshOverview() }
+                }
+            }
             .task(id: ModelPendingLifetime(
                 active: scenePhase == .active,
                 client: store.admin.map(ObjectIdentifier.init),
@@ -131,6 +140,7 @@ struct ModelsView: View {
                 imageDescriptions: store.statusSnapshot?.imageCaptions,
                 pictureWork: pictureWork,
                 pending: pendingFeed.roles,
+                starting: starting,
                 onAssign: { try await assign(role: $0, option: $1, describesExisting: $2) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
@@ -149,7 +159,7 @@ struct ModelsView: View {
                 },
                 onLoadRecent: { role in await loadRecent(role: role) },
                 onAllowOutsideServices: { try await allowOutsideServices($0) },
-                onReload: { await load() },
+                onDecisionChanged: { change in await decisionChanged(change) },
                 initialPickerRole: initialPickerRole
             )
         }
@@ -173,6 +183,7 @@ struct ModelsView: View {
                 try await client.assignCapability(role: role, assignment: value)
             }
         }
+        modelStarting.chosen(role)
         await load()
         await store.refreshGatewayStats()
         await pendingFeed.refresh()
@@ -183,10 +194,21 @@ struct ModelsView: View {
     private func clear(role: String) async throws -> String {
         guard let client = store.admin else { throw URLError(.cannotConnectToHost) }
         try await client.assignCapability(role: role, assignment: nil)
+        modelStarting.cleared(role)
         await load()
         await store.refreshGatewayStats()
         await pendingFeed.refresh()
         return "Cleared."
+    }
+
+    /// The Decision model sheet saved a change.
+    private func decisionChanged(_ change: DecisionModelChange) async {
+        switch change {
+        case .chosen: modelStarting.chosen(DecisionModelSetup.role)
+        case .cleared: modelStarting.cleared(DecisionModelSetup.role)
+        case .kept: break
+        }
+        await load()
     }
 
     private func saveBehavior(
@@ -279,6 +301,7 @@ struct ModelsView: View {
         switch refreshed {
         case .loaded(let fresh, let currentTicket):
             overview = fresh
+            starting = modelStarting.roles(in: fresh)
             loadError = nil
             ticket = currentTicket
         case .failed(let error, let currentTicket):
@@ -302,6 +325,7 @@ struct ModelsView: View {
     /// Refresh one visible-screen snapshot using the currently paired gateway.
     private func refreshOverview() async {
         guard !Task.isCancelled, !loading, let client = store.admin else { return }
+        defer { if let overview { starting = modelStarting.roles(in: overview) } }
         guard case .loaded(let fresh, _) = await overviewRefreshGate.fetch({
             try await client.modelOverview()
         }) else { return }

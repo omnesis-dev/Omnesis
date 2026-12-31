@@ -68,3 +68,24 @@ test("linked and similar documents show the picture their row carries, and nothi
   );
   expect(api.getDocumentSummariesBulk).not.toHaveBeenCalled();
 });
+
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+test("a timeline that did not load says so, and can be asked for again", async () => {
+  api.getDocumentGraph.mockRejectedValue(new Error("The gateway did not answer"));
+  await act(async () => render(h(GraphTimelinePanel, {
+    documentId: "doc-trip",
+    refs: { outbound: [{ targetDocId: "text", targetTitle: "Packing list", targetSourceId: "example:a" }], inbound: [] },
+    nearDupes: [],
+  }), host));
+  const tab = [...host.querySelectorAll<HTMLElement>(".graph-card-tab")].find((node) => node.textContent?.includes("Timeline"));
+  await act(async () => tab?.click());
+  await settle();
+  expect(host.querySelector(".portal-page-state h2")?.textContent).toBe("Couldn't load timeline");
+
+  api.getDocumentGraph.mockResolvedValue({ vertices: [], edges: [] });
+  await act(async () => host.querySelector<HTMLElement>(".portal-page-state button")?.click());
+  await settle();
+  expect(host.querySelector(".portal-page-state")).toBeNull();
+  expect(host.querySelector(".graph-card-timeline")).not.toBeNull();
+});

@@ -32,7 +32,7 @@ struct AccessAuthorizationCodeEntry: View {
             TextField("ABCD-EFGH", text: $code)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-                .font(.system(.title3, design: .monospaced, weight: .semibold))
+                .font(.system(.title3, design: .monospaced))
                 .padding(Theme.Spacing.md)
                 .background(Theme.bgSecondary)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))

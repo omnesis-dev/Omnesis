@@ -51,6 +51,7 @@ export const shell = {
   "shell.convos.empty": "Nessuna conversazione.",
   "shell.convos.untitled": "(senza titolo)",
   "shell.convos.unreadSr": "Non letta. ",
+  "shell.convos.workingSr": "Risposta in corso di scrittura. ",
   "shell.convos.pinned": "Fissata",
   "shell.convos.options": "Opzioni conversazione",
   "shell.convos.pin": "Fissa",

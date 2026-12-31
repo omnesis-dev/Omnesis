@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.BlurCircular
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -88,6 +90,7 @@ import dev.omnesis.android.ui.agent.AgentTrailAnnotations
 import dev.omnesis.android.ui.agent.TrailTimeline
 import dev.omnesis.android.ui.common.annotationsSectionItems
 import dev.omnesis.android.ui.common.Loadable
+import dev.omnesis.android.ui.common.classifyGatewayError
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.transport.dto.Annotation
 import dev.omnesis.android.ui.document.DocumentDetailViewModel.DocumentBundle
@@ -779,11 +782,13 @@ private fun TimelinePane(
     trailOverride: Loadable<DocumentEventTrail>?,
     onOpenDocument: (String) -> Unit,
 ) {
-    val fetched by produceState<Loadable<DocumentEventTrail>>(Loadable.Loading, trailOverride) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val fetched by produceState<Loadable<DocumentEventTrail>>(Loadable.Loading, trailOverride, attempt) {
         if (trailOverride != null) {
             value = trailOverride
             return@produceState
         }
+        value = Loadable.Loading
         value = runCatching { loadTrail() }.fold(
             onSuccess = { Loadable.Content(it) },
             onFailure = { Loadable.Error(it) },
@@ -799,7 +804,7 @@ private fun TimelinePane(
     ) {
         when (val t = trail) {
             Loadable.Loading -> LoadingRows(Modifier.padding(top = OmSpacing.xl), style = LoadingStyle.List)
-            is Loadable.Error -> TimelineEmpty() // an empty trail and a fetch miss both read "nothing to thread"
+            is Loadable.Error -> TimelineFailed(t.throwable, onRetry = { attempt += 1 })
             is Loadable.Content -> if (t.value.events.isEmpty()) {
                 TimelineEmpty()
             } else {
@@ -813,6 +818,29 @@ private fun TimelinePane(
                     onOpenDocument = onOpenDocument,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TimelineFailed(error: Throwable, onRetry: () -> Unit) {
+    val c = OmTheme.colors
+    Column(
+        Modifier.fillMaxWidth().padding(top = OmSpacing.xl).testTag("document-timeline-failed"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+    ) {
+        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = c.warning, modifier = Modifier.size(28.dp))
+        Text(stringResource(R.string.document_timeline_failed), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary)
+        Text(
+            classifyGatewayError(error),
+            fontSize = 11.sp,
+            color = c.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = OmSpacing.lg),
+        )
+        TextButton(onClick = onRetry) {
+            Text(stringResource(R.string.gateway_settings_try_again), color = c.accent)
         }
     }
 }
