@@ -37,12 +37,12 @@ enum DesktopSetupRepair: Equatable {
         guard store.installationIdentityReady, store.nativeOwnerReady else { return "Review setup on this Mac" }
         // A pending check should not hide a confirmed problem further down the list.
         if store.state.mode == "home" {
-            if store.homeServices.storage == .blocked { return "This Mac is almost out of space" }
+            if store.homeServices.storage == .blocked { return "Collection is paused to protect storage" }
             if store.homeServices.storage == .unavailable { return "Free space couldn’t be checked" }
             if store.homeServices.route == .unavailable { return "Check remote access" }
         }
         if store.awaitsOtherComputer { return outOfReach(store) }
-        if store.sourceCheckFailed { return "Check your library connection" }
+        if store.sourceCheckFailed { return "Couldn’t check your sources" }
         return "Review setup on this Mac"
     }
 
@@ -77,7 +77,7 @@ enum DesktopSetupRepair: Equatable {
             case .unavailable: return "Sleep settings couldn’t be checked"
             }
         case .storage:
-            return store.homeServices.storage == .blocked ? "This Mac is almost out of space" : "Free space couldn’t be checked"
+            return store.homeServices.storage == .blocked ? "Collection is paused to protect storage" : "Free space couldn’t be checked"
         case .route: return "Check remote access"
         case .access:
             guard store.collectionAccess.context == store.permissionContext else { return "Checking permissions…" }
@@ -91,9 +91,9 @@ enum DesktopSetupRepair: Equatable {
             return "Checking permissions…"
         case .sources:
             if store.awaitsOtherComputer { return outOfReach(store) }
-            if store.sourceCheckFailed { return "Check your library connection" }
+            if store.sourceCheckFailed { return "Couldn’t check your sources" }
             return store.sourceConnections == .needsAction
-                ? "A source needs you" : "Checking your sources…"
+                ? store.sourcesNeedingYou : "Checking your sources…"
         case .devices:
             if !store.sourcesLoaded || (store.awaitingCollectorIdentity && !store.collectorPairingDelayed) { return "Checking this Mac…" }
             return "This Mac needs to reconnect"

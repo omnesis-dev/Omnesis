@@ -53,7 +53,7 @@ final class DesktopGalleryChecklistTests: XCTestCase {
                 power: Self.asleep, storage: "blocked", route: "unavailable"
             )
         } prepare: { page in
-            try await page.shows("This Mac is almost out of space")
+            try await page.shows("Collection is paused to protect storage")
             try await page.shows("Check remote access")
             try await page.shows("A source needs you")
         }

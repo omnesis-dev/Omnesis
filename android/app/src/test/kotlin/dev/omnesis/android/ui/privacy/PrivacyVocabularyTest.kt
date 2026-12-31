@@ -180,6 +180,11 @@ class PrivacyVocabularyTest {
 
         val drafted = running.copy(draftAnswer = "An invented local draft.")
         assertEquals("Omnesis drafted an answer", privacyDraftActorLabel(drafted))
+        assertEquals(
+            "The privacy check starts once the answer is written. Nothing has been shared.",
+            exchangeDecisionCopy(running),
+        )
+        assertEquals("Omnesis is still checking this answer. Nothing has been shared.", exchangeDecisionCopy(drafted))
     }
 
     @Test

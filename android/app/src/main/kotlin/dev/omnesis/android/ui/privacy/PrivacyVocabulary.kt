@@ -128,14 +128,16 @@ data class PrivacyTonePalette(
 internal fun privacyExchangeNeedsPolling(exchange: PrivacyExchangePresentation?): Boolean =
     exchange?.status == "running"
 
-internal fun privacyDraftActorLabel(exchange: PrivacyExchangePresentation): String =
-    if (privacyAnswerGenerationFailed(exchange)) {
-        "Omnesis could not draft an answer"
-    } else if (privacyExchangeNeedsPolling(exchange) &&
+private fun isDrafting(exchange: PrivacyExchangePresentation): Boolean =
+    privacyExchangeNeedsPolling(exchange) &&
         exchange.draftAnswer.isNullOrBlank() &&
         exchange.pendingCandidate.isNullOrBlank() &&
         exchange.sharedAnswer.isNullOrBlank()
-    ) {
+
+internal fun privacyDraftActorLabel(exchange: PrivacyExchangePresentation): String =
+    if (privacyAnswerGenerationFailed(exchange)) {
+        "Omnesis could not draft an answer"
+    } else if (isDrafting(exchange)) {
         "Omnesis is drafting an answer"
     } else {
         "Omnesis drafted an answer"
@@ -738,8 +740,11 @@ internal fun exchangeDecisionCopy(exchange: PrivacyExchangePresentation): String
             "Omnesis approved this answer, but $recipient has not received it yet."
         exchange.outcome == "needs_review" ->
             "Omnesis is holding this answer until you decide. Nothing has been shared."
-        exchange.outcome == "checking" ->
+        exchange.outcome == "checking" -> if (isDrafting(exchange)) {
+            "The privacy check starts once the answer is written. Nothing has been shared."
+        } else {
             "Omnesis is still checking this answer. Nothing has been shared."
+        }
         exchange.outcome == "failed" && exchange.review?.fallbackCause in AUTOMATIC_CHECK_FALLBACKS ->
             "Omnesis could not verify this automatically. Nothing was shared."
         exchange.outcome == "failed" && privacyAnswerGenerationFailed(exchange) ->

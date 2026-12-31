@@ -43,6 +43,25 @@ enum DesktopTheme {
         }
     }
 
+    /// The words of a state on its own tint: a little nearer to the ink than its sign, to be readable there.
+    enum Words {
+        static let accent = mixed(0x075FC4, 0x75B5FF)
+        static let success = mixed(0x297D62, 0x72B9A1)
+        static let warning = mixed(0x93621E, 0xD8AF72)
+        static let danger = mixed(0xB83E48, 0xE58B8B)
+
+        private static func mixed(_ light: UInt32, _ dark: UInt32) -> Color {
+            Color(nsColor: Palette.native(towards(0x20242B, from: light), towards(0xE6EDF3, from: dark)))
+        }
+
+        private static func towards(_ ink: UInt32, from tone: UInt32) -> UInt32 {
+            [16, 8, 0].reduce(0) { mixed, shift in
+                let part = Double((tone >> shift) & 255) * 0.85 + Double((ink >> shift) & 255) * 0.15
+                return mixed | UInt32(part.rounded()) << shift
+            }
+        }
+    }
+
     enum Landing {
         static let base = adaptive(0xFFFFFF, 0x070B12)
         static let lift = adaptive(0xF4F7FC, 0x0A142B)
@@ -97,6 +116,10 @@ enum DesktopTheme {
     static let dangerPressed = adaptive(0x8E2D37, 0xD97979)
     static let dangerInk = adaptive(0xFFFFFF, 0x271416)
     static let dangerSurface = adaptive(0xF7E8EA, 0x352328)
+    /// What fills a chosen segment, a ticked box and a switch that is on. The system writes and draws on
+    /// them in white in both themes, which the dark accent is too light for.
+    static let nativeControlFill = Palette.native(0x075FC4, 0x1F6FEB)
+    static let controlFill = Color(nsColor: nativeControlFill)
     static let focusRing = accent
     static let information = accent
 

@@ -706,6 +706,13 @@ describe("wording", () => {
       { outcome: "not_shared", denialReason: "approval_not_available" },
     ];
     for (const value of kept) expect(ended(value)).toContain("Nothing was shared.");
+    const unwritten = { draftAnswer: null, pendingCandidate: null, sharedAnswer: null };
+    expect(ended({ ...unwritten, outcome: "checking" })).toBe(
+      "The privacy check starts once the answer is written. Nothing has been shared.",
+    );
+    expect(ended({ outcome: "checking", draftAnswer: "An invented draft." })).toBe(
+      "Omnesis is still checking this answer. Nothing has been shared.",
+    );
     expect(ended({ outcome: "sent_by_pigeon" })).toContain("can’t say whether");
     expect(passesOutcome("shared", "sent_by_pigeon")).toBe(true);
   });

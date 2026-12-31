@@ -330,7 +330,7 @@ describe("updates", () => {
 
   it("leads from setup to the page of updates when no step is left to take there", async () => {
     const { ui } = await open({ phase: "waiting", mode: "home", pending: "update" });
-    expect(ui.page.props.title).toBe("Omnesis is finishing an update");
+    expect(ui.page.props.title).toBe("An update isn’t finished");
     await ui.act("pending-update");
     expect(ui.page.props.title).toBe("Updates");
   });

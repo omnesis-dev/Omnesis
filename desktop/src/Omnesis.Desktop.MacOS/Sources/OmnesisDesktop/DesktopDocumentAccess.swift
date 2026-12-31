@@ -106,7 +106,7 @@ struct DesktopDocumentAccessPage: View {
         return HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             Text(badge).font(DesktopDesignTokens.Typography.caption.weight(.semibold))
                 .frame(width: 66, height: 22)
-                .foregroundStyle(tint)
+                .foregroundStyle(value.readable ? DesktopTheme.Words.success : tint)
                 .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                 Label(action + (value.readable ? " · Allowed" : " · Blocked"),

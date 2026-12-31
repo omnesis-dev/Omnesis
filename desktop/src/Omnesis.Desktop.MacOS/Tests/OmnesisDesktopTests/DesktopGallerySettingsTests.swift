@@ -86,7 +86,21 @@ final class DesktopGallerySettingsTests: XCTestCase {
 
     func testGeneralWithAFullDisk() async throws {
         try await photograph("general-full") { try await DesktopGalleryLibrary(storage: "blocked").settings() } prepare: { page in
-            try await page.shows("Collection paused. Free up space or change limits.")
+            try await page.shows("Collection is paused. Free up space or change your limits.")
+        }
+    }
+
+    /// Not having asked yet is not a fault: only a connection that is known to be down is called offline.
+    func testGeneralWhenTheConnectionIsNotKnown() async throws {
+        for (name, answer, text) in [
+            ("unknown", DesktopGalleryAccess.ready, "Omnesis couldn’t check the connection yet."),
+            ("offline", DesktopGalleryAccess.unreachable, "Other devices can’t reach your library right now."),
+        ] {
+            try await photograph("general-connection-" + name) {
+                try await DesktopGalleryLibrary(["GET /admin/cloud-relay": answer], route: "unavailable").settings()
+            } prepare: { page in
+                try await page.shows(text)
+            }
         }
     }
 

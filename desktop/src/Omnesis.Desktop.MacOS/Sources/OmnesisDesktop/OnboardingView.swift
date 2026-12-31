@@ -126,7 +126,7 @@ struct DesktopOnboardingView: View {
         case .recovery:
             if restoring { return "Your restore isn’t finished" }
             if store.checkingHeldUpdate || store.applyingReplacement { return "Finishing update…" }
-            return store.update?.heldTitle ?? "Omnesis is finishing an update"
+            return store.update?.heldTitle ?? "An update isn’t finished"
         case .connecting: return "Connecting to your library…"
         case .startupRepair: return "Let Omnesis open at login"
         case .pairingRepair: return "Reconnect this Mac"

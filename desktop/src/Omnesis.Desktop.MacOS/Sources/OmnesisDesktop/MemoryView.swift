@@ -177,7 +177,7 @@ struct DesktopMemoryView: View {
                     Text("Automatic").tag(true)
                     Text("Custom").tag(false)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                .desktopSegments().labelsHidden().frame(width: 170)
             }
         }
     }

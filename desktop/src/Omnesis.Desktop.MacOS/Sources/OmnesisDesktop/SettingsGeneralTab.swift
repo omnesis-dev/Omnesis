@@ -75,7 +75,7 @@ struct DesktopGeneralSettingsView: View {
                             title: "Room for new information",
                             detail: storageDetail,
                             symbol: "internaldrive",
-                            status: badge(store.homeServices.storage, ready: "Ready", blocked: "Full"),
+                            status: badge(store.homeServices.storage, ready: "Ready", blocked: "Paused"),
                             open: store.homeServices.storage == .blocked ? { store.settingsTab = DesktopSettingsTab.storage.rawValue } : nil
                         )
                         .accessibilityIdentifier("settings-storage")
@@ -85,6 +85,7 @@ struct DesktopGeneralSettingsView: View {
                             detail: routeDetail,
                             symbol: "antenna.radiowaves.left.and.right",
                             status: accountMissing ? (.attention, "Needs you")
+                                : closedToOthers && store.homeServices.route == .unavailable ? (.attention, "Offline")
                                 : badge(store.homeServices.route, ready: "Online", blocked: "Offline"),
                             open: { showConnection = true }
                         )
@@ -374,7 +375,7 @@ struct DesktopGeneralSettingsView: View {
         switch store.homeServices.storage {
         case .ready: "There’s room to keep collecting."
         case .checking: "Checking free space…"
-        case .blocked: "Collection paused. Free up space or change limits."
+        case .blocked: "Collection is paused. Free up space or change your limits."
         case .unavailable: "Omnesis couldn’t check free space yet."
         }
     }
@@ -389,7 +390,20 @@ struct DesktopGeneralSettingsView: View {
         return switch store.homeServices.route {
         case .ready: "Your phone and other computers can reach your library."
         case .checking: "Checking the connection…"
-        case .blocked, .unavailable: "Other devices can’t reach your library right now."
+        case .blocked: Self.unreachable
+        case .unavailable: closedToOthers ? Self.unreachable : "Omnesis couldn’t check the connection yet."
+        }
+    }
+
+    private static let unreachable = "Other devices can’t reach your library right now."
+
+    /// Whether the connection itself says that it is down, rather than nobody having checked the address yet.
+    private var closedToOthers: Bool {
+        guard let relay else { return false }
+        return switch DesktopRelayReadiness(relay) {
+        case .certificateFailed, .unreachable: true
+        case .reconnecting: relay.tunnel?.state != "online"
+        case .ready, .notConnected, .settingUp: false
         }
     }
 

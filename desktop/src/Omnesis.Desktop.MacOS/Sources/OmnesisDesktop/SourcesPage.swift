@@ -361,8 +361,12 @@ struct DesktopSourcesView: View {
 
     private func signInCard(_ group: DesktopSourceProblemGroup, on device: String, expiring: Bool) -> some View {
         let row = group.first
+        let shared = ([row] + group.others).contains {
+            DesktopSourceActionPolicy(source: $0.source, devices: store.devices).members.count > 1
+        }
         return DesktopSourceSignInCard(
-            name: group.name, account: group.others.isEmpty ? row.account : nil, expiring: expiring,
+            name: group.name, account: group.others.isEmpty ? row.account : nil,
+            computer: shared ? DesktopSourceText.inSentence(computer(device)) : nil, expiring: expiring,
             icon: AnyView(DesktopIdentityIcon(art: row.art, size: 28)), identifier: "source-reauth-\(row.source.id)-\(device)"
         ) {
             repairing = DesktopSourceRepair(source: row.source, deviceId: device)

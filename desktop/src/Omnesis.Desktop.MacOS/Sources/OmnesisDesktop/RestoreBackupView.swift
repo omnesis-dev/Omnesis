@@ -375,7 +375,7 @@ struct DesktopRestoreBackupView: View {
                 Picker("Omnesis account", selection: $accountIntent) {
                     Text("I have an account").tag(DesktopAccountIntent.existing)
                     Text("Create an account").tag(DesktopAccountIntent.create)
-                }.pickerStyle(.segmented)
+                }.desktopSegments()
             }
             if accountIntent.needsInvitation(policy: flow.signup?.policy) {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {

@@ -177,7 +177,7 @@ struct DesktopWatchView: View {
                 DesktopRowGroup {
                     DesktopSettingsRow(title: "Notify me") {
                         Toggle("Notify me", isOn: Binding(get: { model.notifies }, set: { notify($0) }))
-                            .toggleStyle(.switch).labelsHidden().disabled(model.working != nil)
+                            .desktopSwitch().labelsHidden().disabled(model.working != nil)
                             .accessibilityIdentifier("watch-notify")
                     }
                 }

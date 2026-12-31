@@ -297,10 +297,10 @@ final class DesktopGalleryRestoreTests: XCTestCase {
             try await restore(starts ? "not-checked" : "earlier", ["restoreStatus": Self.status("pending", back: true)]) { open in
                 try await open.page.shows("An earlier restore isn’t finished")
                 guard starts else { return }
-                let refusal = Service.Answer.fails("The library connected, but restoration has not been verified. Try again.")
+                let refusal = Service.Answer.fails("Your library didn’t finish its startup checks. The recovery copy is still there.")
                 open.service.answers["connect"] = refusal
                 try await open.page.press("restore-start")
-                try await open.page.shows("restoration has not been verified")
+                try await open.page.shows("didn’t finish its startup checks")
             }
         }
     }

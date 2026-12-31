@@ -477,7 +477,7 @@ describe("a computer that runs out of space", () => {
     }));
     app.show("search");
     await ui.settle();
-    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
+    expect(ui.get("required-setup").props.title).toBe("Collection is paused to protect storage");
     expect(ui.find("required-setup-dismiss")).toBeUndefined();
     await ui.act("required-setup-action");
     expect(app.nav.place).toBe("setup");
@@ -499,6 +499,14 @@ describe("a source that needs its owner", () => {
     });
   });
 
+  it("is counted when it is not the only one", async () => {
+    library.on("GET", "/admin/sync/status", {
+      items: ["notes", "mail"].map((sourceId) => ({ sourceId, state: "needs-auth" })),
+    });
+    await open();
+    expect(ui.get("required-setup").props.title).toBe("2 sources need you");
+  });
+
   it("is reported above every page but Sources, which shows it itself", async () => {
     await open();
     expect(ui.get("required-setup").props.title).toBe("A source needs you");
@@ -517,7 +525,7 @@ describe("a source that needs its owner", () => {
     }));
     app.show("sources");
     await ui.settle();
-    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
+    expect(ui.get("required-setup").props.title).toBe("Collection is paused to protect storage");
   });
 });
 

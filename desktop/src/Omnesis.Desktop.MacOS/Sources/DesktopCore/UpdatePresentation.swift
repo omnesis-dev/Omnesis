@@ -161,6 +161,7 @@ public extension DesktopUpdatePresentation {
         case .applicationReplaced: "Finish updating Omnesis"
         case .verified, .candidateStarted: "Omnesis was updated to \(targetVersion ?? currentVersion)"
         case .applicationOlder: "This Omnesis is older than your library"
+        case .recoveryRequired: "The update didn’t finish"
         default: nil
         }
     }
@@ -174,6 +175,7 @@ public extension DesktopUpdatePresentation {
         case .candidateStarted:
             "Finish the update once your library is ready."
         case .applicationOlder: message
+        case .recoveryRequired: "Go back to the previous version to keep using your library."
         default: nil
         }
     }

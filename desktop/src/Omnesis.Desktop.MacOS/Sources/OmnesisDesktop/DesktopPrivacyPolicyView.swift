@@ -254,7 +254,7 @@ struct DesktopPolicyHistorySection: View {
 struct DesktopPolicyCurrentTag: View {
     var body: some View {
         Text("Current").font(DesktopDesignTokens.Typography.caption.weight(.semibold))
-            .foregroundStyle(DesktopTheme.success)
+            .foregroundStyle(DesktopTheme.Words.success)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(DesktopTheme.success.opacity(0.12), in: Capsule())
             .accessibilityLabel("Current version")

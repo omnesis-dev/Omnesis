@@ -702,7 +702,7 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertNotNil(store.sourceMetadataFailure)
         XCTAssertNil(store.failure, "A recurring check must not replace the current screen with a generic error")
         XCTAssertTrue(DesktopLibraryStatus.of(store).needsPerson)
-        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "Check your library connection")
+        XCTAssertEqual(DesktopSetupRepair.attentionTitle(in: store), "Couldn’t check your sources")
         try await DesktopSnapshotRenderer.render(
             DesktopSetupReadinessView().environment(store),
             name: "setup-source-connection-failed",

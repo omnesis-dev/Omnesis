@@ -126,7 +126,7 @@ struct DesktopPrivacySettingsView: View {
                 Toggle("Use AI services outside your library’s computer", isOn: Binding(get: { shown }, set: { allow in
                     if allow, !services.isEmpty { confirmingRemote = true } else { saveRemote(allow) }
                 }))
-                .toggleStyle(.switch).labelsHidden()
+                .desktopSwitch().labelsHidden()
                 .disabled(choosing != nil || context == nil)
                 .accessibilityIdentifier("privacy-remote")
             }

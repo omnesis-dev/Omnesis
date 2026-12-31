@@ -173,7 +173,7 @@ struct DesktopMergeRulesView: View {
                 Picker("Made", selection: $kind) {
                     ForEach(DesktopMergeRuleKind.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).controlSize(.large).labelsHidden().fixedSize()
+                .desktopSegments().controlSize(.large).labelsHidden().fixedSize()
                 .frame(height: DesktopDesignTokens.Control.height)
                 .accessibilityIdentifier("merge-rules-kind")
                 Spacer()

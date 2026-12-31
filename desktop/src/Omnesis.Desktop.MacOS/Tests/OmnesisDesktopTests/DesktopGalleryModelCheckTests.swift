@@ -48,6 +48,13 @@ final class DesktopGalleryModelCheckTests: XCTestCase {
             XCTAssertEqual(Self.changes(library).count, 0)
         }
         try await work("agent", "check-use-anyway", Models.answering(), Self.failing) { page, library in
+            library.answer([Models.overview: Models.answering(
+                ["assignments": ["embedder": Models.search, "agent": Models.agent.merging(["model": "acme-small"]) { $1 }]],
+                ["assignmentDisplays": [
+                    "embedder": Models.display("local", "Private model", "small-embed"),
+                    "agent": Models.display("acme", "Acme AI", "acme-small"),
+                ]]
+            )], onceAsked: "PATCH /admin/config")
             try await self.choosesSmall(page)
             try await page.press(titled: "Use Anyway")
             try await page.shows("Now using acme-small.")

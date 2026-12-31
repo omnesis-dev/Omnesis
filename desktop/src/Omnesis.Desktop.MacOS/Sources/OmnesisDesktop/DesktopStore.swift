@@ -461,12 +461,20 @@ final class DesktopStore {
     enum SourceConnections: Equatable { case checking, ready, needsAction }
     var sourceConnectionsReady: Bool { sourceConnections == .ready }
 
-    var sourceConnections: SourceConnections {
+    var sourceConnections: SourceConnections { sourceCheck.connections }
+
+    /// What the banner and the checklist say about the sources that need the person.
+    var sourcesNeedingYou: String {
+        sourceCheck.needing > 1 ? "\(sourceCheck.needing) sources need you" : "A source needs you"
+    }
+
+    private var sourceCheck: (connections: SourceConnections, needing: Int) {
         let sources = localCollectionSources
-        guard !sources.isEmpty else { return .ready }
+        guard !sources.isEmpty else { return (.ready, 0) }
         guard collectionHealth.loaded, collectionHealth.failure == nil,
-              let local = api?.connection.collectorDeviceId else { return .checking }
+              let local = api?.connection.collectorDeviceId else { return (.checking, 0) }
         var result = SourceConnections.ready
+        var needing = 0
         for source in sources {
             let report = collectionHealth.statuses[source.id]
             let members = report?.members ?? []
@@ -480,9 +488,12 @@ final class DesktopStore {
             guard let own,
                   own.deviceId == local || DesktopSourceActionPolicy(source: source, devices: devices).members == [local],
                   !own.needsAttention, ["idle", "syncing", "synced", "completed", "auth-expiring"].contains(own.state)
-            else { return .needsAction }
+            else {
+                needing += 1
+                continue
+            }
         }
-        return result
+        return (needing > 0 ? .needsAction : result, needing)
     }
 
     private(set) var sourcesLoaded = false

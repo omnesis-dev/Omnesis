@@ -1607,6 +1607,7 @@ export const access = {
   "access.audit.shared.decisionAutoReady": "Omnesis одобрил этот ответ, но {recipient} его ещё не получил.",
   "access.audit.shared.decisionNeedsReview": "Omnesis удерживает этот ответ, пока вы не решите. Ничего не передано.",
   "access.audit.shared.decisionChecking": "Omnesis ещё проверяет этот ответ. Ничего не передано.",
+  "access.audit.shared.decisionUnwritten": "Проверка конфиденциальности начнётся, когда ответ будет написан. Ничего не передано.",
   "access.audit.shared.decisionNoApprovalFlow": "Проверка конфиденциальности рекомендовала одобрение, но для этого запроса нет порядка одобрения. Omnesis не передал ответ.",
   "access.audit.shared.decisionUnsureNoApprovalFlow": "Проверка конфиденциальности не была достаточно уверена, чтобы решить, а для этого запроса нет порядка одобрения. Omnesis не передал ответ.",
   "access.audit.shared.decisionAutoCheckFallback": "Omnesis не смог проверить это автоматически. Ничего не передано.",

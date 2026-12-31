@@ -121,7 +121,7 @@ describe("the general section", () => {
       ...home,
       storageAdmission: { state: "blocked", validUntil: Date.now() + 60_000 },
     });
-    expect(ui.get("settings-room").props.status).toMatchObject({ label: "Full" });
+    expect(ui.get("settings-room").props.status).toMatchObject({ label: "Paused" });
     await ui.act("settings-room");
     expect(ui.get("settings-tabs").props.selected).toBe("storage");
   });

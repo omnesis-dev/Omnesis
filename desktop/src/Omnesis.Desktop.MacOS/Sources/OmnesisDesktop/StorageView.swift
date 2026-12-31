@@ -80,7 +80,7 @@ struct DesktopStorageView: View {
                                 Text("No limit").tag(true)
                                 Text("Limit").tag(false)
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                            .desktopSegments().labelsHidden().frame(width: 150)
                         }
                     }
                 }
