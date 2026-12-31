@@ -112,6 +112,22 @@ class PairingPendingRequestsTest {
         assertNull(requests.state.value.banner)
     }
 
+    @Test fun `only a read that failed is marked, and until the next one answers`() = runTest {
+        val requests = PairingPendingRequests { now }
+        requests.refreshTailscale(Joins().apply { failure = GatewayException.NotFound("Not Found") })
+        assertFalse("a gateway without the route has none", requests.state.value.failed)
+        requests.refreshTailscale(Joins().apply { failure = ConnectException() })
+        assertTrue(requests.state.value.failed)
+        requests.refreshTailscale(Joins())
+        assertFalse(requests.state.value.failed)
+
+        requests.signInReadFailed()
+        requests.refreshTailscale(Joins())
+        assertTrue("one kind's answer does not speak for the other", requests.state.value.failed)
+        requests.replace(emptyList())
+        assertFalse(requests.state.value.failed)
+    }
+
     @Test fun `a phone that may not review Tailscale joins never asks and holds none`() = runTest {
         val requests = PairingPendingRequests { now }
         requests.tailscaleListed(listOf(join("a")))

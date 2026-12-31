@@ -22,6 +22,7 @@ export const access = {
   "access.approvals.kind.tasks": "Claude tasks to confirm",
   "access.approvals.emptyTitle": "Nothing is waiting for you",
   "access.approvals.emptyBody": "When an app or a device needs your approval, it shows here.",
+  "access.approvals.unread": "Some requests could not be checked. Omnesis keeps trying.",
   "access.attention.all": { one: "An approval is waiting for you.", other: "{number} approvals are waiting for you." },
   "access.approvals.review": "Review",
 

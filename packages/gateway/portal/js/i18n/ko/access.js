@@ -26,6 +26,7 @@ export const access = {
   "access.approvals.kind.tasks": "확인할 Claude 작업",
   "access.approvals.emptyTitle": "기다리는 항목이 없습니다",
   "access.approvals.emptyBody": "앱이나 기기에 승인이 필요하면 여기에 표시됩니다.",
+  "access.approvals.unread": "일부 요청을 확인하지 못했습니다. Omnesis가 계속 다시 시도합니다.",
   "access.attention.all": { other: "승인 {number}건이 기다리고 있습니다." },
   "access.approvals.review": "검토",
   "access.waiting.ariaLabel": "확인을 기다리는 기기",

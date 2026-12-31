@@ -16,6 +16,14 @@ extension PreviewSnapshotTests {
             name: "approvals-page-empty"
         )
         snapshot(
+            waitingApprovals(WaitingApprovals(devices: 0, access: 0, decisions: PendingDecisions(failed: true))),
+            name: "approvals-page-unread"
+        )
+        snapshot(
+            waitingApprovals(WaitingApprovals(devices: 1, access: 2, decisions: PendingDecisions(failed: true))),
+            name: "approvals-page-some-unread"
+        )
+        snapshot(
             waitingApprovals(PreviewMocks.waitingApprovals).environment(\.dynamicTypeSize, .accessibility3),
             name: "approvals-page-large-text",
             size: CGSize(width: 393, height: 1100)

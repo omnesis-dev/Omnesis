@@ -400,6 +400,8 @@ data class AccessAuthorizationRequest(
     val scope: String,
     val expiresAt: Long,
     val requiresAnswer: Boolean,
+    /** What the assistant's sign-in page shows, for the owner to compare before allowing it. */
+    val userCode: String? = null,
 )
 
 @Serializable

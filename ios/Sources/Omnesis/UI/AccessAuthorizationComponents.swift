@@ -60,6 +60,23 @@ struct AccessAuthorizationCodeEntry: View {
     }
 }
 
+/// The code of the request, for the owner to compare with the one the assistant's sign-in page shows.
+@available(iOS 17.0, *)
+struct AccessAuthorizationCodeComparison: View {
+    let code: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AccessSectionHeading(String(localized: "Does the assistant’s sign-in page show this code?"), first: true)
+            PairingCodeText(code: code)
+                .frame(maxWidth: .infinity)
+                .padding(AccessUI.cardPadding)
+                .background(AccessUI.surface, in: .rect(cornerRadius: AccessUI.cardRadius))
+        }
+        .padding(.bottom, AccessUI.sectionGap)
+    }
+}
+
 @available(iOS 17.0, *)
 struct AccessAuthorizationOutcomeContent: View {
     let outcome: AccessAuthorizationOutcome

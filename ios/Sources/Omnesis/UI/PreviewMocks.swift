@@ -290,7 +290,8 @@ enum PreviewMocks {
         resource: "https://gateway.example.com/mcp",
         scope: "mcp answer direct",
         expiresAt: Int64((Date().timeIntervalSince1970 + 540) * 1000),
-        requiresAnswer: false
+        requiresAnswer: false,
+        userCode: "WXYZ-QRST"
     )
 
     /// The same request from an agent that asks through Answer, so a level or

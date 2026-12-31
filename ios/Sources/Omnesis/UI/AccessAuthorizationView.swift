@@ -163,6 +163,7 @@ struct AccessAuthorizationSheet: View {
                             choiceRefresh: actionChoiceRefresh
                         ))
                     }
+                    if current == flow[0], let code = request.userCode { AccessAuthorizationCodeComparison(code: code) }
                     stepContent(current, request: request, decisions: decisions, flow: flow)
                 }
                 .id(current)

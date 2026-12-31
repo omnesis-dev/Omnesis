@@ -120,12 +120,43 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
         let first = await startRead(coord, session: session, expecting: 1)
         session.answer(0, with: overview(listing: ["request-newest"]))
         await first.value
-        XCTAssertEqual(coord.pendingAccessRequests.map(\.id), ["request-newest"])
+        XCTAssertEqual(coord.pendingAccess.requests.map(\.id), ["request-newest"])
+        XCTAssertFalse(coord.pendingAccess.failed)
 
         let second = await startRead(coord, session: session, expecting: 2)
         session.answer(1, with: "not an overview")
         await second.value
-        XCTAssertEqual(coord.pendingAccessRequests, [])
+        XCTAssertEqual(coord.pendingAccess.requests, [])
+        XCTAssertTrue(coord.pendingAccess.failed)
+
+        let third = await startRead(coord, session: session, expecting: 3)
+        session.answer(2, with: overview(listing: []))
+        await third.value
+        XCTAssertFalse(coord.pendingAccess.failed)
+    }
+
+    /// A gateway without the list has nothing waiting; one that refuses or fails could not say.
+    func testOnlyAReadThatFailedIsMarked() async throws {
+        struct Refusing: URLSessionLike {
+            let status: Int
+            func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+                try (
+                    Data("{}".utf8),
+                    XCTUnwrap(try HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: status, httpVersion: nil, headerFields: nil))
+                )
+            }
+        }
+        let url = try XCTUnwrap(URL(string: "https://stub.local"))
+        for (status, failed) in [(404, false), (500, true)] {
+            let coord = AdminCoordinator()
+            let session = Refusing(status: status)
+            coord.injectAccessClientForTesting(AccessClient(baseURL: url, token: "t", session: session))
+            coord.installPrivacyPreviewClient(PrivacyClient(baseURL: url, token: "t", session: session))
+            await coord.refreshPendingAccessRequests()
+            await coord.refreshPendingDecisions()
+            XCTAssertEqual(coord.pendingAccess.failed, failed, "\(status)")
+            XCTAssertEqual(coord.pendingDecisions.failed, failed, "\(status)")
+        }
     }
 
     /// A foreground read still in flight when a review sheet closes and asks
@@ -140,12 +171,12 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
 
         session.answer(1, with: overview(listing: ["request-newest"]))
         await sheetClosed.value
-        XCTAssertEqual(coord.pendingAccessRequests.map(\.id), ["request-newest"])
+        XCTAssertEqual(coord.pendingAccess.requests.map(\.id), ["request-newest"])
 
         session.answer(0, with: overview(listing: []))
         await foreground.value
         XCTAssertEqual(
-            coord.pendingAccessRequests.map(\.id),
+            coord.pendingAccess.requests.map(\.id),
             ["request-newest"],
             "the earlier read's answer must not replace the later one's"
         )
@@ -161,6 +192,6 @@ final class AdminCoordinatorPendingAccessTests: XCTestCase {
         coord.stopAdmin()
         session.answer(0, with: overview(listing: ["request-newest"]))
         await read.value
-        XCTAssertEqual(coord.pendingAccessRequests, [])
+        XCTAssertEqual(coord.pendingAccess.requests, [])
     }
 }
