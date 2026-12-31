@@ -147,6 +147,10 @@ export interface GithubThreadsCursor extends SyncCursor {
    * through was never walked from the beginning.
    */
   snapshotRepos?: string[];
+  /** Repositories the current cycle could not read in full. */
+  unreadRepos?: string[];
+  /** When the current cycle listed the repositories, ISO 8601. */
+  cycleStartedAt?: string;
   /**
    * The in-flight snapshot's enumeration, one partition per repository. A
    * repository whose listing ran to its last page is covered and becomes a
@@ -227,6 +231,10 @@ export interface GithubCommitsCursor extends SyncCursor {
    * through was never walked from the beginning.
    */
   snapshotRepos?: string[];
+  /** Repositories the current cycle could not read in full. */
+  unreadRepos?: string[];
+  /** When the current cycle listed the repositories, ISO 8601. */
+  cycleStartedAt?: string;
   /**
    * The in-flight snapshot's enumeration, one partition per repository. A
    * repository whose listing ran to its last page is covered and becomes a
@@ -289,6 +297,8 @@ export function isValidCursorShape(v: unknown): boolean {
   if (c.pending !== undefined && !isStringArray(c.pending)) return false;
   if (c.discoveryQueue !== undefined && !isStringArray(c.discoveryQueue)) return false;
   if (c.snapshotRepos !== undefined && !isStringArray(c.snapshotRepos)) return false;
+  if (c.unreadRepos !== undefined && !isStringArray(c.unreadRepos)) return false;
+  if (c.cycleStartedAt !== undefined && typeof c.cycleStartedAt !== "string") return false;
   if (c.snapshot !== undefined && !isSnapshotLedger(c.snapshot)) return false;
   if (c.snapshotMode === true && !isStringArray(c.snapshotRepos)) return false;
   // A cursor written before the per-repository ledger carries `snapshotIds`, a

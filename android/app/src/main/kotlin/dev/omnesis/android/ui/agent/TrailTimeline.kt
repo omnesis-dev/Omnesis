@@ -72,6 +72,7 @@ import dev.omnesis.android.ui.document.linkTypeWords
 import dev.omnesis.android.designsystem.components.FileTypeIcon
 import dev.omnesis.android.designsystem.components.MiddleEllipsisText
 import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.designsystem.theme.OmnesisColors
 import dev.omnesis.android.transport.dto.DocumentSummary
 import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import dev.omnesis.android.ui.document.ImageDescription
@@ -286,7 +287,7 @@ object TrailTimelineFormat {
 // Quote-author sticky color palette (matches portal QUOTE_AUTHOR_COLORS)
 // =====================================================================================
 
-private val QUOTE_AUTHOR_COLORS: List<Color> = listOf(
+private val QUOTE_AUTHOR_COLORS_DARK: List<Color> = listOf(
     Color(0xFF7AAFCB), // soft blue
     Color(0xFFC4A46C), // warm sand
     Color(0xFFCB8A72), // muted coral
@@ -297,16 +298,32 @@ private val QUOTE_AUTHOR_COLORS: List<Color> = listOf(
     Color(0xFFA0A85C), // olive gold
 )
 
+/** The same hues, dark enough to read on the bubbles of the light theme. */
+private val QUOTE_AUTHOR_COLORS_LIGHT: List<Color> = listOf(
+    Color(0xFF2A627F), // soft blue
+    Color(0xFF725727), // warm sand
+    Color(0xFF8F472C), // muted coral
+    Color(0xFF426433), // sage green
+    Color(0xFF724A94), // soft purple
+    Color(0xFF266659), // teal
+    Color(0xFF8A456A), // dusty rose
+    Color(0xFF5B602E), // olive gold
+)
+
+internal fun OmnesisColors.quoteAuthorColors(): List<Color> =
+    if (isDark) QUOTE_AUTHOR_COLORS_DARK else QUOTE_AUTHOR_COLORS_LIGHT
+
 /** Assign each author a sticky color in first-seen order across the whole timeline. */
 private fun buildQuoteAuthorColorMap(
     events: List<AgentTrailEvent>,
     annotations: AgentTrailAnnotations,
+    palette: List<Color>,
 ): Map<String, Color> {
     val map = LinkedHashMap<String, Color>()
     fun assign(author: String?) {
         val a = author?.takeIf { it.isNotBlank() } ?: return
         if (map.containsKey(a)) return
-        map[a] = QUOTE_AUTHOR_COLORS[map.size % QUOTE_AUTHOR_COLORS.size]
+        map[a] = palette[map.size % palette.size]
     }
     for (event in events) {
         event.doc?.let { annotations.byDoc[it.documentId]?.quotes?.forEach { q -> assign(q.quoteAuthor) } }
@@ -437,7 +454,7 @@ fun TrailTimeline(
         return
     }
     val fallback = OmTheme.colors.textMuted
-    val authorColors = buildQuoteAuthorColorMap(events, annotations)
+    val authorColors = buildQuoteAuthorColorMap(events, annotations, OmTheme.colors.quoteAuthorColors())
     val visibleDocIds = inTimelineDocIds(events)
     val rows = rowsForRender(events, catalog, fallback)
     val pictureDocIds = visibleDocIds + events.mapNotNull { it.record?.boundDocumentId }

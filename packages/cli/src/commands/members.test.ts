@@ -25,6 +25,7 @@ import {
   type AdminSourceEntry,
   type MemberSyncStatus,
 } from "./members.js";
+import { describeCurrency } from "./source-currency.js";
 
 const devices: AdminDeviceEntry[] = [
   { id: "dev-laptop", name: "Maya-Laptop", kind: "collector", online: true },
@@ -347,6 +348,42 @@ describe("renderMembers", () => {
     expect(lines[0]).not.toContain("lease");
     expect(lines[1]).toContain("idle");
     expect(lines[1]).not.toContain("owner");
+  });
+});
+
+describe("how current each member is", () => {
+  const at = "2030-01-01T12:00:00.000Z";
+  const row = {
+    sourceId: "notes-synth:local",
+    deviceId: "dev-laptop",
+    state: "synced",
+    lastSyncAt: at,
+    currency: { standard: "read" as const, checkedThrough: at, stopped: true as const },
+  };
+  const source = {
+    id: "notes-synth:local",
+    members: ["dev-laptop"],
+    multiDeviceMode: "partitioned" as const,
+    leaseHolder: null,
+  };
+
+  test("is printed when asked for, and only then", () => {
+    const lines = renderMembers(source, [], row, { currency: true }).join("\n");
+    expect(lines).toMatch(/Last looked .*2030/);
+    expect(lines).toContain("can’t prove that nothing is missing");
+    expect(renderMembers(source, [], row).join("\n")).not.toContain("Last looked");
+  });
+
+  test("a source that stopped is not listed as healthy", () => {
+    expect(attentionPhrase(row)).toBe("may be behind");
+    expect(attentionPhrase({ ...row, currency: { standard: "clock" } })).toBeUndefined();
+  });
+
+  test("a build that does not report it says so instead of showing a date", () => {
+    expect(describeCurrency({ standard: "clock", checkedThrough: at })).toEqual({
+      dates: [],
+      note: "The version of Omnesis on this device doesn’t report this yet.",
+    });
   });
 });
 

@@ -136,10 +136,23 @@ describe("accounts phase", () => {
   test("a DISCONNECTED account still gets its row but is not fanned out", async () => {
     const client = makeFullClient();
     client.accounts = [ACCT_481, { ...ACCT_902, status: "DISCONNECTED" }];
-    await runTick(makeSource(client), null);
+    const source = makeSource(client);
+    const { pages, cursor } = await runTick(source, null);
+    expect(pages.flatMap((p) => p.issues ?? [])).toEqual([
+      expect.objectContaining({
+        code: "lunchflow-account-unread",
+        scope: "partition",
+        subject: ACCT_902.name,
+      }),
+    ]);
     // 902 is disconnected → never fetched.
     expect(client.transactionsCalls.map((c) => c.accountId)).toEqual(["481"]);
     expect(client.balanceCalls).toEqual(["481"]);
+
+    // Reconnected, the report is withdrawn.
+    client.accounts = [ACCT_481, ACCT_902];
+    const recovered = await runTick(source, cursor);
+    expect(recovered.pages[0]?.issues).toEqual([]);
   });
 });
 
@@ -199,6 +212,9 @@ describe("resilience", () => {
     const client = makeFullClient();
     client.goneAccounts.add("902");
     const { pages } = await runTick(makeSource(client), null);
+    expect(pages.flatMap((p) => p.issues ?? [])).toEqual([
+      expect.objectContaining({ code: "lunchflow-account-unread", subject: ACCT_902.name }),
+    ]);
     // Only 481's transactions + balance survive; 902 skipped on both phases.
     expect(recordsFor(pages, "lunchflow_transactions")).toHaveLength(2);
     expect(recordsFor(pages, "lunchflow_balances")).toHaveLength(1);

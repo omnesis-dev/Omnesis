@@ -3101,6 +3101,80 @@ class AdapterLifecycleTests(unittest.IsolatedAsyncioTestCase):
         await self.instance._sweep_transcripts()
         self.assertEqual(len(posted), 1)
 
+    async def test_sweeps_report_how_current_they_leave_the_conversations(self):
+        state_db = Path(self.temp.name) / "state.db"
+        requests = []
+        health = {"status": "ok", "capabilities": {"sourceFrontiers": {"min": 1, "max": 1}}}
+        failure = None
+
+        def request(method, endpoint, token, value=None, timeout=None, extra_headers=None):
+            requests.append((method, endpoint, token, value))
+            if endpoint == "/health":
+                return health
+            if failure is not None:
+                raise failure
+            return {"ok": True}
+
+        def reports():
+            return [entry for entry in requests if entry[0] == "POST"]
+
+        def say(identifier):
+            with closing(sqlite3.connect(state_db)) as connection, connection:
+                connection.execute(
+                    "INSERT INTO messages VALUES (?, 'session', 'user', 'A fictional question.', ?)",
+                    (identifier, 1800000000 + identifier),
+                )
+
+        self.instance._request_json = request
+        self.instance._post_messages = Mock()
+        await self.instance._sweep_transcripts()
+        self.assertEqual(requests, [], "no transcript store was read")
+
+        with closing(sqlite3.connect(state_db)) as connection, connection:
+            connection.executescript("""
+                CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT, chat_id TEXT,
+                    chat_type TEXT, display_name TEXT, origin_json TEXT);
+                CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT,
+                    content TEXT, timestamp REAL);
+                INSERT INTO sessions VALUES ('session', 'matrix', 'fictional-room',
+                    'group', 'Fictional room', NULL);
+            """)
+        await self.instance._sweep_transcripts()
+        await self.instance._sweep_transcripts()
+        self.assertEqual(len(reports()), 1, "an empty round is reported once an hour")
+        _method, endpoint, token, report = reports()[0]
+        self.assertEqual(endpoint, "/sync-state/hermes%3Alocal/frontier")
+        self.assertEqual(token, self.instance._credentials.ingestion_token)
+        self.assertEqual(set(report), {"readStartedAt", "sentAt", "normalDelayMs"})
+        self.assertRegex(report["readStartedAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+
+        say(1)
+        self.instance._post_messages.side_effect = ConnectionError("fictional outage")
+        for _ in range(2):
+            with self.assertRaises(ConnectionError):
+                await self.instance._sweep_transcripts()
+        self.assertEqual(len(reports()), 2, "a backlog is reported once")
+        self.assertEqual(
+            reports()[1][3]["queued"], {"count": 1, "oldestAt": "2027-01-15T08:00:01.000Z"}
+        )
+        self.instance._post_messages.side_effect = None
+        await self.instance._sweep_transcripts()
+        self.assertEqual(len(reports()), 3, "and again as soon as it clears")
+        self.assertNotIn("queued", reports()[2][3])
+
+        failure = ConnectionError("fictional outage")
+        say(2)
+        await self.instance._sweep_transcripts()
+        self.assertEqual(self.instance._state.cursor("hermes"), 2)
+
+        failure = adapter_module._gateway_http_error(404, b"{}")
+        health = {"status": "ok"}
+        for identifier in (3, 4):
+            say(identifier)
+            await self.instance._sweep_transcripts()
+        self.assertEqual(self.instance._state.cursor("hermes"), 4)
+        self.assertEqual(len(reports()), 5, "an older gateway is asked no further")
+
     async def test_api_completion_notice_is_excluded_after_restart_without_hiding_human_replies(self):
         wake, _source, _entry, _adapter, _session_module = self._completion_chat()
         state_db = Path(self.temp.name) / "state.db"

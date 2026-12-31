@@ -3256,6 +3256,14 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           </table>
         </div>
 
+        <p>
+          Each member has its own dates for
+          <a href="operating#how-current">how current it is</a>. A per-device source is only as
+          current as its slowest member, because each holds data the others do not; any other source
+          is as current as the member that has read furthest. Detaching or unpairing a member stops
+          it from counting.
+        </p>
+
         <h3 id="adding-a-device">Adding a device to a source</h3>
         <p>
           On the source's page, choose <strong>Set up on another device</strong> and pick the new

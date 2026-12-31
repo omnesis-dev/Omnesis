@@ -13,6 +13,7 @@ export type {
   SyncProgress,
   SyncResult,
   SourceWatermark,
+  SyncFrontier,
   SourceIcon,
   SourceAttribution,
   ImportField,

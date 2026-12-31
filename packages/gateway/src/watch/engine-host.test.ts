@@ -37,7 +37,7 @@ import type { DeliveryCaps, WatchNotification, WatchThreadDegrade } from "./engi
 import type { Db } from "../data/types.js";
 import type { EncryptedSqliteDatabase } from "../sqlite-encryption.js";
 import type { NewJournalEvent } from "./store.js";
-import type { AnalyticsPort, JudgeProvider } from "@omnesis/watch";
+import type { AnalyticsPort, JudgeProvider, SilencePort } from "@omnesis/watch";
 
 const SELF = "0a1b2c3d-0000-4000-8000-000000000001";
 const ALICE = "b3f2a9d4-0000-4000-8000-000000000002";
@@ -158,6 +158,7 @@ const NO_ANALYTICS: AnalyticsPort = {
 function host(
   overrides: {
     enabled?: () => boolean;
+    silence?: () => SilencePort;
     eventsPerWatch?: number;
     now?: () => number;
     writes?: WriteLease;
@@ -2444,4 +2445,47 @@ it("parks watch evaluation while Lab is off and resumes from its journal when en
   expect(await running.evaluate()).toMatchObject({ watches: 0, events: 0, firings: 0, idle: true });
   enabled = true;
   expect(await running.evaluate()).toMatchObject({ watches: 1, firings: 1 });
+});
+
+it("names the watches a source holds up, and none while watches are switched off", async () => {
+  journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "first")] });
+  const { watch } = fromAlice(await fingerprint()) as { watch: object };
+  const key = { thread: ".thread" };
+  const arrival = (id: string, event: string) => ({
+    id,
+    type: "source.document_event",
+    filter: { source: "gmail", event: [event] },
+    output_map: { thread: "$e.title" },
+  });
+  addWatch(
+    {
+      watch: {
+        ...watch,
+        nodes: [
+          arrival("sent", "created"),
+          arrival("reply", "updated"),
+          {
+            id: "quiet",
+            type: "stateful.wait",
+            inputs: { sent: { role: "arm", key }, reply: { role: "cancel", key } },
+            duration: "2 hours",
+            on_collision: "reset",
+          },
+        ],
+        sink: { input: "quiet" },
+      },
+    },
+    0,
+  );
+  let enabled = true;
+  const running = host({
+    enabled: () => enabled,
+    silence: () => ({ established: () => ({ established: false, waitingOn: ["gmail:local"] }) }),
+  });
+  expect(await running.evaluate()).toMatchObject({ watches: 1, firings: 0 });
+  expect(running.heldWatches()).toMatchObject([
+    { watchId: "w-1", holds: [{ waitingOn: ["gmail:local"] }] },
+  ]);
+  enabled = false;
+  expect(running.heldWatches()).toEqual([]);
 });

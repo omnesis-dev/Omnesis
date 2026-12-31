@@ -201,6 +201,11 @@ export interface WhatsAppMessagesSourceOptions {
   offConnectionError?: (handler: (error: string) => void) => void;
   /** Why the connection cannot deliver messages right now, or null while it can. */
   connectionFailure?: () => WhatsAppConnectionFailure | null;
+  /**
+   * Whether the link is up and has delivered what WhatsApp queued while it was
+   * down. Until then a sync only drains what the store held already.
+   */
+  isCaughtUp?: () => boolean;
 }
 
 /** The file of a message whose attachment gets documents, or null when it carries none. */
@@ -321,6 +326,7 @@ export class WhatsAppMessagesSource {
   private registerConnectionError?: (handler: (error: string) => void) => void;
   private unregisterConnectionError?: (handler: (error: string) => void) => void;
   private connectionFailure?: () => WhatsAppConnectionFailure | null;
+  private isCaughtUp?: () => boolean;
   /** How many files the pass under way has nothing of, by reason. */
   private readonly passMisses = new Map<string, number>();
 
@@ -353,6 +359,7 @@ export class WhatsAppMessagesSource {
     });
     this.unregisterConnectionError = options?.offConnectionError;
     this.connectionFailure = options?.connectionFailure;
+    this.isCaughtUp = options?.isCaughtUp;
     if (this.dataCutoff) {
       log.info(`Data age cutoff: ${this.dataCutoff}`);
     }
@@ -623,6 +630,8 @@ export class WhatsAppMessagesSource {
     // messages stay dirty and drain on the first sync after recovery.
     const failure = this.connectionFailure?.();
     if (failure) throw new SyncError(failure.kind, failure.message);
+    // Asked before the store is drained: what arrives later is the next sync's.
+    const caughtUp = this.isCaughtUp?.() ?? true;
     const vocabularyEnabled = this.isTranscriptionVocabularyEnabled?.() === true;
     const state: WhatsAppSyncCursor = validateWhatsAppSyncCursor(cursor) ?? {
       phase: "bootstrap",
@@ -872,6 +881,7 @@ export class WhatsAppMessagesSource {
         storeId: this.store.storeId,
       } satisfies WhatsAppSyncCursor,
       hasMore,
+      ...(caughtUp ? {} : { frontier: { upstreamRead: false } }),
       // Every page states the coverage, including the page that has nothing to
       // report. The seal that settles history fires on a quiet timer — no
       // batches for two minutes, or a settle window for an account that

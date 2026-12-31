@@ -271,6 +271,7 @@ function runIosJourneys(outcomes, env = {}) {
   // The picture stage: it writes the cassette's folder, or says what it put in place and stays up.
   mkdirSync(join(checkout, "node_modules/.bin"), { recursive: true });
   executable(join(checkout, "node_modules/.bin/tsx"), [
+    `if [[ "$1" == *source-dates-stage.ts ]]; then echo "dates $2 $NODE_EXTRA_CA_CERTS" >>"$TEST_CALLS"; exit 0; fi`,
     'if [[ "$2" == cassette ]]; then echo "{}" >"$3/pictures.json"; exit 0; fi',
     'echo "stage up" >>"$TEST_CALLS"',
     `trap 'echo "stage stopped" >>"$TEST_CALLS"; exit 0' TERM`,
@@ -399,6 +400,28 @@ describe.skipIf(process.platform === "win32")(
       expect(result.status).toBe(64);
       expect(readFileSync(join(artifacts, "recorder-stable.log"), "utf8")).toContain(
         "Recording completed. Writing to disk.",
+      );
+    });
+
+    it("gives the source-date journeys a new gateway for each attempt", () => {
+      const { result, artifacts, outcomes, calls, tests } = runIosJourneys(["failed", "passed"], {
+        OMNESIS_JOURNEY_ONLY: "SourceDatesJourneyUITests",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(outcomes).toEqual(["failed", "passed"]);
+      // An answer already given stands on its gateway, so xcodebuild repeats no test alone.
+      for (const test of tests) expect(test).not.toContain("-test-iterations");
+      const stage = expect.stringMatching(
+        /^dates https:\/\/localhost:17999 .*\/gateway\/tls\/cert\.pem$/,
+      );
+      expect(calls.filter((call) => /^(gateway|dates) /.test(call))).toEqual([
+        "gateway start --bare",
+        stage,
+        "gateway start --bare",
+        stage,
+      ]);
+      expect(readdirSync(artifacts)).toEqual(
+        expect.arrayContaining(["ios-journeys-dates-1.xcresult", "ios-journeys-dates-2.xcresult"]),
       );
     });
 

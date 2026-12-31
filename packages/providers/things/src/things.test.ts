@@ -737,6 +737,21 @@ describe("ThingsSource — a database macOS refuses to open", () => {
   );
 });
 
+describe("ThingsSource — a database that is not there", () => {
+  test("fails the sync instead of reporting an empty library", async () => {
+    const instance = await definition.create!({
+      accountId: "local",
+      sourceId: SourceId("things:local"),
+      providerId: ProviderId("things:local"),
+      config: { dbPath: join(tmpdir(), "things-absent", "main.sqlite") },
+    });
+    await expect(instance.sync(null)).rejects.toMatchObject({
+      message: "The Things database is not on this computer.",
+      remediation: expect.objectContaining({ restartRequired: false }),
+    });
+  });
+});
+
 describe("ThingsSource — the database is locked", () => {
   let tmpDir: string;
   let dbPath: string;

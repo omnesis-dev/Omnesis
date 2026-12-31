@@ -10,16 +10,12 @@ import android.net.ConnectivityManager
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
-import androidx.compose.ui.test.isToggleable
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import java.util.regex.Pattern
 import kotlin.math.abs
 import kotlin.math.max
 import org.junit.After
@@ -111,29 +107,7 @@ class PhotoCopiesJourneyTest : JourneyTest() {
         assertFalse("a copy was sent with the setting off", kept.values.any { it.hasCopy })
     }
 
-    private fun addPhotosInPhoneSetup() {
-        tap("phoneSetup.choose")
-        tapNode(hasText("Photos") and isToggleable())
-        tapNode(hasText("Set up 1"))
-        tapNode(hasText("Agree & continue"))
-        val allow = By.res(Pattern.compile(".*permissioncontroller:id/permission_allow(_all)?_button"))
-        tapSystem(allow, "Android never asked for the photos", PAIRING_TIMEOUT_MS)
-        waitFor(hasText("Photos are on"), "Photos did not turn on", PAIRING_TIMEOUT_MS)
-        tapNode(hasText("Finish"))
-        tapNode(hasText("Start asking"))
-        waitForTag("agentComposer")
-        tap("menu.toggle")
-        tap("menu.settings")
-    }
-
     private fun openPhotosSettings() = tapNode(hasContentDescription("Manage Photos"))
-
-    /** One sync asked for on the Settings page, seen through to its end. */
-    private fun syncPhotos() {
-        val ready = hasContentDescription("Sync Photos") and isEnabled()
-        tapNode(ready)
-        waitFor(ready, "the photos never finished syncing", PAIRING_TIMEOUT_MS)
-    }
 
     /** The app tells the gateway which photos still exist once a day: make that day be over. */
     private fun letTheDailyLibraryCheckRun() {

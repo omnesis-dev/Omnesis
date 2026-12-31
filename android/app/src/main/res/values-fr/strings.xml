@@ -1675,6 +1675,16 @@
     <string name="source_admin_coverage_snapshot">La source a lu tout ce qu’elle doit couvrir.</string>
     <string name="source_admin_coverage_best_effort">La source a fini de lire, mais ne peut pas dire si elle a manqué quelque chose.</string>
     <string name="source_admin_coverage_observation">Une synchronisation s’est terminée à ce moment-là. Cela ne prouve pas que rien ne manque.</string>
+    <string name="source_currency_everything_through">Tout jusqu’au %1$s</string>
+    <string name="source_currency_last_looked">Dernière consultation : %1$s</string>
+    <string name="source_currency_read">Cette source peut être lue, mais elle ne peut pas prouver qu’il ne manque rien.</string>
+    <string name="source_currency_clock">L’appareil qui lit cette source utilise une version qui n’indique pas à quel point elle est à jour.</string>
+    <string name="source_currency_never">Aucune lecture n’est encore terminée.</string>
+    <string name="source_currency_unconfirmed">Aucune lecture n’a encore confirmé que tout est arrivé.</string>
+    <string name="source_currency_set_aside">Omnesis n’attend pas cet appareil.</string>
+    <string name="source_waiting_keep">Continuer d’attendre</string>
+    <string name="source_waiting_stop">Ne plus attendre</string>
+    <string name="source_waiting_again">L’attendre à nouveau</string>
     <string name="source_admin_capture_pause_title">Suspendre la capture dans tous les navigateurs appairés</string>
     <string name="source_admin_capture_paused">La capture est en pause</string>
     <string name="source_admin_capture_paused_until">Reprise à %1$s.</string>
@@ -2413,6 +2423,8 @@
     <string name="approvals_tasks">Tâches Claude à confirmer</string>
     <string name="approvals_empty_title">Rien ne vous attend</string>
     <string name="approvals_empty_body">Quand une app ou un appareil a besoin de votre approbation, cela s’affiche ici.</string>
+    <string name="approvals_unread">Certaines demandes n’ont pas pu être vérifiées. Omnesis réessaie.</string>
+    <string name="access_auth_compare_code">La page de connexion de l’assistant affiche-t-elle ce code ?</string>
     <string name="models_title">Modèles</string>
     <string name="models_loading">Chargement des modèles…</string>
     <string name="models_backends_caption">Serveurs et clés de fournisseurs, partagés par tous les modèles</string>

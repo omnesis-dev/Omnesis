@@ -538,6 +538,7 @@ describe("health endpoint", () => {
       expect(off.capabilities).toEqual({
         subscriptions: false,
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
+        sourceFrontiers: { min: 1, max: 1 },
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
         phoneWebCapture: { min: 1, max: 1 },
@@ -564,6 +565,7 @@ describe("health endpoint", () => {
       expect(on.capabilities).toEqual({
         subscriptions: true,
         sourceContract: SOURCE_CONTRACT_WIRE_RANGE,
+        sourceFrontiers: { min: 1, max: 1 },
         taskConversations: { min: 1, max: 1 },
         taskNoteCapture: { min: 1, max: 1 },
         phoneWebCapture: { min: 1, max: 1 },

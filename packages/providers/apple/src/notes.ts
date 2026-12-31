@@ -55,7 +55,10 @@ export class AppleNotesSource {
       // report — a denial the operator can act on, or a lock worth another
       // cycle. Only a Mac with no Notes database at all syncs nothing quietly.
       throwOnOpenFailure(this.provider.getNotesOpenFailure());
-      return emptySync(cursor ?? { lastModifiedTimestamp: 0 });
+      return {
+        ...emptySync(cursor ?? { lastModifiedTimestamp: 0 }),
+        frontier: { upstreamRead: false },
+      };
     }
 
     // Every query below is built from column names probed off the live schema.

@@ -42,6 +42,7 @@
     "source-settings-save-shared": "source-settings-omnesis-save",
     "source-settings-save-local": "source-settings-omnesis-save",
     "source-settings-message": "source-settings-status",
+    "source-settings-waiting-error-*": "source-settings-action-error",
     "source-access-*": "source-settings-computer-*",
     "source-health-*": "source-settings-computer-*",
     "source-row-*": "sources-table",

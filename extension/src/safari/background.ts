@@ -542,11 +542,21 @@ export function createSafariBackground(deps: SafariBackgroundDeps): SafariBackgr
 
   async function drainWork(): Promise<boolean> {
     const client = await buildClient();
-    if (!client || (await client.queueDepth()) === 0) {
+    if (!client) {
       keepDrainAlarm(false);
       return false;
     }
     const result = await client.drain();
+    // Without capture settings no page is taken, and a page still staged is not
+    // in the queue yet; an empty queue then says nothing. Sent off the queue
+    // lane, which a slow app must not hold up.
+    if (
+      result.frontier &&
+      (await readCachedPolicy(store)) !== null &&
+      (await pendingHandoffKeys(handoffs)).length === 0
+    ) {
+      void client.reportFrontier(result.frontier);
+    }
     keepDrainAlarm((await client.queueDepth()) > 0);
     const readyAgain = result.nextEligibleAt !== null && result.nextEligibleAt <= now();
     if (result.nextEligibleAt !== null && !readyAgain) {

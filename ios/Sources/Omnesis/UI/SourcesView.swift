@@ -213,6 +213,7 @@ struct SourcesView: View {
                     SourceRowView(source: source, store: store)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("sources.row.\(source.id)")
                 if source.id != sorted.last?.id || !store.pendingSourceRemovals.isEmpty { rowDivider }
             }
             ForEach(store.pendingSourceRemovals) { removal in

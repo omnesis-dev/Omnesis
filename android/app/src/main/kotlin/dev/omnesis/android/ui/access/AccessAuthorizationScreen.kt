@@ -445,6 +445,7 @@ private fun AuthorizationWizard(
             if (form.filtersUnavailable(overview) && (step == AccessAuthorizationStep.DATA || step == AccessAuthorizationStep.REVIEW)) {
                 item { AccessNotice(stringResource(R.string.access_auth_filters_unavailable), error = true) }
             }
+            if (index == 0) request.userCode?.let { code -> item { CodeComparison(code) } }
             when (position.step) {
                 AccessAuthorizationStep.CONNECTION -> item {
                     ConnectionStep(request, overview, form, nowMillis, levelNameTaken, onFormChange)

@@ -42,6 +42,14 @@ class WaitingApprovalsScreenshotTest {
 
     @Test fun nothing() = capture("approvals-waiting-empty", dark = true, WaitingApprovals())
 
+    @Test fun unread() {
+        val unread = WaitingApprovals(decisions = PendingDecisions(failed = true))
+        capture("approvals-waiting-unread-light", dark = false, unread)
+        capture("approvals-waiting-unread-dark", dark = true, unread)
+        capture("approvals-waiting-some-unread-light", dark = false, everyKind.copy(failed = true))
+        capture("approvals-waiting-some-unread-dark", dark = true, everyKind.copy(failed = true))
+    }
+
     @Test fun largeText() = capture("approvals-waiting-large-text", dark = false, everyKind, fontScale = 2f)
 
     @Test

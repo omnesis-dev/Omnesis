@@ -184,6 +184,7 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
           durationMs: r.durationMs,
           candidates: r.totalCandidates,
           ...(r.coverage ? { coverage: r.coverage } : {}),
+          ...(r.sources?.length ? { sources: r.sources } : {}),
           ...(r.note ? { note: r.note } : {}),
           results: [...r.results],
         };

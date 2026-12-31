@@ -719,7 +719,15 @@ function skipHead(
     cursor,
     hasMore: !!cursor.pending,
     documents: [],
-    issues: [{ scope: "partition", kind, count: 1, subject: skipped?.id, message }],
+    issues: [
+      {
+        scope: "partition",
+        kind,
+        count: 1,
+        subject: skipped?.name ? `#${skipped.name}` : skipped?.id,
+        message,
+      },
+    ],
   };
 }
 function parseMessages(raw: unknown[]): Message[] {

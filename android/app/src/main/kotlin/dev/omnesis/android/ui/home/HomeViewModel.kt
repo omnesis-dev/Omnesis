@@ -16,6 +16,7 @@ import dev.omnesis.android.access.AccessPendingRequests
 import dev.omnesis.android.access.AccessPendingRequestsState
 import dev.omnesis.android.access.PairingPendingRequests
 import dev.omnesis.android.access.PairingPendingRequestsState
+import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.GatewayPairingApprovalRequest
 import dev.omnesis.android.transport.dto.TailscaleJoinRequest
 import dev.omnesis.android.ui.devices.tailscaleJoinClient
@@ -189,7 +190,7 @@ class HomeViewModel @Inject constructor(
      * Decisions waiting on the owner, by kind: held answers always, and what waits on a watch
      * where the gateway offers Watches. Refreshed when the menu is revealed, on becoming active
      * and after any decision. Best-effort: a queue that could not be read counts as none, since a
-     * failed read must not become a wrong number.
+     * failed read must not become a wrong number, and is marked as [PendingDecisions.failed].
      */
     val pendingDecisions: StateFlow<PendingDecisions> = _pendingDecisions.asStateFlow()
 
@@ -245,7 +246,7 @@ class HomeViewModel @Inject constructor(
     /**
      * The authorization requests waiting on the owner, for the banner at the top of the main
      * screen. Read on becoming active, and refreshed by every access-overview read the app
-     * makes; a failed read shows nothing rather than a request that may be gone.
+     * makes; a failed read shows nothing rather than a request that may be gone, and is marked.
      */
     val accessPending: StateFlow<AccessPendingRequestsState> = accessPendingRequests.state
 
@@ -254,9 +255,10 @@ class HomeViewModel @Inject constructor(
     fun refreshAccessPending(): Job {
         val generation = ++accessPendingGeneration
         return viewModelScope.launch {
-            val overview = session.session?.admin?.let { attempt { it.accessOverview() } }
+            val overview = session.session?.admin?.let { read { it.accessOverview() } }
             if (generation != accessPendingGeneration) return@launch
-            accessPendingRequests.replace(overview?.pendingRequests.orEmpty())
+            if (overview?.failed == true) accessPendingRequests.readFailed()
+            else accessPendingRequests.replace(overview?.value?.pendingRequests.orEmpty())
         }
     }
 
@@ -294,9 +296,10 @@ class HomeViewModel @Inject constructor(
             pairingPendingRequests.replace(emptyList())
             return
         }
-        val requests = attempt { client.pairingApprovalRequests() }
+        val requests = read { client.pairingApprovalRequests() }
         if (generation != pairingPendingGeneration) return
-        pairingPendingRequests.replace(requests.orEmpty())
+        if (requests.failed) pairingPendingRequests.signInReadFailed()
+        else pairingPendingRequests.replace(requests.value.orEmpty())
     }
 
     /** The gateway advertises Tailscale joins: the banner polls for them, and a review sheet lists them. */
@@ -349,13 +352,17 @@ class HomeViewModel @Inject constructor(
         privacyPendingJob?.cancel()
         return viewModelScope.launch {
             val current = session.session ?: return@launch
-            val approvals = attempt { current.admin.privacyApprovals(limit = 50) }
+            val answersRead = read { current.admin.privacyApprovals(limit = 50) }
+            val approvals = answersRead.value
             if (generation != privacyPendingGeneration || session.session !== current) return@launch
             // Publish immediately: neither what waits on a watch nor walking a long queue is on
             // the critical path to the first decision. The watch counts keep until they are read.
             val watchesOn = lab.value.watches
             val answers = approvals?.totalCount ?: 0
-            _pendingDecisions.update { if (watchesOn) it.copy(heldAnswers = answers) else PendingDecisions(heldAnswers = answers) }
+            _pendingDecisions.update {
+                if (watchesOn) it.copy(heldAnswers = answers, failed = it.failed || answersRead.failed)
+                else PendingDecisions(heldAnswers = answers, failed = answersRead.failed)
+            }
             val activeId = reviewingApprovalId
             if (activeId != null && approvals != null && approvals.approvals.none { it.id == activeId } &&
                 !privacyResolutionBus.isResolving(activeId)
@@ -382,8 +389,10 @@ class HomeViewModel @Inject constructor(
                 offeredAnswer = offer != null
             }
             if (watchesOn) {
-                val watches = attempt { current.admin.privacySubscriptionApprovals(limit = 50) }
-                val changes = attempt { current.watches.pendingDecisions() }
+                val watchesRead = read { current.admin.privacySubscriptionApprovals(limit = 50) }
+                val changesRead = read { current.watches.pendingDecisions() }
+                val watches = watchesRead.value
+                val changes = changesRead.value
                 // Which watches carry a waiting change is on their own records; they are read only
                 // when the count says there is one.
                 val changed = if ((changes?.instructionChanges ?: 0) > 0 || (changes?.taskConfirmations ?: 0) > 0) {
@@ -397,6 +406,7 @@ class HomeViewModel @Inject constructor(
                         watchRequests = watches?.totalCount ?: 0,
                         instructionChanges = changes?.instructionChanges ?: 0,
                         taskConfirmations = changes?.taskConfirmations ?: 0,
+                        failed = answersRead.failed || watchesRead.failed || changesRead.failed,
                     )
                     if (!offeredAnswer && readRevision != null && readRevision == pendingApprovalPresentation.revision) {
                         pendingApprovalOfferRevision = readRevision
@@ -633,6 +643,17 @@ class HomeViewModel @Inject constructor(
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
         )
     }
+}
+
+/** What a best-effort read answered. A gateway without the route has none of what was asked, so that did not fail. */
+private class BestEffort<T>(val value: T?, val failed: Boolean)
+
+private suspend fun <T> read(block: suspend () -> T): BestEffort<T> = try {
+    BestEffort(block(), failed = false)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Throwable) {
+    BestEffort(null, failed = error !is GatewayException.NotFound)
 }
 
 /** A best-effort read: a failure is "no answer", but cancellation is never swallowed. */

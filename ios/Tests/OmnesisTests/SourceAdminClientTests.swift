@@ -93,6 +93,15 @@ final class SourceAdminClientTests: XCTestCase {
         XCTAssertEqual(editor.policy?.excludedDomains, ["a.example"])
     }
 
+    func testAnAnswerAboutAQuietDeviceGoesToThatDevice() async throws {
+        session.respond(#"{"ok":true}"#)
+        try await client.decideWaiting(sourceId: "notes:local", deviceId: "travel", decision: .stopWaiting)
+        XCTAssertEqual(asked, "POST /admin/sources/notes:local/devices/travel/waiting")
+        XCTAssertEqual(session.lastBody as? [String: String], ["decision": "stop-waiting"])
+        try await client.decideWaiting(sourceId: "notes:local", deviceId: "travel", decision: .keepWaiting)
+        XCTAssertEqual(session.lastBody as? [String: String], ["decision": "keep-waiting"])
+    }
+
     func testWatermarkBeforeAnySyncIsNone() async throws {
         session.respond(#"{"items":[]}"#)
         let mark = try await client.sourceWatermark(sourceId: "notes:local")

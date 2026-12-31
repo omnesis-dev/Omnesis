@@ -5,6 +5,7 @@ package dev.omnesis.android.ui.sources
 
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.SourceNotice
+import dev.omnesis.android.transport.dto.SourceCurrency
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -275,5 +276,19 @@ class SyncStatusMergeTest {
         )
         assertEquals("error", merged.state)
         assertEquals("error", merged.members!!.single().state)
+    }
+
+    @Test
+    fun `a broadcast keeps how current each device leaves the source`() {
+        val currency = SourceCurrency("read", checkedThrough = "2026-01-02T09:00:00Z")
+        val existing = SourceSyncStatus(
+            sourceId = "s",
+            state = "synced",
+            currency = currency,
+            members = listOf(SourceSyncStatus(sourceId = "s", deviceId = "a", state = "synced", currency = currency)),
+        )
+        val merged = mergeSyncStatus(existing, broadcast("""{"sourceId":"s","deviceId":"a","state":"syncing"}"""), "s", now)
+        assertEquals(currency, merged.currency)
+        assertEquals(currency, merged.members!!.single().currency)
     }
 }

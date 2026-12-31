@@ -689,6 +689,74 @@ describe("the page of a source", () => {
     expect(ui.text()).not.toContain("NSURLErrorDomain");
   });
 
+  it("says how current each device's part is, and takes the answer about a quiet one", async () => {
+    library.devices.push(computer("p1", "Pocket", { kind: "ios" }));
+    library.sources = [source("notes", { multiDeviceMode: "partitioned", members: [HERE, "p1"] })];
+    const at = "2030-03-01T09:00:00.000Z";
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "synced",
+        currency: { standard: "vouched", stopped: true },
+        members: [
+          {
+            sourceId: "notes:local",
+            deviceId: HERE,
+            state: "synced",
+            currency: { standard: "vouched", checkedThrough: at, vouchedThrough: at },
+          },
+          {
+            sourceId: "notes:local",
+            deviceId: "p1",
+            state: "synced",
+            currency: { standard: "read", checkedThrough: at, stopped: true, quiet: true },
+            notices: [
+              {
+                kind: "quiet-device",
+                severity: "warning",
+                title: "Is this device still in use?",
+                actions: ["keep-waiting", "stop-waiting", "later-answer"],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const waiting = `${PATH}/devices/p1/waiting`;
+    library.on("POST", waiting, { ok: true });
+    await open();
+    const time = app.formats.dateTime(at);
+    expect(ui.get("source-settings-status").props.text).toBe("May be behind");
+    expect(ui.find("source-settings-currency-whole")).toBeUndefined();
+    expect(ui.get(`source-settings-currency-${HERE}`).props.subtitle).toBe(
+      `Everything through ${time}`,
+    );
+    expect(ui.get("source-settings-currency-p1").props).toMatchObject({
+      title: "Pocket",
+      subtitle: `Last looked ${time}\nOmnesis can look at this source, but it can’t prove that nothing is missing.`,
+    });
+    expect(ui.get("source-settings-keep-waiting-p1").props.title).toBe("Keep Waiting");
+    expect(ui.find("source-settings-later-answer-p1")).toBeUndefined();
+    await ui.act("source-settings-stop-waiting-p1");
+    expect(library.to("POST", waiting)[0]!.body).toEqual({ decision: "stop-waiting" });
+  });
+
+  it.each([
+    [{ standard: "clock" }, "The version of Omnesis on this device doesn’t report this yet."],
+    [{ standard: "vouched" }, "No read has finished yet."],
+  ])("says so when a source has no date (%o)", async (currency, title) => {
+    library.health = [{ sourceId: "notes:local", state: "synced", currency }];
+    await open();
+    expect(ui.get("source-settings-currency-whole").props.title).toBe(title);
+    expect(ui.get("source-settings-status").props.text).toBe("Up to date");
+  });
+
+  it("says nothing about how current a source is when the library doesn't", async () => {
+    library.health = [{ sourceId: "notes:local", state: "synced" }];
+    await open();
+    expect(ui.find("source-settings-currency")).toBeUndefined();
+  });
+
   it("stays through the removal and says when it is over", async () => {
     library.on("GET", PATH, { revision: "r1" });
     library.on("DELETE", PATH, () => {

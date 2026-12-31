@@ -3,7 +3,7 @@
 
 import { makeCursorValidator } from "@omnesis/source-sdk";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncCursor, SourcePictures } from "@omnesis/source-sdk";
+import type { ReadCycle, SyncCursor, SourcePictures } from "@omnesis/source-sdk";
 
 export const PAGE_SIZE = 100;
 
@@ -178,6 +178,14 @@ export interface OutlookEmailCursor extends SyncCursor {
    * we re-enumerate folders and refill the queue.
    */
   pendingIncrementalFolderIds?: string[];
+  /** When the walk or cycle this cursor is part-way through began, and what it could not read. */
+  cycle?: ReadCycle;
+  /**
+   * When the last completed cycle began. The claim of completeness reaches
+   * only this far: a message moved between two folders while a cycle
+   * reads them can be seen in neither, and the next cycle finds it.
+   */
+  lastCycleStartedAt?: string;
 }
 
 /** Where a resync limited to some content stands. */

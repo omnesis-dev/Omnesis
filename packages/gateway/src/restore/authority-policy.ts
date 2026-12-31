@@ -286,6 +286,7 @@ const groups: Record<
     "snapshot_absence_deletions",
     "source_document_profiles",
     "source_family_meta",
+    "source_frontiers",
     "source_watermarks",
     "source_wipe_epoch",
     "source_wire_contracts",

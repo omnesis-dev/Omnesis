@@ -3876,6 +3876,22 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           directory, encrypted like the other stores and included in
           <a href="updating#backup">backups</a>; a definition exists nowhere else.
         </p>
+        <p id="watch-silence">
+          <strong
+            >A watch for something that did not happen waits until Omnesis can be sure.</strong
+          >
+          “Nobody replied within two hours” is not settled by the clock alone, because the reply may
+          sit in a source that has not been read since. When the deadline passes, the watch looks at
+          <a href="operating#how-current">how current</a> every source it depends on is. A source
+          that can vouch must have vouched past the deadline. A source that can only look must have
+          finished a read that began after it. Then the watch fires if nothing arrived, or stays
+          quiet if a reply sent before the deadline turns up, however late it was read. If a source
+          is broken the watch waits, without a limit, and the source's page says which watches it
+          holds up. The same rule covers a schedule, a poll or a timer that leads to a question over
+          your data tables, unless the watch reports every time regardless of the result. A schedule
+          that only starts a model's investigation runs on time. A source read by a collector or app
+          from before these dates is judged by the clock, as before.
+        </p>
         <p>
           The <strong>judge</strong> uses the Agent model unless you override
           <code>watch-judge</code>. If Agent uses Replay or a Responses-only HTTP backend, choose a

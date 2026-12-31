@@ -95,6 +95,8 @@ export interface CoinbaseCursor extends SyncCursor {
   portfolioIndex?: number;
   /** Portfolio UUIDs resolved once at the start of the holdings phase. */
   portfolioUuids?: string[];
+  /** Set by the page that ends a pass, so the page after it knows the pass was this cycle's. */
+  passEnded?: true;
   /** UTC day of the last completed snapshot — `incremental` re-snapshots when the day rolls over. */
   lastSnapshotDate?: string;
 

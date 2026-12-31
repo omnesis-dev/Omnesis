@@ -82,6 +82,7 @@ async function readDevices(api, previous, { cloud, tailscale }) {
     tailscale: tailscaleItems,
     count: cloudItems.length + tailscaleItems.length,
     nextExpiry: earliestExpiry([...cloudItems, ...tailscaleItems], now),
+    ...(cloudRead.status === "rejected" || tailscaleRead.status === "rejected" ? { failed: true } : {}),
   };
 }
 
@@ -135,7 +136,8 @@ async function readWatchDecisions(api, route) {
 /**
  * One topic's answer, kept current while `enabled` and reset to `empty` while not; read again at
  * once whenever `what` (what the read covers) changes. A failed read keeps the last answer, so a
- * mark never flickers away on one bad read; a read overtaken by a newer one is dropped.
+ * mark never flickers away on one bad read, marks it `failed` until a read succeeds, and is tried
+ * again on the fallback interval; a read overtaken by a newer one is dropped.
  */
 function useTopic({ topic, enabled, what = "", empty, read, signals }) {
   const [value, setValue] = useState(empty);
@@ -149,7 +151,9 @@ function useTopic({ topic, enabled, what = "", empty, read, signals }) {
       const next = await latest.current.read(latest.current.value);
       if (current === generation.current && latest.current.enabled) setValue(next);
     } catch {
-      // Kept until the next read.
+      if (current === generation.current && latest.current.enabled) {
+        setValue((kept) => (kept.failed ? kept : { ...kept, failed: true }));
+      }
     }
   };
   useEffect(() => {
@@ -160,19 +164,19 @@ function useTopic({ topic, enabled, what = "", empty, read, signals }) {
     }
   }, [enabled, what]);
   usePortalSignal(topic, () => void refresh(), { enabled, signals });
-  useSignalFallback(() => void refresh(), { enabled, signals });
+  useSignalFallback(() => void refresh(), { enabled, failed: value.failed === true, signals });
   useRefreshAt(enabled ? value.nextExpiry : null, () => void refresh());
   return value;
 }
 
 /**
- * Whether the gateway offers sign-in pairing, which takes an Omnesis account linked to it. Until it
+ * Whether the gateway offers sign-in pairing, which takes an Omnesis account linked to it:
+ * "configured", "off", "failed" when it could not say, or "unknown" before an answer. Until it
  * says yes it is asked again on every devices signal and resync — a sign-in request means it is now
  * configured — and, after a failed read, on the fallback interval and when the tab comes back into
  * view.
  */
 function useCloudPairingConfigured(api, signals) {
-  /** "unknown" before an answer, then "configured", "off" or "failed". */
   const [state, setState] = useState("unknown");
   const generation = useRef(0);
   const check = () => {
@@ -194,13 +198,14 @@ function useCloudPairingConfigured(api, signals) {
   }, []);
   usePortalSignal("devices", check, { enabled: state !== "configured", signals });
   useVisiblePoll(check, SIGNAL_FALLBACK_MS, { enabled: state === "failed" });
-  return state === "configured";
+  return state;
 }
 
 /**
  * `{ devices, access, answers, watches }`: per topic, how many items wait (`count`) and when the
  * first of them expires (`nextExpiry`); `devices` also lists the waiting sign-in requests
- * (`cloud`) and Tailscale joins (`tailscale`), and `access` the waiting requests (`requests`).
+ * (`cloud`) and Tailscale joins (`tailscale`), and `access` the waiting requests (`requests`). A
+ * topic whose last read failed carries `failed: true`: its count may be out of date.
  *
  * @param {{ tailscaleEmbed?: boolean, watches?: boolean }} features what
  *   `/status` says this gateway runs.
@@ -210,18 +215,20 @@ export function useAttention(
   { tailscaleEmbed = false, watches = false } = {},
   { api = ATTENTION_API, signals = null } = {},
 ) {
-  const cloud = useCloudPairingConfigured(api, signals);
+  const pairing = useCloudPairingConfigured(api, signals);
+  const cloud = pairing === "configured";
   const kinds = { cloud, tailscale: tailscaleEmbed };
   const decisionsRoute = useRef("unknown");
+  const devices = useTopic({
+    topic: "devices",
+    enabled: cloud || tailscaleEmbed,
+    what: `${cloud}:${tailscaleEmbed}`,
+    empty: NO_DEVICES,
+    read: (previous) => readDevices(api, previous, kinds),
+    signals,
+  });
   return {
-    devices: useTopic({
-      topic: "devices",
-      enabled: cloud || tailscaleEmbed,
-      what: `${cloud}:${tailscaleEmbed}`,
-      empty: NO_DEVICES,
-      read: (previous) => readDevices(api, previous, kinds),
-      signals,
-    }),
+    devices: pairing === "failed" ? { ...devices, failed: true } : devices,
     access: useTopic({ topic: "access", enabled: true, empty: NO_ACCESS, read: () => readAccess(api), signals }),
     answers: useTopic({
       topic: "answers",

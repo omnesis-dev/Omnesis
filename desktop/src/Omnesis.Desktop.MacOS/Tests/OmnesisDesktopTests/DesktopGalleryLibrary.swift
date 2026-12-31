@@ -18,6 +18,8 @@ final class DesktopGalleryLibrary {
     let store: DesktopStore
     let fixture: PortalFixture
     private let answers: Locked<Answers>
+    /// What the library answers from the moment it is asked for something, keyed by that request.
+    private let changes = Locked<[String: Answers]>([:])
     private var health: Task<Void, Never>?
     private var away: DesktopState?
 
@@ -42,12 +44,14 @@ final class DesktopGalleryLibrary {
     ) async throws {
         let answers = Locked(Self.usual.merging(extra) { $1 })
         self.answers = answers
+        let changes = changes
         // The requests of a page may outlive its window, so the fixture is never taken down.
         fixture = try PortalFixture(collectorDeviceId: collecting == false ? nil : "local") { request in
             let key = "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
             let asked = request.url?.query.map { key + "?" + $0 }
             let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
             let about = (body?["descriptorId"] as? String).map { key + " " + $0 }
+            if let next = changes.withLock({ $0[key] }) { answers.withLock { $0.merge(next) { $1 } } }
             return answers
                 .withLock { answers in [asked, about].compactMap { $0.flatMap { answers[$0] } }.first ?? answers[key] } ?? .status(
                     404,
@@ -114,6 +118,11 @@ final class DesktopGalleryLibrary {
     /// Changes what the library answers from now on.
     func answer(_ request: String, _ reply: PortalFixture.Reply) {
         answers.withLock { $0[request] = reply }
+    }
+
+    /// Changes what the library answers once it is asked for something, as carrying that out would.
+    func answer(_ next: Answers, onceAsked request: String) {
+        changes.withLock { $0[request] = next }
     }
 
     /// Whether the app has asked for something, with the method and path as in `answers`.

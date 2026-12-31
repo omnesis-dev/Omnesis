@@ -41,6 +41,18 @@
   --type-file: #8b949e;
   --type-default: #58a6ff;
 
+  /* Names of quoted people in the chat bubbles of the citation timeline,
+     given out in this order. The light set is the same hues, dark enough to
+     read on a bubble. */
+  --quote-author-1: #7aafcb;
+  --quote-author-2: #c4a46c;
+  --quote-author-3: #cb8a72;
+  --quote-author-4: #8bb47a;
+  --quote-author-5: #a78bbf;
+  --quote-author-6: #6bbfae;
+  --quote-author-7: #bf8ba7;
+  --quote-author-8: #a0a85c;
+
   /* Semantic state colours — status pills, badges, model/sync state, the
      editor diagnostic underline, debug SLA gauges. Solid (non-tinted) so
      they read as text/borders on either background. */
@@ -125,6 +137,15 @@
   --type-task: #cf222e;
   --type-file: #59636e;
   --type-default: #0969da;
+
+  --quote-author-1: #2a627f;
+  --quote-author-2: #725727;
+  --quote-author-3: #8f472c;
+  --quote-author-4: #426433;
+  --quote-author-5: #724a94;
+  --quote-author-6: #266659;
+  --quote-author-7: #8a456a;
+  --quote-author-8: #5b602e;
 
   --success: #176c3b;
   --danger: #b52b38;

@@ -913,14 +913,24 @@ export class WatchStateStore {
    * When this watch's earliest pending timer comes due, or null when it holds
    * none. Read by the engine to tell whether an event can be passed over
    * without a drain: no timer due by the event's instant means the drain it
-   * would have run has nothing to fire.
+   * would have run has nothing to fire. `except` names timers such a drain
+   * leaves alone however long they have been due, and `afterMs` asks only about
+   * what comes later than that.
    */
-  nextTimerDueAt(watchId: string): number | null {
+  nextTimerDueAt(
+    watchId: string,
+    {
+      except = [],
+      afterMs = -Infinity,
+    }: { except?: readonly Pick<TimerRow, "nodeId" | "kind">[]; afterMs?: number } = {},
+  ): number | null {
+    const skip = except.map(() => " AND NOT (node_id = ? AND kind = ?)").join("");
     const row = this.db
-      .prepare<[string], { next: number | null }>(
-        "SELECT MIN(due_at_ms) AS next FROM timers WHERE watch_id = ?",
+      .prepare<(string | number)[], { next: number | null }>(
+        `SELECT MIN(due_at_ms) AS next FROM timers
+         WHERE watch_id = ? AND due_at_ms > ?${skip}`,
       )
-      .get(watchId);
+      .get(watchId, afterMs, ...except.flatMap((timer) => [timer.nodeId, timer.kind]));
     return row?.next ?? null;
   }
 

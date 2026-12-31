@@ -140,6 +140,17 @@ final class CoreLocationVisitsSourceTests: XCTestCase {
         let second = try await source.sync(cursor: first.cursor)
         XCTAssertEqual(second.records.count, 1)
         XCTAssertEqual(second.documents.first?.title.contains("Mission District"), true)
+        XCTAssertEqual(first.reading, .partial(gap: "Visits whose place has no name yet"))
+        XCTAssertEqual(second.reading, .whole)
+    }
+
+    func testVisitsIOSNoLongerRecordsAreSentButTheSourceIsUnread() async throws {
+        let provider = FakeVisitProvider(visits: [
+            visit(parkCoord, arrival: "2026-07-21T18:30:00.000Z", departure: "2026-07-21T20:15:00.000Z"),
+        ], recording: false)
+        let result = try await source(provider: provider, resolver: resolver()).sync(cursor: nil)
+        XCTAssertEqual(result.records.count, 1)
+        XCTAssertEqual(result.reading, .unread)
     }
 
     func testArrivalOnlyVisitProducesNothing() async throws {

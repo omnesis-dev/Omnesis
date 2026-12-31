@@ -485,7 +485,7 @@ private final class SuspendedUploadSession: URLSessionLike, @unchecked Sendable 
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        if request.url?.path.hasPrefix("/sync-state/") == true,
+        if let path = request.url?.path, path.hasPrefix("/sync-state/"), !path.hasSuffix("/frontier"),
            request.httpMethod == "POST" {
             let body = String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""
             await cursorWrites?.append(body)

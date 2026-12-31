@@ -3,12 +3,14 @@
 
 package dev.omnesis.android.setup.notices
 
+import dev.omnesis.android.designsystem.components.NoticeAnswer
 import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.transport.dto.NoticeLevel
 import dev.omnesis.android.transport.dto.SourceNotice
+import dev.omnesis.android.transport.dto.SourceWaitingDecision
 
-/** The design-system form of a gateway notice; every field is carried verbatim. */
+/** The design-system form of a gateway notice; its wording is carried verbatim. */
 fun SourceNotice.toNoticeUi(): NoticeUi = NoticeUi(
     severity = when (level) {
         NoticeLevel.INFO -> NoticeSeverity.INFO
@@ -19,6 +21,13 @@ fun SourceNotice.toNoticeUi(): NoticeUi = NoticeUi(
     detail = detail,
     steps = steps.orEmpty(),
     since = since,
+    answers = actions.map { action ->
+        when (action) {
+            // A device set aside is not being waited for: waiting starts again.
+            SourceWaitingDecision.KEEP_WAITING -> if (kind == "set-aside") NoticeAnswer.WAIT_AGAIN else NoticeAnswer.KEEP_WAITING
+            SourceWaitingDecision.STOP_WAITING -> NoticeAnswer.STOP_WAITING
+        }
+    },
 )
 
 fun List<SourceNotice>.toNoticeUi(): List<NoticeUi> = map { it.toNoticeUi() }

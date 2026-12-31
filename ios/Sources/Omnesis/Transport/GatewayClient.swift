@@ -27,6 +27,7 @@ extension RouteHealingSession: URLSessionLike {}
 ///   - POST `/sync-state/<sourceId>`             save a source's cursor
 ///   - POST `/sync-state/<sourceId>/meta`        publish identity without advancing sync
 ///   - POST `/sync-state/<sourceId>/lease`       claim replica deletion authority
+///   - POST `/sync-state/<sourceId>/frontier`    say how current a source is
 public final class GatewayClient: Sendable {
     public let baseURL: URL
     public let token: String
@@ -388,7 +389,7 @@ public final class GatewayClient: Sendable {
         errorMessage(from: Data(body.utf8))
     }
 
-    private func percentEncodePath(_ component: String) -> String {
+    func percentEncodePath(_ component: String) -> String {
         component.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? component
     }
 }

@@ -11,6 +11,7 @@ import {
 } from "./delivery-response.js";
 import { boundedRequest } from "./bounded-request.js";
 import { boundedGatewayReason } from "./response-body.js";
+import type { SourceFrontierReport } from "@omnesis/types";
 import type { FetchLike, FetchLikeResponse, QueueItem } from "./types.js";
 
 /**
@@ -25,6 +26,9 @@ import type { FetchLike, FetchLikeResponse, QueueItem } from "./types.js";
  * predates the parameter ignores it. It names the build, never the user.
  */
 export const CLIENT_VERSION_PARAM = "clientVersion";
+
+/** The version of the frontier report this build sends. */
+const FRONTIER_PROTOCOL = 1;
 
 /** Bounded HTTP transport and response classification for the push facade. */
 export class PushTransport {
@@ -63,6 +67,45 @@ export class PushTransport {
       body: JSON.stringify({ documents: [] }),
       redirect: "error",
     });
+  }
+
+  /**
+   * Whether the gateway takes reports of how current a source is. Null when it
+   * could not say: unreachable, or answering with an error of its own.
+   */
+  async takesFrontiers(): Promise<boolean | null> {
+    const response = await this.request(`${this.base}/health`, {
+      method: "GET",
+      headers: {},
+      body: "",
+      redirect: "error",
+    });
+    if (response.status === 429 || response.status >= 500) return null;
+    if (response.status < 200 || response.status >= 300) return false;
+    const health = JSON.parse(await response.text()) as {
+      capabilities?: { sourceFrontiers?: { min?: unknown; max?: unknown } };
+    } | null;
+    const range = health?.capabilities?.sourceFrontiers;
+    return (
+      typeof range?.min === "number" &&
+      typeof range.max === "number" &&
+      range.min <= FRONTIER_PROTOCOL &&
+      range.max >= FRONTIER_PROTOCOL
+    );
+  }
+
+  /** Send one report. False when the gateway has no use for reports like it. */
+  async reportFrontier(report: SourceFrontierReport): Promise<boolean> {
+    const response = await this.request(this.url(`/sync-state/${WEB_SOURCE_ID}/frontier`), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${this.token}`,
+      },
+      body: JSON.stringify(report),
+      redirect: "error",
+    });
+    return ![400, 404, 405].includes(response.status);
   }
 
   /** Deliver one queue item and classify every transport/gateway outcome. */

@@ -1661,6 +1661,16 @@
     <string name="source_admin_coverage_snapshot">設定された範囲をすべて読み取りました。</string>
     <string name="source_admin_coverage_best_effort">読み取りは完了しましたが、漏れがないかどうかは分かりません。</string>
     <string name="source_admin_coverage_observation">その時点で同期が完了しました。漏れがないことを示すものではありません。</string>
+    <string name="source_currency_everything_through">%1$sまでのすべて</string>
+    <string name="source_currency_last_looked">最終確認：%1$s</string>
+    <string name="source_currency_read">このソースは読み取れますが、漏れがないことは証明できません。</string>
+    <string name="source_currency_clock">このソースを読み取るデバイスのバージョンは、どこまで最新かを報告しません。</string>
+    <string name="source_currency_never">完了した読み取りはまだありません。</string>
+    <string name="source_currency_unconfirmed">すべて届いたことを確認できた読み取りはまだありません。</string>
+    <string name="source_currency_set_aside">Omnesisはこのデバイスを待っていません。</string>
+    <string name="source_waiting_keep">待ち続ける</string>
+    <string name="source_waiting_stop">待つのをやめる</string>
+    <string name="source_waiting_again">再び待つ</string>
     <string name="source_admin_capture_pause_title">ペアリング済みの全ブラウザでキャプチャを一時停止</string>
     <string name="source_admin_capture_paused">キャプチャは一時停止中</string>
     <string name="source_admin_capture_paused_until">%1$sに再開します。</string>
@@ -2377,6 +2387,8 @@
     <string name="approvals_tasks">確認が必要なClaudeタスク</string>
     <string name="approvals_empty_title">待っているものはありません</string>
     <string name="approvals_empty_body">アプリやデバイスがあなたの承認を必要とすると、ここに表示されます。</string>
+    <string name="approvals_unread">一部のリクエストを確認できませんでした。Omnesis は再試行を続けます。</string>
+    <string name="access_auth_compare_code">アシスタントのサインインページにこのコードが表示されていますか？</string>
     <string name="models_title">モデル</string>
     <string name="models_loading">モデルを読み込み中…</string>
     <string name="models_backends_caption">サーバーとプロバイダーのキー（すべてのモデルで共有）</string>

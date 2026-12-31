@@ -7,46 +7,62 @@
 // surfaces here as a compile error instead of a silent shape mismatch.
 import type { SourceStats, IndexStats } from "@omnesis/source-sdk";
 import type { ConfigHealth, FleetVersionSummary } from "@omnesis/core";
-import type { SyncRemediation, SyncIssueStatus } from "@omnesis/types";
+import type {
+  SourceCurrencyView,
+  SourceNotice,
+  SyncRemediation,
+  SyncIssueStatus,
+} from "@omnesis/types";
+
+/** How current a source, or one device's part of it, is, and what the gateway says about it. */
+interface CurrencyFields {
+  /** Absent from an older gateway. */
+  currency?: SourceCurrencyView;
+  notices?: SourceNotice[];
+}
 
 export interface StatusData {
-  statuses: Array<{
-    sourceId: string;
-    providerId: string;
-    sourceName: string;
-    state: string;
-    syncIntervalMs?: number;
-    lastSyncAt?: string;
-    lastError?: string;
-    /**
-     * What the operator has to do before `lastError` can clear, when the
-     * collector reported the failure with one. Rendered in place of the raw
-     * message, which stays available to `sources debug`.
-     */
-    remediation?: SyncRemediation;
-    /**
-     * Source-authored remediation sentence, present only when `state` is
-     * `stale` — the source syncs fine but its local feed has stopped
-     * delivering. Carries no error, so it is separate from `lastError`.
-     */
-    staleHint?: string;
-    issues?: SyncIssueStatus[];
-    progress?: {
-      phase: string;
-      total?: number;
-      processed: number;
-      percentComplete?: number;
-    };
-    lastSyncStats?: {
-      documents: number;
-      deleted: number;
-      pages: number;
-      durationMs: number;
-    };
-    unitName?: string;
-    /** Descriptor's headline-count plane (#40); undefined → heuristic. */
-    primaryCount?: "documents" | "analytics";
-  }>;
+  statuses: Array<
+    CurrencyFields & {
+      /** One entry per device, for a source several contribute to. */
+      members?: Array<CurrencyFields & { deviceId?: string; deviceName?: string; state: string }>;
+      sourceId: string;
+      providerId: string;
+      sourceName: string;
+      state: string;
+      syncIntervalMs?: number;
+      lastSyncAt?: string;
+      lastError?: string;
+      /**
+       * What the operator has to do before `lastError` can clear, when the
+       * collector reported the failure with one. Rendered in place of the raw
+       * message, which stays available to `sources debug`.
+       */
+      remediation?: SyncRemediation;
+      /**
+       * Source-authored remediation sentence, present only when `state` is
+       * `stale` — the source syncs fine but its local feed has stopped
+       * delivering. Carries no error, so it is separate from `lastError`.
+       */
+      staleHint?: string;
+      issues?: SyncIssueStatus[];
+      progress?: {
+        phase: string;
+        total?: number;
+        processed: number;
+        percentComplete?: number;
+      };
+      lastSyncStats?: {
+        documents: number;
+        deleted: number;
+        pages: number;
+        durationMs: number;
+      };
+      unitName?: string;
+      /** Descriptor's headline-count plane (#40); undefined → heuristic. */
+      primaryCount?: "documents" | "analytics";
+    }
+  >;
   sourceStats?: Record<string, SourceStats>;
   analyticsRecordCounts?: Record<string, number>;
   dbSizeBytes?: number | null;
@@ -102,7 +118,8 @@ export interface AdminSource {
   config: { syncInterval?: string };
   enabled: boolean;
 }
-export interface SyncStatusEntry {
+export interface SyncStatusEntry extends CurrencyFields {
+  members?: Array<CurrencyFields & { deviceId?: string; state: string }>;
   issues?: SyncIssueStatus[];
   sourceId: string;
   /** Full provider ID `<providerType>:<accountId>` — used to group needs-auth rows. */

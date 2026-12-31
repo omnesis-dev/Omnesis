@@ -3,19 +3,29 @@
 
 package dev.omnesis.android.ui.sources
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
+import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.SourceWatermark
 import dev.omnesis.android.ui.common.GatewayErrorView
+import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.Loadable
 import dev.omnesis.android.ui.common.RowGroup
+import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.gatewayActionError
 
 /** The technical facts about a source: what it is called inside Omnesis, where it runs, and how far its data reaches. */
@@ -40,7 +50,7 @@ fun SourceAboutContent(state: Loadable<SourceDetailUi>, onBack: () -> Unit, onRe
             )
             is Loadable.Content -> SourcePageColumn(modifier) {
                 Facts(state.value)
-                state.value.coverage?.let { Coverage(it) }
+                if (state.value.currency.isNotEmpty()) Currency(state.value) else state.value.coverage?.let { Coverage(it) }
             }
         }
     }
@@ -59,7 +69,29 @@ private fun Facts(detail: SourceDetailUi) = RowGroup {
     value(text(R.string.source_detail_source_id), detail.sourceId)
 }
 
-/** How far the source's data is known to reach. */
+/** Through when the source is known to be complete, or when it was last looked at, for each device that reads it. */
+@Composable
+private fun Currency(detail: SourceDetailUi) = RowGroup(header = stringResource(R.string.source_admin_coverage_title)) {
+    detail.currency.forEach { part ->
+        val facts = currencyFacts(part.currency)
+        val device = part.deviceId?.takeIf { detail.currency.size > 1 }
+            ?.let { id -> detail.hostDevices.firstOrNull { it.id == id }?.name ?: shortDeviceId(id) }
+        row {
+            GroupedContent {
+                val c = OmTheme.colors
+                Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    device?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+                    facts.dates.forEach { (id, at) ->
+                        Text(stringResource(id, TimeFormat.dateTime(at.toEpochMilli())), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                    }
+                    facts.note?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
+                }
+            }
+        }
+    }
+}
+
+/** How far the source's data is known to reach, on a gateway that does not say how current it is. */
 @Composable
 private fun Coverage(coverage: Loadable<SourceWatermark?>) {
     val mark = (coverage as? Loadable.Content)?.value

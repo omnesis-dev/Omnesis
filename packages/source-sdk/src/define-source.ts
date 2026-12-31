@@ -65,6 +65,7 @@ import type {
   ResyncContent,
   ResyncContentNote,
   SyncRemediation,
+  SourceFrontierSupport,
 } from "@omnesis/types";
 import type {
   ContentPassPage,
@@ -889,6 +890,15 @@ export interface SourceDefinition<
    * Omnesis offers no age limit for it. Defaults to true.
    */
   maxAgeApplies?: boolean;
+
+  /**
+   * Whether this source can vouch that nothing the service knew is missing,
+   * through `SyncResult.frontier`. A watch waiting for something not to arrive
+   * waits until a source that vouches has vouched past the deadline, however
+   * long that takes; one that does not is trusted after its next read. Declare
+   * it only where a completed cycle proves completeness.
+   */
+  frontier?: SourceFrontierSupport;
   /**
    * Self-identity hook — declares how this source's account id maps to the
    * self LID alias its normalizer emits, so the gateway resolves the source's
@@ -1149,6 +1159,8 @@ export interface ProviderSourceEntry<
   contentPasses?: SourceDefinition["contentPasses"];
   /** See `SourceDefinition.maxAgeApplies`. Set per-source within a provider. */
   maxAgeApplies?: boolean;
+  /** See `SourceDefinition.frontier`. Set per-source within a provider. */
+  frontier?: SourceFrontierSupport;
   /** See `SourceDefinition.selfIdentity`. Set per-source within a provider. */
   selfIdentity?: SelfIdentitySpec;
   /**

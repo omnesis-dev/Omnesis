@@ -94,9 +94,9 @@ final class AdminCoordinator {
     private(set) var pendingDecisions = PendingDecisions()
     /// Authorization requests waiting on the owner, newest first — drives the
     /// banner at the top of the home screen. Refreshed on every foreground
-    /// and after a review sheet closes; empty whenever the read fails, the
-    /// gateway does not report them, or the app is unpaired.
-    private(set) var pendingAccessRequests: [AccessPendingRequest] = []
+    /// and after a review sheet closes; empty whenever the read fails, which
+    /// it says, the gateway does not report them, or the app is unpaired.
+    private(set) var pendingAccess = PendingAccess()
 
     // MARK: - Private internals
 
@@ -305,14 +305,14 @@ final class AdminCoordinator {
             return
         }
         let watches = statusSnapshot?.watchesEnabled == true ? watchesClient : nil
-        let decisions = try? await readPendingDecisions(client: client, watches: watches)
-        guard generation == pendingDecisionsGeneration, client === privacyClient else { return }
-        pendingDecisions = decisions ?? PendingDecisions()
+        let decisions = await PendingDecisions.read(client: client, watches: watches)
+        guard !Task.isCancelled, generation == pendingDecisionsGeneration, client === privacyClient else { return }
+        pendingDecisions = decisions
     }
 
-    /// Refresh `pendingAccessRequests` from the access overview. Any failure
-    /// empties the list rather than surfacing: a banner is the wrong place
-    /// for a network error, and the next foreground asks again. Reads can
+    /// Refresh `pendingAccess` from the access overview. Any failure empties
+    /// the list: a banner is the wrong place for a network error, so only the
+    /// page of what waits says it. The next foreground asks again. Reads can
     /// overlap — a foreground and a closing review sheet both ask — and only
     /// the latest one started is allowed to land, so a slower, older answer
     /// cannot replace a newer one.
@@ -320,12 +320,12 @@ final class AdminCoordinator {
         pendingAccessRequestsGeneration += 1
         let generation = pendingAccessRequestsGeneration
         guard let client = accessClient else {
-            pendingAccessRequests = []
+            pendingAccess = PendingAccess()
             return
         }
-        let requests = await (try? client.overview().pendingRequests) ?? []
-        guard generation == pendingAccessRequestsGeneration else { return }
-        pendingAccessRequests = requests
+        let access = await PendingAccess.read(client: client)
+        guard !Task.isCancelled, generation == pendingAccessRequestsGeneration else { return }
+        pendingAccess = access
     }
 
     // MARK: - Lifecycle
@@ -418,7 +418,7 @@ final class AdminCoordinator {
         accessClient = nil
         tasksTodayCount = 0
         pendingDecisions = PendingDecisions()
-        pendingAccessRequests = []
+        pendingAccess = PendingAccess()
         // A read still in flight answers for the pairing just dropped.
         pendingAccessRequestsGeneration += 1
         wsConnected = false
@@ -869,7 +869,7 @@ final class AdminCoordinator {
 
     private func applySyncStatusBroadcast(_ broadcast: SyncStatusBroadcast, sourceId: String) {
         let existing = syncStatusesBySource[sourceId]
-        let merged = Self.merge(existing: existing, broadcast: broadcast, sourceId: sourceId)
+        let merged = Self.merge(existing: existing, broadcast: broadcast, sourceId: sourceId).keepingCurrency(of: existing)
         syncStatusesBySource[sourceId] = merged
         scheduleIconRefetchIfNeeded(forSourceId: sourceId)
         if SourceNoticeRefresher.shouldRead(eventState: broadcast.state, before: existing, after: merged),
@@ -1228,7 +1228,7 @@ extension AdminCoordinator {
         self.indexStats = indexStats
         self.tasksTodayCount = tasksTodayCount
         self.pendingDecisions = pendingDecisions
-        self.pendingAccessRequests = pendingAccessRequests
+        pendingAccess = PendingAccess(requests: pendingAccessRequests)
         self.localDeviceId = localDeviceId
         let resolvedState: DeviceSocket.ConnectionState = wsState
             ?? .connected(deviceId: "preview-device", deviceName: "iPhone-preview", scopes: ["read"])

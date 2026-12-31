@@ -109,7 +109,7 @@ extension GatewayClient {
         return formatter.date(from: trimmed).map { max(0, $0.timeIntervalSince(now)) }
     }
 
-    private func authorizedRequest(method: String, path: String) throws -> URLRequest {
+    func authorizedRequest(method: String, path: String) throws -> URLRequest {
         guard let url = URL(string: path, relativeTo: baseURL)?.absoluteURL else { throw Error.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -118,7 +118,7 @@ extension GatewayClient {
         return request
     }
 
-    private func response(to request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func response(to request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw Error.invalidResponse }
         return (data, http)

@@ -1003,6 +1003,36 @@ flag suppresses the emission.
 - Guard: `packages/source-sdk/src/snapshot-contract.test.ts` + `snapshot-emitters.json`
 - End-to-end: `packages/collector/src/e2e/snapshot-absence.e2e.test.ts`
 
+### How current a source is has two dates, and neither is the clock's
+
+`sync_state.last_sync_at` says a sync ended. It does not say what was read. Any
+code that draws a conclusion from something being _absent_ (a watch, a brief, an
+answer) asks `packages/gateway/src/source-frontiers/` instead, and never
+compares a sync time with `now()`.
+
+- _Checked through_ is when the last finished read of the service **began**.
+  _Vouched through_ is the instant through which everything the service knew is
+  stored. Both commit with the page they describe, never beside it.
+- A source vouches only where the service's protocol proves completeness, and
+  declares it (`frontier: { vouches: true }`). A part it could not reach is a
+  named gap, and a gap withholds the claim.
+- A partitioned source, or one several browsers push their own pages into, is
+  as current as its slowest device; a source whose devices read the same account
+  is as current as the furthest of those that announced the strictest standard.
+  Only a device that brings the source's data is listened to. Revoking,
+  detaching or setting a device aside removes it from the count, and a source
+  left with nobody is not current rather than silently fine.
+- What a device announced decides the standard, not the source type: a host from
+  before the announcement is judged by the clock, exactly as it was.
+- A stored page is not yet something a watch has read. A report counts for a
+  watch only once the journal drained past it (`settling.ts`).
+- A wipe forgets the dates and keeps who reports, so a source being read again
+  is waited for instead of falling back to the clock.
+- The name of a gap can be the name of something private. A reader limited to
+  part of a source learns that it is behind, never what is missing.
+- Unknown is shown as unknown. No surface turns a missing date into a healthy
+  one.
+
 ### A source never cuts content; items and parts come from the builders
 
 A document that holds many separately written things (a chat's day, a day of

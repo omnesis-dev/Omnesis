@@ -111,6 +111,21 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
+    func testQuotedAuthorsAreReadableOnLightBubblesAndKeepTheirDarkColors() throws {
+        let light = try XCTUnwrap(NSAppearance(named: .aqua))
+        let card = try rgba(DesktopTheme.surface, appearance: light)
+        let tint = try rgba(DesktopTheme.accent, appearance: light)
+        let mixed = (0 ..< 3).map { tint[$0] * 0.18 + card[$0] * 0.82 }
+        let own = Color(.sRGB, red: mixed[0], green: mixed[1], blue: mixed[2])
+        for author in AskTimelineFormat.palette {
+            for bubble in [own, DesktopTheme.selected] {
+                XCTAssertGreaterThanOrEqual(try contrast(author, bubble, appearance: light), 4.5)
+            }
+        }
+        let first = try XCTUnwrap(AskTimelineFormat.palette.first)
+        try assertColor(first, equals: [0x7A, 0xAF, 0xCB], appearance: XCTUnwrap(NSAppearance(named: .darkAqua)))
+    }
+
     func testSceneReceivesTheToolbarPreferenceAndClearsItForSystem() async throws {
         let suite = "dev.omnesis.scene-tests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -88,6 +88,7 @@ export const coinbaseStateSpec: SourceStateSpec<CoinbaseCursor> = {
     if (!isOptionalNumber(value.portfolioIndex)) return null;
     if (!isOptionalStringArray(value.portfolioUuids)) return null;
     if (!isOptionalString(value.lastSnapshotDate)) return null;
+    if (value.passEnded !== undefined && value.passEnded !== true) return null;
     if (!isOptionalString(value.ordersWatermark)) return null;
     if (!isOptionalString(value.ordersSweepMax)) return null;
     if (!isOptionalString(value.fillsWatermark)) return null;

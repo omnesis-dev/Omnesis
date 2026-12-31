@@ -989,6 +989,12 @@ export async function main() {
             d.resyncContents?.length ? [[d.id, [...d.resyncContents]] as const] : [],
           ),
       ),
+      sourceFrontiers: Object.fromEntries(
+        manager
+          .getDescriptors()
+          .filter((d) => !d.pushBased)
+          .map((d) => [d.id, { vouches: d.frontier?.vouches === true }]),
+      ),
       replicaVersionPolicies: Object.fromEntries(
         manager
           .getDescriptors()

@@ -1106,14 +1106,14 @@ struct TrailTimelineRecordKeyFields: View {
 @available(iOS 17.0, *)
 extension TrailTimelineView {
     static let quoteAuthorColors: [Color] = [
-        Color(red: 0x7A / 255, green: 0xAF / 255, blue: 0xCB / 255), // soft blue
-        Color(red: 0xC4 / 255, green: 0xA4 / 255, blue: 0x6C / 255), // warm sand
-        Color(red: 0xCB / 255, green: 0x8A / 255, blue: 0x72 / 255), // muted coral
-        Color(red: 0x8B / 255, green: 0xB4 / 255, blue: 0x7A / 255), // sage green
-        Color(red: 0xA7 / 255, green: 0x8B / 255, blue: 0xBF / 255), // soft purple
-        Color(red: 0x6B / 255, green: 0xBF / 255, blue: 0xAE / 255), // teal
-        Color(red: 0xBF / 255, green: 0x8B / 255, blue: 0xA7 / 255), // dusty rose
-        Color(red: 0xA0 / 255, green: 0xA8 / 255, blue: 0x5C / 255), // olive gold
+        Color(light: 0x2A627F, dark: 0x7AAFCB), // soft blue
+        Color(light: 0x725727, dark: 0xC4A46C), // warm sand
+        Color(light: 0x8F472C, dark: 0xCB8A72), // muted coral
+        Color(light: 0x426433, dark: 0x8BB47A), // sage green
+        Color(light: 0x724A94, dark: 0xA78BBF), // soft purple
+        Color(light: 0x266659, dark: 0x6BBFAE), // teal
+        Color(light: 0x8A456A, dark: 0xBF8BA7), // dusty rose
+        Color(light: 0x5B602E, dark: 0xA0A85C), // olive gold
     ]
 }
 

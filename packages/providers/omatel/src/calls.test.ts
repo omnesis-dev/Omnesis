@@ -329,6 +329,7 @@ describe("omatel call log", () => {
       expect(gone.last.deletedExternalIds).toEqual([]);
       expect(tableWrites(gone.last.analytics)).toEqual([]);
       expect(gone.last.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
+      expect(gone.last.frontier).toEqual({ upstreamRead: false });
       expect(gone.cursor).toEqual(cursor);
 
       restore();

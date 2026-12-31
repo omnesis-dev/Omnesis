@@ -38,6 +38,7 @@ export const access = {
   "access.approvals.kind.tasks": "Задачи Claude на подтверждение",
   "access.approvals.emptyTitle": "Ничего не ожидает",
   "access.approvals.emptyBody": "Когда приложению или устройству понадобится ваше одобрение, это появится здесь.",
+  "access.approvals.unread": "Не удалось проверить некоторые запросы. Omnesis продолжает попытки.",
   "access.attention.all": { one: "{number} запрос ожидает вашего одобрения.", few: "{number} запроса ожидают вашего одобрения.", many: "{number} запросов ожидают вашего одобрения.", other: "{number} запроса ожидают вашего одобрения." },
   "access.approvals.review": "Проверить",
   "access.waiting.ariaLabel": "Устройства, ждущие вашего согласия",

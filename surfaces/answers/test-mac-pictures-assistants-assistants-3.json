@@ -1,6 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "owed": {
-    "phones": "Show the code of a request that waits, to compare with the assistant’s sign-in page, as connection-request.ts does. AccessAuthorizationRequest in the iPhone app already reads it as userCode."
-  }
-}

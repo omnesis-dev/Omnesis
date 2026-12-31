@@ -264,6 +264,7 @@ export default defineSource({
       return {
         ...syncPage([], cursor ?? { fileChecksum: "", knownIds: [] }),
         issues: issue ? [issue] : undefined,
+        frontier: { upstreamRead: false as const },
       };
     };
 

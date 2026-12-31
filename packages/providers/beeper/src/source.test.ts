@@ -767,6 +767,22 @@ describe("Beeper sync: errors", () => {
     expect(next.issues).toEqual([]);
   });
 
+  test.each([
+    ["connected", undefined],
+    ["backfilling", { upstreamRead: false }],
+    ["reconnect_required", { upstreamRead: false }],
+  ])("a network that is %s in Beeper dates the read accordingly", async (status, frontier) => {
+    const fake = populated();
+    fake.accounts = [{ ...INSTAGRAM_ACCOUNT, status }];
+    const src = source(fake, { account: INSTAGRAM_ACCOUNT.accountID }).src;
+    let page = await src.sync(null);
+    while (page.hasMore) {
+      expect(page.frontier).toBeUndefined();
+      page = await src.sync(page.cursor);
+    }
+    expect(page.frontier).toEqual(frontier);
+  });
+
   test("a malformed message is skipped and counted, not fatal", async () => {
     const fake = populated();
     fake.chats.get("!ig-jamie:beeper.example")!.messages.push({

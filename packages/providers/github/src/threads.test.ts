@@ -79,6 +79,7 @@ async function runToCompletion(source: GithubThreadsSource, cursor: GithubThread
         presentClaims,
         membershipCoverage,
         cursor: current,
+        frontier: result.frontier,
       };
   }
   throw new Error("sync did not converge in 300 iterations");
@@ -294,6 +295,8 @@ describe("GithubThreadsSource snapshot", () => {
     expect(second.presentExternalIds).toBeUndefined();
     // … and the sibling is still vouched for by name, so a deletion inside it
     // is found this cycle instead of waiting on a repair that may never come.
+    expect(second.frontier).toEqual({ gaps: ["acme/docs"] });
+    expect(second.cursor.unreadRepos).toBeUndefined();
     expect(second.presentClaims?.map((c) => c.partition)).toEqual([REPO]);
     expect(second.presentClaims?.[0]?.ids).toContain("acme/widgets/issues/1");
     expect(second.presentClaims?.[0]?.membershipCoverage).toBe("all-history");

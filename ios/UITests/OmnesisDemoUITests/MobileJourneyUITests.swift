@@ -134,11 +134,7 @@ final class MobileJourneyUITests: JourneyUITestCase {
     /// page that turns them on, twice, since closing it must leave the row working.
     func testAddSourceOpensWhatThisPhoneCollects() throws {
         try launchPaired()
-        let sources = app.buttons["menu.sources"]
-        openMenu(until: sources)
-        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") {
-            sources.tap()
-        }
+        openSources()
         // The page's arrival is the tap's effect; its rows wait for the gateway,
         // which can take longer than a tap is given to act.
         let add = app.buttons["sources.add"]
@@ -164,11 +160,7 @@ final class MobileJourneyUITests: JourneyUITestCase {
     func testRemovingASourceConfirmsItAndTakesItOffTheList() throws {
         XCTAssertTrue(try gateway.hasSource(Self.removedSource), "the gateway has no \(Self.removedSource) to remove")
         try launchPaired()
-        let sources = app.buttons["menu.sources"]
-        openMenu(until: sources)
-        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") {
-            sources.tap()
-        }
+        openSources()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.removedAccount)).firstMatch
         XCTAssertTrue(app.buttons["sources.add"].waitForExistence(timeout: 60), "Sources never opened")
         scroll(to: row, "the source to remove")

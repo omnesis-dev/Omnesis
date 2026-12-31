@@ -138,6 +138,8 @@ export interface CognitionRhythmOpts {
   getDigestEnabled?: () => boolean;
   getDigestHour?: () => number;
   getDigestGraceMinutes?: () => number;
+  /** See `DigestEnqueuerDeps.isAwaitingSources`. */
+  isAwaitingSources?: (boundaryMs: number, now: number) => boolean;
   /** Days a closed observation is kept before it is reduced to an outcome record. */
   getObservationRetentionDays?: () => number;
   /** Runs executing right now — the digest readiness barrier's live word. */
@@ -257,6 +259,7 @@ export function createCognitionRhythmTasks(
             getGraceMinutes: opts.getDigestGraceMinutes ?? (() => 45),
             getActiveRunCount: opts.getActiveRunCount ?? (() => 0),
             ...(opts.isBudgetExhausted ? { isBudgetExhausted: opts.isBudgetExhausted } : {}),
+            ...(opts.isAwaitingSources ? { isAwaitingSources: opts.isAwaitingSources } : {}),
             // The digest is an editorial pass over the overnight work, so it
             // waits for the sweeps that declare themselves part of it — read
             // from the same resolved set the sweep enqueuer fires, and only

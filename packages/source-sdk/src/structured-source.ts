@@ -37,7 +37,7 @@ import {
   type TemporalModality,
   type TemporalStatus,
 } from "@omnesis/types/temporal-vocabulary";
-import type { SyncCursor, SyncProgress, SourceWatermark } from "./source.js";
+import type { SyncCursor, SyncFrontier, SyncProgress, SourceWatermark } from "./source.js";
 import type { SnapshotClaim } from "./snapshot.js";
 import type { MembershipInventoryPage } from "./membership-inventory.js";
 import type { PageTableWrites } from "./table-write.js";
@@ -2213,6 +2213,13 @@ export interface StructuredSyncResult<TCursor extends SyncCursor = SyncCursor> {
 
   /** Coverage claim for this completed sync round. Must be omitted on partial pages. */
   watermark?: SourceWatermark;
+
+  /**
+   * How current this sync leaves the source. Read on the page that ends a
+   * cycle, except `gaps`, which count from any page. Omitted, the cycle is
+   * taken as an ordinary read that vouches for nothing.
+   */
+  frontier?: SyncFrontier;
 }
 
 /**

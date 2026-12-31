@@ -8,29 +8,41 @@ export type RetrievalCoverage = NonNullable<
   Extract<ToolResult, { kind: "search.results" }>["coverage"]
 >;
 
+/** The newest write in the corpus, or null when there is nothing to read it from cheaply. */
+export function corpusWriteBoundary(gatewayDb: Database.Database): string | null {
+  const hasDocumentClock = gatewayDb
+    .prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_documents_updated_at'")
+    .get();
+  if (!hasDocumentClock) return null;
+  return (
+    gatewayDb
+      .prepare<[], { boundary: string | null }>(
+        "SELECT MAX(updated_at) AS boundary FROM documents INDEXED BY idx_documents_updated_at",
+      )
+      .get()?.boundary ?? null
+  );
+}
+
+/** How far through the corpus the index has published, or null before its first scan. */
+export function indexPublishedThrough(indexDb: Database.Database): string | null {
+  const hasWatermarks = indexDb
+    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watermark'")
+    .get();
+  if (!hasWatermarks) return null;
+  return (
+    indexDb
+      .prepare<[string], { value: string }>("SELECT value FROM watermark WHERE key=?")
+      .get("published_scan_boundary")?.value ?? null
+  );
+}
+
 /** Bounded metadata reads, never a count or body scan of the corpus. */
 export function readRetrievalCoverage(
   indexDb: Database.Database,
   gatewayDb?: Database.Database,
 ): RetrievalCoverage {
-  const hasDocumentClock = gatewayDb
-    ?.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_documents_updated_at'")
-    .get();
-  const corpusBoundary = hasDocumentClock
-    ? (gatewayDb!
-        .prepare<[], { boundary: string | null }>(
-          "SELECT MAX(updated_at) AS boundary FROM documents INDEXED BY idx_documents_updated_at",
-        )
-        .get()?.boundary ?? null)
-    : null;
-  const hasWatermarks = indexDb
-    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watermark'")
-    .get();
-  const publishedThrough = hasWatermarks
-    ? (indexDb
-        .prepare<[string], { value: string }>("SELECT value FROM watermark WHERE key=?")
-        .get("published_scan_boundary")?.value ?? null)
-    : null;
+  const corpusBoundary = gatewayDb ? corpusWriteBoundary(gatewayDb) : null;
+  const publishedThrough = indexPublishedThrough(indexDb);
   const status =
     !corpusBoundary || !publishedThrough
       ? "unknown"

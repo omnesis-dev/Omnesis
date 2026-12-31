@@ -142,6 +142,16 @@ export const it: Record<GatewayI18nKey, string> = {
     "Nessuna verifica recente dei permessi di {sourceName} è arrivata dai dispositivi partecipanti. Apri Omnesis su {deviceName} o su un altro dispositivo partecipante per verificare l'accesso in background. Se un dispositivo non contribuisce più a questa sorgente, rimuovilo da Dispositivi abbinati.",
   "push.sourcePerm.title": "I permessi della sorgente richiedono attenzione",
   "push.sourcePerm.body": "{sourceName} su {deviceName} — {label}: {impact} {remediation}",
+  "push.sourceStopped.title": "Una fonte non risponde più",
+  "push.sourceStopped.body":
+    "Omnesis non riesce a controllare del tutto {sources} su {deviceName} da più tempo del solito. Potrebbero mancare dati recenti.",
+  "push.sourceStopped.holdingBody":
+    "Omnesis non riesce a controllare del tutto {sources} su {deviceName} da più tempo del solito. In attesa: {watches}.",
+  "push.quietDevice.title": "Usi ancora {deviceName}?",
+  "push.quietDevice.body":
+    "Non invia nulla da due settimane e Omnesis lo sta ancora aspettando. Apri Omnesis sul dispositivo per farlo aggiornare, oppure smetti di aspettarlo in Fonti.",
+  "push.quietDevice.holdingBody":
+    "Non invia nulla da due settimane e Omnesis lo sta ancora aspettando. In attesa: {watches}. Apri Omnesis sul dispositivo per farlo aggiornare, oppure smetti di aspettarlo in Fonti.",
   "push.privacy.title": "Revisione privacy necessaria",
   "push.privacy.body": "Apri Omnesis per esaminare una risposta.",
   "push.tailscale.waitingTitle": "Dispositivo in attesa di unirsi",

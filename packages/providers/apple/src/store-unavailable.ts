@@ -14,6 +14,7 @@ export function unavailableStorePage<TCursor extends SyncCursor>(
 ): SyncResult<TCursor> {
   return {
     ...emptySync(cursor),
+    frontier: { upstreamRead: false },
     issues: [
       new SnapshotEnumeration(["store"])
         .gap("store", "the local store is unavailable")

@@ -589,6 +589,7 @@ fun HomeScaffold(
         devices = pairingPending.waitingCount,
         access = accessPending.waiting.size,
         decisions = pendingDecisions,
+        failed = pairingPending.failed || accessPending.failed || pendingDecisions.failed,
     )
 
     // Where each kind of waiting decision is made. Requests to connect are decided one at a time,

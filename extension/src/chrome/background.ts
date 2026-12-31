@@ -448,6 +448,19 @@ function refreshBadge(): Promise<void> {
   });
 }
 
+/**
+ * Whether every page this browser was to capture has reached its queue. Without
+ * page access or capture settings it sees none, and a page still staged by its
+ * tab is not in the queue yet; an empty queue then says nothing.
+ */
+async function seesEveryPage(): Promise<boolean> {
+  return (
+    (await hasCaptureAccess()) &&
+    (await readCachedPolicy(chromeLocalStore)) !== null &&
+    (await pendingHandoffKeys(chrome.storage.local)).length === 0
+  );
+}
+
 async function drainWork(skipIdleProbe = false): Promise<boolean> {
   const client = await buildClient();
   if (!client) return false;
@@ -461,6 +474,10 @@ async function drainWork(skipIdleProbe = false): Promise<boolean> {
     if (delayMs < periodMs) {
       chrome.alarms.create(RETRY_DRAIN_ALARM, { when: result.nextEligibleAt });
     }
+  }
+  // Sent off the queue lane, which a slow gateway must not hold up.
+  if (result.frontier && (await seesEveryPage())) {
+    void client.reportFrontier(result.frontier);
   }
   // An idle pass (nothing to deliver) produces no auth/connectivity signal on
   // its own, so a revoked token or dead gateway would never surface while the

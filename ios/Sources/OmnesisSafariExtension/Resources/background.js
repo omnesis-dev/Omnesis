@@ -1258,6 +1258,7 @@
 
   // src/push/transport.ts
   var CLIENT_VERSION_PARAM = "clientVersion";
+  var FRONTIER_PROTOCOL = 1;
   var PushTransport = class {
     constructor(gatewayUrl, token, fetch, timeoutMs, clientVersion) {
       this.token = token;
@@ -1289,6 +1290,36 @@
         body: JSON.stringify({ documents: [] }),
         redirect: "error"
       });
+    }
+    /**
+     * Whether the gateway takes reports of how current a source is. Null when it
+     * could not say: unreachable, or answering with an error of its own.
+     */
+    async takesFrontiers() {
+      const response2 = await this.request(`${this.base}/health`, {
+        method: "GET",
+        headers: {},
+        body: "",
+        redirect: "error"
+      });
+      if (response2.status === 429 || response2.status >= 500) return null;
+      if (response2.status < 200 || response2.status >= 300) return false;
+      const health = JSON.parse(await response2.text());
+      const range = health?.capabilities?.sourceFrontiers;
+      return typeof range?.min === "number" && typeof range.max === "number" && range.min <= FRONTIER_PROTOCOL && range.max >= FRONTIER_PROTOCOL;
+    }
+    /** Send one report. False when the gateway has no use for reports like it. */
+    async reportFrontier(report) {
+      const response2 = await this.request(this.url(`/sync-state/${WEB_SOURCE_ID}/frontier`), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${this.token}`
+        },
+        body: JSON.stringify(report),
+        redirect: "error"
+      });
+      return ![400, 404, 405].includes(response2.status);
     }
     /** Deliver one queue item and classify every transport/gateway outcome. */
     async deliver(item) {
@@ -1421,6 +1452,119 @@
     return void 0;
   }
 
+  // src/push/frontier.ts
+  var FRONTIER_STATE_KEY = "omnesis.push.frontier.v1";
+  var FRONTIER_INTERVAL_MS = 60 * 60 * 1e3;
+  var REFUSED_GAP = "Pages the gateway refused";
+  var NORMAL_DELAY_MS = 24 * 60 * 60 * 1e3;
+  var lanes = /* @__PURE__ */ new WeakMap();
+  var FrontierReporter = class {
+    constructor(store, transport, now) {
+      this.store = store;
+      this.transport = transport;
+      this.now = now;
+    }
+    store;
+    transport;
+    now;
+    /**
+     * What a drain pass has to report, or null when it has nothing to add: more
+     * is about to be sent, or nothing changed since a recent report.
+     */
+    async passToReport(readStartedAt, before, after, refused = false) {
+      const waiting = after.filter(isCapture);
+      let state = await this.read();
+      if (refused && !state?.refused) {
+        state = { attemptedAt: 0, backlog: false, ...state, refused: true };
+        await this.write(state);
+      }
+      if (waiting.some((item) => item.notBefore <= readStartedAt)) return null;
+      if (state?.support?.offered === false && this.recent(state.support.at)) return null;
+      const emptied = waiting.length === 0 && before.some(isCapture);
+      const backlog = waiting.length > 0;
+      if (state && !emptied && state.backlog === backlog && this.recent(state.attemptedAt)) {
+        return null;
+      }
+      return {
+        readStartedAt,
+        ...state?.refused ? { refused: true } : {},
+        ...backlog ? {
+          queued: {
+            count: waiting.length,
+            oldestAt: Math.min(...waiting.map((item) => item.enqueuedAt))
+          }
+        } : {}
+      };
+    }
+    send(pass) {
+      const run = (lanes.get(this.store) ?? Promise.resolve()).then(async () => {
+        try {
+          await this.attempt(pass);
+        } catch {
+        }
+      });
+      lanes.set(this.store, run);
+      return run;
+    }
+    async attempt(pass) {
+      const state = {
+        attemptedAt: this.now(),
+        backlog: pass.queued !== void 0,
+        ...pass.refused ? { refused: true } : {}
+      };
+      let support = (await this.read())?.support;
+      await this.write({ ...state, ...support ? { support } : {} });
+      if (!support?.offered) {
+        const offered = await this.transport.takesFrontiers();
+        if (offered === null) return;
+        support = { offered, at: this.now() };
+        await this.write({ ...state, support });
+        if (!offered) return;
+      }
+      const report = {
+        readStartedAt: new Date(pass.readStartedAt).toISOString(),
+        sentAt: new Date(this.now()).toISOString(),
+        normalDelayMs: NORMAL_DELAY_MS,
+        ...pass.refused ? { gaps: [REFUSED_GAP] } : {},
+        ...pass.queued ? {
+          queued: {
+            count: pass.queued.count,
+            oldestAt: new Date(pass.queued.oldestAt).toISOString()
+          }
+        } : {}
+      };
+      const { refused: _told, ...told } = state;
+      const taken = await this.transport.reportFrontier(report);
+      await this.write(
+        taken ? { ...told, support } : { ...state, support: { offered: false, at: this.now() } }
+      );
+    }
+    /** A clock moved back leaves dates in the future, which are not recent either. */
+    recent(at) {
+      return Math.abs(this.now() - at) < FRONTIER_INTERVAL_MS;
+    }
+    async read() {
+      try {
+        const raw = await this.store.get(FRONTIER_STATE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return isFrontierState(parsed) ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+    write(state) {
+      return this.store.set(FRONTIER_STATE_KEY, JSON.stringify(state));
+    }
+  };
+  function isCapture(item) {
+    return item.kind !== "preview";
+  }
+  function isFrontierState(value) {
+    if (typeof value !== "object" || value === null) return false;
+    const { attemptedAt, backlog, support } = value;
+    return Number.isFinite(attemptedAt) && typeof backlog === "boolean" && (support === void 0 || typeof support === "object" && support !== null && typeof support.offered === "boolean" && Number.isFinite(support.at));
+  }
+
   // src/push/client.ts
   var PROBE_INTERVAL_MS = 5 * 60 * 1e3;
   var PREVIEW_LEDGER_KEY = "omnesis.push.previewLedger.v1";
@@ -1434,6 +1578,7 @@
     observability;
     transport;
     store;
+    frontier;
     constructor(config) {
       this.store = config.store;
       this.queue = new PersistentQueue(config.store);
@@ -1447,6 +1592,7 @@
         config.requestTimeoutMs ?? 4e3,
         config.clientVersion
       );
+      this.frontier = new FrontierReporter(config.store, this.transport, this.now);
       this.observability = new PushObservability(
         config.store,
         config.observationSessionId,
@@ -1577,6 +1723,7 @@
       const deferred = all.filter((i) => i.notBefore > now);
       let delivered = 0;
       let dropped = 0;
+      let refusedCapture = false;
       let suppressed = 0;
       const retained = [];
       let docDelivered = false;
@@ -1618,6 +1765,7 @@
             stopNotBefore = now + PROBE_INTERVAL_MS;
           } else {
             dropped += 1;
+            refusedCapture ||= isCapture(item);
             permanentFailures.push({
               reason: outcome.reason,
               status: outcome.status,
@@ -1713,8 +1861,17 @@
         retained: remaining.length,
         dropped,
         suppressed,
-        nextEligibleAt: remaining.length ? Math.min(...remaining.map((i) => i.notBefore)) : null
+        nextEligibleAt: remaining.length ? Math.min(...remaining.map((i) => i.notBefore)) : null,
+        frontier: await this.frontier.passToReport(now, all, remaining, refusedCapture)
       };
+    }
+    /**
+     * Tell the gateway how current a drain pass left this browser. Separate from
+     * the pass, so the caller can first check that the browser was able to see
+     * its pages, and need not hold the queue while it is sent. Never rejects.
+     */
+    reportFrontier(pass) {
+      return this.frontier.send(pass);
     }
     /** Backoff interval for a given attempt count, honouring an explicit Retry-After. */
     computeDelay(attempts, retryAfterMs) {
@@ -1845,6 +2002,7 @@
   async function clearPushQueue(store) {
     await new PersistentQueue(store).clear();
     await store.set(PREVIEW_LEDGER_KEY, "");
+    await store.set(FRONTIER_STATE_KEY, "");
   }
 
   // src/chrome/message-timeout.ts
@@ -2139,7 +2297,9 @@
     "GET /web-capture-policy",
     "PUT /web-capture-policy/pause",
     "DELETE /web-capture-policy/pause",
-    "POST /web-capture-policy/excluded-domains"
+    "POST /web-capture-policy/excluded-domains",
+    "GET /health",
+    "POST /sync-state/web/frontier"
   ]);
   var EXCLUDED_DOMAIN_PREFIX = "/web-capture-policy/excluded-domains/";
   var DOMAIN_SEGMENT = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
@@ -2626,11 +2786,14 @@
     }
     async function drainWork() {
       const client = await buildClient();
-      if (!client || await client.queueDepth() === 0) {
+      if (!client) {
         keepDrainAlarm(false);
         return false;
       }
       const result = await client.drain();
+      if (result.frontier && await readCachedPolicy(store) !== null && (await pendingHandoffKeys(handoffs)).length === 0) {
+        void client.reportFrontier(result.frontier);
+      }
       keepDrainAlarm(await client.queueDepth() > 0);
       const readyAgain = result.nextEligibleAt !== null && result.nextEligibleAt <= now();
       if (result.nextEligibleAt !== null && !readyAgain) {
