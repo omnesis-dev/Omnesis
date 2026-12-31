@@ -1755,6 +1755,18 @@ function answerSignInEnded(error: unknown): boolean {
   return stored?.code === "sign_in_ended";
 }
 
+/** An error's type and the call that raised it, without its message. */
+function errorOrigin(error: unknown): string {
+  if (!(error instanceof Error)) return "a thrown value that is not an Error";
+  const { name, message, stack = "" } = error;
+  // The stack opens with the message, whose lines can look like frames.
+  const messageAt = stack.indexOf(message);
+  if (messageAt < 0) return name;
+  const frames = stack.slice(messageAt + message.length).split("\n");
+  const frame = frames.find((line) => /^\s+at /.test(line));
+  return frame ? `${name} ${frame.trim()}` : name;
+}
+
 function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {
   // An access token lives for minutes and an answer can outlast it. Installed
   // integrations retry a 5xx with the same request id, which collects the
@@ -1778,9 +1790,10 @@ function asAnswerHttpError(error: unknown): AnswerMcpGatewayError {
       : answerProviderUnavailable(error)
         ? "provider_unavailable"
         : undefined;
-  // The caller is told only that the gateway failed, so the reason is kept here.
+  // The caller is told only that the gateway failed, so where it failed is kept
+  // here. Not the message: it can quote the question or the answer.
   if (mapped.status === 500 && !(error instanceof Error && error.name === "AbortError")) {
-    log.error(`Answer over MCP failed: ${error instanceof Error ? error.message : String(error)}`);
+    log.error(`Answer over MCP failed: ${errorOrigin(error)}`);
   }
   return new AnswerMcpGatewayError(mapped.status, mapped.code, detail, failure);
 }

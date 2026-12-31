@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import Database from "better-sqlite3";
@@ -9,7 +13,7 @@ import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildBuiltinTools, UnsupportedSearchFilterError } from "@omnesis/agent";
-import { docRefSchema, type ToolResult } from "@omnesis/core";
+import { docRefSchema, setLogFile, type ToolResult } from "@omnesis/core";
 import { DirectMcpService, DIRECT_MCP_TOOL_NAMES } from "../../agent/direct-mcp.js";
 import { recordMcpToolInvocationAudit } from "../../access/store.js";
 import { AccessAuthorityChangedError } from "../../access/service.js";
@@ -872,6 +876,46 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
     expect(JSON.stringify(refused)).not.toContain("task-test");
     const collected = await client.callTool(ask);
     expect(collected.structuredContent).toMatchObject({ answer: "Fictional released answer." });
+  });
+
+  it("logs where an unexpected Answer failure was raised, never its message, and no cancelled call", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "omnesis-answer-log-"));
+    const logFile = join(directory, "gateway.log");
+    setLogFile(logFile);
+    try {
+      const fixture = appFixture();
+      closeables.push(fixture.runtime);
+      const { client, transport } = await connect(fixture.app, answerToken);
+      closeables.push(client, transport);
+      const ask = (requestId: string) =>
+        client.callTool({
+          name: "ask_omnesis",
+          arguments: { question: "What is the fictional answer?", requestId },
+        });
+
+      const cancelled = new Error("the fictional caller left");
+      cancelled.name = "AbortError";
+      fixture.recordEgress.mockRejectedValueOnce(cancelled);
+      expect((await ask("log-cancelled")).isError).toBe(true);
+      expect(existsSync(logFile) ? readFileSync(logFile, "utf8") : "").not.toContain(
+        "Answer over MCP failed",
+      );
+
+      // A message of several lines, one of them shaped like a stack frame.
+      fixture.recordEgress.mockRejectedValueOnce(
+        new TypeError("bad row\n    at a private place:10:30"),
+      );
+      const failed = await ask("log-unexpected");
+      expect(failed.isError).toBe(true);
+      expect(JSON.stringify(failed)).not.toContain("a private place");
+      const logged = readFileSync(logFile, "utf8");
+      expect(logged).toMatch(/Answer over MCP failed: TypeError at .*mcp-streamable\.test\.ts/);
+      expect(logged).not.toContain("bad row");
+      expect(logged).not.toContain("a private place");
+    } finally {
+      setLogFile(null);
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("does not release a pending task receipt when authority changed", async () => {
