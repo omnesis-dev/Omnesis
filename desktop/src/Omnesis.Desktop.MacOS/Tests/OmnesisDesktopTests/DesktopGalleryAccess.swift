@@ -119,11 +119,22 @@ enum DesktopGalleryAccess {
         #"{"id":"\#(id)","clientName":"\#(client)","createdAt":\#(millis(-60)),"expiresAt":\#(millis(530))}"#
     }
 
-    static func authorization(_ client: String = "claude-code", origin: String = "http://localhost:4100") -> PortalFixture.Reply {
+    /// What a library that lets the owner choose suggests, about "Desk helper" at the level "Everyday" when it knows it.
+    nonisolated static func proposal(_ recommended: String, matches: Bool = true) -> String {
+        let grant = #"{"id":"c1","name":"Desk helper","revision":1,"rules":\#(rules()),"credentials":[],"expiresAt":null,"revokedAt":null}"#
+        let match = #"{"connectionId":"c1","connectionName":"Desk helper","matchedBy":"client","levelId":"everyday","grant":\#(grant)}"#
+        return #","connection":{"defaultName":"Claude Code","defaultLevelName":"Claude Code","recommended":"\#(recommended)","#
+            + #""match":\#(matches ? match : "null")}"#
+    }
+
+    static func authorization(
+        _ client: String = "claude-code", origin: String = "http://localhost:4100", requiresAnswer: Bool = false, proposal: String = ""
+    )
+        -> PortalFixture.Reply {
         .json(#"""
         {"request":{"id":"request-1","approvalId":"approval-1","status":"pending","clientId":"client-1","clientName":"\#(client)",
           "redirectOrigin":"\#(origin)","resource":"\#(address)/mcp","scope":"mcp:access","expiresAt":\#(millis(530)),
-          "requiresAnswer":false,"userCode":"KQ7M-0O1I"}}
+          "requiresAnswer":\#(requiresAnswer),"userCode":"KQ7M-0O1I"}\#(proposal)}
         """#)
     }
 

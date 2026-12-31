@@ -20,6 +20,8 @@ struct DesktopRadioChoice<Value: Hashable>: Identifiable {
     let value: Value
     let title: String
     var detail: String?
+    /// Off for a choice shown only to say why it cannot be made.
+    var available = true
 
     var id: Value {
         value
@@ -34,6 +36,13 @@ struct DesktopRadioGroup<Value: Hashable>: View {
     let choices: [DesktopRadioChoice<Value>]
     @Environment(\.isEnabled) private var enabled
 
+    /// The selection as assistive tools change it, which leaves the choices that cannot be made alone.
+    private var offered: Binding<Value> {
+        Binding { selection } set: { value in
+            if choices.contains(where: { $0.value == value && $0.available }) { selection = value }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
             ForEach(choices) { choice in
@@ -41,7 +50,7 @@ struct DesktopRadioGroup<Value: Hashable>: View {
                     DesktopRadioMark(selected: choice.value == selection)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(choice.title).font(DesktopDesignTokens.Typography.body)
-                            .foregroundStyle(enabled ? DesktopTheme.ink : DesktopTheme.muted)
+                            .foregroundStyle(enabled && choice.available ? DesktopTheme.ink : DesktopTheme.muted)
                         if let detail = choice.detail {
                             Text(detail).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         }
@@ -49,15 +58,15 @@ struct DesktopRadioGroup<Value: Hashable>: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { selection = choice.value }
+                .onTapGesture { offered.wrappedValue = choice.value }
             }
         }
         .focusable(interactions: .activate)
         .onMoveCommand { direction in
-            selection = Self.moved(selection, direction, among: choices.map(\.value))
+            selection = Self.moved(selection, direction, among: choices.filter(\.available).map(\.value))
         }
         .accessibilityRepresentation {
-            Picker(title, selection: $selection) {
+            Picker(title, selection: offered) {
                 ForEach(choices) { choice in
                     Text([choice.title, choice.detail].compactMap(\.self).joined(separator: "\n")).tag(choice.value)
                 }
