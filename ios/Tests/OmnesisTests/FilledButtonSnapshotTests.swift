@@ -26,7 +26,7 @@ extension PreviewSnapshotTests {
         ("Task pill", AnyView(Button {} label: { label }.buttonStyle(TaskPillButtonStyle(prominent: true)))),
     ]
 
-    func testTextOnFilledColorsIsReadable() {
+    private func assertTextOnFilledColorsIsReadable() {
         for scheme in [UIUserInterfaceStyle.light, .dark] {
             for fill in [Theme.accent, Theme.success, Theme.danger, Theme.warning] {
                 XCTAssertGreaterThanOrEqual(contrast(channels(Theme.onAccent, scheme), channels(fill, scheme)), 4.5)
@@ -35,18 +35,21 @@ extension PreviewSnapshotTests {
         XCTAssertEqual(channels(Theme.onAccent, .light), [1, 1, 1])
     }
 
-    /// Reads the drawn pixels, so a style that ignores the label's colour fails too.
-    func testFilledButtonLabelsAreReadableInDark() throws {
+    /// Reads the drawn pixels, so a style that ignores the label's colour, or takes the page's, fails too.
+    private func assertFilledButtonLabelsAreReadable() throws {
         for (name, button) in Self.styles {
-            let pixels = try pixelsInTheMiddle(of: button)
+            let onPage = button.foregroundStyle(Theme.textPrimary)
+            let pixels = try pixelsInTheMiddle(of: onPage, .dark)
             let fill = try XCTUnwrap(Dictionary(grouping: pixels) { $0 }.max { $0.value.count < $1.value.count }?.key)
             let best = pixels.map { contrast($0, fill) }.max() ?? 0
             XCTAssertGreaterThanOrEqual(best, 4.5, "\(name): the label on its fill")
+            let light = try pixelsInTheMiddle(of: onPage, .light)
+            XCTAssertTrue(light.contains { $0.allSatisfy { $0 > 0.98 } }, "\(name): white in the light theme")
         }
     }
 
     /// The system's own filled style writes white on every tint; `.prominent` stands in for it.
-    func testTheAppUsesItsOwnFilledStyle() throws {
+    private func assertTheAppUsesItsOwnFilledStyle() throws {
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         let sources = tests.appendingPathComponent("../../Sources/Omnesis").standardizedFileURL
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
@@ -61,7 +64,10 @@ extension PreviewSnapshotTests {
         XCTAssertGreaterThan(read, 100)
     }
 
-    func testFilledButtonStates() {
+    func testFilledButtonStates() throws {
+        assertTextOnFilledColorsIsReadable()
+        try assertFilledButtonLabelsAreReadable()
+        try assertTheAppUsesItsOwnFilledStyle()
         snapshot(
             VStack(spacing: Theme.Spacing.md) {
                 ForEach(Self.styles, id: \.name) { style in
@@ -70,7 +76,10 @@ extension PreviewSnapshotTests {
                         style.button.disabled(true)
                     }
                 }
-                Button {} label: { ProgressView().frame(maxWidth: .infinity) }.buttonStyle(.prominent).tint(Theme.accent)
+                Button {} label: { ProgressView().frame(maxWidth: .infinity) }
+                    .buttonStyle(.prominent)
+                    .tint(Theme.accent)
+                    .disabled(true)
                 Button {} label: { PhoneSetupBusyLabel(text: PhoneSetupBusyLabel.waitingForIOS) }
                     .buttonStyle(PhoneSetupPrimaryButtonStyle())
             }
@@ -82,10 +91,11 @@ extension PreviewSnapshotTests {
     }
 
     /// The colours of a region that lies wholly on the button, so the page behind it is never counted.
-    private func pixelsInTheMiddle(of button: some View) throws -> [[CGFloat]] {
+    private func pixelsInTheMiddle(of button: some View, _ style: UIUserInterfaceStyle) throws -> [[CGFloat]] {
         let size = CGSize(width: 240, height: 100)
-        let host = UIHostingController(rootView: button.frame(width: size.width, height: size.height).preferredColorScheme(.dark))
-        host.overrideUserInterfaceStyle = .dark
+        let page = button.frame(width: size.width, height: size.height).environment(\.colorScheme, style == .dark ? .dark : .light)
+        let host = UIHostingController(rootView: page)
+        host.overrideUserInterfaceStyle = style
         host.safeAreaRegions = []
         host.view.frame = CGRect(origin: .zero, size: size)
         host.view.layoutIfNeeded()

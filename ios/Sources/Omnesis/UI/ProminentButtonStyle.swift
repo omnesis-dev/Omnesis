@@ -21,17 +21,20 @@ extension PrimitiveButtonStyle where Self == ProminentButtonStyle {
     }
 }
 
-/// The light theme's white and the grey of a button that is off are the system's own.
+/// Writes its own colour, so a label never takes the text colour of the page around the button. The grey
+/// of a button that is off, and the light theme's spinner, are the system's own.
 private struct ProminentButtonLabel<Label: View>: View {
     let label: Label
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        if scheme == .dark, enabled {
+        if !enabled {
+            label
+        } else if scheme == .dark {
             label.foregroundStyle(Theme.onAccent).tint(Theme.onAccent)
         } else {
-            label
+            label.foregroundStyle(Theme.onAccent)
         }
     }
 }
