@@ -199,7 +199,7 @@ final class DesktopSourceFlow {
 
     /// Whether the form holds anything to change after a sign-in that stopped.
     var asksForDetails: Bool {
-        descriptor.params?.isEmpty == false || !addTimeSettings.isEmpty
+        !askedParams.isEmpty || !addTimeSettings.isEmpty
     }
 
     private var chosenSettings: [(setting: DesktopAddTimeSetting, value: String)] {
