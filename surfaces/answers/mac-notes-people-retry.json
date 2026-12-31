@@ -1,8 +1,0 @@
-{
-  "journeys": ["notes", "people"],
-  "notNeeded": {
-    "portal": "A note over 8,192 characters is refused before it is sent and notes are shown whole; People, the rest of a list and a person that did not load offer Try again, and a person who is gone is said to be.",
-    "phones": "Editing a note stops at 8,192 characters, a note opens on a page of its own, and People and a person that did not load offer Try again.",
-    "linux-windows": "Already count a long note before it is sent, open it with Show More, and offer Try Again where People, the rest of it or a person did not load."
-  }
-}

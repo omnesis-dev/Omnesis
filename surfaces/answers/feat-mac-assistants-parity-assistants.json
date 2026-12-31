@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "portal": "They already choose an existing level for a new assistant, review a changed level, say when an assistant joined, warn when privacy checks fail and list its watches where Watches are on; the Mac app was the one without.",
-    "phones": "They already choose an existing level for a new assistant, review a changed level, say when an assistant joined, warn when privacy checks fail and list its watches where Watches are on; the Mac app was the one without.",
-    "linux-windows": "They already choose an existing level for a new assistant, review a changed level, say when an assistant joined, warn when privacy checks fail and list its watches where Watches are on; the Mac app was the one without."
-  }
-}

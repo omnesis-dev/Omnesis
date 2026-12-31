@@ -1,8 +1,0 @@
-{
-  "journeys": ["people"],
-  "notNeeded": {
-    "portal": "Only the reading of who is on each search result changed, for lists longer than one request takes. The portal and the Android app ask in batches of 200 too, and the desktop apps do not show people on results.",
-    "android": "Only the reading of who is on each search result changed, for lists longer than one request takes. The portal and the Android app ask in batches of 200 too, and the desktop apps do not show people on results.",
-    "desktop": "Only the reading of who is on each search result changed, for lists longer than one request takes. The portal and the Android app ask in batches of 200 too, and the desktop apps do not show people on results."
-  }
-}
