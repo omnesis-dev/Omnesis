@@ -90,6 +90,7 @@ struct DesktopAuditView: View {
     @State private var openedSession: DirectAuditSessionSummary?
     @State private var openedReview: PrivacySubscriptionApprovalSummary?
     @State private var openedHeld: PrivacyApprovalSummary?
+    @State private var openedWatch: DesktopWatchSummary?
     /// Older pages are kept while they are shown, so the page stops refreshing by itself.
     @State private var lookingBack = false
     @State private var reviewerTrouble = false
@@ -136,6 +137,7 @@ struct DesktopAuditView: View {
         .desktopPage(item: $openedHeld, onDismiss: { refresh(reset: false) }) { approval in
             DesktopHeldAnswerView(approval: approval).environment(store)
         }
+        .desktopPage(item: $openedWatch, onDismiss: { refresh(reset: false) }) { DesktopWatchView(watch: $0).environment(store) }
         .task(id: store.apiContextEpoch) {
             if let context = store.apiContext { await DesktopAssistantMarks.shared.load(context) }
         }
@@ -193,7 +195,8 @@ struct DesktopAuditView: View {
             }
         case .direct(let session): openedSession = session
         case .review(let approval): openedReview = approval
-        case .activity: break
+        case .activity(let item):
+            if let id = item.watchId { openedWatch = DesktopWatchSummary(id: id, title: item.watch?.label ?? "Watch") }
         }
     }
 
@@ -432,7 +435,8 @@ struct DesktopAuditEntryRow: View {
                 title: display.sentence,
                 detail: line([showsKind ? "Watch" : nil, display.detail]),
                 art: Self.art(for: entry.value),
-                status: DesktopAuditFeed.status(display.status)
+                status: DesktopAuditFeed.status(display.status),
+                action: item.watchId == nil ? nil : action
             ).accessibilityIdentifier("audit-activity-\(item.id)")
         }
     }

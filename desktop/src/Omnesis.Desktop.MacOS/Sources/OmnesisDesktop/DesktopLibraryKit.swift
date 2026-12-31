@@ -326,6 +326,8 @@ struct DesktopCopyButton: View {
     let value: String
     /// Reads the value out with the title, for a place that offers several.
     var speaksValue = false
+    /// Asks clipboard managers not to keep the value.
+    var secret = false
     @State private var copied = false
 
     var body: some View {
@@ -333,6 +335,7 @@ struct DesktopCopyButton: View {
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(value, forType: .string)
+            if secret { NSPasteboard.general.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")) }
             copied = true
             Task { try? await Task.sleep(for: .seconds(2))
                 copied = false

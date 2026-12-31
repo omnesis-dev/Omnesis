@@ -543,11 +543,12 @@ struct DesktopWatchText: View {
 }
 
 extension DesktopStepUpMessage {
-    /// What a watch page says when the passkey confirmation it needed did not happen.
-    static func watch(_ error: Error) -> String? {
+    /// What a watch page says when the passkey confirmation it needed did not happen. `action` is what needed it.
+    static func watch(_ error: Error, to action: String = "approve this") -> String? {
         switch error as? GatewayStepUpError {
-        case .cancelled?, .notConfirmed?: "Your passkey is needed to approve this. Try again to confirm it’s you."
-        case .unavailable?: "Your library’s security lock is on. Approve this from the computer that keeps your library."
+        case .cancelled?, .notConfirmed?: "Your passkey is needed to \(action). Try again to confirm it’s you."
+        case .unavailable?:
+            "Your library’s security lock is on. \(action.prefix(1).uppercased() + action.dropFirst()) from the computer that keeps your library."
         case .unexpectedResponse?, nil: nil
         }
     }

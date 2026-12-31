@@ -102,6 +102,7 @@ struct DesktopAssistantsView: View {
     @State private var openedConnection: AccessPendingRequest?
     @State private var openedWatch: DesktopWatchDecision?
     @State private var showingPolicies = false
+    @State private var showingWatches = false
     @State private var editingLevel: DesktopLevelSelection?
     @State private var renaming: DesktopAssistantEntry?
     @State private var newName = ""
@@ -127,6 +128,11 @@ struct DesktopAssistantsView: View {
                 Button("Privacy Policies", systemImage: "hand.raised") { showingPolicies = true }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("assistant-policies")
+                if store.approvals.features.watches {
+                    Button("Watches", systemImage: "eye") { showingWatches = true }
+                        .buttonStyle(DesktopButtonStyle())
+                        .accessibilityIdentifier("assistant-watches")
+                }
                 Button("Connect an Assistant", systemImage: "plus") { choosingAssistant = true }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .accessibilityIdentifier("assistant-connect")
@@ -144,6 +150,7 @@ struct DesktopAssistantsView: View {
             }.environment(store)
         }
         .desktopPage(isPresented: $showingPolicies) { DesktopPrivacyPoliciesView().environment(store) }
+        .desktopPage(isPresented: $showingWatches) { DesktopWatchesView().environment(store) }
         .desktopPage(item: $editing) { target in
             DesktopAssistantAccessView(
                 principalId: target.principalId, grantId: target.grantId,
