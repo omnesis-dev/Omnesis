@@ -36,7 +36,7 @@ import { readDesktopConnection, requestDesktopGateway } from "./gateway-access.j
 import { desktopKeyringLocked, unlockDesktopKeyring } from "./keyring-lock.js";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { startDesktopBackgroundDaemon, stopDesktopBackgroundDaemon } from "./background-start.js";
-import { DesktopNearbyHints } from "./nearby-hints.js";
+import { desktopTransportNearbyProvider } from "./nearby-lookup.js";
 import { prepareDesktopBackgroundHandoff } from "./background-rebind.js";
 import { discoverDesktopHomes } from "./discovery.js";
 import { enrollDesktopRole, type DesktopPairing } from "./enrollment.js";
@@ -222,7 +222,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
   removeInstall: removeDesktopInstall,
   startDaemon: startDesktopBackgroundDaemon,
   startTransport: async (profile) => {
-    const nearby = new DesktopNearbyHints(profile);
+    const nearby = desktopTransportNearbyProvider(profile);
     const { runRelayCommand } = await import("@omnesis/cloud-relay/runtime");
     const transport = await runRelayCommand(
       "client",

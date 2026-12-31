@@ -794,6 +794,7 @@ export {
 } from "./pairing-address.js";
 
 export { discoverGatewayViaMdns, type DiscoveredGateway } from "./mdns-discovery.js";
+export { findNearbyServices, type NearbyService } from "./nearby-services.js";
 
 export {
   extractUrls,
