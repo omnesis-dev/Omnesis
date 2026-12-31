@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { removeScratch } from "./assemble-runtime.mjs";
+import { removeScratch } from "../runtime/assemble-runtime.mjs";
 
 test("the build folder is removed", () => {
   const scratch = mkdtempSync(join(tmpdir(), "omnesis-assemble-"));
