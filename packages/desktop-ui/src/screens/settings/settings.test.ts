@@ -480,7 +480,7 @@ describe("performance", () => {
   it("saves a limit, then restarts when the owner agrees", async () => {
     withMemory();
     const { ui, commands } = await tests.open("memory");
-    expect(ui.get("memory-usage").props.title).toBe("Your library is using 2 GB");
+    expect(ui.get("memory-usage").props.title).toBe("Your library is using 1.9 GiB");
     expect(ui.text()).toContain("Omnesis sets what suits this computer");
     expect(ui.get("memory-library").props.selected).toBe("custom");
     expect(ui.get("memory-save").props.disabled).toBe(true);
