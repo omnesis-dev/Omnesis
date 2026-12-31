@@ -166,6 +166,26 @@ describe("the storage section", () => {
     expect(ui.find("storage-elsewhere")).toBeUndefined();
   });
 
+  it("names the largest sources and puts the rest in one part", async () => {
+    const accounts = ["post", "archive", "studio", "club", "school", "travel", "old", "spare"];
+    const largest = accounts.map((id, index) => ({
+      sourceId: `maildir:${id}`,
+      payloadBytes: 1000 - index * 100,
+      months: [],
+    }));
+    withStorage(answer({ logical: { sources: largest } }));
+    tests.library.on("GET", "/admin/sources", {
+      items: accounts.map((id) => ({ ...source, id: `maildir:${id}`, accountId: id })),
+    });
+    const { ui } = await tests.open("storage");
+    const segments = ui.get("storage-picture").props.segments as { id: string; value: number }[];
+    expect(segments.map(({ id, value }) => [id, value])).toEqual([
+      ...largest.slice(0, 6).map(({ sourceId, payloadBytes }) => [sourceId, payloadBytes]),
+      ["other-sources", 700],
+      ["everything-else", 4800],
+    ]);
+  });
+
   it("says clearly that the disk is another computer’s", async () => {
     withStorage();
     const { ui } = await tests.open("storage", joined);
