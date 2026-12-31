@@ -556,6 +556,7 @@ describe("Claude Code runtime against a scripted CLI", () => {
       const { runtime, records } = setup();
       const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
       let current = false;
+      const onDispatch = vi.fn();
       const refresh = vi.fn(async () => {
         await Promise.resolve();
         current = true;
@@ -571,7 +572,7 @@ describe("Claude Code runtime against a scripted CLI", () => {
                 systemPrompt: current ? "active instructions" : "stale",
                 userMessage: "fresh question",
               }),
-              guardStart: () => () => allowed,
+              guardStart: () => Object.assign(() => allowed, { onDispatch }),
             },
           }),
         ),
@@ -581,6 +582,7 @@ describe("Claude Code runtime against a scripted CLI", () => {
       expect(JSON.stringify(wire)).toContain("active instructions");
       expect(JSON.stringify(wire)).not.toMatch(/stale|dispatchContext|guardStart/);
       expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
+      expect(onDispatch).toHaveBeenCalledTimes(Number(allowed));
       expect(end(events).stopReason).toBe(allowed ? "end_turn" : "canceled");
     },
   );

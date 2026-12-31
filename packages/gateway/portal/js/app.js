@@ -892,7 +892,7 @@ function App() {
         <${RecordingRestoreReview} refreshKey=${`${route.view}:${route.tab ?? ""}`} />
         <${WaitingApprovals} attention=${attention} route=${route} />
         ${route.view === "document"
-          ? html`<${DocumentView} id=${route.id} itemId=${route.itemId} />`
+          ? html`<${DocumentView} id=${route.id} itemId=${route.itemId} brain=${experimental && lab.brain} />`
           : route.view === "document-access"
           ? html`<${DocumentAccessView} id=${route.id} />`
           : route.view === "people"

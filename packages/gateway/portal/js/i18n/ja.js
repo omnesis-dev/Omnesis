@@ -3,6 +3,7 @@
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
 import { brainRuns } from "./ja/brain-runs.js";
+import { brainInspection } from "./ja/brain-inspection.js";
 import { brainRecords } from "./ja/brain-records.js";
 import { shell } from "./ja/shell.js";
 import { sources } from "./ja/sources.js";
@@ -17,6 +18,7 @@ import { accessFlow } from "./ja/access-flow.js";
 export const ja = {
   ...brainRuns,
   ...brainRecords,
+  ...brainInspection,
   ...shell,
   "brain.index.title": "Brain の仕組み",
   "brain.index.evidence": "Brain は新しい情報を読み、過去の記録も調べられます。",

@@ -9,7 +9,7 @@ import { knowledgeTablePresent } from "./read-lookups.js";
 import { availableWiki } from "./orientation-index.js";
 import { knowledgeDocumentsReadable } from "./retrieval-fence.js";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
-import type { OrientationCandidate } from "./orientation-types.js";
+import type { OrientationCandidate, OrientationPreview } from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
 const DIRECTORY_LIMIT = 80;
@@ -23,6 +23,7 @@ interface MaintainedPage {
 interface OwnerPageFocus {
   query: string;
   displayed: readonly OrientationCandidate[];
+  preview?: OrientationPreview;
 }
 
 /**
@@ -153,6 +154,7 @@ export function ownerRouteLookup(db: Database.Database, check?: () => void) {
       if (!routes.length) return "";
       if (!focus) return heading + JSON.stringify(routes);
       const compact = compactRoutes(routes, focus);
+      if (focus.preview) focus.preview.directory = compact.map(([title, ref]) => ({ title, ref }));
       return compact.length ? heading + "Title, ref.\n" + JSON.stringify(compact) : "";
     },
   };

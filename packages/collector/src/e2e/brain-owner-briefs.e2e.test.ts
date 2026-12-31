@@ -17,6 +17,7 @@ import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledg
 import { saveKnowledgeNode } from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
 import { upsertDocuments } from "@omnesis/gateway/src/data/repositories/DocumentRepository.js";
+import { loginPortal, portalJson, type PortalSession } from "./mcp-oauth-helper.js";
 import {
   BrainBench,
   call,
@@ -26,6 +27,8 @@ import {
   waitFor,
   type ConversationContext,
 } from "./brain-bench/index.js";
+import type { BrainContextPreview } from "@omnesis/gateway/src/agent/brain-context-preview.js";
+import type { BrainTurnInspection } from "@omnesis/gateway/src/agent/brain-turn-inspection.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 
 compressCognitionCadences();
@@ -434,20 +437,135 @@ it("pauses a challenged deadline in the first-turn highlights without closing th
   });
 }, 120_000);
 
+async function create(title: string, date: string) {
+  const { task } = await bench.harness.gatewayJson<{ task: { id: string } }>("/tasks", {
+    method: "POST",
+    body: JSON.stringify({ title, deadline: { type: "by", date } }),
+  });
+  return task.id;
+}
+
+function update(id: string, body: Record<string, string>) {
+  return bench.harness.gatewayJson(`/tasks/${id}/actions`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+it("previews both local horizons and shows exactly the context dispatched for the waiting portal login", async () => {
+  const { gatewayUrl } = bench.harness;
+  const owner = await loginPortal(bench.harness);
+  const other = await loginPortal(bench.harness);
+  const timeZone = "Europe/Paris"; // Monday here, still Sunday in UTC.
+  const today = await create("Polish the brass type", monday);
+  const week = await create("Sort the linen paper", "2026-11-04");
+  const stop = new AbortController();
+  const path = "/admin/brain/inspection/chat-context";
+  const inspect = async <T>(method: "GET" | "POST", suffix: string) => {
+    const response = await fetch(gatewayUrl + path + suffix, {
+      method,
+      headers: { Cookie: owner.cookie, "X-Omnesis-CSRF": owner.csrfToken },
+      signal: AbortSignal.any([stop.signal, AbortSignal.timeout(60_000)]),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    return (await response.json()) as T;
+  };
+  const captures: Promise<BrainTurnInspection>[] = [];
+  try {
+    await bench.drainUntilQuiet({ includeUpcoming: false });
+    const start = bench.conversationCalls.length;
+    expect((await bench.harness.gatewayFetch(path)).status).toBe(403);
+    const preview = await waitFor("stable portal preview", async () => {
+      const result = await inspect<BrainContextPreview>(
+        "GET",
+        "?timeZone=" + encodeURIComponent(timeZone),
+      );
+      return result.status === "unavailable" ? null : result;
+    });
+    if (preview.status !== "ready") throw new Error(preview.status);
+    expect(preview).toMatchObject({ date: monday, timeZone });
+    expect(preview.today).toContainEqual(
+      expect.objectContaining({ text: "Polish the brass type", refs: ["loop:" + today] }),
+    );
+    expect(preview.week).toContainEqual(
+      expect.objectContaining({ text: "Sort the linen paper", refs: ["loop:" + week] }),
+    );
+    const { sessionId: id } = await portalJson<{ sessionId: string }>(
+      gatewayUrl,
+      owner,
+      "/agent/sessions",
+      { timeZone },
+    );
+    const submit = async (session: PortalSession, clientMessageId: string, text: string) => {
+      const base = `/agent/sessions/${id}`;
+      await portalJson(gatewayUrl, session, base + "/submissions", {
+        clientMessageId,
+        text,
+        mode: "queue",
+      });
+      return waitFor("portal submission " + clientMessageId, async () => {
+        const call = bench.conversationCalls
+          .slice(start)
+          .find((c) => c.context.message.includes(text));
+        if (!call) return null;
+        const { busy } = await portalJson<{ busy: boolean }>(
+          gatewayUrl,
+          session,
+          base + "/controls",
+        );
+        return busy ? null : call.context;
+      });
+    };
+    // Exactly one request can wait. The busy reply is an admission barrier
+    // whichever reaches the gateway first. No sleep or internal inspection API.
+    const arm = () => inspect<BrainTurnInspection>("POST", "/next");
+    captures.push(arm(), arm());
+    expect(await Promise.race(captures)).toEqual({ status: "busy" });
+    expect(bench.conversationCalls).toHaveLength(start);
+
+    // Even the same owner, token and conversation in a different login must
+    // not consume the request. That turn has deliberately different context.
+    const foreign = await submit(other, "foreign", greeting + "? Only use this message.");
+    expect(foreign.systemPrompt).not.toContain("## Brain highlights");
+    await bench.drainUntilQuiet({ includeUpcoming: false });
+    const question = greeting + "? A short lesson, please.";
+    const wire = await submit(owner, "mine", question);
+    const result = (await Promise.all(captures)).find((item) => item.status !== "busy");
+    if (result?.status !== "ready") throw new Error(result?.status ?? "Missing capture");
+    expect(result).toMatchObject({
+      timeZone,
+      omitted: false,
+      originals: { mode: "none", refs: [] },
+    });
+    expect(bench.conversationCalls).toHaveLength(start + 2);
+    const block = (kind: string) => result.sections.find((row) => row.kind === kind)?.text;
+    const highlights = block("highlights");
+    if (!highlights) throw new Error("The inspection omitted both task horizons");
+    const lines = (rows: typeof preview.today) =>
+      rows.map(({ when, status, text, refs }) => [when, status, text, ...refs]);
+    expect(JSON.parse(highlights.slice(highlights.lastIndexOf("\n") + 1))).toMatchObject({
+      zone: timeZone,
+      date: monday,
+      Today: lines(preview.today),
+      "This week": lines(preview.week),
+    });
+    expect(block("clock")).toContain(timeZone);
+    const view = [block("overview"), block("directory"), highlights].join("");
+    const tail = [block("profile"), view, block("clock")].filter(Boolean).join("\n\n");
+    expect(wire.systemPrompt.slice(-tail.length)).toBe(tail);
+    expect(wire.message).toBe([question, block("pages")].filter(Boolean).join("\n\n"));
+    expect(JSON.stringify(result)).not.toContain(greeting);
+  } finally {
+    stop.abort();
+    await Promise.allSettled(captures);
+    await update(today, { action: "complete" });
+    await update(week, { action: "complete" });
+  }
+}, 120_000);
+
 it("refreshes the same conversation on edit, local day and week, completion and Brain opt-out", async () => {
   const turnStart = bench.conversationCalls.length;
-  const create = async (title: string, date: string) => {
-    const { task } = await bench.harness.gatewayJson<{ task: { id: string } }>("/tasks", {
-      method: "POST",
-      body: JSON.stringify({ title, deadline: { type: "by", date } }),
-    });
-    return task.id;
-  };
-  const update = (id: string, body: Record<string, string>) =>
-    bench.harness.gatewayJson(`/tasks/${id}/actions`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
   const first = await create(draft, sunday);
   const next = await create(later, monday);
   await bench.drainUntilQuiet({ includeUpcoming: false });

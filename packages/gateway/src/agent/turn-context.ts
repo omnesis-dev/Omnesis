@@ -12,6 +12,7 @@ import type {
 import type { ReturningTurn } from "./returning-evidence.js";
 import type { OriginalFence } from "./returning-store.js";
 import type { LabEnabled } from "./lab-tools.js";
+import type { TurnInspection } from "./brain-turn-inspection.js";
 import type { DispatchGuard, SendOptions, ToolCaller } from "@omnesis/agent";
 
 const log = createLogger("gateway").child("agent:turn-context");
@@ -143,7 +144,7 @@ export interface TurnContextReads {
 
 // Standalone hosts without a store have no generation. A gateway whose
 // privacy state cannot be checked still answers without optional context.
-function erasureGeneration(reads: TurnContextReads): number {
+export function erasureGeneration(reads: TurnContextReads): number {
   try {
     return reads.contextErasureGeneration?.() ?? 0;
   } catch {
@@ -151,16 +152,41 @@ function erasureGeneration(reads: TurnContextReads): number {
   }
 }
 
+export function turnDeadline(signal: AbortSignal) {
+  const timeout = new AbortController();
+  const stop = AbortSignal.any([signal, timeout.signal]);
+  const expired = new Promise<undefined>((resolve) => {
+    stop.addEventListener("abort", () => resolve(undefined), { once: true });
+  });
+  const timer = setTimeout(() => timeout.abort(), TURN_CONTEXT_MS);
+  return { stop, expired, clear: () => clearTimeout(timer) };
+}
+
 /** Return a getter so a pending profile, hint or separate note cannot outlive
  * our check. A retry is for ordinary writes only, never for a privacy change. */
-async function prepareOrientation(
+export async function prepareOrientation(
   source: OwnerOrientation,
-  request: OwnerOrientationRequest,
+  {
+    clock,
+    timeZone,
+    ...options
+  }: Pick<OwnerOrientationRequest, "query" | "tasks" | "preview" | "proposeExcerpts"> & {
+    clock?: () => number;
+    timeZone?: string;
+  },
   signal: AbortSignal,
   lifetime: AbortSignal,
   brain: boolean,
   allowed: () => boolean,
 ) {
+  const { rootMaxChars, excludedSources } = source.settings();
+  const request: OwnerOrientationRequest = {
+    ...options,
+    now: (clock ?? Date.now)(),
+    timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
+    rootMaxChars,
+    excludedSources: [...excludedSources],
+  };
   const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: request.timeZone });
   const day = calendar.format(request.now);
   const permitted = () => {
@@ -222,7 +248,8 @@ async function prepareOrientation(
       // read. Sampling it later could miss a change before the first send.
       const dispatch = section ? dispatchStamp(source) : undefined;
       if (version !== source.dataVersion()) continue;
-      if (section)
+      // An empty, stable preview is distinct from a canceled or failed read.
+      if (section || (request.preview && section === ""))
         return {
           version,
           dispatch,
@@ -311,8 +338,10 @@ export function prepareTurnContext(
   enabled: LabEnabled = () => false,
   timeZone?: string,
   returning?: ReturningTurn,
+  inspection?: TurnInspection,
 ): SendOptions["prepareContext"] {
   const owner = caller?.kind === "operator";
+  const observe = owner ? inspection : undefined;
   const profile = owner ? reads.profileSection : undefined;
   const pages = reads.namedPagesNote;
   const clock = owner ? reads.ownerClock : undefined;
@@ -325,27 +354,27 @@ export function prepareTurnContext(
     if (generation < 0 || omit)
       return {
         omitSessionSection: true,
-        guardStart() {
+        guardStart(scope) {
           const tasks = enabled("tasks"),
             brain = enabled("brain");
-          return () =>
+          const guard: DispatchGuard = () =>
             !signal.aborted &&
             tasks === enabled("tasks") &&
             brain === enabled("brain") &&
             generation === erasureGeneration(reads);
+          if (!scope && generation >= 0) observe?.bind(guard);
+          return guard;
         },
         get systemPromptSection() {
-          return clock ? renderCallerZoneBlock(timeZone, new Date(clock())) : "";
+          const asOf = (clock ?? Date.now)();
+          const section = clock ? renderCallerZoneBlock(timeZone, new Date(asOf)) : "";
+          observe?.system({ asOf, clock: section, omitted: omit });
+          return section;
         },
       };
     let withheld = false;
     const current = () => !withheld && !signal.aborted && generation === erasureGeneration(reads);
-    const timeout = new AbortController();
-    const stop = AbortSignal.any([signal, timeout.signal]);
-    const expired = new Promise<undefined>((resolve) => {
-      stop.addEventListener("abort", () => resolve(undefined), { once: true });
-    });
-    const timer = setTimeout(() => timeout.abort(), TURN_CONTEXT_MS);
+    const { stop, expired, clear } = turnDeadline(signal);
     const read = async <T>(run: () => T | Promise<T>) => {
       try {
         return await Promise.race([run(), expired]);
@@ -364,25 +393,22 @@ export function prepareTurnContext(
       // admission deadline, then use the turn's own signal for delivery.
       const overviewRead =
         orientation && (brain || orientation.retained)
-          ? read(() => {
-              const { rootMaxChars, excludedSources } = orientation.settings();
-              return prepareOrientation(
+          ? read(() =>
+              prepareOrientation(
                 orientation,
                 {
                   query,
                   tasks,
                   ...(brain && turn && returning ? { proposeExcerpts: true } : {}),
-                  now: (clock ?? Date.now)(),
-                  timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
-                  rootMaxChars,
-                  excludedSources: [...excludedSources],
+                  clock,
+                  timeZone,
                 },
                 stop,
                 signal,
                 brain,
                 () => current() && brain === enabled("brain") && tasks === enabled("tasks"),
-              );
-            })
+              ),
+            )
           : undefined;
       const section = (load: SectionRead, allowed = current) =>
         read(() =>
@@ -459,9 +485,13 @@ export function prepareTurnContext(
         }
       };
       const renderSection = (now: number, view?: string, profile?: string) => {
-        return [profile, view, clock ? renderCallerZoneBlock(timeZone, new Date(now)) : ""]
-          .filter(Boolean)
-          .join("\n\n");
+        const section = clock ? renderCallerZoneBlock(timeZone, new Date(now)) : "";
+        observe?.system({ asOf: now, view, profile, clock: section });
+        return [profile, view, section].filter(Boolean).join("\n\n");
+      };
+      const renderNote = (note = "") => {
+        observe?.pages(note);
+        return note;
       };
       return {
         sourcePassages: originals
@@ -471,6 +501,7 @@ export function prepareTurnContext(
                 overview?.excerpts && overview.read((clock ?? Date.now)())
                   ? overview.excerpts
                   : undefined,
+                !!observe,
               );
             }
           : undefined,
@@ -511,6 +542,7 @@ export function prepareTurnContext(
             currentStamp() === admitted.stamp &&
             (!includeProfile || profileValid?.() === true) &&
             (!includeNote || noteValid?.() === true);
+          if (!scope) observe?.bind(guard);
           // An unrelated write may move the journal shared by the overview,
           // profile and page hint. Never renew inherited context, original
           // receipts or a missing stamp. Keep the original guard invalid.
@@ -532,7 +564,7 @@ export function prepareTurnContext(
               }
               return {
                 systemPromptSection: renderSection(now, view, profile),
-                modelNote: hint ?? "",
+                modelNote: renderNote(hint),
               };
             };
             guard.revalidate = async () => {
@@ -568,11 +600,11 @@ export function prepareTurnContext(
           return renderSection(now, overview?.read(now), facts?.read());
         },
         get modelNote() {
-          return modelNote?.read() ?? "";
+          return renderNote(modelNote?.read());
         },
       };
     } finally {
-      clearTimeout(timer);
+      clear();
     }
   };
 }

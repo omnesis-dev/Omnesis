@@ -36,6 +36,7 @@ import { z } from "zod";
 
 import { UNATTRIBUTED_CALLER } from "@omnesis/agent";
 import { scope } from "../scope.js";
+import { inspectionSession } from "../inspection-session.js";
 import { validateJson } from "../validate.js";
 import { answerBody, briefItemReactionBody } from "../schemas/index.js";
 import {
@@ -907,12 +908,14 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     validateJson(submissionInputSchema),
     async (c) => {
       try {
+        const caller = toolCallerOf(c);
         return c.json(
           await requireService().submitMessage(
             callerOf(c),
             c.req.param("id"),
             c.req.valid("json"),
-            toolCallerOf(c),
+            caller,
+            caller.kind === "operator" ? inspectionSession(c.get("auth")) : undefined,
           ),
           202,
         );

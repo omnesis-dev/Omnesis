@@ -407,6 +407,8 @@ export function startLlmRequest(
  * but serializing, logging JSON or compacting a transcript cannot copy it. */
 export const dispatchContext = Symbol("dispatchContext");
 
+type OriginalReason = "prior_citations" | "current_highlights";
+
 /** Synchronous permission for the exact request about to leave the host.
  * Before the first fetch only, the owner may be able to prove that a newer
  * database snapshot supports the identical serialized context. */
@@ -416,6 +418,14 @@ export interface DispatchGuard {
    * into this request. A later comparison can never add an omitted one. */
   readSections?: (mode?: "compare") => { systemPromptSection: string; modelNote: string };
   revalidate?: () => Promise<(() => boolean) | undefined>;
+  /** Host only. The first admitted generation can report which optional
+   * source block it actually bound, without disclosing the bodies. */
+  onDispatch?: (originals?: {
+    mode: "appended" | "replaced";
+    characters: number;
+    reason?: OriginalReason;
+    refs?: string[];
+  }) => void;
 }
 
 /** Host-only. Reading a candidate for a token count never grants a citation. */
@@ -426,8 +436,30 @@ export type SourcePassages = () =>
        * withhold the passage and the delivery receipt together. */
       replaces?: string;
       confirm: () => void;
+      inspection?: () => { reason: OriginalReason; refs: string[] } | undefined;
     }
   | undefined;
+
+/** Independent of receipt confirmation. An optional observer can neither
+ * prevent the send nor change its outcome, even if the observer fails. */
+export function notifyDispatch(guard?: DispatchGuard, packet?: ReturnType<SourcePassages>): void {
+  if (!guard?.onDispatch) return;
+  try {
+    const inspection = packet?.inspection?.();
+    guard.onDispatch(
+      packet
+        ? {
+            mode: packet.replaces ? "replaced" : "appended",
+            characters: packet.section.length,
+            reason: inspection?.reason,
+            refs: inspection?.refs,
+          }
+        : undefined,
+    );
+  } catch {
+    // Neither content nor observation errors belong in diagnostics.
+  }
+}
 
 export interface TurnInput {
   sessionId: string;
@@ -551,6 +583,7 @@ export interface TurnInput {
 export function guardedTransport(
   allowed?: DispatchGuard,
   sameInput?: () => boolean,
+  dispatched?: () => void,
 ): typeof fetch | undefined {
   if (!allowed) return;
   let guard = allowed;
@@ -573,7 +606,9 @@ export function guardedTransport(
         throw new Error("Request context changed before dispatch.");
       guard = renewed;
     }
-    return fetch(url, init);
+    const response = fetch(url, init);
+    if (unsent && !init?.signal?.aborted) dispatched?.();
+    return response;
   };
 }
 

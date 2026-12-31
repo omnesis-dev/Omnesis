@@ -50,6 +50,7 @@ import {
 import {
   childEventHooks,
   dispatchContext,
+  notifyDispatch,
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   summarizeToolArgs,
@@ -600,6 +601,7 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
             },
             parent_tool_use_id: null,
           });
+          notifyDispatch(allowed);
         }
       } catch (err) {
         turn.fail(claudeCodeErrorCode(conciseError(err)), friendlyClaudeCodeError(err));

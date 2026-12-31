@@ -80,6 +80,19 @@ async function show(id: string) {
   await settleReads();
 }
 
+test("only offers the Brain trace when enabled, for an original document", async () => {
+  api.getDocument.mockResolvedValue(documentRow("review-source"));
+  const trace = () => host.querySelector('a[href*="/debug/brain/questions/"]');
+  await show("review-source");
+  expect(trace()).toBeNull();
+  await act(async () => render(h(DocumentView, { id:"review-source",brain:true }),host));
+  expect(trace()?.getAttribute("href")).toBe("/portal/debug/brain/questions/source%3Areview-source");
+  api.getDocument.mockResolvedValue({...documentRow("derived"),internal:true});
+  await act(async () => render(h(DocumentView, { id:"derived",brain:true }),host));
+  await settleReads();
+  expect(trace()).toBeNull();
+});
+
 test("retry reloads all document reads at the same route after failure", async () => {
   api.getDocument
     .mockRejectedValueOnce(Object.assign(new Error("Service unavailable"), { status: 503 }))

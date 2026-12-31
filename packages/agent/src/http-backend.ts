@@ -417,6 +417,7 @@ export class HttpChatBackend implements ChatBackend {
               return current.systemPrompt === systemPrompt && current.userMessage === userMessage;
             }
           : undefined,
+        passages.observer(guard),
       );
     };
 

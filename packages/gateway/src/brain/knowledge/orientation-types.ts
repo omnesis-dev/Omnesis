@@ -26,6 +26,45 @@ export interface OwnerOrientationRequest {
   retainedOnly?: boolean;
   /** An eligible owner transport can validate exact bodies on the document port. */
   proposeExcerpts?: boolean;
+  /** Owner diagnostics only. Collect the final displayed fields of a neutral turn. */
+  preview?: true;
+}
+
+interface DisplayedHighlight {
+  when: string;
+  status: string;
+  text: string;
+  refs: string[];
+}
+
+export interface DisplayedOverview {
+  ref?: string;
+  revision?: number;
+  text?: string;
+  unchecked?: true;
+  partial?: true;
+  topic?: string;
+  observations?: {
+    text: string;
+    topic?: string;
+    attribution?: string;
+    validFrom?: number;
+    validUntil?: number;
+  }[];
+  relatedPages?: { ref: string; title: string; observationNumbers?: number[] }[];
+}
+
+/** Only what survived the final prompt budget. Never include the ranking
+ * inputs, omitted pages, proposal metadata or source contents here. */
+export interface OrientationPreview {
+  asOf: number;
+  date: string;
+  timeZone: string;
+  overview: DisplayedOverview | null;
+  directory: { title: string; ref: string }[];
+  today: DisplayedHighlight[];
+  week: DisplayedHighlight[];
+  timing: string[];
 }
 
 /** Half-open calendar intervals in the caller's time zone. */
@@ -71,6 +110,7 @@ export interface HighlightCandidate {
   alternativeId?: string;
 }
 export interface HighlightContext {
+  preview?: OrientationPreview;
   /** Several appointments match the named title, even if none can be opened. */
   ambiguousBooking?: boolean;
   /** Exclusive expiry of a displayed assertion. Not part of the prompt. */

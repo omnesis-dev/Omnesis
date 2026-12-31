@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { dispatchContext, type SourcePassages, type TurnInput } from "./backend.js";
+import {
+  dispatchContext,
+  notifyDispatch,
+  type DispatchGuard,
+  type SourcePassages,
+  type TurnInput,
+} from "./backend.js";
 
 /** One transport turn. A count may measure the text, but only the final
  * generation attempt can stage a receipt. Later tool rounds can replay the
@@ -18,6 +24,14 @@ export class SourcePassageDelivery {
 
   get enabled(): boolean {
     return !!this.read;
+  }
+
+  /** Pair the exact generation binding with its own transport. Counts,
+   * comparisons and later attempts cannot replace this packet. */
+  observer(guard?: DispatchGuard): (() => void) | undefined {
+    if (!guard?.onDispatch) return;
+    const packet = this.pending;
+    return () => notifyDispatch(guard, packet);
   }
 
   bind(prompt: string, purpose: "count" | "compare" | "generate"): string {

@@ -524,6 +524,9 @@ describe("HttpChatBackend", () => {
       let checked = false;
       let compared = false;
       let current = true;
+      const onDispatch = vi.fn(() => {
+        throw new Error("Observer failure");
+      });
       const revalidate = vi.fn(async () => {
         // Model an in-flight reader, including an abort before it returns.
         await Promise.resolve();
@@ -547,7 +550,7 @@ describe("HttpChatBackend", () => {
                     checked && change === "edited note" ? "revised question" : "question",
                 };
               },
-              guardStart: () => Object.assign(() => false, { revalidate }),
+              guardStart: () => Object.assign(() => false, { revalidate, onDispatch }),
             },
           }),
           controller.signal,
@@ -555,6 +558,7 @@ describe("HttpChatBackend", () => {
       );
       expect(revalidate).toHaveBeenCalledTimes(1);
       expect(wire).toHaveBeenCalledTimes(change === "same" ? 1 : 0);
+      expect(onDispatch).toHaveBeenCalledTimes(change === "same" ? 1 : 0);
       if (change === "same") {
         expect(compared).toBe(true);
         expect(wire.mock.calls[0]![1]?.body).toContain("private schedule");

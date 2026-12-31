@@ -177,6 +177,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     async (mode) => {
       const measured = vi.fn();
       const generated = vi.fn();
+      const onDispatch = vi.fn();
       const controller = new AbortController();
       const terminal =
         mode === "incomplete"
@@ -198,12 +199,14 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       const input = baseInput({
         caller: { kind: "operator" },
         [dispatchContext]: {
+          guardStart: () => Object.assign(() => true, { onDispatch }),
           read: () => ({ systemPrompt: "base", userMessage: "question" }),
           sourcePassages: () => {
             if (!wire.mock.calls.length) return { section: "previous", confirm: measured };
             if (mode === "omitted") return;
             return {
               section: "current",
+              inspection: () => ({ reason: "prior_citations", refs: ["source:record"] }),
               confirm: wire.mock.calls.length === 1 ? measured : generated,
             };
           },
@@ -222,7 +225,20 @@ describe("OpenAIResponsesBackend.runTurn", () => {
         current,
         current,
       ]);
-      expect(JSON.stringify(requests)).not.toMatch(/sourcePassages|confirm|dispatchContext/);
+      expect(JSON.stringify(requests)).not.toMatch(
+        /sourcePassages|confirm|dispatchContext|source:record|prior_citations|onDispatch/,
+      );
+      expect(onDispatch).toHaveBeenCalledTimes(1);
+      expect(onDispatch).toHaveBeenCalledWith(
+        mode === "omitted"
+          ? undefined
+          : {
+              mode: "appended",
+              characters: "current".length,
+              reason: "prior_citations",
+              refs: ["source:record"],
+            },
+      );
       expect(measured).not.toHaveBeenCalled();
       expect(generated).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
     },

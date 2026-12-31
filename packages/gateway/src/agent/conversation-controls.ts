@@ -232,6 +232,8 @@ export class ConversationControls {
       admit?: () => boolean;
       answerPendingClarification?: boolean;
       accepted?: (submissionId: string) => void;
+      /** Notify the caller inside the lock, after durability and before start. */
+      receipt?: (kind: "new" | "retry") => void;
       appendToPending?: ReadonlySet<string>;
     } = {},
   ): Promise<ConversationControlsSnapshot & { submission: ConversationSubmission }> {
@@ -255,6 +257,7 @@ export class ConversationControls {
           );
         }
         options.accepted?.(prior.id);
+        options.receipt?.("retry");
         return structuredClone(prior);
       }
       if (input.clarificationId && state.pendingClarification?.id !== input.clarificationId) {
@@ -337,6 +340,7 @@ export class ConversationControls {
       this.revisions.set(state, (this.revisions.get(state) ?? 0) + 1);
       // Acceptance is durable before cancellation; a lost HTTP response is safely retryable.
       if (input.mode === "interrupt") this.host.cancel(id);
+      options.receipt?.("new");
       return structuredClone(next);
     });
     this.kick(id);

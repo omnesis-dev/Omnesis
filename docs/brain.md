@@ -2871,7 +2871,7 @@ on.
 
 ## Watching it
 
-- **Portal → Cognition** — lane states, budget, spend by mechanism, open loops,
+- **Portal → Debug → Brain** — lane states, budget, spend by mechanism, open loops,
   observations, and the run queue.
 - **Portal → Debug → Background jobs** — every periodic task, when it last ran.
 - **`omnesis brain runs`** — the queue, newest first. `omnesis brain run <id>`
@@ -2880,8 +2880,91 @@ on.
 - **`omnesis brain decisions`** — source-associated maintenance and other agent
   decisions, with their actual batch transcripts.
 
-The Debug workspace groups the brain under Cognition: Library, Agent runs,
-Maintenance and Discovery. Existing deep links stay valid. Library includes
+### Inspecting what chat can see
+
+With the Brain enabled, open **Debug → Brain** in the owner portal. Older
+Cognition links still work. The new inspection views require the current
+owner session. Reading them does not start a model run, edit the wiki or
+change which records the Brain reviews.
+
+- **Chat context → New chat** shows the selection for an empty question in
+  the browser’s time zone. It uses the interactive reader, including its
+  time, evidence and size limits. Follow Today and This week to the originals
+  and loops, or open Current context and its related pages. A directory entry
+  supplies a title and link. The page body costs a read. This preview leaves
+  out the profile and conversation-specific material.
+- **Inspect a turn** waits for the next ordinary text submission in Ask
+  from the same portal login. Start the wait first, then use **Open Ask in
+  a new tab** and send one message. The first model request can have different
+  highlights from the preview. The result shows the actual dynamic blocks
+  that were present, including profile, overview, directory, highlights,
+  clock and page guidance where applicable. An original opened from a recent
+  citation or highlight has a link and character count. The panel says
+  whether the originals replaced the highlights or were added to them.
+  This confirms what Omnesis prepared for dispatch. It cannot tell you
+  whether the provider completed the call or used a particular fact.
+- The inspector omits document bodies, fixed instructions, tool definitions
+  and conversation history. Only the first dispatch is in scope. A single
+  wait lasts up to two minutes. The portal clears the displayed result
+  after two minutes, on **Clear result**, or when leaving the view.
+  There is no inspection archive. Other logins, integrations, voice and
+  research sessions cannot supply the result. An ambiguous or unsupported
+  dispatch can leave the inspector without a snapshot.
+
+### Following a change from source to answer
+
+1. **Question index** lists the words stored for wiki pages, loops and
+   document and person notes. Select a word to find entries that share it.
+   **Open points** includes explicit questions and statements that might
+   still need a reply. For example, a booking can be accurately described
+   as provisional. This does not create a task. Common terms, pending index
+   work and filtered result windows are identified separately.
+2. **Matching records** opens the recorded link from a document to a claim.
+   Compare the input revision with the current wording and, when recorded,
+   the resulting revision. Follow either revision number to compare that
+   snapshot with its predecessor, even outside the latest 30 edits. If
+   that snapshot is unavailable, History says so. A match can trigger a
+   check. It cannot supply a verified answer by itself. A retired claim can
+   leave a historical outcome without a live claim link.
+3. To start at the other end, use **Brain review** on an original document,
+   or **Trace a document** in the index. Enter a document ID, a source
+   reference or a local document link. This checks the current version only.
+   Interpretation asks whether the content was examined on its own.
+   Organization considers its place in the library. Either phase can be
+   skipped independently. Follow the work, batch, transcript and affected
+   claims to see what the engine and the agent actually did. Missing receipts
+   may reflect visibility, version changes, retention or a bounded sample.
+   Absence cannot establish that the Brain ignored a document.
+4. **Library → Answer checks** separates last-save verification from current
+   support on wikis and the life overview. A change can suspend one claim
+   while leaving its neighbor usable. Open the matching record or **View
+   evidence** to investigate. Reload if the revision changes during paging.
+   **Advanced** shows retained review times, scheduling decisions and the
+   current revision’s unchanged-review count when available.
+5. **Background review** previews the ranked candidates for Current context
+   and the proposed comparisons for Noticing before its 48-hour repeat
+   check. Use the run link to inspect what really ran. A sampled chat turn
+   with search activity counts once even if it contains multiple searches.
+   A gap is an empty outcome or insufficient evidence. Mixed results count
+   toward the sample only. No question text is needed for those counts.
+   The panel also shows the daily budget, outstanding review work, reply
+   matching changes and unconfirmed morning brief deliveries.
+6. **Maintenance → Pending inputs** distinguishes inputs waiting for batches
+   from entries waiting to be indexed. **Coverage & retries** breaks down
+   review policy, grouping, incomplete searches, paused retries and the
+   conversion of earlier records. A document version can appear in both
+   interpretation and organization totals.
+
+These views are read-time snapshots. Refresh to see new work. The inspection
+routes require an authenticated owner portal session and a synchronizer
+token, return uncached results and recheck access before sending them.
+Index queries and document lookups use request bodies. The worker reads are
+bounded and can omit unavailable or out-of-scope evidence. No inspector
+replays a missing historical decision from today’s state.
+
+### Library, maintenance and runs
+
+Library includes
 wikis, loops, observations and annotations, with status filters and canonical details.
 Person and document notes identify their subject and link to its current profile
 or source document, including historical notes.

@@ -8,12 +8,16 @@ import { pendingRouteReview } from "./route-pages.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type { KnowledgeClaim, KnowledgeDependency } from "./types.js";
+import type { ReconciliationMatch } from "./world-routing.js";
 import type Database from "better-sqlite3";
+
+export type AnswerChallenge = Exclude<ReconciliationMatch["reason"], "possible_reply">;
 
 interface Lead {
   source_id: string;
   source_revision: string | null;
   revision: number | null;
+  reason: AnswerChallenge | null;
 }
 
 /** One answer snapshot. Leads can require a source check but never confer authority.
@@ -23,7 +27,7 @@ interface Lead {
 export function answerRouteGuard(
   db: Database.Database,
   offlineProjection?: ReturnType<typeof restoringRouteOutcomes>,
-  sourceInScope?: (id: string) => boolean,
+  sourceInScope?: (id: string) => boolean | "unknown",
 ) {
   const leads = knowledgeLookup<
     { node: string; claim: string; revision: number; limit: number },
@@ -32,7 +36,7 @@ export function answerRouteGuard(
     db,
     `
     ${routedSourcesSql("answer")}
-    SELECT s.id AS source_id,h.source_revision,coalesce(h.result_revision,h.node_revision) revision
+    SELECT s.id AS source_id,h.source_revision,h.reason,coalesce(h.result_revision,h.node_revision) revision
     FROM sources s
     LEFT JOIN documents d ON d.id=s.id
     LEFT JOIN knowledge_source_revisions r ON r.document_id=s.id
@@ -50,7 +54,7 @@ export function answerRouteGuard(
     claim: Pick<KnowledgeClaim, "id" | "nodeId" | "text" | "meaningRevision">,
     revision: number,
     supports: readonly Pick<KnowledgeDependency, "targetId" | "targetKind" | "inputVersion">[],
-    onChallenge?: () => void,
+    onChallenge?: (reason: AnswerChallenge, sourceId: string) => void,
   ): boolean => {
     const limit = Math.min(sourcesRemaining, 64);
     const rows = leads.all({ node: claim.nodeId, claim: claim.id, revision, limit: limit + 1 });
@@ -58,8 +62,12 @@ export function answerRouteGuard(
     if (rows.length > limit) return false;
     let live = 0;
     for (const row of rows) {
-      if (row.source_revision === null || row.revision === null) continue;
-      if (sourceInScope && !sourceInScope(row.source_id)) continue;
+      if (row.source_revision === null || row.revision === null || row.reason === null) continue;
+      const scope = sourceInScope?.(row.source_id);
+      // An inspector unable to read a large header cannot dismiss a live
+      // lead as out of scope. Withhold the proof and its explanation.
+      if (scope === "unknown") return false;
+      if (scope === false) continue;
       if (++live > 16) return false;
       if (
         supports.some(
@@ -75,7 +83,7 @@ export function answerRouteGuard(
       // A spent budget or unknown rewrite must withhold a proof without
       // telling the caller a later record actually challenges this statement.
       if (claim.meaningRevision <= row.revision) {
-        onChallenge?.();
+        onChallenge?.(row.reason, row.source_id);
         return false;
       }
       if (--historyRemaining < 0) return false;
@@ -103,7 +111,7 @@ export function answerRouteGuard(
           `SELECT ${routedStatementReplacedSql("bound")} AS changed`,
         )
         .get(claim.text, claim.id, claim.nodeId, row.revision);
-      if (prior?.changed === 0) onChallenge?.();
+      if (prior?.changed === 0) onChallenge?.(row.reason, row.source_id);
       if (!prior?.changed) return false;
     }
     return true;

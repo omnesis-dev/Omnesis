@@ -14,6 +14,11 @@ import {
   createDecisionPayloadTables,
   prepareDecisionPayloadErasureReader,
 } from "../brain/decision-payload.js";
+import { KNOWLEDGE_CONTEXT_READS } from "../brain/knowledge/context-reads.js";
+import { createOpenLoop } from "../brain/storage/open-loops.js";
+import { OPEN_LOOP_SOURCE_ID } from "../brain/open-loop-source/source-meta.js";
+import { PreemptBuffer } from "../scheduler/preempt.js";
+import { createFreshTestMemoryDatabase } from "../testing/fresh-database.js";
 import { AgentService } from "./service.js";
 import { buildSystemPrompt } from "./system-prompt.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
@@ -115,6 +120,158 @@ function orientationFixture() {
   };
   return { state, reads, read };
 }
+
+it("previews a neutral owner turn without a model, profile, page hint, receipts or retained fallback", async () => {
+  const db = createFreshTestMemoryDatabase();
+  try {
+    const { state, reads, read } = orientationFixture();
+    state.tasks = true;
+    createOpenLoop(
+      db,
+      {
+        id: "sample",
+        title: "Check the glaze",
+        description: "Only in the stored record",
+        confidence: 1,
+        importance: 0.8,
+        createdByRun: "fixture",
+        origin: "user",
+        deadline: "2031-03-08",
+      },
+      state.clock,
+    );
+    const schedule = vi.fn(async () => []);
+    const retained = vi.fn(async () => "retained");
+    const profileSection = vi.fn(async () => "profile");
+    const namedPagesNote = vi.fn(() => "pages");
+    reads.ownerOrientation!.schedule = schedule;
+    reads.ownerOrientation!.retained = retained;
+    read.mockImplementation(async (request) =>
+      KNOWLEDGE_CONTEXT_READS.knowledgeOwnerOrientation(db, request, new PreemptBuffer().share()),
+    );
+    const { service, inputs, events } = fixture(
+      { ...reads, profileSection, namedPagesNote },
+      true,
+      () => state.brain,
+      () => state.tasks,
+    );
+    const timeZone = "America/Los_Angeles";
+    const preview = () => service.previewBrainContext(timeZone, new AbortController().signal);
+    expect(await preview()).toEqual({
+      status: "ready",
+      asOf: state.clock,
+      timeZone,
+      date: "2031-03-08",
+      today: [
+        { when: "2031-03-08", status: "open, due", text: "Check the glaze", refs: ["loop:sample"] },
+      ],
+      week: [],
+      timing: [],
+      overview: null,
+      directory: [],
+    });
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(
+      {
+        query: "",
+        tasks: true,
+        now: state.clock,
+        timeZone,
+        rootMaxChars: state.rootMaxChars,
+        excludedSources: ["archive"],
+        schedule: [],
+        preview: true,
+      },
+      expect.any(AbortSignal),
+    );
+    state.tasks = false;
+    expect(await preview()).toEqual({ status: "empty" });
+    state.tasks = true;
+    state.excludedSources.push(OPEN_LOOP_SOURCE_ID);
+    expect(await preview()).toEqual({ status: "empty" });
+    state.brain = false;
+    expect(await preview()).toEqual({ status: "disabled" });
+    expect(
+      await fixture(reads, false, () => true).service.previewBrainContext(
+        timeZone,
+        new AbortController().signal,
+      ),
+    ).toEqual({ status: "disabled" });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(retained).not.toHaveBeenCalled();
+    expect(profileSection).not.toHaveBeenCalled();
+    expect(namedPagesNote).not.toHaveBeenCalled();
+    expect(inputs).toEqual([]);
+    expect(events).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+it.each(["day", "expiry", "erasure", "exclusion", "tasks", "Lab refresh", "error"] as const)(
+  "withholds the entire pending preview after a change to %s",
+  async (change) => {
+    const { state, reads, read } = orientationFixture();
+    const { service } = fixture(
+      reads,
+      true,
+      () => state.brain,
+      () => state.tasks,
+    );
+    const timeZone = "America/Los_Angeles";
+    read.mockImplementation(async ({ now }) => {
+      if (change === "error") throw new Error("private details");
+      if (change === "day") state.clock += 120_000;
+      if (change === "expiry") state.clock += 1;
+      if (change === "erasure") state.erasures++;
+      if (change === "exclusion") state.excludedSources.push("added");
+      if (change === "tasks") state.tasks = true;
+      if (change === "Lab refresh") await service.refreshLabFeatures();
+      return {
+        text: "private",
+        highlights: "",
+        candidates: [],
+        validUntil: change === "expiry" ? now + 1 : undefined,
+        preview: {
+          asOf: now,
+          timeZone,
+          date: "2031-03-08",
+          overview: { text: "private" },
+          directory: [],
+          today: [],
+          week: [],
+          timing: [],
+        },
+      };
+    });
+    expect(await service.previewBrainContext(timeZone, new AbortController().signal)).toEqual({
+      status: "unavailable",
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each(["abort", "timeout"])(
+  "stops an unresponsive schedule read on preview %s",
+  async (reason) => {
+    vi.useFakeTimers();
+    const { reads, read } = orientationFixture();
+    const started = Promise.withResolvers<AbortSignal>();
+    reads.ownerOrientation!.schedule = async (_, signal) => {
+      started.resolve(signal);
+      return new Promise<never>(() => {});
+    };
+    const { service } = fixture(reads, true, () => true);
+    const controller = new AbortController();
+    const result = service.previewBrainContext("UTC", controller.signal);
+    const signal = await started.promise;
+    if (reason === "abort") controller.abort();
+    else await vi.advanceTimersByTimeAsync(200);
+    expect(await result).toEqual({ status: "unavailable" });
+    expect(signal.aborted).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+  },
+);
 
 it("rechecks private context after a queued backend gains its slot, without another worker read", async () => {
   const { state, reads, read } = orientationFixture();

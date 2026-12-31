@@ -17,6 +17,7 @@ import {
   waitFor,
 } from "./brain-bench/index.js";
 import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
+import { loginPortal, portalJson, portalRequest } from "./mcp-oauth-helper.js";
 
 compressCognitionCadences();
 
@@ -144,7 +145,10 @@ function reasonFor(profile: Arrival) {
       ? "open_question"
       : "linked_evidence";
 }
-function startCanoeBench(profile: Arrival = "initial") {
+function startCanoeBench(
+  profile: Arrival = "initial",
+  beforeEdit?: () => Promise<void> | undefined,
+) {
   const correction = replacementFor(profile);
   const kitRequest = kitFor(profile);
   const revised = correction?.revised ?? claspAnswer;
@@ -366,6 +370,9 @@ function startCanoeBench(profile: Arrival = "initial") {
       knowledge: { soonDelay: "1s", routineDelay: "5s" },
     },
     behaviors: {
+      beforeReply(_id, turn) {
+        return turn.kind === "tool" && turn.name === "knowledge_edit" ? beforeEdit?.() : undefined;
+      },
       dynamic(ctx, steps) {
         const turn = maintain(ctx, steps);
         if (turn?.kind !== "tool" || turn.name !== "knowledge_discovery_complete") return turn;
@@ -494,10 +501,34 @@ function pageState(bench: BrainBench) {
     .get(page)!;
 }
 
+async function openInspection(bench: BrainBench) {
+  const { gatewayUrl } = bench.harness;
+  const portal = await loginPortal(bench.harness);
+  const path = "/admin/brain/inspection/";
+  // These reads require the portal's synchronizer token even on GET.
+  async function get(resource: string, status = 200): Promise<unknown> {
+    const response = await fetch(gatewayUrl + path + resource, {
+      headers: { Cookie: portal.cookie, "X-Omnesis-CSRF": portal.csrfToken },
+    });
+    expect(response.status, resource).toBe(status);
+    if (response.ok) expect(response.headers.get("Cache-Control")).toContain("no-store");
+    return response.json();
+  }
+  return {
+    index: (body: Record<string, string>) =>
+      portalJson(gatewayUrl, portal, path + "question-index", body),
+    record: (id: string) =>
+      portalRequest(gatewayUrl, portal, "POST", path + "record-inspection", { id }),
+    checks: (status = 200) => get(page + "/answer-checks", status),
+    review: () => get("review-preview"),
+  };
+}
+
 describe("page first", () => {
   let bench: BrainBench;
+  let editBarrier: Promise<void> | undefined;
   beforeAll(async () => {
-    bench = await startCanoeBench();
+    bench = await startCanoeBench("initial", () => editBarrier);
     await bench.pushAll([request, rehearsal, checklist]);
     await bench.drainUntilQuiet();
     await waitFor(
@@ -564,6 +595,32 @@ describe("page first", () => {
 
   it("reopens the right claim before filtering, retries a conflict and stops routing after exclusion", async () => {
     const before = pageState(bench);
+    const inspect = await openInspection(bench);
+    // The owner can find a page by its ticket even if the open question
+    // refers to another original and never mentions that ticket.
+    await expect
+      .poll(() => inspect.index({ view: "questions", q: "FRT-629" }), { timeout: 60_000 })
+      .toMatchObject({
+        items: [
+          {
+            id: page,
+            revision: before.revision,
+            state: "indexed",
+            matched: ["frt629"],
+            questions: [{ claimId: "clasps", cues: expect.arrayContaining(["clasps"]) }],
+            leads: [],
+          },
+        ],
+      });
+    expect(await inspect.checks()).toMatchObject({
+      revision: before.revision,
+      hasOpenQuestions: true,
+      checks: expect.arrayContaining([{ claimId: "clasps", result: "open_question" }]),
+    });
+    expect(await inspect.review()).toMatchObject({
+      root: { candidates: [{ id: page, title, kind: "wiki", revision: before.revision }] },
+      noticing: { repeatSuppression: "unknown" },
+    });
     async function notice(code: string, key: string, body: string) {
       const doc = email({ externalId: key, title: "Notice " + code, content: body });
       await bench.push(doc);
@@ -651,7 +708,53 @@ describe("page first", () => {
         )
         .all(page);
     expect(reading()).toEqual([{ relation: "context" }]);
-    const ack = await deliverConsent(bench);
+    // Pause only the puppet's edit. Routing, inspection and verification
+    // still run in the gateway. A possible reply cannot settle the question.
+    const release = Promise.withResolvers<void>();
+    editBarrier = release.promise;
+    let ack: string;
+    try {
+      ack = await deliverConsent(bench);
+      await expect
+        .poll(() => inspect.index({ id: page, view: "leads" }), { timeout: 60_000 })
+        .toMatchObject({
+          items: [
+            {
+              revision: revised.revision,
+              leads: expect.arrayContaining([
+                expect.objectContaining({
+                  sourceId: ack,
+                  claimId: "clasps",
+                  reason: "linked_evidence",
+                  disposition: null,
+                  resultRevision: null,
+                }),
+              ]),
+            },
+          ],
+        });
+      expect(await inspect.record(ack)).toMatchObject({
+        status: 200,
+        body: {
+          id: ack,
+          targets: [
+            {
+              id: page,
+              routes: [{ claimId: "clasps", reason: "linked_evidence", disposition: null }],
+            },
+          ],
+        },
+      });
+      expect(await inspect.checks()).toMatchObject({
+        revision: revised.revision,
+        checks: expect.arrayContaining([
+          { claimId: "clasps", result: "open_question", reason: "linked_evidence", sourceId: ack },
+        ]),
+      });
+    } finally {
+      editBarrier = undefined;
+      release.resolve();
+    }
     await expect.poll(() => pageState(bench).markdown, { timeout: 60_000 }).toContain(claspAnswer);
     await bench.drainUntilQuiet();
     // The exact reply bypasses screening during interpretation. Because
@@ -671,10 +774,68 @@ describe("page first", () => {
     expect(reading()).toEqual([{ relation: "supports" }, { relation: "supports" }]);
     const confirmed = pageState(bench);
     expect(confirmed.markdown).toContain(changed);
+    await expect
+      .poll(() => inspect.index({ id: page, view: "leads", q: "clasps" }), { timeout: 60_000 })
+      .toMatchObject({
+        items: [
+          {
+            revision: confirmed.revision,
+            questions: [],
+            assertions: expect.arrayContaining([
+              expect.objectContaining({ claimId: "clasps", text: claspAnswer }),
+            ]),
+            leads: expect.arrayContaining([
+              expect.objectContaining({
+                claimId: "clasps",
+                sourceId: ack,
+                reason: "linked_evidence",
+                disposition: "revise",
+                basis: "source_cited",
+                resultRevision: confirmed.revision,
+              }),
+            ]),
+          },
+        ],
+      });
+    expect(await inspect.record(ack)).toMatchObject({
+      status: 200,
+      body: {
+        coverage: expect.arrayContaining([
+          expect.objectContaining({ phase: "interpretation", status: "considered" }),
+          expect.objectContaining({ phase: "organization", status: "gated" }),
+        ]),
+        targets: [
+          {
+            id: page,
+            routes: [
+              { claimId: "clasps", disposition: "revise", resultRevision: confirmed.revision },
+            ],
+          },
+        ],
+      },
+    });
+    expect(await inspect.index({ view: "questions" })).toMatchObject({ items: [] });
+    expect(await inspect.checks()).toMatchObject({
+      revision: confirmed.revision,
+      hasOpenQuestions: false,
+      checks: expect.arrayContaining([{ claimId: "clasps", result: "qualified" }]),
+    });
+    expect(await inspect.review()).toMatchObject({
+      root: { candidates: [{ id: page, revision: confirmed.revision, recentChange: true }] },
+      routing: { reviewPending: false },
+    });
 
     // Excluding one of two supporting accounts leaves history intact. A
     // subsequent permitted original still goes through normal discovery.
     await bench.patchConfig({ brain: { excludedSources: [excluded, dispatch] } });
+    expect(await inspect.index({ id: page })).toMatchObject({ items: [] });
+    expect(await inspect.record(await bench.docId(request.externalId))).toMatchObject({
+      status: 404,
+    });
+    expect(await inspect.record(answer)).toMatchObject({ status: 200, body: { targets: [] } });
+    expect(await inspect.record(ack)).toMatchObject({ status: 200, body: { targets: [] } });
+    await inspect.checks(404);
+    expect(await inspect.review()).toMatchObject({ root: { candidates: [] } });
     const blocked = await notice("FRT629", "trailer-withdrawn", "Cancelled.");
     expect(verdict.get("source:" + blocked)).toEqual({ score: 0 });
     expect(targets.all(blocked)).toEqual([]);

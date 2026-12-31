@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { labFeatureEnabled } from "../../lab/store.js";
-import { answerRouteGuard } from "./answer-routes.js";
+import { answerRouteGuard, type AnswerChallenge } from "./answer-routes.js";
 import { claimWindow } from "./evidence-chronology.js";
 import {
   placementOnlyClaims,
@@ -161,6 +161,16 @@ export class KnowledgeReferenceReader {
     private readonly at?: number,
     private readonly allowSourceRead?: (id: string) => boolean,
     private readonly rechecks?: ProofRechecks,
+    /** Owner diagnostics can withhold an explanation for a lead outside
+     * their scope. A withheld explanation never restores authority. */
+    private readonly inspection?: {
+      leadScope: (sourceId: string) => true | "unknown";
+      describeChallenge: (
+        claim: Pick<KnowledgeClaim, "id" | "nodeId">,
+        reason: AnswerChallenge,
+        sourceId: string,
+      ) => boolean;
+    },
   ) {}
   reference(value: string, mayVerify?: Evaluation["mayVerify"]): VerificationReferenceView {
     return this.db.transaction(() =>
@@ -435,12 +445,17 @@ export class KnowledgeReferenceReader {
       );
       const allowsAnswer =
         this.at === undefined ||
-        (evaluation.allowsAnswer ??= answerRouteGuard(this.db))(
+        (evaluation.allowsAnswer ??= answerRouteGuard(
+          this.db,
+          undefined,
+          this.inspection?.leadScope,
+        ))(
           claim,
           node.revision,
           supports,
           checks
-            ? () => {
+            ? (reason, sourceId) => {
+                if (this.inspection?.describeChallenge(claim, reason, sourceId) === false) return;
                 action = "check_updates";
               }
             : undefined,

@@ -330,7 +330,13 @@ export class OpenAIResponsesBackend implements ChatBackend {
         body.instructions = passages.bind(prompt.systemPrompt, purpose);
         if (nextInput === initialInput)
           initialInput[initialInput.length - 1] = { role: "user", content: prompt.userMessage };
-        return guardedTransport(() => !revoked() && (fresh?.() ?? true));
+        return guardedTransport(
+          () => !revoked() && (fresh?.() ?? true),
+          undefined,
+          purpose === "generate" && previousResponseId === undefined
+            ? passages.observer(fresh)
+            : undefined,
+        );
       };
       // Recount once if a refresh restored text missing from the count,
       // or an over-limit count would close the chat on an obsolete prompt.

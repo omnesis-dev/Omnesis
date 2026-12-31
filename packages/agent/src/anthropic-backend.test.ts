@@ -730,6 +730,7 @@ describe("AnthropicBackend", () => {
 
     it("binds fresh permission for a changed recount and the eventual generation", async () => {
       const { backend, sent } = scriptedSdk([textOnlyStream(["ok"])]);
+      const observed: number[] = [];
       let updated = false;
       const events = await Array.fromAsync(
         backend.runTurn(
@@ -740,7 +741,9 @@ describe("AnthropicBackend", () => {
               },
               guardStart() {
                 const start = sent.length;
-                return () => start === sent.length;
+                return Object.assign(() => start === sent.length, {
+                  onDispatch: () => observed.push(start),
+                });
               },
               read: () => ({
                 systemPrompt: updated ? "updated" : "initial",
@@ -751,6 +754,7 @@ describe("AnthropicBackend", () => {
         ),
       );
       expect(sent.map((call) => call.endpoint)).toEqual(["count", "count", "generate"]);
+      expect(observed).toEqual([2]);
       expect(sent.map((call) => call.body.includes("updated"))).toEqual([false, true, true]);
       expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
     });

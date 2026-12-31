@@ -72,6 +72,17 @@ interface ClaimRow {
 // character and admit fragments inside words in other scripts.
 const signals =
   /(?<!\p{L})(?:await(?:ing|s)?|pending|expected|unconfirmed|scheduled|proposed|planned|unknown|unresolved|unclear|not yet|no evidence|does not establish|remains? open|en attente|à confirmer|pendientes?|ausstehend|in attesa)(?!\p{L})|待确认|待確認|保留中/iu;
+/** Includes a provisional statement, even when the page asserts it
+ * accurately. A later reply can settle what was pending at the time. */
+export function unresolvedForRouting(text: string, modality: string, epistemicStatus: string) {
+  return modality === "question" || epistemicStatus !== "asserted" || signals.test(text);
+}
+
+/** Show the same phrase the router tests, in the author's original wording. */
+export function provisionalWording(text: string): string | undefined {
+  return signals.exec(text)?.[0];
+}
+
 // A reply with no identifier can suggest a read. Require a concise outcome
 // or corroboration across independent signals. A pronoun, "still", or the
 // same two words in the subject cannot by itself schedule any work.
@@ -309,8 +320,7 @@ export function matchWorldChanges(
       for (const c of claims.all(id, JSON.stringify([...(linked.get(id)?.keys() ?? [])]))) {
         const relation = linked.get(id)?.get(c.id);
         const direct = relation !== undefined;
-        const open =
-          c.modality === "question" || c.epistemic_status !== "asserted" || signals.test(c.text);
+        const open = unresolvedForRouting(c.text, c.modality, c.epistemic_status);
         const reply = relation === "reply" || relation === "question";
         if (!open && !changed && !(compare && (reply || supplied.size))) continue;
         // A late document may correct an earlier event. Preserve a link

@@ -104,6 +104,7 @@ import { mountLoopRoutes } from "./brain/http.js";
 import { mountTaskRoutes } from "./brain/tasks/http.js";
 import { getNoteRuns } from "./brain/note-agent/storage.js";
 import { resolveBrainSettings } from "./brain/config.js";
+import { prepareDecisionPayloadErasureReader } from "./brain/decision-payload.js";
 import { mountBrainAdminRoutes } from "./brain/admin-http.js";
 import { mountCognitionRoutes } from "./http/routes/cognition.js";
 import { mountTemporalRoutes } from "./http/routes/temporal.js";
@@ -3069,6 +3070,25 @@ export function createServer(
     db,
     writeGate: w,
     getStatus: opts?.getBriefsStatus,
+    inspection: {
+      getAgent: () => agentDeps.agentService,
+      erasureGeneration: prepareDecisionPayloadErasureReader(db),
+      options: () => ({
+        settings: resolveBrainSettings((opts?.configStore?.get() ?? opts?.config)?.brain),
+        tasksEnabled: labFeatureEnabled(db, "tasks"),
+      }),
+      isOperator: (auth, cookie) => {
+        const sessionId = getSessionCookie(cookie, cookieName);
+        const session = sessionId ? lookupSession(db, sessionId).info : null;
+        return Boolean(
+          session?.scopes.includes(SCOPE_ADMIN) &&
+          session.tokenId === auth.tokenId &&
+          session.credentialDeviceId === auth.credentialDeviceId &&
+          isTokenActive(db, session.tokenId, session.credentialDeviceId) &&
+          deviceToolCaller(getDevice(db, session.credentialDeviceId)).kind === "operator",
+        );
+      },
+    },
     transcriptsDir: opts?.configDir ? cognitionTranscriptsDir(opts.configDir) : undefined,
     clock: opts?.briefsClock,
     activity: opts?.cognitionActivity,

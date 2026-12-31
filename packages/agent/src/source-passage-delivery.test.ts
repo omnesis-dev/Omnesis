@@ -17,11 +17,31 @@ function fixture(block = "short highlights", owner = true) {
     ...(owner ? { caller: { kind: "operator" as const } } : {}),
     [dispatchContext]: {
       read: () => ({ userMessage: "question", systemPrompt: "" }),
-      sourcePassages: () => ({ replaces: block, section: "verified $& trailer", confirm }),
+      sourcePassages: () => ({
+        replaces: block,
+        section: "verified $& trailer",
+        confirm,
+        inspection: () => ({ reason: "current_highlights", refs: ["source:record"] }),
+      }),
     },
   });
   return { delivery, confirm };
 }
+it("reports the bound replacement's size, reason and references without delivering a receipt", () => {
+  const { delivery, confirm } = fixture();
+  const onDispatch = vi.fn();
+  delivery.bind("head short highlights tail", "generate");
+  const report = delivery.observer(Object.assign(() => true, { onDispatch }));
+  delivery.bind("no longer admitted", "generate");
+  report?.();
+  expect(onDispatch).toHaveBeenCalledWith({
+    mode: "replaced",
+    characters: "verified $& trailer".length,
+    reason: "current_highlights",
+    refs: ["source:record"],
+  });
+  expect(confirm).not.toHaveBeenCalled();
+});
 it("replaces a unique block literally on the counted and generated prompt with one receipt", () => {
   const { delivery, confirm } = fixture();
   for (const purpose of ["count", "compare", "generate"] as const)

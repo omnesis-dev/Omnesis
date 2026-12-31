@@ -51,6 +51,7 @@ import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import {
   childEventHooks,
   dispatchContext,
+  notifyDispatch,
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   safeJsonParse,
@@ -684,6 +685,7 @@ export class CodexAppServerRuntime {
             ...(reasoningEffort ? { effort: reasoningEffort } : {}),
           },
           this.requestTimeoutMs,
+          allowed?.onDispatch ? () => notifyDispatch(allowed) : undefined,
         );
         const parsedTurnId = extractTurnId(turnResult);
         if (!parsedTurnId) throw new Error("Codex app-server did not return a turn id");
@@ -1957,6 +1959,7 @@ class CodexJsonRpcClient {
     method: string,
     params: unknown,
     timeoutMs = this.opts.requestTimeoutMs,
+    sent?: () => void,
   ): Promise<unknown> {
     if (this.disposed) return Promise.reject(new Error("Codex app-server disposed"));
     if (this.exited) return Promise.reject(new Error("Codex app-server exited"));
@@ -1970,6 +1973,7 @@ class CodexJsonRpcClient {
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.send(message);
+        sent?.();
       } catch (err) {
         clearTimeout(timer);
         this.pending.delete(id);

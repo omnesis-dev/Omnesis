@@ -55,7 +55,7 @@ export const unwithdrawnNodeSql = `CASE WHEN json_valid(n.fields_json) AND json_
 
 /** Identity only. Both pointer and direct context reads check the mirror's
  * readability and effective revision before exposing it. */
-function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string | null {
+export function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string | null {
   const node = db
     .prepare<[string], { kind: string }>(
       `SELECT kind FROM knowledge_nodes n WHERE id=? AND ${unwithdrawnNodeSql}`,

@@ -7,6 +7,7 @@ import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
 import { calendarCandidates } from "./orientation-calendar.js";
+import { captureOwnerOrientation } from "./owner-orientation.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
@@ -82,6 +83,38 @@ function week(timeZone = "UTC", today = "2026-03-08"): OrientationWindow {
 function read(window = week()) {
   return calendarCandidates(db, window, () => {});
 }
+
+it("keeps preview rows and overlap hints in the exact order admitted to the neutral chat prompt", () => {
+  put("Glaze demonstration", {
+    scheduledAt: "2026-03-08T11:00:00Z",
+    endsAt: "2026-03-08T12:00:00Z",
+  });
+  put("Workshop lunch", { scheduledAt: "2026-03-08T11:45:00Z", endsAt: "2026-03-08T13:00:00Z" });
+  put("Return the key", { dueAt: "2026-03-06T14:00:00Z" });
+  put("Withdrawn booking", { scheduledAt: "2026-03-08T11:15:00Z", status: "withdrawn" });
+  const request = { ...week(), rootMaxChars: 8000 };
+  const chat = captureOwnerOrientation(db, request);
+  const view = captureOwnerOrientation(db, { ...request, preview: true });
+  const { today, week: other, timing, timeZone, date } = view.excerpts!.preview!;
+  expect(view.text).toBe(chat.text);
+  expect(today).toHaveLength(2);
+  expect(other).toMatchObject([{ status: "asserted deadline", text: "Return the key" }]);
+  expect(timing).toEqual(["Today rows 1 & 2 overlap by 15 min"]);
+  const lines = (rows: typeof today) =>
+    rows.map(({ when, status, text, refs }) => [when, status, text, ...refs]);
+  expect(chat.text.split("\n").at(-1)).toBe(
+    JSON.stringify({
+      zone: timeZone,
+      date,
+      Today: lines(today),
+      "This week": lines(other),
+      Timing: timing,
+    }),
+  );
+  expect(JSON.stringify(view.excerpts!.preview)).not.toMatch(
+    /Withdrawn booking|priority|subject|source record/,
+  );
+});
 
 it("keeps a planned slot and a separate deadline with the same live original, never inferring attendance", () => {
   const id = put("Workshop layout", {

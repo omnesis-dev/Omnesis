@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ getKnowledgeStatus: vi.fn(), getKnowledgeBatches: vi.fn(), getKnowledgeBatch: vi.fn(), getDocumentSummariesBulk: vi.fn(), getKnowledgeNode: vi.fn(), getKnowledgePendingWork: vi.fn(), getKnowledgeDecisionAudit: vi.fn() }));
+const api = vi.hoisted(() => ({ getKnowledgeStatus: vi.fn(), getKnowledgeCoverage: vi.fn(), getKnowledgeBatches: vi.fn(), getKnowledgeBatch: vi.fn(), getDocumentSummariesBulk: vi.fn(), getKnowledgeNode: vi.fn(), getKnowledgePendingWork: vi.fn(), getKnowledgeDecisionAudit: vi.fn() }));
 vi.mock("../api.js", async (original) => ({ ...(await original<Record<string, unknown>>()), ...api }));
 // @ts-expect-error — portal modules are plain JavaScript.
 import { KnowledgeMaintenanceTab } from "./cognition-maintenance.js";
@@ -22,12 +22,16 @@ beforeEach(() => {
   api.getKnowledgeBatches.mockResolvedValue({ items: [{id:"batch_example",status:"completed",tier:"routine",reasons:["review"],createdAt:"2026-01-01T00:00:00Z"}], nextCursor:null });
   api.getKnowledgeBatch.mockResolvedValue({ status:"completed",tier:"routine",reasons:["review"],frontier:[],decisions:{items:[]},runId:"run_example" });
   api.getDocumentSummariesBulk.mockResolvedValue({docs:{}});
+  api.getKnowledgeCoverage.mockResolvedValue({ retrieval: { awaitingPublication: 0, reconsiderationDue: 0 }, parked: [], coverage: [], organization: [], nodes: [], conversion: [] });
   api.getKnowledgePendingWork.mockResolvedValue({items:[],nextCursor:null});
   api.getKnowledgeDecisionAudit.mockResolvedValue({items:[],nextCursor:null});
 });
 afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
 async function mount(selectedId: string | null = null) {
   await act(async () => render(h(KnowledgeMaintenanceTab, { selectedId }), host));
+  await settle();
+}
+async function settle() {
   for (let step = 0; step < 3; step++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 async function click(label: string) {
@@ -127,6 +131,127 @@ it("shows the dedicated decision audit without another disclosure to open", asyn
   expect(host.querySelector('.km-flat-audit')).not.toBeNull();
   expect(host.querySelector('.km-flat-audit details')).toBeNull();
   expect(api.getKnowledgeDecisionAudit).toHaveBeenCalledOnce();
+});
+
+it("keeps coverage off the live path and reports revision, group and record counts separately", async () => {
+  api.getKnowledgeCoverage.mockResolvedValueOnce({
+    retrieval: { awaitingPublication: 12345, reconsiderationDue: 7 },
+    parked: [],
+    coverage: [
+      { phase: "interpretation", status: "gated", policyVersion: "policy-v1", count: 8 },
+      { phase: "organization", status: "considered", policyVersion: "policy-v2", count: 5 },
+    ],
+    organization: [
+      { kind: "subject", status: "completed", outcome: "organized", count: 2, lastCreatedAt: Date.UTC(2026, 1, 5) },
+      { kind: "chronological", status: "completed", outcome: "no_page", count: 1, lastCreatedAt: Date.UTC(2025, 2, 4) },
+    ],
+    nodes: [{ kind: "wiki", validity: "stale", count: 10 }],
+    conversion: [{ kind: "loop", converted: 3, deferred: { revision_conflict: 4 } }],
+  });
+  await mount();
+  expect(api.getKnowledgeCoverage).not.toHaveBeenCalled();
+  await click("Coverage & retries");
+  await settle();
+  expect(host.querySelector(".km-filter")).toBeNull();
+  expect([...host.querySelectorAll(".km-coverage dd")].map((cell) => cell.textContent)).toEqual(["12,345", "7"]);
+  const [review, groups, records, conversion] = host.querySelectorAll(".km-coverage table");
+  expect(review.textContent).toMatch(/Interpretation.*policy-v1.*Gated.*8.*Organization.*policy-v2.*Considered.*5/s);
+  expect(groups.textContent).toMatch(/By loop.*2026.*Linked to a page.*2.*By date.*2025.*No page selected.*1/s);
+  expect(records.textContent).toMatch(/Wiki page.*Needs review.*10/s);
+  expect(conversion.textContent).toMatch(/Converted.*3.*Deferred.*Record changed during conversion.*4/s);
+  expect(api.getKnowledgePendingWork).not.toHaveBeenCalled();
+  await click("Refresh");
+  await settle();
+  expect(api.getKnowledgeCoverage).toHaveBeenCalledTimes(2);
+  expect(host.querySelector(".km-coverage")?.textContent).toContain("No groups recorded yet.");
+  expect(host.querySelector(".km-coverage")?.textContent).not.toContain("policy-v1");
+});
+
+it("groups paused inputs by their exact paging scope without implying a new retry date", async () => {
+  const common = { reason: "change", tier: "soon" };
+  api.getKnowledgeCoverage.mockResolvedValueOnce({
+    parked: [
+      { ...common, subjectKind: "source", count: 4, maxFailures: 3, oldestParkedAt: Date.UTC(2026, 2, 3) },
+      { ...common, subjectKind: "node", count: 1, maxFailures: 5, oldestParkedAt: Date.UTC(2025, 5, 2) },
+    ],
+  });
+  api.getKnowledgePendingWork.mockResolvedValueOnce({
+    items: [{ id: "item-a", subjectRef: { kind: "wiki", id: "wiki_clay", title: "Clay workshop" }, dueAt: 1, decisions: { items: [] } }],
+    nextCursor: "next",
+  }).mockResolvedValueOnce({
+    items: [{ id: "item-b", subjectRef: null, decisions: { items: [] } }], nextCursor: null,
+  });
+  await mount();
+  await click("Coverage & retries");
+  await settle();
+  expect(host.querySelectorAll(".km-parked")).toHaveLength(1);
+  expect(host.querySelector(".km-coverage .km-count")?.textContent).toBe("5");
+  const button = host.querySelector<HTMLButtonElement>(".km-parked button")!;
+  expect(button.textContent).toMatch(/Documents 4 · Records 1.*Most failures per input 5.*2025/s);
+  expect(api.getKnowledgePendingWork).not.toHaveBeenCalled();
+  await act(async () => button.click());
+  await settle();
+  const scope = { ...common, readiness: "parked", limit: 20 };
+  expect(api.getKnowledgePendingWork).toHaveBeenCalledWith(scope);
+  expect(host.querySelector(".km-parked a")?.getAttribute("href")).toBe("/portal/debug/brain/knowledge/wiki_clay");
+  expect(host.querySelector(".km-parked")?.textContent).not.toContain("Eligible");
+  await click("Show more");
+  await settle();
+  expect(api.getKnowledgePendingWork).toHaveBeenCalledWith({ ...scope, cursor: "next" });
+  expect(host.querySelectorAll(".km-parked .km-flat-work-item")).toHaveLength(2);
+  expect(host.querySelectorAll(".km-parked a")).toHaveLength(1);
+  await act(async () => button.click());
+  expect(host.querySelector(".km-parked a")).toBeNull();
+});
+
+it("cancels closed coverage requests and retries failures without reloading batches", async () => {
+  api.getKnowledgeCoverage.mockImplementationOnce((signal: AbortSignal) => new Promise((resolve) => {
+    // A stale read may settle after navigation, even when its signal is aborted.
+    signal.addEventListener("abort", () => resolve({ parked: [] }));
+  })).mockRejectedValueOnce(new Error("Private error detail"));
+  await mount();
+  await click("Coverage & retries");
+  await settle();
+  const signal = api.getKnowledgeCoverage.mock.calls[0][0] as AbortSignal;
+  expect(signal.aborted).toBe(false);
+  await click("Batches");
+  await settle();
+  expect(signal.aborted).toBe(true);
+  await click("Coverage & retries");
+  await settle();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Could not load coverage and retries.");
+  expect(host.textContent).not.toContain("Private error detail");
+  await click("Retry");
+  await settle();
+  expect(api.getKnowledgeCoverage).toHaveBeenCalledTimes(3);
+  expect(api.getKnowledgeBatches).toHaveBeenCalledOnce();
+  expect(host.querySelector(".km-coverage .km-count")?.textContent).toBe("0");
+});
+
+it("distinguishes preparation, response inclusion and settlement without assuming an input was read", async () => {
+  api.getKnowledgeBatch.mockResolvedValueOnce({
+    tier: "soon", status: "running", frontier: [
+      { nodeId: "source:note", inputFingerprint: "first", status: "offered", attempts: 0, depth: 0 },
+      { nodeId: "wiki_clay", inputFingerprint: "second", status: "offered", attempts: 1, depth: 1 },
+      { nodeId: "wiki_art", inputFingerprint: "third", status: "changed", attempts: 1, depth: 2, resultRevision: 10 },
+    ],
+  });
+  await mount("batch_example");
+  const [prepared, included, changed] = host.querySelectorAll(".km-node-list li");
+  expect(prepared.textContent).toMatch(/Prepared only.*Initial input/s);
+  expect(included.textContent).toMatch(/Included in tool response.*Follow-up at depth 1/s);
+  expect(changed.textContent).toContain("Resulting revision 10");
+  expect(changed.textContent).not.toContain("Included in tool response");
+  expect(host.querySelector(".km-outcomes")?.textContent).toMatch(/1 Prepared only.*1 Included in tool response/s);
+});
+
+it("describes a preparation cooldown without implying a charged failure", async () => {
+  api.getKnowledgeStatus.mockResolvedValueOnce({ work: [{ status: "pending", tier: "routine", reason: "review", count: 1, readiness: "offer_backoff" }] });
+  await mount();
+  await click("Inspect pending inputs");
+  await settle();
+  expect(host.querySelector(".km-readiness")?.textContent).toContain("failure count unchanged");
+  expect(api.getKnowledgePendingWork).toHaveBeenCalledWith({ reason: "review", tier: "routine", readiness: "offer_backoff", limit: 20 });
 });
 
 it("uses whole singular and plural queue summaries with locale number grouping", async () => {

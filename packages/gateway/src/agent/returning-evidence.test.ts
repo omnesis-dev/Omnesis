@@ -148,6 +148,7 @@ function fixture() {
     text = again,
     callerId?: string,
     signal = new AbortController().signal,
+    inspect = false,
   ) => {
     const pending = prepareTurnContext(
       reads,
@@ -156,10 +157,12 @@ function fixture() {
       () => access.allowed,
       access.zone,
       start(text, callerId),
+      inspect ? { bind() {}, system() {}, pages() {} } : undefined,
     );
     return pending!(signal, next);
   };
-  return { ids, reads, access, cache, citations, documents, start, learn, prepare };
+  const inspect = (text = again) => prepare(text, undefined, undefined, true);
+  return { ids, reads, access, cache, citations, documents, start, learn, prepare, inspect };
 }
 
 it("reopens whole groups and grants exact body spans only after provider acceptance", async () => {
@@ -169,6 +172,7 @@ it("reopens whole groups and grants exact body spans only after provider accepta
   const prepared = await f.prepare();
   const packet = prepared.sourcePassages!()!;
   expect(packet.section).toContain(content);
+  expect(packet.inspection).toBeUndefined();
   expect(packet.section).toContain("slow cooling");
   expect(packet.section).not.toContain("metadata omitted");
   expect(packet.section).not.toContain("Previous reply");
@@ -185,6 +189,20 @@ it("reopens whole groups and grants exact body spans only after provider accepta
   expect(f.citations.resolve(first, doc, content)).toBeNull();
   f.citations.forgetTurn(next);
   packet.confirm();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+
+it("names only complete, still-readable originals for inspection without granting receipts", async () => {
+  const f = fixture();
+  await f.learn();
+  const prepared = await f.inspect();
+  const packet = prepared.sourcePassages!()!;
+  const inspected = packet.inspection?.();
+  expect(inspected?.reason).toBe("prior_citations");
+  expect(inspected?.refs.sort()).toEqual(f.ids.map((id) => "source:" + id).sort());
+  expect(f.citations.snapshot(next)).toEqual([]);
+  insert("guide", "Updated clay guide.");
+  expect(packet.inspection?.()).toBeUndefined();
   expect(f.citations.snapshot(next)).toEqual([]);
 });
 
@@ -921,7 +939,7 @@ it.each([
     );
     await f.learn([old], { query: before, quote });
     const fetch = vi.spyOn(f.documents, "fetch");
-    const view = await f.prepare(after);
+    const view = await f.inspect(after);
     const packet = view.sourcePassages?.();
     expect(fetch.mock.calls.map(([id]) => id)).toEqual(same ? [] : [current]);
     if (same) {
@@ -930,6 +948,10 @@ it.each([
       expect(packet).toBeUndefined();
     } else {
       expect(packet?.section).toContain("Use the ramp.");
+      expect(packet?.inspection?.()).toEqual({
+        reason: "current_highlights",
+        refs: ["source:" + current],
+      });
       packet!.confirm();
       expect(f.citations.snapshot(next).map((row) => row.documentId)).toEqual([current]);
     }
@@ -1097,15 +1119,24 @@ it("keeps the whole learned group closed if a single read fails", async () => {
 it("keeps a rephrased repeat in place after comparing live leads", async () => {
   const f = highlights();
   await f.learn([f.documentId]);
-  const prompt = await f.prepare(again);
-  expect(prompt.sourcePassages?.()?.replaces).toBe(f.view.highlights);
+  const prompt = await f.inspect(again);
+  const packet = prompt.sourcePassages!()!;
+  expect(packet.replaces).toBe(f.view.highlights);
+  expect(packet.inspection?.()).toEqual({
+    reason: "prior_citations",
+    refs: ["source:" + f.documentId],
+  });
 });
 
 it("opens a first-question original in place, granting only the delivered exact text", async () => {
   const f = highlights();
-  const ctx = await f.prepare(question);
+  const ctx = await f.inspect(question);
   const packet = ctx.sourcePassages!()!;
   expect(packet.replaces).toBe(f.view.highlights);
+  expect(packet.inspection?.()).toEqual({
+    reason: "current_highlights",
+    refs: ["source:" + f.documentId],
+  });
   expect(ctx.systemPromptSection).toContain(packet.replaces!);
   expect(ctx.systemPromptSection).not.toContain("OPEN");
   expect(packet.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);

@@ -12,6 +12,7 @@ import { getKnowledgeNodeDecisions } from "../api.js";
 import { DecisionList } from "../components/decision-card.js";
 import { Segmented } from "../components/segmented.js";
 import { KnowledgeClaimReader } from "./knowledge-claim-reader.js";
+import { AnswerChecks, ReviewTiming } from "./knowledge-answer-checks.js";
 import {
   claimMarkupRanges,
   renderKnowledgeMarkdown,
@@ -22,6 +23,8 @@ import { KnowledgeStaleNotice } from "./knowledge-stale-notice.js";
 import { knowledgeHistoryComparisons, KnowledgeHistoryRevision } from "./knowledge-history.js";
 
 export const knowledgePath = (id) => `/portal/debug/brain/knowledge/${encodeURIComponent(id)}`;
+export const knowledgeHistoryPath = (id, revision) =>
+  knowledgePath(id) + "?tab=history" + (revision == null ? "" : `&revision=${encodeURIComponent(revision)}`);
 export const knowledgeKinds = [
   ["", "brain.library.allKnowledge"],
   ["root", "brain.library.lifeOverview"],
@@ -126,6 +129,7 @@ export function KnowledgeReviewDecisions({ node }) {
 export function KnowledgeDetail({
   node,
   history = [],
+  historyRevision = null,
   references = {},
   activeTab = "overview",
   onTab = () => {},
@@ -137,7 +141,12 @@ export function KnowledgeDetail({
   overviewRenderer = null,
   selectedClaim = null,
   onClaim = () => {},
+  onReload = () => {},
 }) {
+  const page = ["wiki", "root"].includes(node.kind);
+  if (!page && activeTab === "checks") activeTab = "overview";
+  const comparisons = activeTab === "history"
+    ? knowledgeHistoryComparisons(history, historyRevision) : [];
   const lifecycle = annotationLifecycleLabels(node);
   const claims = node.claims ?? [],
     verified = claims.filter((claim) => claim.verification === "verified").length;
@@ -145,6 +154,7 @@ export function KnowledgeDetail({
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("field");
   const tabs = [
     ["overview", t("brain.library.overview")],
+    ...(page ? [["checks", t("brain.inspect.tab")]] : []),
     ["connections", t("brain.library.connections")],
     ["history", t("brain.library.history")],
     ["advanced", t("brain.library.advanced")],
@@ -154,12 +164,14 @@ export function KnowledgeDetail({
       ${headerContent}
       ${!hideTitle && html`<h2>${node.title}</h2>`}
       <div class="kn-reader-meta">
-        <span>${kindLabel(node.kind)}</span> ${lifecycle.length ? lifecycle.map((label) => html`<span class="kn-badge">${label}</span>`) : html`<${KnowledgeBadge} value=${node.validity} />`}
+        <span>${kindLabel(node.kind)}</span> ${lifecycle.length ? lifecycle.map((label) => html`<span class="kn-badge">${label}</span>`) : page && node.validity === "current" ? html`<span class="kn-badge">${t("brain.library.currentWhenSaved")}</span>` : html`<${KnowledgeBadge} value=${node.validity} />`}
       </div>
       <${KnowledgeSubjectContext} node=${node} />
       ${["wiki", "root", "loop"].includes(node.kind) && html`<div class="kn-review-context"><span>${node.metadata?.nextReviewAt == null ? t("brain.library.reviewAutomatic") : t("brain.library.nextReviewAt", { date: `${formatDate(node.metadata.nextReviewAt, { dateStyle: "medium" })} ${formatTime(node.metadata.nextReviewAt)}` })}</span></div>`}
       <p class="kn-caption">
-        ${claims.length && !lifecycle.length ? t("brain.library.updatedVerified", { date: dateLabel(node.updatedAt), count: claims.length, verified: formatNumber(verified), value: formatNumber(claims.length) }) : t("brain.library.updatedAt", { date: dateLabel(node.updatedAt) })}
+        ${claims.length && !lifecycle.length ? page
+          ? html`${t("brain.library.updatedAt", { date: dateLabel(node.updatedAt) })} · ${t("brain.inspect.saved", {verified: formatNumber(verified), total: formatNumber(claims.length)})}`
+          : t("brain.library.updatedVerified", { date: dateLabel(node.updatedAt), count: claims.length, verified: formatNumber(verified), value: formatNumber(claims.length) }) : t("brain.library.updatedAt", { date: dateLabel(node.updatedAt) })}
       </p>
     </header>
     <div class="kn-tabs brain-inspector-sections" aria-label=${t("brain.library.pageSections")}>
@@ -177,6 +189,7 @@ export function KnowledgeDetail({
       )}
     </div>
     <div class="kn-reader-body">
+      ${activeTab === "checks" && page && html`<${AnswerChecks} key=${node.id+":"+node.revision} node=${node} onClaim=${onClaim} reload=${onReload} />`}
       ${activeTab === "overview" &&
       html`${node.validity === "stale" &&
       html`<${KnowledgeStaleNotice} causes=${node.staleCauses} />`}${node.kind === "root" &&
@@ -193,24 +206,31 @@ export function KnowledgeDetail({
       ${activeTab === "history" &&
       html`<div class="kn-section-intro">
           <h3>${t("brain.library.pageEvolved")}</h3>
-          <p>${t("brain.library.historyPurpose")}</p>
+          ${historyRevision == null
+            ? html`<p>${t("brain.library.historyPurpose")}</p>`
+            : html`<a href=${knowledgeHistoryPath(node.id)}>${t("brain.questions.history")}</a>`}
         </div>
-        ${!history.length &&
+        ${!comparisons.length &&
         !historyLoading &&
         !historyError &&
-        html`<div class="kn-empty">
+        (historyRevision != null ? html`<div class="kn-empty" role="status">
+          ${historyRevision > 0 && html`<h3>${t("brain.library.versionNumber", { value: formatNumber(historyRevision) })}</h3>`}
+          <p>${t("brain.questions.revisionUnavailable")}</p>
+        </div>` : html`<div class="kn-empty">
           <h3>${t("brain.library.noPreviousVersions")}</h3>
           <p>${t("brain.library.revisionsWillAppear")}</p>
-        </div>`}
+        </div>`)}
         <div class="kn-timeline">
-          ${knowledgeHistoryComparisons(history).map(
+          ${comparisons.map(
             ({ revision, previous }) => html`<${KnowledgeHistoryRevision}
               key=${`${node.id}:${revision.revision}`}
               revision=${revision}
               previous=${previous}
+              focused=${historyRevision != null}
             />`,
           )}
         </div>`}
+      ${activeTab === "advanced" && page && html`<${ReviewTiming} node=${node} />`}
       ${activeTab === "advanced" &&
       html`<div class="kn-section-intro">
           <h3>${t("brain.library.underHood")}</h3>

@@ -151,7 +151,7 @@ export interface AnthropicClientLike {
 }
 
 interface BackendClient extends AnthropicClientLike {
-  checkedMessages?(check: () => void): AnthropicClientLike["messages"];
+  checkedMessages?(check: () => void, dispatched?: () => void): AnthropicClientLike["messages"];
 }
 
 function sdkClient(sdk: AnthropicSdk): BackendClient {
@@ -160,12 +160,14 @@ function sdkClient(sdk: AnthropicSdk): BackendClient {
   const send = globalThis.fetch;
   return {
     messages: sdk.messages,
-    checkedMessages(check) {
+    checkedMessages(check, dispatched) {
       return sdk.withOptions({
         fetch(url, init) {
           check();
           // A native redirect could replay the body without another check.
-          return send(url, { ...init, redirect: "error" });
+          const response = send(url, { ...init, redirect: "error" });
+          dispatched?.();
+          return response;
         },
       }).messages;
     },
@@ -325,7 +327,7 @@ export class AnthropicBackend implements ChatBackend {
       denied = true;
       throw new Error("Request context changed before dispatch.");
     };
-    const messagesFor = (allowed?: () => boolean) => {
+    const messagesFor = (allowed?: () => boolean, dispatched?: () => void) => {
       if (!context) return client.messages;
       const check = () => {
         try {
@@ -335,7 +337,7 @@ export class AnthropicBackend implements ChatBackend {
         }
         deny();
       };
-      if (client.checkedMessages) return client.checkedMessages(check);
+      if (client.checkedMessages) return client.checkedMessages(check, dispatched);
       // An injected test client is itself the dispatch boundary.
       check();
       return client.messages;
@@ -488,7 +490,9 @@ export class AnthropicBackend implements ChatBackend {
       let stream: AsyncIterable<RawMessageStreamEvent>;
       try {
         // A token count can itself wait, so recheck before handing over the request.
-        const streamMaybe = messagesFor(bind("generate").allowed).create(
+        const { allowed } = bind("generate");
+        const dispatched = passages.observer(allowed);
+        const streamMaybe = messagesFor(allowed, dispatched).create(
           {
             ...requestInput,
             max_tokens: this.maxTokens,
@@ -496,6 +500,7 @@ export class AnthropicBackend implements ChatBackend {
           },
           { ...requestOptions, ...(turnHeaders ? { headers: turnHeaders } : {}) },
         );
+        if (!client.checkedMessages) dispatched?.();
         stream = await streamMaybe;
       } catch (err) {
         // The request was attempted but produced no stream: close the span

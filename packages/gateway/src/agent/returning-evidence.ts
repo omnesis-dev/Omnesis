@@ -323,7 +323,10 @@ export class ReturningEvidence {
     const ownerQuestion = key(JSON.stringify([callerId, text]));
     const reopen = route
       ? (turn: Turn, signal: AbortSignal) =>
-          openOriginals(turn, signal, documents, citations, current, route.rows)
+          openOriginals(turn, signal, documents, citations, current, {
+            reason: "prior_citations",
+            rows: route.rows,
+          })
       : undefined;
     return {
       prepare: compare ? undefined : reopen,
@@ -357,8 +360,7 @@ export class ReturningEvidence {
                 documents,
                 citations,
                 (rows, mode) => current(rows, mode, "highlight") && selected(mode),
-                view.candidates,
-                view,
+                { reason: "current_highlights", view },
               );
             }
           : undefined,

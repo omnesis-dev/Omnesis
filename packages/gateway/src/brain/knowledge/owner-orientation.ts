@@ -3,7 +3,7 @@
 
 import { withKnowledgeLookups } from "./read-lookups.js";
 import { KnowledgeProofInputs } from "./reference-reader.js";
-import { orientationWindow } from "./orientation-clock.js";
+import { localDay, orientationWindow } from "./orientation-clock.js";
 import { renderOrientationBriefs } from "./orientation-briefs.js";
 import { taskCandidates } from "./orientation-tasks.js";
 import { calendarCandidates } from "./orientation-calendar.js";
@@ -11,7 +11,11 @@ import { wikiCandidates } from "./orientation-wiki.js";
 import { liveOriginals } from "./related-originals.js";
 import { ownerLifeOverview } from "./orientation-root.js";
 import { ownerRouteLookup } from "./page-directory.js";
-import type { HighlightContext, OwnerOrientationRequest } from "./orientation-types.js";
+import type {
+  HighlightContext,
+  OrientationPreview,
+  OwnerOrientationRequest,
+} from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
 /** Read-only views over the Brain, refreshed even when no question mentions
@@ -31,6 +35,21 @@ export function captureOwnerOrientation(
     withKnowledgeLookups(db, () => {
       check();
       const { canOpen, otherPages } = ownerRouteLookup(db, check);
+      // Only a neutral owner preview collects structured fields. Ordinary
+      // turns keep their normal wire payload, including on revalidation.
+      const preview: OrientationPreview | undefined =
+        request.preview && !request.query && !request.proposeExcerpts && !request.retainedOnly
+          ? {
+              asOf: request.now,
+              date: localDay(request.now, request.timeZone),
+              timeZone: request.timeZone,
+              overview: null,
+              directory: [],
+              today: [],
+              week: [],
+              timing: [],
+            }
+          : undefined;
       // This snapshot ends before dispatch. Each horizon still walks
       // its own selectors, source budget, deadlines and verification.
       const inputs = new KnowledgeProofInputs(db);
@@ -41,16 +60,22 @@ export function captureOwnerOrientation(
         check,
         canOpen,
         request.retainedOnly ? "" : request.query,
-        { inputs, excludedSources: request.excludedSources },
+        { inputs, excludedSources: request.excludedSources, preview },
       );
       check();
       let validUntil = root.validUntil ?? Infinity;
       // Dispatch can cross an expiry even if no excerpt was requested
       // and the database saw no writes. Keep the deadline on the host.
-      const deadlineOnly = (text: string) =>
-        Number.isFinite(validUntil)
+      const metadata = (text: string) =>
+        preview || Number.isFinite(validUntil)
           ? {
-              excerpts: { text, validUntil, highlights: "", candidates: [] },
+              excerpts: {
+                text,
+                ...(Number.isFinite(validUntil) ? { validUntil } : {}),
+                highlights: "",
+                candidates: [],
+                ...(preview ? { preview } : {}),
+              },
             }
           : {};
       // A first directory entry can arrive after we prepared a turn
@@ -64,7 +89,7 @@ export function captureOwnerOrientation(
           overview,
           briefs: { today: [], week: [] },
           text: overview,
-          ...deadlineOnly(overview),
+          ...metadata(overview),
         };
       }
       const window = orientationWindow(request);
@@ -73,8 +98,9 @@ export function captureOwnerOrientation(
       const wiki = wikiCandidates(db, window, check, canOpen, calendar, inputs);
       const candidates = [...tasks, ...calendar, ...wiki.current];
       check();
-      const rendered = renderOrientationBriefs(candidates, window, wiki.earlier);
+      const rendered = renderOrientationBriefs(candidates, window, wiki.earlier, preview);
       const { text, briefs, proposals, timing, earlier } = rendered;
+      if (preview && timing) preview.timing = timing;
       const overview =
         checkRootAlone && !text
           ? root.text
@@ -82,10 +108,11 @@ export function captureOwnerOrientation(
             otherPages(root.linked, {
               query: request.query,
               displayed: [...briefs.today, ...briefs.week],
+              preview,
             });
       check();
       validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
-      const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
+      const view = { overview, briefs, text: overview + text, ...metadata(overview + text) };
       if (!proposals.length && !rendered.ambiguousBooking) return view;
       check();
       const rows = liveOriginals(

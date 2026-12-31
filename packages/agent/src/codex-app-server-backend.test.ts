@@ -534,6 +534,7 @@ describe("CodexAppServerBackend", () => {
       const logPath = join(dir, "fake-codex.jsonl");
       const backend = makeBackend({ codexHome: join(dir, "home"), logPath, scenario: "no-tool" });
       let current = false;
+      const onDispatch = vi.fn();
       const refresh = vi.fn(async () => {
         await Promise.resolve();
         current = true;
@@ -550,7 +551,7 @@ describe("CodexAppServerBackend", () => {
                   systemPrompt: current ? "active instructions" : "stale instructions",
                   userMessage: "fresh question",
                 }),
-                guardStart: () => () => allowed,
+                guardStart: () => Object.assign(() => allowed, { onDispatch }),
               },
             }),
           ),
@@ -565,6 +566,7 @@ describe("CodexAppServerBackend", () => {
           /stale question|stale instructions|dispatchContext|guardStart/,
         );
         expect(wire.some((e) => e.event === "turn_start")).toBe(allowed);
+        expect(onDispatch).toHaveBeenCalledTimes(Number(allowed));
         expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
         expect(events.at(-1)?.payload).toMatchObject({
           stopReason: allowed ? "end_turn" : "canceled",

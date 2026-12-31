@@ -49,6 +49,8 @@ import {
 import { recallTool } from "./knowledge-recall.js";
 import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import { previewBrainContext, type BrainContextPreview } from "./brain-context-preview.js";
+import { BrainTurnInspector, type BrainTurnInspection } from "./brain-turn-inspection.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
 import { withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
 import { withLabTools, type LabEnabled } from "./lab-tools.js";
@@ -1070,6 +1072,7 @@ export class AgentService {
   }
 
   private readonly labEnabled: LabEnabled;
+  private readonly brainInspection = new BrainTurnInspector();
 
   private activeTools(): readonly ToolHandle[] {
     return withLabTools(this.tools, this.labEnabled);
@@ -1078,6 +1081,34 @@ export class AgentService {
   /** Whether documents can be described pictures and a search can ask for pictures. */
   imageUnderstandingEnabled(): boolean {
     return this.labEnabled("imageUnderstanding");
+  }
+
+  /** Only for a verified owner. A Lab change invalidates a pending preview
+   * even if the same features are switched back on before the read ends. */
+  previewBrainContext(timeZone: string, signal: AbortSignal): Promise<BrainContextPreview> {
+    const generation = this.labRefreshGeneration;
+    return previewBrainContext(
+      this.turnReads,
+      this.labEnabled,
+      timeZone,
+      signal,
+      () => !this.disposing && !this.refreshingLab && generation === this.labRefreshGeneration,
+    );
+  }
+
+  /** Only called by an authenticated owner holding the inspection open. */
+  inspectNextBrainContext(
+    portalKey: string,
+    signal: AbortSignal,
+    authorized: () => boolean,
+  ): Promise<BrainTurnInspection> {
+    return this.brainInspection.wait(
+      portalKey,
+      signal,
+      () => !this.disposing && !this.refreshingLab && authorized(),
+      this.turnReads,
+      this.labEnabled,
+    );
   }
 
   private taskContext: TaskContextProvider | null = null;
@@ -1738,6 +1769,7 @@ export class AgentService {
 
   /** Text turns can adopt new tools on the next turn. A live provider cannot. */
   async refreshLabFeatures(): Promise<void> {
+    this.brainInspection.cancel();
     // A new grant cannot revive hints from before an opt-out, even
     // if no owner chat took place while the feature was disabled.
     this.returningEvidence.clear();
@@ -3698,8 +3730,16 @@ export class AgentService {
           })
         : undefined;
 
-    // Keep this shortcut out of background jobs, external readers and
-    // specialized or unattended conversations, including profile swaps.
+    // A live shortcut or inspection cannot follow the conversation into
+    // background work, a voice profile or a different caller's turn.
+    const attended = () =>
+      this.sessions.get(sessionId) === entry &&
+      entry.callerId === callerId &&
+      entry.promptProfile === "interactive" &&
+      !entry.unattended &&
+      !entry.meta.origin &&
+      !this.voiceMutationBatches.has(sessionId) &&
+      !this.deepResearchActive.has(sessionId);
     const returning =
       !opts.backend &&
       !opts.owner &&
@@ -3712,15 +3752,7 @@ export class AgentService {
             timeZone: entry.session.timeZone,
             documents: this.documentPort,
             citations: this.citationReads,
-            allowed: () =>
-              this.sessions.get(sessionId) === entry &&
-              entry.callerId === callerId &&
-              entry.promptProfile === "interactive" &&
-              !entry.unattended &&
-              !entry.meta.origin &&
-              !this.voiceMutationBatches.has(sessionId) &&
-              !this.deepResearchActive.has(sessionId) &&
-              this.offersRecall(entry.session.caller),
+            allowed: () => attended() && this.offersRecall(entry.session.caller),
           })
         : undefined;
     const replayGeneration = this.nextActiveTurnReplayGeneration++;
@@ -3743,6 +3775,20 @@ export class AgentService {
           this.labEnabled,
           entry.session.timeZone,
           returning,
+          opts.submissionIds &&
+            this.brainInspection.start(
+              entry,
+              callerId,
+              opts.submissionIds,
+              entry.session.timeZone,
+              () =>
+                !opts.backend &&
+                !opts.owner &&
+                !opts.modelNote &&
+                attended() &&
+                entry.session.caller?.kind === "operator" &&
+                !this.answerDeleteLocks.has(sessionId),
+            ),
         ),
       });
     } catch (err) {
@@ -4438,6 +4484,7 @@ export class AgentService {
       };
     } finally {
       unsubscribe();
+      this.brainInspection.settled(entry, submissionIds);
       if (mutationBatch && this.voiceMutationBatches.get(id) === mutationBatch)
         this.voiceMutationBatches.delete(id);
       for (const key of submissionIds) this.voiceSubmissionIds.get(id)?.delete(key);
@@ -4629,6 +4676,7 @@ export class AgentService {
     sessionId: string,
     input: SubmissionInput,
     caller?: ToolCaller,
+    portalKey?: string,
   ) {
     this.assertConversationAdmission();
     if (this.realtimeOwners.has(sessionId) && input.mode === "interrupt")
@@ -4642,7 +4690,23 @@ export class AgentService {
       throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
     entry.callerId = callerId;
     this.touch(sessionId);
-    return this.controls.submit(sessionId, input, callerId);
+    const receipt =
+      portalKey &&
+      caller?.kind === "operator" &&
+      !input.deepResearch &&
+      input.spokenContext === undefined &&
+      !entry.unattended &&
+      !entry.meta.origin &&
+      entry.promptProfile === "interactive"
+        ? this.brainInspection.admission(portalKey, entry, callerId, input.clientMessageId)
+        : undefined;
+    if (!receipt) return this.controls.submit(sessionId, input, callerId);
+    try {
+      return await this.controls.submit(sessionId, input, callerId, { receipt });
+    } catch (error) {
+      receipt("failed");
+      throw error;
+    }
   }
 
   async sendQueuedNow(
@@ -4671,6 +4735,7 @@ export class AgentService {
   cancelSession(callerId: CallerId, sessionId: string, caller?: ToolCaller): { ok: true } {
     const entry = this.requireSession(sessionId);
     if (caller) requireSameAudience(entry.session.caller, caller);
+    this.brainInspection.interrupt(entry);
     entry.callerId = callerId;
     entry.session.cancel("user");
     this.deepResearchAborts.get(sessionId)?.abort();
@@ -5140,6 +5205,7 @@ export class AgentService {
     this.subagentService?.forgetTree(sessionId);
     this.sessionDepth.delete(sessionId);
     this.activeTurnReplays.delete(sessionId);
+    this.brainInspection.cancel(entry);
     this.sessions.delete(sessionId);
     this.unsaved.delete(sessionId);
     this.planStore.forgetSession(sessionId);
@@ -5162,6 +5228,7 @@ export class AgentService {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposing = true;
+    this.brainInspection.cancel();
     let resolve!: () => void;
     let reject!: (error: unknown) => void;
     this.disposal = new Promise<void>((done, fail) => {

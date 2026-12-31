@@ -14,6 +14,8 @@
       "views/doctor.js",
       "views/calendar*.js",
       "views/cognition*.js",
+      "views/brain-inspection.js",
+      "views/brain-links.js",
       "views/knowledge-*.js",
       "views/watch-debug.js",
       "views/watch-debug/",

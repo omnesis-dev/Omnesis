@@ -204,9 +204,15 @@ export async function openOriginals(
   documents: DocumentPort,
   citations: CitationReads,
   current: (rows: OriginalRead[], scope?: "inherited") => boolean,
-  rows: OriginalRead[],
-  view?: HighlightContext,
+  source:
+    | { reason: "prior_citations"; rows: OriginalRead[] }
+    | { reason: "current_highlights"; view: HighlightContext },
 ) {
+  // A reopened citation may fit in the displayed brief too. Its placement
+  // does not determine why we opened it.
+  const view = source.reason === "current_highlights" ? source.view : undefined;
+  const rows: OriginalRead[] =
+    source.reason === "prior_citations" ? source.rows : source.view.candidates;
   if (!rows.length || rows.length > 3 || signal.aborted) return;
   let highlights = view?.highlights.startsWith(BRIEF_HEADER)
     ? opened + view.highlights.slice(BRIEF_HEADER.length)
@@ -294,7 +300,7 @@ export async function openOriginals(
   return {
     valid,
     canContinue: () => !signal.aborted && current(selected, "inherited"),
-    packet(displayed?: HighlightContext) {
+    packet(displayed?: HighlightContext, inspect = false) {
       if (!valid()) return;
       const commits: Array<() => void> = [];
       const ctx = {
@@ -326,6 +332,19 @@ export async function openOriginals(
       const compact = !view && displayed && placeGroup(reads, displayed);
       return {
         ...(compact || (view ? { section, replaces: view.highlights } : { section })),
+        // Every admitted passage is a complete body. The optional owner
+        // inspection can name that exact set without ever seeing the bodies.
+        ...(inspect
+          ? {
+              inspection: () =>
+                !signal.aborted && current(selected)
+                  ? {
+                      reason: source.reason,
+                      refs: selected.map((row) => "source:" + row.documentId),
+                    }
+                  : undefined,
+            }
+          : {}),
         confirm: () => {
           if (valid()) for (const commit of commits) commit();
         },

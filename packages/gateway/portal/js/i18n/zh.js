@@ -3,6 +3,7 @@
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
 import { brainRuns } from "./zh/brain-runs.js";
+import { brainInspection } from "./zh/brain-inspection.js";
 import { brainRecords } from "./zh/brain-records.js";
 import { shell } from "./zh/shell.js";
 import { sources } from "./zh/sources.js";
@@ -17,6 +18,7 @@ import { accessFlow } from "./zh/access-flow.js";
 export const zh = {
   ...brainRuns,
   ...brainRecords,
+  ...brainInspection,
   ...shell,
   "brain.index.title": "Brain 如何工作",
   "brain.index.evidence": "Brain 阅读新证据，也可以探索历史记录。",

@@ -310,6 +310,43 @@ it("points to the lines each page supports when the overview can share one headi
   expect(JSON.stringify(section)).not.toContain("claim:");
 });
 
+it("previews only the rendered overview and remaining directory, including qualifications and route-only fallbacks", () => {
+  const now = Date.parse("2026-05-10T12:00:00Z");
+  const bounds = { attribution: "Workshop steward", validFrom: now, validUntil: now + 60000 };
+  seed(16, [{ id: "theatre0", ...bounds }], { projects: 9 });
+  const read = (rootMaxChars: number, excludedSources: string[] = []) => {
+    const request = {
+      now,
+      rootMaxChars,
+      excludedSources,
+      timeZone: "UTC",
+      query: "",
+      tasks: false,
+    };
+    const chat = captureOwnerOrientation(db, request);
+    const view = captureOwnerOrientation(db, { ...request, preview: true });
+    expect(chat.excerpts?.preview).toBeUndefined();
+    expect(view.text).toEqual(chat.text);
+    expect(view.excerpts?.validUntil).toBe(chat.excerpts?.validUntil);
+    const { overview, directory } = view.excerpts!.preview!;
+    const lines = chat.overview.split("\n");
+    const root = lines.find((line) => line.startsWith("{"));
+    expect(root).toBe(overview ? JSON.stringify(overview) : undefined);
+    expect(directory.length).toBeGreaterThan(0);
+    expect(lines.at(-1)).toBe(JSON.stringify(directory.map(({ title, ref }) => [title, ref])));
+    return overview;
+  };
+  const full = read(8000);
+  expect(full?.partial).toBe(true);
+  expect(full?.observations).toContainEqual(expect.objectContaining({ text: touring, ...bounds }));
+  expect(full?.relatedPages).toContainEqual(
+    expect.objectContaining({ ref: "wiki:theatre", observationNumbers: [2] }),
+  );
+  expect(JSON.stringify(read(8000, ["fixture:theatre"]))).not.toContain(touring);
+  expect(read(185)).toEqual({ ref: "wiki:overview", revision: 1 });
+  expect(read(1)).toBeNull();
+});
+
 it("keeps a direct observation answering a question alongside page-backed subjects", () => {
   seed(1, [], { projects: true, directTour: true });
   const view = overview(8000, 20, "How does the puppet theatre tour?");

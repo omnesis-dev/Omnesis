@@ -12,7 +12,11 @@ import {
 } from "./orientation-openings.js";
 import { bookingKey, compact } from "./orientation-booking.js";
 import { bookingDay, localDay, onRequestedDate } from "./orientation-clock.js";
-import type { OrientationCandidate as Item, OrientationWindow } from "./orientation-types.js";
+import type {
+  OrientationCandidate as Item,
+  OrientationPreview,
+  OrientationWindow,
+} from "./orientation-types.js";
 
 // This limit includes framing, references and both headings, in UTF-16
 // code units. Add whole entries only. Never drop the end of a condition.
@@ -57,7 +61,11 @@ function clockFor(zone: string) {
   };
 }
 
-function mark(item: Item, w: OrientationWindow, clock: ReturnType<typeof clockFor>) {
+function mark(
+  item: Item,
+  w: OrientationWindow,
+  clock: ReturnType<typeof clockFor>,
+): [string, string, string, ...string[]] {
   const when = (at: number) => localDay(at, w.timeZone) + (item.allDay ? "" : " " + clock(at));
   let label = when(item.at);
   if (item.until !== undefined && item.until > item.at) {
@@ -130,6 +138,7 @@ export function renderOrientationBriefs(
   input: readonly Item[],
   w: OrientationWindow,
   earlierFacts?: () => Item[],
+  preview?: OrientationPreview,
 ): {
   briefs: { today: Item[]; week: Item[] };
   text: string;
@@ -274,13 +283,15 @@ export function renderOrientationBriefs(
   let chosen: typeof ranked = [];
   let background: ReturnType<typeof earlierContext>;
   const framing = BRIEF_HEADER;
+  const todayLines = () => chosen.filter((x) => x.today).map((x) => x.line);
+  const weekLines = () => chosen.filter((x) => !x.today && !x.outside).map((x) => x.line);
   const render = (relations?: string[]) =>
     framing +
     JSON.stringify({
       zone: w.timeZone,
       date: localDay(w.now, w.timeZone),
-      Today: chosen.filter((x) => x.today).map((x) => x.line),
-      "This week": chosen.filter((x) => !x.today && !x.outside).map((x) => x.line),
+      Today: todayLines(),
+      "This week": weekLines(),
       ...(chosen.some((x) => x.outside)
         ? { "Requested date": chosen.filter((x) => x.outside).map((x) => x.line) }
         : {}),
@@ -531,6 +542,16 @@ export function renderOrientationBriefs(
     week: chosen.filter((x) => !x.today && !x.outside).map((x) => x.entry),
   };
   if (!chosen.length) return { briefs, text: "", proposals: [] };
+  if (preview) {
+    const display = ([when, status, text, ...refs]: ReturnType<typeof mark>) => ({
+      when,
+      status,
+      text,
+      refs,
+    });
+    preview.today = todayLines().map(display);
+    preview.week = weekLines().map(display);
+  }
   // The optional calculation must never displace even one original.
   const earlier = background?.prior?.line;
   // Only selected claims contribute a deadline. Several claims can cite
