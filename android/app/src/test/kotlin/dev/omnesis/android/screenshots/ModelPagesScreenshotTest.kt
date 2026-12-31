@@ -43,6 +43,7 @@ import dev.omnesis.android.ui.models.sampleDecisionOverview
 import dev.omnesis.android.ui.models.sampleModelsOverview
 import dev.omnesis.android.ui.models.sampleSystemInfo
 import dev.omnesis.android.ui.models.sampleVerifyStates
+import dev.omnesis.android.ui.models.withRemovedBackend
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -193,6 +194,29 @@ class ModelPagesScreenshotTest {
     @Config(qualifiers = TALLEST)
     fun models_large_text() = capture("models-large", large = true) {
         ModelsContent(Loadable.Content(confidentialModelsOverview()), connected, onBack = {}, onRetry = {})
+    }
+
+    // A chosen model whose backend was removed
+
+    @Test
+    @Config(qualifiers = TALL)
+    fun models_backend_removed() = capture("models-backend-removed") {
+        ModelsContent(
+            Loadable.Content(sampleModelsOverview().withRemovedBackend("embedder", "ocr", "decision")),
+            connected,
+            onBack = {},
+            onRetry = {},
+        )
+    }
+
+    @Test fun picker_backend_removed() = capture("picker-backend-removed") {
+        val overview = sampleModelsOverview().withRemovedBackend("ocr")
+        ModelPickerContent(cap = overview.capabilities.first { it.role == "ocr" }, overview = overview, currentlyConfigured = true)
+    }
+
+    @Test fun decision_backend_removed() = capture("decision-backend-removed") {
+        val overview = sampleDecisionOverview().withRemovedBackend("decision")
+        DecisionSetupContent(overview.capabilities.first { it.role == "decision" }, overview, DecisionUiState())
     }
 
     @Test fun picker_says_how_the_last_change_went() = capture("picker-outcome") {

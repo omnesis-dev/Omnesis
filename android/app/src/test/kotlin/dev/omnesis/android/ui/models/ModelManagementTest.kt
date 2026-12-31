@@ -60,9 +60,16 @@ class ModelManagementTest {
     }
 
     @Test
-    fun stateOffWhenDisabledOrUnresolved() {
+    fun aChoiceWhoseBackendIsGoneNeedsAttention() {
+        val gone = ResolvedAssignment("unresolved", reason = "Unknown backend \"studio\" in assignment \"studio/small\"")
+        assertEquals(ModelManagement.CapabilityState.WARN, ModelManagement.state(gone))
+        assertTrue(ModelManagement.isConfigured(gone))
+    }
+
+    @Test
+    fun stateOffWhenNothingIsChosen() {
         assertEquals(ModelManagement.CapabilityState.OFF, ModelManagement.state(ResolvedAssignment("disabled")))
-        assertEquals(ModelManagement.CapabilityState.OFF, ModelManagement.state(ResolvedAssignment("unresolved", reason = "x")))
+        assertEquals(ModelManagement.CapabilityState.OFF, ModelManagement.state(ResolvedAssignment("unresolved")))
         assertEquals(ModelManagement.CapabilityState.OFF, ModelManagement.state(null))
         assertFalse(ModelManagement.isConfigured(ResolvedAssignment("disabled")))
     }

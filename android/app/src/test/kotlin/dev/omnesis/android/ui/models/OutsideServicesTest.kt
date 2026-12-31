@@ -17,8 +17,6 @@ import dev.omnesis.android.transport.dto.ModelDisplay
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.ResolvedAssignment
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,14 +50,44 @@ class OutsideServicesTest {
     }
 
     @Test fun only_work_given_to_another_computer_counts() {
-        assertTrue(overview(outside).usesOutsideServices)
-        assertTrue(overview(ResolvedAssignment("codex")).usesOutsideServices)
-        assertTrue("an unavailable service is still chosen", overview(outside.copy(available = false)).usesOutsideServices)
-        assertFalse(overview(outside, url = "http://127.0.0.1:9000/v1").usesOutsideServices)
-        assertFalse(overview(outside.copy(onHost = true)).usesOutsideServices)
-        assertTrue("what the gateway says wins", overview(outside.copy(onHost = false), url = "http://127.0.0.1:9000").usesOutsideServices)
-        assertFalse(overview(ResolvedAssignment("local")).usesOutsideServices)
-        assertFalse(overview(outside, configured = false).usesOutsideServices)
+        val named = listOf("Example Provider")
+        assertEquals(named, overview(outside).outsideServices)
+        assertEquals(named, overview(ResolvedAssignment("codex")).outsideServices)
+        assertEquals("an unavailable service is still chosen", named, overview(outside.copy(available = false)).outsideServices)
+        assertEquals(emptyList<String>(), overview(outside, url = "http://127.0.0.1:9000/v1").outsideServices)
+        assertEquals(emptyList<String>(), overview(outside.copy(onHost = true)).outsideServices)
+        assertEquals("what the gateway says wins", named, overview(outside.copy(onHost = false), url = "http://127.0.0.1:9000").outsideServices)
+        assertEquals(emptyList<String>(), overview(ResolvedAssignment("local")).outsideServices)
+        assertEquals(emptyList<String>(), overview(outside, configured = false).outsideServices)
+    }
+
+    private fun several() = overview(ResolvedAssignment("codex")).let { base ->
+        base.copy(
+            assignmentDisplays = mapOf(
+                "agent" to ModelDisplay("codex", "Codex", "m", available = true, configured = true),
+                "background-agent" to ModelDisplay("codex", "Codex", "m", available = true, configured = true),
+                "ocr" to ModelDisplay("http", "HTTP", "m", available = true, configured = true),
+            ),
+            inference = base.inference.copy(
+                assignments = mapOf("ocr" to outside, "background-agent" to ResolvedAssignment("codex"), "agent" to ResolvedAssignment("codex")),
+            ),
+        )
+    }
+
+    @Test fun each_service_is_named_once_and_an_own_server_by_its_host() {
+        assertEquals(listOf("Codex", "api.example.com"), several().outsideServices)
+    }
+
+    @Test fun the_question_names_who_receives_what() {
+        show(several())
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Codex and api.example.com will receive what their work needs from your library.").assertExists()
+    }
+
+    @Test fun one_service_is_named_alone() {
+        show(overview(outside))
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Example Provider will receive what its work needs from your library.").assertExists()
     }
 
     @Test fun allowing_asks_first_and_cancel_changes_nothing() {

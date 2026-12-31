@@ -779,7 +779,9 @@
     <string name="access_guide_another">別のマシンを接続</string>
     <string name="access_guide_another_detail">まだ接続していないマシン用の、別のエージェントデバイスです。</string>
     <string name="access_guide_antigravity_note">次に、Antigravity CLIで/mcpを実行し、omnesisを選んで「Authenticate」を選択します。ブラウザで承認したら、表示されたコードをコピーしてAntigravityに貼り付けてください。</string>
+    <string name="access_guide_arrival_allowed">%1$sへの許可を保存しました。</string>
     <string name="access_guide_arrival_connected">%1$sが接続されました。</string>
+    <string name="access_guide_arrival_finish">エージェントのサインイン画面に戻って、サインインを完了してください。</string>
     <string name="access_guide_arrival_request">%1$sが接続を求めています。</string>
     <string name="access_guide_block_home">%1$sはホームネットワーク経由で接続できません。</string>
     <string name="access_guide_block_home_remedy">代わりに、証明書が不要なgatewayのコンピュータで実行するか、外出先用のアドレスから接続してください。</string>
@@ -2604,7 +2606,8 @@
     <string name="outside_ai_section">外部のAIサービス</string>
     <string name="outside_ai_footer">検索はAIサービスなしで使えます。</string>
     <string name="outside_ai_confirm_title">AIサービスに情報を送信しますか？</string>
-    <string name="outside_ai_confirm_message">選んだAIサービスは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_one">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
+    <string name="outside_ai_confirm_many">%1$sは、作業に必要な情報をライブラリから受け取ります。</string>
     <string name="outside_ai_allow">許可</string>
     <string name="outside_ai_save_failed">この選択を保存できませんでした。もう一度お試しください。</string>
 </resources>

@@ -781,7 +781,9 @@
     <string name="access_guide_another">Connetti un\'altra macchina</string>
     <string name="access_guide_another_detail">Un dispositivo agente separato, per una macchina non ancora connessa.</string>
     <string name="access_guide_antigravity_note">Poi esegui /mcp nella CLI di Antigravity, seleziona omnesis e scegli Authenticate. Dopo aver approvato nel browser, copia il codice mostrato e incollalo in Antigravity.</string>
+    <string name="access_guide_arrival_allowed">Autorizzazione salvata per %1$s.</string>
     <string name="access_guide_arrival_connected">%1$s è connesso.</string>
+    <string name="access_guide_arrival_finish">Torna alla sua finestra di accesso per completare l’accesso.</string>
     <string name="access_guide_arrival_request">%1$s chiede di connettersi.</string>
     <string name="access_guide_block_home">%1$s non può connettersi sulla tua rete domestica.</string>
     <string name="access_guide_block_home_remedy">Eseguilo invece sul computer del gateway, dove non serve un certificato, oppure raggiungi questo gateway da fuori casa.</string>
@@ -2634,7 +2636,8 @@
     <string name="outside_ai_section">Servizi di IA esterni</string>
     <string name="outside_ai_footer">La ricerca funziona senza alcun servizio di IA.</string>
     <string name="outside_ai_confirm_title">Inviare informazioni a servizi di IA?</string>
-    <string name="outside_ai_confirm_message">I servizi di IA che hai scelto riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
+    <string name="outside_ai_confirm_one">%1$s riceverà dalla tua libreria ciò che serve al suo lavoro.</string>
+    <string name="outside_ai_confirm_many">%1$s riceveranno dalla tua libreria ciò che serve al loro lavoro.</string>
     <string name="outside_ai_allow">Consenti</string>
     <string name="outside_ai_save_failed">Omnesis non è riuscito a salvare questa scelta. Riprova.</string>
 </resources>

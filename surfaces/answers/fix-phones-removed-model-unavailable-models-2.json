@@ -1,0 +1,7 @@
+{
+  "journeys": ["models"],
+  "notNeeded": {
+    "macos": "Get the same in pull request 2562, which says the model of such a job is unavailable and offers another.",
+    "linux-windows": "Get the same in pull request 2562, which says the model of such a job is unavailable and offers another."
+  }
+}
