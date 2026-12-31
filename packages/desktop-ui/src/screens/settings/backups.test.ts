@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryApi, type LibraryRequest } from "../../library/api.js";
 import { refusal } from "../../testing/library-stub.js";
 import { joined, settingsTests } from "../../testing/settings.js";
@@ -154,11 +154,19 @@ describe("saving a copy", () => {
   const save = async (choice = "copy", state = joined) => {
     const harness = await tests.open("backups", state);
     harness.ui.results.set("saveFile", [join(folder, "copy.tar")]);
+    // The copy writes to disk, which takes as long as the disk does, so the checks wait for the
+    // work the owner started rather than for a while.
+    const started = vi.spyOn(harness.app, "run");
     const name = `backup-actions-${id}`;
     await (harness.ui.get(name).kind === "button"
       ? harness.ui.act(name)
       : harness.ui.act(name, "choose", choice));
-    return harness;
+    /** Waits until every piece of work the owner started since has finished, then for the window. */
+    const finished = async (): Promise<void> => {
+      await Promise.allSettled(started.mock.calls.map(([work]) => work));
+      await harness.ui.settle();
+    };
+    return { ...harness, finished };
   };
 
   it("writes the whole file where the owner chose, readable by nobody else", async () => {
@@ -166,8 +174,9 @@ describe("saving a copy", () => {
     downloads(() => Readable.from([archive.subarray(0, 700), archive.subarray(700)]), {
       "content-length": "1024",
     });
-    const { ui } = await save();
-    await expect.poll(() => ui.find("backup-copy-saved")).toBeDefined();
+    const { ui, finished } = await save();
+    await finished();
+    expect(ui.find("backup-copy-saved")).toBeDefined();
     expect(opens.map(({ method, path }) => [method, path])).toEqual([
       ["GET", `/admin/artifacts/${id}/download`],
     ]);
@@ -186,8 +195,9 @@ describe("saving a copy", () => {
     withBackups();
     writeFileSync(join(folder, "copy.tar"), "older");
     downloads(() => Readable.from([archive]), { "content-length": "2048" });
-    const { ui } = await save();
-    await expect.poll(() => ui.find("settings-problem")).toBeDefined();
+    const { ui, finished } = await save();
+    await finished();
+    expect(ui.find("settings-problem")).toBeDefined();
     expect(readdirSync(folder)).toEqual(["copy.tar"]);
     expect(readFileSync(join(folder, "copy.tar"), "utf8")).toBe("older");
     expect(ui.find("backup-copy-saved")).toBeUndefined();
@@ -208,8 +218,8 @@ describe("saving a copy", () => {
           },
         }),
     );
-    const { ui } = await save();
-    await expect.poll(() => ui.find("settings-problem")).toBeDefined();
+    const { ui, finished } = await save();
+    await finished();
     expect(ui.get("settings-problem").props.title).toContain(title);
   });
 
@@ -220,10 +230,11 @@ describe("saving a copy", () => {
       endless.push("abc");
       return addAbortSignal(signal!, endless);
     });
-    const { ui } = await save();
+    const { ui, finished } = await save();
     await ui.act("backup-copy-cancel");
-    await expect.poll(() => ui.find("backup-copying")).toBeUndefined();
-    await expect.poll(() => readdirSync(folder)).toEqual([]);
+    await finished();
+    expect(ui.find("backup-copying")).toBeUndefined();
+    expect(readdirSync(folder)).toEqual([]);
     expect(ui.find("settings-problem")).toBeUndefined();
   });
 
@@ -239,9 +250,10 @@ describe("saving a copy", () => {
   it("saves a readable export only with the owner’s agreement", async () => {
     withBackups([{ ...sealed, kind: "export", format: "json" }]);
     downloads(() => Readable.from([archive]));
-    const { ui } = await save("readable");
+    const { ui, finished } = await save("readable");
     await ui.act("backup-readable-confirm", "choose", "confirm");
-    await expect.poll(() => ui.find("backup-copy-saved")).toBeDefined();
+    await finished();
+    expect(ui.find("backup-copy-saved")).toBeDefined();
     expect(opens[0]).toMatchObject({
       method: "POST",
       path: `/admin/artifacts/${id}/readable-download`,
