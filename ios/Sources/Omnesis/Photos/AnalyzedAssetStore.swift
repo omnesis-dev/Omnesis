@@ -3,27 +3,34 @@
 
 import Foundation
 
-/// One asset's bookkeeping record: whether it completed rich analysis and
-/// the latest authorization epoch in which it was pushed.
+/// One asset's bookkeeping record: whether it completed rich analysis, the
+/// latest authorization epoch in which it was pushed, and the id its document
+/// was pushed under.
 public struct PhotoAssetRecord: Codable, Sendable, Equatable {
     public let richlyAnalyzed: Bool
     public let lastPushedEpoch: Int
+    /// The gateway knows the document by this id, whatever PhotoKit calls the
+    /// photo now: iCloud completes a photo's identifier once it has taken the
+    /// photo in, often after the document was pushed. Nil when not recorded.
+    public let externalId: String?
 
-    public init(richlyAnalyzed: Bool, lastPushedEpoch: Int = 0) {
+    public init(richlyAnalyzed: Bool, lastPushedEpoch: Int = 0, externalId: String? = nil) {
         self.richlyAnalyzed = richlyAnalyzed
         self.lastPushedEpoch = lastPushedEpoch
+        self.externalId = externalId
     }
 
-    private enum CodingKeys: String, CodingKey { case richlyAnalyzed, lastPushedEpoch }
+    private enum CodingKeys: String, CodingKey { case richlyAnalyzed, lastPushedEpoch, externalId }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         richlyAnalyzed = try values.decode(Bool.self, forKey: .richlyAnalyzed)
         lastPushedEpoch = try values.decodeIfPresent(Int.self, forKey: .lastPushedEpoch) ?? 0
+        externalId = try values.decodeIfPresent(String.self, forKey: .externalId)
     }
 }
 
-/// Durable per-asset index, keyed by `PHAsset.localIdentifier`. Two
+/// Durable per-asset index, keyed by `PHAsset.localIdentifier`. Three
 /// jobs:
 ///
 ///  1. **Rich-analysis idempotency** — `richlyAnalyzed` is what makes
@@ -37,6 +44,9 @@ public struct PhotoAssetRecord: Codable, Sendable, Equatable {
 ///  2. **Restoration generation** — `lastPushedEpoch` makes a restored Full
 ///     Photos grant replay every previously visible asset exactly once while
 ///     preserving ordinary same-epoch deduplication.
+///  3. **Document identity** — `externalId` keeps later messages about a photo
+///     (its small copy, the list of photos still present) on the document the
+///     gateway holds.
 ///
 /// Backed by a single JSON file rather than SQLite — matches
 /// `OfflineBuffer`'s "disk is the source of truth, cache in memory"
@@ -109,6 +119,24 @@ public actor AnalyzedAssetStore {
         await Set(loaded().lazy.filter { $0.value.lastPushedEpoch == epoch }.map(\.key))
     }
 
+    /// The id each photo's document was pushed under, where recorded.
+    public func deliveredExternalIds() async -> [String: String] {
+        await loaded().compactMapValues(\.externalId)
+    }
+
+    /// The gateway has no document for this photo, and the id it was pushed
+    /// under was never recorded: let the next sync push it again. Returns
+    /// whether it will. A photo with a recorded id is left alone, since its
+    /// document may still be on its way.
+    public func replayIfUnidentified(_ localIdentifier: String) async -> Bool {
+        var current = await loaded()
+        guard let record = current[localIdentifier], record.externalId == nil else { return false }
+        current[localIdentifier] = PhotoAssetRecord(richlyAnalyzed: record.richlyAnalyzed, lastPushedEpoch: -1)
+        records = current
+        dirty = true
+        return true
+    }
+
     /// A missing gateway cursor means this device's stream needs replay.
     /// Retain analysis quality while invalidating only delivery acknowledgments.
     public func resetDeliveryAcknowledgments() async throws {
@@ -131,7 +159,8 @@ public actor AnalyzedAssetStore {
     public func record(
         localIdentifier: String,
         richlyAnalyzed: Bool,
-        epoch: Int = 0
+        epoch: Int = 0,
+        externalId: String? = nil
     ) async {
         var current = await loaded()
         let existing = current[localIdentifier]
@@ -139,15 +168,17 @@ public actor AnalyzedAssetStore {
         // downgrade a prior rich-analysis push for the same asset.
         let resolved = richlyAnalyzed || (existing?.richlyAnalyzed ?? false)
         let resolvedEpoch = max(epoch, existing?.lastPushedEpoch ?? 0)
-        guard existing?.richlyAnalyzed != resolved
-            || existing?.lastPushedEpoch != resolvedEpoch else { return }
-        current[localIdentifier] = PhotoAssetRecord(
+        let resolvedId = epoch == resolvedEpoch ? externalId ?? existing?.externalId : existing?.externalId
+        let updated = PhotoAssetRecord(
             richlyAnalyzed: resolved,
             // An older collector generation can finish after Full access was
             // restored. Never let that late write roll this shared baseline
             // back to its prior authorization epoch.
-            lastPushedEpoch: resolvedEpoch
+            lastPushedEpoch: resolvedEpoch,
+            externalId: resolvedId
         )
+        guard updated != existing else { return }
+        current[localIdentifier] = updated
         records = current
         dirty = true
     }
@@ -237,10 +268,12 @@ public actor AnalyzedAssetStore {
         }
         var merged = disk
         for (key, record) in await loaded() {
-            let rich = record.richlyAnalyzed || (merged[key]?.richlyAnalyzed ?? false)
+            let onDisk = merged[key]
+            let epoch = max(record.lastPushedEpoch, onDisk?.lastPushedEpoch ?? 0)
             merged[key] = PhotoAssetRecord(
-                richlyAnalyzed: rich,
-                lastPushedEpoch: max(record.lastPushedEpoch, merged[key]?.lastPushedEpoch ?? 0)
+                richlyAnalyzed: record.richlyAnalyzed || (onDisk?.richlyAnalyzed ?? false),
+                lastPushedEpoch: epoch,
+                externalId: record.lastPushedEpoch == epoch ? record.externalId ?? onDisk?.externalId : onDisk?.externalId
             )
         }
         records = merged

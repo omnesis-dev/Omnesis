@@ -195,13 +195,16 @@ public actor PhotoCopyUploader {
         await report(tally)
         if let hold = opened.hold, hold.until > now() { return .held(hold) }
 
+        let delivered = await assetIndex.deliveredExternalIds()
         var result: PassResult = tally.ready > selection.next.count ? .more : .idle
         var unsaved = 0
-        for asset in selection.next {
+        for photo in selection.next {
             guard !isStopped, network() == connection else {
                 result = .stopped
                 break
             }
+            // The gateway finds the document by the id it was pushed under.
+            let asset = photo.identified(as: delivered[photo.localIdentifier])
             let step = await send(asset, opened: opened, network: connection)
             tally.ready -= 1
             tally.count(step.standing)
@@ -334,7 +337,11 @@ public actor PhotoCopyUploader {
             )
             return Step(standing: .sent)
         case .documentMissing:
-            return await postpone(asset, previous: previous, opened: opened)
+            // Without a recorded id the document may be there under an earlier
+            // one. The next sync pushes it again, and its copy can follow.
+            let replayed = await assetIndex.replayIfUnidentified(asset.localIdentifier)
+            if replayed { try? await assetIndex.flush() }
+            return await postpone(asset, previous: replayed ? nil : previous, opened: opened)
         case .documentDeleted:
             await record(.deleted)
             return Step(standing: .ineligible)
