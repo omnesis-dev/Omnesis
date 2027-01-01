@@ -270,6 +270,11 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   avi: "video/x-msvideo",
 };
 
+/** The file name extensions whose type {@link resolveEffectiveMimeType} knows, without the dot. */
+export function attachmentFileExtensions(): string[] {
+  return Object.keys(EXTENSION_MIME_TYPES);
+}
+
 /**
  * MIME types that carry no real information about the payload — a source that
  * reports one of these is effectively saying "unknown binary". Only for these
