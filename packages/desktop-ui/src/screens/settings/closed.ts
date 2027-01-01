@@ -9,6 +9,7 @@ import { openCollecting } from "../links.js";
 import { libraryName, sectionTabs, UpdatesPanel, type Section } from "./sections.js";
 import { ComputerChoices } from "./computer-choices.js";
 import { Maintenance } from "./maintenance.js";
+import { nearbyConnection } from "./nearby.js";
 import type { App } from "../../app/app.js";
 import type { StatusKind } from "../../protocol/shapes.js";
 
@@ -160,6 +161,7 @@ export class ClosedSettingsScreen extends Screen {
       { title: words.ThisComputer },
       state?.mode !== undefined && !state.retired && this.#choices.startup(),
       this.#collecting(),
+      nearbyConnection(state),
       this.#choices.appearance(),
     );
   }

@@ -2292,6 +2292,7 @@
     {
       "value": "10.1.2.3",
       "paths": [
+        "packages/core/src/nearby-services.test.ts",
         "packages/core/src/host-network.test.ts",
         "packages/core/src/models/inference-url-policy.test.ts",
         "packages/core/src/pairing-address.test.ts",
@@ -2426,6 +2427,9 @@
     {
       "value": "192.168.1.2",
       "paths": [
+        "packages/platform/src/windows-nearby-services.test.ts",
+        "packages/cli/src/desktop/nearby-lookup.test.ts",
+        "packages/core/src/nearby-services.test.ts",
         "packages/gateway/src/access/client-metadata-document.test.ts",
         "ios/Tests/OmnesisTests/GatewayRoutingLifecycleTests.swift",
         "packages/cli/src/desktop/nearby-hints.test.ts",
@@ -2441,6 +2445,7 @@
     {
       "value": "192.168.1.10",
       "paths": [
+        "packages/core/src/nearby-services.test.ts",
         "packages/core/src/network-discovery.test.ts",
         "packages/cloud-relay/src/direct-discovery.test.ts"
       ],

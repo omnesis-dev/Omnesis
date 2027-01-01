@@ -75,6 +75,8 @@ export const lifecycleState = z.object({
   stopped: z.boolean().optional(),
   pending: z.string().optional(),
   collecting: z.boolean().optional(),
+  /** Whether this computer finds the library it joined on its own network. */
+  nearby: z.enum(["finding", "ready", "denied", "unavailable"]).optional(),
 });
 export type LifecycleState = z.infer<typeof lifecycleState>;
 export type LibraryConnection = z.infer<typeof connection>;

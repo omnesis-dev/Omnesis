@@ -323,7 +323,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
   {
     id: "library-away",
     title: "Lose the library of another computer for a while, and go on where one was",
-    areas: ["connection", "settings", "library"],
+    areas: ["connection", "settings", "settings/nearby", "library"],
     starts: "account",
     async run(stage, elsewhere) {
       const draft = "When is the regatta?";
@@ -335,6 +335,8 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await elsewhere.interrupt(async () => {
         await stage.read(/^Omnesis couldn’t check your library$/u, WORK_MS);
         await stage.read(/^This (?:computer|PC) only uses your library\.$/u);
+        // The library's own network is another way to it, so this page says how that stands.
+        await stage.see("settings-nearby", WORK_MS);
         await stage.picture("away");
         await stage.click("sidebar-place-ask");
         await stage.reads(draft);

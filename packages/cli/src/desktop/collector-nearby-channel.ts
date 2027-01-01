@@ -8,7 +8,7 @@ import {
   ManagedDesktopNearbyCleanupError,
   managedDesktopNearbySnapshotSchema,
 } from "@omnesis/core";
-import { DesktopNearbyHints } from "./nearby-hints.js";
+import { desktopNearbyProvider, type DesktopNearbyProvider } from "./nearby-lookup.js";
 import type { ChildProcess } from "node:child_process";
 import type { DesktopProfile } from "./environment.js";
 
@@ -43,9 +43,9 @@ export function desktopCollectorNearbyParent(
   profile: DesktopProfile,
   lifetime: AbortSignal,
   provider: Pick<
-    DesktopNearbyHints,
+    DesktopNearbyProvider,
     "snapshot" | "remaining" | "close" | "joinRetained"
-  > = new DesktopNearbyHints(profile),
+  > = desktopNearbyProvider(profile),
   now: () => number = performance.now.bind(performance),
 ) {
   let closing: Promise<void> | undefined;

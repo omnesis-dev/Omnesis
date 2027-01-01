@@ -1,0 +1,6 @@
+{
+  "journeys": ["lifecycle"],
+  "notNeeded": {
+    "macos": "The library state gained the nearby connection, which the Mac app already reads and shows."
+  }
+}

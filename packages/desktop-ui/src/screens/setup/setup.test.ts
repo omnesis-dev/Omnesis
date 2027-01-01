@@ -1029,6 +1029,36 @@ describe("settings while no library is open", () => {
     expect(ui.find("collecting-stop")).toBeUndefined();
   });
 
+  it.each([
+    ["ready", "On", "Used when your library is on the same network."],
+    [
+      "finding",
+      "Not in use",
+      "Omnesis connects directly when it finds your library on this network.",
+    ],
+    ["unavailable", "Not available", "Omnesis can’t look for your library on this network."],
+    ["denied", "Not available", "Omnesis can’t look for your library on this network."],
+  ] as const)("says how the nearby connection stands: %s", async (nearby, label, subtitle) => {
+    const { ui } = await open({ phase: "waiting", mode: "joined", nearby });
+    await ui.act("setup-settings");
+    const { props } = ui.get("settings-nearby");
+    expect(props).toMatchObject({ title: "Nearby connection", subtitle, status: { label } });
+    expect(props).toHaveProperty("status.kind", nearby === "ready" ? "ready" : "off");
+  });
+
+  it("has no nearby connection where the library is kept, or with an older service", async () => {
+    for (const state of [
+      { phase: "waiting", mode: "home", nearby: "finding" },
+      { phase: "waiting", mode: "joined" },
+    ] as const) {
+      const { app, ui } = await open(state);
+      app.show("settings");
+      await ui.settle();
+      expect(ui.page.props.title).toBe("Settings");
+      expect(ui.find("settings-nearby")).toBeUndefined();
+    }
+  });
+
   it("returns to setup once Omnesis has stopped", async () => {
     const { ui, lifecycle } = await open(broken);
     lifecycle.answers.set(

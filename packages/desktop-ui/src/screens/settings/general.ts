@@ -10,6 +10,7 @@ import { openCollecting } from "../links.js";
 import { ComputerChoices } from "./computer-choices.js";
 import { ConnectionScreen, reachFromAway, relayStatus, type RelayStatus } from "./connection.js";
 import { Maintenance } from "./maintenance.js";
+import { nearbyConnection } from "./nearby.js";
 import { keepsLibraryHere, libraryComputer, paced, Panel, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Status } from "../../protocol/shapes.js";
@@ -239,6 +240,7 @@ export class GeneralPanel extends Panel {
             status: collects ? { kind: "ready", label: "On" } : { kind: "off", label: "Off" },
             onActivate: () => openCollecting(this.#app),
           }),
+      nearbyConnection(this.#app.session.state),
       this.#account(),
       this.#choices.appearance(),
     );

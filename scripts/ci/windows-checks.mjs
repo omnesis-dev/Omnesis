@@ -253,6 +253,8 @@ export const FOCUSED_UNIT_FILES = [
   "packages/platform/src/native/windows-job-source.test.ts",
   "packages/platform/src/windows-worker-cache.test.ts",
   "packages/platform/src/windows-powershell.test.ts",
+  "packages/platform/src/windows-nearby-services.test.ts",
+  "packages/core/src/nearby-services.windows.test.ts",
   "packages/platform/src/windows-process.test.ts",
   "packages/platform/src/windows-process.windows.test.ts",
   "packages/platform/src/windows-regular-file.test.ts",

@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { WINDOWS_CLAIM_GUARD_NATIVE_SOURCE } from "./windows-claim-guard-source.js";
+import { WINDOWS_NEARBY_SERVICES_NATIVE_SOURCE } from "./windows-nearby-services-source.js";
 import { WINDOWS_CREDENTIAL_NATIVE_SOURCE } from "./windows-credential-source.js";
 import { WINDOWS_DIRECTORY_FLAGS_NATIVE_SOURCE } from "./windows-directory-flags-source.js";
 import { WINDOWS_JOB_NATIVE_SOURCE } from "./windows-job-source.js";
@@ -112,6 +113,8 @@ public static class WindowsWorker {
       });
     } else if(action=="volume") {
       Console.Out.Write(Json().Serialize(OmnesisVolume.Describe(Text(data,"path",null))));
+    } else if(action=="nearby-services") {
+      Console.Out.Write(Json().Serialize(OmnesisNearbyServices.Find(Text(data,"type",null),Number(data,"milliseconds"))));
     } else if(action=="directory-flags") {
       object[] paths=data["paths"] as object[];if(paths==null || paths.Length>5000) throw new InvalidDataException();
       Console.Out.Write(new JavaScriptSerializer { MaxJsonLength=Int32.MaxValue }.Serialize(OmnesisDirectoryFlags.Read(paths)));
@@ -207,6 +210,7 @@ export const WINDOWS_WORKER_SOURCE =
   namespace(WINDOWS_CREDENTIAL_NATIVE_SOURCE) +
   namespace(WINDOWS_VOLUME_NATIVE_SOURCE) +
   namespace(WINDOWS_DIRECTORY_FLAGS_NATIVE_SOURCE) +
+  namespace(WINDOWS_NEARBY_SERVICES_NATIVE_SOURCE) +
   namespace(ENTRY);
 
 /** Names one generation of the helper: its code, its configuration and its manifest. */
