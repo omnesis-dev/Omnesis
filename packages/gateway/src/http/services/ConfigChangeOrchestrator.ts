@@ -5,9 +5,8 @@ import { createLogger, makeEvent, type ResolvedAssignment } from "@omnesis/core"
 import { type OmnesisConfig } from "@omnesis/config";
 import { buildIndexerCutoffMap } from "../../workers/indexer-worker-proxy.js";
 import { reconcileConfig } from "../../config-reconcile.js";
-import { getSourceForMember, listSourceMembers } from "../../data/repositories/SourceRepository.js";
-import { getDevice } from "../../data/repositories/DeviceRepository.js";
-import { deviceSupportsExistingSourceExecution } from "../../data/repositories/SourceMemberConfigContractRepository.js";
+import { sourceRunBy } from "../../collector-source-state.js";
+import { listSourceMembers } from "../../data/repositories/SourceRepository.js";
 import type { SourceId } from "@omnesis/types";
 import type { InferenceRegistry } from "../../inference/registry.js";
 import type Database from "better-sqlite3";
@@ -199,14 +198,12 @@ export class ConfigChangeOrchestrator {
     if (!this.wsServer) return;
     for (const sourceId of sourceIds) {
       for (const { deviceId } of listSourceMembers(this.db, sourceId)) {
-        const source = getSourceForMember(this.db, sourceId, deviceId);
-        const device = getDevice(this.db, deviceId);
-        if (!source || !device || !deviceSupportsExistingSourceExecution(this.db, source, device)) {
-          continue;
-        }
+        const source = sourceRunBy(this.db, deviceId, sourceId);
+        if (!source) continue;
         try {
           await this.wsServer.sendCommand(deviceId, "source.updated", { source });
         } catch (error) {
+          // The socket server sends it again while the collector stays connected.
           log.debug(
             `Source config update not delivered to ${deviceId}: ${error instanceof Error ? error.message : String(error)}`,
           );

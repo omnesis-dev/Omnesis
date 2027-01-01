@@ -40,6 +40,7 @@ import {
   type SourceId,
   type TokenId,
 } from "@omnesis/types";
+import { CollectorStateRedelivery, isStatePush } from "./collector-state-redelivery.js";
 import { DevicePathTelemetry } from "./device-path-telemetry.js";
 import { getDevice } from "./data/repositories/DeviceRepository.js";
 import {
@@ -178,18 +179,6 @@ const DEFAULT_COMMAND_TIMEOUT_MS = 30000;
 const DEFAULT_RECONNECT_GRACE_MS = 5000;
 
 /**
- * Commands that tell a collector the gateway's current state. Every collector
- * is sent that state when it connects, so one of these held back while it is
- * away would arrive after newer state and undo it.
- */
-const STATE_PUSHES: ReadonlySet<WsCommandType> = new Set<WsCommandType>([
-  "sources.snapshot",
-  "source.added",
-  "source.updated",
-  "source.removed",
-]);
-
-/**
  * Hard cap on concurrent WS connections. A personal gateway serves a
  * handful of devices; this ceiling is generous headroom while bounding a
  * connection-exhaustion DoS (opening many sockets without ever
@@ -286,10 +275,16 @@ export class DeviceWsServer {
   private readonly helloLimiter: RateLimiter = wsHelloRateLimiter();
   private readonly maxConnections: number;
   private readonly isStorageProtected: () => boolean;
+  private readonly redelivery: CollectorStateRedelivery;
 
   constructor(opts: DeviceWsOptions) {
     this.db = opts.db;
     this.isStorageProtected = opts.isStorageProtected ?? (() => false);
+    this.redelivery = new CollectorStateRedelivery({
+      db: this.db,
+      isConnected: (deviceId) => this.isConnected(deviceId),
+      send: (deviceId, type, payload) => this.sendCommand(deviceId, type, payload),
+    });
     this.w = opts.writeGate;
     this.authTimeoutMs = opts.authTimeoutMs ?? DEFAULT_AUTH_TIMEOUT_MS;
     this.heartbeatIntervalMs = opts.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
@@ -390,6 +385,7 @@ export class DeviceWsServer {
   }
 
   stop(): void {
+    this.redelivery.stop();
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
@@ -766,7 +762,7 @@ export class DeviceWsServer {
    *
    * Rejects when the device is offline — there is no durable queue here. A
    * collector whose connection was lost moments ago is given the rest of its
-   * grace to come back first, except for a `STATE_PUSHES` command. A command
+   * grace to come back first, except for a state push (`isStatePush`). A command
    * is never sent twice: one in flight when the connection is lost is settled
    * by the collector's answer on its next connection. Callers needing
    * at-least-once delivery enqueue through a durable outbox and drain it via
@@ -782,11 +778,13 @@ export class DeviceWsServer {
     requiredScope?: Scope,
   ): Promise<WsResponsePayload<K>> {
     const dispatch = () => this.dispatchCommand(deviceId, type, payload, timeoutMs, requiredScope);
-    if (
-      !this.departures.has(deviceId) ||
-      this.isConnected(deviceId, requiredScope) ||
-      STATE_PUSHES.has(type)
-    ) {
+    if (isStatePush(type)) {
+      return dispatch().catch((err: unknown) => {
+        this.redelivery.notAccepted(deviceId, type, payload);
+        throw err;
+      });
+    }
+    if (!this.departures.has(deviceId) || this.isConnected(deviceId, requiredScope)) {
       return dispatch();
     }
     return this.waitForReturn(deviceId, timeoutMs ?? this.commandTimeoutMs).then(dispatch);

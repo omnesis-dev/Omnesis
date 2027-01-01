@@ -36,7 +36,6 @@ import {
   isSourceRemoved,
   listPendingSourceRemovals,
   listRemovedSources,
-  listSourcesForMember,
   listSourceMembers,
   listAllSourceMembers,
   isSourceMember,
@@ -63,6 +62,7 @@ import {
   type ArchivedSourceDevice,
   type DeviceForgetOptions,
 } from "../../data/repositories/DeviceRetirementRepository.js";
+import { collectorSourcesSnapshot } from "../../collector-source-state.js";
 import { getDevice } from "../../data/repositories/DeviceRepository.js";
 import { speaksFor } from "../../source-frontiers/currency.js";
 import { sourceWireFloor } from "../../data/repositories/SourceWireContractRepository.js";
@@ -3184,15 +3184,8 @@ export class SourceService {
   private pushSourcesSnapshotTo(deviceId: DeviceId): void {
     const { db, wsServer } = this.deps;
     if (!wsServer) return;
-    if (getDevice(db, deviceId)?.kind !== "collector") return;
-    const device = getDevice(db, deviceId);
-    const sources = listSourcesForMember(db, deviceId).filter(
-      (source) => device !== null && deviceSupportsExistingSourceExecution(db, source, device),
-    );
-    const snapshot = {
-      sources,
-      ...(this.imageUnderstanding() ? { lab: { imageUnderstanding: true } } : {}),
-    };
+    const snapshot = collectorSourcesSnapshot(db, deviceId);
+    if (!snapshot) return;
     void wsServer.sendCommand(deviceId, "sources.snapshot", snapshot).catch((err) => {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("not connected")) {

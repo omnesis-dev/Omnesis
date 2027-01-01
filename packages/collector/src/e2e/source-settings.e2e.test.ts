@@ -10,8 +10,9 @@
  * On the current collector, settings chosen while adding the source apply
  * before its first sync and are what the gateway's view reports; a change
  * saved against the view's revision reaches the collector, so the next sync
- * reads with it; a stale revision, a setting that defines the source and a
- * folder its device says is not there are each refused and save nothing; a
+ * reads with it, and one the collector refused is sent again while it stays
+ * connected; a stale revision, a setting that defines the source and a folder
+ * its device says is not there are each refused and save nothing; a
  * device's own folder is changed for that device; and a resync is started
  * only when asked for. Each of Omnesis's own settings changes what the
  * collector does: a new sync interval reschedules the source, a narrower age
@@ -39,6 +40,7 @@ import { SourceType } from "@omnesis/types";
 import { createAttachmentExtractor } from "@omnesis/attachments";
 import { extractDescriptors } from "../source-descriptors.js";
 import { SourceManager } from "../source-manager.js";
+import { createGatewayCommandHandler } from "../gateway-command-handler.js";
 import { createSourceWsHandlers } from "../source-ws-handlers.js";
 import { SyncEngine } from "../sync-engine.js";
 import { createCommandDispatch } from "../ws-command-dispatch.js";
@@ -104,6 +106,9 @@ describe("a source's settings across the add flow, the editor and collector vers
   let engine: SyncEngine;
   let manager: SourceManager;
   let ws: GatewayWsClient;
+  /** While true the collector cannot check the gateway, and so refuses its commands. */
+  let contractCheckFails = false;
+  let refusedCommands = 0;
 
   const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
     const res = await fetch(`${harness.gatewayUrl}${path}`, {
@@ -266,13 +271,13 @@ describe("a source's settings across the add flow, the editor and collector vers
       };
     });
     ws = new GatewayWsClient(harness.gatewayUrl, paired.token, { capabilities: CAPABILITIES });
-    ws.onCommand(async (command) => {
-      const handled = sourceHandlers.handle(command);
-      if (handled !== undefined) return handled;
-      const byEngine = commands.handle(command);
-      if (byEngine !== undefined) return byEngine;
-      throw new Error(`Unhandled collector command ${command.type}`);
-    });
+    ws.onCommand(
+      createGatewayCommandHandler(async () => {
+        if (!contractCheckFails) return;
+        refusedCommands++;
+        throw new Error("Fictional contract check failure");
+      }, [sourceHandlers, commands]),
+    );
     ws.connect();
     await waitForCondition(() => Promise.resolve(ws.isAuthenticated()), 10_000, "connected");
   }, 120_000);
@@ -391,6 +396,27 @@ describe("a source's settings across the add flow, the editor and collector vers
     const resynced = await change({ resync: true });
     expect(resynced.resyncStarted).toBe(true);
     await waitForSync(before);
+  }, 60_000);
+
+  test("a change the collector refused reaches it while it stays connected", async () => {
+    const interval = () => manager.getConfig().sources?.[sourceId]?.syncInterval;
+    contractCheckFails = true;
+    try {
+      await change({ set: { syncInterval: "50m" } });
+      await waitForCondition(
+        () => Promise.resolve(refusedCommands > 0),
+        15_000,
+        "the collector refuses the change",
+      );
+      expect(interval()).toBe("2h");
+    } finally {
+      contractCheckFails = false;
+    }
+    await waitForCondition(
+      () => Promise.resolve(interval() === "50m"),
+      30_000,
+      "the gateway sends the change again",
+    );
   }, 60_000);
 
   test("a changed sync interval reaches the collector's schedule", async () => {
