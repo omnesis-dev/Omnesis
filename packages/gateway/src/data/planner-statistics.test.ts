@@ -45,6 +45,7 @@ import {
   seedLargeCorpus,
 } from "../scheduler/__fixtures__/large-corpus.js";
 import { resolvePersonDocIds } from "../search/person-filter.js";
+import { documentSourceEntries } from "../search/filter-reads.js";
 import { likeSearchDocuments } from "../search/like-search.js";
 import { getSqliteCatalog } from "../sqlite-catalog.js";
 import { listAccessAuditEvents } from "../access/store-audit.js";
@@ -587,6 +588,7 @@ function readPathOps(db: Db): Array<[string, () => unknown]> {
     ],
     ["people stats", () => getPeopleStats(db)],
     ["person filter", () => resolvePersonDocIds(db, [corpusPersonId(19)], ["recipient"])],
+    ["source filter entries", () => documentSourceEntries(db)],
     [
       "like search",
       () =>
