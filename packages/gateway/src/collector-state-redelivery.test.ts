@@ -15,7 +15,6 @@ import {
 } from "@omnesis/core";
 import {
   AccountId,
-  ProviderId,
   SCOPE_WRITE_ALL,
   SourceId,
   SourceType,
@@ -70,8 +69,6 @@ describe("a state push a connected collector does not accept", () => {
 
   function addNotes(config: Record<string, unknown> = {}) {
     createSource(db, {
-      id: NOTES,
-      providerId: ProviderId("obsidian:notes"),
       type: SourceType("obsidian"),
       accountId: AccountId("notes"),
       deviceId,
