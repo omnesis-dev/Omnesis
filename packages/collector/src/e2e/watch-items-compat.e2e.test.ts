@@ -1036,6 +1036,8 @@ describe("a source that starts declaring items", () => {
 // ── Producers on both sides of an upgrade ───────────────────────────────────
 
 const BEEPER_KILN = "Tell me when somebody mentions the kiln in my Beeper chats";
+/** The Beeper revision v0.10.0 to v0.10.7 publish. */
+const RELEASED_REVISION = 2;
 const LINKEDIN: ChatPlatform = { ...BEEPER, accountId: "linkedin" };
 
 describe("a compiled watch follows what every producer of its source writes", () => {
@@ -1046,10 +1048,13 @@ describe("a compiled watch follows what every producer of its source writes", ()
   let live: number;
   /** A collector on the newer build that hosts no account of the source. */
   let newBuild: PairedCollector;
+  let releasedBuild: PairedCollector;
   let signalHost: PairedCollector;
   let linkedinHost: PairedCollector;
   /** The profiles each build publishes, as `SourceManager` derives them. */
   let current: DocumentEventProfilePublication[];
+  let revision: number;
+  let released: DocumentEventProfilePublication[];
   let older: DocumentEventProfilePublication[];
   let kiln: string;
   /** Model requests that carried the gateway's recompile note. */
@@ -1169,6 +1174,10 @@ describe("a compiled watch follows what every producer of its source writes", ()
     watchDb = join(harness.gatewayConfigDir, "watch.db");
     await json("/admin/lab/watches", { method: "PUT", body: JSON.stringify({ enabled: true }) });
     newBuild = await harness.addCollector({ name: "new-build", hostableSourceTypes: ["beeper"] });
+    releasedBuild = await harness.addCollector({
+      name: "released-build",
+      hostableSourceTypes: ["beeper"],
+    });
     signalHost = await harness.addCollector({
       name: "signal-host",
       hostableSourceTypes: ["beeper"],
@@ -1181,19 +1190,27 @@ describe("a compiled watch follows what every producer of its source writes", ()
     expect((await register(linkedinHost, LINKEDIN)).errors ?? []).toEqual([]);
 
     // What each build publishes: the newer one the source's real profile, the
-    // older one the same grammar at an earlier revision and without items.
+    // released one what v0.10 ships (items, but no attachment documents) at
+    // revision 2, the older one the first revision, which has no items.
     const { collectDocumentEventProfiles } = await import("../source-manager.js");
     current = collectDocumentEventProfiles([beeper]);
     expect(current).toHaveLength(1);
-    expect(current[0]?.outputRevision).toBe(2);
+    revision = current[0]?.outputRevision ?? 0;
+    expect(revision).toBeGreaterThan(RELEASED_REVISION);
     expect(current[0]?.profile).toHaveProperty("items");
+    released = current.map(({ profile, ...entry }) => ({
+      ...entry,
+      outputRevision: RELEASED_REVISION,
+      profile: { ...profile, documentTypes: ["conversation"], personRoles: ["participant"] },
+    }));
     older = current.map(({ profile, ...entry }) => {
       const { items: _items, ...plain } = profile;
       return { ...entry, outputRevision: 1, profile: plain };
     });
-    // The older build publishes first, the newer one after it.
+    // The older build publishes first, the released one after it. The newer
+    // one publishes once a watch is compiled.
     await client(signalHost).setDocumentEventProfiles(older);
-    await client(newBuild).setDocumentEventProfiles(current);
+    await client(releasedBuild).setDocumentEventProfiles(released);
     live = liveWindowStart();
   }, 300_000);
 
@@ -1203,7 +1220,7 @@ describe("a compiled watch follows what every producer of its source writes", ()
   }, 60_000);
 
   test("a newer collector that hosts nothing makes the grammar declare items, and the watch stays on documents", async () => {
-    expect(await beeperProfile()).toEqual({ outputRevision: 2, items: true });
+    expect(await beeperProfile()).toEqual({ outputRevision: RELEASED_REVISION, items: true });
     signalChats.push(await chatOn(signalHost, BEEPER, "Example Studio", live + MINUTE_MS, false));
     linkedinChats.push(
       await chatOn(linkedinHost, LINKEDIN, "Example Office", live + 2 * MINUTE_MS, false),
@@ -1230,9 +1247,18 @@ describe("a compiled watch follows what every producer of its source writes", ()
     expect(await documentFirings()).toEqual([stored(BEEPER, first.chat)]);
 
     expect(await recompilerLook(json)).toBeNull();
-    // The older build publishing again changes nothing: the newer grammar stays.
-    await client(signalHost).setDocumentEventProfiles(older);
-    expect(await beeperProfile()).toEqual({ outputRevision: 2, items: true });
+    // The build that adds attachments takes the grammar over, and the watch stays.
+    await client(newBuild).setDocumentEventProfiles(current);
+    expect(await beeperProfile()).toEqual({ outputRevision: revision, items: true });
+    expect(await recompilerLook(json)).toBeNull();
+    // Neither earlier build publishing again changes anything: the newest grammar stays.
+    for (const [host, published] of [
+      [signalHost, older],
+      [releasedBuild, released],
+    ] as const) {
+      await client(host).setDocumentEventProfiles(published);
+      expect(await beeperProfile()).toEqual({ outputRevision: revision, items: true });
+    }
     expect(await recompilerLook(json)).toBeNull();
     expect(endings()).toEqual([]);
     expect(noted).toBe(0);
