@@ -220,6 +220,7 @@ source "$1"`,
   expect(readFileSync(join(dir, "launcher"), "utf8")).toBe("scripts/synth-gateway.sh:1:0");
   expect(readFileSync(join(dir, "indexing"), "utf8").trim()).toBe("waiting");
   expect(JSON.parse(readFileSync(join(gateway, "omnesis.json"), "utf8"))).toEqual({
+    gateway: { storage: { maxDiskUsedPercent: 99 } },
     inference: { assignments: { agent: "replay", "privacy-reviewer": "replay", embedder: null } },
   });
   expect(readFileSync(join(dir, "request"), "utf8")).toContain("Authorization: Bearer " + token);

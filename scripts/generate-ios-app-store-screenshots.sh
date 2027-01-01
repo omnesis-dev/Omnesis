@@ -169,8 +169,14 @@ echo "==> Starting isolated synthetic gateway"
 # document total. Select keyword indexing explicitly and still require every
 # document. This directory is new, so no demo reset should erase the config.
 mkdir -p "$DEMO_CONFIG_DIR"
-printf '%s\n' '{"inference":{"assignments":{"agent":"replay","privacy-reviewer":"replay","embedder":null}}}' \
-  > "$DEMO_CONFIG_DIR/omnesis.json"
+# Match the other simulator fixtures. A nearly full, large development volume
+# can still have room for this small corpus. Keep the absolute free-space floor.
+cat > "$DEMO_CONFIG_DIR/omnesis.json" <<'JSON'
+{
+  "gateway": { "storage": { "maxDiskUsedPercent": 99 } },
+  "inference": { "assignments": { "agent": "replay", "privacy-reviewer": "replay", "embedder": null } }
+}
+JSON
 OMNESIS_SYNTH_PRE_DISCOVERED=1 OMNESIS_DEV_REAL_SOURCES=0 OMNESIS_AGENT_FIXTURE="" \
 OMNESIS_CONFIG_DIR="$DEMO_CONFIG_DIR" OMNESIS_GATEWAY_PORT="$GATEWAY_PORT" \
   bash scripts/synth-gateway.sh start >/dev/null
