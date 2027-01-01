@@ -1258,8 +1258,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span>
                 </td>
                 <td>
-                  Notion pages as documents. Changes made during a paginated sync are replayed by
-                  the next incremental pass.
+                  Notion pages as documents, with the text of the pictures, documents and recordings
+                  on them. Changes made during a paginated sync are replayed by the next incremental
+                  pass. See <a href="#notion-files">Files in Notion</a>.
                 </td>
               </tr>
               <tr>
@@ -1268,9 +1269,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span>
                 </td>
                 <td>
-                  Each shared Notion database as its own typed analytics table, queryable with SQL.
-                  A pass over several databases retains its starting watermark so edits made while
-                  it runs are fetched on the next pass.
+                  Each shared Notion database as its own typed analytics table, queryable with SQL,
+                  and each row as a document with the text of the files in its properties. See
+                  <a href="#notion-files">Files in Notion</a>. A pass over several databases retains
+                  its starting watermark so edits made while it runs are fetched on the next pass.
                 </td>
               </tr>
               <tr>
@@ -1327,6 +1329,32 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             </tbody>
           </table>
         </div>
+
+        <h3 id="notion-files">Files in Notion</h3>
+        <p>
+          The files uploaded to a Notion page (pictures, PDFs, recordings and other documents) and
+          to a database's file properties become attachment documents of the page or row: the text
+          of a document, the text in a picture, and the words of a recording through your
+          transcription model. The page itself names each file where it stands, with its caption.
+        </p>
+        <ul>
+          <li>
+            Each source reads up to 200 files a sync, so a large workspace fills in over several
+            syncs. Files on pages indexed before Omnesis read them are found by the daily pass over
+            the whole workspace, without a resync.
+          </li>
+          <li>
+            A file is downloaded again only when it is replaced. One that does not download is tried
+            again at growing intervals for about a week, then left until a resync, and the source
+            says how many there are.
+          </li>
+          <li>
+            Only files Notion itself stores are downloaded, from Notion's own storage and without
+            your Notion credential. A file linked from elsewhere keeps its name, link and caption
+            and is never fetched.
+          </li>
+          <li><code>extractAttachments: false</code> on the source leaves the files unread.</li>
+        </ul>
 
         <h3 id="plaud">Plaud</h3>
         <p>
@@ -2910,9 +2938,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <p>
           Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Quo,
           Slack, Omamobile Messages, Google Calendar, Outlook Email, Outlook Calendar, Apple Notes,
-          Apple Reminders, Beeper and Local Files can save a small preview of each photo, video and
-          PDF they hold: the photo itself, the first frame of a video, the first page of a PDF. It
-          is off until you turn on
+          Apple Reminders, Notion, Beeper and Local Files can save a small preview of each photo,
+          video and PDF they hold: the photo itself, the first frame of a video, the first page of a
+          PDF. It is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >

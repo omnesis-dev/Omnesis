@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createLogger } from "@omnesis/core";
+import { createLogger, toErrorMessage } from "@omnesis/core";
 import { APIResponseError, APIErrorCode } from "@notionhq/client";
 import { SnapshotEnumeration } from "@omnesis/source-sdk";
 import { mapNotionApiError } from "./api-error.js";
@@ -14,6 +14,8 @@ import {
 import { databaseSummaryToDocument, databaseRowToDocument, rowExternalId } from "./normalizer.js";
 import { INCREMENTAL_MARGIN_MS, shouldEnterSnapshotMode } from "./snapshot-state.js";
 import { isInaccessibleNotionError, type NotionClient } from "./client.js";
+import { propertyFiles } from "./files.js";
+import type { AttachedFiles, FileBudget, NotionFileReader } from "./file-reader.js";
 import type { NotionDatabasesCursor, DatabaseMeta, UserMap, SkippedDatabase } from "./types.js";
 import type {
   PageObjectResponse,
@@ -23,6 +25,7 @@ import type {
   SnapshotClaim,
   StructuredSyncResult,
   SyncFrontier,
+  SyncOptions,
   TableWrite,
 } from "@omnesis/source-sdk";
 import type { ProviderId, SourceId, DocumentInput, SyncIssue } from "@omnesis/types";
@@ -117,6 +120,7 @@ export class NotionDatabasesSource {
   private userMap?: UserMap;
   private selfUserId?: string;
   private now: () => number;
+  private files?: NotionFileReader;
 
   constructor(
     client: NotionClient,
@@ -124,7 +128,12 @@ export class NotionDatabasesSource {
     providerId: ProviderId,
     dataCutoff?: string,
     userMap?: UserMap,
-    opts: { nowFn?: () => number; selfUserId?: string } = {},
+    opts: {
+      nowFn?: () => number;
+      selfUserId?: string;
+      /** Reads the files in the rows' properties; without it rows only name them. */
+      files?: NotionFileReader;
+    } = {},
   ) {
     this.client = client;
     this.sourceId = sourceId;
@@ -133,6 +142,12 @@ export class NotionDatabasesSource {
     this.userMap = userMap;
     this.selfUserId = opts.selfUserId;
     this.now = opts.nowFn ?? Date.now;
+    this.files = opts.files;
+  }
+
+  /** Read every row's files again from the next sync on. */
+  startOver(): void {
+    this.files?.startOver();
   }
 
   /**
@@ -142,16 +157,117 @@ export class NotionDatabasesSource {
    */
   async syncStructured(
     cursor: NotionDatabasesCursor | null,
+    opts?: SyncOptions,
   ): Promise<StructuredSyncResult<NotionDatabasesCursor>> {
     try {
-      return await this.runSyncStructured(cursor);
+      const budget = await this.files?.begin(opts?.run);
+      const result = await this.runSyncStructured(cursor, budget, opts?.signal);
+      if (!this.files || !budget || result.hasMore) return result;
+      if (result.presentExternalIds) await this.files.retain(result.presentExternalIds);
+      if (!this.files.active) return result;
+      // A snapshot names the documents as its walk found them, so the files
+      // that waited are left to the next cycle rather than added behind it.
+      const waited =
+        result.presentExternalIds || result.presentClaims
+          ? { documents: [], deletedExternalIds: [] }
+          : await this.readWaitingFiles(result.cursor.databases, budget, opts?.signal);
+      return {
+        ...result,
+        documents: [...(result.documents ?? []), ...waited.documents],
+        deletedExternalIds: [...(result.deletedExternalIds ?? []), ...waited.deletedExternalIds],
+        issues: [...(result.issues ?? []), ...this.files.issues()],
+      };
     } catch (err) {
+      if (opts?.signal?.aborted) throw err;
       throw mapNotionApiError(err);
     }
   }
 
+  /** A row as its document, with the documents of its files. */
+  private async renderRow(
+    page: PageObjectResponse,
+    db: DatabaseMeta,
+    budget: FileBudget | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<AttachedFiles> {
+    const rowDoc = databaseRowToDocument(
+      page,
+      Object.entries(summarizeProperties(page)).map(([name, value]) => ({ name, value })),
+      db.title,
+      this.sourceId,
+      this.providerId,
+      this.userMap,
+      { selfUserId: this.selfUserId, databaseId: db.id, dataSourceId: db.dataSourceId },
+    );
+    const parent = { ...rowDoc, partitionKey: db.id };
+    if (!this.files || !budget) return { parent, documents: [], deletedExternalIds: [] };
+    return this.files.attach(
+      parent,
+      {
+        notionId: page.id,
+        editedAt: page.last_edited_time,
+        files: propertyFiles(page),
+        complete: true,
+      },
+      budget,
+      signal,
+    );
+  }
+
+  /**
+   * Read the rows whose files wait for their turn or another attempt. A file's
+   * address expires, so its row is read again for a fresh one. Nothing here
+   * fails the sync, whose own rows are already read.
+   */
+  private async readWaitingFiles(
+    databases: readonly DatabaseMeta[],
+    budget: FileBudget,
+    signal: AbortSignal | undefined,
+  ): Promise<Pick<AttachedFiles, "documents" | "deletedExternalIds">> {
+    const files = this.files!;
+    const byDataSource = new Map(databases.map((db) => [db.dataSourceId, db]));
+    const byId = new Map(databases.map((db) => [db.id, db]));
+    const documents: DocumentInput[] = [];
+    const deletedExternalIds: string[] = [];
+    for (const { parentId, notionId } of files.waiting()) {
+      if (!files.hasRoom(budget)) break;
+      signal?.throwIfAborted();
+      try {
+        const page = await this.client.getPage(notionId);
+        const db = isFullPage(page)
+          ? page.parent.type === "data_source_id"
+            ? byDataSource.get(page.parent.data_source_id)
+            : page.parent.type === "database_id"
+              ? byId.get(page.parent.database_id)
+              : undefined
+          : undefined;
+        if (!isFullPage(page) || !db || page.archived || page.in_trash || this.isTooOld(page)) {
+          await files.postpone(parentId);
+          continue;
+        }
+        const read = await this.renderRow(page, db, budget, signal);
+        documents.push(read.parent, ...read.documents);
+        deletedExternalIds.push(...read.deletedExternalIds);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (!isInaccessibleNotionError(err)) {
+          log.warn(`Files that wait are left for the next sync: ${toErrorMessage(err)}`);
+          break;
+        }
+        await files.postpone(parentId);
+      }
+    }
+    return { documents, deletedExternalIds };
+  }
+
+  private isTooOld(page: PageObjectResponse): boolean {
+    return this.dataCutoff !== undefined && page.created_time < this.dataCutoff;
+  }
+
   private async runSyncStructured(
     cursor: NotionDatabasesCursor | null,
+    budget: FileBudget | undefined,
+    signal: AbortSignal | undefined,
   ): Promise<StructuredSyncResult<NotionDatabasesCursor>> {
     if (!cursor) {
       return this.discoverPhase({
@@ -165,7 +281,7 @@ export class NotionDatabasesSource {
       return this.discoverPhase(cursor);
     }
     if (cursor.phase === "sync-db") {
-      return this.syncDbPhase(cursor);
+      return this.syncDbPhase(cursor, budget, signal);
     }
     // phase === "done"
     if (this.isDiscoveryCacheFresh(cursor)) {
@@ -176,23 +292,27 @@ export class NotionDatabasesSource {
       log.info(
         `Discovery cache fresh (${ageMin}m old, ${cursor.databases.length} dbs) — skipping search, jumping to sync-db${inSnapshotMode ? " (SNAPSHOT mode)" : ""}`,
       );
-      return this.syncDbPhase({
-        ...cursor,
-        phase: "sync-db",
-        passStartedAt: new Date(this.now()).toISOString(),
-        currentDbIndex: 0,
-        dbPageCursor: undefined,
-        emittedSummary: false,
-        inSnapshotMode,
-        snapshot: inSnapshotMode
-          ? cursor.discoveryIncomplete
-            ? { blindSpot: DISCOVERY_HOLE_REASON }
-            : {}
-          : cursor.snapshot,
-        // Reset the in-progress per-table present set when a fresh rewalk
-        // starts; keep `lastSnapshotRowIdsByTable` as the diff baseline.
-        snapshotRowIdsByTable: inSnapshotMode ? {} : cursor.snapshotRowIdsByTable,
-      });
+      return this.syncDbPhase(
+        {
+          ...cursor,
+          phase: "sync-db",
+          passStartedAt: new Date(this.now()).toISOString(),
+          currentDbIndex: 0,
+          dbPageCursor: undefined,
+          emittedSummary: false,
+          inSnapshotMode,
+          snapshot: inSnapshotMode
+            ? cursor.discoveryIncomplete
+              ? { blindSpot: DISCOVERY_HOLE_REASON }
+              : {}
+            : cursor.snapshot,
+          // Reset the in-progress per-table present set when a fresh rewalk
+          // starts; keep `lastSnapshotRowIdsByTable` as the diff baseline.
+          snapshotRowIdsByTable: inSnapshotMode ? {} : cursor.snapshotRowIdsByTable,
+        },
+        budget,
+        signal,
+      );
     }
     // Cache stale → restart discovery, preserving lastSyncTime / skippedDbs /
     // summaryHashes so incremental state survives the re-list.
@@ -398,6 +518,8 @@ export class NotionDatabasesSource {
 
   private async syncDbPhase(
     cursor: NotionDatabasesCursor,
+    budget: FileBudget | undefined,
+    signal: AbortSignal | undefined,
   ): Promise<StructuredSyncResult<NotionDatabasesCursor>> {
     const db = cursor.databases[cursor.currentDbIndex];
     if (!db) {
@@ -472,6 +594,7 @@ export class NotionDatabasesSource {
 
     const records: Record<string, unknown>[] = [];
     const documents: DocumentInput[] = [];
+    const deletedExternalIds: string[] = [];
     let nextSummaryHash: string | undefined;
     // Snapshot accumulator for THIS page — added to this database's partition
     // of the rewalk's enumeration below. We collect every row + summary
@@ -509,7 +632,15 @@ export class NotionDatabasesSource {
       }
     }
 
+    // A row in the snapshot, with the documents of its files: those it is known
+    // to have, and those `listed` on it now.
+    const nameRow = (pageId: string, listed?: ReturnType<typeof propertyFiles>) => {
+      const externalId = rowExternalId(pageId);
+      snapshotIdsThisPage.push(externalId, ...(this.files?.presentIds(externalId, listed) ?? []));
+    };
+
     for (const result of queryResponse.results) {
+      signal?.throwIfAborted();
       if (!isFullPage(result)) {
         // A partial/reference object (no `properties`) — the row still exists
         // upstream, just without a full payload this page. Both planes record
@@ -519,7 +650,7 @@ export class NotionDatabasesSource {
         // Nothing to upsert without `properties`.
         if (cursor.inSnapshotMode) {
           snapshotRowIdsThisPage.push(result.id.replace(/-/g, ""));
-          snapshotIdsThisPage.push(rowExternalId(result.id));
+          nameRow(result.id);
         }
         continue;
       }
@@ -533,14 +664,14 @@ export class NotionDatabasesSource {
       // present upstream, NOT deleted. Recording it keeps the deletion diff from
       // conflating retention with an upstream delete and tombstoning a live row.
       //Retention pruning, if ever wanted, is a separate concern.
-      if (this.dataCutoff && page.created_time < this.dataCutoff) {
+      if (this.isTooOld(page)) {
         if (cursor.inSnapshotMode) {
           snapshotRowIdsThisPage.push(page.id.replace(/-/g, ""));
           // The document plane for the same reason: a row that aged out of the
           // window is present upstream, so a snapshot that omitted it would
           // delete a document for something that still exists. Retention
           // pruning, if ever wanted, is a separate concern.
-          snapshotIdsThisPage.push(rowExternalId(page.id));
+          nameRow(page.id);
         }
         continue;
       }
@@ -553,24 +684,10 @@ export class NotionDatabasesSource {
         snapshotRowIdsThisPage.push(String(record.id));
       }
 
-      const summary = summarizeProperties(page);
-      const summaryEntries = Object.entries(summary).map(([name, value]) => ({
-        name,
-        value,
-      }));
-      const rowDoc = databaseRowToDocument(
-        page,
-        summaryEntries,
-        db.title,
-        this.sourceId,
-        this.providerId,
-        this.userMap,
-        { selfUserId: this.selfUserId, databaseId: db.id, dataSourceId: db.dataSourceId },
-      );
-      documents.push({ ...rowDoc, partitionKey: db.id });
-      if (cursor.inSnapshotMode) {
-        snapshotIdsThisPage.push(rowDoc.externalId);
-      }
+      const row = await this.renderRow(page, db, budget, signal);
+      documents.push(row.parent, ...row.documents);
+      deletedExternalIds.push(...row.deletedExternalIds);
+      if (cursor.inSnapshotMode) nameRow(page.id, propertyFiles(page));
     }
 
     // ── Cursor update ────────────────────────────────────────────────
@@ -729,6 +846,7 @@ export class NotionDatabasesSource {
         ...(finished.analytics ?? []).filter((write) => write.tableName !== schema.tableName),
       ],
       documents,
+      ...(deletedExternalIds.length > 0 ? { deletedExternalIds } : {}),
       cursor: finished.cursor,
       hasMore,
       ...(hasMore ? {} : { frontier: skippedDatabases(finished.cursor) }),

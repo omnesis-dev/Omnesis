@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createLogger } from "@omnesis/core";
+import { createLogger, toErrorMessage } from "@omnesis/core";
 import { syncPage, emptySync, SnapshotEnumeration } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { mapNotionApiError } from "./api-error.js";
@@ -12,10 +12,16 @@ import {
   accumulateSnapshotIds,
   truncateIsoToMinute,
 } from "./snapshot-state.js";
-import { isNotionObjectNotFound, type NotionClient } from "./client.js";
-import type { SyncResult } from "@omnesis/source-sdk";
-import type { ProviderId, SourceId } from "@omnesis/types";
+import {
+  isInaccessibleNotionError,
+  isNotionObjectNotFound,
+  type NotionClient,
+  type PageContent,
+} from "./client.js";
+import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
+import type { DocumentInput, ProviderId, SourceId } from "@omnesis/types";
 import type { PageObjectResponse } from "@notionhq/client/build/src/api-endpoints.js";
+import type { AttachedFiles, FileBudget, NotionFileReader } from "./file-reader.js";
 import type { NotionPagesCursor, UserMap } from "./types.js";
 
 const log = createLogger("source:notion-pages");
@@ -36,6 +42,7 @@ export class NotionPagesSource {
   private dataCutoff?: string;
   private userMap?: UserMap;
   private selfUserId?: string;
+  private files?: NotionFileReader;
 
   constructor(
     client: NotionClient,
@@ -45,6 +52,8 @@ export class NotionPagesSource {
     userMap?: UserMap,
     /** The Notion user who owns the integration, for the `*BySelf` flags. */
     selfUserId?: string,
+    /** Reads the files on the pages; without it pages only name them. */
+    files?: NotionFileReader,
   ) {
     this.client = client;
     this.sourceId = sourceId;
@@ -52,6 +61,12 @@ export class NotionPagesSource {
     this.dataCutoff = dataCutoff;
     this.userMap = userMap;
     this.selfUserId = selfUserId;
+    this.files = files;
+  }
+
+  /** Read every page's files again from the next sync on. */
+  startOver(): void {
+    this.files?.startOver();
   }
 
   /**
@@ -59,15 +74,107 @@ export class NotionPagesSource {
    * every escaping error carries its classification rather than leaving the
    * collector to infer one from Notion's prose.
    */
-  async sync(cursor: NotionPagesCursor | null): Promise<SyncResult<NotionPagesCursor>> {
+  async sync(
+    cursor: NotionPagesCursor | null,
+    opts?: SyncOptions,
+  ): Promise<SyncResult<NotionPagesCursor>> {
     try {
-      return await this.runSync(cursor);
+      const budget = await this.files?.begin(opts?.run);
+      const result = await this.runSync(cursor, budget, opts?.signal);
+      if (!this.files?.active || !budget || result.hasMore) return result;
+      // A snapshot names the documents as its walk found them, so the files
+      // that waited are left to the next cycle rather than added behind it.
+      const waited = result.presentExternalIds
+        ? { documents: [], deletedExternalIds: [] }
+        : await this.readWaitingFiles(budget, opts?.signal);
+      return {
+        ...result,
+        documents: [...result.documents, ...waited.documents],
+        deletedExternalIds: [...result.deletedExternalIds, ...waited.deletedExternalIds],
+        issues: [...(result.issues ?? []), ...this.files.issues()],
+      };
     } catch (err) {
+      if (opts?.signal?.aborted) throw err;
       throw mapNotionApiError(err);
     }
   }
 
-  private async runSync(cursor: NotionPagesCursor | null): Promise<SyncResult<NotionPagesCursor>> {
+  /** A page as its document, with the documents of its files. */
+  private async render(
+    page: PageObjectResponse,
+    content: PageContent,
+    budget: FileBudget | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<AttachedFiles> {
+    const parent = pageToDocument(
+      page,
+      content.markdown,
+      this.sourceId,
+      this.providerId,
+      this.userMap,
+      content.linkedPageIds,
+      this.selfUserId,
+    );
+    if (!this.files || !budget) return { parent, documents: [], deletedExternalIds: [] };
+    return this.files.attach(
+      parent,
+      {
+        notionId: page.id,
+        editedAt: page.last_edited_time,
+        files: content.files,
+        complete: content.complete,
+      },
+      budget,
+      signal,
+    );
+  }
+
+  /**
+   * Read the pages whose files wait for their turn or another attempt. A file's
+   * address expires, so its page is read again for a fresh one. Nothing here
+   * fails the sync, whose own pages are already read.
+   */
+  private async readWaitingFiles(
+    budget: FileBudget,
+    signal: AbortSignal | undefined,
+  ): Promise<Pick<AttachedFiles, "documents" | "deletedExternalIds">> {
+    const files = this.files!;
+    const documents: DocumentInput[] = [];
+    const deletedExternalIds: string[] = [];
+    for (const { parentId, notionId } of files.waiting()) {
+      if (!files.hasRoom(budget)) break;
+      signal?.throwIfAborted();
+      try {
+        const page = await this.client.getPage(notionId);
+        if (!isFullPage(page) || page.archived || page.in_trash || this.isTooOld(page)) {
+          await files.postpone(parentId);
+          continue;
+        }
+        const content = await this.client.getPageContent(page.id);
+        const read = await this.render(page, content, budget, signal);
+        documents.push(read.parent, ...read.documents);
+        deletedExternalIds.push(...read.deletedExternalIds);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (!isInaccessibleNotionError(err)) {
+          log.warn(`Files that wait are left for the next sync: ${toErrorMessage(err)}`);
+          break;
+        }
+        await files.postpone(parentId);
+      }
+    }
+    return { documents, deletedExternalIds };
+  }
+
+  private isTooOld(page: PageObjectResponse): boolean {
+    return this.dataCutoff !== undefined && page.created_time < this.dataCutoff;
+  }
+
+  private async runSync(
+    cursor: NotionPagesCursor | null,
+    budget: FileBudget | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<SyncResult<NotionPagesCursor>> {
     // Snapshot mode: walk the entire search list (ignoring incremental
     // cutoff) and accumulate every page ID. On completion (has_more=false),
     // we emit `presentExternalIds` so the gateway can delete pages that
@@ -96,7 +203,8 @@ export class NotionPagesSource {
       );
     }
 
-    const documents = [];
+    const documents: DocumentInput[] = [];
+    const deletedExternalIds: string[] = [];
     let newestEditedTime = cursor?.pendingEditedTime ?? cursor?.lastEditedTime;
     let reachedCutoff = false;
     const snapshotIdsThisPage: string[] = [];
@@ -118,6 +226,7 @@ export class NotionPagesSource {
     let skippedUnreadable = 0;
 
     for (const result of response.results) {
+      signal?.throwIfAborted();
       if (!isFullPage(result)) {
         skippedPartial++;
         continue;
@@ -150,9 +259,16 @@ export class NotionPagesSource {
       // hyphenated UUIDs against prefixed-hyphenless externalIds, match
       // nothing, and delete every notion-pages doc. Caught live during
       // Tier 4 of the sources-qa Phase 4 validation.
-      if (snapshotMode) {
-        snapshotIdsThisPage.push(`page-${page.id.replace(/-/g, "")}`);
-      }
+      //
+      // The documents its files already have are named with it, so a page whose
+      // blocks are not read below keeps them.
+      const pageExternalId = `page-${page.id.replace(/-/g, "")}`;
+      if (snapshotMode) snapshotIdsThisPage.push(pageExternalId);
+      const nameFiles = (listed?: PageContent["files"]) => {
+        if (snapshotMode && this.files) {
+          snapshotIdsThisPage.push(...this.files.presentIds(pageExternalId, listed));
+        }
+      };
 
       // Incremental sync: stop when we reach pages older than the cutoff
       if (incrementalCutoff && page.last_edited_time < incrementalCutoff) {
@@ -166,7 +282,8 @@ export class NotionPagesSource {
       // edited recently). Halting here would drop in-retention,
       // recently-edited pages on later search pages. Only the monotonic
       // `last_edited_time` cutoff above may short-circuit pagination.
-      if (this.dataCutoff && page.created_time < this.dataCutoff) {
+      if (this.isTooOld(page)) {
+        nameFiles();
         continue;
       }
 
@@ -177,32 +294,26 @@ export class NotionPagesSource {
       // when it was the newest page, otherwise its next edit or the next
       // snapshot rewalk. A restricted page is a missing capability rather than a
       // vanished page, so it still fails the run as a permission error.
-      let content: { markdown: string; linkedPageIds: string[] };
+      let content: PageContent;
       try {
         content = await this.client.getPageContent(page.id);
       } catch (err) {
         if (!isNotionObjectNotFound(err)) throw err;
         skippedUnreadable++;
         log.warn(`Page ${page.id} is not readable; skipped this run`);
+        nameFiles();
         continue;
       }
-      const { markdown, linkedPageIds } = content;
 
       // Track the newest edited time for the next cursor
       if (!newestEditedTime || page.last_edited_time > newestEditedTime) {
         newestEditedTime = page.last_edited_time;
       }
 
-      const doc = pageToDocument(
-        page,
-        markdown,
-        this.sourceId,
-        this.providerId,
-        this.userMap,
-        linkedPageIds,
-        this.selfUserId,
-      );
-      documents.push(doc);
+      const rendered = await this.render(page, content, budget, signal);
+      documents.push(rendered.parent, ...rendered.documents);
+      deletedExternalIds.push(...rendered.deletedExternalIds);
+      nameFiles(content.files);
     }
 
     if (skippedPartial || skippedDbRow || skippedArchived || skippedUnreadable) {
@@ -258,7 +369,7 @@ export class NotionPagesSource {
           .gap("pages", "Notion search returned partial page objects")
           .withheldIssue();
         log.warn(
-          `Snapshot rewalk finished with ${accumulatedSnapshotIds?.length ?? 0} pages enumerated ` +
+          `Snapshot rewalk finished with ${accumulatedSnapshotIds?.length ?? 0} ids enumerated ` +
             `but at least one search result came back partial — withholding presentExternalIds. ` +
             `The rewalk will be re-attempted on the next cycle.`,
         );
@@ -270,15 +381,17 @@ export class NotionPagesSource {
         return syncPage(
           documents,
           { ...newCursor, lastSnapshotAt: cursor?.lastSnapshotAt },
-          { hasMore: false, issues: issue ? [issue] : [] },
+          { hasMore: false, deletedExternalIds, issues: issue ? [issue] : [] },
         );
       }
       const presentExternalIds = accumulatedSnapshotIds ?? [];
+      await this.files?.retain(presentExternalIds);
       log.info(
-        `Snapshot complete: ${presentExternalIds.length} pages enumerated, ${documents.length} updated this page`,
+        `Snapshot complete: ${presentExternalIds.length} ids enumerated, ${documents.length} updated this page`,
       );
       return syncPage(documents, newCursor, {
         hasMore: false,
+        deletedExternalIds,
         presentExternalIds,
         membershipCoverage: "all-history",
         issues: [],
@@ -302,9 +415,9 @@ export class NotionPagesSource {
     };
 
     log.info(
-      `Synced ${documents.length} pages (hasMore=${hasMore}, cursor=${newCursor.startCursor ?? "none"}, snapshot=${snapshotMode ? (accumulatedSnapshotIds?.length ?? 0) : "off"})`,
+      `Synced ${documents.length} documents (hasMore=${hasMore}, cursor=${newCursor.startCursor ?? "none"}, snapshot=${snapshotMode ? (accumulatedSnapshotIds?.length ?? 0) : "off"})`,
     );
 
-    return syncPage(documents, newCursor, { hasMore });
+    return syncPage(documents, newCursor, { hasMore, deletedExternalIds });
   }
 }

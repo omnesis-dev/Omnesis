@@ -10,6 +10,7 @@ import {
   hasBrokerBinding,
   listBrokeredAccountIds,
   readBrokerBinding,
+  resolveAttachmentConfig,
   type BrokerCredentialResult,
 } from "@omnesis/core";
 import { defineProvider, emptySync, readConnectionState } from "@omnesis/source-sdk";
@@ -23,11 +24,14 @@ import {
 import { NotionClient } from "./client.js";
 import { NotionPagesSource } from "./pages.js";
 import { NotionDatabasesSource } from "./databases.js";
+import { NotionFileReader } from "./file-reader.js";
+import { NotionFileStore } from "./file-store.js";
 import { notionIcon, notionDatabaseIcon } from "./icons.js";
 import { notionPagesDocumentProfile, notionDatabasesDocumentProfile } from "./document-profiles.js";
 import { validateNotionDatabasesCursor } from "./types.js";
 import { notionCredentialsSpec } from "./credentials-spec.js";
 import { notionPagesStateSpec, notionDatabasesStateSpec } from "./state.js";
+import type { CreateOptions } from "@omnesis/source-sdk";
 import type { NotionContext, UserMap } from "./types.js";
 
 export { NotionClient } from "./client.js";
@@ -53,6 +57,24 @@ export function verifyNotionWorkspace(
       );
     }
   };
+}
+
+/** What reads a source's files. `store` names its records, in the directory both sources share. */
+function fileReader(
+  store: string,
+  { host, sourceConfig }: Pick<CreateOptions, "host" | "sourceConfig">,
+): NotionFileReader {
+  return new NotionFileReader({
+    store: new NotionFileStore(store, host),
+    attachmentConfig: resolveAttachmentConfig(sourceConfig, {
+      defaultEnabled: true,
+      includeAudioTypes: host?.includeAudioTypes,
+      includeVideoTypes: host?.includeVideoTypes,
+    }),
+    extractAttachment: host?.extractAttachment,
+    pictures: host?.pictures,
+    ...(host ? { now: () => host.now().getTime() } : {}),
+  });
 }
 
 // ── Provider Definition ──────────────────────────────────────────────
@@ -181,6 +203,9 @@ export default defineProvider<NotionContext>({
       name: "Notion Pages",
       description: "Pages from your Notion workspace",
       unitName: "pages",
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       catalogRank: 80,
       urlPatterns: [{ regex: "notion\\.so/[^?#]*([a-f0-9]{32})(?:[?].*|)$", idGroup: 1 }],
       // Notion's web app — `notion.so` also covers `www.notion.so` and any
@@ -201,7 +226,7 @@ export default defineProvider<NotionContext>({
       },
       icon: notionIcon,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
@@ -213,7 +238,7 @@ export default defineProvider<NotionContext>({
       // limit across typical workspaces. The proper fix (in-cycle
       // rate-limit handling + database-list caching) is tracked separately.
       defaultSyncInterval: "30m",
-      async create({ sourceId, providerId, dataCutoff }, ctx) {
+      async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const source = new NotionPagesSource(
           ctx.client,
           sourceId,
@@ -221,11 +246,16 @@ export default defineProvider<NotionContext>({
           dataCutoff,
           ctx.userMap,
           ctx.selfUserId,
+          fileReader("page-files", { host, sourceConfig }),
         );
         // Surface the icon at the runtime instance level too. The
         // collector only ships instance-level icons to the gateway's
         // sync_state.icon column — descriptor-level icons get lost.
-        return { icon: notionIcon, sync: (cursor) => source.sync(cursor) };
+        return {
+          icon: notionIcon,
+          sync: (cursor, opts) => source.sync(cursor, opts),
+          onResync: () => source.startOver(),
+        };
       },
     },
     {
@@ -233,9 +263,12 @@ export default defineProvider<NotionContext>({
       name: "Notion Databases",
       description: "Structured data from your Notion databases",
       unitName: "rows",
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       icon: notionDatabaseIcon,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         // The host resolves the stored cursor against this before
         // `syncStructured` runs, so a value from a build that could not read
         // it never reaches the source.
@@ -258,19 +291,24 @@ export default defineProvider<NotionContext>({
       // limits because each sync enumerates databases + queries all rows.
       // 30m default buys headroom while the loop-tightening work lands.
       defaultSyncInterval: "30m",
-      async create({ sourceId, providerId, dataCutoff }, ctx) {
+      async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const source = new NotionDatabasesSource(
           ctx.client,
           sourceId,
           providerId,
           dataCutoff,
           ctx.userMap,
-          { selfUserId: ctx.selfUserId },
+          {
+            selfUserId: ctx.selfUserId,
+            files: fileReader("row-files", { host, sourceConfig }),
+          },
         );
         return {
           icon: notionDatabaseIcon,
           sync: () => Promise.resolve(emptySync()),
-          syncStructured: (cursor) => source.syncStructured(validateNotionDatabasesCursor(cursor)),
+          syncStructured: (cursor, opts) =>
+            source.syncStructured(validateNotionDatabasesCursor(cursor), opts),
+          onResync: () => source.startOver(),
           analyticsSchemas: [],
         };
       },
