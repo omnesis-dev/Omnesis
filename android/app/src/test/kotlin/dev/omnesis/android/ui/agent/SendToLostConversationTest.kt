@@ -6,11 +6,16 @@ package dev.omnesis.android.ui.agent
 import dev.omnesis.android.transport.client.AgentClient
 import dev.omnesis.android.transport.client.AgentEventSource
 import dev.omnesis.android.transport.http.GatewayHttp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -76,9 +81,19 @@ class SendToLostConversationTest {
     }
 
     @After fun tearDown() {
+        // A request still under way comes back on the main dispatcher, so the coordinator's work
+        // has to end before that is reset.
         coord.teardown()
-        server.shutdown()
-        Dispatchers.resetMain()
+        val scope = AgentCoordinator::class.java.getDeclaredField("scope").apply { isAccessible = true }
+        try {
+            runBlocking {
+                val job = checkNotNull((scope.get(coord) as CoroutineScope).coroutineContext[Job])
+                withTimeout(5_000) { job.cancelAndJoin() }
+            }
+        } finally {
+            server.shutdown()
+            Dispatchers.resetMain()
+        }
     }
 
     private fun open(controls: Boolean) {
