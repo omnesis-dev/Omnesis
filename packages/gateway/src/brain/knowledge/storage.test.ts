@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { KnowledgeReferenceReader } from "./reference-reader.js";
 import { parseClaimMarkup } from "./claims.js";
 import {
   advanceKnowledgeCascade,
@@ -79,7 +80,7 @@ describe("knowledge persistence", () => {
     expect(() =>
       saveKnowledgeNode(db, input("project", { expectedRevision: 1, title: "Changed" }), 11),
     ).toThrow(
-      'Stale dependency version for "source:schedule" (the explicit inputVersions entry differs from the current revision). Read it and review the returned evidence in one call: knowledge_reference {"refs":["source:schedule"]}.',
+      'Stale dependency version for "source:schedule" (the explicit inputVersions entry differs from the current revision). Read it and review the returned evidence in one call: knowledge_reference {"ref":"source:schedule"}.',
     );
     expect(getKnowledgeNode(db, "project")?.title).toBe("Workshop");
     expect(getKnowledgeClaims(db, "project")[0]?.text).toBe("The workshop starts Friday.");
@@ -228,6 +229,50 @@ describe("knowledge persistence", () => {
 });
 
 describe("source revisions and privacy", () => {
+  it("keeps the selected occurrence when a later notice quotes an obsolete plan", () => {
+    const quote = "The workshop starts Friday.";
+    const source =
+      "🏺 " +
+      "A".repeat(1600) +
+      "\nConfirmed in this draft. " +
+      quote +
+      "\n" +
+      "B".repeat(3200) +
+      "\nObsolete copy, disregard. " +
+      quote +
+      "\n" +
+      "C".repeat(1600);
+    db.prepare("UPDATE documents SET content=? WHERE id='schedule'").run(source);
+    const evidence = registerKnowledgeEvidence(
+      db,
+      {
+        documentId: "schedule",
+        contentHash: "hash-one",
+        quote,
+        start: source.lastIndexOf(quote),
+      },
+      10,
+    );
+    const selected = new KnowledgeReferenceReader(db).reference(
+      `source:schedule#evidence:${evidence.id}`,
+    );
+    expect(selected.text).toBe(quote);
+    const frame = JSON.parse(selected.verifierEvidence!);
+    expect(frame.sources[0].selectedQuotes).toEqual([quote]);
+    expect(frame.sources[0].text).toContain("Obsolete copy, disregard.");
+    expect(frame.sources[0].text).not.toContain("Confirmed in this draft.");
+  });
+
+  it("requires the occurrence for ambiguous quotes even when the matches overlap", () => {
+    db.prepare("UPDATE documents SET content=? WHERE id='schedule'").run("abrabrabra");
+    const item = { documentId: "schedule", contentHash: "hash-one", quote: "abrabra" };
+    expect(() => registerKnowledgeEvidence(db, item, 10)).toThrow("more than once");
+    expect(db.prepare("SELECT count(*) n FROM knowledge_evidence").get()).toEqual({ n: 0 });
+    const first = registerKnowledgeEvidence(db, { ...item, start: 0 }, 11);
+    const last = registerKnowledgeEvidence(db, { ...item, start: 3 }, 11);
+    expect(last.id).not.toBe(first.id);
+  });
+
   it("refuses reconstructed excerpts without writing evidence and accepts exact recovery", () => {
     db.prepare("UPDATE documents SET content=? WHERE id='schedule'").run(
       "Workshop starts Friday.\r\nBring a notebook.\r\nRegistration closes Thursday.",
@@ -831,7 +876,7 @@ describe("dependency version refusals", () => {
       'Dependency versions are missing or stale for 3 references; nothing was saved. Missing dependency version for "source:agenda", "source:venue", "source:catering" (not read in this run and no inputVersions entry).',
     );
     expect(error.message).toContain(
-      'in one call: knowledge_reference {"refs":["source:agenda","source:venue","source:catering"]}.',
+      'in one call: knowledge_reference {"ref":["source:agenda","source:venue","source:catering"]}.',
     );
     expect(error.message).not.toContain("Stale dependency version");
     // The guidance is given once, not once per reference.
@@ -858,7 +903,7 @@ describe("dependency version refusals", () => {
       'Stale dependency version for "source:schedule" (the explicit inputVersions entry differs from the current revision).',
     );
     expect(error.message).toContain(
-      'knowledge_reference {"refs":["source:agenda","source:schedule"]}',
+      'knowledge_reference {"ref":["source:agenda","source:schedule"]}',
     );
     expect(error.message).not.toContain('"source:venue"');
   });
@@ -872,7 +917,7 @@ describe("dependency version refusals", () => {
     expect(error.message).toContain("missing or stale for 40 references");
     const listed = ids.slice(0, MAX_LISTED_DEPENDENCY_CONFLICTS).map((id) => `source:${id}`);
     expect(error.message).toContain(
-      `in 2 calls: knowledge_reference ${JSON.stringify({ refs: listed.slice(0, 16) })} ; knowledge_reference ${JSON.stringify({ refs: listed.slice(16) })}.`,
+      `in 2 calls: knowledge_reference ${JSON.stringify({ ref: listed.slice(0, 16) })} ; knowledge_reference ${JSON.stringify({ ref: listed.slice(16) })}.`,
     );
     expect(error.message).toContain(
       "8 more conflicting references are not listed; a retry after these reads names them.",
@@ -908,7 +953,7 @@ describe("dependency version refusals", () => {
     );
     expect(earlier).toMatchObject({
       code: "claim_invalid",
-      message: "Claim relation names a missing reference",
+      message: expect.stringContaining("this claim’s own refs"),
     });
   });
 });

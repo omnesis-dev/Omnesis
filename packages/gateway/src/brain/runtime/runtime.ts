@@ -31,7 +31,7 @@ import { buildBuiltinTools, PlanStore, type ToolHandle, type ToolPorts } from "@
 import { experimentalVisible, type EntailCapability, type Logger } from "@omnesis/core";
 import { labFeatureEnabled } from "../../lab/store.js";
 import { withTaskTemporalPolicy } from "../../agent/lab-temporal-policy.js";
-import { isolateTaskTools, isTaskRun } from "../task-isolation.js";
+import { brainTasksAllowed, isolateTaskTools, isTaskRun } from "../task-isolation.js";
 import {
   parseCognitionSynthesisRunPayload,
   parseCognitionDataRunPayload,
@@ -42,8 +42,9 @@ import {
   runScopeLoopId,
 } from "../run-payloads.js";
 import { buildKnowledgeTools } from "../knowledge/tools.js";
+import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
-import { withKnowledgeSourceReadReceipts } from "../knowledge/source-read-receipts.js";
+import { createKnowledgeSourceReadGuard } from "../knowledge/source-read-receipts.js";
 import {
   knowledgeMirrorSearch,
   pageReviewQueue,
@@ -53,26 +54,39 @@ import { isParallelKnowledgeRun } from "../storage/run-queue.js";
 import { buildMaintenanceCanonicalTools } from "../knowledge/canonical-tool-fence.js";
 import { isGrantedMutation } from "../cognition/authority.js";
 import { cognitiveWorkflowIdForRun } from "../cognition/workflows.js";
+import { RecentComparisons } from "../reflection/recent.js";
+import { planReflection } from "../reflection/plan.js";
+import { reflectionTools } from "../reflection/tools.js";
 
 import { runWithPriority } from "../../priority.js";
 import { createGatewayTemporalPort } from "../../enrichment/temporal/interactive-temporal-port.js";
 import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-service.js";
 import { createGatewayEntityContextPort } from "../../domain/cognitive-graph/interactive-entity-context-port.js";
 import { readCognitionNotes } from "../storage/notes.js";
+import { temporalPair } from "../reconcile/temporal-pair.js";
+import { liveContradictionMembers } from "../reconcile/collision-candidates.js";
+import { createTemporalReview, type TemporalReview } from "../reconcile/temporal-review.js";
 import { resolveSelfMemory } from "../self-memory.js";
 import { fetchSelfPersonId } from "../../domain/InteractionScoreService.js";
 import { buildMergeAdjudicationTool } from "../merge-adjudication.js";
 import { currentEvidenceFingerprint, getMergeCandidateById } from "../../merge-candidates.js";
 import { getOpenLoop } from "../storage/open-loops.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { systemClock, type ClaimedCognitionRun, type Clock } from "../storage/types.js";
 import { resolveAddressedEntries } from "../addressed-entry-context.js";
 import { KNOWLEDGE_CONTEXT_READS, type KnowledgeContextReads } from "../knowledge/context-reads.js";
 import { directReadPort } from "../../scheduler/read-port.js";
 import { recheckObservations } from "../observations/recheck.js";
-import { buildMorningBriefSendTool } from "../observations/morning-brief.js";
-import { morningBriefSent } from "../storage/morning-brief-items.js";
+import {
+  buildMorningBriefSendTool,
+  recoverMorningDeliveries,
+} from "../observations/morning-brief.js";
+import { morningBriefSent, morningSelectionCurrent } from "../storage/morning-brief-items.js";
 import { createBrainSourceFence, type BrainSourceFence } from "../source-exclusion.js";
+import { KnowledgeDependencyReceipts } from "../knowledge/dependency-receipts.js";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { readDigestInputs } from "./digest-inputs.js";
+import { morningTaskLinesCurrent, type MorningTaskLines } from "./delta-prime.js";
 import { PersonProfileReads } from "./person-profile-reads.js";
 import {
   existingPageCitations,
@@ -91,10 +105,12 @@ import {
   loadNearbyTimelineContext,
   type NearbyTimelineContext,
 } from "./nearby-timeline-context.js";
-import { loadDigestHorizon, localTimeZone } from "./digest-horizon.js";
+import { morningOriginals } from "./morning-originals.js";
+import { documentIdsOf, loadDigestHorizon, localTimeZone } from "./digest-horizon.js";
 import {
   buildCognitionRunPrompt,
   buildCognitionSystemPrompt,
+  buildNoticingSystemPrompt,
   buildCognitionWorkflowInstructions,
 } from "./prompts.js";
 import { RunConsumptionTracker } from "./consumption.js";
@@ -112,7 +128,7 @@ import type { SyncStatusRegistry } from "../../sync-status.js";
 import type { WriteGate } from "../../write-gate.js";
 import type { DerivationStage } from "../../domain/DocumentDerivation.js";
 import type { ResolvedBrainSettings } from "../config.js";
-import type { CognitionRunExecutionContext } from "../run-driver.js";
+import type { CognitionRunDriverDeps, CognitionRunExecutionContext } from "../run-driver.js";
 import type { RecordCheck } from "../record-check/check.js";
 import type { TaskChecks } from "../tasks/task-checks.js";
 import type { InterestLookup } from "../interest/engine.js";
@@ -124,9 +140,12 @@ type Db = Database.Database;
 /** Injectable run-driver seams backed by the cognition runtime. */
 export interface CognitionRuntime {
   buildTools: (run: ClaimedCognitionRun, context?: CognitionRunExecutionContext) => ToolHandle[];
-  preflight?: (run: ClaimedCognitionRun) => Promise<"complete" | "continue" | "defer">;
+  preflight?: CognitionRunDriverDeps["preflight"];
   /** A completed run that left required work undone fails with this reason and retries. */
-  validateRun?: (run: ClaimedCognitionRun) => Promise<string | null>;
+  validateRun?: (
+    run: ClaimedCognitionRun,
+    context?: CognitionRunExecutionContext,
+  ) => Promise<string | null>;
   promptBuilder: (run: ClaimedCognitionRun) => string | Promise<string>;
   systemPrompt: (run?: ClaimedCognitionRun) => Promise<string>;
   /**
@@ -247,6 +266,7 @@ export interface CognitionToolsetDeps {
    */
   createObservationScorer?: (
     runId: string,
+    sourceFence?: BrainSourceFence,
   ) => (input: ObservationScoringInput) => Promise<ObservationScoringResult>;
   /**
    * Sources excluded from the Brain, for a background run: their documents
@@ -288,7 +308,7 @@ function unfencedSeedDocIds(db: Db, run: ClaimedCognitionRun): string[] {
           `
       SELECT DISTINCT d.id FROM knowledge_batches b
       JOIN knowledge_work w ON w.batch_id=b.id AND w.subject_kind='source'
-      JOIN documents d ON d.id=w.subject_id AND d.content_hash=w.input_revision
+      JOIN documents d ON d.id=w.subject_id AND ${knowledgeSourceRevisionSql()}=w.input_revision
       WHERE b.id=? AND b.run_id=? AND b.status IN ('pending','running')
       AND NOT EXISTS (SELECT 1 FROM knowledge_cascade_jobs j WHERE j.kind='purge'
         AND j.target_kind='source' AND j.target_id=d.id)
@@ -311,7 +331,7 @@ function unfencedSeedDocIds(db: Db, run: ClaimedCognitionRun): string[] {
 export function buildCognitionToolset(
   deps: CognitionToolsetDeps,
   run: ClaimedCognitionRun,
-  opts: { consumption?: RunConsumptionTracker } = {},
+  opts: { consumption?: RunConsumptionTracker; temporalReview?: TemporalReview } = {},
 ): ToolHandle[] {
   // Build the full interactive registry, then keep only the allow-listed
   // read tools. Filtering the assembled handles — rather than trusting
@@ -340,6 +360,9 @@ export function buildCognitionToolset(
       ...(opts.consumption ? { consumption: opts.consumption } : {}),
     }),
     ...(checkRecord ? { checkRecord } : {}),
+    noticing: cognitiveWorkflowIdForRun(run.kind, run.payload) === "noticing",
+    ...(opts.temporalReview ? { temporalReview: opts.temporalReview } : {}),
+    singleDatum: run.kind === "data" || run.kind === "bootstrap",
     get seedDocIds() {
       return cognitionSeedDocIds(deps.db, run, deps.sourceFence);
     },
@@ -425,7 +448,7 @@ function ownToolsInput(
     seedDocIds: opts.seedDocIds,
     ...(deps.sourceFence ? { sourceFence: deps.sourceFence } : {}),
     ...(deps.createObservationScorer
-      ? { scoreObservation: deps.createObservationScorer(opts.runId) }
+      ? { scoreObservation: deps.createObservationScorer(opts.runId, deps.sourceFence) }
       : {}),
     ...(reconcile
       ? {
@@ -536,9 +559,7 @@ export interface CognitionRuntimeDeps {
    */
   observations?: {
     recheck: Omit<ObservationRecheckDeps, "db" | "clock" | "log">;
-    createScorer: (
-      runId: string,
-    ) => (input: ObservationScoringInput) => Promise<ObservationScoringResult>;
+    createScorer: NonNullable<CognitionToolsetDeps["createObservationScorer"]>;
     sender: Omit<MorningBriefSenderDeps, "db" | "clock" | "log">;
   };
   policyStore?: { get(): Promise<{ revision: string }> };
@@ -696,20 +717,54 @@ export async function createCognitionRuntime(
   // tracker across the two seams without any lifecycle bookkeeping (a settled
   // run's tracker is garbage-collected with its row object).
   const consumptionByRun = new WeakMap<ClaimedCognitionRun, RunConsumptionTracker>();
+  const temporalReviews = new WeakMap<ClaimedCognitionRun, TemporalReview>();
+  // Planning samples change as other runs settle. The prompt and the tool
+  // limits must describe one attempt, even across asynchronous context reads.
+  const recentComparisons = new RecentComparisons();
+  const reflectionPlans = new WeakMap<ClaimedCognitionRun, ReturnType<typeof planReflection>>();
+  const reflectionReads = new WeakMap<
+    ClaimedCognitionRun,
+    ReturnType<typeof createKnowledgeSourceReadGuard>
+  >();
+  function reflectionFor(run: ClaimedCognitionRun) {
+    if (run.kind !== "synthesis" || cognitiveWorkflowIdForRun(run.kind, run.payload) !== "noticing")
+      return undefined;
+    let plan = reflectionPlans.get(run);
+    if (!plan) {
+      // The planner filters task-linked reactions separately and never selects
+      // authored mirrors. Only operator exclusions make all feedback unsafe.
+      plan = planReflection(
+        deps.db,
+        clock(),
+        deps.getSettings(),
+        tasksEnabled(),
+        recentComparisons,
+      );
+      reflectionPlans.set(run, plan);
+    }
+    return plan;
+  }
   // Background runs never read a document of a source the operator excluded
   // from the Brain, in their prompts' temporal context or through any tool.
   const excludedSources = () => [
     ...deps.getSettings().excludedSources,
-    ...(labFeatureEnabled(deps.db, "tasks") ? [] : ["open-loops"]),
+    ...(labFeatureEnabled(deps.db, "tasks") ? [] : [OPEN_LOOP_SOURCE_ID]),
   ];
   const sourceFence = createBrainSourceFence(deps.db, excludedSources);
+  const tasksEnabled = () => brainTasksAllowed({ sourceFence });
+  // Prompts and tool calls must page the same visible records. Keep the
+  // interactive toolset on its own port, outside the background exclusions.
+  const backgroundTemporalOptions = {
+    ...(temporalStoreReads ? { storeReads: temporalStoreReads } : {}),
+    getWindowExclusions: excludedSources,
+  };
   const temporalQuery = fenceTemporalReader(
-    new TemporalQueryService(
-      deps.db,
-      deps.analyticsDb,
-      temporalStoreReads ? { storeReads: temporalStoreReads } : {},
-    ),
+    new TemporalQueryService(deps.db, deps.analyticsDb, backgroundTemporalOptions),
     sourceFence,
+  );
+  const backgroundTemporal = withTaskTemporalPolicy(
+    createGatewayTemporalPort(deps.db, deps.analyticsDb, undefined, backgroundTemporalOptions),
+    deps.db,
   );
   /** A run whose subject is a document or source excluded from the Brain. */
   const concernsExcludedSource = (run: ClaimedCognitionRun): boolean => {
@@ -723,8 +778,47 @@ export async function createCognitionRuntime(
     const daily = run.kind === "daily" ? parseCognitionDailyRunPayload(run.payload) : null;
     return daily !== null && sourceFence.excludesSource(daily.sourceId);
   };
+  // The same claim object reaches preflight, prompt construction and tools.
+  // Keep one snapshot per attempt. A failed read never means "nothing planned".
+  const horizons = new WeakMap<
+    ClaimedCognitionRun,
+    {
+      now: number;
+      horizon: Awaited<ReturnType<typeof loadDigestHorizon>>;
+      fence: string;
+      originalsCurrent: () => boolean;
+    }
+  >();
+  const rankedByRun = new WeakMap<ClaimedCognitionRun, string[]>();
+  // A removal can invalidate a cached projection even when exclusions have
+  // not changed. Use the same erasure counter as original-read receipts.
+  const horizonFence = () => {
+    const generation = decisionPayloadErasureGeneration(deps.db);
+    if (generation < 0) throw new Error("Calendar visibility unavailable");
+    return JSON.stringify([generation, excludedSources()]);
+  };
+  const captureHorizon = async (run: ClaimedCognitionRun) => {
+    const now = clock();
+    const fence = horizonFence();
+    const horizon = await loadDigestHorizon(temporalQuery, now, localTimeZone());
+    if (fence !== horizonFence()) throw new Error("Calendar scope changed during read");
+    const originalsCurrent = originalsFor(run).horizon([
+      ...new Set(horizon.items.flatMap(documentIdsOf)),
+    ]);
+    horizons.set(run, { now, horizon, fence, originalsCurrent });
+    return horizon;
+  };
   const digestDocumentsByRun = new WeakMap<ClaimedCognitionRun, Set<string>>();
-  const successfulDocumentReadsByRun = new WeakMap<ClaimedCognitionRun, Set<string>>();
+  const digestTasksByRun = new WeakMap<ClaimedCognitionRun, MorningTaskLines>();
+  const morningReads = new WeakMap<ClaimedCognitionRun, ReturnType<typeof morningOriginals>>();
+  function originalsFor(run: ClaimedCognitionRun) {
+    let receipts = morningReads.get(run);
+    if (!receipts) {
+      receipts = morningOriginals(deps.db, horizonFence, sourceFence);
+      morningReads.set(run, receipts);
+    }
+    return receipts;
+  }
   const consumptionFor = (run: ClaimedCognitionRun): RunConsumptionTracker => {
     let tracker = consumptionByRun.get(run);
     if (!tracker) {
@@ -735,27 +829,57 @@ export async function createCognitionRuntime(
   };
 
   return {
-    preflight: async (run) => {
-      if (!labFeatureEnabled(deps.db, "tasks") && isTaskRun(run)) return "defer";
+    preflight: async (run, signal) => {
+      signal?.throwIfAborted();
+      if (isTaskRun(run) && !tasksEnabled()) return "defer";
       // Queued before its source was excluded: settled without a model call.
       if (concernsExcludedSource(run)) return "complete";
+      const collision =
+        run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
+      if (collision?.focus === "annotation-contradiction") {
+        const members = liveContradictionMembers(deps.db, collision, excludedSources());
+        // Completing a restricted run would remember it as a settled disagreement
+        // even if the original becomes eligible again.
+        if (!members) {
+          const hours = Math.max(1, deps.getSettings().collision.cadenceHours);
+          return { deferUntil: clock() + hours * 3_600_000 };
+        }
+        if (!members.length) return "complete";
+      }
+      if (collision?.focus === "collision" && collision.temporalAnnotationIds?.length) {
+        const now = clock();
+        const pair = temporalPair(deps.db, collision, excludedSources(), tasksEnabled(), now);
+        if (pair.status === "stale") return "complete";
+        if (pair.status === "restricted") {
+          const hours = Math.max(1, deps.getSettings().collision.cadenceHours);
+          return { deferUntil: now + hours * 3_600_000 };
+        }
+      }
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
       if (!digest) return "continue";
       if (morningBriefSent(deps.db, digest.date)) return "complete";
       // The brief is written into a conversation; with no conversation agent
       // running there is nowhere to send it, so wait without calling a model.
-      if (deps.observations && !deps.observations.sender.getPort()) return "defer";
+      if (deps.observations) {
+        const { sender } = deps.observations;
+        const port = sender.getPort();
+        if (!port) return "defer";
+        await recoverMorningDeliveries(deps.db, port, sender.markSent);
+        if (morningBriefSent(deps.db, digest.date)) return "complete";
+      }
       let horizon: Awaited<ReturnType<typeof loadDigestHorizon>>;
       try {
-        horizon = await loadDigestHorizon(temporalQuery, clock(), localTimeZone());
+        horizon = await captureHorizon(run);
       } catch {
+        signal?.throwIfAborted();
         // An unavailable horizon is not an observed empty packet. Retry without inference.
         return "defer";
       }
+      signal?.throwIfAborted();
       // The morning recheck decides which observations ship today; the
       // composition only ever sees its ranked list.
-      if (deps.observations)
-        await recheckObservations(
+      if (deps.observations) {
+        const { shipped } = await recheckObservations(
           {
             ...deps.observations.recheck,
             db: deps.db,
@@ -763,20 +887,53 @@ export async function createCognitionRuntime(
             clock,
             log: deps.log.child("observations"),
           },
-          { runId: run.id, day: digest.date },
+          { runId: run.id, day: digest.date, signal },
         );
+        signal?.throwIfAborted();
+        rankedByRun.set(
+          run,
+          shipped.map((item) => item.id),
+        );
+      }
       return readDigestInputs(
         deps.db,
         clock(),
         deps.getSettings(),
         horizon,
         digest.date,
-        labFeatureEnabled(deps.db, "tasks"),
+        tasksEnabled(),
       ).hasInputs
         ? "continue"
         : "complete";
     },
-    validateRun: async (run) => {
+    validateRun: async (run, context) => {
+      const collision =
+        run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
+      if (
+        collision?.focus === "annotation-contradiction" &&
+        !liveContradictionMembers(deps.db, collision, excludedSources())
+      )
+        return "The evidence for this comparison is no longer available to the Brain.";
+      if (context?.temporalReview) {
+        const review = temporalReviews.get(run);
+        if (!review) return "Missing time-overlap investigation.";
+        return review.validate(
+          context.temporalReview.outcome,
+          context.temporalReview.observationAttempted,
+        );
+      }
+      const plan = reflectionPlans.get(run);
+      if (plan && context?.deliveredPages) {
+        // At most three leads. Reuse the same gap, delivery, removal
+        // and version checks as an observation based on these originals.
+        const guard = reflectionReads.get(run);
+        const confirmed = new Set<string>();
+        for (const { ids } of plan.leads)
+          for (const id of ids) {
+            if (context.deliveredPages.has(id) && guard?.routeRevision(id)) confirmed.add(id);
+          }
+        recentComparisons.complete(plan.leads, confirmed, clock());
+      }
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
       if (!digest || !deps.observations || morningBriefSent(deps.db, digest.date)) return null;
       const horizon = await loadDigestHorizon(temporalQuery, clock(), localTimeZone());
@@ -786,12 +943,13 @@ export async function createCognitionRuntime(
         deps.getSettings(),
         horizon,
         digest.date,
-        labFeatureEnabled(deps.db, "tasks"),
+        tasksEnabled(),
       ).hasInputs
         ? "The morning brief was not sent. Call morning_brief_send exactly once with the complete message."
         : null;
     },
     buildTools: (run, executionContext) => {
+      const reflection = reflectionFor(run);
       let incompleteRetrievalBoundary: string | undefined;
       const personProfileReads = new PersonProfileReads(deps.db);
       const runToolsetDeps = {
@@ -804,9 +962,23 @@ export async function createCognitionRuntime(
         basePorts: fenceReadPorts(
           {
             ...basePorts,
+            temporal: backgroundTemporal,
+            // Spend scarce compact slots on citable originals. Apply this
+            // before ranking and keep the live source fence around both reads.
+            document: reflection?.compact
+              ? {
+                  ...basePorts.document,
+                  supportsKnowledgeAliases: false,
+                  fetch: (id, options) =>
+                    basePorts.document.fetch(id, { ...options, originalsOnly: true }),
+                }
+              : basePorts.document,
             search: {
-              async search(...args: Parameters<NonNullable<ToolPorts["search"]>["search"]>) {
-                const result = await basePorts.search!.search(...args);
+              async search(input, signal) {
+                const result = await basePorts.search.search(
+                  reflection?.compact ? { ...input, originalsOnly: true } : input,
+                  signal,
+                );
                 const coverage = result.coverage;
                 if (
                   coverage?.status !== "scanned" &&
@@ -837,21 +1009,29 @@ export async function createCognitionRuntime(
         : undefined;
       const payload =
         run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
-      const tools =
-        deps.knowledge && payload?.focus === "knowledge-maintenance" && payload.batchId
-          ? buildMaintenanceCanonicalTools(
-              deps.db,
-              deps.writeGate,
-              { batchId: payload.batchId, runId: run.id },
-              (writeGate) =>
-                buildCognitionToolset({ ...runToolsetDeps, writeGate }, run, { consumption }),
-              {
-                parallel,
-                maxVisited: deps.getSettings().knowledge.maxVisitedPerSeed,
-                clock,
-              },
-            )
-          : buildCognitionToolset(runToolsetDeps, run, { consumption });
+      const review =
+        payload && createTemporalReview(deps.db, payload, sourceFence, tasksEnabled, clock);
+      if (review) temporalReviews.set(run, review);
+      const batchId = payload?.focus === "knowledge-maintenance" ? payload.batchId : undefined;
+      const guardedBatch = deps.knowledge && batchId;
+      const tools = guardedBatch
+        ? buildMaintenanceCanonicalTools(
+            deps.db,
+            deps.writeGate,
+            { batchId: guardedBatch, runId: run.id },
+            (writeGate) =>
+              buildCognitionToolset({ ...runToolsetDeps, writeGate }, run, { consumption }),
+            {
+              parallel,
+              maxVisited: deps.getSettings().knowledge.maxVisitedPerSeed,
+              clock,
+            },
+          )
+        : buildCognitionToolset(runToolsetDeps, run, {
+            consumption,
+            ...(review ? { temporalReview: review } : {}),
+          });
+      if (guardedBatch && parallel) executionContext?.onParallelReconciliation?.();
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
       if (digest && deps.observations)
         tools.push(
@@ -860,10 +1040,41 @@ export async function createCognitionRuntime(
               buildMorningBriefSendTool(
                 {
                   ...deps.observations.sender,
-                  canReferenceDocument: (id) =>
-                    sourceFence.excludedDocuments([id]).size === 0 &&
-                    (digestDocumentsByRun.get(run)?.has(id) === true ||
-                      successfulDocumentReadsByRun.get(run)?.has(id) === true),
+                  rankedObservationIds: rankedByRun.get(run),
+                  horizonCurrent: async () => {
+                    const snapshot = horizons.get(run);
+                    if (!snapshot) return true;
+                    try {
+                      const current = await loadDigestHorizon(
+                        temporalQuery,
+                        snapshot.now,
+                        localTimeZone(),
+                      );
+                      return (
+                        snapshot.fence === horizonFence() &&
+                        JSON.stringify(current) === JSON.stringify(snapshot.horizon)
+                      );
+                    } catch {
+                      return false;
+                    }
+                  },
+                  taskLinesCurrent: () => {
+                    const snapshot = digestTasksByRun.get(run);
+                    return (
+                      !snapshot ||
+                      (!sourceFence.excludesSource(OPEN_LOOP_SOURCE_ID) &&
+                        morningTaskLinesCurrent(deps.db, snapshot, deps.getSettings()))
+                    );
+                  },
+                  horizonOriginalsCurrent: () => {
+                    const snapshot = horizons.get(run);
+                    return (
+                      !snapshot ||
+                      (snapshot.fence === horizonFence() && snapshot.originalsCurrent())
+                    );
+                  },
+                  referencesCurrent: (ids) =>
+                    originalsFor(run).current(ids, digestDocumentsByRun.get(run)),
                   db: deps.db,
                   clock,
                   log: deps.log.child("morning-brief"),
@@ -874,11 +1085,24 @@ export async function createCognitionRuntime(
             run,
           ),
         );
-      if (deps.knowledge) {
+      const dependencyReceipts = new KnowledgeDependencyReceipts();
+      const maintenance = !!batchId;
+      const sourceReads =
+        review?.reads ??
+        (maintenance || reflection
+          ? createKnowledgeSourceReadGuard(deps.db, {
+              sourceFence,
+              requireObservationReads: !!reflection,
+            })
+          : undefined);
+      if (reflection && sourceReads) reflectionReads.set(run, sourceReads);
+      if (deps.knowledge && !reflection) {
         tools.push(
           ...withGrantedMutationsOnly(
             buildKnowledgeTools(deps.knowledge.service, {
               runId: run.id,
+              dependencyReceipts,
+              routeReadRevision: sourceReads?.routeRevision,
               sourceFence,
               personProfileReads,
               incompleteRetrievalBoundary: () => incompleteRetrievalBoundary,
@@ -893,70 +1117,38 @@ export async function createCognitionRuntime(
               markTemporalPresented: (ids, runId) =>
                 deps.writeGate.markTemporalAnnotationsRefilePresented(ids, runId),
               ...(relatedKnowledge ? { relatedKnowledge } : {}),
-              ...(payload?.focus === "knowledge-maintenance" && payload.batchId
-                ? { batchId: payload.batchId }
-                : {}),
+              ...(batchId ? { batchId } : {}),
             }),
             run,
           ),
         );
       }
-      let successfulReads = successfulDocumentReadsByRun.get(run);
-      if (!successfulReads) {
-        successfulReads = new Set<string>();
-        successfulDocumentReadsByRun.set(run, successfulReads);
+      if (digest) {
+        const index = tools.findIndex((tool) => tool.name === "fetch_many");
+        if (index >= 0) tools[index] = originalsFor(run).track(tools[index]!);
       }
-      const fetchManyIndex = tools.findIndex((tool) => tool.name === "fetch_many");
-      if (fetchManyIndex >= 0) {
-        const fetchMany = tools[fetchManyIndex]!;
-        tools[fetchManyIndex] = {
-          ...fetchMany,
-          async invoke(rawArgs, context) {
-            const result = await fetchMany.invoke(rawArgs, context);
-            if (
-              result.kind === "document.batch" &&
-              rawArgs !== null &&
-              typeof rawArgs === "object" &&
-              Array.isArray((rawArgs as { documents?: unknown }).documents)
-            ) {
-              const requested = (rawArgs as { documents: Array<{ documentId?: unknown }> })
-                .documents;
-              result.items.forEach((item, index) => {
-                const requestedId = requested[index]?.documentId;
-                if (
-                  item.kind === "document" &&
-                  typeof requestedId === "string" &&
-                  item.ref.documentId === requestedId
-                ) {
-                  successfulReads!.add(requestedId);
-                }
-              });
-            }
-            return result;
-          },
-        };
-      }
-      const maintenance = payload?.focus === "knowledge-maintenance" && !!payload.batchId;
-      const hinted = deps.knowledge
-        ? withRelatedPageHints(
-            deps.db,
-            {
-              search: relatedKnowledge,
-              queueReview: pageReviewQueue(deps.knowledge.service, "related_knowledge_changed"),
-              discoveryTargets: maintenance,
-              log: deps.log.child("related-knowledge"),
-            },
-            tools,
-          )
-        : tools;
-      return fenceExcludedDocumentArguments(
-        isolateTaskTools(
-          maintenance ? withKnowledgeSourceReadReceipts(deps.db, hinted) : hinted,
-          () => labFeatureEnabled(deps.db, "tasks"),
-        ),
+      const hinted =
+        deps.knowledge && !reflection
+          ? withRelatedPageHints(
+              deps.db,
+              {
+                search: relatedKnowledge,
+                queueReview: pageReviewQueue(deps.knowledge.service, "related_knowledge_changed"),
+                discoveryTargets: maintenance,
+                log: deps.log.child("related-knowledge"),
+              },
+              tools,
+            )
+          : tools;
+      const fenced = fenceExcludedDocumentArguments(
+        isolateTaskTools(sourceReads?.wrap(hinted) ?? hinted, tasksEnabled),
         sourceFence,
-        existingPageCitations(deps.db),
+        existingPageCitations(deps.db, dependencyReceipts),
       );
+      if (review) return review.wrap(fenced);
+      return reflection
+        ? reflectionTools(fenced, reflection.compact, runToolsetDeps.documentReadChars)
+        : fenced;
     },
     buildOwnTools: (runId) => [
       ...buildCognitionInteractiveOwnTools(toolsetDeps, runId),
@@ -1003,21 +1195,15 @@ export async function createCognitionRuntime(
       // The digest composes editorially and is told not to re-derive the world,
       // so its forward horizon must be resolved here — across BOTH temporal
       // origins, or the brief cannot see a plain calendar event.
-      const isDigest = run.kind === "daily" && parseCognitionDigestRunPayload(run.payload) !== null;
+      const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
+      const isDigest = digest !== null;
+      const snapshot = horizons.get(run);
+      if (snapshot && rankedByRun.get(run)?.length && snapshot.fence !== horizonFence())
+        throw new Error("Observation scope changed after ranking");
       const digestHorizon = isDigest
-        ? await loadDigestHorizon(temporalQuery, clock(), localTimeZone()).catch((err: unknown) => {
-            // The temporal read rejects an out-of-vocabulary stored row rather
-            // than relabelling the fact. That is right for a general read
-            // model, but the digest is a once-a-day user-visible artifact
-            // whose own readiness barrier already prefers an incomplete brief
-            // to none — so one bad row costs the horizon, not the morning.
-            deps.log.warn(
-              `Digest horizon unavailable, composing without it: ${
-                err instanceof Error ? err.message : String(err)
-              }`,
-            );
-            return undefined;
-          })
+        ? snapshot && snapshot.fence === horizonFence()
+          ? snapshot.horizon
+          : await captureHorizon(run)
         : undefined;
       if (isDigest) {
         digestDocumentsByRun.set(
@@ -1033,14 +1219,25 @@ export async function createCognitionRuntime(
       }
       const presentedRefileIds: string[] = [];
       const cfg = { ...deps.getSettings(), excludedSources: excludedSources() };
+      const reflection = reflectionFor(run);
       // The self person's live annotations, gated on the annotation feature
       // (person annotations are part of it). The rendered facts count as
       // consumed on every run, seeded from this same read so the seed matches
       // what the model actually sees.
-      const self = resolveSelfMemory(deps.db, cfg.annotations.enabled);
+      const profileDocs = cfg.annotations.enabled
+        ? cognitionSeedDocIds(deps.db, run, sourceFence)
+        : [];
+      const self = resolveSelfMemory(deps.db, cfg.annotations.enabled, undefined, {
+        budget: cfg.personProfileBudget,
+        excludedSources: cfg.excludedSources,
+        now: clock(),
+        documentIds: [...profileDocs, ...(digestDocumentsByRun.get(run) ?? [])],
+        query: digestHorizon?.items.map((item) => item.label).join(" ") ?? "",
+      });
       consumptionFor(run).note("person", [...self.annotationIds]);
       const basePrompt = buildCognitionRunPrompt(run, {
-        tasksEnabled: labFeatureEnabled(deps.db, "tasks"),
+        ...(reflection ? { reflectionPlan: reflection } : {}),
+        tasksEnabled: tasksEnabled(),
         maintenanceRulesInSystem: true,
         db: deps.db,
         graphContext: deps.searchPipeline.agentSearchV2Enabled,
@@ -1051,6 +1248,7 @@ export async function createCognitionRuntime(
         datumProjections,
         nearbyTimeline,
         ...(digestHorizon ? { digestHorizon } : {}),
+        onMorningTasks: (snapshot) => digestTasksByRun.set(run, snapshot),
         // Priors the per-kind prompts inline (the synthesis/sweep delta-prime,
         // verification and contradiction batches) count as consumed too.
         onAnnotationsInlined: (store, ids) => consumptionFor(run).note(store, ids),
@@ -1069,9 +1267,18 @@ export async function createCognitionRuntime(
       if (presentedRefileIds.length > 0) {
         await deps.writeGate.markTemporalAnnotationsRefilePresented(presentedRefileIds, run.id);
       }
+      if (isDigest && horizons.get(run)?.fence !== horizonFence())
+        throw new Error("Calendar scope changed while preparing brief");
+      if (digest && !morningSelectionCurrent(deps.db, digest.date, rankedByRun.get(run), clock()))
+        throw new Error("Observations changed while preparing brief");
       return basePrompt;
     },
     systemPrompt: async (run) => {
+      // The interactive root permits some verified statements without opening
+      // originals. Noticing always needs complete originals and verbatim quotes.
+      if (run && reflectionFor(run)) {
+        return buildNoticingSystemPrompt(deps.getOperatorInstructions?.(), deps.getLocale?.());
+      }
       // Trusted rules stay ahead of the changing root reference context.
       // Operator instructions retain their own authority section; derived
       // root prose stays explicitly untrusted even in the system tail.
@@ -1082,7 +1289,7 @@ export async function createCognitionRuntime(
       );
       return (
         buildCognitionSystemPrompt({
-          tasksEnabled: labFeatureEnabled(deps.db, "tasks"),
+          tasksEnabled: tasksEnabled(),
           workflowInstructions: buildCognitionWorkflowInstructions(run),
           notesMaxBytes: settings.notesMaxBytes,
           annotationsEnabled: annotationsOn,

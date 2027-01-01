@@ -30,6 +30,7 @@ import { deviceSupportsExistingSourceExecution } from "../../data/repositories/S
 import { labFeatureEnabled } from "../../lab/store.js";
 import { cursorDeviceFor } from "../../multi-device-mode.js";
 import { AgentError, type AgentService } from "../../agent/service.js";
+import { deviceToolCaller } from "../../agent/device-caller.js";
 import type { WireChallenge } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
 import type { WsCommand, WsEvent } from "@omnesis/core";
@@ -468,27 +469,25 @@ export class WsEventHandler {
     }
     try {
       const callerId = `device:${conn.deviceId}`;
+      const caller = deviceToolCaller(getDevice(this.db, conn.deviceId));
+      if (caller.kind === "integration" && !caller.slug)
+        throw new AgentError("forbidden", "The device has no active agent audience.");
       if (command.type === "agent.session.create") {
         const parsed = parseRequestPayload("agent.session.create", command.payload);
         if (!parsed.ok) throw new Error(`invalid payload: ${parsed.error}`);
-        // The operator's own device. This transport is admin-scoped and an
-        // agent integration is never granted admin scope when it pairs, so
-        // nothing else can open a session here — and a session opened with no
-        // audience at all falls to the narrowest one, which would hide every
-        // watch on the install from the operator's own phone.
-        return await this.agentService.createSession(callerId, {
-          caller: { kind: "operator" },
-        });
+        return await this.agentService.createSession(callerId, { caller });
       }
       if (command.type === "agent.message.send") {
         const parsed = parseRequestPayload("agent.message.send", command.payload);
         if (!parsed.ok) throw new Error(`invalid payload: ${parsed.error}`);
-        return this.agentService.sendMessage(callerId, parsed.value.sessionId, parsed.value.text);
+        return this.agentService.sendMessage(callerId, parsed.value.sessionId, parsed.value.text, {
+          caller,
+        });
       }
       if (command.type === "agent.session.cancel") {
         const parsed = parseRequestPayload("agent.session.cancel", command.payload);
         if (!parsed.ok) throw new Error(`invalid payload: ${parsed.error}`);
-        return this.agentService.cancelSession(callerId, parsed.value.sessionId);
+        return this.agentService.cancelSession(callerId, parsed.value.sessionId, caller);
       }
     } catch (err) {
       if (err instanceof AgentError) throw err;

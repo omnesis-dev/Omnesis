@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
-  readSourceEvidenceAuthority,
+  sourceEvidenceForStoredRow,
   attributedSourceStatements,
 } from "../../sources/evidence-authority.js";
-import { contextualEvidence } from "../verification-evidence.js";
+import { selectedPassage } from "../verification-evidence.js";
+import { knowledgeLookup, knowledgeDocumentColumns } from "./read-lookups.js";
+import type { KnowledgeEvidence } from "./storage-evidence.js";
 import type Database from "better-sqlite3";
 
 export interface KnowledgeSourceMetadata {
@@ -15,29 +17,33 @@ export interface KnowledgeSourceMetadata {
   sourceUpdatedAt: string | null;
 }
 
-/** Caller has already established reference readability in the same read snapshot. */
-export function readKnowledgeSourceEvidence(db: Database.Database, id: string, quote?: string) {
-  const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-      .all()
-      .map((row) => row.name),
-  );
-  const optional = ["title", "source_created_at", "source_updated_at"].map((name) =>
-    columns.has(name) ? name : `NULL AS ${name}`,
-  );
-  const row = db
-    .prepare<
-      [string],
-      {
-        content: string;
-        content_hash: string;
-        title: string | null;
-        source_created_at: string | null;
-        source_updated_at: string | null;
-      }
-    >(`SELECT content,content_hash,${optional.join(",")} FROM documents WHERE id=?`)
-    .get(id);
+/** The caller must have checked that the original is readable. This
+ * projection alone never establishes who can testify or which words qualify. */
+export function readSourceWithMetadata(db: Database.Database, id: string) {
+  return sourceRow(db, id)?.evidence ?? null;
+}
+
+function sourceRow(db: Database.Database, id: string) {
+  const columns = knowledgeDocumentColumns(db);
+  const optional = [
+    "title",
+    "source_created_at",
+    "source_updated_at",
+    "provider_id",
+    "source_id",
+  ].map((name) => (columns.has(name) ? name : `NULL AS ${name}`));
+  const row = knowledgeLookup<
+    [string],
+    {
+      content: string;
+      content_hash: string;
+      provider_id: string | null;
+      source_id: string | null;
+      title: string | null;
+      source_created_at: string | null;
+      source_updated_at: string | null;
+    }
+  >(db, `SELECT content,content_hash,${optional.join(",")} FROM documents WHERE id=?`).get(id);
   if (!row) return null;
   const sourceMetadata: KnowledgeSourceMetadata = {
     title: row.title?.slice(0, 500) ?? null,
@@ -45,21 +51,41 @@ export function readKnowledgeSourceEvidence(db: Database.Database, id: string, q
     sourceCreatedAt: row.source_created_at,
     sourceUpdatedAt: row.source_updated_at,
   };
-  const authority = readSourceEvidenceAuthority(db, id, row.content);
+  return {
+    evidence: { content: row.content, contentHash: row.content_hash, sourceMetadata },
+    identity: { provider_id: row.provider_id, source_id: row.source_id },
+  };
+}
+
+/** Caller has already established reference readability in the same read snapshot. */
+export function readKnowledgeSourceEvidence(
+  db: Database.Database,
+  id: string,
+  chosen?: Pick<KnowledgeEvidence, "quote" | "start" | "end">,
+) {
+  const stored = sourceRow(db, id);
+  if (!stored) return null;
+  const row = stored.evidence;
+  const { sourceMetadata } = row;
+  if (
+    chosen &&
+    (!chosen.quote ||
+      !Number.isSafeInteger(chosen.start) ||
+      chosen.start < 0 ||
+      chosen.end !== chosen.start + chosen.quote.length ||
+      row.content.slice(chosen.start, chosen.end) !== chosen.quote)
+  )
+    return null;
+  const quote = chosen?.quote;
+  const authority = sourceEvidenceForStoredRow(db, id, row.content, stored.identity);
   if (authority) {
-    const observed: Array<{ offset: number; length: number }> = [];
-    if (quote === undefined) observed.push({ offset: 0, length: row.content.length });
-    else if (quote.length) {
-      let offset = row.content.indexOf(quote);
-      while (offset >= 0 && observed.length < 128) {
-        observed.push({ offset, length: quote.length });
-        offset = row.content.indexOf(quote, offset + 1);
-      }
-    }
+    const observed = chosen
+      ? [{ offset: chosen.start, length: chosen.quote.length }]
+      : [{ offset: 0, length: row.content.length }];
     const statements = attributedSourceStatements(authority, row.content, observed);
     return {
       content: row.content,
-      contentHash: row.content_hash,
+      contentHash: row.contentHash,
       sourceMetadata,
       authorityAvailable: statements.length > 0,
       authorityScope: "attributed_utterances" as const,
@@ -74,12 +100,20 @@ export function readKnowledgeSourceEvidence(db: Database.Database, id: string, q
   let text = row.content;
   let truncated = false;
   let retainedPassages: string[] = [];
-  if (quote !== undefined) {
-    const framed = contextualEvidence(quote, row.content);
-    if (framed !== quote) {
-      const parsed = JSON.parse(framed) as { source_context: string; truncated: boolean };
-      text = parsed.source_context;
-      truncated = parsed.truncated;
+  let neighbors: { beforeSelection: string; afterSelection: string } | undefined;
+  if (chosen) {
+    const frame = selectedPassage(chosen.quote, row.content, chosen.start);
+    text = frame.text;
+    truncated = frame.truncated;
+    // When both copies fit, the words alone do not identify which one
+    // was selected. Keep its surroundings separate from the witness.
+    if (text.indexOf(chosen.quote) !== text.lastIndexOf(chosen.quote)) {
+      neighbors = {
+        beforeSelection: text.slice(0, frame.offset),
+        afterSelection: text.slice(frame.offset + chosen.quote.length),
+      };
+      text =
+        "The selected occurrence is between beforeSelection and afterSelection. Their text only qualifies its meaning.";
     }
   } else if (text.length > 48_000) {
     retainedPassages = [text.slice(0, 24_000), text.slice(-24_000)];
@@ -91,7 +125,7 @@ export function readKnowledgeSourceEvidence(db: Database.Database, id: string, q
     authorityAvailable: true,
     authorityScope: undefined,
     content: row.content,
-    contentHash: row.content_hash,
+    contentHash: row.contentHash,
     sourceMetadata,
     verifierEvidence: JSON.stringify({
       sources: [
@@ -100,6 +134,7 @@ export function readKnowledgeSourceEvidence(db: Database.Database, id: string, q
           authority: quote === undefined && !truncated ? "whole_source" : "selected_quote",
           ...sourceMetadata,
           text,
+          ...neighbors,
           selectedQuotes: quote === undefined ? retainedPassages : [quote],
           truncated,
         },

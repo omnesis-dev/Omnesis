@@ -3,6 +3,7 @@
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
 import { brainRuns } from "./ru/brain-runs.js";
+import { brainInspection } from "./ru/brain-inspection.js";
 import { brainRecords } from "./ru/brain-records.js";
 import { shell } from "./ru/shell.js";
 import { sources } from "./ru/sources.js";
@@ -17,6 +18,7 @@ import { accessFlow } from "./ru/access-flow.js";
 export const ru = {
   ...brainRuns,
   ...brainRecords,
+  ...brainInspection,
   ...shell,
   "brain.index.title": "Как работает Brain",
   "brain.index.evidence": "Brain изучает новые данные и может просматривать старые записи.",

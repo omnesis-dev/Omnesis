@@ -80,7 +80,7 @@ describe("safe voice failures", () => {
       ),
     ).not.toContain("PRIVATE_SENTINEL");
   });
-  it.each(["session_busy", "session_not_found", "context_window_exceeded"])(
+  it.each(["session_busy", "session_expired", "session_not_found", "context_window_exceeded"])(
     "preserves admission %s",
     (code) => {
       expect(

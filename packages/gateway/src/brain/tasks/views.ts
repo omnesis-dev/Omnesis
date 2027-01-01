@@ -88,20 +88,49 @@ function isDay(schedule: string): boolean {
   return schedule.length === 10;
 }
 
-function loopIds(db: Db, sql: string, ...params: Array<string | number>): string[] {
-  return db
-    .prepare<Array<string | number>, { id: string }>(sql)
-    .all(...params)
-    .map((r) => r.id);
+interface Page {
+  limit?: number;
+  before?: { resolvedAt: number; id: string };
 }
 
-function loadOwnedOpen(db: Db): OpenLoopRow[] {
+/** Match the journal's literal substring before loading evidence or people.
+ * SQLite LOWER alone would miss case changes outside ASCII. */
+function loopIds(
+  db: Db,
+  clause: string,
+  params: Array<string | number> = [],
+  query?: string,
+  limit?: number,
+): string[] {
+  if (!query)
+    return db
+      .prepare<Array<string | number>, { id: string }>(
+        `SELECT id FROM open_loops ${clause}${limit === undefined ? "" : " LIMIT ?"}`,
+      )
+      .all(...params, ...(limit === undefined ? [] : [limit]))
+      .map((row) => row.id);
+  const read = db.prepare<
+    Array<string | number>,
+    { id: string; title: string; description: string }
+  >(`SELECT id,title,description FROM open_loops ${clause}`);
+  const needle = query.toLowerCase();
+  const ids: string[] = [];
+  for (const row of read.iterate(...params)) {
+    if (!`${row.title} ${row.description}`.toLowerCase().includes(needle)) continue;
+    ids.push(row.id);
+    if (ids.length === limit) break;
+  }
+  return ids;
+}
+
+function loadOwnedOpen(db: Db, query?: string): OpenLoopRow[] {
   return loopIds(
     db,
-    `SELECT id FROM open_loops
-      WHERE state IN ('open', 'snoozed') AND (origin != 'brain' OR accepted = 1)
+    `WHERE state IN ('open', 'snoozed') AND (origin != 'brain' OR accepted = 1)
         AND ${knowledgeOwnerReadPredicate(db, "open_loops.id")}
       ORDER BY last_update DESC, id DESC`,
+    [],
+    query,
   )
     .map((id) => getOpenLoop(db, id))
     .filter((loop): loop is OpenLoopRow => loop !== null);
@@ -167,16 +196,42 @@ function isWaiting(item: TaskItem): boolean {
 export class TaskQueryService {
   constructor(private readonly db: Db) {}
 
-  view(
-    view: TaskView,
-    day: string,
-    options: { limit?: number; before?: { resolvedAt: number; id: string } } = {},
-  ): TaskViewResult {
+  view(view: TaskView, day: string, options: Page = {}): TaskViewResult {
     const selfId = fetchSelfPersonId(this.db);
-    const enrich = (row: OpenLoopRow, carried = false): TaskItem =>
-      this.enrich(row, selfId, carried);
     const owned = loadOwnedOpen(this.db);
     const counts = this.countsOf(owned, day, selfId);
+    return { view, day, tasks: this.items(view, day, owned, selfId, options), counts };
+  }
+
+  /** Agent reads do not need tab counts. Reuse one set of owned matches for
+   * the four disjoint placements. Suggestions are outside the owned set. */
+  lookup(day: string, options: { view?: TaskView; query?: string }, limit: number) {
+    const selfId = fetchSelfPersonId(this.db);
+    const { view = "today", query } = options;
+    const owned =
+      query || (view !== "done" && view !== "suggested") ? loadOwnedOpen(this.db, query) : [];
+    const views: readonly TaskView[] = query
+      ? ["today", "month", "future", "anytime", "suggested"]
+      : [view];
+    const matches: TaskItem[] = [];
+    for (const group of views) {
+      for (const item of this.items(group, day, owned, selfId, { limit: limit + 1, query })) {
+        if (matches.length === limit) return { items: matches, truncated: true };
+        matches.push(item);
+      }
+    }
+    return { items: matches, truncated: false };
+  }
+
+  private items(
+    view: TaskView,
+    day: string,
+    owned: OpenLoopRow[],
+    selfId: string | null,
+    options: Page & { query?: string },
+  ) {
+    const enrich = (row: OpenLoopRow, carried = false): TaskItem =>
+      this.enrich(row, selfId, carried);
     let tasks: TaskItem[];
     switch (view) {
       case "today": {
@@ -185,7 +240,7 @@ export class TaskQueryService {
           return placed.view === "today" ? [enrich(loop, placed.carried)] : [];
         });
         open.sort((a, b) => b.row.createdAt - a.row.createdAt || a.row.id.localeCompare(b.row.id));
-        const resolved = this.resolvedOn(day).map((loop) => enrich(loop));
+        const resolved = this.resolvedOn(day, options.query).map((loop) => enrich(loop));
         tasks = [...open, ...resolved];
         break;
       }
@@ -203,10 +258,11 @@ export class TaskQueryService {
       case "suggested":
         tasks = loopIds(
           this.db,
-          `SELECT id FROM open_loops
-            WHERE origin = 'brain' AND accepted = 0 AND ignored = 0 AND state = 'open'
+          `WHERE origin = 'brain' AND accepted = 0 AND ignored = 0 AND state = 'open'
               AND ${knowledgeOwnerReadPredicate(this.db, "open_loops.id")}
-            ORDER BY importance DESC, last_update DESC, id DESC LIMIT ?`,
+            ORDER BY importance DESC, last_update DESC, id DESC`,
+          [],
+          options.query,
           options.limit ?? 100,
         )
           .map((id) => getOpenLoop(this.db, id))
@@ -217,13 +273,13 @@ export class TaskQueryService {
         const before = options.before;
         tasks = loopIds(
           this.db,
-          `SELECT id FROM open_loops
-            WHERE state IN ('done', 'dismissed') AND (origin != 'brain' OR accepted = 1)
+          `WHERE state IN ('done', 'dismissed') AND (origin != 'brain' OR accepted = 1)
               AND resolved_at IS NOT NULL
               AND ${knowledgeOwnerReadPredicate(this.db, "open_loops.id")}
               ${before ? "AND (resolved_at, id) < (?, ?)" : ""}
-            ORDER BY resolved_at DESC, id DESC LIMIT ?`,
-          ...(before ? [before.resolvedAt, before.id] : []),
+            ORDER BY resolved_at DESC, id DESC`,
+          before ? [before.resolvedAt, before.id] : [],
+          undefined,
           options.limit ?? 50,
         )
           .map((id) => getOpenLoop(this.db, id))
@@ -234,7 +290,7 @@ export class TaskQueryService {
       default:
         return assertNever(view);
     }
-    return { view, day, tasks, counts };
+    return tasks;
   }
 
   /** The journal's counts on `day`, without reading any one view. */
@@ -366,19 +422,18 @@ export class TaskQueryService {
     );
   }
 
-  private resolvedOn(day: string): OpenLoopRow[] {
+  private resolvedOn(day: string, query?: string): OpenLoopRow[] {
     // A date-time without an offset parses as local time: the gateway's day.
     const start = new Date(`${day}T00:00:00`).getTime();
     const end = start + 36 * 3_600_000;
     return loopIds(
       this.db,
-      `SELECT id FROM open_loops
-        WHERE state IN ('done', 'dismissed') AND (origin != 'brain' OR accepted = 1)
+      `WHERE state IN ('done', 'dismissed') AND (origin != 'brain' OR accepted = 1)
           AND resolved_at >= ? AND resolved_at < ?
           AND ${knowledgeOwnerReadPredicate(this.db, "open_loops.id")}
         ORDER BY resolved_at DESC`,
-      start,
-      end,
+      [start, end],
+      query,
     )
       .map((id) => getOpenLoop(this.db, id))
       .filter(

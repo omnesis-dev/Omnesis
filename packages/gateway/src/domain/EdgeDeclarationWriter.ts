@@ -30,6 +30,7 @@
  */
 
 import { createLogger, type DocumentRef, type EdgeDeclaration } from "@omnesis/core";
+import { prepareReplyPromotion } from "../brain/knowledge/reply-links.js";
 import { markLinkStatsDirty } from "../data/DirtyMarks.js";
 import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../data/migration-187-documents-source-external-index.js";
 import type Database from "better-sqlite3";
@@ -238,6 +239,8 @@ export function applyDeclaredEdges(
     for (const p of list) {
       const targetDocId = resolveDocId(p.target);
       if (targetDocId) {
+        const promoted =
+          p.linkType === "replies-to" ? prepareReplyPromotion(db, fromDocId, targetDocId) : null;
         insertResolved.run(
           fromDocId,
           p.linkType,
@@ -250,6 +253,7 @@ export function applyDeclaredEdges(
           declaringSourceId,
           now,
         );
+        promoted?.();
         result.written += 1;
       } else {
         insertPending.run(
@@ -353,6 +357,10 @@ export function drainPendingEdges(
           sourceId: row.target_source_id,
           externalId: row.target_external_id,
         });
+        const promoted =
+          row.link_type === "replies-to"
+            ? prepareReplyPromotion(db, row.source_doc_id, targetDocId)
+            : null;
         promoteStmt.run(
           row.source_doc_id,
           row.link_type,
@@ -367,6 +375,7 @@ export function drainPendingEdges(
           row.provenance_version,
           row.declared_at,
         );
+        promoted?.();
         deleteStmt.run(row.id);
         result.promoted += 1;
         continue;

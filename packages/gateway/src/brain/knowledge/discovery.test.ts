@@ -263,6 +263,35 @@ describe("progressive knowledge discovery", () => {
         fresh.has(`${doc.id}@${doc.sourceRevision}`),
       );
   });
+  it.each(["gated", "deferred", "failed"] as const)(
+    "leaves a %s revision to organization even when its review became due during the scan",
+    (status) => {
+      source("due", "2026-01-01T00:00:00Z");
+      const options = { phase: "organization" as const, limit: 1, now: 20 };
+      const admission = { ...options, skipOrganizationReviews: true };
+      const [earlier] = listKnowledgeDiscoveryBacklog(db, admission);
+      recordKnowledgeCoverage(
+        db,
+        {
+          subjectId: "due",
+          inputRevision: "v1",
+          phase: "organization",
+          policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+          status,
+          reconsiderAt: 20,
+        },
+        10,
+      );
+      expect(isInKnowledgeDiscoveryBacklog(db, earlier!, admission)).toBe(false);
+      expect(listKnowledgeDiscoveryBacklog(db, admission)).toEqual([]);
+      expect(listKnowledgeDiscoveryBacklog(db, options)).toEqual([earlier]);
+      expect(listKnowledgeDiscoveryBacklog(db, { ...admission, policyVersion: "next" })).toEqual([
+        earlier,
+      ]);
+      db.exec("UPDATE documents SET content_hash='v2' WHERE id='due'");
+      expect(listKnowledgeDiscoveryBacklog(db, admission)[0]?.sourceRevision).toBe("v2");
+    },
+  );
   it("admits late historical sources while excluding derived mirrors", () => {
     source("recent", "2026-01-01T00:00:00Z");
     source("mirror", "2026-02-01T00:00:00Z", KNOWLEDGE_SOURCE_ID);

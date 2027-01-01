@@ -15,6 +15,17 @@ export interface DecisionPayload {
   error?: string | null;
 }
 const MAX_SUBJECTS = 256;
+/** Canonical owners can cite originals independently of their synthesis
+ * markup. Both audit erasure and evidence visibility include these links. */
+export const OWNER_SOURCE_LINKS = [
+  ["open_loop_docs", "loop_id", "doc_id"],
+  ["observation_citations", "observation_id", "doc_id"],
+  ["doc_annotations", "id", "doc_id"],
+  ["doc_annotations", "id", "evidence_doc_id"],
+  ["person_annotations", "id", "evidence_doc_id"],
+  ["doc_annotation_evidence", "annotation_id", "evidence_doc_id"],
+  ["person_annotation_evidence", "annotation_id", "evidence_doc_id"],
+] as const;
 function table(db: Database.Database, name: string): boolean {
   return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 }
@@ -69,16 +80,17 @@ function subjectsReadable(
 ): boolean {
   return subjects.every((subject) => subjectReadable(db, tables, subject, ancestry));
 }
+/** Prepare once per operation, always reading the live generation across awaits. */
+export function prepareDecisionPayloadErasureReader(db: Database.Database): () => number {
+  if (!table(db, "knowledge_decision_privacy")) return () => -1;
+  const read = db.prepare<[], { generation: number }>(
+    "SELECT generation FROM knowledge_decision_privacy WHERE id=1",
+  );
+  return () => read.get()?.generation ?? -1;
+}
 /** Capture this generation before reading any content that the request will contain. */
 export function decisionPayloadErasureGeneration(db: Database.Database): number {
-  if (!table(db, "knowledge_decision_privacy")) return -1;
-  return (
-    db
-      .prepare<[], { generation: number }>(
-        "SELECT generation FROM knowledge_decision_privacy WHERE id=1",
-      )
-      .get()?.generation ?? -1
-  );
+  return prepareDecisionPayloadErasureReader(db)();
 }
 
 /** Trusted producer subjects, including retained privacy ancestry; never model-supplied IDs. */
@@ -127,15 +139,7 @@ export function captureDecisionPayloadSubjects(
         "UNION SELECT 'source',r.document_id FROM knowledge_retired_loop_sources r JOIN ancestors a ON a.kind='node' AND r.loop_id=a.id",
       );
     if (tables.has("knowledge_nodes")) {
-      for (const [name, ownerColumn, sourceColumn] of [
-        ["open_loop_docs", "loop_id", "doc_id"],
-        ["observation_citations", "observation_id", "doc_id"],
-        ["doc_annotations", "id", "doc_id"],
-        ["doc_annotations", "id", "evidence_doc_id"],
-        ["person_annotations", "id", "evidence_doc_id"],
-        ["doc_annotation_evidence", "annotation_id", "evidence_doc_id"],
-        ["person_annotation_evidence", "annotation_id", "evidence_doc_id"],
-      ] as const)
+      for (const [name, ownerColumn, sourceColumn] of OWNER_SOURCE_LINKS)
         if (tables.has(name))
           edges.push(
             `UNION SELECT 'source',d.${sourceColumn} FROM ${name} d JOIN knowledge_nodes n ON d.${ownerColumn}=COALESCE(n.owner_id,n.id) JOIN ancestors a ON a.kind='node' AND n.id=a.id`,

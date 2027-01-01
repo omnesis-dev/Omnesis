@@ -135,6 +135,9 @@ const NARROWED_AUTHORITY: Partial<Record<CognitiveWorkflowId, readonly Cognitive
   // and nothing underneath it.
   "morning-digest": ["morning-brief"],
 
+  // Exploratory hypotheses must never become durable beliefs or obligations.
+  noticing: ["observation"],
+
   // Re-grounds durable annotation memory against current evidence: revise,
   // retract, supersede. It maintains what is already believed and must not
   // turn a re-check into a new interruption.
@@ -179,6 +182,7 @@ export function mutatingToolsFor(id: CognitiveWorkflowId): ReadonlySet<string> {
   for (const artifact of mutationAuthorityFor(id)) {
     for (const tool of ARTIFACT_TOOLS[artifact]) names.add(tool);
   }
+  if (id === "noticing") names.delete("observation_withdraw");
   return names;
 }
 

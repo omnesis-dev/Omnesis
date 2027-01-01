@@ -3603,13 +3603,18 @@ describe("link_stats mark-dirty audit (every mutation site bumps dirty_version)"
     expect(ver(db)).toBeGreaterThan(before);
   });
 
-  test("upsertExtractedLinksBatch bumps dirty_version when any row applies", () => {
+  test("upsertExtractedLinksBatch bumps dirty_version when it stores a link", () => {
     const doc = makeDoc({ externalId: "audit-batch", content: "https://example.com/batch" });
     upsertDocuments(db, [doc]);
     settle(db);
     const before = ver(db);
-    const batch = extractLinksForBatch(db, 10, [], [], true, [], true);
-    upsertExtractedLinksBatch(db, batch);
+    // The ordinary URL filter would discard this example and leave no
+    // graph mutation to audit. Name its route and check the stored edge.
+    const batch = extractLinksForBatch(db, 10, [], [], true, ["example[.]com/batch"], true);
+    expect(upsertExtractedLinksBatch(db, batch).extracted).toBe(1);
+    expect(
+      db.prepare("SELECT count(*) FROM document_links WHERE link_type='url'").pluck().get(),
+    ).toBe(1);
     expect(ver(db)).toBeGreaterThan(before);
   });
 

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createDatabase } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { CONTEXTUAL_VERIFIER } from "../knowledge/claim-context.js";
+import { WAITING_FOR_PROOF } from "../knowledge/proof-policy.js";
 import { createOpenLoop } from "./open-loops.js";
 import { claimDueCognitionRuns, completeCognitionRun, enqueueCognitionRun } from "./run-queue.js";
 import type Database from "better-sqlite3";
@@ -85,6 +86,35 @@ describe("bounded proof-policy repair admission", () => {
     add("repair", "repair");
     add("ordinary", "ordinary", 1);
     db.prepare("UPDATE knowledge_claims SET verifier=?").run(CONTEXTUAL_VERIFIER);
+    expect(take()).toEqual(["ordinary"]);
+  });
+  test("a blocked dependent gets a reserved slot only after its prerequisite is current", () => {
+    add("ordinary", "ordinary", 1);
+    add("waiting", "repair");
+    add("prior", "repair", 9_999);
+    db.prepare(
+      "UPDATE knowledge_claims SET verifier=?,verification='unverified' WHERE node_id='node-waiting'",
+    ).run(WAITING_FOR_PROOF);
+    db.exec(
+      "INSERT INTO knowledge_dependencies VALUES('node-waiting','claim','wiki:node-prior#claim:claim','node-prior','node','supports','1')",
+    );
+    expect(take()).toEqual(["ordinary"]);
+    add("ordinary-2", "ordinary", 1);
+    db.prepare("UPDATE knowledge_claims SET verifier=? WHERE node_id='node-prior'").run(
+      CONTEXTUAL_VERIFIER,
+    );
+    expect(take()).toEqual(["waiting"]);
+  });
+  test("reserves a repair slot for missing qualifiers while compatible older observations wait normally", () => {
+    add("ordinary", "ordinary", 1);
+    add("compatible", "repair", 50);
+    add("qualified", "repair");
+    // The old policy is compatible only for a single direct premise.
+    db.exec(`INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+      SELECT node_id,id,'source:manual','manual','source','supports','"v1"' FROM knowledge_claims;
+      UPDATE knowledge_claims SET verifier='contextual-entailment-verifier-v5';
+      UPDATE knowledge_claims SET attribution='Workshop planner' WHERE node_id='node-qualified'`);
+    expect(take()).toEqual(["qualified"]);
     expect(take()).toEqual(["ordinary"]);
   });
   test.each(["doc_annotation", "person_annotation"] as const)(

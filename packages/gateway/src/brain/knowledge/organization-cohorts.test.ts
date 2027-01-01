@@ -2,13 +2,17 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
+import { COGNITION_AUTHORED_SOURCES } from "../cognition-authored.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
+import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
 import { completeOrganizationBatch } from "./organization-writer.js";
 import { recordKnowledgeSourceDeletion, advanceKnowledgeCascade } from "./storage-invalidation.js";
 import { createKnowledgeTables, getKnowledgeNode, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
+import { knowledgeCueTicket, prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import {
   KNOWLEDGE_DISCOVERY_POLICY,
   recordKnowledgeCoverage,
@@ -32,6 +36,7 @@ let db: Database.Database;
 beforeEach(() => {
   db = new Database(":memory:");
   db.pragma("foreign_keys=ON");
+  createLabTable(db);
   db.exec(
     "CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT,content_hash TEXT,metadata TEXT)",
   );
@@ -39,9 +44,16 @@ beforeEach(() => {
   createKnowledgeTables(db);
   createKnowledgeWorkTables(db);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 function evidence(id: string, policy = KNOWLEDGE_DISCOVERY_POLICY) {
-  db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(id, `source-${id}`, "v1");
+  db.prepare("INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')").run(
+    id,
+    `source-${id}`,
+    "v1",
+  );
   recordKnowledgeCoverage(
     db,
     {
@@ -89,6 +101,50 @@ function finish(now = 110) {
   return completed;
 }
 describe("withdrawing low-worth evidence from organization", () => {
+  it("keeps members eligible if Tasks changed since the lookup", () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "tasks", false);
+    evidence("a");
+    const lookup = {
+      sourceVersions: { a: "v1" },
+      cueTicket: knowledgeCueTicket(db)!,
+      tasksEnabled: false,
+    };
+    setLabFlag(db, "tasks", true);
+    expect(gateOrganizationSources(db, lookup, 50)).toBeNull();
+    expect(
+      db.prepare("SELECT status FROM knowledge_discovery_coverage WHERE subject_id='a'").get(),
+    ).toEqual({ status: "considered" });
+    expect(gateOrganizationSources(db, { ...lookup, tasksEnabled: true }, 51)).toBe(1);
+  });
+
+  it("cannot withdraw evidence after a page was added, even after its cues finished publishing", () => {
+    evidence("a");
+    const old = {
+      sourceVersions: { a: "v1" },
+      cueTicket: knowledgeCueTicket(db)!,
+      tasksEnabled: false,
+    };
+    saveKnowledgeNode(
+      db,
+      {
+        id: "workshop",
+        kind: "wiki",
+        title: "Workshop",
+        markdown: '<claim id="plan" refs="">Is the workshop confirmed?</claim>',
+        expectedRevision: 0,
+        inputVersions: {},
+        claims: [{ id: "plan", modality: "question", epistemicStatus: "unsupported" }],
+      },
+      42,
+    );
+    expect(knowledgeCueTicket(db)).toBeNull();
+    expect(gateOrganizationSources(db, old, 50)).toBeNull();
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(gateOrganizationSources(db, old, 51)).toBeNull();
+    expect(gateOrganizationSources(db, { ...old, cueTicket: knowledgeCueTicket(db)! }, 52)).toBe(1);
+  });
+
   it("gates only the organization coverage of the named revisions, so no cohort selects them", () => {
     for (const id of ["a", "b", "c"]) evidence(id);
     recordKnowledgeCoverage(
@@ -102,7 +158,14 @@ describe("withdrawing low-worth evidence from organization", () => {
       },
       1,
     );
-    expect(gateOrganizationSources(db, { sourceVersions: { a: "v1", b: "older" } }, 50)).toBe(1);
+    const cueTicket = knowledgeCueTicket(db)!;
+    expect(
+      gateOrganizationSources(
+        db,
+        { sourceVersions: { a: "v1", b: "older" }, cueTicket, tasksEnabled: false },
+        50,
+      ),
+    ).toBe(1);
     const coverage = db
       .prepare(
         "SELECT subject_id AS id,phase,status FROM knowledge_discovery_coverage ORDER BY subject_id,phase",
@@ -116,7 +179,13 @@ describe("withdrawing low-worth evidence from organization", () => {
     ]);
     expect(Object.keys(select()!.sourceVersions).sort()).toEqual(["b", "c"]);
     // Gating again changes nothing.
-    expect(gateOrganizationSources(db, { sourceVersions: { a: "v1" } }, 60)).toBe(0);
+    expect(
+      gateOrganizationSources(
+        db,
+        { sourceVersions: { a: "v1" }, cueTicket, tasksEnabled: false },
+        60,
+      ),
+    ).toBe(0);
   });
 });
 
@@ -148,6 +217,41 @@ describe("bounded joint organization cohorts", () => {
     expect(next.sourceVersions).toHaveProperty("c", "v1");
     expect(Object.keys(next.sourceVersions)).toHaveLength(2);
     expect(select(1000)?.sourceVersions).toEqual({ a: "v1", b: "v1", c: "v1" });
+  });
+  it("keeps active work exclusive but treats a prior policy's completed cohort as fresh", () => {
+    evidence("a");
+    evidence("b");
+    const first = admit();
+    expect(select(101)).toBeNull();
+    expect(finish()).toBe(true);
+    db.exec("UPDATE knowledge_organization_cohorts SET policy_version='older-policy'");
+    const next = select(112)!;
+    expect(next.sourceVersions).toEqual(first.sourceVersions);
+    admit(112, "current", next);
+  });
+  it("checks first-pass membership once before opening a document, even for due repeats", () => {
+    evidence("a");
+    evidence("b");
+    const first = admit();
+    expect(finish()).toBe(true);
+    // Let the retry become due before the repeat cadence opens.
+    db.exec("UPDATE knowledge_organization_cohorts SET retry_at=150");
+    const { statements, stop } = recordStatements(db);
+    expect(select(199)).toBeNull();
+    stop();
+    const reads = [...statements].filter(([sql]) =>
+      sql.includes("FROM knowledge_discovery_coverage"),
+    );
+    expect(reads).toHaveLength(1);
+    const [sql, args] = reads[0]!;
+    expect(sql).not.toContain("knowledge_batches");
+    const plan = queryPlan(db, sql, args);
+    const probes = plan.filter((step) => step.includes("knowledge_organization_member_version"));
+    expect(probes).toHaveLength(1);
+    expect(plan.findIndex((step) => step.startsWith("SEARCH d "))).toBeGreaterThan(
+      plan.indexOf(probes[0]!),
+    );
+    expect(select(200)?.sourceVersions).toEqual(first.sourceVersions);
   });
   it("drains more than eight first-pass inputs without the repeat cadence gap", () => {
     for (let i = 0; i < 10; i++) evidence(`fresh-${i}`);
@@ -899,6 +1003,41 @@ describe("subject cohorts for important outcomes without a page", () => {
     expect(Object.keys(selection.sourceVersions).sort()).toEqual(["party-rsvp", "party-venue"]);
   });
 
+  it("seeks links of eligible outcomes only but counts a contact's distinct outcomes across the full history", () => {
+    for (let i = 0; i < 65; i++)
+      outcome(
+        `archived-${i}`,
+        0.8,
+        [`old-${i}`],
+        ["frequent", ...(i < 4 ? ["rare"] : [])],
+        "dismissed",
+      );
+    outcome("north", 0.95, ["a"], ["frequent", "rare"]);
+    outcome("south", 0.85, ["b"], ["rare"]);
+    outcome("west", 0.9, ["c"], ["frequent"]);
+    // Two roles on one outcome must still count once toward the six-outcome ceiling.
+    db.exec("INSERT INTO open_loop_people VALUES('north','rare','actor')");
+    const { statements, stop } = recordStatements(db);
+    try {
+      expect(selectSubject()?.sourceVersions).toEqual({ a: "v1", b: "v1" });
+    } finally {
+      stop();
+    }
+    expect(ledgerScans(db, statements, ["open_loop_people", "open_loop_docs"])).toEqual([]);
+    const [sql, args] = [...statements].find(([statement]) =>
+      statement.includes("'person:'||p.person_id"),
+    )!;
+    expect(JSON.parse(String(args[0]))).toHaveLength(3);
+    const plan = queryPlan(db, sql, args);
+    expect(plan).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/SEARCH d .*\(loop_id=\?\)/),
+        expect.stringMatching(/SEARCH p .*\(loop_id=\?\)/),
+        expect.stringMatching(/SEARCH q .*\(person_id=\?\)/),
+      ]),
+    );
+  });
+
   it("skips outcomes a wiki already cites, unimportant or stale ones, and ranks larger matters first", () => {
     // Each excluded matter has two outcomes, so it would outrank the threads if selected.
     outcome("covered", 0.95, ["covered-a", "covered-b"], ["covered-person"]);
@@ -928,6 +1067,29 @@ describe("subject cohorts for important outcomes without a page", () => {
     outcome("thread-1", 0.75, ["thread-a", "shared-doc"]);
     outcome("thread-2", 0.75, ["shared-doc", "thread-b"]);
     expect(selectSubject()!.subjectLoopId).toMatch(/^thread-/);
+  });
+
+  it("preserves an important subject's review interval on deferral", () => {
+    outcome("first", 0.9, ["first-a", "first-b"]);
+    const group = admitSubject();
+    expect(
+      completeOrganizationCohort(
+        db,
+        {
+          id: group.id,
+          batchId: group.batchId,
+          inputFingerprint: group.inputFingerprint,
+          outcome: "deferred",
+          reasonCode: "awaiting_more_evidence",
+          retryAt: NOW + DAY / 4,
+        },
+        NOW + 100,
+      ),
+    ).toBe(true);
+    db.prepare("UPDATE knowledge_batches SET status='completed' WHERE id=?").run(group.batchId);
+    expect(selectSubject(NOW + DAY)?.subjectLoopId).toBeUndefined();
+    expect(selectSubject(NOW + 30 * DAY - 1)?.subjectLoopId).toBeUndefined();
+    expect(selectSubject(NOW + 30 * DAY)?.subjectLoopId).toBe("first");
   });
 
   it("paces subject cohorts and does not regroup a subject before its retry interval", () => {
@@ -965,7 +1127,9 @@ describe("subject cohorts for important outcomes without a page", () => {
       const loop = `unread-${String(i).padStart(2, "0")}`;
       outcome(loop, 0.95, []);
       for (const doc of [`${loop}-a`, `${loop}-b`]) {
-        db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(doc, `source-${doc}`, "v1");
+        db.prepare(
+          "INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')",
+        ).run(doc, `source-${doc}`, "v1");
         db.prepare("INSERT INTO open_loop_docs VALUES(?,?)").run(loop, doc);
       }
     }
@@ -1144,5 +1308,579 @@ describe("publication retries that cannot be admitted", () => {
         skipFingerprints: new Set([selection.inputFingerprint]),
       }),
     ).toBeNull();
+  });
+
+  it("filters retries on cooldown before applying the release lookup limit", () => {
+    const skipped = new Set<string>();
+    for (let i = 0; i < 32; i++) {
+      const blocked = reopened(`retry-${i}`, [`a-${i}`, `b-${i}`], 60 + i);
+      skipped.add(blocked.inputFingerprint);
+    }
+    const next = reopened("available", ["available-a", "available-b"], 99);
+    expect(
+      selectOrganizationCohort(db, {
+        now: 100,
+        intervalMs: 100,
+        retryMs: 500,
+        skipFingerprints: skipped,
+      }),
+    ).toEqual({ ...next, publicationRetry: true });
+  });
+
+  it("can get past eight consecutive blocked windows without increasing cohort size", () => {
+    for (let i = 0; i < 66; i++) evidence(`fresh-${String(i).padStart(2, "0")}`);
+    const skipped = new Set<string>();
+    const read = () =>
+      selectOrganizationCohort(db, {
+        now: 100,
+        intervalMs: 100,
+        retryMs: 500,
+        skipFingerprints: skipped,
+      });
+    for (let i = 0; i < 8; i++) {
+      const blocked = read()!;
+      expect(Object.keys(blocked.sourceVersions)).toHaveLength(8);
+      skipped.add(blocked.inputFingerprint);
+    }
+    expect(read()?.sourceVersions).toEqual({ "fresh-64": "v1", "fresh-65": "v1" });
+  });
+
+  it("tries later windows and a final fresh pair, with the same visibility and active-cohort rules", () => {
+    for (const id of ["a", "b", "c", "d", "e", "excluded", "removed"]) evidence(id);
+    db.prepare("INSERT INTO removed_sources VALUES(?)").run("source-removed");
+    const skipped = new Set<string>();
+    const read = () =>
+      selectOrganizationCohort(db, {
+        now: 100,
+        intervalMs: 100,
+        retryMs: 500,
+        limit: 2,
+        skipFingerprints: skipped,
+        excludedSources: ["source-excluded"],
+      });
+    for (const [a, b] of [
+      ["a", "b"],
+      ["c", "d"],
+      ["d", "e"],
+    ] as const) {
+      const next = read()!;
+      expect(next.sourceVersions).toEqual({ [a]: "v1", [b]: "v1" });
+      skipped.add(next.inputFingerprint);
+    }
+    expect(read()).toBeNull();
+    skipped.clear();
+    const first = read()!;
+    skipped.add(first.inputFingerprint);
+    const later = read()!;
+    admit(100, "first", first);
+    expect(read()).toBeNull();
+    expect(
+      createOrganizationCohort(
+        db,
+        { ...later, id: "other", batchId: "stale", intervalMs: 100, retryMs: 500 },
+        101,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("pairing one fresh original with recent inconclusive evidence", () => {
+  const settings = { intervalMs: 100, retryMs: 500, now: 200 };
+  function add(id: string, title: string, content: string) {
+    evidence(id);
+    db.prepare("UPDATE documents SET title=?, content=? WHERE id=?").run(title, content, id);
+  }
+  beforeEach(() => {
+    db.exec(
+      "ALTER TABLE documents ADD COLUMN title TEXT; ALTER TABLE documents ADD COLUMN content TEXT",
+    );
+    add("a", "Behind the scenes", "The theatre has a new light booth.");
+    add("b", "sienna canopy | trial", "The linen prototype is in the dye bath.");
+    add("z", "Inspection SX-0442", "Request an inspection before assembly.");
+  });
+  function prior(outcome: "no_page" | "deferred" = "no_page") {
+    const cohort = admit();
+    expect(
+      completeOrganizationCohort(
+        db,
+        {
+          id: cohort.id,
+          batchId: cohort.batchId,
+          inputFingerprint: cohort.inputFingerprint,
+          outcome,
+          reasonCode: "insufficient_evidence",
+          retryAt: 1000,
+        },
+        110,
+      ),
+    ).toBe(true);
+    db.exec("UPDATE knowledge_batches SET status='completed'");
+  }
+  function arrival() {
+    add(
+      "new",
+      "Workshop findings",
+      "SX0442 cleared. The sienna canopy linen will dry by Thursday.",
+    );
+  }
+  it.each(["no_page", "deferred"] as const)(
+    "uses an exact reference ahead of a phrase or an arbitrary neighbour after %s",
+    (outcome) => {
+      prior(outcome);
+      arrival();
+      expect(select(199)).toBeNull();
+      const picked = select(200)!;
+      expect(picked.sourceVersions).toEqual({ new: "v1", z: "v1" });
+      expect(picked.publicationRetry).toBeUndefined();
+      const skipped = new Set([picked.inputFingerprint]);
+      const next = selectOrganizationCohort(db, { ...settings, skipFingerprints: skipped })!;
+      expect(next.sourceVersions).toEqual({ new: "v1", b: "v1" });
+      skipped.add(next.inputFingerprint);
+      const fallback = selectOrganizationCohort(db, { ...settings, skipFingerprints: skipped })!;
+      expect(fallback.sourceVersions).toEqual({ new: "v1", a: "v1" });
+      const pair = admit(200, "joint", picked);
+      expect(
+        completeOrganizationCohort(
+          db,
+          {
+            id: pair.id,
+            batchId: pair.batchId,
+            inputFingerprint: pair.inputFingerprint,
+            outcome: "no_page",
+            reasonCode: "insufficient_shared_context",
+            retryAt: 1100,
+          },
+          210,
+        ),
+      ).toBe(true);
+      db.exec("UPDATE knowledge_batches SET status='completed'");
+      expect(select(300)).toBeNull();
+      expect(db.prepare("SELECT COUNT(*) n FROM knowledge_nodes").get()).toEqual({ n: 0 });
+    },
+  );
+
+  it("allows a distinctive title with corroborating detail, but not a signature, conflicting reference or common words", () => {
+    prior();
+    add("new", "Colour samples", "The sienna canopy linen will dry by Thursday.");
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", b: "v1" });
+    for (const text of [
+      "A linen order for another studio.\n\nsienna canopy",
+      "The sienna canopy delivery is ready.",
+      "Sienna linen is here. The canopy is still in transit.",
+      "SX0443 cleared. The inspection was a success.",
+      "SX0443 and SX0442 have different inspections.",
+      "The inspection was for a different build.\n> SX0442 cleared.",
+    ]) {
+      db.prepare("UPDATE documents SET content=? WHERE id='new'").run(text);
+      expect(select(200)?.sourceVersions, text).toEqual({ new: "v1", a: "v1" });
+    }
+  });
+
+  it.each([
+    ["replaced", "UPDATE documents SET content_hash='changed' WHERE id='z'"],
+    [
+      "new generation",
+      "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('z','v1',0,1,2)",
+    ],
+    ["deleted", "DELETE FROM documents WHERE id='z'"],
+    ["removed", "INSERT INTO removed_sources VALUES('source-z')"],
+    ["worth gated", "UPDATE knowledge_discovery_coverage SET status='gated' WHERE subject_id='z'"],
+    [
+      "pending",
+      "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status) VALUES('work','z','source','review','v1',1,'routine',1,1,1,'pending')",
+    ],
+    [
+      "parked",
+      "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,last_error) VALUES('work','z','source','change','v1',1,'routine',1,1,1,'deferred','parked')",
+    ],
+    ["already organized", "INSERT INTO knowledge_organization_targets VALUES('cohort','page')"],
+    ["subject-owned", "UPDATE knowledge_organization_cohorts SET subject_loop_id='subject'"],
+    [
+      "published retry pending",
+      "UPDATE knowledge_organization_cohorts SET retrieval_reconsider_at=220",
+    ],
+  ])("leaves %s evidence out of preference", (_label, change) => {
+    prior();
+    add("new", "Inspection", "SX0442 cleared.");
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", z: "v1" });
+    db.exec(change);
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
+  });
+
+  it("checks opt-outs and rejects a newly gated candidate before admission", () => {
+    prior();
+    arrival();
+    expect(
+      selectOrganizationCohort(db, { ...settings, excludedSources: ["source-z"] })?.sourceVersions,
+    ).toEqual({ new: "v1", b: "v1" });
+    expect(
+      selectOrganizationCohort(db, { ...settings, excludedSources: ["source-new"] }),
+    ).toBeNull();
+    const selection = select(200)!;
+    db.exec("UPDATE knowledge_discovery_coverage SET status='gated' WHERE subject_id='z'");
+    expect(
+      createOrganizationCohort(db, { ...selection, ...settings, id: "raced", batchId: "foo" }, 201),
+    ).toBe(false);
+  });
+
+  it("keeps removed originals out of both sides of a joint reading", () => {
+    prior();
+    arrival();
+    add("peer", "Sailing", "Adjust the jib.");
+    db.exec(`
+      ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'first';
+      ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'provider';
+      ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'record';
+      CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT,PRIMARY KEY(provider_id,source_id,external_id,stream_id));
+      INSERT INTO removed_documents VALUES('provider','source-z','record','second')`);
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1", z: "v1" });
+    db.exec("INSERT INTO removed_documents VALUES('provider','source-z','record','first')");
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+    db.exec("INSERT INTO removed_documents VALUES('provider','source-new','record','first')");
+    expect(select(120)).toBeNull();
+  });
+
+  it("prefers two fresh originals without waiting for cadence and never reopens ancient history", () => {
+    prior();
+    arrival();
+    expect(select(601)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
+    add("peer", "Sailing", "Adjust the jib.");
+    expect(select(120)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1", z: "v1" });
+  });
+
+  it.each(["no_page", "deferred"] as const)(
+    "keeps the one concrete link through a burst after %s without displacing fresh evidence",
+    (outcome) => {
+      prior(outcome);
+      arrival();
+      add("peer", "Sailing", "Adjust the jib.");
+      const initial = select(120)!;
+      expect(initial.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+      expect(selectOrganizationCohort(db, { ...settings, limit: 2 })).toEqual(initial);
+      const linked = select(200)!;
+      expect(linked.sourceVersions).toEqual({ new: "v1", peer: "v1", z: "v1" });
+      expect(linked.companion).toEqual({ anchor: "new", context: "z" });
+      expect(
+        selectOrganizationCohort(db, {
+          ...settings,
+          skipFingerprints: new Set([initial.inputFingerprint]),
+        }),
+      ).toBeNull();
+      expect(
+        selectOrganizationCohort(db, {
+          ...settings,
+          skipFingerprints: new Set([linked.inputFingerprint]),
+        }),
+      ).toEqual(initial);
+      expect(selectOrganizationCohort(db, { ...settings, excludedSources: ["source-z"] })).toEqual(
+        initial,
+      );
+      expect(select(601)).toEqual(initial);
+      db.prepare("UPDATE documents SET content_hash='v2' WHERE id='z'").run();
+      expect(
+        createOrganizationCohort(db, { ...settings, ...linked, id: "raced", batchId: "race" }, 201),
+      ).toBe(false);
+      expect(select(201)).toEqual(initial);
+    },
+  );
+
+  it.each([
+    [
+      "another earlier match",
+      "Inspection SX-0442",
+      "Review the weather notes.",
+      "zeta",
+      "No other reference.",
+    ],
+    [
+      "multiple earlier codes",
+      "Inspection SX-0442 and PP-3612",
+      "Review the weather notes.",
+      "zeta",
+      "No other reference.",
+    ],
+    [
+      "the code on two arrivals",
+      "Wind check",
+      "Review the weather notes.",
+      "zeta",
+      "SX0442 update.",
+    ],
+    ["competing pairs", "Wind AX-6113", "Review the weather notes.", "zeta", "AX6113 update."],
+    [
+      "a second code on the same record",
+      "Wind check",
+      "Review the weather notes.",
+      "same",
+      "SX0442 and AX6113.",
+    ],
+    [
+      "a quoted reference",
+      "Wind check",
+      "Review the weather notes.",
+      "same",
+      "No news.\n> SX-0442",
+    ],
+    ["a calendar year", "Wind AB-2026", "Review the weather notes.", "same", "AB2026."],
+    [
+      "a vague topic overlap",
+      "Wind check",
+      "Review the weather notes.",
+      "same",
+      "More news from the sienna canopy linen trial.",
+    ],
+  ])("leaves a fresh pair alone for %s", (_case, title, body, id, content) => {
+    db.prepare("UPDATE documents SET title=?, content=? WHERE id='a'").run(title, body);
+    prior();
+    if (id === "same") add("new", "Workshop", content);
+    else arrival();
+    add("peer", "Forecast", id === "same" ? "Adjust the jib." : content);
+    expect(select(200)).toEqual(select(120));
+  });
+
+  it("uses one spare slot even when the new link is last and never passes the eight-member cap", () => {
+    prior();
+    for (let i = 0; i < 6; i++) add("misc" + i, "Schedule", "No change.");
+    arrival();
+    expect(Object.keys(select(200)!.sourceVersions)).toEqual([
+      "misc0",
+      "misc1",
+      "misc2",
+      "misc3",
+      "misc4",
+      "misc5",
+      "new",
+      "z",
+    ]);
+    add("peer", "Forecast", "The wind has changed.");
+    expect(select(200)).toEqual(select(120));
+  });
+
+  it("never matches a newly authored transcript at selection or admission", () => {
+    prior();
+    arrival();
+    const selected = select(200)!;
+    for (const source of COGNITION_AUTHORED_SOURCES) {
+      db.prepare("UPDATE documents SET source_id=? WHERE id='z'").run(source.sourceId);
+      expect(select(200)?.sourceVersions).toEqual({ new: "v1", b: "v1" });
+      expect(
+        createOrganizationCohort(
+          db,
+          { ...selected, ...settings, id: "raced", batchId: "unavailable" },
+          201,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("does not search past eight newer cohorts or revive an older decision", () => {
+    prior();
+    arrival();
+    for (let i = 0; i < 8; i++) {
+      const key = "later-" + i;
+      db.prepare(
+        "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES(?,?,?,'routine','completed',120,120)",
+      ).run(key, key, key);
+      db.prepare(
+        "INSERT INTO knowledge_organization_cohorts(id,batch_id,input_fingerprint,policy_version,status,retry_at,created_at,updated_at) VALUES(?,?,?,?,'abandoned',1000,120,120)",
+      ).run(key, key, key, KNOWLEDGE_DISCOVERY_POLICY);
+    }
+    expect(select(220)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
+    db.exec("DELETE FROM knowledge_organization_cohorts WHERE id='later-0'");
+    expect(select(220)?.sourceVersions).toEqual({ new: "v1", z: "v1" });
+    db.exec("INSERT INTO knowledge_organization_members VALUES('later-7','z','v1')");
+    expect(select(220)?.sourceVersions).toEqual({ new: "v1", b: "v1" });
+  });
+
+  it("does not admit a member parked under a different obligation since selection", () => {
+    prior();
+    arrival();
+    const selection = select(200)!;
+    db.exec(
+      "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,last_error) VALUES('late','z','source','change','v1',1,'routine',1,1,1,'deferred','parked')",
+    );
+    expect(
+      createOrganizationCohort(
+        db,
+        { ...selection, ...settings, id: "raced", batchId: "unavailable" },
+        201,
+      ),
+    ).toBe(false);
+    db.exec("UPDATE knowledge_work SET input_revision='previous'");
+    admit(201, "valid", selection);
+  });
+
+  it("permits a new version to find recent evidence and blocks its earlier selection", () => {
+    prior();
+    arrival();
+    const old = select(200)!;
+    db.exec(
+      "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('new','v1',0,10,2)",
+    );
+    expect(select(200)).toBeNull();
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "new",
+        inputRevision: "v1:knowledge:2",
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      201,
+    );
+    const next = select(201)!;
+    expect(next.sourceVersions).toEqual({ new: "v1:knowledge:2", z: "v1" });
+    expect(next.inputFingerprint).not.toBe(old.inputFingerprint);
+    expect(
+      createOrganizationCohort(
+        db,
+        { ...old, ...settings, id: "raced", batchId: "unavailable" },
+        201,
+      ),
+    ).toBe(false);
+    admit(201, "reopened", next);
+  });
+
+  it("uses indexed bounded lookups without reading decision JSON or matching on the writer", () => {
+    prior();
+    arrival();
+    const { statements, stop } = recordStatements(db);
+    const pair = select(200)!;
+    stop();
+    const reads = [...statements].filter(
+      ([sql]) =>
+        sql.includes("c.created_at BETWEEN") ||
+        sql.includes("substr(d.content") ||
+        sql.includes("SELECT source_id id,content_hash revision"),
+    );
+    expect(reads).toHaveLength(3);
+    const plans = reads.flatMap(([sql, args]) => queryPlan(db, sql, args));
+    expect(plans).toContainEqual(expect.stringContaining("knowledge_organization_created"));
+    expect(plans.filter((step) => /SCAN |TEMP B-TREE/.test(step))).toEqual([]);
+    expect(reads.some(([sql]) => /json_(?:each|extract)\([^)]*outcome_json/iu.test(sql))).toBe(
+      false,
+    );
+    const writer = recordStatements(db);
+    admit(200, "preferred", pair);
+    writer.stop();
+    expect(
+      [...writer.statements.keys()].some(
+        (sql) => sql.includes("substr(d.content") || sql.includes("c.created_at BETWEEN"),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("inconclusive organization", () => {
+  function postpone(
+    now: number,
+    reasonCode: "awaiting_more_evidence" | "insufficient_evidence" = "awaiting_more_evidence",
+    retrievalBoundary?: string,
+  ) {
+    const row = admit(now, "wait-" + now);
+    expect(
+      completeOrganizationCohort(
+        db,
+        {
+          id: row.id,
+          batchId: row.batchId,
+          inputFingerprint: row.inputFingerprint,
+          outcome: "deferred",
+          reasonCode,
+          retryAt: now + 100,
+          retrievalBoundary,
+        },
+        now,
+      ),
+    ).toBe(true);
+    db.prepare("UPDATE knowledge_batches SET status='completed' WHERE id=?").run(row.batchId);
+    return getOrganizationCohortForBatch(db, row.batchId)!.retryAt;
+  }
+  it("admits all 65 revisions under repeated deferral and bounds lookbacks on the writer", () => {
+    for (let i = 0; i < 65; i++) evidence("card-" + String(i).padStart(2, "0"));
+    // Eight initial groups and one leftover. With one routine opportunity
+    // per tick, the final original should be considered on the ninth tick.
+    for (let i = 1; i <= 9; i++) postpone(i * 100);
+    expect(
+      db.prepare("SELECT count(DISTINCT source_id) n FROM knowledge_organization_members").get(),
+    ).toEqual({ n: 65 });
+    const writes = recordStatements(db);
+    postpone(1000);
+    writes.stop();
+    const attempts = [...writes.statements].filter(([sql]) => sql.includes("retry_at-created_at"));
+    expect(attempts).toHaveLength(1);
+    const plan = attempts.flatMap(([sql, args]) => queryPlan(db, sql, args));
+    expect(plan).toContainEqual(
+      expect.stringContaining("knowledge_organization_retrieval_identity"),
+    );
+    expect(plan.filter((step) => /SCAN |TEMP B-TREE/.test(step))).toEqual([]);
+  });
+  it("offers an edited original before the identical group would return", () => {
+    evidence("a");
+    evidence("b");
+    postpone(100);
+    postpone(200);
+    db.prepare("UPDATE documents SET content_hash='v2' WHERE id='b'").run();
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "b",
+        inputRevision: "v2",
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      290,
+    );
+    expect(select(299)).toBeNull();
+    expect(select(300)?.sourceVersions).toEqual({ a: "v1", b: "v2" });
+    expect(postpone(300)).toBe(400);
+  });
+  it("paces the same unresolved decision up to the ordinary review interval", () => {
+    evidence("a");
+    evidence("b");
+    expect(postpone(100)).toBe(200);
+    expect(postpone(200)).toBe(400);
+    expect(select(399)).toBeNull();
+    expect(postpone(400)).toBe(800);
+    expect(postpone(800)).toBe(1300);
+    expect(postpone(1300)).toBe(1800);
+    expect(postpone(1800, "insufficient_evidence")).toBe(1900);
+  });
+  it("starts a new group despite the longer wait, without importing its history", () => {
+    evidence("a");
+    evidence("b");
+    postpone(100);
+    postpone(200);
+    postpone(400);
+    evidence("c");
+    evidence("d");
+    expect(select(410)?.sourceVersions).toEqual({ c: "v1", d: "v1" });
+    expect(postpone(410)).toBe(510);
+    expect(select(510)?.sourceVersions).toEqual({ c: "v1", d: "v1" });
+  });
+  it("gives a lone previously ungrouped revision a place ahead of eight due repeats", () => {
+    for (let i = 0; i < 9; i++) evidence("note-" + i);
+    const first = select()!;
+    expect(first.sourceVersions).not.toHaveProperty("note-8");
+    postpone(100);
+    expect(select(199)).toBeNull();
+    const group = select(200)!;
+    expect(group.sourceVersions).toHaveProperty("note-8", "v1");
+    expect(Object.keys(group.sourceVersions)).toHaveLength(8);
+    expect(postpone(200)).toBe(300);
+  });
+  it("does not delay the joint decision when missing search results are published", () => {
+    const gap = "2026-09-01T12:00:00.000Z";
+    evidence("a");
+    evidence("b");
+    postpone(100, "awaiting_more_evidence", gap);
+    expect(postpone(200, "awaiting_more_evidence", gap)).toBe(300);
+    expect(select(210)).toBeNull();
+    expect(reconsiderPublishedRetrieval(db, { publishedThrough: gap, limit: 8 }, 210)).toBe(1);
+    expect(select(210)?.publicationRetry).toBe(true);
+    expect(postpone(210)).toBe(310);
   });
 });

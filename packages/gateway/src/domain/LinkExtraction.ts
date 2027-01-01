@@ -926,6 +926,9 @@ export function upsertExtractedLinksBatch(
         LINK_APPLY_CHUNK_SIZE,
       );
       for (const { id } of ids) deleteManagedLinkById.run(id);
+      // The graph is already visible if the writer yields after this
+      // transaction. Invalidate pending owner reads and stats with it.
+      if (ids.length) markLinkStatsDirty(db);
       return {
         abandoned: false,
         deleted: ids.length,
@@ -947,11 +950,11 @@ export function upsertExtractedLinksBatch(
     ): number => {
       if (!stillExtractable(row)) return -1;
       const stmt = additive ? insertAdditiveStmt : insertStmt;
-      let insertedHere = 0;
+      let changes = 0;
       for (const link of chunk) {
         const targetDocId =
           row.resolvedTargets?.[resolvedTargetKey(link.type, link.normalizedTarget)];
-        stmt.run(
+        changes += stmt.run(
           row.docId,
           link.type,
           link.rawTarget,
@@ -961,20 +964,22 @@ export function upsertExtractedLinksBatch(
           provenanceKindFor(link),
           sourceId,
           now,
-        );
-        insertedHere += 1;
+        ).changes;
         if (targetDocId !== undefined) {
-          resolveTargetStmt.run(
+          changes += resolveTargetStmt.run(
             targetDocId,
             now,
             row.docId,
             link.type,
             link.normalizedTarget,
             targetDocId,
-          );
+          ).changes;
         }
       }
-      return insertedHere;
+      // An additive replay can ignore an insertion but resolve the old
+      // row. Keep the existing progress count independent of mutations.
+      if (changes) markLinkStatsDirty(db);
+      return chunk.length;
     },
   );
 
@@ -996,11 +1001,8 @@ export function upsertExtractedLinksBatch(
         docMeta?.document_type ?? undefined,
       );
       markStmt.run(now, row.docId);
-      // Bump link_stats dirty per-row. DELETE+INSERT shifts the total counts
-      // and per-type buckets; one bump invalidates any in-flight compute
-      // snapshot via the OCC token. Idempotent — multiple bumps within a
-      // batch coalesce to one refresh.
-      markLinkStatsDirty(db);
+      // The duplicate-content helper marks its own writes. Completion
+      // alone changes no edges and must not invalidate an in-flight quote.
       return dupLinks;
     },
   );

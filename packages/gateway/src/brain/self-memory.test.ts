@@ -15,7 +15,16 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../db.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
-import { createPersonAnnotation } from "./storage/person-annotations.js";
+import {
+  createPersonAnnotation,
+  listLivePersonAnnotationsForPerson,
+} from "./storage/person-annotations.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./knowledge/cue-index.js";
+import { advanceKnowledgeOwnerSync } from "./knowledge/owner-sync.js";
+import { recordKnowledgeDiscoveryTargets } from "./knowledge/work-lifecycle.js";
+import { matchWorldChanges } from "./knowledge/world-routing.js";
+import { saveKnowledgeNode } from "./knowledge/storage.js";
+import { readKnowledgeSourceRevision } from "./knowledge/source-revision.js";
 import { resolveSelfMemory } from "./self-memory.js";
 import type Database from "better-sqlite3";
 
@@ -58,6 +67,7 @@ function selfFact(
   claimText: string,
   evidenceDocId: string,
   now: number,
+  evidenceQuote = "a verbatim grounding quote",
 ): void {
   createPersonAnnotation(
     db,
@@ -67,7 +77,7 @@ function selfFact(
       claimType,
       claimText,
       evidenceDocId,
-      evidenceQuote: "a verbatim grounding quote",
+      evidenceQuote,
       confidence: 0.8,
       claimBasis: "quoted",
       createdByRun: "r",
@@ -113,6 +123,132 @@ describe("resolveSelfMemory", () => {
     const res = resolveSelfMemory(db, true);
     expect(res.selfPersonId).toBe("per_self");
     expect(res.selfMemory).toBe("");
+  });
+
+  test("selects topical priors first, within the evidence and presentation budgets", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const doc = insertDoc(db, "older", "astronomy");
+    const other = insertDoc(db, "newer", "pottery");
+    selfFact(db, "pa1", "interest", "Builds telescopes", doc, NOW);
+    selfFact(db, "pa2", "interest", "Glazes ceramics", other, NOW + 1);
+    const budget = { maxFacts: 1, maxCharacters: 500 };
+    const read = (query: string) => resolveSelfMemory(db, true, undefined, { query, budget });
+    expect(read("Which telescopes?").annotationIds).toEqual(["pa1"]);
+    expect(read("ceramics").annotationIds).toEqual(["pa2"]);
+    expect(
+      resolveSelfMemory(db, true, undefined, { budget, documentIds: [doc] }).annotationIds,
+    ).toEqual(["pa1"]);
+    expect(
+      resolveSelfMemory(db, true, undefined, { budget: { ...budget, maxCharacters: 12 } })
+        .annotationIds,
+    ).toEqual([]);
+    expect(
+      resolveSelfMemory(db, true, undefined, { excludedSources: ["gmail-test"] }).annotationIds,
+    ).toEqual([]);
+    db.prepare("UPDATE person_annotations SET invalidated_at=? WHERE id='pa1'").run(NOW + 2);
+    expect(read("telescopes").selfMemory).not.toContain("telescopes");
+  });
+
+  test("the active profile excludes expired, future and disputed claims without erasing history", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const doc = insertDoc(db, "evidence", "workspace");
+    selfFact(db, "pa_window", "role", "Studio steward", doc, NOW);
+    db.prepare(
+      `INSERT INTO knowledge_nodes(id,kind,owner_id,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+      VALUES ('pa_window','person_annotation','pa_window','role','','',1,1,'h','current','{}','{}',?,?)`,
+    ).run(NOW, NOW);
+    db.prepare(
+      `INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash,valid_from,valid_until)
+      VALUES ('pa_window','claim','role',0,4,'all','verified','f',1,'h',?,?)`,
+    ).run(NOW, NOW + 2);
+    const active = (now: number) => resolveSelfMemory(db, true, undefined, { now }).annotationIds;
+    // The manually seeded mirror is unavailable while its owner update is pending.
+    expect(active(NOW)).toEqual([]);
+    db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id='pa_window'").run();
+    expect(active(NOW - 1)).toEqual([]);
+    expect(active(NOW)).toEqual(["pa_window"]);
+    expect(active(NOW + 2)).toEqual([]);
+    db.prepare(
+      "UPDATE knowledge_claims SET epistemic_status='disputed' WHERE node_id='pa_window'",
+    ).run();
+    expect(active(NOW + 1)).toEqual([]);
+  });
+
+  test("withdraws a changed evidence binding before the queued cascade and restores it after review", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const doc = insertDoc(db, "clay", "I prefer dark clay.");
+    selfFact(db, "pa_clay", "preference", "Prefers dark clay.", doc, NOW);
+    const other = insertDoc(db, "ink", "Use ink.");
+    selfFact(db, "pa_ink", "interest", "Uses ink.", other, NOW + 1);
+    const active = (query?: string) =>
+      resolveSelfMemory(db, true, undefined, { query, now: NOW + 10 }).annotationIds;
+    const save = (revision: number) => {
+      saveKnowledgeNode(
+        db,
+        {
+          id: "pa_clay",
+          ownerId: "pa_clay",
+          kind: "person_annotation",
+          title: "Material",
+          expectedRevision: revision,
+          markdown: `<claim id="clay" refs="source:${doc}">Prefers dark clay.</claim>`,
+          inputVersions: { [`source:${doc}`]: readKnowledgeSourceRevision(db, doc)! },
+        },
+        NOW + 2 + revision,
+      );
+      db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id='pa_clay'").run();
+    };
+    save(0);
+    expect(active()).toEqual(["pa_ink", "pa_clay"]);
+    // Same words of support, different context. A newer generation must be
+    // reviewed even if the original quotation still occurs.
+    expect(insertDoc(db, "clay", "For tiles only. I prefer dark clay.")).toBe(doc);
+    expect(active()).toEqual(["pa_ink"]);
+    expect(active("clay")).not.toContain("pa_clay");
+    save(1);
+    expect(active("clay")).toContain("pa_clay");
+  });
+
+  test("a separate correction suspends a standing fact through deferral and leaves it available for review", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const statement = "I am the holder of studio permit PMT883.";
+    const prior = insertDoc(db, "permit", statement);
+    selfFact(db, "permit", "role", statement, prior, NOW, statement);
+    const other = insertDoc(db, "kites", "Makes kites");
+    selfFact(db, "other", "interest", "Makes kites", other, NOW + 1, "Makes kites");
+    advanceKnowledgeOwnerSync(db, 8, NOW + 2);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    const read = () =>
+      resolveSelfMemory(db, true, undefined, {
+        query: "Who holds studio permit PMT883?",
+        documentIds: [prior],
+        budget: { maxFacts: 1, maxCharacters: 500 },
+      });
+    expect(read().annotationIds).toEqual(["permit"]);
+    const correction = insertDoc(
+      db,
+      "correction",
+      "Corrected. Studio permit PMT883 has a different holder.",
+    );
+    const revision = readKnowledgeSourceRevision(db, correction)!;
+    const routes = matchWorldChanges(db, { id: correction, revision, excluded: [], tasks: false });
+    expect(routes).toMatchObject([
+      { nodeId: "permit", kind: "person_annotation", reason: "subject_update" },
+    ]);
+    recordKnowledgeDiscoveryTargets(
+      db,
+      { sourceId: correction, sourceRevision: revision, nodeIds: ["permit"], routes },
+      NOW + 3,
+    );
+    expect(read().annotationIds).toEqual(["other"]);
+    expect(resolveSelfMemory(db, true).selfMemory).not.toContain("PMT883");
+    expect(listLivePersonAnnotationsForPerson(db, "per_self").map((row) => row.id)).toContain(
+      "permit",
+    );
+    db.exec("UPDATE knowledge_routing_hints SET disposition='defer',basis='insufficient_evidence'");
+    expect(read().annotationIds).toEqual(["other"]);
+    db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='different_scope'");
+    expect(read().annotationIds).toEqual(["permit"]);
   });
 
   test("renders the self person's live annotations into the injected block", () => {

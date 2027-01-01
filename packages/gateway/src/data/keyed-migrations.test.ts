@@ -14,6 +14,12 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { startFailure, type Logger } from "@omnesis/core";
+import {
+  knowledgeCueLookup,
+  knowledgeCueTicket,
+  prepareKnowledgeCues,
+  publishKnowledgeCues,
+} from "../brain/knowledge/cue-index.js";
 import { createDatabase } from "../db.js";
 import { schemaObjects } from "../testing/schema-shape.js";
 import {
@@ -160,6 +166,143 @@ describe("the keyed migration list", () => {
       db.close();
     }
   });
+
+  test("an upgrade keeps observations without inventing source generations or time entries", () => {
+    const db = new Database(":memory:") as unknown as Db;
+    try {
+      runSchemaSetup(db);
+      runMigrations(db);
+      const fresh = schemaObjects(db as unknown as Database.Database);
+      db.exec(`
+        DELETE FROM applied_migrations WHERE key='2026-12-30-observation-source-generation';
+        ALTER TABLE observation_citations DROP COLUMN source_generation;
+        DELETE FROM applied_migrations WHERE key='2026-12-30-observation-temporal-pair';
+        ALTER TABLE observations DROP COLUMN temporal_pair_json;
+        INSERT INTO observations(id,created_by_run,summary,why,user_authored,state,claims_json,created_at,updated_at)
+        VALUES ('entry','note','A lantern','',0,'live','[]',1,1);
+        INSERT INTO observation_citations(observation_id,position,doc_id) VALUES('entry',0,'list');
+      `);
+      runMigrations(db);
+      expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
+      expect(db.prepare("SELECT id,temporal_pair_json FROM observations").all()).toEqual([
+        { id: "entry", temporal_pair_json: null },
+      ]);
+      expect(db.prepare("SELECT * FROM observation_citations").all()).toEqual([
+        { observation_id: "entry", position: 0, doc_id: "list", source_generation: null },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("upgrades the routing indexes on an already stamped gateway", () => {
+    const db = new Database(":memory:") as unknown as Db;
+    try {
+      runSchemaSetup(db);
+      runMigrations(db);
+      const fresh = schemaObjects(db as unknown as Database.Database);
+      db.exec(`
+        DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-source-support';
+        DROP INDEX knowledge_source_support;
+        DELETE FROM applied_migrations WHERE key='2026-12-31-knowledge-source-context';
+        DROP INDEX knowledge_source_context;
+        DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-brief-pages';
+        DROP INDEX knowledge_brief_pages;
+        DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-brief-slots';
+        DROP INDEX knowledge_brief_slots;
+        DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-answer-source-seeks';
+        DROP INDEX knowledge_answer_routes;
+        CREATE INDEX knowledge_answer_routes
+          ON knowledge_routing_hints(node_id,claim_id,coalesce(result_revision,node_revision))
+          WHERE (disposition IS NULL OR disposition='defer' OR basis='source_cited')
+            AND reason IN ('linked_evidence','open_question','subject_update');
+      `);
+      runMigrations(db);
+      expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
+      expect(appliedKeys(db)).toContain("2026-12-28-knowledge-answer-source-seeks");
+      expect(appliedKeys(db)).toContain("2026-12-28-knowledge-source-support");
+      expect(appliedKeys(db)).toContain("2026-12-31-knowledge-source-context");
+      expect(appliedKeys(db)).toContain("2026-12-29-knowledge-brief-pages");
+      expect(appliedKeys(db)).toContain("2026-12-29-knowledge-brief-slots");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each(["text postings", "older seed"])(
+    "upgrades %s to compact local cues without losing routing decisions",
+    (shape) => {
+      const db = new Database(":memory:") as unknown as Db;
+      try {
+        runSchemaSetup(db);
+        runMigrations(db);
+        const fresh = schemaObjects(db as unknown as Database.Database);
+        db.exec(`
+          DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-compact-cues';
+          DROP TRIGGER knowledge_cues_delete;
+          DROP TABLE knowledge_cues;
+          DROP TABLE knowledge_cue_owners;
+          CREATE TABLE knowledge_cues(term TEXT NOT NULL,
+            node_id TEXT NOT NULL REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
+            PRIMARY KEY(term,node_id)) WITHOUT ROWID;
+          CREATE INDEX knowledge_cues_node ON knowledge_cues(node_id);
+          CREATE INDEX knowledge_routing_node ON knowledge_routing_hints(node_id,node_revision);
+          CREATE TRIGGER knowledge_cues_delete BEFORE DELETE ON knowledge_nodes BEGIN
+            DELETE FROM knowledge_cue_pending WHERE node_id=OLD.id;
+            DELETE FROM knowledge_cues WHERE node_id=OLD.id;
+          END;
+          INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,
+            meaning_hash,validity,metadata_json,fields_json,created_at,updated_at) VALUES
+            ('page','wiki','Market gardens','','',1,1,'m','current','{}','{}',1,1),
+            ('edit','wiki','Ceramic workshop','','',1,1,'n','current','{}','{}',2,2);
+          DELETE FROM knowledge_cue_pending WHERE node_id='page';
+          INSERT INTO knowledge_cues VALUES('obsolete','page');
+          INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,
+            source_created_at,source_updated_at,ingested_at,updated_at)
+            VALUES('reply','invented','notes','reply','Reply','Changed','v1','2026-01-01','2026-01-01','2026-01-01','2026-01-01');
+          INSERT INTO knowledge_discovery_targets VALUES('reply','v1','page',3);
+          INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,
+            claim_id,reason,disposition,basis,result_revision)
+            VALUES('reply','v1','page',1,'plan','open_question','defer','insufficient_evidence',1);
+        `);
+        const old = prepareKnowledgeCues(db);
+        expect(old.map((row) => row.id)).toEqual(["edit"]);
+        if (shape === "older seed") {
+          // Seeded copies omit derived tables but carry triggers on the nodes.
+          db.exec(`
+            DROP TABLE knowledge_cue_pending;
+            DROP TABLE knowledge_cues;
+            DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues';
+          `);
+        }
+        runSchemaSetup(db);
+        runMigrations(db);
+        expect(appliedKeys(db)).toContain("2026-12-28-knowledge-compact-cues");
+        expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
+        expect(db.prepare("SELECT disposition,basis FROM knowledge_routing_hints").all()).toEqual([
+          { disposition: "defer", basis: "insufficient_evidence" },
+        ]);
+        expect(knowledgeCueTicket(db)).toBeNull();
+        expect(db.prepare("SELECT 1 FROM knowledge_cues").get()).toBeUndefined();
+        if (shape === "text postings") expect(publishKnowledgeCues(db, old)).toBe(0);
+        const pending = prepareKnowledgeCues(db);
+        expect(pending.map((row) => row.id)).toEqual(["edit", "page"]);
+        expect(publishKnowledgeCues(db, pending)).toBe(2);
+        const ticket = knowledgeCueTicket(db);
+        expect(ticket).not.toBeNull();
+        runSchemaSetup(db);
+        runMigrations(db);
+        expect(knowledgeCueTicket(db)).toBe(ticket);
+        expect(knowledgeCueLookup(db)("gardens")).toEqual(["page"]);
+        expect(knowledgeCueLookup(db)("workshop")).toEqual(["edit"]);
+        db.exec("DELETE FROM knowledge_nodes WHERE id='page'");
+        expect(knowledgeCueLookup(db)("gardens")).toEqual([]);
+        expect(db.pragma("foreign_key_check")).toEqual([]);
+      } finally {
+        db.close();
+      }
+    },
+  );
 
   test("the key pattern accepts dated names and refuses anything else", () => {
     expect("2026-12-01-sync-cursor-compat-keys").toMatch(MIGRATION_KEY_PATTERN);

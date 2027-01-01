@@ -14,7 +14,10 @@ const GROUPS = [
     labelKey: "brain.navigation.brain",
     items: [
       brain("overview"),
+      brain("context"),
       brain("knowledge"),
+      brain("questions"),
+      brain("review"),
       { key: "calendar", labelKey: "brain.navigation.timeline" },
       brain("runs"),
       brain("observations"),
@@ -57,8 +60,8 @@ const TOP_LEVEL_TABS = [
 ];
 
 const BRAIN_VIEW_GROUPS = [
-  { labelKey: "brain.navigation.activity", keys: ["brain/overview", "brain/runs", "calendar"] },
-  { labelKey: "brain.navigation.knowledge", keys: ["brain/knowledge", "brain/maintenance", "brain/bootstrap"] },
+  { labelKey: "brain.navigation.activity", keys: ["brain/overview", "brain/context", "brain/runs", "calendar"] },
+  { labelKey: "brain.navigation.knowledge", keys: ["brain/knowledge", "brain/questions", "brain/review", "brain/maintenance", "brain/bootstrap"] },
   { labelKey: "brain.navigation.learning", keys: ["brain/observations", "brain/interest", "brain/calibration", "brain/notes"] },
 ];
 

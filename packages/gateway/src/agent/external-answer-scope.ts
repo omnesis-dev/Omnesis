@@ -4,7 +4,8 @@
 import { buildBuiltinTools, CitationReads } from "@omnesis/agent";
 import { labFeatureEnabled } from "../lab/store.js";
 import { permittedAnalyticsSourceIds } from "../access/permitted-sources.js";
-import { resolveSelfMemory } from "../brain/self-memory.js";
+import { resolveSelfMemory, type ResolvedSelfMemory } from "../brain/self-memory.js";
+import { fetchSelfPersonId } from "../domain/InteractionScoreService.js";
 import { createGatewaySourceBrowsePort } from "./source-browse-port.js";
 import {
   createGatewaySearchPort,
@@ -26,6 +27,7 @@ export async function resolveExternalAnswerContext(
   analytics: AnalyticsDb,
   authorization?: CorpusAuthorization,
   scopeReads?: AnswerScopeReadObserver,
+  profile: "full" | "identity" = "full",
 ) {
   const restricted = authorization?.restricted === true;
   const filtered = (authorization?.scopePolicies.length ?? 0) > 0;
@@ -34,11 +36,12 @@ export async function resolveExternalAnswerContext(
   const catalog = permitted
     ? fullCatalog.filter((entry) => permitted.has(entry.sourceId))
     : fullCatalog;
-  const memory = resolveSelfMemory(
-    db,
-    !restricted || filtered,
-    filtered ? authorization : undefined,
-  );
+  // Owner chat resolves the live profile against each message. Only the
+  // self id belongs in its static prompt. Grants always use their own scope.
+  const memory: ResolvedSelfMemory =
+    profile === "identity" && !authorization
+      ? { selfPersonId: fetchSelfPersonId(db), selfMemory: "", annotationIds: [] }
+      : resolveSelfMemory(db, !restricted || filtered, filtered ? authorization : undefined);
   if (memory.evidenceDocumentIds) scopeReads?.recordDocuments(memory.evidenceDocumentIds);
   return { catalog, ...memory };
 }

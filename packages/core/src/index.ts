@@ -1127,6 +1127,8 @@ export type {
 // Agent-harness protocol (demo agent that lives inside the gateway).
 export {
   KNOWN_AGENT_ERROR_CODES,
+  MAX_UNOPENED_HITS,
+  MAX_UNOPENED_CHARACTERS,
   docBodySchema,
   docRefSchema,
   breadcrumbSchema,

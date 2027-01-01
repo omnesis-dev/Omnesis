@@ -62,6 +62,10 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "knowledge.canonicalMutation", priority: "background" },
   { name: "knowledge.save", priority: "background" },
   { name: "knowledge.admitCanonical", priority: "background" },
+  { name: "knowledge.publishCues", priority: "background" },
+  { name: "knowledge.reconsiderReplyProfile", priority: "background" },
+  { name: "knowledge.discardSupersededRoutes", priority: "background" },
+  { name: "knowledge.continueRouteOutcomes", priority: "background" },
   { name: "knowledge.discoveryTargets", priority: "background" },
   { name: "knowledge.publishCandidate", priority: "background" },
   { name: "knowledge.syncOwners", priority: "background" },
@@ -84,6 +88,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "knowledge.ackProjectionCleanup", priority: "background" },
 
   { name: "knowledge.saveOwned", priority: "background" },
+  { name: "knowledge.projectLoop", priority: "realtime", latencyBudgetMs: HEAVY_BUDGET_MS },
   { name: "knowledge.convertOwner", priority: "background" },
   { name: "knowledge.settleFrontier", priority: "background" },
   { name: "knowledge.coverage", priority: "background" },
@@ -102,6 +107,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "knowledge.classifyInitialRootBatches", priority: "background" },
   { name: "knowledge.appendFrontier", priority: "background" },
   { name: "knowledge.frontierOutcome", priority: "background" },
+  { name: "knowledge.countOffers", priority: "background" },
   { name: "knowledge.exemptUnreadableClaims", priority: "background" },
   { name: "knowledge.finishBatch", priority: "background" },
 
@@ -646,6 +652,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "cognition.observationDropForLoop", priority: "background" },
   { name: "cognition.observationPrune", priority: "background" },
   { name: "cognition.morningBriefItems", priority: "background" },
+  { name: "cognition.morningDelivery", priority: "background" },
   { name: "cognition.morningBriefSent", priority: "background" },
   // Recording what the user did about an observation rides a conversation
   // turn the user is waiting on, so user priority.
@@ -832,7 +839,11 @@ export function writeGateFromScheduler(scheduler: Scheduler): WriteGate {
     return (scheduler.enqueue(task, args as unknown[]) as Promise<never>).catch(
       (error: unknown) => {
         if (
-          op.startsWith("knowledge.") &&
+          (op.startsWith("knowledge.") ||
+            op.startsWith("cognition.annotation") ||
+            op.startsWith("cognition.personAnnotation") ||
+            op === "temporalAnnotations.create" ||
+            op === "temporalAnnotations.update") &&
           error instanceof TaskExecutionError &&
           error.cause instanceof Error &&
           error.cause.name === "KnowledgeStorageError"

@@ -20,6 +20,7 @@ import {
   temporalVocabularyCheck,
 } from "@omnesis/core";
 import { sourceAccountOf } from "@omnesis/types";
+import { brainSourceInclusionSql } from "../brain/source-exclusion.js";
 import { stableProjectionId } from "../enrichment/temporal-projections/derive.js";
 import { escapeStr, formatValue, parseSchemaJson, quoteIdent } from "./internal.js";
 import {
@@ -77,6 +78,7 @@ export interface AnalyticsTemporalProjectionQuery {
   fromMs: number;
   toMs: number;
   sourceIds?: string[];
+  excludedSources?: readonly string[];
   kinds?: string[];
   modalities?: string[];
   statuses?: string[];
@@ -593,6 +595,8 @@ export class AnalyticsTemporalProjectionStore {
       const inList = (values: string[]) =>
         values.map((value) => `'${escapeStr(value)}'`).join(", ");
       if (input.sourceIds?.length) where.push(`source_id IN (${inList(input.sourceIds)})`);
+      const allowed = brainSourceInclusionSql(input.excludedSources ?? [], "source_id");
+      if (allowed.params.length) where.push(allowed.sql);
       if (input.kinds?.length) where.push(`kind IN (${inList(input.kinds)})`);
       if (input.modalities?.length) where.push(`modality IN (${inList(input.modalities)})`);
       if (input.statuses?.length) where.push(`status IN (${inList(input.statuses)})`);
@@ -654,6 +658,7 @@ export class AnalyticsTemporalProjectionStore {
          FROM ${TEMPORAL_PROJECTIONS_TABLE}
          WHERE ${where.join(" AND ")}
          ORDER BY start_ms, end_exclusive_ms, id${limitClause}`,
+        allowed.params.length ? allowed.params : undefined,
       );
       return (reader.getRows() as unknown[][]).map((row) => ({
         id: String(row[0]),

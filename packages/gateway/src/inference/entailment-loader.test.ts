@@ -508,6 +508,42 @@ test("holds oversized contextual evidence before calling the paid completer", as
   expect(completer.prompts).toEqual([]);
 });
 
+test("retries joint support missing a premise and charges both attempts", async () => {
+  const input = {
+    ...INPUT,
+    claim: "The glass was ordered and collected.",
+    context: "History",
+    evidence: JSON.stringify({
+      evidenceParts: ["The glass was ordered.", "The glass was collected."],
+    }),
+  };
+  const request = prepareContextualWitnessRequest(input);
+  const ids = [...request.segments.keys()];
+  expect(ids).toHaveLength(2);
+  const proof = (evidenceSegments: string[]) => ({
+    text: JSON.stringify({
+      witnessSet: request.witnessSet,
+      contentInContext: { verdict: "supported", reason: "Scripted", evidenceSegments },
+      placementSupport: {
+        verdict: "not_applicable",
+        reason: "Generic heading",
+        evidenceSegments: [],
+      },
+    }),
+    usage: { promptTokens: 11, completionTokens: 4 },
+  });
+  const complete = vi
+    .fn()
+    .mockResolvedValueOnce(proof(ids.slice(0, 1)))
+    .mockResolvedValueOnce(proof(ids));
+  const recordUsage = vi.fn();
+  const verifier = judge({ modelId: "scripted", complete, dispose() {} }, "judge", recordUsage);
+  expect((await verifier.verify(input)).label).toBe("entailment");
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(complete.mock.calls[1]![0]).toContain("positive_witness_missing");
+  expect(recordUsage).toHaveBeenCalledTimes(2);
+});
+
 const contextualSupported = JSON.stringify({
   witnessSet: prepareContextualWitnessRequest({ ...INPUT, context: "Historical context" })
     .witnessSet,
@@ -708,6 +744,20 @@ describe("annotation-only atomic assessment", () => {
       };
       return { completer, prompts };
     };
+
+    test.each([0, 1])("checks evidence access again before attempt %i", async (permitted) => {
+      const { completer, prompts } = scripted(invented, reply);
+      let attempts = 0;
+      await expect(
+        judge(completer).verify({
+          ...input,
+          beforeAttempt() {
+            if (attempts++ === permitted) throw Error("source withdrawn");
+          },
+        }),
+      ).rejects.toThrow("source withdrawn");
+      expect(prompts).toHaveLength(permitted);
+    });
 
     test("gets one repair call, and an exact quote then verifies", async () => {
       const { completer, prompts } = scripted(invented, reply);

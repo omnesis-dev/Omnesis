@@ -157,3 +157,22 @@ export function cognitionAuthoredSqlExclusion(column = "source_id"): {
   if (ids.length === 0) return { sql: "", params: [] };
   return { sql: `${column} NOT IN (${ids.map(() => "?").join(", ")})`, params: ids };
 }
+
+// Recall can choose eight originals without a second user or agent action.
+// Bound total synchronous materialization and hashing to 1 MiB per batch.
+// Explicit reads can page larger files under their ordinary permissions.
+// Use the same SQLite record-header measure when nominating a replacement
+// as when opening it. Use with a single documents row.
+export const MAX_AUTO_READ_BYTES = 128 * 1024;
+export const storedDocumentBytesSql =
+  "octet_length(content) + octet_length(metadata) + octet_length(title)";
+
+// SQLite can read both sizes from the record header. A title prefix still
+// materializes the whole value, and we must inspect the actual document type
+// before accepting an original. Leave oversized rows to ordinary search/fetch.
+const MAX_ORIGINAL_METADATA_BYTES = 16 * 1024;
+const MAX_ORIGINAL_TITLE_BYTES = 4 * 1024;
+// Use with the documents table aliased to d.
+export const boundedOriginalHeaderSql = `CASE WHEN octet_length(d.metadata) <= ${MAX_ORIGINAL_METADATA_BYTES}
+                 AND octet_length(d.title) <= ${MAX_ORIGINAL_TITLE_BYTES}
+                THEN json_valid(d.metadata) ELSE 0 END`;

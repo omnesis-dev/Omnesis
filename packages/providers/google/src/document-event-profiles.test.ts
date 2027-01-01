@@ -187,10 +187,7 @@ describe("Gmail profile matches the normalizer", () => {
   });
 
   test("metadata.extra.threadId carries Gmail's conversation id", async () => {
-    // Declared because a reply can only be recognised as a reply through it:
-    // a condition about an unanswered thread has no other way to say which
-    // messages belong together. The value is opaque and identical across every
-    // message in the conversation.
+    // Every message in the conversation shares this opaque value.
     const docs = await syncOne(makeMessage());
     const field = gmailDocumentEventProfile.metadataFields?.find(
       (f) => f.path === "extra.threadId",
@@ -207,6 +204,31 @@ describe("Gmail profile matches the normalizer", () => {
     expect(
       (docs[1].metadata.extra as Record<string, unknown> | undefined)?.threadId,
     ).toBeUndefined();
+  });
+
+  test("uses the exact message identifiers for a reply within a thread", async () => {
+    const paths = gmailDocumentEventProfile.messageReply!;
+    const [parent] = await syncOne(
+      makeMessage({ headers: [{ name: "Message-ID", value: "<Parent-Q3@example.org>" }] }),
+    );
+    const [child, attachment] = await syncOne({
+      ...makeMessage({
+        headers: [
+          { name: "Message-ID", value: "<answer@example.org>" },
+          { name: "In-Reply-To", value: "<Parent-Q3@example.org>" },
+          { name: "References", value: "<root@example.org> <Parent-Q3@example.org>" },
+        ],
+      }),
+      id: "msg-profile-2",
+    });
+    expect(child.metadata.documentType).toBe(paths.documentType);
+    expect(child.metadata).toHaveProperty(paths.messageIdPath, "<answer@example.org>");
+    expect(child.metadata).toHaveProperty(paths.inReplyToPath, "<Parent-Q3@example.org>");
+    expect(parent.metadata).toHaveProperty(paths.messageIdPath, "<Parent-Q3@example.org>");
+    expect(parent.metadata).not.toHaveProperty(paths.inReplyToPath);
+    expect(child.metadata).not.toHaveProperty(paths.draftPath!);
+    expect(attachment.metadata.documentType).not.toBe(paths.documentType);
+    expect(attachment.metadata).not.toHaveProperty(paths.messageIdPath);
   });
 
   test("bulkMail and automatedSender are set only when the mail says so", async () => {

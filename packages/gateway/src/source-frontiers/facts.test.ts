@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { AccountId, SourceType, type DeviceKind } from "@omnesis/types";
+import { createGatewaySearchPort } from "../agent/ports.js";
 import { createDatabase } from "../db.js";
 import { createDevice } from "../data/repositories/DeviceRepository.js";
 import { commitSourceFrontier } from "../data/repositories/SourceFrontierRepository.js";
@@ -123,14 +124,29 @@ test("the brief waits only for a read that is due any moment", () => {
   expect(awaitingScheduledReads(db, NOW, (id) => id !== mail, NOW)).toBe(false);
 });
 
+test("a newer sync cannot make an earlier search appear complete", async () => {
+  const pipeline = {
+    search: async () => {
+      source("studio", { read: 300 });
+      return { timing: { totalMs: 1 }, results: [] };
+    },
+  } as unknown as Parameters<typeof createGatewaySearchPort>[0];
+  const port = createGatewaySearchPort(pipeline, undefined, db);
+  const hit = await port.search({ query: "fabric" });
+  expect(readSourceFacts(db, NOW)).toMatchObject([{ behind: true }]);
+  expect(hit.sources).toBeUndefined();
+});
+
 test("the brief names what it could not see, leaving out excluded sources", () => {
   source("mail", { read: 10 });
   const chat = source("chat", { read: 300 });
-  const files = source("files", { read: 10, gaps: ["Shared folder"] });
+  const files = source("files", { read: 10, gaps: ["Shared folder\nA label"] });
+  const log = source("journal", { read: 300, vouches: false });
   source("diary", { read: 300 });
   expect(renderSourcesBehindLines(db, NOW, ["diary"]).sort()).toEqual([
     `- ${chat} — current through ${iso(NOW - 300 * MINUTE)}`,
-    `- ${files} — not read yet — could not read: Shared folder`,
+    `- ${files} — last read started ${iso(NOW - 10 * MINUTE)} — partial read`,
+    `- ${log} — last read started ${iso(NOW - 300 * MINUTE)}`,
   ]);
 });
 

@@ -19,6 +19,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { captureAnnotationCheck } from "./annotation-check.js";
 import {
   getReadablePersonProfileStats,
   getPersonProfileStats,
@@ -396,6 +397,12 @@ describe("person annotation store", () => {
           claimText: id,
           evidenceDocId: evidence,
           evidenceQuote: "evidence body",
+          ...(id === "panno_verified"
+            ? {
+                check: captureAnnotationCheck(db, [evidence]),
+                verificationState: "verified" as const,
+              }
+            : {}),
           confidence: 0.8,
           claimBasis: "quoted",
           createdByRun: "run_a",
@@ -403,9 +410,7 @@ describe("person annotation store", () => {
         at,
       );
     }
-    db.prepare(
-      "UPDATE person_annotations SET verification_state = 'verified' WHERE id = 'panno_verified'",
-    ).run();
+
     db.prepare(
       "UPDATE person_annotations SET verification_state = 'unverified' WHERE id = 'panno_unverified'",
     ).run();

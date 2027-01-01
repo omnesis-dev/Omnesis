@@ -75,3 +75,83 @@ export function containsNormalizedForContent(
   const n = normalizeForMatch(needle);
   return n.length > 0 && normalizedForHash(contentHash, content).includes(n);
 }
+
+/**
+ * Resolve a quote without a recorded offset to one original passage. A
+ * normalized substring proves membership only. A repeated match could have
+ * two different speakers or conditions, so don't choose one on the caller's
+ * behalf. Never use a folded string's offsets directly on an original.
+ */
+export function uniqueQuotePassage(source: string, quote: string, hash?: string) {
+  const wanted = normalizeForMatch(quote);
+  if (!wanted) return null;
+  const normalized = hash ? normalizedForHash(hash, source) : normalizeForMatch(source);
+  const at = normalized.indexOf(wanted);
+  if (at < 0 || normalized.indexOf(wanted, at + 1) >= 0) return null;
+  const until = at + wanted.length;
+  const original = (start: number, end: number) => {
+    // Bound the recovered source before slicing. Whitespace folding can
+    // otherwise turn a short input into a witness larger than the packet.
+    if (end - start > 2048) return null;
+    const text = source.slice(start, end);
+    return normalizeForMatch(text) === wanted ? { quote: text, start, end } : null;
+  };
+  // Equal length alone is insufficient. Composition and expansion may
+  // cancel out. Plain ASCII can only keep or shrink each span.
+  if (source === normalized || (source.length === normalized.length && !/\P{ASCII}/u.test(source)))
+    return original(at, until);
+
+  // A verbatim selection is common, even late in a large record.
+  // Uniqueness above is still checked on the *normalized* body. An ASCII
+  // selection in ASCII, or a whole run bounded by whitespace in any
+  // script, cannot compose with a neighboring character or change case
+  // by context. Otherwise even the first literal match might be wrong
+  // (the base letter of a decomposed accent, for example).
+  const literal = quote.trim();
+  const exact = source.indexOf(literal);
+  if (
+    exact !== -1 &&
+    (exact === 0 || /\s/u.test(source[exact - 1]!)) &&
+    (exact + literal.length === source.length || /\s/u.test(source[exact + literal.length]!))
+  )
+    return original(exact, exact + literal.length);
+  if (!/\P{ASCII}/u.test(source)) {
+    if (exact !== -1) return original(exact, exact + literal.length);
+    const lower = source.toLowerCase().indexOf(wanted);
+    if (lower !== -1) return original(lower, lower + wanted.length);
+  }
+
+  // NFC, whitespace runs and typographic expansions can change lengths.
+  // The normalizer preserves word boundaries. Walk them in lockstep and
+  // resolve just the two endpoint words, keeping auxiliary space bounded.
+  let pos = 0,
+    start = -1;
+  for (const m of source.matchAll(/\S+/gu)) {
+    const space = normalized.indexOf(" ", pos);
+    const next = space === -1 ? normalized.length : space;
+    const word = m[0];
+    if (start === -1 && at < next) start = m.index + unfoldEdge(word, at - pos, false);
+    if (until <= next) {
+      const end = m.index + word.length - unfoldEdge(word, next - until, true);
+      return start < 0 || end <= start ? null : original(start, end);
+    }
+    pos = next + 1;
+  }
+  return null;
+}
+
+// Largest original prefix (suffix) fitting the normalized distance from
+// that edge. The caller confirms the recovered text, including boundaries
+// within a combined character, before accepting the passage.
+function unfoldEdge(word: string, distance: number, reverse: boolean) {
+  if (!distance) return 0;
+  if (word.length === normalizeForMatch(word).length && !/\P{ASCII}/u.test(word)) return distance;
+  let low = 0,
+    high = word.length;
+  while (low + 1 < high) {
+    const n = low + Math.floor((high - low) / 2);
+    if (normalizeForMatch(reverse ? word.slice(-n) : word.slice(0, n)).length <= distance) low = n;
+    else high = n;
+  }
+  return low;
+}

@@ -28,6 +28,7 @@ let bench: BrainBench;
 let sourceId = "";
 let sourceRevision = "";
 let loopId = "";
+let writeReceipt: unknown;
 let observationId = "";
 const nodeOffers: Array<{ kind: string; matchesLoop: boolean; validity: unknown }> = [];
 
@@ -101,7 +102,8 @@ beforeAll(async () => {
         targets(item, steps) {
           if (item.source?.title !== document.title) return [];
           const created = steps.find((step) => step.name === "open_loop_create");
-          loopId = createdLoop.parse(structuredData(created?.result)).loop.id;
+          writeReceipt = structuredData(created?.result);
+          loopId = createdLoop.parse(writeReceipt).loop.id;
           const noted = steps.find((step) => step.name === "observation_note");
           observationId = z.object({ id: z.string() }).parse(structuredData(noted?.result)).id;
           return [];
@@ -136,6 +138,9 @@ it("automatically discovers a fresh canonical loop without explicit targets and 
   expect(steps!.some((step) => step.result?.kind === "error")).toBe(false);
   const createdAt = steps!.findIndex((step) => step.tool === "open_loop_create");
   const completedAt = steps!.findIndex((step) => step.tool === "knowledge_discovery_complete");
+  // Observe the reply the model actually received. The action is durable,
+  // yet discovery must still be settled in a separate call.
+  expect(writeReceipt).toMatchObject({ pendingDiscovery: [{ id: "source:" + documentId }] });
   expect(completedAt).toBeGreaterThan(createdAt);
   expect(steps![completedAt]!.args.targets ?? []).toEqual([]);
   const savedAt = steps!.findIndex(

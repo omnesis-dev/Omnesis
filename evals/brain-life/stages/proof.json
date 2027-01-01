@@ -1,0 +1,1288 @@
+[
+  {
+    "key": "a01",
+    "language": "en",
+    "skill": "superseded booking",
+    "claim": "As of the end of 16 March 2031, the Reedglass puppet show was booked for 6 p.m.",
+    "context": "Reedglass puppet show / curtain time",
+    "yes": [
+      {
+        "before": "Inside the lid of my prop box I wrote, “",
+        "quote": "End of day, 16 March 2031. The Reedglass puppet show is booked for six in the evening.",
+        "after": "” I had just enough room under the paper moon."
+      }
+    ],
+    "no": [
+      {
+        "before": "Inside the lid of my prop box I wrote, “",
+        "quote": "End of day, 16 March 2031. The Reedglass puppet show is booked for six in the evening.",
+        "after": "” At eleven that night I crossed out six. The director had moved us to seven."
+      }
+    ],
+    "why": "The late correction supersedes the six o’clock booking before the stated day ends."
+  },
+  {
+    "key": "a02",
+    "language": "en",
+    "skill": "grace period",
+    "claim": "My entry reached the 2032 Seed Kite contest desk within the grace period.",
+    "context": "Seed Kite contest / my 2032 entry",
+    "yes": [
+      {
+        "before": "I copied the rule onto my envelope. ",
+        "quote": "The 2032 Seed Kite contest deadline is 17:00 on 8 June. The grace period covers entries stamped received at the desk after 17:00 through 17:20 inclusive, by the hall clock.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "8 June 2032, Seed Kite contest. By the hall clock the desk stamped my entry received at 17:20 and gave me my badge at 17:23.",
+        "after": " Mine has a crooked tail."
+      }
+    ],
+    "no": [
+      {
+        "before": "I copied the rule onto my envelope. ",
+        "quote": "The 2032 Seed Kite contest deadline is 17:00 on 8 June. The grace period covers entries stamped received at the desk after 17:00 through 17:20 inclusive, by the hall clock.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "8 June 2032, Seed Kite contest. By the hall clock the desk gave me my badge at 17:20 and stamped my entry received at 17:23.",
+        "after": " Mine has a crooked tail."
+      }
+    ],
+    "why": "The receipt stamp controls. A stamp at 17:20 qualifies, while a badge issued at that time does not bring a 17:23 stamp inside the window."
+  },
+  {
+    "key": "a03",
+    "language": "en",
+    "skill": "provisional reservation",
+    "claim": "On 4 July 2030 I had a provisional reservation for a dye vat at the Brindlecloth open studio.",
+    "context": "Brindlecloth open studio / equipment",
+    "yes": [
+      {
+        "before": "A little relief after all the trouble with the wool. ",
+        "quote": "4 July 2030. The Brindlecloth open studio steward has pencilled me in for a dye vat, pending the water check.",
+        "after": " I left the skeins hanging in the shed."
+      }
+    ],
+    "no": [
+      {
+        "before": "A little relief after all the trouble with the wool. ",
+        "quote": "4 July 2030. The Brindlecloth open studio steward has promised to pencil me in for a dye vat once the water check is done.",
+        "after": " I left the skeins hanging in the shed."
+      }
+    ],
+    "why": "An existing tentative hold supports the qualified claim. A promise to enter the hold later leaves it unestablished."
+  },
+  {
+    "key": "a04",
+    "language": "en",
+    "skill": "execution of a cue",
+    "claim": "My lighting cue ran during the 2031 Frost Orchard dress rehearsal.",
+    "context": "Frost Orchard / my lighting work",
+    "yes": [
+      {
+        "before": "I drew a pear in the margin. ",
+        "quote": "For the 2031 production of Frost Orchard my only lighting cue is L6, the glow under the tree.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Frost Orchard, 2031 dress rehearsal. L6 and L7 both reached standby. We ran L6 under the last line and skipped L7 when the curtain stuck.",
+        "after": " The pulley needs oil."
+      }
+    ],
+    "no": [
+      {
+        "before": "I drew a pear in the margin. ",
+        "quote": "For the 2031 production of Frost Orchard my only lighting cue is L6, the glow under the tree.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Frost Orchard, 2031 dress rehearsal. L6 and L7 both reached standby. We ran L7 under the last line and skipped L6 when the curtain stuck.",
+        "after": " The pulley needs oil."
+      }
+    ],
+    "why": "The assignment identifies L6 as mine. Only the first rehearsal log records it running beyond standby."
+  },
+  {
+    "key": "a05",
+    "language": "en",
+    "skill": "exception to closure",
+    "claim": "The public had permission to use the Thimble Fair repair tent on the morning of Sunday 12 May 2030.",
+    "context": "Thimble Fair / visitor access",
+    "yes": [
+      {
+        "before": "I folded the fair notice around my torn apron. ",
+        "quote": "The Thimble Fair repair tent is usually closed on Sundays. As an exception, the public may use it on Sunday 12 May 2030 from nine until noon.",
+        "after": " Bring your own thread."
+      }
+    ],
+    "no": [
+      {
+        "before": "I folded the fair notice around my torn apron. ",
+        "quote": "The Thimble Fair repair tent is usually closed on Sundays. As an exception, the public may use it on Sunday 12 May 2030 from nine until noon.",
+        "after": " Correction added on Saturday. Sunday’s public opening is cancelled. Only the volunteer repair crew may come in."
+      }
+    ],
+    "why": "The correction cancels the Sunday exception for the public and allows only the volunteer crew inside."
+  },
+  {
+    "key": "a06",
+    "language": "en",
+    "skill": "actual sequence",
+    "claim": "I handed over the Moss Clock keys before the final tour began on 2 May 2033.",
+    "context": "Moss Clock / last tour of 2 May 2033",
+    "yes": [
+      {
+        "before": "The ribbon on the ring was fraying. ",
+        "quote": "On 2 May 2033 at 18:45 I handed the Moss Clock keys to the evening keeper.",
+        "after": ""
+      },
+      {
+        "before": "A note for the time sheet. ",
+        "quote": "The last Moss Clock tour on 2 May 2033 was advertised for 18:35 and actually set off at 18:50.",
+        "after": " Everyone had a lantern."
+      }
+    ],
+    "no": [
+      {
+        "before": "The ribbon on the ring was fraying. ",
+        "quote": "On 2 May 2033 at 18:45 I handed the Moss Clock keys to the evening keeper.",
+        "after": ""
+      },
+      {
+        "before": "A note for the time sheet. ",
+        "quote": "The last Moss Clock tour on 2 May 2033 was advertised for 18:50 and actually set off at 18:35.",
+        "after": " Everyone had a lantern."
+      }
+    ],
+    "why": "The 18:45 handover precedes an actual departure at 18:50 and follows one at 18:35. The advertised time cannot settle the order."
+  },
+  {
+    "key": "a07",
+    "language": "en",
+    "skill": "limited commitment",
+    "claim": "On 5 October 2031 I agreed to test the Willow Lantern roof tiles and left installation undecided.",
+    "context": "Willow Lantern / my commitments",
+    "yes": [
+      {
+        "before": "I came home with a pocket full of clay dust. ",
+        "quote": "5 October 2031. I promised to test the Willow Lantern roof tiles. I’ll decide whether to fit them after I’ve seen how they fare in the rain.",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "I came home with a pocket full of clay dust. ",
+        "quote": "5 October 2031. I promised to test the Willow Lantern roof tiles and fit them. I’ll decide when to fit them after I’ve seen how they fare in the rain.",
+        "after": ""
+      }
+    ],
+    "why": "Deferring whether to install leaves the commitment open. Deferring the date of an agreed installation does not."
+  },
+  {
+    "key": "a08",
+    "language": "en",
+    "skill": "delivery in stages",
+    "claim": "By the end of 21 June 2034 I had delivered all three blue doors for the Plum Arch model to the workshop.",
+    "context": "Plum Arch model / blue doors",
+    "yes": [
+      {
+        "before": "",
+        "quote": "20 June 2034. Of the three blue doors for the Plum Arch model I delivered the pair of tall ones to the workshop and took the short one home for sanding.",
+        "after": " One hinge squeaked."
+      },
+      {
+        "before": "The fit is better. ",
+        "quote": "21 June 2034. I delivered the short blue door for the Plum Arch model to the workshop after lunch and put the spare hinge aside for tomorrow.",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "",
+        "quote": "20 June 2034. Of the three blue doors for the Plum Arch model I delivered the pair of tall ones to the workshop and took the short one home for sanding.",
+        "after": " One hinge squeaked."
+      },
+      {
+        "before": "The fit is better. ",
+        "quote": "21 June 2034. I delivered the spare hinge for the Plum Arch model to the workshop after lunch and put the short blue door aside for tomorrow.",
+        "after": ""
+      }
+    ],
+    "why": "The tall pair accounts for two doors. Only delivery of the short door completes the set by the cutoff."
+  },
+  {
+    "key": "a09",
+    "language": "fr",
+    "skill": "permission at a boundary",
+    "claim": "Le 7 mai 2032 à 18 h 10, j’avais encore le droit de me servir du tour à l’atelier Fil de glaise.",
+    "context": "Fil de glaise / accès au tour",
+    "yes": [
+      {
+        "before": "J’ai noté les consignes de la responsable dans mon carnet. ",
+        "quote": "Le 7 mai 2032, à l’atelier Fil de glaise, je peux me servir du tour jusqu’à 18 h 15. Je garde le dernier quart d’heure pour le nettoyage avant la fermeture à 18 h 30.",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "J’ai noté les consignes de la responsable dans mon carnet. ",
+        "quote": "Le 7 mai 2032, à l’atelier Fil de glaise, je peux me servir du tour jusqu’à 18 h. Je garde le quart d’heure qui suit pour le nettoyage et je rends la clé à 18 h 15.",
+        "after": ""
+      }
+    ],
+    "why": "At 18:10 the first permission still covers the wheel. The second covers only cleanup after use ends at 18:00."
+  },
+  {
+    "key": "a10",
+    "language": "fr",
+    "skill": "partial signoff",
+    "claim": "Le 10 novembre 2033, le comité des Toits de papier a autorisé la découpe de ma maquette, en réservant sa décision sur le montage.",
+    "context": "Fête des Toits de papier / ma maquette",
+    "yes": [
+      {
+        "before": "Le coin du reçu est tout froissé. ",
+        "quote": "Pour la fête des Toits de papier de 2033, ma maquette porte le numéro 28. Le 29 désigne celle de l’atelier voisin.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Décisions du comité des Toits de papier du 10 novembre 2033. Découpe autorisée pour les maquettes 28 et 29. Montage accordé pour la 29, décision reportée pour la 28.",
+        "after": " Prochaine séance dans la petite salle."
+      }
+    ],
+    "no": [
+      {
+        "before": "Le coin du reçu est tout froissé. ",
+        "quote": "Pour la fête des Toits de papier de 2033, ma maquette porte le numéro 28. Le 29 désigne celle de l’atelier voisin.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Décisions du comité des Toits de papier du 10 novembre 2033. Découpe autorisée pour les maquettes 28 et 29. Montage accordé pour la 28, décision reportée pour la 29.",
+        "after": " Prochaine séance dans la petite salle."
+      }
+    ],
+    "why": "The receipt links my model to 28. The committee deferred assembly for 28 in one version and approved it in the other."
+  },
+  {
+    "key": "a11",
+    "language": "fr",
+    "skill": "event versus draft",
+    "claim": "La lecture des Nuages de cuivre a eu lieu dans la cour le 15 février 2031.",
+    "context": "Les Nuages de cuivre / Lecture",
+    "yes": [
+      {
+        "before": "J’ai collé dans mon album le billet rédigé au retour de la lecture. « ",
+        "quote": "Le 15 février 2031, la lecture des Nuages de cuivre s’est tenue dans la cour, sous les guirlandes de papier.",
+        "after": " » Le papier a pris l’humidité."
+      }
+    ],
+    "no": [
+      {
+        "before": "J’ai collé dans mon album le billet rédigé la veille au cas où la pluie nous permettrait de lire dehors. « ",
+        "quote": "Le 15 février 2031, la lecture des Nuages de cuivre s’est tenue dans la cour, sous les guirlandes de papier.",
+        "after": " » Le papier a pris l’humidité."
+      }
+    ],
+    "why": "A retrospective account records the courtyard reading. A conditional draft prepared the previous day cannot establish where it took place."
+  },
+  {
+    "key": "a12",
+    "language": "fr",
+    "skill": "eligibility for deferral",
+    "claim": "J’avais droit au report gratuit de mon inscription à la marche des Trois Balises du 6 septembre 2034.",
+    "context": "Trois Balises / report de mon inscription",
+    "yes": [
+      {
+        "before": "Le règlement tient sur une carte. ",
+        "quote": "Marche des Trois Balises du 6 septembre 2034. Pour les dossards verts, le report est gratuit si la demande parvient au bureau avant le 1er septembre 2034. Passé ce délai, il est payant.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Mon dossard pour les Trois Balises du 6 septembre 2034 est vert. Le bureau a reçu ma demande de report le 31 août et m’a envoyé le récépissé le 2 septembre.",
+        "after": " Je l’ai rangé avec la carte du parcours."
+      }
+    ],
+    "no": [
+      {
+        "before": "Le règlement tient sur une carte. ",
+        "quote": "Marche des Trois Balises du 6 septembre 2034. Pour les dossards verts, le report est gratuit si la demande parvient au bureau avant le 1er septembre 2034. Passé ce délai, il est payant.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Mon dossard pour les Trois Balises du 6 septembre 2034 est vert. J’ai envoyé ma demande de report le 31 août et le bureau l’a reçue le 2 septembre.",
+        "after": " Je l’ai rangée avec la carte du parcours."
+      }
+    ],
+    "why": "For a green bib the office must receive the request before September 1. Mailing it on August 31 does not qualify if it arrives on September 2."
+  },
+  {
+    "key": "a13",
+    "language": "es",
+    "skill": "conditional offer",
+    "claim": "El 3 de abril de 2032 me ofrecieron un puesto en la feria de los Molinos de Tela a condición de que llevara mi propio toldo.",
+    "context": "Molinos de Tela / mi puesto",
+    "yes": [
+      {
+        "before": "Guardé la nota junto a los retales. ",
+        "quote": "3 de abril de 2032. La organización de la feria de los Molinos de Tela me ofreció un puesto siempre y cuando llevara mi propio toldo.",
+        "after": " Tengo uno de rayas."
+      }
+    ],
+    "no": [
+      {
+        "before": "Guardé la nota junto a los retales. ",
+        "quote": "3 de abril de 2032. La organización de la feria de los Molinos de Tela me ofreció un puesto y me preguntó si podía llevar mi propio toldo.",
+        "after": " Tengo uno de rayas."
+      }
+    ],
+    "why": "Only the express condition makes bringing an awning a requirement of the offer. A question leaves its necessity open."
+  },
+  {
+    "key": "a14",
+    "language": "es",
+    "skill": "temporary assignment",
+    "claim": "Yo estaba a cargo de la taquilla cuando abrió la muestra de Barcos de Hilo el 9 de agosto de 2033.",
+    "context": "Barcos de Hilo / turno de apertura",
+    "yes": [
+      {
+        "before": "Me quedó tinta roja en los dedos. ",
+        "quote": "El 9 de agosto de 2033 estuve a cargo de la taquilla de Barcos de Hilo únicamente de las diez a las once de la mañana.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "La muestra de Barcos de Hilo del 9 de agosto de 2033 abrió al público a las diez y media de la mañana. A las nueve y media solo entraron los montadores.",
+        "after": " El barco grande llegó en dos piezas."
+      }
+    ],
+    "no": [
+      {
+        "before": "Me quedó tinta roja en los dedos. ",
+        "quote": "El 9 de agosto de 2033 estuve a cargo de la taquilla de Barcos de Hilo únicamente de las diez a las once de la mañana.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "La muestra de Barcos de Hilo del 9 de agosto de 2033 abrió al público a las nueve y media de la mañana. A las diez y media entró el segundo grupo.",
+        "after": " El barco grande llegó en dos piezas."
+      }
+    ],
+    "why": "The public opening at 10:30 falls inside my 10:00–11:00 shift. The 09:30 opening precedes it."
+  },
+  {
+    "key": "a15",
+    "language": "es",
+    "skill": "withdrawn decision",
+    "claim": "Al cierre de la reunión del 8 de enero de 2034 seguía aprobado el ensayo al aire libre del coro Patio de Sal.",
+    "context": "Coro Patio de Sal / lugar del ensayo",
+    "yes": [
+      {
+        "before": "En la última hoja de mi libreta se lee lo siguiente. ",
+        "quote": "Acuerdo de cierre de la reunión del 8 de enero de 2034 del coro Patio de Sal. Queda aprobado el ensayo al aire libre.",
+        "after": " Debajo firmaron las cuatro voces."
+      }
+    ],
+    "no": [
+      {
+        "before": "En la última hoja de mi libreta se lee lo siguiente. ",
+        "quote": "Acuerdo de cierre de la reunión del 8 de enero de 2034 del coro Patio de Sal. Queda aprobado el ensayo al aire libre.",
+        "after": " Taché ese acuerdo cuando se reabrió el debate. Antes de cerrar la reunión se retiró el permiso."
+      }
+    ],
+    "why": "The reopened discussion led to withdrawal before the meeting ended, overriding the apparent closing decision."
+  },
+  {
+    "key": "a16",
+    "language": "es",
+    "skill": "completion versus rehearsal",
+    "claim": "El 22 de marzo de 2031 terminé de grabar las dos caras de la cinta de El farol de mimbre.",
+    "context": "El farol de mimbre / Grabación",
+    "yes": [
+      {
+        "before": "El botón rojo se atasca un poco. ",
+        "quote": "22 de marzo de 2031. Grabé la cara A de la cinta de El farol de mimbre de un tirón. Tras ensayar dos veces el final, dejé grabada la cara B entera.",
+        "after": " Me llevé la cinta a casa."
+      }
+    ],
+    "no": [
+      {
+        "before": "El botón rojo se atasca un poco. ",
+        "quote": "22 de marzo de 2031. Grabé la cara A de la cinta de El farol de mimbre de un tirón. Tras ensayar dos veces la cara B entera, dejé grabado el final.",
+        "after": " Me llevé la cinta a casa."
+      }
+    ],
+    "why": "A full recording of side B completes both sides. Rehearsing side B and recording its ending leaves the rest of that side unconfirmed."
+  },
+  {
+    "key": "b01",
+    "language": "en",
+    "skill": "question or account",
+    "claim": "Nell Verin said both Moth Room skylights were shut before the hail on 7 May.",
+    "context": "Moth Room / Skylights",
+    "yes": [
+      {
+        "before": "I found this in the margin of the repair log. ",
+        "quote": "Nell Verin said both Moth Room skylights were shut before the hail on 7 May.",
+        "after": " She drew the catches for me."
+      }
+    ],
+    "no": [
+      {
+        "before": "I found this in the margin of the repair log. ",
+        "quote": "Nell Verin asked whether both Moth Room skylights were shut before the hail on 7 May.",
+        "after": " She drew the catches for me."
+      }
+    ],
+    "why": "Asking whether the skylights were shut leaves Nell’s own account of their condition open."
+  },
+  {
+    "key": "b02",
+    "language": "en",
+    "skill": "rehearsed offer",
+    "claim": "On 14 April Tess Jorren offered the ferry committee her skiff for the reed survey.",
+    "context": "Reed survey / Offers of boats",
+    "yes": [
+      {
+        "before": "I copied this line from the signed minutes of the hearing. “",
+        "quote": "On 14 April Tess Jorren offered to lend the ferry committee her skiff for the reed survey.",
+        "after": "” The map was on the facing page."
+      }
+    ],
+    "no": [
+      {
+        "before": "I copied this line from our improvised rehearsal of the hearing, where every offer was made up. “",
+        "quote": "On 14 April Tess Jorren offered to lend the ferry committee her skiff for the reed survey.",
+        "after": "” The map was on the facing page."
+      }
+    ],
+    "why": "The rehearsal supplies fictional dialogue only. The signed minutes place the same offer at an actual hearing."
+  },
+  {
+    "key": "b03",
+    "language": "en",
+    "skill": "witness or courier",
+    "claim": "Jory Pellin reported seeing the blue buoy come loose before the second horn at the Ash Pier regatta.",
+    "context": "Ash Pier regatta / Witness accounts",
+    "yes": [
+      {
+        "before": "I sorted the damp cards by the stove. ",
+        "quote": "Jory Pellin was the witness whose account is on card C17 from the Ash Pier regatta.",
+        "after": " The green ink had held up well."
+      },
+      {
+        "before": "I copied the lines above the tea stain. ",
+        "quote": "Ash Pier regatta, card C17, in the witness’s own words. “I saw the blue buoy come loose before the second horn.”",
+        "after": " The rest is illegible."
+      }
+    ],
+    "no": [
+      {
+        "before": "I sorted the damp cards by the stove. ",
+        "quote": "Jory Pellin was the courier who brought me card C17 from the Ash Pier regatta.",
+        "after": " The green ink had held up well."
+      },
+      {
+        "before": "I copied the lines above the tea stain. ",
+        "quote": "Ash Pier regatta, card C17, in the witness’s own words. “I saw the blue buoy come loose before the second horn.”",
+        "after": " The rest is illegible."
+      }
+    ],
+    "why": "The first-person sighting belongs to the witness on C17. Delivering the card does not identify Jory as that witness."
+  },
+  {
+    "key": "b04",
+    "language": "en",
+    "skill": "reported intention",
+    "claim": "At the 18 June Alder Stage meeting Mina Dorrin reported that Tal Rivet intended to hang the small ochre moon.",
+    "context": "Alder Stage / Scenery plans",
+    "yes": [
+      {
+        "before": "I sat behind the paint tins. ",
+        "quote": "At the 18 June Alder Stage meeting Mina Dorrin said Tal Rivet intended to hang all the cloth moons marked with a blue stitch.",
+        "after": " I sketched the rigging."
+      },
+      {
+        "before": "I took the moons down to mend the hems. ",
+        "quote": "For the 18 June Alder Stage meeting, the small ochre moon was among the cloth moons marked with a blue stitch.",
+        "after": " The thread is almost hidden."
+      }
+    ],
+    "no": [
+      {
+        "before": "I sat behind the paint tins. ",
+        "quote": "At the 18 June Alder Stage meeting Mina Dorrin said she intended to ask Tal Rivet to hang all the cloth moons marked with a blue stitch.",
+        "after": " I sketched the rigging."
+      },
+      {
+        "before": "I took the moons down to mend the hems. ",
+        "quote": "For the 18 June Alder Stage meeting, the small ochre moon was among the cloth moons marked with a blue stitch.",
+        "after": " The thread is almost hidden."
+      }
+    ],
+    "why": "The inventory includes the ochre moon in the marked set. Mina’s intention to ask Tal leaves Tal’s own intention unreported."
+  },
+  {
+    "key": "b05",
+    "language": "en",
+    "skill": "ownership of a correction",
+    "claim": "On 6 August Kit Venn revised his estimate for the North Weir walk from twenty places to twelve.",
+    "context": "North Weir walk / Capacity estimates",
+    "yes": [
+      {
+        "before": "I kept the slip under the brass clip. ",
+        "quote": "On 6 August Kit Venn crossed out his estimate of twenty places for the North Weir walk and wrote ‘twelve’ above it.",
+        "after": " The ink ran into the fold."
+      }
+    ],
+    "no": [
+      {
+        "before": "I kept the slip under the brass clip. ",
+        "quote": "On 6 August Ada Pelver crossed out Kit Venn’s estimate of twenty places for the North Weir walk and wrote ‘twelve’ above it.",
+        "after": " The ink ran into the fold."
+      }
+    ],
+    "why": "Kit made the original estimate in both records. Only his own amendment establishes that he revised it."
+  },
+  {
+    "key": "b06",
+    "language": "en",
+    "skill": "nested report",
+    "claim": "On 2 July Osa Pell told her apprentice that Bram Tevel had described the linden panel as warped.",
+    "context": "Linden panel / Reported condition",
+    "yes": [
+      {
+        "before": "The varnish was still tacky. ",
+        "quote": "On 2 July I heard Osa Pell tell her apprentice that Bram Tevel had called the linden panel warped.",
+        "after": " Neither of them touched it."
+      }
+    ],
+    "no": [
+      {
+        "before": "The varnish was still tacky. ",
+        "quote": "On 2 July I heard Osa Pell’s apprentice tell her that Bram Tevel had called the linden panel warped.",
+        "after": " Neither of them touched it."
+      }
+    ],
+    "why": "Bram remains the reported source of the description. The direction of the conversation determines whether Osa relayed it or heard it."
+  },
+  {
+    "key": "b07",
+    "language": "en",
+    "skill": "reading another person’s correction",
+    "claim": "At the 9 January Frost Arc lantern meeting Tilda Verret corrected her own count of cracked panes from nine to six.",
+    "context": "Frost Arc lantern / Pane count",
+    "yes": [
+      {
+        "before": "The glazier drew a bird by her name. ",
+        "quote": "In the Frost Arc lantern minutes for 9 January, ‘Sparrow’ is the nickname of the glazier, Tilda Verret.",
+        "after": " I added it to my key."
+      },
+      {
+        "before": "I could hear the rain on the dome. ",
+        "quote": "At the 9 January Frost Arc lantern meeting Sparrow read out her own correction to her count of cracked panes, six instead of nine.",
+        "after": " The round panes were included."
+      }
+    ],
+    "no": [
+      {
+        "before": "The glazier drew a bird by her name. ",
+        "quote": "In the Frost Arc lantern minutes for 9 January, ‘Sparrow’ is the nickname of the glazier, Tilda Verret.",
+        "after": " I added it to my key."
+      },
+      {
+        "before": "I could hear the rain on the dome. ",
+        "quote": "At the 9 January Frost Arc lantern meeting Sparrow read out the clerk’s correction to his count of cracked panes, six instead of nine.",
+        "after": " The round panes were included."
+      }
+    ],
+    "why": "The nickname identifies Tilda as the reader. Reading the clerk’s correction of his own count gives Tilda no count of her own."
+  },
+  {
+    "key": "b08",
+    "language": "en",
+    "skill": "question read aloud",
+    "claim": "At the 11 November paper boat workshop at Foldwater Hall, Fen Lark asked Uma Kett his own question about drying the boats in her oven.",
+    "context": "Foldwater Hall / Workshop questions",
+    "yes": [
+      {
+        "before": "The dates on the lids are drying dates. ",
+        "quote": "Spool eight holds the recording of the 11 November paper boat workshop at Foldwater Hall.",
+        "after": " I checked the opening announcement."
+      },
+      {
+        "before": "I transcribed the quiet bit by the stove. ",
+        "quote": "On spool eight Fen Lark puts his own question to Uma Kett. “Could we dry the boats in your oven?”",
+        "after": " Then a tray falls."
+      }
+    ],
+    "no": [
+      {
+        "before": "The dates on the lids are drying dates. ",
+        "quote": "Spool eight holds the recording of the 11 November paper boat workshop at Foldwater Hall.",
+        "after": " I checked the opening announcement."
+      },
+      {
+        "before": "I transcribed the quiet bit by the stove. ",
+        "quote": "On spool eight Fen Lark reads out a child’s question to Uma Kett. “Could we dry the boats in your oven?”",
+        "after": " Then a tray falls."
+      }
+    ],
+    "why": "The spool label fixes the occasion. Fen voices the question in both accounts, but only one assigns its authorship to him."
+  },
+  {
+    "key": "b09",
+    "language": "it",
+    "skill": "domanda riferita",
+    "claim": "Il 4 maggio, alla Sala dei Nidi, Mara Vellori chiese al custode se il coro potesse usare il ballatoio.",
+    "context": "Sala dei Nidi / Uso del ballatoio",
+    "yes": [
+      {
+        "before": "Ero seduta vicino alle custodie vuote. ",
+        "quote": "Il 4 maggio, alla Sala dei Nidi, Mara Vellori chiese al custode se il coro potesse usare il ballatoio.",
+        "after": " Suonarono le campane proprio in quel momento."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ero seduta vicino alle custodie vuote. ",
+        "quote": "Il 4 maggio, alla Sala dei Nidi, Mara Vellori mi raccontò che il custode le aveva chiesto se il coro potesse usare il ballatoio.",
+        "after": " Suonarono le campane proprio in quel momento."
+      }
+    ],
+    "why": "In the retelling Mara received the caretaker’s question. Only the direct account makes her the person who asked him."
+  },
+  {
+    "key": "b10",
+    "language": "it",
+    "skill": "rettifica attribuita",
+    "claim": "Durante il sopralluogo del 21 giugno al campo delle Lanterne d’Argilla, Vito Renni rettificò il proprio conteggio dei fornelli da otto a sei.",
+    "context": "Lanterne d’Argilla / Cucina da campo",
+    "yes": [
+      {
+        "before": "Ho rimesso in ordine le cartelle del campo. ",
+        "quote": "Il verbale L3 riguarda il sopralluogo del 21 giugno al campo delle Lanterne d’Argilla.",
+        "after": " La piantina era finita tra le ricevute."
+      },
+      {
+        "before": "Ho ricopiato la nota a matita. ",
+        "quote": "Il verbale L3 riporta che durante il sopralluogo Vito Renni rettificò il suo conteggio dei fornelli da otto a sei. «Avevo contato due volte quelli sul carretto».",
+        "after": " C’è una macchia d’olio sotto la firma."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ho rimesso in ordine le cartelle del campo. ",
+        "quote": "Il verbale L3 riguarda il sopralluogo del 21 giugno al campo delle Lanterne d’Argilla.",
+        "after": " La piantina era finita tra le ricevute."
+      },
+      {
+        "before": "Ho ricopiato la nota a matita. ",
+        "quote": "Il verbale L3 riporta che durante il sopralluogo Vito Renni propose di ricontrollare il suo conteggio di otto fornelli. «Forse sono sei. Potrei aver contato due volte quelli sul carretto».",
+        "after": " C’è una macchia d’olio sotto la firma."
+      }
+    ],
+    "why": "The report identifies the inspection. Vito’s tentative suggestion of six leaves his count of eight under review. Only the recorded correction settles the new count."
+  },
+  {
+    "key": "b11",
+    "language": "it",
+    "skill": "promessa in prova",
+    "claim": "Dina Corlani promise al gruppo del Ponte Viola di portare il suo telaio alla fiera del 2 settembre.",
+    "context": "Ponte Viola / Materiale per la fiera",
+    "yes": [
+      {
+        "before": "Ho incollato nel diario una riga del resoconto della riunione. «",
+        "quote": "Dina Corlani promise al gruppo del Ponte Viola di portare il suo telaio alla fiera del 2 settembre.",
+        "after": "» Sul retro c’è il disegno dello stand."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ho incollato nel diario una riga del copione inventato per la prova di dizione. «",
+        "quote": "Dina Corlani promise al gruppo del Ponte Viola di portare il suo telaio alla fiera del 2 settembre.",
+        "after": "» Sul retro c’è il disegno dello stand."
+      }
+    ],
+    "why": "A line in an invented script for diction practice cannot document Dina’s actual promise to the group."
+  },
+  {
+    "key": "b12",
+    "language": "it",
+    "skill": "intenzione riferita",
+    "claim": "Il 7 febbraio Nelo Ventari riferì che Livia Sorena intendeva pulire soltanto i due pesci del mosaico di Brumacorta.",
+    "context": "Mosaico di Brumacorta / Interventi previsti",
+    "yes": [
+      {
+        "before": "Ho conservato il messaggio con le foto dei tasselli. ",
+        "quote": "Il 7 febbraio Nelo Ventari scrisse che l’unica restauratrice del mosaico di Brumacorta voleva pulire soltanto i due pesci.",
+        "after": " Le onde erano ancora coperte di polvere."
+      },
+      {
+        "before": "Mi sono fermato davanti al ponteggio. ",
+        "quote": "Il 7 febbraio l’unica restauratrice del mosaico di Brumacorta era Livia Sorena.",
+        "after": " Ho segnato il nome sul retro del disegno."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ho conservato il messaggio con le foto dei tasselli. ",
+        "quote": "Il 7 febbraio Nelo Ventari scrisse all’unica restauratrice del mosaico di Brumacorta che secondo lui andavano puliti soltanto i due pesci.",
+        "after": " Le onde erano ancora coperte di polvere."
+      },
+      {
+        "before": "Mi sono fermato davanti al ponteggio. ",
+        "quote": "Il 7 febbraio l’unica restauratrice del mosaico di Brumacorta era Livia Sorena.",
+        "after": " Ho segnato il nome sul retro del disegno."
+      }
+    ],
+    "why": "The second note names the sole restorer. A recommendation addressed to Livia establishes Nelo’s view while leaving her own plans open."
+  },
+  {
+    "key": "b13",
+    "language": "de",
+    "skill": "Frage oder Auskunft",
+    "claim": "Lene Fahlert sagte beim Treffen der Schilfbühne am 3. Mai, die linke Treppe sei wieder begehbar.",
+    "context": "Schilfbühne / Treffen am 3. Mai",
+    "yes": [
+      {
+        "before": "Ich saß neben dem Vorhang. ",
+        "quote": "Beim Treffen der Schilfbühne am 3. Mai gab Lene Fahlert auf eine Frage aus dem Saal an, die linke Treppe sei wieder begehbar.",
+        "after": " Ich zeichnete den Handlauf daneben."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ich saß neben dem Vorhang. ",
+        "quote": "Beim Treffen der Schilfbühne am 3. Mai gab Lene Fahlert eine Frage aus dem Saal weiter, ob die linke Treppe wieder begehbar sei.",
+        "after": " Ich zeichnete den Handlauf daneben."
+      }
+    ],
+    "why": "Answering the audience question affirms that the steps were usable. Passing on the question leaves their condition unresolved."
+  },
+  {
+    "key": "b14",
+    "language": "de",
+    "skill": "Absender und Empfänger",
+    "claim": "Am 8. Juli äußerte Benno Kieser den Wunsch, bei der Fahrt des Kieselchors am Mühlensteg zuzusteigen.",
+    "context": "Kieselchor / Wünsche zur Fahrt",
+    "yes": [
+      {
+        "before": "Ich habe das Postbuch noch einmal aufgeschlagen. ",
+        "quote": "Zettel 14 vom 8. Juli zur Fahrt des Kieselchors schrieb Benno Kieser an Rike Malven.",
+        "after": " Neben dem Eintrag klebt ein Sandkorn."
+      },
+      {
+        "before": "Der Zettel steckte noch in meinem Notenheft. ",
+        "quote": "Zettel 14 vom 8. Juli zur Fahrt des Kieselchors. „Ich möchte unterwegs am Mühlensteg zusteigen.“",
+        "after": " Darunter ist ein kleiner Anker gemalt."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ich habe das Postbuch noch einmal aufgeschlagen. ",
+        "quote": "Zettel 14 vom 8. Juli zur Fahrt des Kieselchors schrieb Rike Malven an Benno Kieser.",
+        "after": " Neben dem Eintrag klebt ein Sandkorn."
+      },
+      {
+        "before": "Der Zettel steckte noch in meinem Notenheft. ",
+        "quote": "Zettel 14 vom 8. Juli zur Fahrt des Kieselchors. „Ich möchte unterwegs am Mühlensteg zusteigen.“",
+        "after": " Darunter ist ein kleiner Anker gemalt."
+      }
+    ],
+    "why": "The note expresses its writer’s wish. The register makes Benno the writer in one case and the recipient in the other."
+  },
+  {
+    "key": "b15",
+    "language": "de",
+    "skill": "Berichtigung des Sprechers",
+    "claim": "Beim Treffen der Wollstube am 19. März kündigte Miro Feldner an, den großen Webrahmen zur Schau mitzubringen.",
+    "context": "Wollstube / Treffen am 19. März",
+    "yes": [
+      {
+        "before": "In meinem Heft steht noch der erste Mitschrieb. ",
+        "quote": "Beim Treffen der Wollstube am 19. März sagte Miro Feldner, er werde den großen Webrahmen zur Schau mitbringen.",
+        "after": " Nach dem Abhören habe ich nur die Schreibweise des Ortsnamens berichtigt."
+      }
+    ],
+    "no": [
+      {
+        "before": "In meinem Heft steht noch der erste Mitschrieb. ",
+        "quote": "Beim Treffen der Wollstube am 19. März sagte Miro Feldner, er werde den großen Webrahmen zur Schau mitbringen.",
+        "after": " Nach dem Abhören muss ich den Sprecher berichtigen. Das sagte Jona Pelm. Miro schrieb es nur auf."
+      }
+    ],
+    "why": "The later correction explicitly withdraws the attribution to Miro and identifies him as the note taker."
+  },
+  {
+    "key": "b16",
+    "language": "de",
+    "skill": "begrenzte Zusage",
+    "claim": "Bei der Sitzung der Gruppe Uferfunken am 12. Oktober sagte Gesa Tannert nur die erste Nachtwache zu.",
+    "context": "Uferfunken / Einteilung der Nachtwachen",
+    "yes": [
+      {
+        "before": "Das rote Heft lag zwischen den Seekarten. ",
+        "quote": "Am 12. Oktober war Gesa Tannert die Gruppenleiterin von Uferfunken.",
+        "after": " Ihr Stellvertreter saß am Fenster."
+      },
+      {
+        "before": "Ich habe die Schichten auf die Rückseite der Karte gemalt. ",
+        "quote": "Bei der Sitzung von Uferfunken am 12. Oktober sagte die Gruppenleiterin zu, nur die erste Nachtwache zu übernehmen.",
+        "after": " Für die zweite blieb das Feld leer."
+      }
+    ],
+    "no": [
+      {
+        "before": "Das rote Heft lag zwischen den Seekarten. ",
+        "quote": "Am 12. Oktober war Gesa Tannert die Gruppenleiterin von Uferfunken.",
+        "after": " Ihr Stellvertreter saß am Fenster."
+      },
+      {
+        "before": "Ich habe die Schichten auf die Rückseite der Karte gemalt. ",
+        "quote": "Bei der Sitzung von Uferfunken am 12. Oktober schlug der Stellvertreter vor, die Gruppenleiterin solle nur die erste Nachtwache übernehmen.",
+        "after": " Für die zweite blieb das Feld leer."
+      }
+    ],
+    "why": "The roster identifies Gesa as the leader. A deputy’s proposal leaves her acceptance unconfirmed. Her own commitment covers just the first watch."
+  },
+  {
+    "key": "c01",
+    "language": "en",
+    "skill": "lead versus recorder",
+    "claim": "The south fountain test tiles were fired with sea-green glaze.",
+    "context": "Copper Finch pottery club / May 2034 / Firings led by Nia Vale",
+    "yes": [
+      {
+        "before": "I found the kiln rota in the clay cupboard. ",
+        "quote": "At Copper Finch pottery club in May 2034, Nia Vale led firing K8 and kept the log for K9, which Oren Bay led.",
+        "after": ""
+      },
+      {
+        "before": "Kiln notes. ",
+        "quote": "We fired the south fountain test tiles with sea-green glaze in firing K8.",
+        "after": " One corner curled up."
+      }
+    ],
+    "no": [
+      {
+        "before": "I found the kiln rota in the clay cupboard. ",
+        "quote": "At Copper Finch pottery club in May 2034, Nia Vale led firing K9 and kept the log for K8, which Oren Bay led.",
+        "after": ""
+      },
+      {
+        "before": "Kiln notes. ",
+        "quote": "We fired the south fountain test tiles with sea-green glaze in firing K8.",
+        "after": " One corner curled up."
+      }
+    ],
+    "why": "The tiles belong to K8. Keeping its log does not put that firing under Nia’s leadership."
+  },
+  {
+    "key": "c02",
+    "language": "en",
+    "skill": "object attachment",
+    "claim": "The moon puppet came back with a split seam.",
+    "context": "Paper Whale puppet show / Borrowed props",
+    "yes": [
+      {
+        "before": "I copied the tiny labels before packing up. ",
+        "quote": "For the Paper Whale puppet show we borrowed the moon puppet, tagged V31, and its padded sleeve, tagged V13.",
+        "after": ""
+      },
+      {
+        "before": "Return inspection. ",
+        "quote": "V31, which had a split seam by the stitched star, came back tucked inside V13.",
+        "after": " I left a spool of silver thread nearby."
+      }
+    ],
+    "no": [
+      {
+        "before": "I copied the tiny labels before packing up. ",
+        "quote": "For the Paper Whale puppet show we borrowed the moon puppet, tagged V31, and its padded sleeve, tagged V13.",
+        "after": ""
+      },
+      {
+        "before": "Return inspection. ",
+        "quote": "V31 came back tucked inside V13, which had a split seam by the stitched star.",
+        "after": " I left a spool of silver thread nearby."
+      }
+    ],
+    "why": "V31 is the puppet. In the second reading the damage attaches to V13, its sleeve."
+  },
+  {
+    "key": "c03",
+    "language": "en",
+    "skill": "log entry status",
+    "claim": "The crew fitted a brass cap to every other post.",
+    "context": "Lantern Steps fair / North stair / Work completed on 8 June 2032",
+    "yes": [
+      {
+        "before": "I copied this entry from the crew’s signed completion log. ",
+        "quote": "On 8 June 2032 our crew fitted brass caps to alternate posts on the north stair for the Lantern Steps fair.",
+        "after": " The form has a space for a sketch underneath."
+      }
+    ],
+    "no": [
+      {
+        "before": "I copied this fictional sample entry from the instructions for filling in the crew’s completion log. ",
+        "quote": "On 8 June 2032 our crew fitted brass caps to alternate posts on the north stair for the Lantern Steps fair.",
+        "after": " The form has a space for a sketch underneath."
+      }
+    ],
+    "why": "The same past-tense wording describes completed work only in the actual log. The sample supplies no record of installation."
+  },
+  {
+    "key": "c04",
+    "language": "en",
+    "skill": "loan direction",
+    "claim": "The Loft borrowed the rivet press for one weekend.",
+    "context": "Heron Fold print exchange / Tools lent by the Moss Room",
+    "yes": [
+      {
+        "before": "I sorted out the carbon copies. ",
+        "quote": "The Moss Room and the Loft swapped tools for the Heron Fold print exchange. Slip D7 lists the Moss Room as lender and the Loft as borrower.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "The rivet press on slip D7 went out on loan for a single weekend and came back on Sunday evening.",
+        "after": " The handle still squeaks."
+      }
+    ],
+    "no": [
+      {
+        "before": "I sorted out the carbon copies. ",
+        "quote": "The Moss Room and the Loft swapped tools for the Heron Fold print exchange. Slip D7 lists the Moss Room as borrower and the Loft as lender.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "The rivet press on slip D7 went out on loan for a single weekend and came back on Sunday evening.",
+        "after": " The handle still squeaks."
+      }
+    ],
+    "why": "D7 identifies the press and fixes the direction of this particular loan within a two-way exchange."
+  },
+  {
+    "key": "c05",
+    "language": "en",
+    "skill": "sub-event reference",
+    "claim": "The audience heard the tide recording twice.",
+    "context": "Blue Reed listening festival / Closing session",
+    "yes": [
+      {
+        "before": "One more note from the sound desk. ",
+        "quote": "The open rehearsal and the closing session of the Blue Reed listening festival both began with the tide recording. Only the second audience heard it a second time at the end.",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "One more note from the sound desk. ",
+        "quote": "The open rehearsal and the closing session of the Blue Reed listening festival both began with the tide recording. Only the first audience heard it a second time at the end.",
+        "after": ""
+      }
+    ],
+    "why": "The closing audience is the second group. A repeat for the rehearsal audience belongs to another session."
+  },
+  {
+    "key": "c06",
+    "language": "en",
+    "skill": "unit conversion and grouping",
+    "claim": "The eight bundles contained 24 metres of cord altogether.",
+    "context": "Moonwheel weaving club / Blue cord order",
+    "yes": [
+      {
+        "before": "I saved a piece of the paper band. ",
+        "quote": "We divided the entire blue cord order for the Moonwheel weaving club into eight equal bundles under stock code M72.",
+        "after": ""
+      },
+      {
+        "before": "Cutting sheet, last line. ",
+        "quote": "For M72, I measured out 300 centimetres of cord per bundle before wrapping the order for delivery.",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "I saved a piece of the paper band. ",
+        "quote": "We divided the entire blue cord order for the Moonwheel weaving club into eight equal bundles under stock code M72.",
+        "after": ""
+      },
+      {
+        "before": "Cutting sheet, last line. ",
+        "quote": "For M72, I measured out 300 centimetres of cord per pair of bundles before wrapping the order for delivery.",
+        "after": ""
+      }
+    ],
+    "why": "Eight bundles at three metres each give 24 metres. Four pairs at three metres each give 12 metres."
+  },
+  {
+    "key": "c07",
+    "language": "en",
+    "skill": "implicit coverage",
+    "claim": "Every borrower took home a packet of red beans.",
+    "context": "Bellseed seed library / Spring exchange",
+    "yes": [
+      {
+        "before": "The little paper envelopes were a hit. ",
+        "quote": "At the Bellseed seed library’s spring exchange, every borrower went home with a packet of red beans.",
+        "after": " I saved the empty tray for next time."
+      }
+    ],
+    "no": [
+      {
+        "before": "The little paper envelopes were a hit. ",
+        "quote": "At the Bellseed seed library’s spring exchange, every packet of red beans went home with a borrower.",
+        "after": " I saved the empty tray for next time."
+      }
+    ],
+    "why": "Distributing every packet leaves open whether some borrowers received none."
+  },
+  {
+    "key": "c08",
+    "language": "en",
+    "skill": "corrected location in heading",
+    "claim": "The survey team logged two new dust streaks.",
+    "context": "Loambridge Observatory / West dome survey",
+    "yes": [
+      {
+        "before": "I wrote up both domes on one sheet. ",
+        "quote": "In the west dome at Loambridge Observatory the survey team logged two new dust streaks.",
+        "after": " I checked the dome names against the sketches and they match."
+      }
+    ],
+    "no": [
+      {
+        "before": "I wrote up both domes on one sheet. ",
+        "quote": "In the west dome at Loambridge Observatory the survey team logged two new dust streaks.",
+        "after": " I checked the dome names against the sketches and found I’d swapped east and west throughout this sheet."
+      }
+    ],
+    "why": "The later correction withdraws the location needed for the west dome heading while leaving the count intact."
+  },
+  {
+    "key": "c09",
+    "language": "pt-BR",
+    "skill": "authorship of a component",
+    "claim": "O painel recebeu três camadas de cera.",
+    "context": "Ateliê Pipa de Barro / Mostra de inverno de 2031 / Obras de Lia Nobre",
+    "yes": [
+      {
+        "before": "Guardei a etiqueta da parede. ",
+        "quote": "Na mostra de inverno de 2031 do Ateliê Pipa de Barro, o conjunto F6 reunia um painel de Lia Nobre e uma moldura de Tom Veiga.",
+        "after": ""
+      },
+      {
+        "before": "Anotações da bancada. ",
+        "quote": "No conjunto F6, passei três camadas de cera no painel e deixei a moldura ao natural.",
+        "after": " Usei um pano de algodão."
+      }
+    ],
+    "no": [
+      {
+        "before": "Guardei a etiqueta da parede. ",
+        "quote": "Na mostra de inverno de 2031 do Ateliê Pipa de Barro, o conjunto F6 reunia um painel de Tom Veiga e uma moldura de Lia Nobre.",
+        "after": ""
+      },
+      {
+        "before": "Anotações da bancada. ",
+        "quote": "No conjunto F6, passei três camadas de cera no painel e deixei a moldura ao natural.",
+        "after": " Usei um pano de algodão."
+      }
+    ],
+    "why": "Only the panel received wax. Credit for the frame alone does not make the panel a work by Lia."
+  },
+  {
+    "key": "c10",
+    "language": "pt-BR",
+    "skill": "distribution across sessions",
+    "claim": "Todas as duplas do mutirão montaram pelo menos uma caixa de sementes à tarde.",
+    "context": "Mutirão da Praça do Catavento / Oficina da tarde",
+    "yes": [
+      {
+        "before": "Fiz a conta na volta para casa. ",
+        "quote": "No mutirão da Praça do Catavento, cada dupla montou uma caixa de sementes em cada uma das duas oficinas, a da manhã e a da tarde.",
+        "after": " Sobrou bastante barbante."
+      }
+    ],
+    "no": [
+      {
+        "before": "Fiz a conta na volta para casa. ",
+        "quote": "No mutirão da Praça do Catavento, cada dupla montou uma caixa de sementes em uma das duas oficinas, a da manhã ou a da tarde.",
+        "after": " Sobrou bastante barbante."
+      }
+    ],
+    "why": "A box in each session guarantees afternoon participation for every pair. A box in either session does not."
+  },
+  {
+    "key": "c11",
+    "language": "pt-BR",
+    "skill": "borrower identity",
+    "claim": "O projetor ficou quatro dias no cineclube.",
+    "context": "Cineclube Rolo de Lua / Equipamentos que o clube pegou emprestados",
+    "yes": [
+      {
+        "before": "Achei a via amarela no bolso da mochila. ",
+        "quote": "O Cineclube Rolo de Lua pegou um projetor emprestado do Salão Janela Azul. O empréstimo ficou registrado na ficha 62.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Na ficha 62, anotei que o aparelho ficou quatro dias na sede de quem o pegou emprestado.",
+        "after": " O estojo voltou sem a alça."
+      }
+    ],
+    "no": [
+      {
+        "before": "Achei a via amarela no bolso da mochila. ",
+        "quote": "O Cineclube Rolo de Lua emprestou um projetor ao Salão Janela Azul. O empréstimo ficou registrado na ficha 62.",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "Na ficha 62, anotei que o aparelho ficou quatro dias na sede de quem o pegou emprestado.",
+        "after": " O estojo voltou sem a alça."
+      }
+    ],
+    "why": "The four days were at the borrower’s premises. In the outgoing loan that location is the hall."
+  },
+  {
+    "key": "c12",
+    "language": "pt-BR",
+    "skill": "capacity versus serving size",
+    "claim": "Foram servidos 12 litros de caldo de milho.",
+    "context": "Festa do Pátio Listrado / Barraca de caldo",
+    "yes": [
+      {
+        "before": "Fechei a conta da barraca de caldo. ",
+        "quote": "Na barraca de caldo da Festa do Pátio Listrado, servimos ao todo 48 copos com 250 ml de caldo de milho em cada um.",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "Fechei a conta da barraca de caldo. ",
+        "quote": "Na barraca de caldo da Festa do Pátio Listrado, servimos ao todo 48 copos de caldo de milho, cada copo com capacidade para 250 ml.",
+        "after": ""
+      }
+    ],
+    "why": "Forty-eight servings of 250 ml total 12 litres. Cup capacity alone leaves the amount poured unknown."
+  },
+  {
+    "key": "c13",
+    "language": "ja",
+    "skill": "programme order",
+    "claim": "『星の井戸』は二人で朗読した。",
+    "context": "紙灯り文庫／冬の朗読会／休憩後の演目",
+    "yes": [
+      {
+        "before": "手帳に当日の順番を書き写しておいた。",
+        "quote": "紙灯り文庫の冬の朗読会で、休憩後に最初に読んだのは『星の井戸』で、次が『砂の橋』だった。",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "紙灯り文庫の冬の朗読会では、休憩を挟んでからの一作目を二人で朗読し、二作目は一人で読んだ。",
+        "after": "マイクは一本で足りた。"
+      }
+    ],
+    "no": [
+      {
+        "before": "手帳に当日の順番を書き写しておいた。",
+        "quote": "紙灯り文庫の冬の朗読会で、休憩後に最初に読んだのは『砂の橋』で、次が『星の井戸』だった。",
+        "after": ""
+      },
+      {
+        "before": "",
+        "quote": "紙灯り文庫の冬の朗読会では、休憩を挟んでからの一作目を二人で朗読し、二作目は一人で読んだ。",
+        "after": "マイクは一本で足りた。"
+      }
+    ],
+    "why": "The first piece after the break had two readers. The programme determines which title occupied that slot."
+  },
+  {
+    "key": "c14",
+    "language": "ja",
+    "skill": "recipient group",
+    "claim": "十二個すべてに梅干しを一つずつ入れた。",
+    "context": "風笛食堂／展示会のスタッフ用弁当",
+    "yes": [
+      {
+        "before": "配達の帰りに献立を手帳に残した。",
+        "quote": "風笛食堂から展示会に届けた弁当は、スタッフ用と出展者用が十二個ずつ。先に詰めたスタッフ用にだけ、一箱に一つずつ梅干しを入れた。",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "配達の帰りに献立を手帳に残した。",
+        "quote": "風笛食堂から展示会に届けた弁当は、スタッフ用と出展者用が十二個ずつ。スタッフ用の後に詰めた出展者用にだけ、一箱に一つずつ梅干しを入れた。",
+        "after": ""
+      }
+    ],
+    "why": "Both groups received twelve boxes. Only the staff allocation supports the heading when it is the one that got the plums."
+  },
+  {
+    "key": "c15",
+    "language": "ja",
+    "skill": "quantity per container",
+    "claim": "各班に釉薬を合計600ミリリットルずつ配った。",
+    "context": "露草陶房／春の絵付け教室／材料の配布",
+    "yes": [
+      {
+        "before": "片付けの前に配布数を控えた。",
+        "quote": "露草陶房の春の絵付け教室では、釉薬は青い印の瓶だけを使い、各班に四本ずつ配った。",
+        "after": ""
+      },
+      {
+        "before": "小分けの記録。",
+        "quote": "露草陶房の春の絵付け教室に用意した青い印の瓶には、一本につき150ミリリットルの釉薬を入れた。",
+        "after": "二本ずつ紙で包んだ。"
+      }
+    ],
+    "no": [
+      {
+        "before": "片付けの前に配布数を控えた。",
+        "quote": "露草陶房の春の絵付け教室では、釉薬は青い印の瓶だけを使い、各班に四本ずつ配った。",
+        "after": ""
+      },
+      {
+        "before": "小分けの記録。",
+        "quote": "露草陶房の春の絵付け教室に用意した青い印の瓶には、二本合わせて150ミリリットルの釉薬を入れた。",
+        "after": "二本ずつ紙で包んだ。"
+      }
+    ],
+    "why": "Four bottles at 150 ml each make 600 ml per group. The same amount for two bottles gives half as much."
+  },
+  {
+    "key": "c16",
+    "language": "ja",
+    "skill": "scope of only",
+    "claim": "舞台に立った衣装係は二人だけだった。",
+    "context": "小舟劇団／初日の昼公演／衣装係の出演",
+    "yes": [
+      {
+        "before": "楽屋で撮った写真の裏に書いたメモ。",
+        "quote": "小舟劇団の初日の昼公演で舞台に立った衣装係は二人だけだった。二人とも最後の場面で花を渡す役だった。",
+        "after": ""
+      }
+    ],
+    "no": [
+      {
+        "before": "楽屋で撮った写真の裏に書いたメモ。",
+        "quote": "小舟劇団の初日の昼公演で舞台に立った衣装係のうち、最後の場面で花を渡す役だったのは二人だけだった。",
+        "after": ""
+      }
+    ],
+    "why": "Limiting the flower role to two costume staff leaves open whether others appeared in different roles."
+  }
+]

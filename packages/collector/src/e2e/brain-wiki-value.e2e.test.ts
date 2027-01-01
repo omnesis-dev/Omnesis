@@ -251,7 +251,17 @@ it("enforces the actual wiki draft verdict before entailment, retains the candid
       .get(),
   ).toEqual({ status: "proposed" });
   expect(bench.entailmentCalls.some((entry) => entry.claim === rejected)).toBe(false);
-  expect(bench.entailmentCalls.some((entry) => entry.claim === accepted)).toBe(true);
+  const decision = bench.entailmentCalls.find((entry) => entry.claim === accepted)!;
+  expect(decision.assessment).toBe("contextual_segments");
+  const segments: string[] = JSON.parse(decision.answer).contentInContext.evidenceSegments;
+  expect(new Set(segments).size).toBe(2);
+  expect(
+    bench.sql
+      .prepare(
+        "SELECT verification FROM knowledge_claims WHERE node_id='workshop-route' AND id='access'",
+      )
+      .get(),
+  ).toEqual({ verification: "verified" });
   const rows = bench.sql
     .prepare(
       "SELECT verdict,enforced,score,threshold FROM cognition_decisions WHERE record_id='workshop-list' AND purpose='record-check'",

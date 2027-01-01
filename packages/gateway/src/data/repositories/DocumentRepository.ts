@@ -9,7 +9,10 @@ import {
   type SnapshotParamsBinding,
 } from "../../absence/snapshot-binding.js";
 import { assertImportWindowAuthority } from "../../absence/import-window.js";
-import { isKnowledgeDocumentReadable } from "../../brain/knowledge/retrieval-fence.js";
+import {
+  isKnowledgeDocumentReadable,
+  knowledgeDocumentsReadable,
+} from "../../brain/knowledge/retrieval-fence.js";
 import { readActiveStorageTrimCutoff } from "../../storage/trim-job-authority.js";
 import { isBeforeRetentionCutoff } from "../../storage/retention-policy.js";
 import {
@@ -2042,11 +2045,13 @@ export function listDocumentsByIds(db: Db, ids: string[]): ListedDocumentRow[] {
           content_hash: string;
           metadata: string;
           source_created_at: string;
+          source_updated_at: string | null;
           updated_at: string;
         }
       >(
         `SELECT id, source_id, title, content, content_hash, metadata,
-                source_created_at, updated_at
+                source_created_at, updated_at,
+                CASE WHEN octet_length(source_updated_at) <= 64 THEN source_updated_at END AS source_updated_at
          FROM documents WHERE id IN (${placeholders})`,
       )
       .all(...chunk);
@@ -2060,6 +2065,7 @@ export function listDocumentsByIds(db: Db, ids: string[]): ListedDocumentRow[] {
         contentHash: row.content_hash,
         metadata: row.metadata,
         sourceCreatedAt: row.source_created_at,
+        ...(row.source_updated_at ? { sourceUpdatedAt: row.source_updated_at } : {}),
         updatedAt: row.updated_at,
       });
     }
@@ -2142,8 +2148,12 @@ export function getDocumentTitlesAndSources(
         `SELECT id, title, source_id, source_created_at FROM documents WHERE id IN (${placeholders})`,
       )
       .all(...chunk);
-    for (const row of rows) {
-      if (isKnowledgeDocumentReadable(db, row.id, row.source_id))
+    const visible = knowledgeDocumentsReadable(
+      db,
+      rows.map((row) => ({ documentId: row.id, sourceId: row.source_id })),
+    );
+    for (const [index, row] of rows.entries()) {
+      if (visible[index])
         out.set(row.id, {
           title: row.title,
           sourceId: row.source_id,

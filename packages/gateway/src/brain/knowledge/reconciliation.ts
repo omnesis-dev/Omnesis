@@ -17,6 +17,24 @@ export interface KnowledgeReconciliationReceipt {
   temporalDocuments?: TemporalDocumentReceipt;
 }
 
+// Keep strict paging independent from transient routing work. Query the
+// known counters by primary key, even when other versions added their own.
+const libraryCollections = [
+  "loop",
+  "observation",
+  "doc_annotation",
+  "person_annotation",
+  "wiki",
+  "wiki_scope",
+  "temporal",
+] as const satisfies readonly KnowledgeCollection[];
+
+export function revisionRowsSql(scope: "library" | "owner") {
+  const names = scope === "library" ? libraryCollections : [...libraryCollections, "owner_routes"];
+  return `SELECT collection,revision FROM knowledge_reconciliation_revisions
+          WHERE collection IN ('${names.join("','")}') ORDER BY collection`;
+}
+
 /** Monotone even across deletion/recreation, including writes outside maintenance. */
 export function installKnowledgeReconciliationTriggers(db: Database.Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS knowledge_reconciliation_revisions (
@@ -45,15 +63,8 @@ export function installKnowledgeReconciliationTriggers(db: Database.Database): v
     ["temporal", "temporal_annotation_projections"],
     ["temporal", "temporal_annotation_evidence"],
   ];
-  for (const collection of [
-    "loop",
-    "observation",
-    "doc_annotation",
-    "person_annotation",
-    "wiki",
-    "wiki_scope",
-    "temporal",
-  ])
+  // A pre-routing backup may not contain the additional clock.
+  for (const collection of [...libraryCollections, "owner_routes"])
     db.prepare(
       "INSERT OR IGNORE INTO knowledge_reconciliation_revisions(collection) VALUES(?)",
     ).run(collection);

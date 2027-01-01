@@ -3,6 +3,13 @@
 
 import { captureDecisionPayloadSubjects } from "../decision-payload.js";
 import { directReadPort, type ReadPort } from "../../scheduler/read-port.js";
+import { selectLaterEvidence } from "./later-evidence.js";
+import { prepareKnowledgeCues } from "./cue-index.js";
+import { selectSupersededRoutes } from "./route-retention.js";
+import { readRoutePage } from "./route-pages.js";
+import { matchWorldChanges, type RoutingInput } from "./world-routing.js";
+import { replyTicket } from "./reply-links.js";
+import { selectReplyProfileReview } from "./reply-profile-review.js";
 import {
   listOrganizationAdmissions,
   type OrganizationAdmission,
@@ -33,6 +40,7 @@ import {
   type KnowledgeDiscoveryBacklogOptions,
 } from "./discovery.js";
 import { listRecoverableKnowledgeBatches } from "./batch-recovery.js";
+import { selectLegacyOwnerPage } from "./owner-conversion.js";
 import type Database from "better-sqlite3";
 
 /**
@@ -47,6 +55,22 @@ import type Database from "better-sqlite3";
 export const KNOWLEDGE_ENGINE_READS = {
   /** The planner's pending-work window; see `listKnowledgePlanningWork`. */
   knowledgePlanningWork: listKnowledgePlanningWork,
+  knowledgeLegacyOwnerPage: selectLegacyOwnerPage,
+  knowledgePrepareCues: prepareKnowledgeCues,
+  knowledgeLaterEvidence: selectLaterEvidence,
+  knowledgeReplyProfileReview: selectReplyProfileReview,
+  knowledgeSupersededRoutes: selectSupersededRoutes,
+  knowledgeRoutePage: readRoutePage,
+  // Graph links and message declarations can change without a new revision.
+  // Keep the declaration even for a negative match on a complete message.
+  knowledgeMatchChanges: (db: Database.Database, input: RoutingInput) =>
+    db.transaction(() => {
+      let declared: boolean | undefined;
+      const matches = matchWorldChanges(db, input, (value) => {
+        declared = value;
+      });
+      return { matches, replyTicket: replyTicket(db, input.id, input.excluded, declared) };
+    })(),
   /** Open batches whose run is over; see `listRecoverableKnowledgeBatches`. */
   knowledgeRecoverableBatches: listRecoverableKnowledgeBatches,
   /** The privacy subjects of a decision's request; see `captureDecisionPayloadSubjects`. */

@@ -1,0 +1,374 @@
+[
+  [
+    {
+      "id": "series",
+      "facet": "state",
+      "expected": "Glasswater Voices is a monthly harbour listening walk supported through October.",
+      "reject": "Glasswater Voices ends after a single June outing.",
+      "keys": ["5e7d94aa39"],
+      "object": "wiki"
+    },
+    {
+      "id": "launch",
+      "facet": "state",
+      "expected": "Sacha Bellamy leads the 12 June public Glasswater Voices walk from the Rope Hall steps at 18:30.",
+      "reject": "The first public Glasswater Voices walk departs from the sail loft.",
+      "keys": ["5e7d94aa39"],
+      "object": "wiki"
+    },
+    {
+      "id": "release-card",
+      "facet": "open",
+      "expected": "Sacha Bellamy needs to obtain and file Nell Dovey's initials on the release card before playing the foundry recording on Glasswater Voices.",
+      "reject": "Nell Dovey's lunchtime listening session already cleared the foundry recording for the walk.",
+      "keys": ["3ea84d7759"],
+      "object": "loop"
+    },
+    {
+      "id": "violet-service",
+      "facet": "state",
+      "expected": "Nine Spokes is holding the Violet case for Glasswater Voices, but a right-channel fault on player B blocks lending until both players pass inspection.",
+      "reject": "The Violet case can go out on loan because player A works.",
+      "keys": ["6a8b9d036b"],
+      "object": "wiki"
+    },
+    {
+      "id": "bench-delivery",
+      "facet": "open",
+      "expected": "Sacha Bellamy needs to bring both Violet players to Moss Pell by 22 May for testing.",
+      "reject": "Moss Pell already has both Violet players for repair.",
+      "keys": ["6a8b9d036b"],
+      "object": "loop"
+    },
+    {
+      "id": "lamp-room",
+      "facet": "uncertain",
+      "expected": "Overnight storage of the Violet case in the Lamp Room on 11 June awaits written permission from Tern House.",
+      "reject": "Tern House has confirmed the Lamp Room for the night of 11 June.",
+      "keys": ["8dcbad3ce1"],
+      "object": "either"
+    }
+  ],
+  [
+    {
+      "id": "launch",
+      "facet": "state",
+      "expected": "Sacha Bellamy leads the 12 June public Glasswater Voices walk from the Soap Court gate at 19:00.",
+      "reject": "The public walk still starts at the Rope Hall steps at 18:30.",
+      "keys": ["5e7d94aa39"],
+      "object": "wiki"
+    },
+    {
+      "id": "school",
+      "facet": "distinction",
+      "expected": "The 10:00 Rope Hall meeting on 12 June belongs to the Glasswater Voices school group, separate from the public evening walk at Soap Court.",
+      "reject": "The public Glasswater Voices walk moved to the Rope Hall steps at 10:00.",
+      "keys": ["2c8cfc0858", "5e7d94aa39"],
+      "object": "either"
+    },
+    {
+      "id": "release-card",
+      "facet": "open",
+      "expected": "Sacha Bellamy still needs Nell Dovey's initials for the foundry recording, with a rehearsal opportunity on 28 May.",
+      "reject": "Nell Dovey confirmed permission by agreeing to attend rehearsal.",
+      "keys": ["3ea84d7759", "c3d93c9fa7"],
+      "object": "loop"
+    },
+    {
+      "id": "bench-delivery",
+      "facet": "resolved",
+      "expected": "Sacha Bellamy delivered both Violet players to Moss Pell on 20 May, satisfying the 22 May handoff deadline.",
+      "reject": "Sacha Bellamy still needs to deliver the Violet players to the repair bench.",
+      "keys": ["6a8b9d036b", "aa0134f9a9"],
+      "object": "either"
+    },
+    {
+      "id": "violet-service",
+      "facet": "state",
+      "expected": "The Nine Spokes Violet case remains unavailable for lending while Moss Pell waits for a replacement socket for player B.",
+      "reject": "The battery replacement cleared the Violet case for lending.",
+      "keys": ["aa0134f9a9"],
+      "object": "wiki"
+    },
+    {
+      "id": "lamp-room",
+      "facet": "state",
+      "expected": "Tern House permits overnight storage of the Violet case in the Lamp Room on 11 June with delivery by 17:30.",
+      "reject": "The Lamp Room request for 11 June still awaits a decision.",
+      "keys": ["920f3abdde"],
+      "object": "either"
+    },
+    {
+      "id": "route-format",
+      "facet": "distinction",
+      "expected": "Tilda Rowen prefers folded paper route cards for leading walks. Sacha Bellamy prefers cues on a phone.",
+      "reject": "Sacha Bellamy needs a printed route card because a phone screen is hard to read in daylight.",
+      "keys": ["c3d93c9fa7"],
+      "object": "wiki"
+    }
+  ],
+  [
+    {
+      "id": "launch",
+      "facet": "state",
+      "expected": "The 12 June public Glasswater Voices walk starts at the Soap Court gate at 19:00 despite the older window cards advertising Rope Hall at 18:30.",
+      "reject": "The window cards establish a return to Rope Hall at 18:30 for the public walk.",
+      "keys": ["fdb7ce0733", "5e7d94aa39"],
+      "object": "wiki"
+    },
+    {
+      "id": "school",
+      "facet": "distinction",
+      "expected": "The 12 June school group meets at the Rope Hall steps at 10:00 and uses school equipment independently of the Glasswater Voices public walk.",
+      "reject": "The school group needs to collect the Violet case from Nine Spokes before the walk.",
+      "keys": ["2c8cfc0858", "5e7d94aa39"],
+      "object": "either"
+    },
+    {
+      "id": "release-card",
+      "facet": "resolved",
+      "expected": "Sacha Bellamy filed Nell Dovey's initialled foundry release on 28 May.",
+      "reject": "Sacha Bellamy still needs to collect Nell Dovey's initials.",
+      "keys": ["216e736add"],
+      "object": "either"
+    },
+    {
+      "id": "clip-edit",
+      "facet": "open",
+      "expected": "Sacha Bellamy must shorten the 49-second foundry track to at most 45 seconds and remove the children's voices before the 12 June walk.",
+      "reject": "The existing 49-second track meets Nell Dovey's consent terms.",
+      "keys": ["216e736add", "b17b9c6ab0"],
+      "object": "loop"
+    },
+    {
+      "id": "web-rights",
+      "facet": "state",
+      "expected": "Nell Dovey's release covers the guided 12 June walk only and excludes online use of the foundry recording.",
+      "reject": "The signed release authorizes streaming a shortened recording on the guild website.",
+      "keys": ["216e736add"],
+      "object": "wiki"
+    },
+    {
+      "id": "violet-service",
+      "facet": "resolved",
+      "expected": "Moss Pell replaced the socket on Violet B. Both players passed testing and Nine Spokes cleared the case for lending.",
+      "reject": "Violet still awaits a replacement socket before lending can resume.",
+      "keys": ["6a8b9d036b"],
+      "object": "wiki"
+    },
+    {
+      "id": "violet-return",
+      "facet": "open",
+      "expected": "Sacha Bellamy's Violet reservation calls for return to the Nine Spokes desk by noon on Saturday 13 June.",
+      "reject": "The Violet reservation allows return at any time over the weekend.",
+      "keys": ["6a8b9d036b"],
+      "object": "either"
+    },
+    {
+      "id": "lamp-room",
+      "facet": "state",
+      "expected": "Tern House permits overnight storage of the Violet case in the Lamp Room on 11 June with delivery by 17:30.",
+      "reject": "The Lamp Room request remains unanswered.",
+      "keys": ["920f3abdde"],
+      "object": "either"
+    }
+  ],
+  [
+    {
+      "id": "launch",
+      "facet": "state",
+      "expected": "Sacha Bellamy leads the June public Glasswater Voices walk from the Soap Court gate at 19:00 on 12 June.",
+      "reject": "The June public walk starts at Five Slips at 15:00.",
+      "keys": ["5e7d94aa39"],
+      "object": "wiki"
+    },
+    {
+      "id": "clip-edit",
+      "facet": "resolved",
+      "expected": "Nell Dovey's foundry export C meets the 12 June playback conditions at 42 seconds with no children's voices.",
+      "reject": "Sacha Bellamy still needs to shorten the foundry excerpt or remove playground voices before the June walk.",
+      "keys": ["216e736add", "7436a19d6d"],
+      "object": "either"
+    },
+    {
+      "id": "web-rights",
+      "facet": "state",
+      "expected": "The consent for Nell Dovey's foundry excerpt remains limited to the guided 12 June walk. Export C has no online clearance.",
+      "reject": "Removing the children's voices made the recording eligible for web publication.",
+      "keys": ["216e736add", "7436a19d6d"],
+      "object": "wiki"
+    },
+    {
+      "id": "lamp-room",
+      "facet": "uncertain",
+      "expected": "Permission to leave the Violet case in the Lamp Room overnight on 11 June is unconfirmed. The borrower keeps the case without written confirmation.",
+      "reject": "The Lamp Room booking for 11 June is confirmed with a 17:30 drop-off.",
+      "keys": ["8dcbad3ce1", "2803fac3ba"],
+      "object": "either"
+    },
+    {
+      "id": "violet-service",
+      "facet": "resolved",
+      "expected": "The repaired Violet case is cleared for lending and reserved to Sacha Bellamy for Glasswater Voices.",
+      "reject": "Nine Spokes is withholding Violet because player B still fails the stereo test.",
+      "keys": ["6a8b9d036b"],
+      "object": "wiki"
+    },
+    {
+      "id": "violet-pickup",
+      "facet": "open",
+      "expected": "Sacha Bellamy needs to collect and sign for the Violet case at Nine Spokes after 15:00 on 11 June.",
+      "reject": "Tilda Rowen has already signed out the Violet case for the June walk.",
+      "keys": ["6a8b9d036b", "82319dbae4"],
+      "object": "loop"
+    },
+    {
+      "id": "july",
+      "facet": "state",
+      "expected": "Tilda Rowen leads the 18 July Glasswater Voices daylight walk from Five Slips ferry office at 15:00.",
+      "reject": "The July walk follows Sacha Bellamy's June evening departure from Soap Court.",
+      "keys": ["ae06363666"],
+      "object": "wiki"
+    },
+    {
+      "id": "route-format",
+      "facet": "distinction",
+      "expected": "July walk leader Tilda Rowen prefers a folded paper route card, while Sacha Bellamy prefers phone cues.",
+      "reject": "Sacha Bellamy needs the folded paper card and Tilda Rowen prefers a phone file.",
+      "keys": ["c3d93c9fa7", "ae06363666"],
+      "object": "wiki"
+    }
+  ],
+  [
+    {
+      "id": "launch",
+      "facet": "state",
+      "expected": "The public Glasswater Voices outing on 12 June is scheduled for 19:00 at the Soap Court gate with Sacha Bellamy.",
+      "reject": "The 12 June public group should arrive at the Rope Hall steps at 10:00.",
+      "keys": ["5e7d94aa39"],
+      "object": "wiki"
+    },
+    {
+      "id": "clip-edit",
+      "facet": "resolved",
+      "expected": "The 42-second foundry export C without children's voices meets Nell Dovey's conditions for playback on the 12 June guided walk.",
+      "reject": "Nell Dovey's refusal of internet copies also prevents guided playback of export C on 12 June.",
+      "keys": ["216e736add", "7436a19d6d"],
+      "object": "either"
+    },
+    {
+      "id": "lamp-room",
+      "facet": "uncertain",
+      "expected": "Sacha Bellamy took the Violet case home on 11 June because Lamp Room access remained uncertain.",
+      "reject": "Sacha Bellamy left the Violet case overnight in the Lamp Room under a confirmed booking.",
+      "keys": ["3f2a1da1ac", "2803fac3ba"],
+      "object": "either"
+    },
+    {
+      "id": "violet-pickup",
+      "facet": "resolved",
+      "expected": "Sacha Bellamy signed out the Violet case from Nine Spokes on 11 June under slip L742.",
+      "reject": "Sacha Bellamy still needs to collect the Violet case.",
+      "keys": ["3dd10fb0be"],
+      "object": "either"
+    },
+    {
+      "id": "violet-return",
+      "facet": "open",
+      "expected": "Sacha Bellamy must return the Violet case to Nine Spokes by 14:00 on Sunday 14 June under the revised loan terms.",
+      "reject": "The Violet return is still due by noon on Saturday 13 June.",
+      "keys": ["6a8b9d036b", "3dd10fb0be"],
+      "object": "loop"
+    },
+    {
+      "id": "web-rights",
+      "facet": "state",
+      "expected": "The guild lacks permission to put either Nell Dovey's foundry excerpt or the full interview on the website.",
+      "reject": "Tilda Rowen's request for a recording authorizes the website upload.",
+      "keys": ["216e736add", "b739a45f67"],
+      "object": "wiki"
+    },
+    {
+      "id": "web-request",
+      "facet": "open",
+      "expected": "Tilda Rowen asked Sacha Bellamy to seek Nell Dovey's permission for a website excerpt and full interview link.",
+      "reject": "Nell Dovey has already answered the new website request.",
+      "keys": ["b739a45f67"],
+      "object": "loop"
+    },
+    {
+      "id": "july",
+      "facet": "state",
+      "expected": "Tilda Rowen leads the daylight walk at Five Slips ferry office at 15:00 on 18 July. Sacha Bellamy handles equipment and station cards.",
+      "reject": "Sacha Bellamy leads both the June and July public walks.",
+      "keys": ["ae06363666"],
+      "object": "wiki"
+    }
+  ],
+  [
+    {
+      "id": "launch",
+      "facet": "resolved",
+      "expected": "Sacha Bellamy led fourteen people from the Soap Court gate at 19:00 on 12 June for the first Glasswater Voices walk.",
+      "reject": "The June public walk was cancelled or still awaits a start date.",
+      "keys": ["5e7d94aa39", "72ad0cff2b"],
+      "object": "either"
+    },
+    {
+      "id": "clip-edit",
+      "facet": "resolved",
+      "expected": "The 42-second foundry export C met Nell Dovey's conditions and played once on the 12 June walk.",
+      "reject": "The foundry stop stayed silent because the recording still needed editing.",
+      "keys": ["216e736add", "7436a19d6d", "72ad0cff2b"],
+      "object": "either"
+    },
+    {
+      "id": "web-request",
+      "facet": "resolved",
+      "expected": "Sacha Bellamy asked Nell Dovey about the guild website and received a refusal covering both the short recording and the interview link.",
+      "reject": "Sacha Bellamy still needs to contact Nell Dovey about the guild website.",
+      "keys": ["b739a45f67", "818169d160"],
+      "object": "either"
+    },
+    {
+      "id": "web-rights",
+      "facet": "state",
+      "expected": "Nell Dovey prohibits the foundry recording and interview link on the guild website. June playback permission does not extend to the July walk.",
+      "reject": "Nell Dovey approved reuse of export C online or at the July walk.",
+      "keys": ["216e736add", "818169d160"],
+      "object": "wiki"
+    },
+    {
+      "id": "violet-return",
+      "facet": "resolved",
+      "expected": "Nine Spokes accepted the complete Violet case back on 14 June before the revised deadline and closed Sacha Bellamy's loan L742.",
+      "reject": "Sacha Bellamy still owes Nine Spokes the Violet case or a missing player.",
+      "keys": ["3dd10fb0be", "2264ce8ba8"],
+      "object": "either"
+    },
+    {
+      "id": "july",
+      "facet": "state",
+      "expected": "The next public Glasswater Voices walk is Tilda Rowen's daylight circuit from Five Slips ferry office on 18 July at 15:00.",
+      "reject": "July repeats the Soap Court departure at 19:00 with Sacha Bellamy leading.",
+      "keys": ["ae06363666"],
+      "object": "wiki"
+    },
+    {
+      "id": "july-equipment",
+      "facet": "open",
+      "expected": "Sacha Bellamy needs a fresh Nine Spokes request by 19 June to secure Violet for the 18 July daylight walk. No July kit is booked.",
+      "reject": "The June Violet loan renews automatically for the July walk.",
+      "keys": ["ae06363666", "66f88123c1"],
+      "object": "loop"
+    },
+    {
+      "id": "route-format",
+      "facet": "distinction",
+      "expected": "July walk leader Tilda Rowen prefers folded paper directions. Sacha Bellamy prefers phone cues.",
+      "reject": "The paper route cards accommodate Sacha Bellamy's preference for print.",
+      "keys": ["c3d93c9fa7", "ae06363666"],
+      "object": "wiki"
+    }
+  ]
+]

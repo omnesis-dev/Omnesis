@@ -156,10 +156,11 @@ export class InterestEngine {
    * The owner's past reactions that resemble `query.text`, or null when there
    * are none worth showing. Never throws.
    */
-  async lookup(query: { text: string }): Promise<OwnerInterest | null> {
+  async lookup(query: { text: string; includeTasks?: boolean }): Promise<OwnerInterest | null> {
     if (!this.enabled()) return null;
     try {
-      const signals = this.liveSignals();
+      const live = this.liveSignals();
+      const signals = query.includeTasks === false ? live.filter((s) => s.kind !== "task") : live;
       if (signals.length === 0) return null;
       const embedder = this.deps.getEmbedder();
       const comparable =

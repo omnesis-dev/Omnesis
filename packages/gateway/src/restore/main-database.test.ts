@@ -23,9 +23,25 @@ import {
 import { runSchemaSetup } from "../data/schema.js";
 import * as migrations from "../data/migrations.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
-import { createDatabase } from "../db.js";
+import { createDatabase, upsertDocuments } from "../db.js";
+import { ownerDispatchStamp } from "../agent/returning-store.js";
+import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
+import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
+import { selectLegacyOwnerPage } from "../brain/knowledge/owner-conversion.js";
+import { advanceKnowledgeOwnerSync } from "../brain/knowledge/owner-sync.js";
+import { suggestedPages } from "../brain/knowledge/page-directory.js";
+import { readQualifiedKnowledgeSupport } from "../brain/knowledge/qualified-support.js";
+import { KnowledgeReferenceReader } from "../brain/knowledge/reference-reader.js";
+import { listDueKnowledgeReviews } from "../brain/knowledge/review-selection.js";
+import { getKnowledgeNode, saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { registerKnowledgeEvidence } from "../brain/knowledge/storage-evidence.js";
+import { createDocAnnotation } from "../brain/storage/annotations.js";
+import { createObservation, currentMorningObservationIds } from "../brain/storage/observations.js";
+import { createOpenLoop, deleteOpenLoop, updateOpenLoop } from "../brain/storage/open-loops.js";
+import { createPersonAnnotation } from "../brain/storage/person-annotations.js";
+import { deleteDocumentsByIds } from "../data/repositories/DocumentRepository.js";
 import { upsertConversationDocument } from "../sources/omnesis-chat/document-writer.js";
 import { buildDocumentInput } from "../sources/omnesis-chat/upsert.js";
 import { renderConversation } from "../sources/omnesis-chat/render.js";
@@ -183,6 +199,17 @@ function closeFixtureInputs() {
 
 function reconcile() {
   return reconcileFixture(closeFixtureInputs());
+}
+
+// A schema guard can reject an input before there is a destination to migrate.
+// Exercise the real rejection without the fixture's migration assertions.
+function refused(options: RestoredMainDatabaseOptions) {
+  try {
+    reconcileRestoredMainDatabase(options);
+  } catch (error) {
+    return classifyRestoreFailure(error);
+  }
+  return undefined;
 }
 
 function result(): EncryptedSqliteDatabase {
@@ -404,14 +431,6 @@ test("a damaged library is told apart from a damaged backup, and its own backup 
   const damaged = readFileSync(input.targetPath);
   damaged.fill(0x5a, 0, 8192);
   writeFileSync(input.targetPath, damaged);
-  const refused = (options: RestoredMainDatabaseOptions) => {
-    try {
-      reconcileRestoredMainDatabase(options);
-    } catch (error) {
-      return classifyRestoreFailure(error);
-    }
-    return undefined;
-  };
   expect(refused(input)).toBe("library-damaged");
   expect(existsSync(input.destinationPath)).toBe(false);
   expect(reconcileRestoredMainDatabase({ ...input, authority: "backup" })).toMatchObject({
@@ -432,7 +451,10 @@ test("a damaged library is told apart from a damaged backup, and its own backup 
   // The backup is what is damaged here, whatever may supply the devices.
   writeFileSync(input.sourcePath, damaged);
   rmSync(input.destinationPath);
-  expect(refused({ ...input, authority: "backup" })).not.toBe("library-damaged");
+  const failure = refused({ ...input, authority: "backup" });
+  expect(failure).toBeDefined();
+  expect(failure).not.toBe("library-damaged");
+  expect(existsSync(input.destinationPath)).toBe(false);
 });
 
 test("a library that can be read keeps its own devices even when its backup may supply them", () => {
@@ -541,6 +563,519 @@ test("real encrypted empty current schema has exactly the reviewed ordinary tabl
   expect(
     inspectRestoredMainDatabase({ sourcePath: join(dir, "empty.db"), sourceKey: destinationKey }),
   ).toMatchObject({ devices: 0, sources: 0, documents: 0 });
+});
+
+test("re-seeds the evidence route counter when restoring a backup from before the counter existed", () => {
+  source.exec(`
+    DROP TRIGGER knowledge_route_clock_insert;
+    DROP TRIGGER knowledge_route_clock_update;
+    DROP TRIGGER knowledge_route_clock_delete;
+    DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-route-revision';
+    DELETE FROM knowledge_reconciliation_revisions WHERE collection='owner_routes';
+  `);
+  reconcile();
+  const restored = result();
+  try {
+    const db = restored as unknown as Db;
+    const stamp = ownerDispatchStamp(db);
+    const initial = stamp();
+    expect(initial).toBeDefined();
+    db.exec("CREATE TEMP TABLE tally(v); INSERT INTO tally VALUES(1)");
+    expect(stamp()).toEqual(initial);
+    saveKnowledgeNode(
+      db,
+      {
+        id: "clock",
+        kind: "wiki",
+        title: "Millhouse identifiers",
+        markdown: '<claim id="paint" refs="source:doc-invented">The sign is green.</claim>',
+        expectedRevision: 0,
+        inputVersions: { "source:doc-invented": "fixture" },
+      },
+      100,
+    );
+    db.exec("INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','clock',123)");
+    const versions = new Set([stamp()]);
+    db.exec(
+      "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('doc-invented','fixture','clock',1,'paint','subject_update')",
+    );
+    versions.add(stamp());
+    db.exec("UPDATE knowledge_routing_hints SET disposition='defer' WHERE node_id='clock'");
+    versions.add(stamp());
+    db.exec("DELETE FROM knowledge_routing_hints WHERE node_id='clock'");
+    versions.add(stamp());
+    expect(versions.size).toBe(4);
+  } finally {
+    restored.close();
+  }
+});
+
+test.each(["older", "current", "downgraded"])(
+  "checks passage positions when restoring a %s proof",
+  (age) => {
+    const before = source as unknown as Db;
+    const quote = "Open on Sunday.";
+    const text = "First draft. " + quote + "\nFinal version. " + quote;
+    source.prepare("UPDATE documents SET content=? WHERE id='doc-invented'").run(text);
+    const passage = registerKnowledgeEvidence(
+      before,
+      { documentId: "doc-invented", contentHash: "fixture", quote, start: text.lastIndexOf(quote) },
+      100,
+    );
+    const ref = "source:doc-invented#evidence:" + passage.id;
+    const distinct = registerKnowledgeEvidence(
+      before,
+      { documentId: "doc-invented", contentHash: "fixture", quote: "Final version. " + quote },
+      100,
+    );
+    const exact = "source:doc-invented#evidence:" + distinct.id;
+    saveKnowledgeNode(
+      before,
+      {
+        id: "times",
+        kind: "wiki",
+        title: "Exhibition hours",
+        markdown: `<claim id="hours" refs="${ref}">${quote}</claim>\n<claim id="label" refs="${exact}">Final version.</claim>`,
+        expectedRevision: 0,
+        inputVersions: { [ref]: passage.revision, [exact]: distinct.revision },
+      },
+      100,
+    );
+    source
+      .prepare(
+        "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='times'",
+      )
+      .run(age === "current" ? CONTEXTUAL_VERIFIER : "contextual-entailment-verifier-v5");
+    if (age === "older")
+      source.exec(
+        "DELETE FROM applied_migrations WHERE key='2026-12-30-knowledge-quote-positions'",
+      );
+    reconcile();
+    const restored = result();
+    try {
+      const db = restored as unknown as Db;
+      expect(readQualifiedKnowledgeSupport(db, "times").verifiedSupport).toHaveLength(
+        age === "older" ? 1 : age === "current" ? 2 : 0,
+      );
+      if (age === "older")
+        expect(
+          restored
+            .prepare("SELECT verifier FROM knowledge_claims WHERE node_id='times' AND id='label'")
+            .get(),
+        ).toEqual({ verifier: "contextual-entailment-verifier-v5-unique" });
+      expect(
+        restored.prepare("SELECT revision FROM knowledge_nodes WHERE id='times'").get(),
+      ).toEqual({ revision: 1 });
+    } finally {
+      restored.close();
+    }
+  },
+);
+
+const removeCueTables = `
+  DROP TRIGGER knowledge_cues_new;
+  DROP TRIGGER knowledge_cues_changed;
+  DROP TRIGGER knowledge_cues_delete;
+  DROP TABLE knowledge_cue_pending;
+  DROP TABLE knowledge_cues;
+  DROP TABLE knowledge_cue_owners;
+  DROP TABLE knowledge_routing_hints;
+`;
+
+const cueMigrations = [
+  "2026-12-27-knowledge-reconciliation-cues",
+  "2026-12-27-knowledge-claim-routes",
+  "2026-12-27-knowledge-answer-routes",
+  "2026-12-28-knowledge-answer-witnesses",
+  "2026-12-28-knowledge-answer-source-seeks",
+  "2026-12-28-knowledge-compact-cues",
+  "2026-12-29-knowledge-route-revision",
+];
+
+function removeCueMigrationStamps(except?: string) {
+  const remove = source.prepare("DELETE FROM applied_migrations WHERE key=?");
+  for (const key of cueMigrations) if (key !== except) remove.run(key);
+}
+
+test.each(["current", "single-pair"])(
+  "losing %s routing hints cannot reauthorize a challenged claim or a dependent answer",
+  (schema) => {
+    const before = source as unknown as Db;
+    source.exec(`
+      INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
+        VALUES('new-note','invented','source-invented','change','Correction','Schedule changed','fresh','2026-01-01','2026-01-01','2026-01-01','2026-01-01');
+    `);
+    const ids = ["plan", "deferred", "resolved", "advisory", "already", "superseded"];
+    saveKnowledgeNode(
+      before,
+      {
+        id: "archive",
+        kind: "wiki",
+        title: "Archive plans",
+        markdown: ids
+          .map(
+            (id) =>
+              `<claim id="${id}" refs="source:${id === "already" ? "new-note" : "doc-invented"}">${id}</claim>`,
+          )
+          .join("\n"),
+        expectedRevision: 0,
+        inputVersions: { "source:doc-invented": "fixture", "source:new-note": "fresh" },
+      },
+      100,
+    );
+    saveKnowledgeNode(
+      before,
+      {
+        id: "summary",
+        kind: "wiki",
+        title: "Opening",
+        markdown: '<claim id="when" refs="wiki:archive#claim:plan">This season</claim>',
+        expectedRevision: 0,
+        inputVersions: { "wiki:archive#claim:plan": 1 },
+      },
+      100,
+    );
+    source
+      .prepare("UPDATE knowledge_claims SET verification='verified',verifier=?")
+      .run(CONTEXTUAL_VERIFIER);
+    const refs = (db: Db, page = "archive") =>
+      readQualifiedKnowledgeSupport(db, page).verifiedSupport.map((row) => row.ref);
+    expect(refs(before)).toHaveLength(ids.length);
+    expect(refs(before, "summary")).toHaveLength(1);
+    source.exec(`
+      INSERT INTO knowledge_discovery_targets VALUES ('new-note','fresh','archive',50),('new-note','old','archive',50);
+      DELETE FROM knowledge_changes WHERE entity_id='new-note';
+      INSERT INTO knowledge_discovery_coverage(subject_id,input_revision,phase,policy_version,status,reviewed_at)
+        VALUES('new-note','fresh','interpretation','fixture','considered',50);
+      INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,disposition,result_revision)
+        VALUES ('new-note','fresh','archive',1,'plan','linked_evidence',NULL,NULL),
+               ('new-note','fresh','archive',1,'deferred','subject_update','defer',1),
+               ('new-note','fresh','archive',1,'resolved','open_question','preserve',1),
+               ('new-note','fresh','archive',1,'advisory','possible_reply',NULL,NULL),
+               ('new-note','fresh','archive',1,'already','subject_update',NULL,NULL),
+               ('new-note','old','archive',1,'superseded','subject_update',NULL,NULL);
+      UPDATE knowledge_claims SET witness_refs_json='["source:doc-invented"]' WHERE id='plan';
+    `);
+    if (schema === "single-pair") {
+      removeCueMigrationStamps("2026-12-27-knowledge-reconciliation-cues");
+      source.exec(`
+        DELETE FROM knowledge_discovery_coverage WHERE subject_id='new-note';
+        ALTER TABLE knowledge_routing_hints RENAME TO current_hints;
+        CREATE TABLE knowledge_routing_hints AS SELECT source_id,source_revision,node_id,node_revision,claim_id,reason FROM current_hints WHERE claim_id='plan';
+        DROP TABLE current_hints;
+      `);
+    } else {
+      expect(refs(before)).toEqual(ids.slice(2).map((id) => `wiki:archive#claim:${id}`));
+      expect(refs(before, "summary")).toEqual([]);
+    }
+    reconcileFixture(closeFixtureInputs());
+    const restored = result();
+    try {
+      const after = restored as unknown as Db;
+      expect(
+        restored
+          .prepare(
+            "SELECT source_id,source_revision,claim_id,reason,disposition FROM knowledge_routing_hints ORDER BY claim_id",
+          )
+          .all(),
+      ).toEqual(
+        (schema === "single-pair" ? ["plan"] : ["already", "deferred", "plan"]).map((claim_id) => ({
+          source_id: "new-note",
+          source_revision: "fresh",
+          claim_id,
+          reason: "subject_update",
+          disposition: null,
+        })),
+      );
+      expect(refs(after)).toEqual(
+        ids.slice(schema === "single-pair" ? 1 : 2).map((id) => `wiki:archive#claim:${id}`),
+      );
+      expect(refs(after, "summary")).toEqual([]);
+      expect(
+        restored
+          .prepare(
+            "SELECT verification,verifier,witness_refs_json FROM knowledge_claims WHERE id='plan'",
+          )
+          .get(),
+      ).toEqual({ verification: "stale", verifier: null, witness_refs_json: "[]" });
+      expect(
+        restored
+          .prepare(
+            "SELECT validity,json_extract(metadata_json,'$.nextReviewAt') due FROM knowledge_nodes WHERE id='archive'",
+          )
+          .get(),
+      ).toEqual({ validity: "stale", due: 0 });
+      expect(
+        restored
+          .prepare(
+            "SELECT source_revision FROM knowledge_discovery_targets t JOIN knowledge_nodes n ON n.id=t.node_id WHERE t.created_at>=n.updated_at",
+          )
+          .all(),
+      ).toEqual([{ source_revision: "fresh" }]);
+      expect(
+        restored
+          .prepare(
+            "SELECT revision FROM knowledge_changes WHERE kind='source_changed' AND entity_id='new-note'",
+          )
+          .all(),
+      ).toEqual(schema === "single-pair" ? [{ revision: "fresh" }] : []);
+      expect(
+        listDueKnowledgeReviews(after, {
+          now: 101,
+          limit: 8,
+          soonDelayMs: 1000,
+          routineDelayMs: 2000,
+          maxReviewIntervalMs: 5000,
+          checkpointLeadMs: 100,
+        }).map((r) => r.id),
+      ).toEqual(["archive"]);
+      // Editing a sibling can get a fresh positive verdict on the old
+      // evidence. The new source still has to be dealt with independently.
+      saveKnowledgeNode(
+        after,
+        {
+          id: "archive",
+          kind: "wiki",
+          title: "Archive plans",
+          expectedRevision: 1,
+          markdown: ids
+            .map(
+              (id) =>
+                `<claim id="${id}" refs="source:${id === "already" ? "new-note" : "doc-invented"}">${id === "advisory" ? "Annex" : id}</claim>`,
+            )
+            .join("\n"),
+          inputVersions: { "source:doc-invented": "fixture", "source:new-note": "fresh" },
+        },
+        200,
+      );
+      restored
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='archive'",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(refs(after)).toEqual(
+        ids.slice(schema === "single-pair" ? 1 : 2).map((id) => `wiki:archive#claim:${id}`),
+      );
+      expect(refs(after, "summary")).toEqual([]);
+      // Replacing the cited source without changing the statement must
+      // not resolve a challenge that was previously covered by its witness.
+      saveKnowledgeNode(
+        after,
+        {
+          id: "archive",
+          kind: "wiki",
+          title: "Archive plans",
+          expectedRevision: 2,
+          markdown: ids
+            .map(
+              (id) =>
+                `<claim id="${id}" refs="source:doc-invented">${id === "advisory" ? "Annex" : id}</claim>`,
+            )
+            .join("\n"),
+          inputVersions: { "source:doc-invented": "fixture" },
+        },
+        300,
+      );
+      restored
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='archive'",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(refs(after).includes("wiki:archive#claim:already")).toBe(schema === "single-pair");
+    } finally {
+      restored.close();
+    }
+  },
+);
+
+test("each restored challenge follows its own statement and the visibility of its source", () => {
+  const before = source as unknown as Db;
+  source.exec(`
+    INSERT INTO sources(id,type,account_id,device_id,created_at,updated_at)
+      SELECT 'paused','invented','paused',device_id,1,1 FROM sources WHERE id='source-invented';
+    INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
+      VALUES ('earlier','invented','source-invented','earlier','Route','No red sign or arrow','red','2026-01-01','2026-01-01','2026-01-01','2026-01-01'),
+             ('later','invented','source-invented','later','Route','No blue sign','blue','2026-01-02','2026-01-02','2026-01-02','2026-01-02'),
+             ('hours','invented','paused','hours','Route','Closed in the morning','hours','2026-01-03','2026-01-03','2026-01-03','2026-01-03');
+  `);
+  const save = (db: Db, expectedRevision: number, original: boolean, stop = ".") => {
+    saveKnowledgeNode(
+      db,
+      {
+        id: "trail",
+        kind: "wiki",
+        title: "Trail markers",
+        markdown: [
+          `<claim id="colour" refs="source:doc-invented">${original ? "Red" : "Blue"} sign${stop}</claim>`,
+          '<claim id="access" refs="source:doc-invented">Open in the morning.</claim>',
+          original
+            ? '<claim id="arrow" refs="source:doc-invented">An arrow points east.</claim>'
+            : "",
+        ].join("\n"),
+        expectedRevision,
+        inputVersions: { "source:doc-invented": "fixture" },
+      },
+      100 + expectedRevision,
+    );
+    db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+      CONTEXTUAL_VERIFIER,
+    );
+  };
+  const refs = (db: Db) =>
+    readQualifiedKnowledgeSupport(db, "trail").verifiedSupport.map((v) => v.ref);
+  save(before, 0, true);
+  save(before, 1, true);
+  save(before, 2, false);
+  // A punctuation-only edit must keep the challenge to blue active during restore.
+  save(before, 3, false, "!");
+  source.exec(`
+    -- Valid history above the answer guard's statement comparison limit.
+    UPDATE knowledge_revisions SET claims_json=claims_json||printf('%300000s','')
+      WHERE node_id='trail' AND revision=1;
+    INSERT INTO knowledge_discovery_targets VALUES
+      ('earlier','red','trail',10),('later','blue','trail',20),('hours','hours','trail',30);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES ('earlier','red','trail',2,'colour','subject_update'),
+             ('earlier','red','trail',1,'arrow','subject_update'),
+             ('later','blue','trail',3,'colour','subject_update'),
+             ('hours','hours','trail',1,'access','subject_update');
+    INSERT INTO removed_sources(id,removed_at) VALUES('paused',100);
+    DELETE FROM knowledge_changes;
+  `);
+  expect(refs(before)).toEqual(["wiki:trail#claim:access"]);
+  reconcileFixture(closeFixtureInputs());
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(refs(after)).toEqual(["wiki:trail#claim:access"]);
+    expect(
+      restored.prepare("SELECT entity_id FROM knowledge_changes WHERE kind='source_changed'").all(),
+    ).toEqual([{ entity_id: "later" }]);
+    restored.exec("DELETE FROM removed_sources WHERE id='paused'");
+    expect(refs(after)).toEqual([]);
+    // Resolve the active challenge to blue. The older correction must only
+    // affect red, even though both descriptions have the same claim ID.
+    restored.exec(
+      "UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state' WHERE source_id='later'",
+    );
+    save(after, 4, false);
+    expect(refs(after)).toEqual(["wiki:trail#claim:colour"]);
+    // Restoring both older statements also restores both challenges.
+    save(after, 5, true);
+    expect(refs(after)).toEqual([]);
+  } finally {
+    restored.close();
+  }
+});
+
+const removeRootChanges = `
+  DROP TRIGGER knowledge_root_track;
+  DROP TABLE knowledge_root_changes;
+`;
+
+test.each(["current", "pre-shortlist", "text-cues", "pre-cue"])(
+  "rebuilds wiki lookup from %s restored claims without importing routing hints or pending tickets",
+  (schema) => {
+    const input = source as unknown as Db;
+    const { node } = saveKnowledgeNode(
+      input,
+      {
+        id: "archive",
+        kind: "wiki",
+        title: "Archive plans",
+        markdown:
+          '<claim id="contents" refs="source:doc-invented">Invented private content</claim>',
+        expectedRevision: 0,
+        inputVersions: { "source:doc-invented": "fixture" },
+      },
+      100,
+    );
+    upsertDocuments(input, [buildKnowledgeDocumentInput(node)]);
+    source.exec(`
+    UPDATE knowledge_cue_pending SET ticket=9000;
+    INSERT INTO knowledge_cue_owners VALUES(777,'archive');
+    INSERT INTO knowledge_cues VALUES(zeroblob(12),777);
+    INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','archive',100);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('doc-invented','fixture','archive',1,'contents','foreign-hint');
+  `);
+    expect(source.prepare("SELECT node_id FROM knowledge_root_changes").all()).toEqual([
+      { node_id: "archive" },
+    ]);
+    if (schema !== "current") {
+      source.exec(removeRootChanges);
+      source.exec("DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-root-changes'");
+    }
+    if (schema === "pre-cue") {
+      source.exec(removeCueTables);
+      removeCueMigrationStamps();
+    } else if (schema === "text-cues") {
+      source.exec(`
+        DROP TRIGGER knowledge_cues_delete;
+        DROP TABLE knowledge_cues;
+        DROP TABLE knowledge_cue_owners;
+        CREATE TABLE knowledge_cues(term TEXT NOT NULL,node_id TEXT NOT NULL REFERENCES knowledge_nodes(id) ON DELETE CASCADE,PRIMARY KEY(term,node_id)) WITHOUT ROWID;
+        INSERT INTO knowledge_cues VALUES('foreign-hash','archive');
+        DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-compact-cues';
+      `);
+    }
+    const options = closeFixtureInputs();
+    expect(inspectRestoredMainDatabase(options)).toMatchObject({ documents: 2 });
+    reconcileFixture(options);
+    const db = result();
+    try {
+      expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+      expect(db.prepare("SELECT * FROM knowledge_root_changes").all()).toEqual([]);
+      db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,revision,200 FROM knowledge_nodes WHERE id='archive'`);
+      expect(db.prepare("SELECT node_id FROM knowledge_root_changes").all()).toEqual([
+        { node_id: "archive" },
+      ]);
+      expect(db.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
+      expect(db.prepare("SELECT * FROM knowledge_cue_owners").all()).toEqual([]);
+      expect(db.prepare("SELECT node_id FROM knowledge_discovery_targets").all()).toEqual([
+        { node_id: "archive" },
+      ]);
+      const local = db as unknown as Db;
+      expect(suggestedPages(local, "private content")).toEqual([]);
+      const pending = prepareKnowledgeCues(local);
+      expect(pending.map((row) => row.id)).toEqual(["archive"]);
+      expect(pending[0]?.ticket).not.toBe(9000);
+      expect(publishKnowledgeCues(local, pending)).toBe(1);
+      expect(suggestedPages(local, "private content")).toEqual([
+        { ref: "wiki:archive", title: "Archive plans" },
+      ]);
+      expect(prepareKnowledgeCues(local)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  },
+);
+
+test.each([
+  "partial",
+  "missing owners",
+  "unstamped missing owners",
+  "missing stamped shortlist",
+  "marked complete",
+  ...cueMigrations,
+])("refuses a damaged cue schema (%s)", (condition) => {
+  if (condition === "missing stamped shortlist") {
+    source.exec(removeRootChanges);
+  } else if (condition === "partial") {
+    source.exec("DROP TABLE knowledge_routing_hints");
+    removeCueMigrationStamps();
+  } else if (condition.endsWith("missing owners")) {
+    source.exec("DROP TABLE knowledge_cue_owners");
+    if (condition.startsWith("unstamped"))
+      source.exec("DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-compact-cues'");
+  } else {
+    source.exec(removeCueTables);
+    if (condition !== "marked complete") removeCueMigrationStamps(condition);
+  }
+  const options = closeFixtureInputs();
+  expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
+  expect(refused(options)).toBe("incomplete-schema");
+  expect(existsSync(options.destinationPath)).toBe(false);
 });
 
 test("real source-owned conversation seals and temporal epochs are rebuilt with fresh local authority", () => {
@@ -1262,3 +1797,292 @@ test("late foreign-key validation discards every staging file and preserves both
   for (const suffix of ["", "-wal", "-shm", "-journal"])
     expect(existsSync(destinationPath + suffix)).toBe(false);
 });
+
+test("a task edited just before backup still fences its old field and a dependent claim", () => {
+  const before = source as unknown as Db;
+  createOpenLoop(
+    before,
+    { id: "task", createdByRun: "run", title: "Print banners", confidence: 0.9, importance: 0.4 },
+    1,
+  );
+  expect(advanceKnowledgeOwnerSync(before, 10, 2).updatedNodeIds).toEqual(["task"]);
+  const field = "loop:task#field:state";
+  saveKnowledgeNode(
+    before,
+    {
+      id: "plans",
+      kind: "wiki",
+      title: "Exhibit plans",
+      markdown: `<claim id="printing" refs="${field}">The banners still need printing.</claim>`,
+      expectedRevision: 0,
+      inputVersions: { [field]: 1 },
+    },
+    3,
+  );
+  source
+    .prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='plans'")
+    .run(CONTEXTUAL_VERIFIER);
+  const read = (db: Db) => {
+    const reader = new KnowledgeReferenceReader(db);
+    return [reader.reference(field), ...reader.claimReferences("plans", ["printing"])];
+  };
+  expect(read(before).map((ref) => ref.verified)).toEqual([true, true]);
+  updateOpenLoop(before, "task", { state: "done" }, 4);
+  expect(read(before).map((ref) => ref.stale)).toEqual([true, true]);
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(read(after).map((ref) => ref.stale)).toEqual([true, true]);
+    expect(read(after).map((ref) => ref.verified)).toEqual([false, false]);
+    expect(advanceKnowledgeOwnerSync(after, 10, 5).updatedNodeIds).toEqual(["task"]);
+    expect(read(after)).toMatchObject([{ text: '"done"', verified: true }, { verified: false }]);
+  } finally {
+    restored.close();
+  }
+});
+
+test("a pending source review keeps observations out of the brief with or without a mirror", () => {
+  const before = source as unknown as Db;
+  const cited = { createdByRun: "run", summary: "Set up the booth", citations: ["doc-invented"] };
+  createObservation(before, { ...cited, id: "mirrored" }, 1);
+  expect(advanceKnowledgeOwnerSync(before, 10, 2).updatedNodeIds).toEqual(["mirrored"]);
+  createObservation(before, { ...cited, id: "notice" }, 3);
+  createObservation(
+    before,
+    { id: "personal", createdByRun: "run", summary: "Bring lunch", userAuthored: true },
+    3,
+  );
+  const ids = ["mirrored", "notice", "personal"];
+  expect(currentMorningObservationIds(before, ids, 4)).toEqual(new Set(ids));
+  expect(deleteDocumentsByIds(before, ["doc-invented"])).toEqual(["doc-invented"]);
+  expect(source.prepare("SELECT 1 FROM observation_citations").get()).toBeUndefined();
+  expect(getKnowledgeNode(before, "notice")).toBeNull();
+  expect(currentMorningObservationIds(before, ids, 5)).toEqual(new Set(["personal"]));
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(getKnowledgeNode(after, "notice")).toBeNull();
+    expect(currentMorningObservationIds(after, ids, 6)).toEqual(new Set(["personal"]));
+    expect(advanceKnowledgeOwnerSync(after, 10, 7).updatedNodeIds.sort()).toEqual([
+      "mirrored",
+      "notice",
+    ]);
+    for (const id of ["mirrored", "notice"])
+      expect(getKnowledgeNode(after, id)?.validity).toBe("stale");
+    expect(currentMorningObservationIds(after, ids, 8)).toEqual(new Set(["personal"]));
+  } finally {
+    restored.close();
+  }
+});
+
+test("retirement before the first knowledge sync survives restore", () => {
+  const before = source as unknown as Db;
+  for (const id of ["late", "earlier", "erased", "active"])
+    createOpenLoop(
+      before,
+      {
+        id,
+        createdByRun: "run",
+        title: "Count the portfolios",
+        confidence: 0.9,
+        importance: 0.3,
+      },
+      1,
+    );
+  for (const id of ["late", "earlier", "erased"])
+    deleteOpenLoop(before, id, { retire: true, now: 2 });
+  source.exec(`
+    INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES ('erased',3);
+    UPDATE knowledge_owner_changes SET operation='delete' WHERE owner_id='earlier';
+  `);
+  expect(getKnowledgeNode(before, "late")).toBeNull();
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(restored.prepare("SELECT owner_id FROM knowledge_owner_changes").pluck().all()).toEqual([
+      "late",
+    ]);
+    expect(advanceKnowledgeOwnerSync(after, 10, 4).pending).toBe(false);
+    expect(getKnowledgeNode(after, "late")?.canonicalFields.state).toBe("retired");
+    expect(selectLegacyOwnerPage(after, "loop", "", 10, 4).ids).toEqual(["active"]);
+    for (const id of ["earlier", "erased"]) expect(getKnowledgeNode(after, id)).toBeNull();
+  } finally {
+    restored.close();
+  }
+});
+
+test("only matching, readable owners regain checks, without replaying a foreign deletion", () => {
+  const before = source as unknown as Db;
+  const note = {
+    createdByRun: "run",
+    claimType: "topic",
+    claimText: "Exhibit materials",
+    evidenceDocId: "doc-invented",
+    evidenceQuote: "Invented private content",
+    confidence: 0.7,
+    claimBasis: "quoted" as const,
+  };
+  createDocAnnotation(before, { ...note, id: "note", docId: "doc-invented" }, 1);
+  createPersonAnnotation(before, { ...note, id: "profile", personId: "person" }, 1);
+  for (const id of ["archived", "keep", "hidden", "other"])
+    createOpenLoop(
+      before,
+      { id, createdByRun: "run", title: "Pack exhibits", confidence: 0.8, importance: 0.5 },
+      1,
+    );
+  expect(advanceKnowledgeOwnerSync(before, 10, 2).pending).toBe(false);
+  deleteOpenLoop(before, "archived", { retire: true, now: 3 });
+  source.exec(`
+    UPDATE doc_annotations SET confidence=0.6;
+    UPDATE person_annotations SET confidence=0.6;
+    INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES ('hidden',3);
+    INSERT INTO knowledge_owner_changes(kind,owner_id,operation,changed_at) VALUES
+      ('loop','keep','delete',3), ('loop','hidden','review',3), ('loop','other','unsupported',3),
+      ('loop','missing','review',3), ('observation','other','review',3),
+      ('unknown','keep','update',3);
+    UPDATE knowledge_owner_changes SET changed_at=-1,seq=seq+100;
+    INSERT INTO knowledge_owner_write_guard VALUES('loop','keep');
+  `);
+  reconcile();
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(
+      restored
+        .prepare("SELECT owner_id FROM knowledge_owner_changes ORDER BY owner_id")
+        .pluck()
+        .all(),
+    ).toEqual(["archived", "note", "profile"]);
+    expect(
+      restored
+        .prepare("SELECT 1 FROM knowledge_owner_changes WHERE changed_at=-1 OR seq>=100")
+        .get(),
+    ).toBeUndefined();
+    expect(restored.prepare("SELECT 1 FROM knowledge_owner_write_guard").get()).toBeUndefined();
+    expect(getKnowledgeNode(after, "keep")?.validity).toBe("current");
+    expect(getKnowledgeNode(after, "hidden")).toBeNull();
+    expect(advanceKnowledgeOwnerSync(after, 10, 4)).toMatchObject({
+      pending: false,
+      deletedNodeIds: [],
+    });
+    expect(getKnowledgeNode(after, "archived")?.canonicalFields.state).toBe("retired");
+    for (const id of ["note", "profile"])
+      expect(getKnowledgeNode(after, id)?.canonicalFields.confidence).toBe(0.6);
+    expect(getKnowledgeNode(after, "keep")?.validity).toBe("current");
+  } finally {
+    restored.close();
+  }
+});
+
+test.each(["older", "unknown-column"])(
+  "restores only the known prior annotation schema (%s)",
+  (mode) => {
+    source.exec(
+      "INSERT INTO doc_annotations(id,doc_id,claim_type,claim_text,evidence_doc_id,evidence_quote,confidence,created_by_run,created_at,verification_state) VALUES('old-note','doc-invented','topic','Lanterns','doc-invented','Lanterns',0.5,'test',1,'verified')",
+    );
+    source.exec("DELETE FROM applied_migrations WHERE key='2026-12-30-annotation-receipts'");
+    for (const table of ["doc_annotations", "person_annotations"])
+      source.exec(`ALTER TABLE ${table} DROP COLUMN verification_receipt`);
+    if (mode === "unknown-column") {
+      source.exec("ALTER TABLE doc_annotations ADD COLUMN unexpected TEXT");
+      expect(refused(closeFixtureInputs())).toBe("schema-version");
+      expect(existsSync(join(dir, "destination.db"))).toBe(false);
+      return;
+    }
+    reconcile();
+    const restored = result();
+    try {
+      expect(
+        restored
+          .prepare(
+            "SELECT claim_text,verification_receipt FROM doc_annotations WHERE id='old-note'",
+          )
+          .get(),
+      ).toEqual({ claim_text: "Lanterns", verification_receipt: null });
+    } finally {
+      restored.close();
+    }
+  },
+);
+
+test("a backup before the Brain indexes and delivery ledger keeps history without manufacturing proof", () => {
+  source.exec(`
+   ${removeCueTables}
+   ${removeRootChanges}
+   DROP TABLE morning_brief_deliveries;
+   ALTER TABLE doc_annotations DROP COLUMN verification_receipt;
+   ALTER TABLE person_annotations DROP COLUMN verification_receipt;
+   ALTER TABLE observation_citations DROP COLUMN source_generation;
+   ALTER TABLE observations DROP COLUMN temporal_pair_json;
+   DELETE FROM applied_migrations WHERE key IN (
+     '2026-12-28-knowledge-source-support','2026-12-28-knowledge-active-deadlines',
+     '2026-12-29-knowledge-brief-pages','2026-12-29-knowledge-brief-slots','2026-12-29-knowledge-root-changes',
+     '2026-12-30-knowledge-pending-owner','2026-12-30-observation-source-generation',
+     '2026-12-30-morning-delivery','2026-12-30-observation-temporal-pair',
+     '2026-12-30-knowledge-quote-positions','2026-12-30-knowledge-nested-claims',
+     '2026-12-30-annotation-receipts'
+   );
+   INSERT INTO observations(id,created_by_run,summary,why,user_authored,claims_json,state,created_at,updated_at)
+     VALUES('seen','study','Materials for the booth','',0,'[]','live',1,1);
+   INSERT INTO observation_citations (observation_id,position,doc_id) VALUES ('seen',0,'doc-invented');
+ `);
+  removeCueMigrationStamps();
+  const options = closeFixtureInputs();
+  expect(inspectRestoredMainDatabase(options)).toMatchObject({ documents: 1 });
+  reconcileFixture(options);
+  const db = result();
+  try {
+    expect(db.prepare("SELECT * FROM morning_brief_deliveries").all()).toEqual([]);
+    expect(
+      db
+        .prepare(
+          `SELECT o.summary, o.temporal_pair_json, c.doc_id, c.source_generation FROM
+    observations o JOIN observation_citations c ON o.id=c.observation_id WHERE o.id='seen'`,
+        )
+        .get(),
+    ).toEqual({
+      summary: "Materials for the booth",
+      temporal_pair_json: null,
+      doc_id: "doc-invented",
+      source_generation: null,
+    });
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+test.each([
+  ["ledger", "DROP TABLE morning_brief_deliveries"],
+  ["citation", "ALTER TABLE observation_citations DROP COLUMN source_generation"],
+  ["timing", "ALTER TABLE observations DROP COLUMN temporal_pair_json"],
+  ["document receipt", "ALTER TABLE doc_annotations DROP COLUMN verification_receipt"],
+  ["person receipt", "ALTER TABLE person_annotations DROP COLUMN verification_receipt"],
+])("preview and restore reject a stamped backup missing the %s extension", (_, sql) => {
+  source.exec(sql);
+  const input = closeFixtureInputs();
+  expect(() => inspectRestoredMainDatabase(input)).toThrow("schema is incomplete");
+  expect(refused(input)).toBe("incomplete-schema");
+  expect(existsSync(input.destinationPath)).toBe(false);
+});
+test("a receiving library missing a stamped ledger still reports damage", () => {
+  target.exec("DROP TABLE morning_brief_deliveries");
+  const input = closeFixtureInputs();
+  expect(refused(input)).toBe("library-damaged");
+  expect(existsSync(input.destinationPath)).toBe(false);
+});
+test.each(["library", "backup"] as const)(
+  "an older receiving library never cedes its devices to the backup (%s authority)",
+  (authority) => {
+    target.exec(
+      "DELETE FROM applied_migrations WHERE key='2026-12-30-morning-delivery'; DROP TABLE morning_brief_deliveries",
+    );
+    const input = closeFixtureInputs();
+    const before = readFileSync(input.targetPath);
+    expect(refused({ ...input, authority })).toBe("schema-version");
+    expect(existsSync(input.destinationPath)).toBe(false);
+    expect(readFileSync(input.targetPath)).toEqual(before);
+  },
+);

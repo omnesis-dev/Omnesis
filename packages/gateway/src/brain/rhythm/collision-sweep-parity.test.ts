@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Parity goldens for the collision sweep. `__fixtures__/collision-sweep-parity.json`
+ * Parity goldens for the collision sweep. `__fixtures__/collision-sweep-parity.*.json`
  * holds what the sweep enqueued and what each finder returned, uncapped, on
  * the empty, small, edge and large invented fixtures, under every arm
- * configuration and cap the rhythm task can pass. The goldens were captured
- * from the sweep as it ran on the gateway's main handle; any change to where
- * or how the sweep reads must reproduce them exactly — the same candidates in
- * the same order, the same payloads, dedupe keys and marker.
+ * configuration and cap the rhythm task can pass. The goldens reflect the shared budget that
+ * reserves a temporal slot, with the versions observed at enqueue time.
+ * Preserve candidates, order, payloads, dedupe keys and cadence markers
+ * when changing where the sweep reads.
  */
 
 import { existsSync, unlinkSync } from "node:fs";
@@ -112,7 +112,7 @@ async function captureFixture(name: string): Promise<unknown> {
 
 describe("collision sweep parity", () => {
   for (const name of Object.keys(FIXTURES)) {
-    test(`the ${name} fixture enqueues and finds exactly what the main-handle sweep did`, async () => {
+    test(`the ${name} fixture preserves the selected candidates and versioned payloads`, async () => {
       const captured = await captureFixture(name);
       await expect(JSON.stringify(captured, null, 1) + "\n").toMatchFileSnapshot(
         `./__fixtures__/collision-sweep-parity.${name}.json`,

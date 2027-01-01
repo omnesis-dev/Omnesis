@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
+import { addLargeGitIndex } from "../test-fixtures/large-git-index.mjs";
 import {
   assertDesktopRecoveryRun,
   desktopRecoveryArchitectures,
@@ -14,6 +15,7 @@ import {
   readDesktopRecoveryRun,
   readPendingChangesets,
   readRepoState,
+  runGit,
 } from "./conductor.mjs";
 import { formatReleasePrBody, formatTagDryRun, formatVersionDryRun } from "./plan.mjs";
 
@@ -154,6 +156,22 @@ test("no subcommand prints the usage", () => {
   expect(out).toMatch(/sync-main <x\.y\.z>/u);
   expect(out).toMatch(/--base <branch>/u);
   expect(out).toMatch(/--allow-schema-change/u);
+});
+
+test("sync-main can list every tagged path before looking for changelogs", () => {
+  const root = mkdtempSync(join(tmpdir(), "omnesis-release-paths-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    addLargeGitIndex(root);
+    writeFileSync(join(root, "CHANGELOG.md"), "Release notes\n");
+    execFileSync("git", ["add", "CHANGELOG.md"], { cwd: root });
+    const tree = execFileSync("git", ["write-tree"], { cwd: root, encoding: "utf8" }).trim();
+    const result = runGit(root, ["ls-tree", "-r", "--name-only", tree]);
+    expect(result.code).toBe(0);
+    expect(result.stdout.trimEnd().split("\n")).toHaveLength(6001);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("sync-main needs the patch release's version", () => {

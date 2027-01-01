@@ -144,6 +144,31 @@ it("pages past a cursor on the worker exactly as on the handle", async () => {
   expect(await worker.temporalStoreWindow(request)).toStrictEqual(expected);
 });
 
+it("applies background exclusions before paging all three origins on the worker", async () => {
+  const service = new TemporalQueryService(db, undefined, {
+    storeReads: worker,
+    getWindowExclusions: () => ["fictional-mail", "fictional-chat"],
+  });
+  const input: TemporalQueryInput = {
+    from: "2026-10-05",
+    to: "2026-10-19",
+    timeZone: "UTC",
+    origins: ["projection", "annotation", "mention"],
+    limit: 1,
+  };
+  const first = await service.query(input);
+  expect(first).toMatchObject({
+    items: [{ annotation: { documentIds: [ids.notes] } }],
+    summary: { anchored: 2, spanning: 0 },
+    truncated: true,
+  });
+  expect(await service.query({ ...input, cursor: first.nextCursor })).toMatchObject({
+    items: [{ mention: { documentId: ids.notes } }],
+    summary: { anchored: 2, spanning: 0 },
+    truncated: false,
+  });
+});
+
 it("answers a query and the anchored read through the worker as through the handle", async () => {
   let hide = false;
   const onHandle = new TemporalQueryService(db, undefined, { hideUnworthyMentions: () => hide });

@@ -12,6 +12,9 @@ import { formatDate, formatTime, formatNumber } from "../lib/locale-format.js";
 import { Fragment } from "preact";
 import { BrainSplitView, InspectorClose, InspectorSections } from "./cognition-layout.js";
 import { BrainOverview, BrainStatus } from "./cognition-overview.js";
+import { ChatContext } from "./cognition-context.js";
+import { QuestionIndex } from "./cognition-questions.js";
+import { BackgroundReview } from "./cognition-review.js";
 import { JsonCode } from "../components/json-code.js";
 import { AssistantMarkdown } from "../components/agent/assistant-markdown.js";
 import { runUsageLabel, TranscriptUsage } from "./cognition-run-usage.js";
@@ -1336,6 +1339,9 @@ export function BehavioralNotesTab() {
 // ── Rail + root ──────────────────────────────────────────────────────
 
 const SECTION_INTROS = {
+  context: ["brain.navigation.context", "brain.context.intro"],
+  questions: ["brain.inspect.index", "brain.inspect.indexHelp"],
+  review: ["brain.review.title", "brain.index.review"],
   overview: ["brain.activity.intro.overview.title", "brain.activity.intro.overview.description"],
   runs: ["brain.activity.intro.runs.title", "brain.index.run"],
   notes: ["brain.activity.intro.notes.title", "brain.activity.intro.notes.description"],
@@ -1360,6 +1366,9 @@ export function CognitionView({ subTab, selectedId, developer = false, navigatio
       ${SECTION_INTROS[section] && html`<header class="debug-section-heading"><h1>${t(SECTION_INTROS[section][0])}</h1><p>${t(SECTION_INTROS[section][1])}</p></header>`}
         <div class="cognition-content">
           ${section === "overview" && html`<${BrainOverview} pulse=${pulse} />`}
+          ${section === "context" && html`<${ChatContext} />`}
+          ${section === "questions" && html`<${QuestionIndex} selectedId=${selectedId} />`}
+          ${section === "review" && html`<${BackgroundReview} />`}
           ${section === "knowledge" && html`<${KnowledgeTab} selectedId=${selectedId} developer=${developer} />`}
           ${section === "observations" && html`<${ObservationsTab} selectedId=${selectedId} />`}
           ${section === "maintenance" && html`<${KnowledgeMaintenanceTab} selectedId=${selectedId} />`}

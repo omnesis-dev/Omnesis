@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { intervalOverlapsWindow, MAX_TIME_ZONE_SHIFT_MS } from "@omnesis/core";
 import { TEMPORAL_STATUSES } from "@omnesis/types";
 import { raceAbort } from "../../brain/decision-call.js";
+import { isBrainExcludedSource } from "../../brain/source-exclusion.js";
 import { readSourceFacts, sourceCurrencyFact } from "../../source-frontiers/facts.js";
-import { countPendingDateExtraction } from "../dates/storage.js";
 import { projectionRevision } from "../temporal-projections/derive.js";
 import { MENTION_ORIGIN_RANK, readMentionPage } from "./temporal-mentions.js";
 import {
@@ -93,6 +93,7 @@ function normalizeList(values: readonly string[] | undefined): string[] | undefi
 function normalizedFingerprintInput(
   input: TemporalQueryInput,
   range: { fromMs: number; toExclusiveMs: number },
+  excludedSources: readonly string[],
 ): object {
   return {
     fromMs: range.fromMs,
@@ -105,6 +106,7 @@ function normalizedFingerprintInput(
     sourceIds: normalizeList(input.sourceIds),
     documentIds: normalizeList(input.documentIds),
     entityIds: normalizeList(input.entityIds),
+    ...(excludedSources.length ? { excludedSources } : {}),
   };
 }
 
@@ -184,6 +186,8 @@ function readDocumentIdsForExternalRefs(
 const DEFAULT_ORIGINS: readonly TemporalOrigin[] = ["projection", "annotation"];
 
 export interface TemporalQueryOptions {
+  /** The Brain's live window policy, independent of the caller's positive filters. */
+  getWindowExclusions?: () => readonly string[];
   /**
    * True while the mention worth gate is active: mentions from email the
    * decision model judged not worth recording are left out.
@@ -313,10 +317,18 @@ export class TemporalQueryService {
     }
     const page = visible.slice(0, limit);
     const truncated = visible.length > limit;
-    const coverage = await this.coverage(effectiveInput.sourceIds);
+    const coverage = await this.coverage(effectiveInput.sourceIds, read.excludedSources);
+    if (
+      this.options.getWindowExclusions &&
+      JSON.stringify(read.excludedSources) !==
+        JSON.stringify(normalizeList(this.options.getWindowExclusions()))
+    ) {
+      throw new Error("Temporal visibility changed during read");
+    }
     if (mentions) {
+      if (read.pendingDocuments === undefined) throw new Error("Missing date extraction coverage");
       coverage.mentions = {
-        pendingDocuments: countPendingDateExtraction(this.db, effectiveInput.sourceIds),
+        pendingDocuments: read.pendingDocuments,
         ...(mentions.totalCapped ? { countCapped: true as const } : {}),
         ...(hideUnworthy && !effectiveInput.documentIds?.length && !effectiveInput.entityIds?.length
           ? { unworthyHidden: true as const }
@@ -390,7 +402,10 @@ export class TemporalQueryService {
     ) {
       throw new TemporalQueryInputError("Temporal query window exceeds the allowed maximum");
     }
-    const fingerprintValue = fingerprint(normalizedFingerprintInput(effectiveInput, range));
+    const excludedSources = normalizeList(this.options.getWindowExclusions?.()) ?? [];
+    const fingerprintValue = fingerprint(
+      normalizedFingerprintInput(effectiveInput, range, excludedSources),
+    );
     const after = decodeCursor(effectiveInput.cursor, fingerprintValue);
     const origins = new Set<TemporalOrigin>(effectiveInput.origins ?? DEFAULT_ORIGINS);
     const documentIdentities = readDocumentIdentities(this.db, effectiveInput.documentIds ?? []);
@@ -410,9 +425,10 @@ export class TemporalQueryService {
     const [analyticsProjections, store] = await raceAbort(
       Promise.all([
         origins.has("projection") && this.analyticsDb
-          ? this.readAnalyticsProjections(effectiveInput, range, documentRefs)
+          ? this.readAnalyticsProjections(effectiveInput, range, documentRefs, excludedSources)
           : Promise.resolve([]),
         this.storeReads.temporalStoreWindow({
+          ...(excludedSources.length ? { excludedSources } : {}),
           input: effectiveInput,
           range,
           after,
@@ -446,6 +462,8 @@ export class TemporalQueryService {
       after,
       ranked,
       mentions,
+      pendingDocuments: store.pendingDocuments,
+      excludedSources,
       hideUnworthy,
     };
   }
@@ -454,6 +472,7 @@ export class TemporalQueryService {
     input: TemporalQueryInput,
     range: { fromMs: number; toExclusiveMs: number },
     documentRefs: Array<{ sourceId: string; externalId: string }> | undefined,
+    excludedSources: readonly string[],
   ): Promise<RankedTemporalItem[]> {
     if (!this.analyticsDb) return [];
     const entityDocumentRefs =
@@ -467,6 +486,7 @@ export class TemporalQueryService {
       fromMs: range.fromMs,
       toMs: range.toExclusiveMs,
       sourceIds: input.sourceIds,
+      ...(excludedSources.length ? { excludedSources } : {}),
       kinds: input.kinds,
       modalities: input.modalities,
       statuses: input.statuses,
@@ -519,6 +539,7 @@ export class TemporalQueryService {
 
   private async coverage(
     sourceFilter: readonly string[] | undefined,
+    excludedSources: readonly string[],
   ): Promise<TemporalQueryResult["coverage"]> {
     // A source several devices read has a row for each of them.
     const syncRows = this.db
@@ -529,7 +550,9 @@ export class TemporalQueryService {
     const lastSync = new Map(
       syncRows.map((row) => [row.source_id, row.last_synced_at ?? undefined]),
     );
-    const include = (sourceId: string) => !sourceFilter || sourceFilter.includes(sourceId);
+    const include = (sourceId: string) =>
+      (!sourceFilter || sourceFilter.includes(sourceId)) &&
+      !isBrainExcludedSource(excludedSources, sourceId);
     const projectionSources: TemporalQueryResult["coverage"]["projectionSources"] = [];
     for (const row of this.db
       .prepare(

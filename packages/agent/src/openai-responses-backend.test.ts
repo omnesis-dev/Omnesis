@@ -11,6 +11,7 @@ import {
   convertHistoryToResponsesInput,
   convertToolsToResponses,
 } from "./openai-responses-backend.js";
+import { dispatchContext } from "./backend.js";
 import type { LlmRequestTiming, ToolContext, ToolHandle } from "./backend.js";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -171,6 +172,317 @@ describe("OpenAIResponsesBackend.runTurn", () => {
   const newBackend = () =>
     new OpenAIResponsesBackend({ baseUrl: "http://localhost:18083", model: "o1-pro", apiKey: "k" });
 
+  it.each(["replaced", "omitted", "incomplete", "dropped", "aborted"])(
+    "binds private passages to the counted generation and its completion (%s)",
+    async (mode) => {
+      const measured = vi.fn();
+      const generated = vi.fn();
+      const onDispatch = vi.fn();
+      const controller = new AbortController();
+      const terminal =
+        mode === "incomplete"
+          ? {
+              type: "response.incomplete",
+              response: { id: "reply", incomplete_details: { reason: "content_filter" } },
+            }
+          : { type: "response.completed", response: { id: "reply" } };
+      const wire = routedFetch(
+        [jsonResponse({ input_tokens: 30 }), jsonResponse({ input_tokens: 40 })],
+        [
+          sseResponse([
+            { type: "response.output_text.delta", delta: "hello" },
+            ...(mode === "dropped" ? [] : [terminal]),
+          ]),
+        ],
+      );
+      globalThis.fetch = wire;
+      const input = baseInput({
+        caller: { kind: "operator" },
+        [dispatchContext]: {
+          guardStart: () => Object.assign(() => true, { onDispatch }),
+          read: () => ({ systemPrompt: "base", userMessage: "question" }),
+          sourcePassages: () => {
+            if (!wire.mock.calls.length) return { section: "previous", confirm: measured };
+            if (mode === "omitted") return;
+            return {
+              section: "current",
+              inspection: () => ({ reason: "prior_citations", refs: ["source:record"] }),
+              confirm: wire.mock.calls.length === 1 ? measured : generated,
+            };
+          },
+        },
+      });
+      for await (const event of newBackend().runTurn(input, controller.signal)) {
+        if (event.type === "agent.text.delta") {
+          expect(generated).not.toHaveBeenCalled();
+          if (mode === "aborted") controller.abort();
+        }
+      }
+      const requests = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+      const current = mode === "omitted" ? "base" : "base\n\ncurrent";
+      expect(requests.map((body) => body.instructions)).toEqual([
+        "base\n\nprevious",
+        current,
+        current,
+      ]);
+      expect(JSON.stringify(requests)).not.toMatch(
+        /sourcePassages|confirm|dispatchContext|source:record|prior_citations|onDispatch/,
+      );
+      expect(onDispatch).toHaveBeenCalledTimes(1);
+      expect(onDispatch).toHaveBeenCalledWith(
+        mode === "omitted"
+          ? undefined
+          : {
+              mode: "appended",
+              characters: "current".length,
+              reason: "prior_citations",
+              refs: ["source:record"],
+            },
+      );
+      expect(measured).not.toHaveBeenCalled();
+      expect(generated).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
+    },
+  );
+
+  it.each([true, false])(
+    "confirms a structured read only on a completed continuation (complete=%s)",
+    async (complete) => {
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        const data = { items: [] };
+        if (ctx.structuredReadDelivery) ctx.structuredReadDelivery.stage(data, delivered);
+        else delivered();
+        return { kind: "structured", resultType: "read", data };
+      });
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ error: { message: "not supported" } }, 404)],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                type: "function_call",
+                id: "f1",
+                call_id: "c1",
+                name: "read",
+                arguments: "{}",
+              },
+            },
+            { type: "response.completed", response: { id: "r1" } },
+          ]),
+          sseResponse([
+            { type: "response.created", response: { id: "r2" } },
+            { type: "response.output_text.delta", delta: "done" },
+            ...(complete ? [{ type: "response.completed", response: { id: "r2" } }] : []),
+          ]),
+        ],
+      );
+      const results = [];
+      for await (const event of newBackend().runTurn(
+        baseInput({ caller: { kind: "operator" }, tools: [tool] }),
+      )) {
+        if (event.type === "agent.tool.result") results.push(delivered.mock.calls.length);
+      }
+      expect(results).toEqual([0]);
+      expect(delivered).toHaveBeenCalledTimes(complete ? 1 : 0);
+    },
+  );
+
+  it.each(["complete", "canceled", "incomplete", "dropped", "tool_error", "revoked", "ingest"])(
+    "grants a read only after a delivered tool result (%s)",
+    async (outcome) => {
+      const controller = new AbortController();
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        if (ctx.deliverDocumentRead) ctx.deliverDocumentRead("catalog", delivered);
+        else delivered();
+        if (outcome === "tool_error") throw new Error("Read withdrawn");
+        return {
+          kind: "document",
+          ref: { documentId: "catalog", sourceId: "studio", sourceType: "fixture" },
+          document: { id: "catalog", content: "Weave samples." },
+        };
+      });
+      const continuation =
+        outcome === "incomplete"
+          ? {
+              type: "response.incomplete",
+              response: { id: "r2", incomplete_details: { reason: "content_filter" } },
+            }
+          : { type: "response.completed", response: { id: "r2" } };
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ error: { message: "not supported" } }, 404)],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                type: "function_call",
+                id: "f1",
+                call_id: "c1",
+                name: "read",
+                arguments: "{}",
+              },
+            },
+            { type: "response.completed", response: { id: "r1" } },
+          ]),
+          sseResponse([
+            { type: "response.created", response: { id: "r2" } },
+            { type: "response.output_text.delta", delta: "Acknowledged." },
+            ...(outcome === "dropped" ? [] : [continuation]),
+          ]),
+        ],
+      );
+      const events: AgentEvent[] = [];
+      let allowed = true;
+      let continuing = false;
+      const refreshPhases: boolean[] = [];
+      let confirmed = false;
+      for await (const event of newBackend().runTurn(
+        baseInput({
+          tools: [tool],
+          caller: { kind: "operator" },
+          [dispatchContext]: {
+            refresh: async () => {
+              refreshPhases.push(continuing);
+            },
+            confirmInherited: async () => {
+              confirmed = true;
+            },
+            read: () => ({
+              systemPrompt: "owner",
+              userMessage: allowed ? "question and private hint" : "question",
+            }),
+            guardStart: (scope) => {
+              const atAdmission = continuing;
+              return () =>
+                allowed &&
+                (outcome !== "ingest" ||
+                  atAdmission === continuing ||
+                  (scope === "inherited" && confirmed));
+            },
+            ...(outcome === "ingest"
+              ? {
+                  sourcePassages: () =>
+                    continuing ? undefined : { section: "volatile excerpt", confirm: () => {} },
+                }
+              : {}),
+          },
+        }),
+        controller.signal,
+      )) {
+        events.push(event);
+        if (event.type === "agent.tool.result") {
+          continuing = true;
+          expect(delivered).not.toHaveBeenCalled();
+          if (outcome === "canceled") controller.abort();
+          if (outcome === "revoked") allowed = false;
+        }
+      }
+      expect(refreshPhases).toContain(false);
+      expect(refreshPhases).not.toContain(true);
+      if (outcome === "ingest") expect(confirmed).toBe(true);
+      if (outcome === "revoked") {
+        // The provider still has the old hint. Do not send a continuation
+        // or count carrying that previous_response_id.
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      }
+      expect(events.find((e) => e.type === "agent.tool.result")).toMatchObject({
+        payload: { result: { kind: outcome === "tool_error" ? "error" : "document" } },
+      });
+      if (outcome === "ingest") {
+        const requests = vi
+          .mocked(globalThis.fetch)
+          .mock.calls.map(([, req]) => JSON.parse(String(req?.body)));
+        expect(requests.some((r) => r.instructions?.includes("volatile excerpt"))).toBe(true);
+        expect(requests.at(-1)).toMatchObject({
+          previous_response_id: "r1",
+          instructions: "owner",
+        });
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      }
+      expect(delivered).toHaveBeenCalledTimes(
+        outcome === "complete" || outcome === "ingest" ? 1 : 0,
+      );
+      if (outcome === "dropped")
+        expect(events.at(-1)?.payload).toMatchObject({
+          stopReason: "error",
+          failure: { code: "http_response_incomplete" },
+        });
+    },
+  );
+
+  it.each(["dropped", "missing id", "wrong status"])(
+    "never invokes a function or starts an unbound continuation for an incomplete response (%s)",
+    async (ending) => {
+      const tool = fakeToolHandle("check", () => ({
+        kind: "error",
+        code: "unused",
+        message: "unused",
+      }));
+      const invoke = vi.spyOn(tool, "invoke");
+      const response = ending === "wrong status" ? { id: "r1", status: "incomplete" } : {};
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ input_tokens: 30 })],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                id: "i1",
+                call_id: "c1",
+                name: "check",
+                type: "function_call",
+                arguments: "{}",
+              },
+            },
+            ...(ending === "dropped" ? [] : [{ type: "response.completed", response }]),
+          ]),
+        ],
+      );
+      const events = await collect(newBackend().runTurn(baseInput({ tools: [tool] })));
+      expect(invoke).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      expect(events.at(-1)?.payload).toMatchObject({
+        stopReason: "error",
+        failure: { code: "http_response_incomplete" },
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "requires a response id for source receipts but permits a legacy standalone reply (receipt=%s)",
+    async (receipt) => {
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ input_tokens: 30 })],
+        [
+          sseResponse([
+            { type: "response.output_text.delta", delta: "Ready." },
+            { type: "response.completed", response: {} },
+          ]),
+        ],
+      );
+      const confirm = vi.fn();
+      const events = await collect(
+        newBackend().runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "base", userMessage: "question" }),
+              sourcePassages: receipt ? () => ({ section: "passage", confirm }) : undefined,
+            },
+          }),
+        ),
+      );
+      expect(confirm).not.toHaveBeenCalled();
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: receipt ? "error" : "end_turn" });
+    },
+  );
+
   it("retries a rate limit before the response stream starts", async () => {
     vi.useFakeTimers();
     const responses = [
@@ -193,7 +505,25 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     });
     globalThis.fetch = fetchSpy;
 
-    const pending = collect(newBackend().runTurn(baseInput()));
+    const refreshAt: number[] = [];
+    const confirmed: number[] = [];
+    const pending = collect(
+      newBackend().runTurn(
+        baseInput({
+          caller: { kind: "operator" },
+          [dispatchContext]: {
+            sourcePassages: () => {
+              const attempt = fetchSpy.mock.calls.length;
+              return { section: "same passage", confirm: () => confirmed.push(attempt) };
+            },
+            refresh: async () => {
+              refreshAt.push(fetchSpy.mock.calls.length);
+            },
+            read: () => ({ systemPrompt: "same", userMessage: "question" }),
+          },
+        }),
+      ),
+    );
     const generationCallCount = (): number =>
       fetchSpy.mock.calls.filter(([input]) => !String(input).endsWith("/responses/input_tokens"))
         .length;
@@ -207,6 +537,9 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       ([input]) => !String(input).endsWith("/responses/input_tokens"),
     );
     expect(generationCalls).toHaveLength(3);
+    expect(confirmed).toEqual([3]);
+    expect(refreshAt).toContain(2);
+    expect(refreshAt).toContain(3);
     expect(textOf(events)).toBe("done");
   });
 
@@ -300,6 +633,149 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       outputTokens: 5,
       cacheReadTokens: 0,
     });
+  });
+
+  it.each(["system", "note", "still large", "moving"] as const)(
+    "checks an over-limit count against the prompt that would actually be sent (%s)",
+    async (change) => {
+      const tooLarge = change === "still large";
+      const wire = routedFetch(
+        [
+          jsonResponse({ input_tokens: 5001 }),
+          jsonResponse({ input_tokens: tooLarge || change === "moving" ? 5001 : 40 }),
+        ],
+        tooLarge
+          ? []
+          : [
+              sseResponse([
+                { type: "response.created", response: { id: "r" } },
+                { type: "response.output_text.delta", delta: "done" },
+                { type: "response.completed", response: { id: "r", usage: {} } },
+              ]),
+            ],
+      );
+      globalThis.fetch = wire;
+      const backend = new OpenAIResponsesBackend({
+        baseUrl: "http://localhost:18083",
+        model: "o1-pro",
+        modelLimits: { maxInputTokens: 5000 },
+        contextSafetyMarginTokens: 0,
+      });
+      const events = await collect(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({
+                systemPrompt:
+                  change === "moving"
+                    ? `revision ${wire.mock.calls.length}`
+                    : change !== "note" && !wire.mock.calls.length
+                      ? "withdrawn"
+                      : "current",
+                userMessage:
+                  change === "note" && !wire.mock.calls.length ? "question with hint" : "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(wire.mock.calls.map(([url]) => String(url).endsWith("/input_tokens"))).toEqual(
+        tooLarge ? [true, true] : [true, true, false],
+      );
+      const bodies = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+      expect(bodies[1]).toMatchObject({
+        instructions: change === "moving" ? "revision 1" : "current",
+        input: [{ role: "user", content: "question" }],
+      });
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: tooLarge ? "error" : "end_turn" });
+      if (!tooLarge)
+        expect(bodies[2]).toMatchObject({
+          instructions: change === "moving" ? "revision 2" : "current",
+          input: [{ role: "user", content: "question" }],
+        });
+    },
+  );
+
+  it.each([false, true])(
+    "revalidates only the original overview across a count wait (restored after count=%s)",
+    async (restored) => {
+      const wire = routedFetch(
+        [jsonResponse({ input_tokens: 40 }), jsonResponse({ input_tokens: 60 })],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r" } },
+            { type: "response.output_text.delta", delta: "done" },
+            { type: "response.completed", response: { id: "r", usage: {} } },
+          ]),
+        ],
+      );
+      globalThis.fetch = wire;
+      let visible = false;
+      const versions: number[] = [];
+      const events = await collect(
+        newBackend().runTurn(
+          baseInput({
+            [dispatchContext]: {
+              refresh: async () => {
+                await Promise.resolve();
+                versions.push(wire.mock.calls.length);
+                visible = !restored || wire.mock.calls.length > 0;
+              },
+              read: () => ({
+                systemPrompt: visible ? "original overview" : "bare",
+                userMessage: "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      expect(versions).toContain(0);
+      expect(versions).toContain(1);
+      const bodies = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+      expect(bodies).toHaveLength(restored ? 3 : 2);
+      expect(bodies.at(-2)?.instructions).toBe("original overview");
+      expect(bodies.at(-1)?.instructions).toBe("original overview");
+    },
+  );
+
+  it("rechecks the instructions and current user note after counting before generation", async () => {
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ input_tokens: 45 }))
+      .mockResolvedValueOnce(
+        sseResponse([
+          { type: "response.created", response: { id: "r" } },
+          { type: "response.output_text.delta", delta: "done" },
+          { type: "response.completed", response: { id: "r", usage: {} } },
+        ]),
+      );
+    globalThis.fetch = wire;
+    const events = await collect(
+      newBackend().runTurn(
+        baseInput({
+          systemPrompt: "queued",
+          userMessage: "queued",
+          [dispatchContext]: {
+            read: () =>
+              wire.mock.calls.length
+                ? { systemPrompt: "current", userMessage: "question" }
+                : { systemPrompt: "fresh", userMessage: "question and hint" },
+          },
+        }),
+      ),
+    );
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    const bodies = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+    expect(bodies[0]).toMatchObject({
+      instructions: "fresh",
+      input: [{ role: "user", content: "question and hint" }],
+    });
+    expect(bodies[1]).toMatchObject({
+      instructions: "current",
+      input: [{ role: "user", content: "question" }],
+    });
+    expect(JSON.stringify(bodies)).not.toMatch(/queued|dispatchContext/);
   });
 
   it("posts to the /responses endpoint with input + instructions", async () => {
@@ -794,6 +1270,81 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     expect(timeoutSpy.mock.calls.map(([timeoutMs]) => timeoutMs)).toEqual([
       345_000, 345_000, 345_000,
     ]);
+  });
+
+  it("checks read authority again after a citation result and lets a fresh answer end that same response", async () => {
+    for (const live of [true, false]) {
+      const citation = { documentId: "d", quote: "opens at dawn" };
+      const reply = "At dawn.";
+      const fetchMock = routedFetch(
+        [jsonResponse({ error: { message: "not supported" } }, 404)],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "resp_1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                id: "fc_1",
+                type: "function_call",
+                call_id: "call_1",
+                name: "annotate_many",
+                arguments: JSON.stringify({
+                  annotations: [{ ...citation, finalAnswer: "Misplaced." }],
+                  finalAnswer: reply,
+                }),
+              },
+            },
+            {
+              type: "response.completed",
+              response: { id: "resp_1", usage: { input_tokens: 20, output_tokens: 8 } },
+            },
+          ]),
+          sseResponse([
+            { type: "response.created", response: { id: "resp_2" } },
+            { type: "response.output_text.delta", delta: "I need to check." },
+            {
+              type: "response.completed",
+              response: { id: "resp_2", usage: { input_tokens: 22, output_tokens: 6 } },
+            },
+          ]),
+        ],
+      );
+      globalThis.fetch = fetchMock;
+      let visible = true;
+      const tool: ToolHandle = {
+        ...fakeToolHandle("annotate_many", (args, ctx) => {
+          expect(args).toEqual({ annotations: [citation] });
+          expect(ctx.requireCitationRead).toBe(true);
+          return {
+            kind: "annotate.batch",
+            items: [
+              {
+                kind: "annotate.recorded",
+                ...citation,
+                ref: { documentId: "d", sourceId: "files:one", sourceType: "files" },
+              },
+            ],
+          };
+        }),
+        canFinishWithCitations: () => visible,
+      };
+      const events: AgentEvent[] = [];
+      for await (const e of newBackend().runTurn(
+        baseInput({ tools: [tool], caller: { kind: "operator" } }),
+      )) {
+        events.push(e);
+        if (e.type === "agent.tool.result") visible = live;
+      }
+      expect(textOf(events)).toBe(live ? reply : "I need to check.");
+      expect(JSON.stringify(events)).not.toContain("Misplaced.");
+      expect(JSON.stringify(events.filter((e) => e.type !== "agent.text.delta"))).not.toContain(
+        reply,
+      );
+      expect(events.at(-1)).toMatchObject({
+        type: "agent.message.end",
+        payload: { stopReason: "end_turn", usage: { outputTokens: live ? 8 : 14 } },
+      });
+    }
   });
 
   it("runs a tool call, then continues via previous_response_id + function_call_output", async () => {

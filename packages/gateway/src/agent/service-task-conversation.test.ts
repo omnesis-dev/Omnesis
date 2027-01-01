@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentService } from "./service.js";
+import { AgentService, type AgentServiceDeps } from "./service.js";
 import { FsConversationStore, type TaskConversationOrigin } from "./conversation-store.js";
 import type { ChatBackend, DocumentPort, SearchPort, TurnInput } from "@omnesis/agent";
 import type { AgentEvent } from "@omnesis/core";
@@ -47,7 +47,10 @@ function capturingBackend(seen: TurnInput[]): ChatBackend {
   };
 }
 
-function makeService(knowledgeReads = true) {
+function makeService(
+  knowledgeReads = true,
+  context: Pick<AgentServiceDeps, "labEnabled" | "namedPagesNote" | "profileSection"> = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-task-conversation-test-"));
   tempDirs.push(dir);
   const store = new FsConversationStore(dir);
@@ -56,6 +59,7 @@ function makeService(knowledgeReads = true) {
   const service = new AgentService({
     // Manual task conversations retain their context while background Brain is off.
     labEnabled: (id) => id === "tasks",
+    ...context,
     useBrainKnowledgeMode: knowledgeReads ? "check_stale_claims" : "off",
     backendFactory: () => capturingBackend(seen),
     ports: { search: stubSearch, document: stubDocument },
@@ -98,6 +102,59 @@ async function sendAndSettle(
 }
 
 describe("task conversations", () => {
+  it("omits live task details on a context-free turn, and reads them again on the next turn", async () => {
+    const { service, store, seen } = makeService(true, {
+      profileSection: async () => "standing facts",
+    });
+    service.setTaskContextProvider(() => "latest estimate");
+    try {
+      const { id } = await service.openTaskConversation("token:t1", {
+        taskId: "loop_lease",
+        snapshot: SNAPSHOT,
+      });
+      await service.createSession("token:t1", { resumeFromId: id, caller: { kind: "operator" } });
+      await sendAndSettle(service, store, id, "Only use this message. Rewrite it.", 2);
+      expect(seen.at(-1)!.systemPrompt).not.toMatch(/latest estimate|standing facts/);
+      await sendAndSettle(service, store, id, "What is new here?", 4);
+      expect(seen.at(-1)!.systemPrompt).toContain("latest estimate");
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  it.each(["edit", "opt-out"])(
+    "uses the live task at dispatch after a mid-read %s",
+    async (change) => {
+      const gate = Promise.withResolvers<string>();
+      let tasks = true;
+      let context = "original task";
+      const { service, store, seen } = makeService(true, {
+        labEnabled: (id) => id === "tasks" && tasks,
+        namedPagesNote: () => gate.promise,
+      });
+      service.setTaskContextProvider(() => context);
+      try {
+        const { id } = await service.openTaskConversation("token:t1", {
+          taskId: "loop_lease",
+          snapshot: SNAPSHOT,
+        });
+        await service.createSession("token:t1", { resumeFromId: id });
+        const pending = sendAndSettle(service, store, id, "When is this due?", 2);
+        expect(seen).toHaveLength(0);
+        context = "updated task";
+        tasks = change !== "opt-out";
+        gate.resolve("page note");
+        await pending;
+        expect(seen.at(-1)!.systemPrompt).toBe(
+          tasks ? "default chat prompt\n\nupdated task" : "default chat prompt",
+        );
+        expect(seen.at(-1)!.modelNote).toBe(tasks ? "page note" : undefined);
+      } finally {
+        await service.dispose();
+      }
+    },
+  );
+
   it("does not inject loop-backed task context when knowledge reads are disabled", async () => {
     const { service, store, seen } = makeService(false);
     let calls = 0;

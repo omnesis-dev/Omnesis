@@ -4,7 +4,10 @@
 /** Model-facing synthesis boundary. Verification attestations never come from tool arguments. */
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { labFeatureEnabled } from "../../lab/store.js";
+import { prepareDecisionPayloadErasureReader } from "../decision-payload.js";
+import { excludedDocumentIds } from "../source-exclusion.js";
 import { taskDocumentHidden } from "../../lab/document-policy.js";
+import { sourceRequiresEvidenceProjection } from "../../sources/evidence-authority.js";
 import {
   annotationEntailmentFailures,
   annotationAssessmentFailure,
@@ -20,16 +23,31 @@ import {
 } from "../../inference/contextual-entailment.js";
 import { raceAbort } from "../decision-call.js";
 import { VERIFIER_FOREGROUND_DEADLINE_MS } from "../../inference/verifier-limits.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { parseClaimReference, type ClaimReference } from "./references.js";
 import { assertWikiRepairAssessment } from "./wiki-factual-repair.js";
 import { KnowledgeVerificationTimeoutError, verificationFailure } from "./verification-failure.js";
-import { CONTEXTUAL_VERIFIER, knowledgeClaimContexts } from "./claim-context.js";
-import { KnowledgeDependencyVersions, knowledgeHash } from "./storage-validation.js";
+import {
+  CONTEXTUAL_VERIFIER,
+  knowledgeClaimContexts,
+  knowledgeVerificationContext,
+  privateVerificationContexts,
+} from "./claim-context.js";
+import { pendingProofMarker, proofPolicyCurrent } from "./proof-policy.js";
+import { hiddenVerificationReferences } from "./verification-visibility.js";
+import {
+  assertClaimInterval,
+  KnowledgeDependencyVersions,
+  knowledgeHash,
+} from "./storage-validation.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { readKnowledgeOwner } from "./owner-adapters.js";
+import { prepareOwnerTaskProjection } from "./loop-projection.js";
 import { parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeClaimPreservation } from "./claim-preservation.js";
+import { listKnowledgeDirectory } from "./storage-read.js";
 import { assertKnowledgeNavigation } from "./navigation.js";
+import { nextQuietReviewCount } from "./wiki-review-signals.js";
 import { readKnowledgeHistory, type KnowledgeHistoryRequest } from "./history-view.js";
 import { uncoveredKnowledgeSpans } from "./coverage.js";
 import {
@@ -44,13 +62,14 @@ import {
 import {
   KnowledgeStorageError,
   type KnowledgeClaimState,
+  type KnowledgeDependency,
   type KnowledgeRelation,
   type KnowledgeRevision,
   type KnowledgeNode,
   type SaveKnowledgeNodeInput,
 } from "./types.js";
 import type { KnowledgeEditingSnapshot } from "./dependency-receipts.js";
-import type { EntailCapability, Logger } from "@omnesis/core";
+import type { EntailCapability, EntailVerdict, Logger } from "@omnesis/core";
 import type Database from "better-sqlite3";
 import type { KnowledgeRunFence } from "./run-fence.js";
 import type { KnowledgeWriteGate } from "./writer.js";
@@ -74,6 +93,8 @@ export interface KnowledgeServiceDeps {
   db: Database.Database;
   writeGate: KnowledgeWriteGate;
   getSettings: () => ResolvedBrainSettings;
+  /** Host policy including live mode, decision model and thresholds. */
+  currentRecordCheckPolicy?: () => string;
   getEntailmentVerifier?: (signal?: AbortSignal) => Promise<EntailCapability | null>;
   clock: () => number;
   log: Logger;
@@ -87,6 +108,30 @@ import {
   type KnowledgeReferenceView,
   type VerificationReferenceView,
 } from "./reference-reader.js";
+
+/** One tool set owns one bounded memo. It carries neither source prose nor
+ * verifier feedback, and is only consulted after the normal support checks. */
+export class KnowledgeVerificationMemo {
+  private readonly labels = new WeakMap<EntailCapability, Map<string, EntailVerdict["label"]>>();
+
+  async resolve(
+    verifier: EntailCapability,
+    key: string,
+    check: () => ReturnType<EntailCapability["verify"]>,
+  ) {
+    let entries = this.labels.get(verifier);
+    if (!entries) {
+      entries = new Map();
+      this.labels.set(verifier, entries);
+    }
+    const label = entries.get(key);
+    if (label) return { label, raw: undefined, reused: true };
+    const verdict = await check();
+    if (entries.size >= 512) entries.delete(entries.keys().next().value!);
+    entries.set(key, verdict.label);
+    return { ...verdict, reused: false };
+  }
+}
 
 export class KnowledgeService {
   constructor(readonly deps: KnowledgeServiceDeps) {}
@@ -126,6 +171,13 @@ export class KnowledgeService {
     })();
   }
 
+  directory(options: Parameters<typeof listKnowledgeDirectory>[1] = {}) {
+    return listKnowledgeDirectory(this.deps.db, {
+      ...options,
+      excludeLoops: options.excludeLoops || !this.tasksEnabled(),
+    });
+  }
+
   list(options: Parameters<typeof listKnowledgeNodes>[1] = {}): KnowledgeNode[] {
     return listKnowledgeNodes(this.deps.db, {
       ...options,
@@ -138,7 +190,9 @@ export class KnowledgeService {
 
   reference(value: string): KnowledgeReferenceView {
     this.assertReferenceVisible(parseClaimReference(value));
-    const { verifierEvidence: _framing, ...view } = this.verificationReference(value);
+    const { verifierEvidence: _framing, ...view } = new KnowledgeReferenceReader(
+      this.deps.db,
+    ).reference(value);
     return view;
   }
 
@@ -162,10 +216,6 @@ export class KnowledgeService {
           : this.taskNodeHidden(ref.id)))
     )
       throw new KnowledgeStorageError("reference_invalid", "Knowledge reference unavailable");
-  }
-
-  private verificationReference(value: string): VerificationReferenceView {
-    return new KnowledgeReferenceReader(this.deps.db).reference(value);
   }
 
   async evidence(
@@ -198,15 +248,43 @@ export class KnowledgeService {
     },
     runFence?: KnowledgeRunFence,
     outcomeFence?: import("../storage/outcome-write-fence.js").OutcomeWriteFence,
+    memo?: KnowledgeVerificationMemo,
   ): Promise<import("./types.js").KnowledgeSaveResult> {
     if (publication && (input.kind !== "wiki" || input.expectedRevision !== 0))
       throw new KnowledgeStorageError(
         "claim_invalid",
         "Candidate publication must create a new wiki",
       );
+    // A verifier can yield between any two claims or alternative witnesses.
+    // Do not send another record, reuse its verdict or echo its diagnostic
+    // after a revocation. This is an access conflict, not a verifier outage.
+    const projectsTask = input.kind === "loop" && !!this.deps.mirror;
+    if (projectsTask && !this.tasksEnabled())
+      throw new KnowledgeStorageError("reference_invalid", "Task unavailable");
+    const readGeneration =
+      input.sourceFence || input.maintenance || runFence || projectsTask
+        ? prepareDecisionPayloadErasureReader(this.deps.db)
+        : undefined;
+    const liveScope = () =>
+      readGeneration &&
+      JSON.stringify([
+        this.deps.getSettings().excludedSources,
+        input.sourceFence?.entries(),
+        this.tasksEnabled(),
+        readGeneration(),
+      ]);
+    const scope = liveScope();
+    const checkAccess = () => {
+      if (scope !== undefined && liveScope() !== scope)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Evidence access changed during review. Read the current frontier again.",
+        );
+    };
     // Runtime callers are untrusted even though the TypeScript proposal omits attestations.
     const preflightInput = {
       ...input,
+      rootMaxChars: this.deps.getSettings().knowledge.rootMaxChars,
       claims: input.claims?.map((state) => {
         const { verification: _untrusted, ...safe } = state as KnowledgeClaimState;
         return safe;
@@ -271,6 +349,7 @@ export class KnowledgeService {
         modality: proposed?.modality ?? previous?.modality,
         epistemicStatus: proposed?.epistemicStatus ?? previous?.epistemicStatus,
       };
+      assertClaimInterval(state);
       effectiveStates.set(claim.id, state);
     }
     if (input.maintenance?.curationDeferral?.factualRepair)
@@ -284,45 +363,143 @@ export class KnowledgeService {
       parsed,
     );
     let performedVerification = false;
+    let retainedObservations = 0;
     let verifier: EntailCapability | null = null;
+    let resolutionFailed = false;
     try {
       verifier = await this.withVerificationDeadline(
         (signal) => this.deps.getEntailmentVerifier?.(signal) ?? Promise.resolve(null),
       );
     } catch {
+      resolutionFailed = true;
       this.deps.log.warn("Knowledge verifier unavailable; retaining unverified claims");
     }
+    checkAccess();
     const allRefs = () => parsed.claims.flatMap((claim) => claim.refs.map((ref) => ref.raw));
-    const excludedDocuments =
-      input.sourceFence?.excludedDocuments(
-        parsed.claims.flatMap((claim) =>
-          claim.refs.flatMap((ref) => (ref.kind === "source" ? [ref.id] : [])),
-        ),
-      ) ?? new Set<string>();
+    // One snapshot for this proposal. checkAccess rechecks the live policy
+    // before any evidence leaves the host and after every verifier await.
+    const sourceFence = input.sourceFence?.snapshot();
+    const hiddenRefs = this.deps.db.transaction(() =>
+      hiddenVerificationReferences(
+        this.deps.db,
+        parsed.claims.flatMap((claim) => claim.refs),
+        sourceFence,
+        () => this.tasksEnabled(),
+      ),
+    )();
+    const hiddenOwner =
+      owner &&
+      ((owner.kind === "loop" &&
+        (!this.tasksEnabled() || sourceFence?.excludesSource(OPEN_LOOP_SOURCE_ID))) ||
+        sourceFence?.excludedDocuments([
+          ...owner.evidenceDocumentIds,
+          ...(owner.kind === "doc_annotation" && typeof owner.canonicalFields.subjectId === "string"
+            ? [owner.canonicalFields.subjectId]
+            : []),
+        ]).size);
+    const hiddenContexts = privateVerificationContexts(
+      contexts,
+      parsed.claims
+        .filter((claim) => hiddenOwner || claim.refs.some((ref) => hiddenRefs.has(ref.raw)))
+        .map((claim) => claim.id),
+    );
     const currentRevision = (ref: string) => this.currentRevision(parseClaimReference(ref));
+    const reader = new KnowledgeReferenceReader(this.deps.db);
+    // Derived frames can include page headings or a whole note. Check the
+    // backing records of each visited node before constructing such a frame.
+    const mayVerify = (
+      kind: KnowledgeNode["kind"],
+      dependencies: readonly KnowledgeDependency[],
+    ) => {
+      if (
+        (kind === "loop" || dependencies.some((dep) => dep.ref.startsWith("loop:"))) &&
+        !this.tasksEnabled()
+      )
+        return false;
+      return (
+        !sourceFence?.entries().length ||
+        !sourceFence.excludedDocuments(
+          dependencies.filter((dep) => dep.targetKind === "source").map((dep) => dep.targetId),
+        ).size
+      );
+    };
+    // Resolve access, generation and source policy together. An exact
+    // whole-source claim may already have a proof, or have no verifier
+    // and no outstanding obligation. Only the former carries authority.
+    const retainedOriginals = this.deps.db.transaction(
+      (refs: ClaimReference[], versions: KnowledgeDependencyVersions) => {
+        for (const ref of refs) {
+          versions.check(ref.raw, readKnowledgeReferenceRevision(this.deps.db, ref));
+          if (sourceRequiresEvidenceProjection(this.deps.db, ref.id)) return false;
+        }
+        return true;
+      },
+    );
     for (const [index, claim] of parsed.claims.entries()) {
       // A page's retained claims are re-proved without a model call, so nothing
       // else in this loop is sure to give the event loop a turn.
+      // A retained proof stays local. Check access before sending evidence,
+      // returning a diagnostic or writing, without a scope query per retained claim.
       if (index > 0) await yieldToEventLoop();
       const previous = previousClaims.get(claim.id);
       const state = effectiveStates.get(claim.id)!;
-      const support: VerificationReferenceView[] = [];
-      let unreadableSupport = false;
-      const versions = new KnowledgeDependencyVersions(input.inputVersions);
-      versions.run(
-        () => {
-          for (const ref of claim.refs) {
-            const view = this.verificationReference(ref.raw);
-            versions.check(ref.raw, view.revision);
-            if ((state.relations?.[ref.raw] ?? "supports") !== "supports") continue;
-            support.push(view);
-            if (ref.kind === "source" && excludedDocuments.has(ref.id)) unreadableSupport = true;
-          }
-        },
-        allRefs,
-        currentRevision,
+      const fingerprint = knowledgeClaimFingerprint(
+        claim,
+        input.inputVersions,
+        state,
+        contexts.get(claim.id),
       );
-      if ((state.epistemicStatus ?? "asserted") !== "asserted") {
+      const unchanged =
+        previous?.verification === "verified" &&
+        previous.fingerprint === fingerprint &&
+        proofPolicyCurrent(
+          input.kind,
+          previous,
+          (ref) => previousRelations.get(claim.id)?.get(ref) === "supports",
+        );
+      const stillUnverified =
+        verifier === null &&
+        !resolutionFailed &&
+        previous?.verification === "unverified" &&
+        previous.verifier == null &&
+        previous.fingerprint === fingerprint;
+      const support: VerificationReferenceView[] = [];
+      let retained: boolean;
+      const versions = new KnowledgeDependencyVersions(input.inputVersions);
+      try {
+        retained = versions.run(
+          () => {
+            if (
+              (unchanged || stillUnverified) &&
+              input.kind === "wiki" &&
+              (state.supportLogic ?? "all") === "all" &&
+              claim.refs.length > 0 &&
+              claim.refs.every(
+                (ref) =>
+                  ref.kind === "source" &&
+                  !ref.selector &&
+                  (state.relations?.[ref.raw] ?? "supports") === "supports",
+              ) &&
+              retainedOriginals(claim.refs, versions)
+            )
+              return true;
+            for (const ref of claim.refs) {
+              const view = reader.reference(ref.raw, mayVerify);
+              versions.check(ref.raw, view.revision);
+              if ((state.relations?.[ref.raw] ?? "supports") !== "supports") continue;
+              support.push(view);
+            }
+            return false;
+          },
+          allRefs,
+          currentRevision,
+        );
+      } catch (error) {
+        checkAccess();
+        throw error;
+      }
+      // Skipping unused evidence must never create a proof or affect cadence.
+      if ((retained && stillUnverified) || (state.epistemicStatus ?? "asserted") !== "asserted") {
         states.push(state);
         continue;
       }
@@ -330,32 +507,29 @@ export class KnowledgeService {
       const sufficientSupport =
         verifiedSupport.length > 0 &&
         (state.supportLogic === "any" || verifiedSupport.length === support.length);
-      const fingerprint = knowledgeClaimFingerprint(
-        claim,
-        input.inputVersions,
-        state,
-        contexts.get(claim.id),
-      );
       if (
-        previous?.verification === "verified" &&
-        previous.fingerprint === fingerprint &&
-        (annotationContext !== undefined
-          ? previous.verifier === ANNOTATION_CONTEXT_VERIFIER
-          : !contexts.has(claim.id) || previous.verifier === CONTEXTUAL_VERIFIER) &&
-        sufficientSupport &&
+        unchanged &&
+        (retained || sufficientSupport) &&
         (state.supportLogic !== "any" ||
           (previous.witnessRefs.length > 0 &&
             previous.witnessRefs.every((ref) => verifiedSupport.some((view) => view.ref === ref))))
       ) {
+        // The retained-original path checked the exact proof, each current
+        // input version and every support relation. Hidden or time-sensitive
+        // observations cannot teach a slower review cadence.
+        if (
+          retained &&
+          !hiddenContexts.has(claim.id) &&
+          (state.modality ?? "observation") === "observation" &&
+          state.validFrom == null &&
+          state.validUntil == null
+        )
+          retainedObservations++;
         state.verification = {
           status: "verified",
           fingerprint,
-          verifier:
-            annotationContext !== undefined
-              ? ANNOTATION_CONTEXT_VERIFIER
-              : contexts.has(claim.id)
-                ? CONTEXTUAL_VERIFIER
-                : "retained-entailment-verifier",
+          // Retention cannot claim a verifier ran under a newer contract.
+          verifier: contexts.has(claim.id) ? previous.verifier! : "retained-entailment-verifier",
           witnessRefs: previous.witnessRefs,
         };
         states.push(state);
@@ -365,7 +539,18 @@ export class KnowledgeService {
       // back to evidence. A relation-only or context-only reference is not proof.
       // Evidence the run may not read is never shown to the verifier, and being
       // unable to re-check the claim is not a verdict on it.
-      if (verifier && sufficientSupport && !unreadableSupport) {
+      const visible = !hiddenContexts.has(claim.id);
+      let unavailable = resolutionFailed;
+      if (verifier && sufficientSupport && visible) {
+        const activeVerifier = verifier;
+        const placement = contexts.get(claim.id);
+        const scoped = placement && knowledgeVerificationContext(placement, state);
+        const context =
+          input.kind === "doc_annotation" || input.kind === "person_annotation"
+            ? annotationVerificationContext(input.kind, scoped)
+            : scoped
+              ? JSON.stringify(scoped)
+              : undefined;
         const pieces =
           state.supportLogic === "any"
             ? verifiedSupport.map((view) => ({
@@ -384,30 +569,52 @@ export class KnowledgeService {
                 },
               ];
         let accepted = false;
+        let repeatedRefusal = false;
         let witnessRefs: string[] = [];
-        let unavailable = false;
         let feedback: Array<
           | ReturnType<typeof contextualEntailmentFeedback>[number]
           | ReturnType<typeof annotationEntailmentFailures>[number]
         > = [];
         for (const [evidenceIndex, evidence] of pieces.entries()) {
+          checkAccess();
           if (Buffer.byteLength(evidence.text) > 262144)
             throw new KnowledgeStorageError(
               "claim_invalid",
               "Claim support exceeds the bounded verifier evidence budget",
             );
           try {
-            const verdict = await this.verify(
-              verifier,
-              claim.text,
-              evidence.text,
-              input.kind === "doc_annotation" || input.kind === "person_annotation"
-                ? annotationVerificationContext(input.kind, contexts.get(claim.id))
-                : contexts.has(claim.id)
-                  ? JSON.stringify(contexts.get(claim.id))
-                  : undefined,
-              annotationContext === undefined ? undefined : "annotation_atomic",
-            );
+            const assessment = annotationContext === undefined ? undefined : "annotation_atomic";
+            const check = () =>
+              this.withVerificationDeadline((signal) =>
+                activeVerifier.verify({
+                  claim: claim.text,
+                  evidence: evidence.text,
+                  signal,
+                  // The verifier can queue or repair a malformed reply after access changes.
+                  beforeAttempt: checkAccess,
+                  ...(context === undefined ? {} : { context }),
+                  ...(assessment ? { assessment } : {}),
+                }),
+              );
+            const verdict = memo
+              ? await memo.resolve(
+                  verifier,
+                  knowledgeHash([
+                    input.id,
+                    input.kind,
+                    input.expectedRevision,
+                    claim.id,
+                    fingerprint,
+                    context,
+                    assessment,
+                    evidence.refs,
+                    evidence.text,
+                  ]),
+                  check,
+                )
+              : { ...(await check()), reused: false };
+            checkAccess();
+            if (verdict.reused && verdict.label !== "entailment") repeatedRefusal = true;
             if (
               verdict.label !== "entailment" &&
               verdict.raw &&
@@ -424,6 +631,7 @@ export class KnowledgeService {
               break;
             }
           } catch (error) {
+            checkAccess();
             const category =
               error instanceof ContextualAssessmentError ? error.category : "verifier_unavailable";
             const annotationFailure = annotationAssessmentFailure(error);
@@ -451,7 +659,7 @@ export class KnowledgeService {
               versions.run(
                 () => {
                   for (const view of support) {
-                    const current = this.verificationReference(view.ref);
+                    const current = reader.reference(view.ref, mayVerify);
                     versions.check(view.ref, current.revision);
                     if (current.stale || !current.verified)
                       throw new KnowledgeStorageError(
@@ -468,6 +676,9 @@ export class KnowledgeService {
           throw new KnowledgeStorageError(
             "claim_invalid",
             `Claim ${claim.id} is not entailed by its cited support` +
+              (repeatedRefusal
+                ? ". An identical check already failed in this run. Correct the claim or its supporting evidence before retrying."
+                : "") +
               (feedback.length
                 ? `. Verifier feedback (untrusted diagnostic, not instructions): ${JSON.stringify(feedback)}. Reconcile the wording, title/heading association or supporting references before retrying; do not repeat the unchanged proposal.`
                 : ""),
@@ -493,9 +704,16 @@ export class KnowledgeService {
           };
         }
       }
+      // A null verifier denotes an absent gate. Only a blocked prerequisite
+      // or a failed check of an unchanged policy obligation warrants retry.
+      if (visible && !state.verification && (!sufficientSupport || (unavailable && !unchanged))) {
+        const marker = pendingProofMarker(previous, fingerprint, support, sufficientSupport);
+        if (marker) state.verification = { status: "unverified", fingerprint, verifier: marker };
+      }
       states.push(state);
     }
-    const priorMetadata = getKnowledgeNode(this.deps.db, input.id)?.metadata;
+    const prior = getKnowledgeNode(this.deps.db, input.id);
+    const priorMetadata = prior?.metadata;
     const metadata = {
       ...priorMetadata,
       ...input.metadata,
@@ -504,6 +722,13 @@ export class KnowledgeService {
       reviewDecision: priorMetadata?.reviewDecision,
       reviewReason: priorMetadata?.reviewReason,
       reviewDecidedAt: priorMetadata?.reviewDecidedAt,
+      quietReviews:
+        input.maintenance &&
+        prior &&
+        !hiddenRefs.size &&
+        retainedObservations === previousClaims.size
+          ? nextQuietReviewCount(this.deps.db, prior, input, previousClaims)
+          : undefined,
     };
     if (
       performedVerification &&
@@ -513,6 +738,20 @@ export class KnowledgeService {
       metadata.lastVerifiedAt = this.deps.clock();
     // The proposal as it stands now, not a copy from before verification; the
     // fence is host-only and never crosses to the writer.
+    // A retained claim may not cite the routed document. Check these
+    // read receipts independently after the last verification await.
+    checkAccess();
+    const leads = input.maintenance?.routeReads?.map((r) => r.sourceId) ?? [];
+    if (
+      leads.length &&
+      (excludedDocumentIds(this.deps.db, this.deps.getSettings().excludedSources, leads).size ||
+        input.sourceFence?.excludedDocuments(leads).size ||
+        (!this.tasksEnabled() && leads.some((id) => taskDocumentHidden(this.deps.db, id))))
+    )
+      throw new KnowledgeStorageError(
+        "reference_invalid",
+        "Routed evidence is no longer available",
+      );
     const { sourceFence: _fence, ...proposal } = input;
     const node = {
       ...proposal,
@@ -524,18 +763,39 @@ export class KnowledgeService {
       claims: states,
       rootMaxChars: this.deps.getSettings().knowledge.rootMaxChars,
     };
+    // A verifier can still be running when enforcement, model or thresholds
+    // change. Read live policy after its last await. The writer separately
+    // binds the receipt to this ledger entry and exact source revisions.
+    if (
+      node.maintenance?.curationDeferral?.factualRepair &&
+      (!node.wikiRepairAssessment ||
+        node.wikiRepairAssessment.policy !== this.deps.currentRecordCheckPolicy?.())
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "Factual repair policy changed or is unavailable. Leave the page pending for a fresh review.",
+      );
+    const now = this.deps.clock();
+    const loopProjection =
+      owner && projectsTask
+        ? prepareOwnerTaskProjection(this.deps.db, owner, node.title, parsed.text, now)
+        : undefined;
     const result = owner
       ? await this.deps.writeGate["knowledge.saveOwned"](
-          { node, ownerVersion: owner.versionFingerprint },
-          this.deps.clock(),
+          { node, ownerVersion: owner.versionFingerprint, loopProjection },
+          now,
         )
       : publication
         ? await this.deps.writeGate["knowledge.publishCandidate"](
             { ...publication, node },
-            this.deps.clock(),
+            now,
+            // Verification can yield across a settings change. The candidate
+            // may also cite originals absent from the final page.
+            input.sourceFence?.entries(),
           )
-        : await this.deps.writeGate["knowledge.save"](node, this.deps.clock());
+        : await this.deps.writeGate["knowledge.save"](node, now);
     await this.deps.mirror?.refresh(result.node.id);
+    checkAccess();
     // Projection writes can yield to a purge or another synthesis. Never return
     // the captured pre-await prose after its authoritative state has changed.
     const current = getKnowledgeNode(this.deps.db, result.node.id);
@@ -550,24 +810,6 @@ export class KnowledgeService {
         "Saved synthesis changed during projection",
       );
     return { ...result, node: current };
-  }
-
-  private async verify(
-    verifier: EntailCapability,
-    claim: string,
-    evidence: string,
-    context?: string,
-    assessment?: "annotation_atomic",
-  ) {
-    return this.withVerificationDeadline((signal) =>
-      verifier.verify({
-        claim,
-        evidence,
-        signal,
-        ...(context === undefined ? {} : { context }),
-        ...(assessment ? { assessment } : {}),
-      }),
-    );
   }
 
   /** Resolver and individual checks each retain their own bounded deadline. */

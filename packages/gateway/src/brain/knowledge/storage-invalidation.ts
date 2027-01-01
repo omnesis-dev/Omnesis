@@ -8,6 +8,7 @@ import { purgeKnowledgeOwner } from "./storage-owner-purge.js";
 import { knowledgeNodeFence } from "./storage-fence.js";
 import { snapshotKnowledgeRevision } from "./storage-history.js";
 import { appendKnowledgeChange } from "./storage-read.js";
+import { clearRouteReview } from "./route-pages.js";
 import { enqueueKnowledgeWork } from "./work.js";
 import type { KnowledgeNodeKind } from "./types.js";
 import type Database from "better-sqlite3";
@@ -248,6 +249,7 @@ export function advanceKnowledgeCascade(
           );
           db.prepare("DELETE FROM knowledge_revisions WHERE node_id=?").run(item.target_id);
           db.prepare("DELETE FROM knowledge_changes WHERE entity_id=?").run(item.target_id);
+          clearRouteReview(db, item.target_id);
           db.prepare("DELETE FROM knowledge_dependencies WHERE node_id=?").run(item.target_id);
           db.prepare("DELETE FROM knowledge_claims WHERE node_id=?").run(item.target_id);
           db.prepare("DELETE FROM knowledge_nodes WHERE id=?").run(item.target_id);

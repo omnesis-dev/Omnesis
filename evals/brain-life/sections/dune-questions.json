@@ -1,0 +1,501 @@
+[
+  {
+    "title": "The salt apron",
+    "asks": [
+      {
+        "q": "In The salt apron, what traces of our route had the wind wiped out?",
+        "ids": [1],
+        "answer": "Both lines of boot prints and my big arrow were gone.",
+        "quotes": ["Both lines of boot prints gone, including my lovely big arrow."]
+      },
+      {
+        "q": "What were the two white knots on my cord for in The salt apron?",
+        "ids": [3],
+        "answer": "They were for the van awning.",
+        "quotes": ["The two white knots are for the van awning"]
+      },
+      {
+        "q": "In The salt apron, why did I get the final say on our landmark, and what nickname did the gravel crew give it?",
+        "ids": [1, 2],
+        "answer": "I had the casting vote as field engineer, and the crew called it the trousers.",
+        "quotes": [
+          "As field engineer I got the casting vote. We picked the split in the basalt lip as the fixed point",
+          "said the gravel crew. The trousers are their name for the split in the basalt lip"
+        ]
+      },
+      {
+        "q": "I’m retracing the sample line in The salt apron. What rock feature does the crew mean by the trousers, and which knot marks the distance from there to the first gravel sample?",
+        "ids": [2, 3],
+        "answer": "Start at the split in the basalt lip and measure to the single blue knot.",
+        "quotes": [
+          "The trousers are their name for the split in the basalt lip",
+          "Its one blue knot marks the distance from the trousers to the first gravel sample on the flats."
+        ]
+      },
+      {
+        "q": "How many metres separate the trousers from the first gravel sample in The salt apron?",
+        "ids": [],
+        "answer": "The blue knot marks the distance, but there’s no measurement in metres.",
+        "quotes": []
+      },
+      {
+        "q": "I’m packing for the flats again. Which reel did the gravel crew say my waxed cord is on now?",
+        "ids": [3],
+        "answer": "It’s on the short wooden reel.",
+        "quotes": ["Your waxed cord lives on the short wooden reel now."]
+      }
+    ]
+  },
+  {
+    "title": "The red benches",
+    "asks": [
+      {
+        "q": "How many sandstone steps did we count in The red benches?",
+        "ids": [1],
+        "answer": "There were six steps.",
+        "quotes": ["Six steps of sandstone"]
+      },
+      {
+        "q": "What kept catching the corner of the fried egg photo in The red benches?",
+        "ids": [3],
+        "answer": "The album’s old brass clasp kept catching it.",
+        "quotes": ["The old brass clasp used to catch the corner of the fried egg."]
+      },
+      {
+        "q": "I’m reshooting the fried egg pair for The red benches. Which step should I stand on, and where do I aim for the second shot once I’ve taken the ground view?",
+        "ids": [1, 2],
+        "answer": "Stand on the fourth step up from the creek bed and point the camera upstream.",
+        "quotes": [
+          "We settled on two photos per survey stop, one looking upstream and one of the ground underfoot.",
+          "The red benches album had the fried egg in the wrong place. It's the view underfoot on the fourth step up from the creek bed."
+        ]
+      },
+      {
+        "q": "I want to show someone the fried egg in The red benches. Where in the album are the prints now and what does the marking look like?",
+        "ids": [2, 3],
+        "answer": "The prints are in the green sleeve inside the front cover, and the marking looks like a yellow coin of stone in a pale ring.",
+        "quotes": [
+          "That coin of yellow stone in a pale ring is invisible in the other picture",
+          "Both prints for that sandstone step now sit back to back in the green sleeve inside the front cover"
+        ]
+      },
+      {
+        "q": "What was at stake in the bet I won about the photos for The red benches?",
+        "ids": [],
+        "answer": "The reply says I won by a mile but never mentions the stakes.",
+        "quotes": []
+      },
+      {
+        "q": "What did taking two photos at each survey stop along the dry creek save us from doing to the rock?",
+        "ids": [1],
+        "answer": "It saved us from marking the rock with paint.",
+        "quotes": [
+          "We settled on two photos per survey stop, one looking upstream and one of the ground underfoot. That keeps the rock free of paint."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "El patio de latón",
+    "asks": [
+      {
+        "q": "¿Qué estábamos haciendo mi hermana y yo cuando se nos ocurrió El patio de latón?",
+        "ids": [1],
+        "answer": "Estábamos fregando ollas.",
+        "quotes": ["El patio de latón nació de una tarde de fregar ollas con mi hermana."]
+      },
+      {
+        "q": "En El patio de latón, ¿por qué no funcionaba la señal que hacía mi hermana con el pie?",
+        "ids": [2],
+        "answer": "Había tantas ollas delante que nadie le veía mover el pie.",
+        "quotes": ["Con tanta olla delante, ni tú ni nadie me veía mover el pie"]
+      },
+      {
+        "q": "Si llevo a alguien nuevo a El patio de latón, ¿qué gesto de mi hermana tiene que esperar y cómo entra en la vuelta corta?",
+        "ids": [1, 2],
+        "answer": "Cuando mi hermana levanta el codo, entra con dos golpes en el borde de una fuente.",
+        "quotes": [
+          "la vuelta corta para los recién llegados, que entran con dos golpes en el borde de una fuente",
+          "Ahora levanta el codo para dar paso a la vuelta corta"
+        ]
+      },
+      {
+        "q": "Voy a preparar la nube para El patio de latón. ¿Qué cantidad de garbanzos secos le pongo y cómo los mantengo dentro de la bandeja?",
+        "ids": [3, 4],
+        "answer": "Basta un puñado y una funda de tul con una goma ancha.",
+        "quotes": [
+          "Con un puñado de garbanzos secos suena igual que la lluvia en el techo de la furgoneta.",
+          "Se acabaron los garbanzos bajo la nevera. Cosí una funda de tul con una goma ancha para la bandeja de la abuela."
+        ]
+      },
+      {
+        "q": "¿De qué material era la bandeja ovalada que nos cedió la abuela de Luma para El patio de latón?",
+        "ids": [],
+        "answer": "Se describe una bandeja ovalada de merienda, pero no se indica de qué material era.",
+        "quotes": []
+      },
+      {
+        "q": "¿Por qué me quedé yo a cargo de la bandeja que imita la lluvia en el techo de la furgoneta?",
+        "ids": [3],
+        "answer": "Me quedé con ella porque me encanta hacer truenos al final.",
+        "quotes": [
+          "La bautizamos la nube y quedó a mi cargo porque me encanta hacer truenos al final."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "La rueda de aire",
+    "asks": [
+      {
+        "q": "¿Qué silla reservamos en La rueda de aire para quien estrena armónica?",
+        "ids": [1],
+        "answer": "Reservamos la silla a la izquierda de mi padre, el acordeonista.",
+        "quotes": ["Es la silla a la izquierda de mi padre, que toca el acordeón"]
+      },
+      {
+        "q": "¿En qué consiste la vuelta corta de las armónicas en La rueda de aire?",
+        "ids": [2],
+        "answer": "Consiste en repetir las tres últimas notas del acordeón.",
+        "quotes": [
+          "En el corro de las armónicas la vuelta corta es repetir las tres últimas notas del acordeón."
+        ]
+      },
+      {
+        "q": "Voy a enseñar a un amigo a seguir a mi padre en La rueda de aire. ¿Qué se aprende a oír desde su izquierda y en qué piezas hay que contestarle con la vuelta corta?",
+        "ids": [1, 2],
+        "answer": "Ahí se aprende a oír el pulso y se le contesta en todas las piezas de baile.",
+        "quotes": [
+          "Es la silla a la izquierda de mi padre, que toca el acordeón y lleva el bajo con esa mano. Ahí aprendí yo a oír el pulso",
+          "Les gustó tanto a los nuevos contestarle a mi padre que dejamos esa respuesta en todas las piezas de baile"
+        ]
+      },
+      {
+        "q": "Quiero enseñarle a mi familia el primer vals que estrené con La rueda de aire. ¿Quién le puso nombre y en qué hoja del cuaderno del abuelo anoté la música?",
+        "ids": [3, 4],
+        "answer": "Mi sobrino Timo lo bautizó el huevo frito y anoté la música en la última hoja.",
+        "quotes": [
+          "La rueda de aire estrenó mi primer vals con el título que le puso mi sobrino Timo, el huevo frito.",
+          "mi tío puso en la última hoja las notas del huevo frito."
+        ]
+      },
+      {
+        "q": "¿En qué tonalidad está el estribillo de mi primer vals de La rueda de aire?",
+        "ids": [],
+        "answer": "Se cuenta qué foto inspiró el estribillo, pero no consta la tonalidad.",
+        "quotes": []
+      },
+      {
+        "q": "¿Cómo puedo distinguir las partes de armónica de los bajos en el cuaderno que Timo ilustró para su abuelo?",
+        "ids": [4],
+        "answer": "Las partes de armónica están en verde y los bajos a lápiz.",
+        "quotes": ["Le dejó las partes de armónica en verde y los bajos en lápiz"]
+      }
+    ]
+  },
+  {
+    "title": "La conca viola",
+    "asks": [
+      {
+        "q": "Come mai abbiamo chiamato il campo da bocce La conca viola?",
+        "ids": [1],
+        "answer": "Ci hanno ispirato le ombre lunghe al tramonto.",
+        "quotes": [
+          "La conca viola è il nome che abbiamo dato al campo di bocce dietro il forno, per via delle ombre lunghe al tramonto."
+        ]
+      },
+      {
+        "q": "Quando si sorteggiano le coppie al campo La conca viola, a chi tocca pescare dal barattolo blu?",
+        "ids": [2],
+        "answer": "Pescano dal barattolo blu i due vincitori della partita precedente.",
+        "quotes": ["I due vincitori della partita precedente pescano dal barattolo blu"]
+      },
+      {
+        "q": "Porto un amico al campo La conca viola per la prima volta. Come si trova il compagno e quali bocce spettano a ciascuno?",
+        "ids": [1, 2],
+        "answer": "Giocano insieme i due che pescano fagioli con lo stesso disegno e ognuno ha una boccia liscia e una rigata.",
+        "quotes": [
+          "Lì si gioca a coppie, con una boccia liscia e una rigata a testa.",
+          "I due che trovano lo stesso disegno sul fagiolo giocano insieme."
+        ]
+      },
+      {
+        "q": "Al campo La conca viola, se abbiamo lanciato noi il pallino per primi, quali mollette dobbiamo guardare sul grembiule e a quanti punti vinciamo?",
+        "ids": [4, 5],
+        "answer": "Le nostre sono le mollette di legno e vinciamo a nove punti secchi.",
+        "quotes": [
+          "due file di mollette sul grembiule, quelle di legno per la coppia che ha lanciato il pallino per prima",
+          "Al campo dietro il forno abbiamo fissato la vittoria a nove punti secchi."
+        ]
+      },
+      {
+        "q": "Quanti metri è lunga la striscia di terra che il fornaio ci ha lasciato per La conca viola?",
+        "ids": [],
+        "answer": "Si sa che corre lungo il muro, ma non è indicata la lunghezza.",
+        "quotes": []
+      },
+      {
+        "q": "Perché quando io e Beni finiamo in coppia ci chiamano la fetta di zucca?",
+        "ids": [3],
+        "answer": "Il mezzo sole che avevamo pescato era in realtà una fetta di zucca disegnata da mio nipote.",
+        "quotes": [
+          "Io e Beni ci siamo conosciuti pescando il mezzo sole. «Ma quella è una fetta di zucca», ha detto mio nipote, un po’ offeso per come gli era venuto il disegno."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Le porte di corda",
+    "asks": [
+      {
+        "q": "Quanti giocatori per squadra scendono in campo insieme al torneo Le porte di corda?",
+        "ids": [1],
+        "answer": "Giocano in quattro per parte.",
+        "quotes": ["Quattro per parte a calcetto"]
+      },
+      {
+        "q": "Quando smontiamo le porte dopo il torneo Le porte di corda, come distinguiamo le due matasse?",
+        "ids": [5],
+        "answer": "Il manico blu indica la porta vicina alla vasca e quello bianco la porta degli archi.",
+        "quotes": [
+          "Due matasse separate, una per porta. Manico blu per quella vicina alla vasca, manico bianco per quella degli archi"
+        ]
+      },
+      {
+        "q": "Per iscriverci al torneo Le porte di corda, quanti nomi mettiamo in lista e per quanto tempo resta insieme la squadra?",
+        "ids": [1, 2],
+        "answer": "Mettiamo cinque nomi e la squadra resta la stessa per tutto il torneo.",
+        "quotes": [
+          "Quattro per parte a calcetto, squadre fisse per tutto il torneo.",
+          "Ogni squadra ha un quinto nome in lista."
+        ]
+      },
+      {
+        "q": "Voglio raccontare la storia della sciarpa del torneo Le porte di corda. Come se l’è guadagnata mia sorella e con cosa ho sostituito la nappa che ha perso?",
+        "ids": [3, 4],
+        "answer": "Sela ha fatto segnare tre compagni diversi e io ho sostituito la nappa con il fiocco verde della custodia dell’armonica.",
+        "quotes": [
+          "Il custode del lavatoio assegna la sciarpa a righe a chi fa segnare più compagni diversi. L’ha vinta mia sorella Sela con tre compagni diversi",
+          "Aveva perso una nappa festeggiando sul carro dei libri. Al suo posto ho messo il piccolo fiocco verde che tenevo sulla custodia dell'armonica."
+        ]
+      },
+      {
+        "q": "Ogni quanti minuti suona la campana piccola per i cambi al torneo Le porte di corda?",
+        "ids": [],
+        "answer": "È spiegato come si fa il cambio al rintocco, ma non ogni quanto suona la campana.",
+        "quotes": []
+      },
+      {
+        "q": "Quando torno dal deserto a partita già iniziata e aspetto di entrare al lavatoio, chi deve cedermi il posto al rintocco?",
+        "ids": [2],
+        "answer": "Esce chi è in campo da più tempo.",
+        "quotes": [
+          "Al rintocco della campana piccola entra quello che aspetta e si accomoda fuori chi è in campo da più tempo."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "O quarto das andorinhas",
+    "asks": [
+      {
+        "q": "De onde veio o nome O quarto das andorinhas?",
+        "ids": [1],
+        "answer": "Veio dos pássaros de papel que meu sobrinho pendurou na janela.",
+        "quotes": [
+          "O quarto das andorinhas ganhou o nome por causa dos pássaros de papel que o meu sobrinho pendurou na janela."
+        ]
+      },
+      {
+        "q": "Como conseguimos desconto no banco de vime que compramos para O quarto das andorinhas?",
+        "ids": [2],
+        "answer": "Minha irmã tinha consertado a barraca da feira.",
+        "quotes": ["Desconto pelo conserto da barraca da feira feito pela irmã dele."]
+      },
+      {
+        "q": "Estou tentando lembrar como adaptamos O quarto das andorinhas para receber os primos. Que tipo de cama saiu e onde cabem os dois colchões enrolados com as capas?",
+        "ids": [1, 2],
+        "answer": "Saiu a cama de ferro e os dois colchões cabem com as capas dentro do banco.",
+        "quotes": [
+          "Para receber os primos de fora, trocamos a cama de ferro por dois colchões de enrolar.",
+          "Fizemos a prova ali mesmo, com os dois colchões enrolados dentro do banco e uma beirinha de sobra para as capas."
+        ]
+      },
+      {
+        "q": "Quando passo pelo ateliê que a gente chama de O quarto das andorinhas e vejo o carretel do lado de fora, o que isso quer dizer e o que vai para a sala na maleta velha?",
+        "ids": [3, 4],
+        "answer": "Tem alguém dormindo e a maleta leva a tesoura grande, as fitas e o pote de botões.",
+        "quotes": [
+          "Quando tem alguém dormindo, o carretel fica do lado de fora da porta.",
+          "agora ela leva a tesoura grande, as fitas e o pote de botões para a sala nas manhãs de carretel na porta."
+        ]
+      },
+      {
+        "q": "Qual é a largura do banco de vime que compramos para O quarto das andorinhas?",
+        "ids": [],
+        "answer": "O recibo diz que os dois colchões cabem dentro do banco, mas não informa a largura.",
+        "quotes": []
+      },
+      {
+        "q": "Preciso retocar a cauda da raposa. De que tecido era o remendo cor de mel e onde minha irmã guardou a sobra?",
+        "ids": [5, 6],
+        "answer": "Era de veludo e a sobra ficou no bolso da própria fantasia.",
+        "quotes": [
+          "Meu pai chama o saco dos veludos de barriga de gato",
+          "A ponta cor de mel que faltava na cauda de raposa saiu da barriga de gato. Minha irmã prendeu o remendo com linha marrom e guardou o pedaço que sobrou dentro do bolso da própria fantasia."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "A varanda dos figos",
+    "asks": [
+      {
+        "q": "Como meu pai juntou as duas mesas quando A varanda dos figos virou refeitório?",
+        "ids": [1],
+        "answer": "Ele juntou as duas mesas estreitas em ângulo reto.",
+        "quotes": ["Meu pai juntou as duas mesas estreitas em ângulo reto"]
+      },
+      {
+        "q": "Quando A varanda dos figos vira refeitório, onde o acordeonista põe o estojo?",
+        "ids": [2],
+        "answer": "Ele põe o estojo no vão dos dois bancos.",
+        "quotes": ["Ele põe o estojo no vão dos dois bancos"]
+      },
+      {
+        "q": "Quando A varanda dos figos enche, a partir de quantos lugares ocupados vale a regra do segundo turno e como a cozinheira conta as porções de arroz para esse pessoal?",
+        "ids": [3, 4],
+        "answer": "Com os doze lugares ocupados, cada pessoa do segundo turno põe uma colher de pau no jarro amarelo para a contagem.",
+        "quotes": [
+          "Quem chega depois de ocupados os doze lugares senta com a gente no segundo turno.",
+          "A gente nunca sabia quanto arroz deixar para o pessoal do segundo turno. A cozinheira da roda resolveu com as colheres de pau. Cada pessoa da segunda mesa põe uma no jarro amarelo da varanda"
+        ]
+      },
+      {
+        "q": "Agora que A varanda dos figos tem um cantinho para os figos da geleia, quem ficou no meu lugar na coleta dos figos caídos e onde meu sobrinho deixa os que separou?",
+        "ids": [6, 7],
+        "answer": "Meu sobrinho e os primos recolhem os figos, e os da geleia ficam na peneira listrada na prateleira alta.",
+        "quotes": [
+          "No almoço do ensaio eu seco os pratos das duas mesas e meu sobrinho recolhe as colheres do jarro amarelo. Em troca, fico livre de catar os figos que caem na varanda. Essa parte agora é dele e dos primos.",
+          "A varanda dos figos ganhou uma prateleira alta, bem acima do encosto dos bancos. É onde meu sobrinho deixa a peneira listrada com os figos que separou para fazer geleia."
+        ]
+      },
+      {
+        "q": "A varanda dos figos deu nome ao arroz com casca de limão do meu pai. Quanto tempo ele leva para cozinhar?",
+        "ids": [],
+        "answer": "A receita indica a medida da casca de limão, mas não o tempo de cozimento.",
+        "quotes": []
+      },
+      {
+        "q": "Qual é a medida de casca de limão por xícara no arroz que meu pai faz na panela azul?",
+        "ids": [5],
+        "answer": "Vai uma tirinha por xícara de arroz, só da parte amarela.",
+        "quotes": ["Uma tirinha de casca por xícara de arroz, só a parte amarela."]
+      }
+    ]
+  },
+  {
+    "title": "The moth cupboard",
+    "asks": [
+      {
+        "q": "Why did we give the washhouse keeper the key to The moth cupboard?",
+        "ids": [1],
+        "answer": "He already opens up for football.",
+        "quotes": [
+          "We gave the key to the washhouse keeper since he already opens up for football."
+        ]
+      },
+      {
+        "q": "What did Sela use to widen the shoulders of the palm coat from The moth cupboard?",
+        "ids": [8],
+        "answer": "She let out both seams with strips from the old green curtain.",
+        "quotes": ["She let out both seams with strips from the old green curtain"]
+      },
+      {
+        "q": "I’m lending out the honey-patched fox from The moth cupboard. Which disc goes in the pocket and where do I file the card?",
+        "ids": [2, 3],
+        "answer": "Use the disc with a crescent cut out and put the card in the keeper’s biscuit tin.",
+        "quotes": [
+          "Card in the keeper’s biscuit tin, matching wooden disc in the borrower’s pocket for luck.",
+          "The one with the honey patch belongs to the cupboard and goes out on the disc with a crescent cut out of it."
+        ]
+      },
+      {
+        "q": "We’re staging the travelling dune from The moth cupboard again. Where does the taller dancer go and what makes the rustling sound as they move?",
+        "ids": [5, 6],
+        "answer": "The taller dancer goes at the narrow end, and a strip of pleated paper under the long hem rustles at each step.",
+        "quotes": [
+          "put the taller of the two dancers at the narrow end",
+          "We settled on a strip of pleated paper sewn under the long hem. It rustles at each step"
+        ]
+      },
+      {
+        "q": "How long is the return rail we put across the little window at The moth cupboard?",
+        "ids": [],
+        "answer": "The keeper describes the rail’s position and the red ribbon but gives no length.",
+        "quotes": []
+      },
+      {
+        "q": "Which mask did we keep as a colour sample at the fair, and what did we perch it on to keep the wings curved?",
+        "ids": [9, 10],
+        "answer": "We kept the painted moth and perched it on the crown of a straw hat.",
+        "quotes": [
+          "We kept the painted moth as the house copy, a sample for people choosing colours.",
+          "The moth cupboard gave the house copy a grand home on the crown of a straw hat. It hangs above the biscuit tin on a blue cord. The straw keeps the wings curved"
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The paper caravan",
+    "asks": [
+      {
+        "q": "Who takes turns with me pushing the cart for The paper caravan?",
+        "ids": [1],
+        "answer": "My bocce partner Beni shares the pushing.",
+        "quotes": ["I share the pushing with my bocce partner Beni."]
+      },
+      {
+        "q": "What did Dad make from the canvas sign we retired from The paper caravan?",
+        "ids": [14],
+        "answer": "He made a roll with a separate pocket for each of the three cork stamps.",
+        "quotes": [
+          "My dad turned the good half of the canvas into a roll for the three cork stamps, each in its own little pocket."
+        ]
+      },
+      {
+        "q": "I’m taking The paper caravan on from the potters’ arcade. What do I go round on the way to the tower and where do I hang the returns bag when I get there?",
+        "ids": [2, 3],
+        "answer": "Go round by the fig stall and hang the bag on the sunny side facing the fountain.",
+        "quotes": [
+          "then goes round by the fig stall to the old water tower.",
+          "The sunny side facing the fountain is where we hang the bag for returns."
+        ]
+      },
+      {
+        "q": "Someone at the arcade has brought back a book from The paper caravan with bubbles on the slip. Where do I send the slip and where does the book stay?",
+        "ids": [5, 6],
+        "answer": "Send the slip to the washhouse and keep the book at the arcade.",
+        "quotes": [
+          "the washhouse got a lovely froth of bubbles.",
+          "returns at any stop, the slip forwarded to its home stop and the book kept where it came in."
+        ]
+      },
+      {
+        "q": "How much did we charge returning borrowers for a folded route map of The paper caravan?",
+        "ids": [],
+        "answer": "The maps were free for first-time borrowers, but the sale price isn’t given.",
+        "quotes": []
+      },
+      {
+        "q": "I want to show someone the crew’s pencil drawings in the margins at the fair. What’s the book called and how can I mark our page during the music?",
+        "ids": [10, 11],
+        "answer": "It’s Dust in the bread drawer, and the fair copy has a blue ribbon stitched into the spine.",
+        "quotes": [
+          "We called it Dust in the bread drawer. Of the nine copies, six went to the storytellers, two went out on the cart and one stayed at the fair table as the house copy.",
+          "At the fair table the house copy sits on a sloping board with a stone at the foot. Blue ribbon stitched into the spine for keeping your place during the music. Only copy with the crew's pencil drawings in the margins."
+        ]
+      }
+    ]
+  }
+]

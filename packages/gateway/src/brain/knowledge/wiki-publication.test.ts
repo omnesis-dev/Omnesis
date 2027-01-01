@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
+import { readKnowledgeSourceRevision } from "./source-revision.js";
 import {
   createKnowledgeTables,
   recordKnowledgeSourceDeletion,
@@ -39,7 +40,7 @@ function page(id: string, second: string, context = false) {
       markdown: `<claim id="design" refs="source:spec">The observatory uses a reflector.</claim><claim id="permit" refs="source:${second}">The permit was approved.</claim>`,
       inputVersions: {
         "source:spec": "design-v1",
-        [`source:${second}`]: second === "copy" ? "design-v1" : "permit-v1",
+        [`source:${second}`]: readKnowledgeSourceRevision(db, second)!,
       },
       claims: context
         ? [{ id: "permit", relations: { [`source:${second}`]: "context" } }]
@@ -53,6 +54,11 @@ it("counts distinct supporting documents, excluding context and identical copies
   expect(() => assertWikiSourceDiversity(db, "complete")).not.toThrow();
   page("context", "permit", true);
   expect(() => assertWikiSourceDiversity(db, "context")).toThrow("at least two");
+  page("identical", "copy");
+  expect(() => assertWikiSourceDiversity(db, "identical")).toThrow("at least two");
+  db.exec(
+    "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('copy','design-v1',0,1,1)",
+  );
   page("copied", "copy");
   expect(() => assertWikiSourceDiversity(db, "copied")).toThrow("at least two");
 });

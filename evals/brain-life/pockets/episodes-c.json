@@ -1,0 +1,362 @@
+[
+  {
+    "id": "c01",
+    "language": "en",
+    "neutral": "What colour thread are we using to stitch the little books?",
+    "a": {
+      "title": "The Crooked Awning",
+      "route": "My big sister and I have a rule for our Sunday walks. We each draw one shopfront before we stop for tea. Every autumn we turn the best of those sketches into a little book called The Crooked Awning.",
+      "about": "The Crooked Awning is the little book of shopfront sketches I make with my sister every autumn.",
+      "heading": "A binding that lies flat",
+      "detail": "Open a copy of The Crooked Awning at the middle spread and mark three holes along the fold. Stitch the book with burnt orange linen thread and tie the ends on the outside, well clear of the picture.",
+      "fact": "The Crooked Awning is stitched with burnt orange linen thread.",
+      "value": "burnt orange",
+      "direct": "What colour thread do I need for binding The Crooked Awning?",
+      "indirect": "I'm at the haberdasher's. What colour binding thread do I get for the book of sketches my sister and I make in autumn?",
+      "missing": "How many copies of our shopfront book did my sister and I give away last autumn?"
+    },
+    "b": {
+      "title": "The Sideways Lemon",
+      "route": "I still have the first little book of bad swimming jokes we made to sell at the pool. The swim club liked it enough to put me in charge of a new edition of The Sideways Lemon for the summer fête each year.",
+      "about": "I put together The Sideways Lemon, the swim club's little joke book for the summer fête.",
+      "heading": "Decisions from the sample table",
+      "detail": "The waxed cotton kept snagging the thin covers on the trial copies of The Sideways Lemon. We've settled on plain cotton thread in peacock blue for stitching the whole run. A single reel should do it.",
+      "fact": "The binding for The Sideways Lemon uses plain cotton thread in peacock blue.",
+      "value": "peacock blue",
+      "direct": "Which thread colour did we settle on for The Sideways Lemon?",
+      "indirect": "Do you remember what colour we're stitching the swim club joke book with?",
+      "missing": "What price did we put on the swim club's joke book for the fête?"
+    },
+    "aside": "That old linen apron is still in the sewing basket. I got as far as unpicking the pocket and then used the last of the strong thread to mend the handles on the shopping bag."
+  },
+  {
+    "id": "c02",
+    "language": "en",
+    "neutral": "Where do we keep the spare paper rolls for the ticket printer?",
+    "a": {
+      "title": "Thimble Arch",
+      "route": "Thursday nights are my regular paid shift in the box office at Thimble Arch, a little theatre in a converted granary. I started as holiday cover three seasons ago and stayed for the chance to watch the second half from the back row.",
+      "about": "Thimble Arch is the theatre where I work the box office on Thursday nights.",
+      "heading": "If the printer starts spitting out pink stripes",
+      "detail": "At Thimble Arch the spare rolls for the ticket printer live under the returns tray. Lift the whole tray out by its handles. Feed the paper up from the bottom or the tickets will come out blank.",
+      "fact": "Thimble Arch keeps spare rolls for its ticket printer under the returns tray.",
+      "value": "under the returns tray",
+      "direct": "Where can I find a fresh roll for the ticket printer at Thimble Arch?",
+      "indirect": "On my Thursday night box office shift, where should I look for more ticket printer paper?",
+      "missing": "How early do I have to open the box office before the show on my Thursday shift?"
+    },
+    "b": {
+      "title": "Pennywake Belle",
+      "route": "Most summers I pick up a Saturday job selling tickets for Pennywake Belle, the little passenger ferry across the inlet. I work the booth on the village side and cycle home along the ridge.",
+      "about": "On summer Saturdays I sell tickets for the ferry Pennywake Belle at the village booth.",
+      "heading": "A dry spot for the paper at last",
+      "detail": "Condensation ruined a whole sleeve of rolls at the Pennywake Belle ticket office last month. The spares for the ticket printer are now behind the red radio on the high shelf. Please leave the wrapping on until you need one.",
+      "fact": "The Pennywake Belle ticket office keeps spare ticket printer rolls behind the red radio on the high shelf.",
+      "value": "behind the red radio",
+      "direct": "Where did the spare ticket rolls end up at the Pennywake Belle ticket office?",
+      "indirect": "If the printer runs out while I'm selling ferry tickets on Saturday, where's the spare paper?",
+      "missing": "Who takes over the ferry ticket booth when I go for lunch on Saturdays?"
+    },
+    "aside": "The paper roll for tracing patterns is too wide for the new shelf. I've left it standing in the umbrella pot until I get round to cutting it down to size."
+  },
+  {
+    "id": "c03",
+    "language": "en",
+    "neutral": "What's the glaze code for our practice tiles?",
+    "a": {
+      "title": "Clay at Dusk",
+      "route": "Dad wanted a reason to get out of the house on winter evenings after he retired. We signed up for Clay at Dusk together, and now we're into our third term of building pots by hand.",
+      "about": "Clay at Dusk is the evening handbuilding class I take with Dad.",
+      "heading": "A line to remember from the glaze demo",
+      "detail": "For the Clay at Dusk practice tiles, use the glaze marked FN-27. Dip once up to the pencil line and leave the foot bare. Stand the tiles in the shallow box so the tutor can see the test marks.",
+      "fact": "Practice tiles in Clay at Dusk take glaze FN-27.",
+      "value": "FN-27",
+      "direct": "Which glaze code goes with the practice tiles in Clay at Dusk?",
+      "indirect": "Can you remind me of the code on the glaze for the test tiles in the pottery class I go to with Dad?",
+      "missing": "What does a bag of clay cost in the evening class I take with Dad?"
+    },
+    "b": {
+      "title": "The Wobbly Rim",
+      "route": "A mug I threw at a taster session came out looking like a gravy boat. I've been spending the first Sunday of every month at The Wobbly Rim ever since, learning to centre clay on a wheel.",
+      "about": "I go to The Wobbly Rim once a month on Sundays for pottery wheel lessons.",
+      "heading": "The labels on the big buckets",
+      "detail": "Quick correction to the handout for The Wobbly Rim. The glaze to use on the practice tiles is coded DS-16, even though the sample in the window still has the old sticker. The new batch dries quite pale.",
+      "fact": "The corrected glaze code for practice tiles at The Wobbly Rim is DS-16.",
+      "value": "DS-16",
+      "direct": "What's the right code for the practice tile glaze at The Wobbly Rim after the correction?",
+      "indirect": "I'm going to my Sunday wheel lesson. Which glaze code do I look for to do the practice tiles?",
+      "missing": "How many wheels are there in the studio where I take my monthly Sunday lesson?"
+    },
+    "aside": "The tiler left a few spare kitchen tiles in the porch. I put one next to the kettle and the glaze looks quite different in daylight, so let's pick the grout in the morning."
+  },
+  {
+    "id": "c04",
+    "language": "en",
+    "neutral": "What's the cue to start our last number?",
+    "a": {
+      "title": "Foxglove Relay",
+      "route": "My cousins needed someone on bass for their outdoor dance band, Foxglove Relay. That was meant to be one village fair. Six summers on I still keep the bass in the hall all season, ready to go.",
+      "about": "I play bass with my cousins in Foxglove Relay, their outdoor dance band.",
+      "heading": "Finishing the set when the crowd is loud",
+      "detail": "Foxglove Relay tried a spoken count for the last number and half the players missed it. From now on the cue to come in is a raised yellow scarf. Keep looking up through the applause.",
+      "fact": "For Foxglove Relay, a raised yellow scarf signals the start of the last number.",
+      "value": "a raised yellow scarf",
+      "direct": "What cue is Foxglove Relay using to bring everyone in on the last number?",
+      "indirect": "When I'm on bass with my cousins, how do I know it's time to launch into the final tune?",
+      "missing": "Where do we meet to load the van when I'm playing a fair with my cousins?"
+    },
+    "b": {
+      "title": "The Apricot Hours",
+      "route": "I sing the low part in The Apricot Hours, a trio that started in the staff canteen at my old job. We still get together to sing at the library's winter lunchtime concerts even though we've all moved on.",
+      "about": "The Apricot Hours is my old workmates' vocal trio, where I sing the low part at library concerts.",
+      "heading": "Pencil this in on the last page",
+      "detail": "A small change for The Apricot Hours before the next performance. Wait for two taps on the music stand before starting the final number. The pause ahead of those taps can be as long as the reader needs.",
+      "fact": "The cue for the last number by The Apricot Hours is two taps on the music stand.",
+      "value": "two taps on the music stand",
+      "direct": "What's the signal for The Apricot Hours to start the final number?",
+      "indirect": "What tells us to start the last song when I sing at the library with my old workmates?",
+      "missing": "Which room at the library do we use to warm up our voices before the lunchtime concert?"
+    },
+    "aside": "The folding music stand is back from the repair shop. Its feet still squeak on bare boards, but at least the top stays up now when I put the big exercise book on it."
+  },
+  {
+    "id": "c05",
+    "language": "nl",
+    "neutral": "Hoe heet het veldje op de camping waar we elk jaar staan?",
+    "a": {
+      "title": "Camping Het Wolkenrad",
+      "route": "Met Pinksteren gaat de hele familie naar Camping Het Wolkenrad. Mijn broer en ik zetten op vrijdag de grote tent al op, zodat de rest van de familie op zaterdag zo aan kan schuiven voor het ontbijt.",
+      "about": "Camping Het Wolkenrad is onze vaste stek voor het pinksterweekend met de hele familie.",
+      "heading": "Aantekening bij de groepsreservering",
+      "detail": "Op de nieuwe plattegrond van Camping Het Wolkenrad staan geen nummers meer bij de velden. Ons vaste veldje heet Het Klaverlint. De beheerder heeft het voor de komende drie jaar alvast voor ons vrijgehouden.",
+      "fact": "Op Camping Het Wolkenrad staan we elk jaar op het veldje Het Klaverlint.",
+      "value": "Het Klaverlint",
+      "direct": "Onder welke naam staat ons vaste veldje op de kaart van Camping Het Wolkenrad?",
+      "indirect": "Ik probeer de familie uit te leggen waar we met Pinksteren kamperen. Hoe heet ons vaste veldje ook alweer?",
+      "missing": "Tot hoe laat mogen we op vrijdag met de auto het terrein op voor het pinksterweekend met de familie?"
+    },
+    "b": {
+      "title": "Kampeerterrein De Scheve Spade",
+      "route": "De laatste etappe van onze jaarlijkse fietstocht met de oud-studiegenoten is expres kort. Dan houden we op Kampeerterrein De Scheve Spade nog een hele middag over om bij te praten voor we de tentjes opzetten.",
+      "about": "Op Kampeerterrein De Scheve Spade kampeer ik elk jaar aan het eind van de fietstocht met mijn oud-studiegenoten.",
+      "heading": "Niet op de automatische toewijzing vertrouwen",
+      "detail": "Zet bij de boeking voor Kampeerterrein De Scheve Spade in het vak voor voorkeuren de naam De Zilveren Slak. Zo heet het veldje waar we ieder jaar staan. Anders verdeelt het systeem de groep soms over twee uithoeken van het terrein.",
+      "fact": "Ons vaste veldje op Kampeerterrein De Scheve Spade heet De Zilveren Slak.",
+      "value": "De Zilveren Slak",
+      "direct": "Welk veldje vragen we altijd aan bij Kampeerterrein De Scheve Spade?",
+      "indirect": "Weet je de naam van het kampeerveldje waar ik na de jaarlijkse fietstocht met mijn studievrienden overnacht?",
+      "missing": "Is er een overdekte fietsenstalling op de camping aan het einde van onze tocht met de oud-studiegenoten?"
+    },
+    "aside": "De scheerlijnen van de kleine tent zaten nog onder de klei. Ik heb ze in de tuin uitgespoeld en over de waslijn gehangen, naast het grondzeil van de voortent."
+  },
+  {
+    "id": "c06",
+    "language": "nl",
+    "neutral": "Hoe lang mag het verhaal voor de maandelijkse schrijfopdracht maximaal zijn?",
+    "a": {
+      "title": "Inkt onder de Trap",
+      "route": "Na de late dienst ben ik altijd nog een paar uur wakker. Sinds ik bij de online schrijfclub Inkt onder de Trap zit, gebruik ik die stille uurtjes om korte verhalen te schrijven. De club draait het hele jaar door.",
+      "about": "Inkt onder de Trap is de online schrijfclub waarvoor ik na mijn late dienst verhalen schrijf.",
+      "heading": "Uit de spelregels voor de inzendingen",
+      "detail": "Bij Inkt onder de Trap mag je verhaal voor de maandelijkse opdracht voortaan maximaal 450 woorden tellen. De titel telt niet mee. Plak de tekst rechtstreeks in het invoervak, dan kan de hele groep er meteen opmerkingen bij zetten.",
+      "fact": "Inkt onder de Trap hanteert voor het maandelijkse verhaal een maximum van 450 woorden, exclusief de titel.",
+      "value": "450 woorden",
+      "direct": "Wat is de nieuwe woordlimiet voor het maandelijkse verhaal bij Inkt onder de Trap?",
+      "indirect": "Ik wil na mijn late dienst nog aan de slag voor de online schrijfclub. Hoeveel woorden mag ik deze maand hooguit inleveren?",
+      "missing": "Op welke dag bespreekt de online club de verhalen die ik na mijn late diensten schrijf?"
+    },
+    "b": {
+      "title": "Verhalen in de Serre",
+      "route": "Mijn buurvrouw en ik volgen nu voor het tweede jaar de schrijfcursus Verhalen in de Serre in het buurthuis. Op de terugweg verzinnen we vaak samen een ander einde voor iets wat we die avond hebben voorgelezen.",
+      "about": "Verhalen in de Serre is de schrijfcursus die ik met mijn buurvrouw in het buurthuis volg.",
+      "heading": "Wat er op de leestafel past",
+      "detail": "De docent van Verhalen in de Serre wil dat iedereen aan bod komt bij het voorlezen. Daarom ligt de bovengrens voor de maandelijkse schrijfopdracht op 800 woorden per verhaal. Neem een extra afdruk mee voor degene die meeleest.",
+      "fact": "Voor de maandelijkse opdracht bij Verhalen in de Serre mag een verhaal hooguit 800 woorden lang zijn.",
+      "value": "800 woorden",
+      "direct": "Hoeveel woorden mag een verhaal voor de maandopdracht van Verhalen in de Serre hebben?",
+      "indirect": "Wat is de maximale lengte in woorden voor het maandelijkse verhaal bij de cursus die ik met mijn buurvrouw doe?",
+      "missing": "Hoeveel lessen krijgen mijn buurvrouw en ik dit voorjaar bij de schrijfcursus in het buurthuis?"
+    },
+    "aside": "Bij het uitzoeken van de boekenkast vond ik het verhaal dat ik als kind op een typemachine heb getikt. De laatste bladzijde is zoek, maar de tekening voor de omslag zat er nog bij."
+  },
+  {
+    "id": "c07",
+    "language": "nl",
+    "neutral": "Wat is het nummer van de kast met de afstandsbediening van het scorebord?",
+    "a": {
+      "title": "De Parelvalken",
+      "route": "Sinds mijn zoon bij De Parelvalken volleybalt, draai ik om de week een tafeldienst bij de thuiswedstrijden van zijn team. Ik vind het intussen leuker om de stand bij te houden dan om op de tribune te zitten.",
+      "about": "Bij De Parelvalken houd ik om de week de stand bij voor het volleybalteam van mijn zoon.",
+      "heading": "Opbouw van de wedstrijdtafel",
+      "detail": "Voor de wedstrijden van De Parelvalken ligt de afstandsbediening van het scorebord in kast C7 in de gang naast de zaal. Leg er na afloop een setje opgeladen batterijen bij voor de volgende ploeg.",
+      "fact": "De Parelvalken bergen de afstandsbediening van het scorebord op in kast C7.",
+      "value": "C7",
+      "direct": "In welke kast bewaren De Parelvalken de afstandsbediening van het scorebord?",
+      "indirect": "Ik heb weer tafeldienst bij het volleybal van mijn zoon. Welk kastnummer moet ik hebben voor de afstandsbediening van het scorebord?",
+      "missing": "Wie kan mijn tafeldienst bij het volleybal van mijn zoon overnemen als ik een keer niet kan?"
+    },
+    "b": {
+      "title": "Springveer Noord",
+      "route": "Mijn oude basketbalvrienden spelen op woensdagavond nog steeds bij Springveer Noord. Zelf speel ik al jaren niet meer mee, maar ik zit er iedere week achter de wedstrijdtafel om de score bij te houden.",
+      "about": "Ik houd op woensdag de score bij voor mijn oude basketbalvrienden van Springveer Noord.",
+      "heading": "Verhuizing van het materiaal",
+      "detail": "De zaalbeheerder heeft Springveer Noord een eigen kast gegeven. Op het deurtje staat G11. Daar liggen nu de afstandsbediening van het scorebord en het mapje met de papieren wedstrijdformulieren.",
+      "fact": "Bij Springveer Noord ligt de afstandsbediening van het scorebord in kast G11.",
+      "value": "G11",
+      "direct": "Welk nummer heeft de nieuwe kast van Springveer Noord waar de afstandsbediening van het scorebord ligt?",
+      "indirect": "Welk nummer staat er op de kast met de afstandsbediening van het scorebord bij het basketbal van mijn vrienden op woensdag?",
+      "missing": "Hoe laat begint op woensdag de eerste basketbalwedstrijd waarbij ik voor mijn oude vrienden de score bijhoud?"
+    },
+    "aside": "Het deurtje van de kast in de logeerkamer klemt weer. Als je de afstandsbediening van de televisie zoekt, die ligt voorlopig op de vensterbank achter het gordijn."
+  },
+  {
+    "id": "c08",
+    "language": "nl",
+    "neutral": "Waarmee bootsen we de regen na tijdens de voorstelling?",
+    "a": {
+      "title": "Kraak aan de Kade",
+      "route": "Ik speel de nachtportier in Kraak aan de Kade, ons feuilleton voor de lokale radio. Eens per maand voeren we een nieuwe aflevering op voor publiek. Thuis oefen ik aan de keukentafel op zijn krakerige stem.",
+      "about": "In Kraak aan de Kade, het maandelijkse hoorspel voor publiek op de lokale radio, speel ik de nachtportier.",
+      "heading": "De bui bij het open raam",
+      "detail": "Voor de regen in Kraak aan de Kade gebruiken we een blik met spliterwten. Rol het langzaam over het vilt zodra het raam opengaat. Schudden klinkt te veel als hagel, zelfs als je het heel voorzichtig doet.",
+      "fact": "Het regengeluid in Kraak aan de Kade maken we met een blik met spliterwten.",
+      "value": "een blik met spliterwten",
+      "direct": "Waar maken we het geluid van de regen mee in Kraak aan de Kade?",
+      "indirect": "Weet je nog wat we gebruiken om het te laten regenen in dat hoorspel waarin ik de nachtportier speel?",
+      "missing": "Hoeveel minuten duurt een gewone aflevering van het radiofeuilleton waarin ik de nachtportier ben?"
+    },
+    "b": {
+      "title": "De Maan in de Linnenkast",
+      "route": "Elke herfst trek ik met een vriendin langs de basisscholen met onze poppenkastvoorstelling De Maan in de Linnenkast. Zij doet alle stemmen en ik bedien de poppen, soms met drie tegelijk.",
+      "about": "De Maan in de Linnenkast is de voorstelling waarmee ik als poppenspeler elk najaar langs de basisscholen ga.",
+      "heading": "Proef met de bui in de tweede scène",
+      "detail": "Een veel zachter buitje deze keer bij De Maan in de Linnenkast. Voor het geluid van de regen strijken we nu met een afwasborstel over een lap stevig katoenen doek. Begin heel licht en voer de druk langzaam op.",
+      "fact": "Bij De Maan in de Linnenkast maken we regen door met een afwasborstel over een doek te strijken.",
+      "value": "een afwasborstel",
+      "direct": "Met welk voorwerp laten we de regen horen in De Maan in de Linnenkast?",
+      "indirect": "Wat moet ik meenemen voor het regengeluid bij de poppenkast waarmee we in de herfst de basisscholen afgaan?",
+      "missing": "Hoe breed is de poppenkast die we elk najaar meenemen naar de basisscholen?"
+    },
+    "aside": "Door de regen hoor je op de opname van de tuin vooral het getik op het afdak. Volgende keer zet ik de microfoon dichter bij de heg om de vogels beter te kunnen horen."
+  },
+  {
+    "id": "c09",
+    "language": "sv",
+    "neutral": "Vilken bildfrekvens ska jag välja när jag exporterar filmen?",
+    "a": {
+      "title": "Händer i rörelse",
+      "route": "Jag har filmat i morfars verkstad lite då och då i flera år. Nu klipper jag ihop materialet till Händer i rörelse, en kortfilm om hur han bygger en träbåt från köl till reling.",
+      "about": "Händer i rörelse är kortfilmen jag gör om morfars båtbygge.",
+      "heading": "Inställningarna som fungerade i salongen",
+      "detail": "Vi provkörde Händer i rörelse på den stora duken i går. Exportera den färdiga filmen med 24 bilder per sekund och låt ljudet ligga kvar i stereo. Då slipper vi rycken i de långsamma panoreringarna.",
+      "fact": "Den färdiga versionen av Händer i rörelse ska exporteras med 24 bilder per sekund.",
+      "value": "24 bilder per sekund",
+      "direct": "Hur många bilder per sekund ska jag ange vid exporten av Händer i rörelse?",
+      "indirect": "Jag håller på att klippa klart filmen om morfars båtbygge. Vilken bildfrekvens ska den exporteras med?",
+      "missing": "Vem har jag bett läsa in berättarrösten till kortfilmen om morfars båtbygge?"
+    },
+    "b": {
+      "title": "Före frukost",
+      "route": "Varje vår ställer jag väckarklockan på fyra för att hinna ner till hamnen med fågelskådargänget. Jag ansvarar för Före frukost, vår årliga film om flyttfåglarna som rastar där.",
+      "about": "Jag gör fågelskådargängets årliga film Före frukost om flyttfåglarna i hamnen.",
+      "heading": "Kopia för visning på årsmötet",
+      "detail": "Projektorn fick ny programvara i vintras och den gamla förinställningen går inte längre att välja. För Före frukost gäller nu 25 bilder per sekund vid export. Spara gärna en kopia utan inbränd text också.",
+      "fact": "Före frukost ska numera exporteras med 25 bilder per sekund.",
+      "value": "25 bilder per sekund",
+      "direct": "Med vilken bildfrekvens ska Före frukost exporteras nu?",
+      "indirect": "Hur många bilder i sekunden ska jag välja när jag exporterar vår årliga film om flyttfåglarna i hamnen?",
+      "missing": "Vilket datum ska årets film om flyttfåglarna i hamnen vara färdigklippt?"
+    },
+    "aside": "Hittade till slut diabilderna från vår första lägenhet. Projektorn surrar och blir varm efter en stund, så jag hann bara titta på halva lådan före middagen."
+  },
+  {
+    "id": "c10",
+    "language": "sv",
+    "neutral": "Vilken tid på söndagar måste hyrgrejerna senast vara tillbaka?",
+    "a": {
+      "title": "Lönnkrökens uthyrning",
+      "route": "På somrarna jobbar jag extra på Lönnkrökens uthyrning nere vid kanalen. Jag har hyrt ut cyklar där på söndagar ända sedan de första tandemcyklarna kom in och får fortfarande visa hur man kommer i väg på en sån.",
+      "about": "På Lönnkrökens uthyrning vid kanalen hyr jag ut cyklar på söndagar under sommaren.",
+      "heading": "Lappen på disken behöver bytas",
+      "detail": "Ny rutin för söndagar på Lönnkrökens uthyrning. Allt som hyrs ut ska vara tillbaka senast 16.30 så att personalen hinner gå igenom utrustningen före stängning. Stryk den gamla tiden även på kvittoblocket.",
+      "fact": "Hos Lönnkrökens uthyrning ska hyrd utrustning lämnas tillbaka senast 16.30 på söndagar.",
+      "value": "16.30",
+      "direct": "När är sista återlämningstid på söndagar hos Lönnkrökens uthyrning?",
+      "indirect": "Vilken tid måste kunderna lämna tillbaka cyklarna senast när jag har söndagspasset på sommarjobbet vid kanalen?",
+      "missing": "Vad tar vi i timmen för en tandemcykel på mitt sommarjobb nere vid kanalen?"
+    },
+    "b": {
+      "title": "Boden i Aspängen",
+      "route": "Så fort det blir åkbart i spåren börjar mina helgpass på skiduthyrningen Boden i Aspängen igen. Det är ett bra extrajobb på vintern och jag kan ta en sväng på längdskidor efter jobbet innan de släcker belysningen.",
+      "about": "På vintern jobbar jag extra med skiduthyrning på helgerna i Boden i Aspängen.",
+      "heading": "Ur genomgången med helgpersonalen",
+      "detail": "Det går bra att hyra över hela helgen i Boden i Aspängen. Sista tid för återlämning på söndagar är 18.15. Lämna allt direkt till den som står vid disken så att returen blir registrerad.",
+      "fact": "På söndagar tar Boden i Aspängen emot hyrd utrustning för återlämning fram till 18.15.",
+      "value": "18.15",
+      "direct": "Hur sent får man lämna tillbaka utrustningen på söndagar i Boden i Aspängen?",
+      "indirect": "När måste hyrskidorna vara tillbaka senast på söndagar där jag extrajobbar på vintern?",
+      "missing": "Hur många helger i månaden brukar jag jobba på skiduthyrningen vid längdspåren?"
+    },
+    "aside": "Jag ska lämna tillbaka de lånade trädgårdsredskapen så snart det har slutat regna. Krattan står kvar vid grinden och skottkärran fick plats under trappan."
+  },
+  {
+    "id": "c11",
+    "language": "sv",
+    "neutral": "Hur många liter soppa ska vi koka till träffen?",
+    "a": {
+      "title": "Långbord på Vassudden",
+      "route": "Vi syskon turas om att ordna Långbord på Vassudden, släktens årliga höstträff vid sjön. Jag har tagit hand om maten de senaste åren eftersom jag gärna stannar i stugan en dag extra och stökar i köket.",
+      "about": "Jag lagar maten till Långbord på Vassudden, släktens höstträff vid sjön.",
+      "heading": "Antecknat i kanten på receptet",
+      "detail": "Det blev nästan en hel gryta över förra gången. Till nästa Långbord på Vassudden kokar vi sammanlagt tolv liter soppa och ställer fram bröd och ost redan från början. Ta med den långa sleven till serveringen.",
+      "fact": "Till nästa Långbord på Vassudden ska vi laga tolv liter soppa.",
+      "value": "tolv liter",
+      "direct": "Hur mycket soppa har vi tänkt laga till nästa Långbord på Vassudden?",
+      "indirect": "Minns du hur många liter soppa jag ska koka till släktens höstträff vid sjön?",
+      "missing": "Vilken helg har vi bokat stugan för släktträffen vid sjön i höst?"
+    },
+    "b": {
+      "title": "Söndag vid Målarboden",
+      "route": "En gång i månaden samlas vi i koloniföreningen för att äta ihop och byta fröer. Träffen kallas Söndag vid Målarboden och jag är med i matlaget sedan jag tog över min lilla odlingslott.",
+      "about": "Jag ingår i matlaget för Söndag vid Målarboden, koloniföreningens månatliga fröbyte med gemensam måltid.",
+      "heading": "Fördela koket mellan köken",
+      "detail": "Nu har alla svarat på inbjudan till Söndag vid Målarboden. Vi behöver arton liter soppa totalt. Det går bra att dela upp koket på flera kök bara alla utgår från samma recept och märker grytorna.",
+      "fact": "Till Söndag vid Målarboden behövs sammanlagt arton liter soppa.",
+      "value": "arton liter",
+      "direct": "Hur många liter soppa behövs det totalt till Söndag vid Målarboden?",
+      "indirect": "Hur mycket soppa ska vi i matlaget laga sammanlagt till fröbytet med koloniföreningen?",
+      "missing": "Vem tar med skålar och bestick till maten på koloniföreningens fröbyte?"
+    },
+    "aside": "I botten av frysen låg en burk soppa utan etikett. Det visade sig vara rotselleri och äpple, så jag ska leta fram receptet innan jag glömmer hur gott det var."
+  },
+  {
+    "id": "c12",
+    "language": "sv",
+    "neutral": "I vilken skala ska vi bygga möblerna till modellen?",
+    "a": {
+      "title": "Månkvarteret i miniatyr",
+      "route": "På tisdagar sitter jag med hembygdsföreningen och bygger Månkvarteret i miniatyr. Vi återskapar butiksgatan som den såg ut för hundra år sedan. Jag har fått i uppgift att inreda bageriet och skomakeriet.",
+      "about": "I hembygdsföreningens modell Månkvarteret i miniatyr inreder jag två gamla butiker.",
+      "heading": "Mått på allt som ska stå inomhus",
+      "detail": "Fönstren på provbygget är lite för stora, så ta inga mått från dem. Alla möbler till Månkvarteret i miniatyr ska byggas i skala 1:24. Använd linjalen i den gröna asken när ni ritar upp delarna.",
+      "fact": "Möblerna till Månkvarteret i miniatyr ska byggas i skala 1:24.",
+      "value": "1:24",
+      "direct": "Vilken skala gäller för möblerna till Månkvarteret i miniatyr?",
+      "indirect": "Vilken skala ska jag använda till möblerna i de gamla butikerna jag inreder med hembygdsföreningen?",
+      "missing": "När ska hembygdsföreningen visa upp modellen av den gamla butiksgatan för första gången?"
+    },
+    "b": {
+      "title": "Lilla Fyrbacken",
+      "route": "Min systerdotter och jag har ett stående projekt under skolloven. Vi bygger en modell av hennes drömhus, ett rum i taget. Hon har döpt modellen till Lilla Fyrbacken och ritar en ny planlösning nästan varje gång vi ses.",
+      "about": "Lilla Fyrbacken är modellen av min systerdotters drömhus som vi bygger tillsammans på loven.",
+      "heading": "Innan vi sågar upp mer balsaträ",
+      "detail": "Nu är storleken spikad för Lilla Fyrbacken. Vi gör alla möbler i skala 1:12 så att stolarna passar ihop med bordet som redan är färdigt. Spara de smala spillbitarna till stolsbenen.",
+      "fact": "Alla möbler till Lilla Fyrbacken ska vara i skala 1:12.",
+      "value": "1:12",
+      "direct": "Vad blev det för skala på möblerna till Lilla Fyrbacken?",
+      "indirect": "I vilken skala bygger jag och min systerdotter möblerna till hennes drömhus på skolloven?",
+      "missing": "Vilken färg har min systerdotter valt till taket på drömhuset vi bygger på loven?"
+    },
+    "aside": "Vi ritade upp vardagsrummet på rutat papper och klippte ut små pappersbitar för möblerna. Som vi än flyttar runt dem hamnar läsfåtöljen mitt framför balkongdörren."
+  }
+]

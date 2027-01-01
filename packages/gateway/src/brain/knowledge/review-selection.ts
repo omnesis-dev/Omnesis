@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
-import { WIKI_EDITORIAL_GROWTH_SQL } from "./wiki-review-signals.js";
+import { proofPolicyDueSql } from "./proof-policy.js";
+import { importantReviewDelaySql, WIKI_EDITORIAL_GROWTH_SQL } from "./wiki-review-signals.js";
 import { knowledgeWorkParkedSql } from "./work-retry.js";
 import type Database from "better-sqlite3";
 
@@ -65,7 +64,9 @@ export function listDueKnowledgeReviews(
   const importance = hasLoops
     ? "COALESCE(l.importance,json_extract(n.metadata_json,'$.importance'),0)"
     : "COALESCE(json_extract(n.fields_json,'$.importance'),json_extract(n.metadata_json,'$.importance'),0)";
-  const defaultDelay = `CASE WHEN COALESCE(json_extract(n.metadata_json,'$.volatility'),0)>=0.7 OR ${importance}>=0.7 THEN ${options.soonDelayMs} WHEN json_extract(n.metadata_json,'$.activity')='active' THEN ${options.routineDelayMs} ELSE ${options.maxReviewIntervalMs} END`;
+  const defaultDelay = `CASE WHEN COALESCE(json_extract(n.metadata_json,'$.volatility'),0)>=0.7 THEN ${options.soonDelayMs}
+    WHEN ${importance}>=0.7 THEN ${importantReviewDelaySql(db, options.soonDelayMs, options.routineDelayMs, last)}
+    WHEN json_extract(n.metadata_json,'$.activity')='active' THEN ${options.routineDelayMs} ELSE ${options.maxReviewIntervalMs} END`;
   const loopDeadline = hasLoops
     ? "CASE WHEN l.state='open' THEN CAST(strftime('%s',COALESCE(json_extract(l.deadline_json,'$.date'),CASE WHEN json_type(l.deadline_json)='text' THEN json_extract(l.deadline_json,'$') END)) AS REAL)*1000 END"
     : "NULL";
@@ -101,8 +102,7 @@ export function listDueKnowledgeReviews(
   // Nominate repair incrementally, without resetting discovery or trusting Jev
   // to decide whether a deterministic proof-policy mismatch matters.
   const proofPolicyDue = `(n.kind IN ('wiki','root','loop','doc_annotation','person_annotation') AND (n.kind!='loop' OR ${hasLoops ? "l.id IS NOT NULL" : "0"}) AND EXISTS(
-      SELECT 1 FROM knowledge_claims c WHERE c.node_id=n.id AND c.verification='verified'
-      AND COALESCE(c.verifier,'')!=CASE WHEN n.kind IN ('wiki','root','loop') THEN @contextualVerifier ELSE @annotationVerifier END))`;
+      SELECT 1 FROM knowledge_claims c WHERE c.node_id=n.id AND ${proofPolicyDueSql}))`;
   const requiredPolicyDue = `(${policyDue} OR ${proofPolicyDue})`;
   const due = `MIN(COALESCE(json_extract(n.metadata_json,'$.nextReviewAt'),${last}+(${defaultDelay})),${maximum},${checkpointDue},${ownerCheckpoint},${editorialDue},CASE WHEN ${requiredPolicyDue} THEN 0 ELSE ${maximum} END)`;
   return db
@@ -111,8 +111,6 @@ export function listDueKnowledgeReviews(
         now: number;
         limit: number;
         outcomePolicy?: string;
-        contextualVerifier: string;
-        annotationVerifier: string;
       },
       DueKnowledgeReview
     >(
@@ -132,8 +130,6 @@ export function listDueKnowledgeReviews(
     .all({
       now,
       limit: options.limit,
-      contextualVerifier: CONTEXTUAL_VERIFIER,
-      annotationVerifier: ANNOTATION_CONTEXT_VERIFIER,
       ...(hasLoops && outcomePolicy !== undefined ? { outcomePolicy } : {}),
     })
     .map(({ id, policy_review, proof_policy_review }) => ({

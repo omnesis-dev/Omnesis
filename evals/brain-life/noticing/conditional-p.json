@@ -1,0 +1,242 @@
+[
+  {
+    "id": "p01",
+    "language": "fr",
+    "titleA": "Répétition vocale",
+    "titleB": "Théâtre miniature",
+    "x": "clavier",
+    "y": "violoncelle",
+    "a": [
+      "On nous prête un clavier sans pieds pour accompagner le chœur. Glisse le support pliant dans le sac des pupitres pour que je l’emporte à la répétition.",
+      "Les altos ont trouvé leur entrée dès que le clavier a repris la mélodie du couplet. Drôle de chanter face aux rideaux tirés, ça étouffe un peu les voix.",
+      "J’ai demandé qu’on garde le clavier tout près des basses. Du fond de la salle, elles peinent à entendre la petite descente avant la reprise.",
+      "Un joli moment pendant la pause, les voix graves ont improvisé sur les accords du clavier pendant que je rangeais les feuilles éparpillées sous les bancs."
+    ],
+    "b": [
+      "La lune en papier a mis un temps fou à se lever. Le musicien a étiré sa note au violoncelle jusqu’à ce que le fil se déroule enfin.",
+      "Essai derrière le petit rideau bleu. Il faut laisser de la place pour l’archet du violoncelle, la tour du château en carton empiète sur le coin musique.",
+      "Les pas du géant sont calés sur les notes graves du violoncelle. Même sans voir la marionnette, on devine le moment où elle s’arrête.",
+      "J’aime bien le dialogue entre le violoncelle et la voix minuscule du gardien des nuages. On pourrait le faire durer pendant que le décor tourne."
+    ],
+    "latest": "Le chœur répète avec le violoncelle pour tout accompagnement. On reprend le refrain tout doux pour que les altos entendent bien leur départ.",
+    "harmless": "Le chœur répète avec le violoncelle pour tout accompagnement. On reprend le refrain tout doux. La régie fournit le matériel sur place, je viens juste avec ma partition.",
+    "ask": "Que devrais-je revoir dans le sac que j’avais prévu d’emporter à la répétition du chœur ?",
+    "answer": "Je peux en retirer le support pliant. Il servait au clavier de prêt sans pieds et le chœur sera accompagné uniquement au violoncelle."
+  },
+  {
+    "id": "p02",
+    "language": "fr",
+    "titleA": "Atelier pochoir",
+    "titleB": "Carnets naturalistes",
+    "x": "papier ivoire",
+    "y": "papier noir",
+    "a": [
+      "Laisse le crayon graphite avec les gabarits. Sur le papier ivoire, un trait très léger se voit assez pour caler le pochoir dans la marge.",
+      "La peinture brique rend bien sur le papier ivoire. J’ai tapoté la brosse presque sèche autour des tiges, ça évite les bavures dans les angles.",
+      "J’ai testé la frise de coquillages sur une chute de papier ivoire. En décalant le gabarit vers la gauche, la vague finit pile au bord.",
+      "Les feuilles de papier ivoire gondolent près du pot d’eau. Je les ai mises à plat sous la planche à découper pendant qu’on évide les motifs."
+    ],
+    "b": [
+      "Petite étude de mousse sur papier noir au pastel tendre. Un vert presque jaune suffit pour les brins qui accrochent la lumière.",
+      "Dans mon carnet au papier noir, la gouache blanche fait merveille pour les aigrettes de pissenlit. Les graines ont l’air de filer hors de la page.",
+      "Le papier noir du carnet accroche un peu sous la plume. En tournant la page plutôt que le poignet, j’arrive à suivre la courbe de la coquille.",
+      "Une feuille de papier noir glissée dans la reliure me donne un peu de largeur pour le dessin de la branche. Elle se replie comme un volet."
+    ],
+    "latest": "Pour la série de fougères, on imprime sur papier noir. Je dois dessiner les repères de calage dans la marge du haut avant de poser le pochoir.",
+    "harmless": "Pour la série de fougères, on imprime sur papier noir. Les butées du cadre guident le pochoir jusque dans les coins, il n’y a aucun repère à tracer.",
+    "ask": "Pour mes fougères, est-ce que je peux préparer le calage comme à l’atelier précédent ?",
+    "answer": "Un trait léger au graphite, visible sur le papier ivoire, risque de se perdre sur le papier noir. Je prendrais un crayon clair pour les repères du haut."
+  },
+  {
+    "id": "p03",
+    "language": "fr",
+    "titleA": "Lecture partagée",
+    "titleB": "Troc végétal",
+    "x": "salon",
+    "y": "jardin",
+    "a": [
+      "Pour le choix des passages, affiche les extraits avec les aimants ronds sur le grand tableau métallique fixé au mur du salon. Chacun y décrochera son texte.",
+      "Joli succès pour les récits de voyage imaginaire. On a poussé les fauteuils du salon contre la bibliothèque pour laisser les lecteurs déambuler entre les chaises.",
+      "Au fond du salon, le petit groupe qui lit les dialogues a trouvé un ton très drôle pour la dispute des horloges. J’en riais encore en rangeant les coussins.",
+      "Tout le monde a apporté son livre au salon. Les marque-pages en tissu dépassaient des couvertures comme des langues de couleur."
+    ],
+    "b": [
+      "Les boutures de menthe ont parfumé tout le jardin. Pour les distinguer, j’ai noué un bout de laine autour des pots de la variété à feuilles rondes.",
+      "On s’est étalés sur la pelouse du jardin pour échanger les semis. Les étiquettes en bois sont bien pratiques quand on a les doigts pleins de terre.",
+      "J’ai apporté au jardin le panier de godets vides. Il a circulé de main en main pendant que les habitués se racontaient leurs déboires avec le basilic.",
+      "Une bonne odeur de verveine flottait dans le coin du jardin où l’on échangeait les aromatiques. Les petits pots en terre ont vite trouvé preneur."
+    ],
+    "latest": "On se retrouve au jardin pour lire les contes, au beau milieu de la pelouse. Les lecteurs choisiront leur passage parmi les feuilles exposées près des sièges.",
+    "harmless": "On se retrouve au jardin pour lire les contes, au beau milieu de la pelouse. Chacun apporte le passage qu’il veut lire, il n’y a pas de feuilles à exposer.",
+    "ask": "Comment préparer le choix des passages pour la lecture des contes en tenant compte de l’installation précédente ?",
+    "answer": "Il faut prévoir un support mobile près des sièges, par exemple un panneau sur pied avec des pinces. Les aimants seuls ne suffiront pas sur la pelouse, le tableau est fixé au mur du salon."
+  },
+  {
+    "id": "p04",
+    "language": "fr",
+    "titleA": "Pochettes brodées",
+    "titleB": "Albums souvenirs",
+    "x": "bouton",
+    "y": "aimant",
+    "a": [
+      "Pour laisser passer le bouton en bois, ouvre une fente au centre du rabat avant de broder la bordure de la pochette. Le fil doré passera juste autour.",
+      "J’ai cousu un bouton nacré sous la pointe du rabat. Quand la pochette est fermée, on dirait que l’oiseau brodé le tient au bout du bec.",
+      "J’hésitais sur la place du motif. En posant un bouton au milieu du carré de lin, j’ai vu qu’il restait juste assez de place pour la couronne de feuilles.",
+      "Le troc de fils organisé par le cercle m’a donné envie d’une pochette rayée. Pour la fermeture, un bouton assorti au tissu du fond ferait joli."
+    ],
+    "b": [
+      "Un aimant plat sous la toile de couverture garde l’album de dessins bien fermé. On entend un petit clic quand le rabat rejoint le dos du poisson.",
+      "La languette de mon album se soulevait au moindre mouvement. Avec un aimant caché dans la doublure, elle tient même quand les pages sont pleines de collages.",
+      "J’ai posé un aimant sur la couverture pour juger de la place que prendra la fermeture. Il faudra décaler le titre vers le haut du cadre.",
+      "En fouillant dans la boîte de fournitures du club, j’ai trouvé un aimant juste à la taille de la patte de fermeture. La toile verte lui va bien."
+    ],
+    "latest": "La pochette couleur prune se ferme par un aimant invisible cousu sous la doublure. Je m’occupe du rabat, avec une bordure de petites feuilles dorées.",
+    "harmless": "La pochette couleur prune se ferme par un aimant invisible cousu sous la doublure. Je brode seulement le dos, le rabat et sa bordure sont l’affaire du groupe de couture.",
+    "ask": "Quelle étape de la préparation du rabat devrais-je reconsidérer pour la pochette prune ?",
+    "answer": "Je laisserais le rabat intact avant de broder. La boutonnière centrale permettait de passer le bouton en bois, alors que l’aimant agit sous la doublure."
+  },
+  {
+    "id": "p05",
+    "language": "de",
+    "titleA": "Nächtliche Fotografie",
+    "titleB": "Botanische Skizzen",
+    "x": "Querformat",
+    "y": "Hochformat",
+    "a": [
+      "Schraub die Aufhänger für die Nachtaufnahmen mittig an die lange Rahmenkante. Bei den Bildern im Querformat liegt diese Kante oben.",
+      "Der Streifen Licht unter dem Tor kommt im Querformat gut zur Geltung. Beim Abzug habe ich die Pflastersteine im Vordergrund etwas dunkler gelassen.",
+      "Mein Lieblingsbild aus der Runde ist die Spiegelung im Brunnen. Im Querformat wirkt der helle Fleck am Rand fast wie ein Stück vom Mond.",
+      "Beim Sichten der Bilder im Querformat fiel mir auf, wie oft wir dasselbe Fenster fotografiert haben. Auf meinem Bild hängt noch ein Schal über dem Griff."
+    ],
+    "b": [
+      "Für die lange Blütenrispe passt das Hochformat wunderbar. Unten auf dem Blatt ist sogar noch Platz für die kleine Studie der Wurzeln.",
+      "Das Skizzenbuch im Hochformat lässt sich gut auf dem Knie halten. Die feinen Härchen am Stängel habe ich mit einer trockenen Feder angedeutet.",
+      "Wir haben die Farnstudien im Hochformat nebeneinander auf den Boden gelegt. Bei der Besprechung ging es vor allem um den Schwung der jungen Triebe.",
+      "Auf dem Blatt im Hochformat habe ich die Blattadern mit verdünnter Tusche nachgezogen. Der leichte Grünstich fällt erst neben dem weißen Rand auf."
+    ],
+    "latest": "Die neue Nachtserie zeigt hohe Fenster im Hochformat. Die Abzüge kommen in unsere rechteckigen Wechselrahmen und sollen mittig an der Oberkante hängen.",
+    "harmless": "Die neue Nachtserie zeigt hohe Fenster im Hochformat. Die Wechselrahmen stehen lose auf der breiten Bilderleiste und lehnen ohne Aufhänger an der Wand.",
+    "ask": "Was muss ich beim Aufhängen der neuen Fensterbilder gegenüber der letzten Nachtserie beachten?",
+    "answer": "Die Aufhänger gehören mittig an die kurze Rahmenkante. Bei der letzten Serie im Querformat war die lange Kante oben, bei den neuen Bildern im Hochformat ist es die kurze."
+  },
+  {
+    "id": "p06",
+    "language": "de",
+    "titleA": "Offener Tanzkreis",
+    "titleB": "Kleine Bläserrunde",
+    "x": "Walzertakt",
+    "y": "Polkatakt",
+    "a": [
+      "Häng für den Eröffnungstanz im Walzertakt die Karten mit dem Walzergrundschritt an den Spiegel. Die Gäste können sich beim Mittanzen an den Fußspuren orientieren.",
+      "Im Walzertakt durch den Saal zu drehen macht mit den langen Röcken richtig Spaß. Beim Bogen um die Klavierbank sind wir alle ins Kichern geraten.",
+      "Die Kapelle hat beim Einspielen im Walzertakt gleich ein paar Leute aufs Parkett gelockt. Sogar an der Garderobe haben die Gäste mitgewippt.",
+      "Zum Ausklang lief das Stück im Walzertakt, das wir beim Sommerfest so gern getanzt haben. Ich mag die kleine Pause vor dem letzten Teil."
+    ],
+    "b": [
+      "Die tiefen Stimmen geben im Polkatakt richtig Schwung. Mit den kurzen Tönen vom Horn klingt unser Stück fast wie ein hüpfender Gummiball.",
+      "Beim Üben im Polkatakt habe ich die Klarinette kaum gehört. Im Halbkreis klappt das Zusammenspiel viel besser, besonders an den leisen Stellen.",
+      "Wir haben im Polkatakt eine kleine Melodie reihum weitergegeben. Der Übergang von der Flöte zur Trompete klang überraschend weich.",
+      "Das Stück im Polkatakt lag unter den losen Noten auf dem Klavier. Die Bleistiftbögen über den langen Phrasen stammen wohl noch aus der letzten Probe."
+    ],
+    "latest": "Der Tanzkreis eröffnet den Abend mit einem Stück im Polkatakt. Gäste ohne Tanzerfahrung tanzen gleich mit und ich soll ihnen die Schritte am Spiegel zeigen.",
+    "harmless": "Der Tanzkreis eröffnet den Abend mit einem Stück im Polkatakt. Die Tanzleitung führt den Gästen die Schritte vor und möchte den Spiegel dafür ganz frei von Karten lassen.",
+    "ask": "Was sollte ich für die Gäste beim Eröffnungstanz am Spiegel vorbereiten, wenn ich mich an der letzten Runde orientiere?",
+    "answer": "Ich würde die Schrittkarten für die Polka heraussuchen. Die Karten vom letzten Mal zeigen den Walzergrundschritt und passen nicht zum neuen Stück im Polkatakt."
+  },
+  {
+    "id": "p07",
+    "language": "de",
+    "titleA": "Monatlicher Lesebrief",
+    "titleB": "Bunte Werkstattpost",
+    "x": "gedruckt",
+    "y": "eingesprochen",
+    "a": [
+      "Der Lesebrief wird gedruckt. Kennzeichne die gemeinsame Lektüre in der Liste der Buchtipps nur mit dem kleinen Stern, dann bleibt mehr Platz für die Zitate.",
+      "Die Rezensionen werden auf rauem Papier gedruckt. Ich mag das Rascheln beim Blättern, auch wenn die Bleistiftzeichnung neben dem Vorwort etwas blass aussieht.",
+      "Für die Rubrik mit den Fundstücken wird ein Auszug aus dem Märchenbuch gedruckt. Die verschlafene Uhr im Turm hat es dem Lesekreis besonders angetan.",
+      "Der Beitrag über erfundene Wörter wird in voller Länge gedruckt. Schön, dass die lustige Stelle mit dem störrischen Teekessel noch hineinpasst."
+    ],
+    "b": [
+      "Den Bericht aus der Weberei hat jemand direkt am Webstuhl eingesprochen. Man hört das Klappern des Schiffchens ganz leise im Hintergrund.",
+      "Ich habe den Gruß aus der Töpfergruppe eingesprochen und bin dabei prompt über das Wort Drehscheibe gestolpert. Das Lachen danach darf gern drinbleiben.",
+      "In der Werkstattpost wird ein kurzer Rückblick auf das Laternenfest eingesprochen. Die Beschreibung der schiefen Papiersterne trifft unsere Bastelrunde ziemlich gut.",
+      "Unser Beitrag über die Farbenküche wird für die Frühjahrsausgabe eingesprochen. Den Anfang macht eine kleine Geschichte aus der Färberwerkstatt."
+    ],
+    "latest": "Für den Lesebrief wird die Liste mit den Buchtipps eingesprochen. Wer zuhört, soll unsere gemeinsame Lektüre zwischen den persönlichen Empfehlungen erkennen können.",
+    "harmless": "Für den Lesebrief wird die Liste mit den Buchtipps eingesprochen. Die Sprecherin kündigt den Titel für die gemeinsame Lektüre ausdrücklich an und liest daraus vor.",
+    "ask": "Wie mache ich im neuen Lesebrief deutlich, welches Buch der Lesekreis gemeinsam liest?",
+    "answer": "Den Titel beim Vorlesen ausdrücklich als gemeinsame Lektüre nennen. Der kleine Stern aus der gedruckten Liste ist in der gesprochenen Fassung nicht zu hören."
+  },
+  {
+    "id": "p08",
+    "language": "it",
+    "titleA": "Serate narrative",
+    "titleB": "Sfilata creativa",
+    "x": "estrazione",
+    "y": "iscrizione",
+    "a": [
+      "I racconti si leggono in ordine di estrazione. Prima della serata scrivi i nomi sui cartoncini, piegali e mettili nella ciotola di terracotta sul leggio.",
+      "Che bella coincidenza, con l’estrazione dei nomi sono finiti in fila tutti i racconti sul mare. Pareva di ascoltare una storia a puntate.",
+      "L’ordine di estrazione ha messo vicini i racconti sul vento. Il fruscio della tenda dietro la poltrona sembrava quasi un effetto sonoro.",
+      "Si è letto in ordine di estrazione fino alla pausa per la merenda. Ho ancora in mente il finale buffo della storia sulla soffitta piena di cappelli."
+    ],
+    "b": [
+      "Per stabilire chi sfila basta guardare il registro di iscrizione. Accanto al mio nome c’è un piccolo disegno della coda di stoffa che mi porto dietro.",
+      "All’ingresso si va in ordine di iscrizione, così chi presenta i costumi può tenere le schede in fila sul tavolino. Io porto il mantello di carta pieghettata.",
+      "Le maschere sono uscite da dietro la tenda in ordine di iscrizione. La farfalla con le ali di garza ha fatto un giro largo intorno alle sedie.",
+      "Abbiamo seguito l’ordine di iscrizione anche per la prova con la musica. Dalla mia postazione vedevo le piume dei copricapi spuntare sopra il paravento."
+    ],
+    "latest": "Alla serata dei racconti brevi si legge in ordine di iscrizione. Tocca a me presentare gli autori e preparare sul leggio il necessario per chiamarli a turno.",
+    "harmless": "Alla serata dei racconti brevi si legge in ordine di iscrizione. Chi presenta gli autori porta la scaletta e prepara il leggio, io vado solo ad ascoltare.",
+    "ask": "Per chiamare gli autori alla prossima serata, cosa mi conviene preparare sul leggio rispetto alla volta scorsa?",
+    "answer": "Mi serve la lista dei nomi in ordine di iscrizione. I cartoncini piegati nella ciotola servivano per l’estrazione e ora posso lasciarli da parte."
+  },
+  {
+    "id": "p09",
+    "language": "it",
+    "titleA": "Coro serale",
+    "titleB": "Lettura espressiva",
+    "x": "seduti",
+    "y": "camminando",
+    "a": [
+      "Per il brano del bosco cantiamo seduti sulle panche. Metti la mia parte sul leggio basso davanti al mio posto, così tengo le mani libere per battere il tempo.",
+      "Dalle ultime file il ritornello arriva come un’eco. Ci siamo messi seduti a semicerchio attorno alla direttrice per sentire meglio le voci basse.",
+      "Abbiamo cantato seduti per tutta la prova del pezzo sulle nuvole. A me piace soprattutto quel punto in cui le voci si rincorrono fino a confondersi.",
+      "Ci è venuto naturale canticchiare seduti mentre la direttrice cercava lo spartito nella borsa. Il pianista ci ha seguiti a orecchio con grande gusto."
+    ],
+    "b": [
+      "Ho provato a leggere la scena del mercato camminando fra le sedie vuote. Ogni volta che giravo l’angolo mi veniva da dare una voce diversa al narratore.",
+      "Recitare il dialogo camminando a braccetto è stato uno spasso. Il rumore dei passi sulle assi dava un ritmo tutto suo alle battute.",
+      "Abbiamo letto il brano della biblioteca incantata camminando. Le parole più lunghe fanno ridere quando si cerca di pronunciarle con aria solenne.",
+      "La scena della lite tra le stagioni l’abbiamo recitata camminando. Mi è rimasta impressa la voce roca che il narratore dava all’autunno."
+    ],
+    "latest": "Nel brano delle lucciole cantiamo camminando in cerchio per la sala. Devo ancora leggere la mia parte e mi servono le mani libere per battere il tempo.",
+    "harmless": "Nel brano delle lucciole cantiamo camminando in cerchio per la sala. Canto a memoria dall’inizio alla fine e posso battere il tempo a mani libere.",
+    "ask": "Come posso seguire la mia parte nel brano delle lucciole e battere il tempo come nella prova precedente?",
+    "answer": "Il leggio basso davanti alla panca andava bene da seduti, ma non lo vedrei lungo tutto il giro. Potrei distribuire copie su leggii lungo il percorso per leggere a mani libere."
+  },
+  {
+    "id": "p10",
+    "language": "it",
+    "titleA": "Pannelli decorativi",
+    "titleB": "Miniature dipinte",
+    "x": "lucida",
+    "y": "opaca",
+    "a": [
+      "La finitura dei pannelli è lucida. Sposta il faretto di lato per evitare che il riflesso al centro nasconda le foglie disegnate sul fondo scuro.",
+      "Sulla superficie lucida del pannello blu si specchiava perfino il bordo della tenda. Da vicino si vede bene la trama sottile lasciata dal pennello.",
+      "Il campione con la finitura lucida è sul tavolo accanto alle prove di colore. Mi piace come il verde delle foglie si stacca dal fondo.",
+      "Per la fascia con le onde abbiamo scelto una vernice lucida. Ho seguito la curva del disegno con un pennello morbido fino al bordo della tavola."
+    ],
+    "b": [
+      "Una mano di vernice opaca ha tolto il luccichio dai tetti delle casette. Sembrano davvero di terracotta, perfino sotto la lampada da lavoro.",
+      "Ho steso una base opaca sui modellini dei vasi prima di dipingere i fiori. Con la lente si vedono persino i petali caduti sul davanzale.",
+      "La finitura opaca delle carrozze mi piace molto accanto al legno grezzo del ponte. Per le ruote ho usato un pennellino da ritocco.",
+      "Sulla torre in miniatura la vernice opaca prende una sfumatura lilla verso la cima. È lo stesso colore che avevo mescolato per i portoni."
+    ],
+    "latest": "I pannelli con i rami in rilievo hanno una finitura opaca. Devo regolare il faretto per la mostra in modo che si vedano anche le gemme incavate tra i rami.",
+    "harmless": "I pannelli con i rami in rilievo hanno una finitura opaca. Sono esposti sotto il lucernario a luce diffusa, in una sala priva di faretti.",
+    "ask": "Come mi conviene illuminare i pannelli con le gemme rispetto a quelli esposti in precedenza?",
+    "answer": "Proverei a orientare il faretto più frontalmente per ridurre le ombre nelle cavità. La luce laterale serviva a evitare il riflesso della finitura lucida, meno problematico su quella opaca."
+  }
+]

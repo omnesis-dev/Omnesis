@@ -40,6 +40,12 @@ const mailbox = {
   outputRevision: 1,
   profile: {
     documentTypes: ["email"],
+    messageReply: {
+      documentType: "email",
+      messageIdPath: "extra.key",
+      inReplyToPath: "extra.parent",
+      draftPath: "extra.draft",
+    },
     personRoles: ["sender", "recipient"],
     metadataFields: [
       {
@@ -109,6 +115,28 @@ describe("source-document-profiles endpoints", () => {
 
   test("a read-only token cannot publish", async () => {
     expect((await post(mintToken([SCOPE_READ]), [mailbox])).status).toBe(403);
+  });
+
+  test("rejects malformed or ambiguous reply paths before storing any profile", async () => {
+    const writeToken = mintToken([SCOPE_WRITE_ALL]);
+    for (const patch of [
+      { messageIdPath: undefined },
+      { inReplyToPath: 123 },
+      { draftPath: "extra..draft" },
+      { inReplyToPath: "extra.key" },
+      { messageIdPath: "extra.threadId" },
+      { documentType: "unlisted" },
+    ]) {
+      const profile = {
+        ...mailbox.profile,
+        messageReply: { ...mailbox.profile.messageReply, ...patch },
+      };
+      expect((await post(writeToken, [notebook, { ...mailbox, profile }])).status).toBe(400);
+    }
+    const response = await app.request("/admin/source-document-profiles", {
+      headers: { Authorization: `Bearer ${mintToken([SCOPE_READ])}` },
+    });
+    expect(await response.json()).toEqual({ entries: [] });
   });
 
   test("a source-specific write token cannot publish the process-wide set", async () => {

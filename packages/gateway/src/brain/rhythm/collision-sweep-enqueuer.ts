@@ -24,6 +24,7 @@
  */
 
 import { collisionDedupeSuffix } from "../reconcile/collision-candidates.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import {
   synthesisCollisionDedupeKey,
   synthesisAnnotationContradictionDedupeKey,
@@ -51,6 +52,8 @@ export interface CollisionSweepDeps {
   reads?: CollisionSweepReads;
   writeGate: DailyEnqueuerWriteOps;
   clock: Clock;
+  /** Session boundary for recovering a lost final time-overlap claim. */
+  startedAt?: number;
   /** Minimum hours between sweeps. */
   getCadenceHours: () => number;
   /** Max collision-judge runs to enqueue per sweep. */
@@ -66,6 +69,7 @@ export interface CollisionSweepDeps {
    */
   getLoopCollisionsEnabled?: () => boolean;
   tasksEnabled?: () => boolean;
+  getExcludedSources?: () => readonly string[];
   /** Annotation-contradiction arm (`brain.collision.annotationContradictions.enabled`). Absent = off. */
   getAnnotationContradictionsEnabled?: () => boolean;
   /** Max annotation-contradiction judge runs per sweep (its own budget). */
@@ -101,7 +105,11 @@ export async function runCollisionSweepPass(
             selfPersonId: deps.getSelfPersonId(),
             now,
           });
-    for (const c of candidates) {
+    // Reserve one place for time-sensitive overlaps when both queues are
+    // busy. With a single slot alternate priority by cadence bucket.
+    const reserve = maxPerSweep > 1 || Math.floor(now / cadenceMs) % 2 === 1;
+    const immediate = reserve ? candidates.slice(0, maxPerSweep - 1) : candidates;
+    const enqueueLoop = async (c: (typeof candidates)[number]) => {
       await deps.writeGate.enqueueCognitionRun(
         {
           id: `run_${idGen()}`,
@@ -112,35 +120,40 @@ export async function runCollisionSweepPass(
         now,
       );
       enqueued += 1;
-    }
+    };
+    for (const c of immediate) await enqueueLoop(c);
 
-    // Time-interval collisions fill whatever budget the loop joins left —
-    // loop joins first (they carry importance ranking; time pairs are ranked
-    // only by soonness), one shared per-sweep cap.
     const timeCandidates =
       enqueued < maxPerSweep
         ? await reads.collisionTemporalCandidates({
             limit: maxPerSweep - enqueued,
             now,
+            ...(deps.startedAt !== undefined ? { startedAt: deps.startedAt } : {}),
             horizonDays: Math.max(1, deps.getTimeHorizonDays()),
           })
         : [];
     for (const c of timeCandidates) {
-      await deps.writeGate.enqueueCognitionRun(
+      const result = await deps.writeGate.enqueueCognitionRun(
         {
           id: `run_${idGen()}`,
           kind: "synthesis",
+          ...(c.abandonedRunId !== undefined && deps.startedAt !== undefined
+            ? { replaceAbandoned: { runId: c.abandonedRunId, startedAt: deps.startedAt } }
+            : {}),
           payload: {
             focus: "collision",
             temporalAnnotationIds: c.temporalAnnotationIds,
+            temporalVersions: c.temporalVersions,
             matchedBy: c.matchedBy,
           },
           dedupeKey: synthesisCollisionDedupeKey(collisionDedupeSuffix(c.temporalAnnotationIds)),
         },
         now,
       );
-      enqueued += 1;
+      if (result.outcome !== "deferred") enqueued += 1;
     }
+    const overflow = candidates[immediate.length];
+    if (overflow && enqueued < maxPerSweep) await enqueueLoop(overflow);
   }
 
   // Annotation contradictions ride their own budget — they repair the memory
@@ -149,7 +162,19 @@ export async function runCollisionSweepPass(
   // settled false positive from being re-paid every sweep.
   if (deps.getAnnotationContradictionsEnabled?.() ?? false) {
     const annoMax = Math.max(1, deps.getAnnotationContradictionsMaxPerSweep?.() ?? 2);
-    for (const c of await reads.collisionAnnotationContradictions({ max: annoMax })) {
+    const exclusions = () => [
+      ...(deps.getExcludedSources?.() ?? []),
+      ...(deps.tasksEnabled?.() === false ? [OPEN_LOOP_SOURCE_ID] : []),
+    ];
+    const excludedSources = exclusions();
+    const scope = JSON.stringify(excludedSources);
+    const changed = () => JSON.stringify(exclusions()) !== scope;
+    const groups = await reads.collisionAnnotationContradictions({ max: annoMax, excludedSources });
+    // A new source selection may uncover different groups. Leave the marker
+    // due so the next tick refills the budget on the worker. Already queued
+    // groups fold by key and recheck the current selection at claim time.
+    if (changed()) return { fired: true, enqueued };
+    for (const c of groups) {
       await deps.writeGate.enqueueCognitionRun(
         {
           id: `run_${idGen()}`,
@@ -166,6 +191,7 @@ export async function runCollisionSweepPass(
         now,
       );
       enqueued += 1;
+      if (changed()) return { fired: true, enqueued };
     }
   }
   // Marker LAST so a crash replays; the per-candidate dedupe keys fold.

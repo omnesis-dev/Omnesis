@@ -11,6 +11,7 @@ import {
 } from "@omnesis/core";
 import {
   childEventHooks,
+  dispatchContext,
   DEFAULT_MAX_TOOL_ITERATIONS,
   invokeToolHandle,
   parseToolArgs,
@@ -34,6 +35,7 @@ import { RealtimeRateLimit } from "./rate-limit.js";
 import {
   realtimeConfiguration,
   realtimeHistoryItems,
+  realtimeInstructions,
   type RealtimeModelContext,
 } from "./model-context.js";
 export { realtimeHistoryItems, type RealtimeModelContext } from "./model-context.js";
@@ -70,6 +72,7 @@ export class RealtimeBackend implements ChatBackend {
   private cancelDeadline: ReturnType<typeof setTimeout> | undefined;
   private readonly rateLimit = new RealtimeRateLimit();
   private activeToolsAbort: AbortController | undefined;
+  private openingPrompt?: string;
   constructor(
     private readonly send: (event: unknown) => void,
     private readonly authorized: () => boolean = () => true,
@@ -77,6 +80,7 @@ export class RealtimeBackend implements ChatBackend {
   ) {}
 
   configuration(context: RealtimeModelContext): { instructions: string; tools: unknown[] } {
+    this.openingPrompt = context.systemPrompt;
     return realtimeConfiguration(context);
   }
 
@@ -299,35 +303,48 @@ export class RealtimeBackend implements ChatBackend {
           message: "The realtime model did not produce a spoken answer. Please try again.",
         },
       });
-    const context = realtimeHistoryItems(input.history, input.timeZone);
-    context.push(
-      this.inputItemId
-        ? { type: "item_reference", id: this.inputItemId }
-        : {
-            type: "message",
-            role: "user",
-            content: [{ type: "input_text", text: input.userMessage }],
-          },
-    );
-    if (input.modelNote)
-      context.push({
-        type: "message",
-        role: "user",
-        content: [{ type: "input_text", text: input.modelNote }],
-      });
+    const history = realtimeHistoryItems(input.history, input.timeZone);
+    const itemId = this.inputItemId;
+    const user = (text: string) => ({
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text }],
+    });
+    const context = (prompt: Pick<TurnInput, "userMessage" | "modelNote">) => [
+      ...history,
+      ...(itemId
+        ? [
+            { type: "item_reference", id: itemId },
+            ...(prompt.modelNote ? [user(prompt.modelNote)] : []),
+          ]
+        : [user(prompt.userMessage)]),
+    ];
+    const initial = context(input);
+    const dispatch = input[dispatchContext];
     const sendResponse = (response: typeof currentRequest) => {
+      // A quota wait, retry or tool call can outlive private context.
+      // Keep the same audio item and all tool results, never a stale note.
+      const prompt = dispatch?.read() ?? input;
+      const instructions =
+        input.caller?.kind === "operator" && prompt.systemPrompt !== this.openingPrompt
+          ? realtimeInstructions(prompt.systemPrompt)
+          : undefined;
+      const items = [...context(prompt), ...response.input.slice(initial.length)];
       this.responsePending = true;
       this.responseOwner = queue;
       this.responseId = undefined;
-      this.rateLimit.request(response.input);
-      this.send({ type: "response.create", response });
+      this.rateLimit.request(items);
+      this.send({
+        type: "response.create",
+        response: { ...response, input: items, ...(instructions ? { instructions } : {}) },
+      });
     };
     const requestResponse = async (recoverSilence = false) => {
       roundStart = turnItems.length;
       roundUsesMessageReferences = false;
       const response = {
         input: [
-          ...context,
+          ...initial,
           ...turnItems,
           ...(recoverSilence
             ? [
@@ -351,6 +368,7 @@ export class RealtimeBackend implements ChatBackend {
       const admissionDelay = this.rateLimit.delayMs(response.input);
       if (admissionDelay && retryBudget.reserveDelay(admissionDelay))
         if (!(await waitForRateLimit(admissionDelay))) return false;
+      if (dispatch?.refresh && active()) await dispatch.refresh();
       if (!active()) return false;
       sendResponse(response);
       return true;
@@ -479,6 +497,7 @@ export class RealtimeBackend implements ChatBackend {
                     return;
                   }
                   if (!(await waitForRateLimit(delay))) return;
+                  if (dispatch?.refresh) await dispatch.refresh();
                   if (!active()) return;
                   rateLimitAttempt += 1;
                   roundDone = false;

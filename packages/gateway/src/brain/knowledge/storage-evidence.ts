@@ -53,6 +53,11 @@ export function registerKnowledgeEvidence(
         "reference_invalid",
         "Evidence quote does not match the current source. Copy a contiguous passage exactly from knowledge_reference or fetch_many, including punctuation and line breaks; do not reconstruct or join excerpts. Omit start unless it is the exact source offset. Alternatively, cite the already-read whole source:<documentId> as support; quote registration is optional and grants only the selected passage.",
       );
+    if (input.start === undefined && doc.content.indexOf(input.quote, start + 1) >= 0)
+      throw new KnowledgeStorageError(
+        "reference_invalid",
+        "This passage occurs more than once. Supply the exact start in UTF-16 units from the beginning of the source or select a longer unique passage.",
+      );
     const id = knowledgeHash([input.documentId, input.contentHash, start, input.quote]);
     db.prepare(
       "INSERT OR IGNORE INTO knowledge_evidence(id,document_id,content_hash,quote,span_start,span_end,created_at) VALUES(?,?,?,?,?,?,?)",

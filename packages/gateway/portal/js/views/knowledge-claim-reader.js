@@ -9,8 +9,23 @@ import { KnowledgeIcon, knowledgeReferenceMetadata } from "../lib/knowledge-link
 
 import { bindClaimIndicatorTails } from "./knowledge-claim-layout.js";
 import { t } from "../lib/i18n.js";
+import { formatNumber } from "../lib/locale-format.js";
+import { ValidityDates } from "./brain-inspection.js";
 
 const EMPTY_REFERENCES = {};
+
+export function evidenceRole(node, claim, ref) {
+  const dependency = node.dependencies?.find(d => d.claimId === claim.id && d.ref === ref);
+  switch (dependency?.relation) {
+    case "supports":
+      if (claim.supportLogic === "all") return t("brain.inspect.supports");
+      return claim.witnessRefs?.includes(ref) ? t("brain.inspect.witness") : t("brain.inspect.backup");
+    case "contradicts": return t("brain.inspect.conflict");
+    case "context": return t("brain.inspect.context");
+    case "depends_on": return t("brain.inspect.depends");
+    default: return null;
+  }
+}
 
 const label = (value) => String(value ?? "").replaceAll("_", " ");
 const verificationLabel = (value) => ({
@@ -149,18 +164,23 @@ export function KnowledgeClaimReader({ node, references = EMPTY_REFERENCES, onCl
       </div>
       ${node.validity === "stale" && html`<p class="kn-caption">${t("content.knowledge.claimStaleNote")}</p>`}
       <p class="kn-claim-popover-text">${claim.text}</p>
+      <${ValidityDates} claim=${claim} />
       <dl class="kn-facts">
         <dt>${t("content.knowledge.claimFactType")}</dt><dd>${label(claim.modality ?? "observation")}</dd>
         <dt>${t("content.knowledge.claimFactAssessment")}</dt><dd>${label(claim.epistemicStatus ?? "asserted")}</dd>
         ${claim.attribution && html`<dt>${t("content.knowledge.claimFactAttributed")}</dt><dd>${claim.attribution}</dd>`}
         ${claim.parentId && html`<dt>${t("content.knowledge.claimFactParent")}</dt><dd>${claim.parentId}</dd>`}
+        ${claim.meaningRevision != null && html`<dt>${t("brain.inspect.meaning")}</dt><dd>${formatNumber(claim.meaningRevision)}</dd>`}
       </dl>
       <strong>${t("content.knowledge.claimRefsHeading", { count: claim.refs?.length ?? 0 })}</strong>
       ${claim.refs?.length ? html`<ul class="kn-claim-popover-refs">${claim.refs.map((ref) => {
         const metadata = knowledgeReferenceMetadata(ref, references);
         const href = internalKnowledgeHref(ref);
         const title = html`<${KnowledgeIcon} reference=${ref} ...${metadata} />${metadata.title ?? ref}`;
-        return html`<li key=${ref}>${href ? html`<a href=${href}>${title}</a>` : title}</li>`;
+        const role = evidenceRole(node, claim, ref);
+        return html`<li key=${ref}>${href ? html`<a href=${href}>${title}</a>` : title}
+          ${role && html`<div class="bi-ref-role">${role}</div>`}
+        </li>`;
       })}</ul>`
         : html`<p class="kn-caption">${t("content.knowledge.claimNoRefs")}</p>`}
       <div class="kn-claim-usage">

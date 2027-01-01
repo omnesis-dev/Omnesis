@@ -43,6 +43,9 @@ const log = createLogger("agent:anthropic");
 const UNKNOWN_MODEL_MAX_TOKENS = 4_096;
 export const DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS = 256;
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
+import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
+import { PendingDocumentReads } from "./pending-document-reads.js";
+import { SourcePassageDelivery } from "./source-passage-delivery.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -50,18 +53,20 @@ import {
 import { thinkingBudgetTokens } from "./thinking-budget.js";
 import {
   childEventHooks,
+  dispatchContext,
   DEFAULT_MAX_TOOL_ITERATIONS,
   startLlmRequest,
   ToolProgressQueue,
   wrapEvent,
-  parseToolArgs,
   summarizeToolArgs,
+  toolStartEvent,
   toolArgsUnparseableResult,
   toolResultHasErrors,
 } from "./backend.js";
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { describeHttpStatus } from "./http-error.js";
 import type { ModelTokenLimits } from "@omnesis/core/models";
+import type { Anthropic as AnthropicSdk } from "@anthropic-ai/sdk";
 import type {
   ContentBlockParam,
   MessageCountTokensParams,
@@ -82,6 +87,7 @@ import type {
   ChatMessage,
   ReasoningBound,
   ToolHandle,
+  ToolPublication,
   TurnInput,
   UserPart,
 } from "./backend.js";
@@ -121,8 +127,8 @@ export interface AnthropicBackendOptions {
    */
   adaptiveThinking?: boolean;
   /**
-   * Injectable Anthropic client. Defaults to `new Anthropic({ apiKey })`.
-   * Tests pass in a stub whose `messages.create` returns a canned stream.
+   * Test seam. Injected methods are treated as the dispatch boundary and
+   * must never defer sending a private request. Omit to use the guarded SDK.
    */
   client?: AnthropicClientLike;
 }
@@ -135,22 +141,47 @@ export interface AnthropicClientLike {
   messages: {
     create(
       params: MessageCreateParamsStreaming,
-      opts?: { signal?: AbortSignal; headers?: Record<string, string> },
+      opts?: { signal?: AbortSignal; headers?: Record<string, string>; maxRetries?: number },
     ): Promise<AsyncIterable<RawMessageStreamEvent>> | AsyncIterable<RawMessageStreamEvent>;
     countTokens?(
       params: MessageCountTokensParams,
-      opts?: { signal?: AbortSignal },
+      opts?: { signal?: AbortSignal; maxRetries?: number },
     ): Promise<MessageTokensCount>;
   };
 }
 
+interface BackendClient extends AnthropicClientLike {
+  checkedMessages?(check: () => void, dispatched?: () => void): AnthropicClientLike["messages"];
+}
+
+function sdkClient(sdk: AnthropicSdk): BackendClient {
+  // The SDK awaits request preparation after receiving the body. Bind the
+  // check to this request's fetch, never to mutable state on a shared client.
+  const send = globalThis.fetch;
+  return {
+    messages: sdk.messages,
+    checkedMessages(check, dispatched) {
+      return sdk.withOptions({
+        fetch(url, init) {
+          check();
+          // A native redirect could replay the body without another check.
+          const response = send(url, { ...init, redirect: "error" });
+          dispatched?.();
+          return response;
+        },
+      }).messages;
+    },
+  };
+}
+
 export class AnthropicBackend implements ChatBackend {
+  readonly supportsSourcePassages = true;
   readonly name = "anthropic";
   readonly model: string;
 
   private readonly apiKey: string;
   /** The injected client, or the SDK client once a request has built it. */
-  private clientInstance: AnthropicClientLike | undefined;
+  private clientInstance: BackendClient | undefined;
   private readonly maxTokens: number;
   private readonly maxToolIterations: number;
   private readonly modelLimits: ModelTokenLimits;
@@ -202,12 +233,10 @@ export class AnthropicBackend implements ChatBackend {
    * Anthropic also load. The dynamic import shares the ES module build that
    * any other module of the process has already loaded.
    */
-  private async anthropicClient(): Promise<AnthropicClientLike> {
+  private async anthropicClient(): Promise<BackendClient> {
     if (!this.clientInstance) {
       const { default: Anthropic } = await import("@anthropic-ai/sdk");
-      this.clientInstance ??= new Anthropic({
-        apiKey: this.apiKey,
-      }) as unknown as AnthropicClientLike;
+      this.clientInstance ??= sdkClient(new Anthropic({ apiKey: this.apiKey }));
     }
     return this.clientInstance;
   }
@@ -272,7 +301,10 @@ export class AnthropicBackend implements ChatBackend {
         : undefined;
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
-    const tools: Tool[] = input.tools.map((h) => ({
+    const reply = citedReply(input, signal);
+    const reads = new PendingDocumentReads();
+    const passages = new SourcePassageDelivery(input);
+    const tools: Tool[] = (reply?.tools ?? input.tools).map((h) => ({
       name: h.name,
       description: h.description,
       input_schema: toolInputJsonSchema(h.schema) as Tool["input_schema"],
@@ -280,12 +312,37 @@ export class AnthropicBackend implements ChatBackend {
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
 
     const messages: MessageParam[] = convertHistoryToAnthropic(input.history, { timeZone });
-    messages.push({ role: "user", content: input.userMessage });
+    // A stable text block lets us update this turn without disturbing the
+    // moving history cache marker or any prior message.
+    const user = { type: "text" as const, text: input.userMessage };
+    messages.push({ role: "user", content: [user] });
+    // SDK retries would replay the same body after a delay without a
+    // permission check. Leave the default retry policy for fixed prompts.
+    const context = input[dispatchContext];
+    const requestOptions = context ? { signal, maxRetries: 0 } : { signal };
+    // The SDK wraps fetch failures. A denied count must cancel the turn
+    // instead of falling through to an uncounted generation.
+    let denied = false;
+    const deny = (): never => {
+      denied = true;
+      throw new Error("Request context changed before dispatch.");
+    };
+    const messagesFor = (allowed?: () => boolean, dispatched?: () => void) => {
+      if (!context) return client.messages;
+      const check = () => {
+        try {
+          if (!signal?.aborted && (!allowed || allowed())) return;
+        } catch {
+          // An unreadable permission stamp cannot authorize this packet.
+        }
+        deny();
+      };
+      if (client.checkedMessages) return client.checkedMessages(check, dispatched);
+      // An injected test client is itself the dispatch boundary.
+      check();
+      return client.messages;
+    };
 
-    // Start pessimistic: a stream that never emits `message_delta` (e.g. the
-    // SDK throws before any output) maps to stopReason "error" rather than
-    // silently presenting as a clean end_turn.
-    let finalStopReason: AnthropicStopReason = "refusal";
     const totalUsage = {
       inputTokens: 0,
       outputTokens: 0,
@@ -313,6 +370,7 @@ export class AnthropicBackend implements ChatBackend {
       let iterationInputTokens = 0;
       let iterationCacheReadTokens = 0;
       contextAssessment = beginContextIteration(contextAssessment, requestIteration);
+      if (context?.refresh && !signal?.aborted) await context.refresh();
       if (signal?.aborted) {
         yield canceledEnd();
         return;
@@ -342,23 +400,55 @@ export class AnthropicBackend implements ChatBackend {
         ...(turnThinking ? { thinking: turnThinking } : {}),
       };
 
+      const bind = (purpose: "count" | "compare" | "generate") => {
+        if (!context) return { changed: false, allowed: undefined };
+        try {
+          // Take the stamp before reading any content it must protect.
+          const allowed = purpose === "compare" ? undefined : context.guardStart?.();
+          const prompt = context.read();
+          const system = passages.bind(prompt.systemPrompt, purpose);
+          const changed =
+            requestInput.system[0]!.text !== system || user.text !== prompt.userMessage;
+          requestInput.system[0]!.text = system;
+          user.text = prompt.userMessage;
+          return { changed, allowed };
+        } catch {
+          return deny();
+        }
+      };
       if (client.messages.countTokens) {
         try {
-          const count = await client.messages.countTokens(requestInput, { signal });
-          contextAssessment = recordContextInput(
-            contextAssessment,
-            count.input_tokens,
-            "provider_count",
-            requestIteration,
-          );
-          if (
-            exceedsAnthropicContext(
+          let bound = bind("count");
+          // Recount once if a refresh restored text missing from the count,
+          // or an over-limit count would close the chat on an obsolete prompt.
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const count = await messagesFor(bound.allowed).countTokens!(
+              requestInput,
+              requestOptions,
+            );
+            if (attempt === 0 && context?.refresh && !signal?.aborted) await context.refresh();
+            if (signal?.aborted) {
+              yield canceledEnd();
+              return;
+            }
+            const exceeds = exceedsAnthropicContext(
               count.input_tokens,
               this.maxTokens,
               this.contextSafetyMarginTokens,
               this.modelLimits,
-            )
-          ) {
+            );
+            if (exceeds || (attempt === 0 && (context?.refresh || passages.enabled))) {
+              // The last comparison cannot authorize a third, uncounted packet.
+              bound = bind(attempt === 0 ? "count" : "compare");
+              if (bound.changed) continue;
+            }
+            contextAssessment = recordContextInput(
+              contextAssessment,
+              count.input_tokens,
+              "provider_count",
+              requestIteration,
+            );
+            if (!exceeds) break;
             yield wrapEvent("agent.error", {
               sessionId,
               messageId,
@@ -382,7 +472,9 @@ export class AnthropicBackend implements ChatBackend {
             return;
           }
         } catch (err) {
-          if (signal?.aborted) {
+          // A failed count may have waited just as long as a successful one.
+          if (!denied && context?.refresh && !signal?.aborted) await context.refresh();
+          if (denied || signal?.aborted) {
             yield canceledEnd();
             return;
           }
@@ -397,20 +489,24 @@ export class AnthropicBackend implements ChatBackend {
       const llmReq = startLlmRequest(input.llmProbe, requestIteration);
       let stream: AsyncIterable<RawMessageStreamEvent>;
       try {
-        const streamMaybe = client.messages.create(
+        // A token count can itself wait, so recheck before handing over the request.
+        const { allowed } = bind("generate");
+        const dispatched = passages.observer(allowed);
+        const streamMaybe = messagesFor(allowed, dispatched).create(
           {
             ...requestInput,
             max_tokens: this.maxTokens,
             stream: true,
           },
-          { signal, ...(turnHeaders ? { headers: turnHeaders } : {}) },
+          { ...requestOptions, ...(turnHeaders ? { headers: turnHeaders } : {}) },
         );
+        if (!client.checkedMessages) dispatched?.();
         stream = await streamMaybe;
       } catch (err) {
         // The request was attempted but produced no stream: close the span
         // without tokens so the wall time is still accounted.
         llmReq.end();
-        if (signal?.aborted) {
+        if (denied || signal?.aborted) {
           yield canceledEnd();
           return;
         }
@@ -454,14 +550,13 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
+      // An interrupted continuation must not inherit a previous tool stop.
+      let finalStopReason: AnthropicStopReason = "refusal";
+      let stopped = false;
+      const calls = new Map<ToolUseBlockParam, ReturnType<typeof parseModelCall>>();
       const blocks = new Map<number, BlockState>();
       const completedContent: ContentBlockParam[] = [];
       const completedToolUses: ToolUseBlockParam[] = [];
-      // Tool-use blocks whose accumulated JSON failed to parse, keyed by
-      // tool-use id. They are replayed with `{}` input (the wire needs a
-      // valid object) and answered with an error result instead of being
-      // invoked.
-      const unparseableToolUses = new Map<string, { error: string; raw: string }>();
 
       let streamError: Error | null = null;
       let iterationOutputTokens = 0;
@@ -578,12 +673,7 @@ export class AnthropicBackend implements ChatBackend {
               } else if (slot.kind === "redacted_thinking") {
                 completedContent.push({ type: "redacted_thinking", data: slot.data });
               } else if (slot.kind === "tool_use") {
-                // An empty buffer is a legitimate no-argument call; anything
-                // else must be valid JSON (parseToolArgs handles both).
-                const argsResult = parseToolArgs(slot.jsonBuf);
-                if (!argsResult.ok) {
-                  unparseableToolUses.set(slot.id, { error: argsResult.error, raw: slot.jsonBuf });
-                }
+                const argsResult = parseModelCall(slot.tool, slot.jsonBuf, !!reply);
                 const args = argsResult.ok ? argsResult.args : {};
                 const block: ToolUseBlockParam = {
                   type: "tool_use",
@@ -591,9 +681,10 @@ export class AnthropicBackend implements ChatBackend {
                   name: slot.tool,
                   input: args,
                 };
+                calls.set(block, argsResult);
                 completedContent.push(block);
                 completedToolUses.push(block);
-                yield wrapEvent("agent.tool.start", {
+                yield toolStartEvent(caller, handles.get(slot.tool), {
                   sessionId,
                   messageId,
                   toolCallId: slot.id,
@@ -628,8 +719,7 @@ export class AnthropicBackend implements ChatBackend {
               break;
             }
             case "message_stop":
-              // No state change here; we use the accumulated stop_reason from
-              // message_delta.
+              stopped = true;
               break;
           }
         }
@@ -662,6 +752,17 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
+      // A stop reason may arrive before a disconnect. Never invoke tools or
+      // close a successful turn until every block and the message have ended.
+      const mappedStopReason = mapStopReason(finalStopReason);
+      const delivered = mappedStopReason === "tool_use" || mappedStopReason === "end_turn";
+      const hasTools = completedToolUses.length > 0;
+      if (
+        delivered &&
+        (!stopped || blocks.size || (mappedStopReason === "tool_use") !== hasTools)
+      ) {
+        streamError ??= new Error("Incomplete Anthropic response");
+      }
       if (streamError) {
         const contextExceeded = isAnthropicContextWindowError(streamError);
         log.warn(
@@ -722,26 +823,32 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
-      if (finalStopReason === "tool_use" && completedToolUses.length > 0) {
+      passages.confirm(delivered, signal);
+      reads.confirm(delivered, signal);
+      if (finalStopReason === "tool_use") {
         // Invoke every tool the model requested, in parallel.
         const progress = new ToolProgressQueue<AgentEvent>();
         const toolResultsPromise = Promise.all(
-          completedToolUses.map(async (use) => {
+          completedToolUses.map(async (use, index) => {
             const handle = handles.get(use.name);
-            const unparseable = unparseableToolUses.get(use.id);
+            const parsed = calls.get(use)!;
             const start = Date.now();
             let result: ToolResult;
+            const citationPublication: ToolPublication = {};
             if (!handle) {
               result = {
                 kind: "error",
                 code: "unknown_tool",
                 message: `no tool named ${use.name}`,
               };
-            } else if (unparseable) {
-              result = toolArgsUnparseableResult(unparseable.error, unparseable.raw);
+            } else if (!parsed.ok) {
+              result = toolArgsUnparseableResult(parsed.error, parsed.raw);
             } else {
               try {
-                result = await handle.invoke(use.input, {
+                result = await handle.invoke(parsed.args, {
+                  ...reads.httpCall(index),
+                  requireCitationRead: !!parsed.proposal,
+                  citationPublication,
                   sessionId,
                   messageId,
                   abortSignal: signal,
@@ -759,7 +866,13 @@ export class AnthropicBackend implements ChatBackend {
                 };
               }
             }
-            return { use, result, durationMs: Date.now() - start };
+            return {
+              use,
+              result,
+              proposal: parsed.ok ? parsed.proposal : undefined,
+              citationPublication,
+              durationMs: Date.now() - start,
+            };
           }),
         );
         void toolResultsPromise.finally(() => progress.close());
@@ -772,6 +885,7 @@ export class AnthropicBackend implements ChatBackend {
 
         const toolResultBlocks: ToolResultBlockParam[] = [];
         for (const r of toolResults) {
+          r.result = r.citationPublication.check?.() ?? r.result;
           yield wrapEvent("agent.tool.result", {
             sessionId,
             messageId,
@@ -782,9 +896,32 @@ export class AnthropicBackend implements ChatBackend {
           toolResultBlocks.push({
             type: "tool_result",
             tool_use_id: r.use.id,
-            content: serializeToolResultForModel(r.result, { timeZone }),
+            content: modelResult(r.result, timeZone, r.proposal),
             is_error: toolResultHasErrors(r.result) ? true : undefined,
           });
+        }
+        reads.select(toolResults);
+        const only = toolResults[0];
+        if (
+          reply &&
+          stopped &&
+          !blocks.size &&
+          toolResults.length === 1 &&
+          only &&
+          !completedContent.some((b) => b.type === "text" && b.text.trim())
+        ) {
+          const text = reply.resolve(only.proposal, only.result);
+          if (text) {
+            yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
+            yield wrapEvent("agent.message.end", {
+              sessionId,
+              messageId,
+              stopReason: "end_turn",
+              usage: totalUsage,
+              context: contextAssessment,
+            });
+            return;
+          }
         }
         messages.push({ role: "user", content: toolResultBlocks });
         // Continue the loop — Anthropic gives us another assistant turn.
@@ -792,7 +929,6 @@ export class AnthropicBackend implements ChatBackend {
       }
 
       // Non-tool-use stop. Emit end and return.
-      const mappedStopReason = mapStopReason(finalStopReason);
       yield wrapEvent("agent.message.end", {
         sessionId,
         messageId,

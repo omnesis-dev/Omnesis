@@ -57,12 +57,20 @@
  * better-sqlite3 handle, explicit `now`, single-writer in production.
  */
 
+import { KnowledgeStorageError } from "../knowledge/types.js";
 import { containsNormalized } from "../quote-match.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import {
   isKnowledgeOwnerReadable,
   knowledgeOwnerReadPredicate,
 } from "../knowledge/storage-fence.js";
+import { assertAnnotationCheck, type AnnotationCheck } from "./annotation-check.js";
+import {
+  currentAnnotationRows,
+  recheckedAnnotations,
+  fillAnnotationWindow,
+  saveAnnotationReceipt,
+} from "./annotation-receipt.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -91,7 +99,8 @@ export function createAnnotationStorageTables(db: Db): void {
       verification_state TEXT,
       last_verified_at INTEGER,
       last_recheck_queued_at INTEGER,
-      superseded_by TEXT
+      superseded_by TEXT,
+      verification_receipt TEXT
     )
   `);
   // "Annotations about this document" — the prior-injection read + the
@@ -153,10 +162,10 @@ export interface AnnotationEvidenceRow {
 /**
  * Entailment-firewall stamp: `verified` = the verifier judged the evidence
  * quote to entail the claim at write time; `unverified` = the row awaits an
- * entailment (re-)check — persisted fail-open on a new or reworded claim while a
- * configured verifier was unavailable, or re-flagged because its evidence document's content shifted
+ * entailment (re-)check after a configured verifier failed, wording changed
+ * without a fresh verdict, or the evidence document shifted
  * around a surviving quote (the re-verification sweep's backlog either way);
- * NULL = written with no verifier configured. `failed` is reserved for a
+ * NULL = created with no verifier configured. `failed` is reserved for a
  * re-check that no longer finds entailment, but no code path writes it today
  * — verification runs resolve a failed re-check by weakening, superseding, or
  * retracting the row instead. If a writer starts stamping `failed`, restore
@@ -224,6 +233,7 @@ interface DocAnnotationDbRow {
   updated_at: number | null;
   invalidated_at: number | null;
   verification_state: string | null;
+  verification_receipt: string | null;
   last_verified_at: number | null;
   superseded_by: string | null;
 }
@@ -250,6 +260,8 @@ function rowToAnnotation(r: DocAnnotationDbRow): DocAnnotationRow {
 }
 
 export interface CreateDocAnnotationInput {
+  /** Bound by the tool across asynchronous inference. */
+  check?: AnnotationCheck;
   id: string;
   docId: string;
   claimType: string;
@@ -292,6 +304,21 @@ export function insertAnnotationEvidenceRows(
   evidence.forEach((e, position) => insert.run(annotationId, position, e.docId, e.quote));
 }
 
+/** Repeat the tool's one-belief test on the serialized writer. Two
+ * concurrent tools may both have found an empty slot before inference. */
+function assertClaimSlot(db: Db, docId: string, claimType: string, excludeId?: string): void {
+  if (
+    listLiveSameClaimTypeAnnotationsForDoc(db, docId, claimType, {
+      limit: 1,
+      ...(excludeId ? { excludeId } : {}),
+    }).length
+  )
+    throw new KnowledgeStorageError(
+      "revision_conflict",
+      "A claim of the same kind was saved during review. Read the current annotations and reconcile.",
+    );
+}
+
 export function createDocAnnotation(
   db: Db,
   input: CreateDocAnnotationInput,
@@ -299,6 +326,8 @@ export function createDocAnnotation(
   requireDocuments = false,
 ): DocAnnotationRow {
   const txn = db.transaction((): DocAnnotationRow => {
+    const versions = assertAnnotationCheck(db, input.check);
+    if (input.check) assertClaimSlot(db, input.docId, input.claimType, input.check.prior?.id);
     const evidenceDocIds = [
       ...new Set([
         input.docId,
@@ -354,9 +383,13 @@ export function createDocAnnotation(
       { docId: input.evidenceDocId, quote: input.evidenceQuote },
       ...(input.additionalEvidence ?? []),
     ]);
+    if (input.verificationState === "verified" && versions)
+      saveAnnotationReceipt(db, "doc", input.id, versions);
     const created = db
       .prepare<[string], DocAnnotationDbRow>("SELECT * FROM doc_annotations WHERE id = ?")
       .get(input.id);
+    if (created?.verification_state === "verified" && !created.verification_receipt)
+      created.verification_state = "unverified";
     if (!created) throw new Error(`annotation ${input.id} vanished mid-create`);
     return rowToAnnotation(created);
   });
@@ -424,6 +457,8 @@ export function replaceAnnotationEvidenceRows(
 }
 
 export interface UpdateDocAnnotationPatch {
+  /** Bound by the tool across asynchronous inference. */
+  check?: AnnotationCheck;
   claimType?: string;
   claimText?: string;
   confidence?: number;
@@ -475,7 +510,7 @@ export function updateDocAnnotation(
     vals.push(patch.claimBasis);
   }
   if (patch.verificationState !== undefined) {
-    sets.push("verification_state = ?");
+    sets.push("verification_state = ?", "verification_receipt = NULL");
     vals.push(patch.verificationState);
   }
   if (patch.lastVerifiedAt !== undefined) {
@@ -486,6 +521,15 @@ export function updateDocAnnotation(
   sets.push("updated_at = ?");
   vals.push(now);
   const txn = db.transaction((): DocAnnotationRow | null => {
+    const versions = assertAnnotationCheck(db, patch.check);
+    if (patch.check && patch.claimType !== undefined) {
+      const existing = getDocAnnotation(db, id);
+      if (
+        existing &&
+        existing.claimType.trim().toLowerCase() !== patch.claimType.trim().toLowerCase()
+      )
+        assertClaimSlot(db, existing.docId, patch.claimType, id);
+    }
     // Only a LIVE prior is revisable — a retracted/invalidated row stays dead
     // rather than being edited back into circulation.
     const res = db
@@ -502,10 +546,12 @@ export function updateDocAnnotation(
         patch.evidence,
       );
     }
+    if (patch.verificationState === "verified" && versions)
+      saveAnnotationReceipt(db, "doc", id, versions);
     const row = db
       .prepare<[string], DocAnnotationDbRow>("SELECT * FROM doc_annotations WHERE id = ?")
       .get(id);
-    return row ? rowToAnnotation(row) : null;
+    return row ? rowToAnnotation(currentAnnotationRows(db, "doc", [row])[0]!) : null;
   });
   return txn();
 }
@@ -540,9 +586,9 @@ export function supersedeDocAnnotation(db: Db, oldId: string, newId: string, now
  * Belief revision as ONE writer op: create the successor and retire the
  * superseded prior in a single transaction, so a crash can never leave the
  * new claim standing beside the old one it contradicts. `superseded` is
- * false when the old row was unknown or already dead by write time (the
- * tool validated it live, but reads happen outside the serialized write) —
- * the create still lands; the old prior is dead either way. A self-supersede
+ * false only for unchecked imports that name a missing or retired row.
+ * Tool writes carry a receipt and roll back the entire replacement if the
+ * original has changed or was withdrawn. A self-supersede
  * (`supersedesId === input.id`) would commit a row born dead pointing at
  * itself, so it throws instead.
  */
@@ -559,6 +605,11 @@ export function createDocAnnotationSuperseding(
   const txn = db.transaction(() => {
     const annotation = createDocAnnotation(db, input, now, requireDocuments);
     const superseded = supersedeDocAnnotation(db, supersedesId, input.id, now);
+    if (input.check && !superseded)
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "The annotation was already replaced. Read the current version.",
+      );
     return { annotation, superseded };
   });
   return txn();
@@ -598,7 +649,7 @@ export function getDocAnnotation(db: Db, id: string): DocAnnotationRow | null {
       `SELECT * FROM doc_annotations WHERE id = ? AND ${knowledgeOwnerReadPredicate(db, "doc_annotations.id")}`,
     )
     .get(id);
-  return row ? rowToAnnotation(row) : null;
+  return row ? rowToAnnotation(currentAnnotationRows(db, "doc", [row])[0]!) : null;
 }
 
 /**
@@ -615,17 +666,20 @@ export function listRecentLiveAnnotations(
   db: Db,
   opts: { sinceMs: number; limit: number },
 ): DocAnnotationRow[] {
-  const rows = db
-    .prepare<[number, number], DocAnnotationDbRow>(
-      `SELECT * FROM doc_annotations
+  const statement = db.prepare<[number, number], DocAnnotationDbRow>(
+    `SELECT * FROM doc_annotations
         WHERE ${knowledgeOwnerReadPredicate(db, "doc_annotations.id")} AND invalidated_at IS NULL AND created_at >= ?
-          AND (verification_state IS NULL OR verification_state = 'verified')
+          AND (verification_state IS NULL OR (verification_state='verified' AND verification_receipt IS NOT NULL))
           AND EXISTS (SELECT 1 FROM documents WHERE documents.id = doc_annotations.doc_id)
           AND EXISTS (SELECT 1 FROM documents WHERE documents.id = doc_annotations.evidence_doc_id)
         ORDER BY created_at DESC LIMIT ?`,
-    )
-    .all(opts.sinceMs, opts.limit);
-  return rows.map(rowToAnnotation);
+  );
+
+  return fillAnnotationWindow(
+    opts.limit,
+    (take) => statement.all(opts.sinceMs, take),
+    (rows) => currentAnnotationRows(db, "doc", rows, true),
+  ).map(rowToAnnotation);
 }
 
 /**
@@ -657,7 +711,7 @@ export function listLiveAnnotationsForDoc(
         ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
     .all(...params);
-  return rows.map(rowToAnnotation);
+  return currentAnnotationRows(db, "doc", rows).map(rowToAnnotation);
 }
 
 /**
@@ -671,15 +725,15 @@ export function listAnnotationsUnderReviewForDoc(
   docId: string,
   limit = 20,
 ): DocAnnotationRow[] {
-  return db
+  const rows = db
     .prepare<[string, number], DocAnnotationDbRow>(
       `SELECT * FROM doc_annotations
         WHERE ${knowledgeOwnerReadPredicate(db, "doc_annotations.id")} AND doc_id = ? AND invalidated_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM documents WHERE documents.id = doc_annotations.evidence_doc_id)
         ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
-    .all(docId, limit)
-    .map(rowToAnnotation);
+    .all(docId, limit);
+  return currentAnnotationRows(db, "doc", rows).map(rowToAnnotation);
 }
 
 /**
@@ -706,7 +760,7 @@ export function listLiveSameClaimTypeAnnotationsForDoc(
         ORDER BY created_at DESC LIMIT ?`,
     )
     .all(docId, claimType, ...(opts.excludeId !== undefined ? [opts.excludeId] : []), opts.limit);
-  return rows.map(rowToAnnotation);
+  return currentAnnotationRows(db, "doc", rows).map(rowToAnnotation);
 }
 
 /**
@@ -814,18 +868,19 @@ export function listDueVerificationDocAnnotations(
 
 /**
  * True for a `doc_annotations` row the re-verification sweep never picks
- * because of `brain.excludedSources`: its own document, or one of its live
- * evidence documents, comes from an excluded source. Null with no exclusions.
+ * because of `brain.excludedSources`: its own document, scalar primary or a live
+ * evidence document comes from an excluded source. Null with no exclusions.
  */
-function docAnnotationOnExcludedSourceSql(
+export function docAnnotationOnExcludedSourceSql(
   excluded: readonly string[],
+  alias: "doc_annotations" | "a" = "doc_annotations",
 ): { sql: string; params: string[] } | null {
   if (excluded.length === 0) return null;
   const inclusion = brainSourceInclusionSql(excluded, "d.source_id");
   return {
-    sql: `(EXISTS (SELECT 1 FROM documents d WHERE d.id = doc_annotations.doc_id AND NOT (${inclusion.sql}))
+    sql: `(EXISTS (SELECT 1 FROM documents d WHERE d.id IN (${alias}.doc_id, ${alias}.evidence_doc_id) AND NOT (${inclusion.sql}))
        OR EXISTS (SELECT 1 FROM doc_annotation_evidence e JOIN documents d ON d.id = e.evidence_doc_id
-         WHERE e.annotation_id = doc_annotations.id AND e.broken_at IS NULL AND NOT (${inclusion.sql})))`,
+         WHERE e.annotation_id = ${alias}.id AND e.broken_at IS NULL AND NOT (${inclusion.sql})))`,
     params: [...inclusion.params, ...inclusion.params],
   };
 }
@@ -970,7 +1025,8 @@ export function breakAnnotationEvidenceForDoc(
  * `now` is the content-change event time; only annotations that existed AT
  * that moment (`created_at <= now`) are touched, so an annotation a later run
  * creates against the NEW content — which may land on the writer before this
- * queued invalidate does — is not wrongly dropped. Idempotent.
+ * queued invalidate does — is not wrongly dropped. A previous row already
+ * verified against every live original also survives delayed delivery. Idempotent.
  */
 export function invalidateAnnotationsForDoc(
   db: Db,
@@ -1011,12 +1067,18 @@ function regroundDocAnnotations(
     const candidates = db
       .prepare<
         unknown[],
-        { id: string; doc_id: string; evidence_doc_id: string; evidence_quote: string }
+        {
+          id: string;
+          doc_id: string;
+          evidence_doc_id: string;
+          evidence_quote: string;
+          checked: number;
+        }
       >(
-        `SELECT id, doc_id, evidence_doc_id, evidence_quote FROM doc_annotations
+        `SELECT id, doc_id, evidence_doc_id, evidence_quote, verification_receipt IS NOT NULL AS checked FROM doc_annotations
           WHERE doc_id = ? AND invalidated_at IS NULL ${subject}
          UNION
-         SELECT a.id, a.doc_id, a.evidence_doc_id, a.evidence_quote
+         SELECT a.id, a.doc_id, a.evidence_doc_id, a.evidence_quote, a.verification_receipt IS NOT NULL AS checked
            FROM doc_annotation_evidence e JOIN doc_annotations a ON a.id = e.annotation_id
           WHERE e.evidence_doc_id = ? AND e.broken_at IS NULL AND a.invalidated_at IS NULL ${atomTime}`,
       )
@@ -1036,7 +1098,9 @@ function regroundDocAnnotations(
     const dead: string[] = [];
     const survivors: string[] = [];
     let promoted = 0;
+    const kept = cause === "content" ? recheckedAnnotations(db, "doc", candidates) : undefined;
     for (const c of candidates) {
+      if (kept?.has(c.id)) continue;
       const remaining = breakAnnotationEvidenceForDoc(
         db,
         "doc_annotation_evidence",

@@ -11,7 +11,14 @@
  * with no decision model still has something to rank by.
  */
 
-import { observationSources, recordSalienceDecision, salienceDecisionCapture } from "./recheck.js";
+import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
+import {
+  captureObservationScope,
+  observationSources,
+  recordSalienceDecision,
+  salienceDecisionCapture,
+  type ObservationAccess,
+} from "./recheck.js";
 import {
   judgeSalience,
   salienceInterestQuery,
@@ -23,7 +30,6 @@ import type { DecisionCapability, Logger } from "@omnesis/core";
 import type { CognitionDecisionRecord } from "../storage/decisions.js";
 import type { ObservationScores } from "../storage/types.js";
 import type { InterestLookup } from "../interest/engine.js";
-import type Database from "better-sqlite3";
 
 export interface ObservationScoringInput {
   id: string;
@@ -41,8 +47,7 @@ export interface ObservationScoringResult {
   wouldPushAt: number | null;
 }
 
-export interface ObservationScorerDeps {
-  db: Database.Database;
+export interface ObservationScorerDeps extends ObservationAccess {
   getDecision: () => DecisionCapability | null;
   recordSpend: (modelId: string, inputTokens: number) => Promise<void>;
   recordDecision: (record: CognitionDecisionRecord) => Promise<void>;
@@ -60,15 +65,26 @@ export function createObservationScorer(
   runId: string,
 ): (input: ObservationScoringInput) => Promise<ObservationScoringResult> {
   return async (input) => {
+    const unscored = { scores: null, wouldPushAt: null };
     const decision = deps.getDecision();
-    if (!decision) return { scores: null, wouldPushAt: null };
+    if (!decision) return unscored;
+    const scope = captureObservationScope(deps);
+    const readable = () =>
+      scope.current() &&
+      !deps.sourceFence?.excludedDocuments(input.citations).size &&
+      input.citations.every((id) => isKnowledgeEvidenceReadable(deps.db, id));
+    if (!readable()) return unscored;
     const payloadCapture = salienceDecisionCapture(deps.db, {
       id: input.id,
       citations: [...input.citations],
     });
     const ownerInterest = deps.interest
-      ? await deps.interest.lookup({ text: salienceInterestQuery(input) })
+      ? await deps.interest.lookup({
+          text: salienceInterestQuery(input),
+          includeTasks: scope.tasks,
+        })
       : null;
+    if (deps.interest && !readable()) return unscored;
     const judged = await judgeSalience(
       decision,
       {
@@ -84,6 +100,7 @@ export function createObservationScorer(
       input.notedAt,
       { recordSpend: deps.recordSpend, log: deps.log },
     );
+    if (!readable()) return unscored;
     await recordSalienceDecision(
       { recordDecision: deps.recordDecision },
       {
@@ -97,7 +114,7 @@ export function createObservationScorer(
         payloadCapture,
       },
     );
-    if (judged.scores.consequence === null) return { scores: null, wouldPushAt: null };
+    if (judged.scores.consequence === null) return unscored;
     return {
       scores: judged.scores,
       wouldPushAt: wouldHavePushed(

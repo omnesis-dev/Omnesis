@@ -66,6 +66,40 @@ describe("SyntheticE2EHarness bootstrap reader ownership", () => {
 });
 
 describe("SyntheticE2EHarness gateway mode", () => {
+  test("a stopped checkpoint can restart under a fresh reader without inheriting writer inference", async () => {
+    const writer = { assignments: { "background-agent": "writer/model" } };
+    const reader = { assignments: { agent: "reader/model", "background-agent": "missing/parked" } };
+    const events: string[] = [];
+    const harness = Object.assign(Object.create(SyntheticE2EHarness.prototype), {
+      devices: [],
+      gatewayMode: "experimental",
+      gatewayUrl: "https://localhost:17642",
+      apiKey: "synthetic-test",
+      extraInference: writer,
+      killGatewaySubprocess: async () => {
+        events.push("stop");
+      },
+      waitForGatewayDown: async () => {
+        events.push("down");
+      },
+      startGateway: async () => {
+        events.push("start");
+      },
+    }) as SyntheticE2EHarness;
+    const overrides = () => Reflect.get(harness, "extraInference") as unknown;
+    await harness.restartGateway({
+      whileStopped: () => {
+        expect(overrides()).toBe(writer);
+        events.push("restore");
+      },
+      extraInference: reader,
+    });
+    expect(events).toEqual(["stop", "down", "restore", "start"]);
+    expect(overrides()).toEqual(reader);
+    await harness.restartGateway();
+    expect(overrides()).toEqual(reader);
+  });
+
   test.each<
     [SyntheticGatewayMode, { OMNESIS_SYNTHETIC: "0" | "1"; OMNESIS_EXPERIMENTAL: "0" | "1" }]
   >([

@@ -17,11 +17,17 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { ProviderId, SourceId } from "@omnesis/types";
+import { trackSourceUse } from "../knowledge/source-use.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { createObservation, getObservation } from "../storage/observations.js";
-import { createOpenLoop, getOpenLoop, listOpenLoopLedger } from "../storage/open-loops.js";
+import {
+  createOpenLoop,
+  getOpenLoop,
+  listOpenLoopLedger,
+  updateOpenLoop,
+} from "../storage/open-loops.js";
 import { applyTaskCommand } from "../storage/tasks.js";
 import { taskProposalFor } from "../tasks/auto-apply.js";
 import { TaskChecks } from "../tasks/task-checks.js";
@@ -390,9 +396,12 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       verifier?: boolean;
       checks?: TaskChecks;
       seedDocIds?: string[];
+      singleDatum?: boolean;
+      rejectProposal?: boolean;
     } = {},
   ): void {
     const writeGate = directWriteGate(db);
+    if (options.rejectProposal) writeGate.proposeTaskChange = async () => false;
     tools = buildCognitionOwnTools({
       db,
       writeGate,
@@ -403,6 +412,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       runId: "run_auto_1",
       idGen: () => randomUUID(),
       taskAutoApply: options.autoApply ?? true,
+      singleDatum: options.singleDatum ?? false,
       ...(options.checks ? { taskChecks: options.checks } : {}),
       ...(options.seedDocIds ? { seedDocIds: options.seedDocIds } : {}),
       ...(options.verifier === false
@@ -412,10 +422,10 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     });
   }
 
-  const update = (args: Record<string, unknown>) =>
+  const update = (args: Record<string, unknown>, context = CTX) =>
     tools
       .find((t) => t.name === "open_loop_update")!
-      .invoke({ annotationDependencies: [], ...args }, CTX);
+      .invoke({ annotationDependencies: [], ...args }, context);
   const evidence = (basis = "explicit", quote = RECEIPT) => ({
     fact: FACT,
     basis,
@@ -499,6 +509,131 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       note: "The receipt says the invoice was paid.",
     });
     expect(getObservation(db, "obs_t")!.state).toBe("dropped");
+  });
+
+  test.each(["refused proposal", "skip", "skip with a new link", "skip with an old link"] as const)(
+    "records only evidence saved during a %s",
+    async (mode) => {
+      const already = mode === "skip with an old link";
+      if (!already) updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
+      verdict = "neutral";
+      const refused = mode === "refused proposal";
+      const link = mode === "skip with a new link";
+      build(refused ? { rejectProposal: true } : { checks: taskChecks(false) });
+      const used: string[] = [];
+      const result = structured(
+        await update(
+          {
+            id: "loop_t",
+            ...(refused
+              ? { state: "done" }
+              : { description: "Invoice from the sound engineer. Paid today." }),
+            reason: "A receipt arrived.",
+            evidence: evidence(),
+            ...(link ? { docs: [docId] } : {}),
+          },
+          trackSourceUse(CTX, (ids) => used.push(...ids)),
+        ),
+      );
+      expect(result.resultType).toBe("open_loop.change_skipped");
+      expect(getOpenLoop(db, "loop_t")).toMatchObject({
+        proposedChange: null,
+        docs: link || already ? [docId] : [],
+      });
+      expect(used).toEqual(link ? [docId] : []);
+    },
+  );
+
+  test.each(["link", "quote", "neither"])(
+    "a task change with %s credits only its own evidence from a maintenance batch",
+    async (citation) => {
+      updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
+      const seedDocIds = citation === "neither" ? [docId] : ["unrelated", docId];
+      build({ seedDocIds });
+      const used: string[] = [];
+      const result = structured(
+        await update(
+          {
+            id: "loop_t",
+            state: "done",
+            reason: "The receipt records payment.",
+            ...(citation === "link" ? { docs: [docId] } : {}),
+            ...(citation === "quote" ? { evidence: evidence() } : {}),
+          },
+          trackSourceUse(CTX, (ids) => used.push(...ids)),
+        ),
+      );
+      const expected = citation === "neither" ? [] : [docId];
+      expect(used).toEqual(expected);
+      if (citation === "quote") {
+        expect(result.resultType).toBe("open_loop.change_applied");
+        expect(listOpenLoopLedger(db, "loop_t").at(-1)!.event).toMatchObject({
+          evidence: expected,
+        });
+      } else {
+        expect(result.resultType).toBe("open_loop.change_proposed");
+        expect(getOpenLoop(db, "loop_t")!.proposedChange?.evidence).toEqual(expected);
+      }
+    },
+  );
+
+  test("a task update cannot claim a previously linked source without using it", async () => {
+    const used: string[] = [];
+    const result = structured(
+      await update(
+        { id: "loop_t" },
+        trackSourceUse(CTX, (ids) => used.push(...ids)),
+      ),
+    );
+    expect(result.resultType).toBe("open_loop.updated");
+    expect(getOpenLoop(db, "loop_t")!.docs).toEqual([docId]);
+    expect(used).toEqual([]);
+  });
+
+  test("a proposal can store new evidence beyond the task link limit", async () => {
+    const originals = Array.from({ length: 100 }, (_, i) => ({
+      providerId: ProviderId("test"),
+      sourceId: SourceId("notes-test"),
+      externalId: "historical-" + i,
+      title: "Earlier project note",
+      content: "Planning update " + i,
+      contentHash: "note-" + i,
+      sourceCreatedAt: "2026-06-01T08:00:00.000Z",
+      sourceUpdatedAt: "2026-06-01T08:00:00.000Z",
+      metadata: { documentType: "note" },
+    }));
+    upsertDocuments(db, originals);
+    const ids = db
+      .prepare<[], { id: string }>("SELECT id FROM documents WHERE source_id='notes-test'")
+      .all()
+      .map((r) => r.id);
+    expect(ids).toHaveLength(100);
+    updateOpenLoop(db, "loop_t", { docs: ids }, nowMs - 1);
+    const used: string[] = [];
+    build({ autoApply: false });
+    const result = structured(
+      await update(
+        { id: "loop_t", state: "done", reason: "The receipt records payment.", docs: [docId] },
+        trackSourceUse(CTX, (ids) => used.push(...ids)),
+      ),
+    );
+    expect(result.resultType).toBe("open_loop.change_proposed");
+    const loop = getOpenLoop(db, "loop_t")!;
+    expect(new Set(loop.docs)).toEqual(new Set(ids));
+    expect(loop.proposedChange?.evidence).toEqual([docId]);
+    expect(used).toEqual([docId]);
+  });
+
+  test("a proposed change reports its evidence even without a new doc link", async () => {
+    updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
+    verdict = "neutral";
+    const used: string[] = [];
+    const result = await update(
+      { id: "loop_t", state: "done", reason: "The receipt records payment.", evidence: evidence() },
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
+    );
+    expect(structured(result).resultType).toBe("open_loop.change_proposed");
+    expect(used).toContain(docId);
   });
 
   test.each([["neutral" as const], ["contradiction" as const], ["outage" as const]])(
@@ -742,7 +877,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       { surface: "tasks", runId: "user:tasks", kind: "accept", id: "loop_n" },
       nowMs - 50_000,
     );
-    build({ checks: taskChecks(), seedDocIds: [docId] });
+    build({ checks: taskChecks(), seedDocIds: [docId], singleDatum: true });
     scores = { same_task: 3, adds_new: 1 };
     expect(
       structured(
@@ -753,6 +888,7 @@ describe("open_loop_update applies a verified change to the user's own task", ()
         }),
       ).resultType,
     ).toBe("open_loop.change_applied");
+    expect(listOpenLoopLedger(db, "loop_n").at(-1)!.event).toMatchObject({ evidence: [docId] });
     await tools
       .find((t) => t.name === "open_loop_ledger_append")!
       .invoke({ id: "loop_n", note: "The receipt arrived." }, CTX);

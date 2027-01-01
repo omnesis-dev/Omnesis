@@ -35,15 +35,20 @@ import {
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
 import { markActivity } from "./activity.js";
+import { dispatchContext, toolStartEvent } from "./backend.js";
+import { CitationAttempts, PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
 import type {
   AssistantPart,
   ChatBackend,
   ChatMessage,
+  DispatchGuard,
   LlmProbe,
   ReportArtifactPart,
   ToolCaller,
   ReasoningBound,
+  SourcePassages,
   ToolHandle,
+  TurnInput,
   UserPart,
 } from "./backend.js";
 
@@ -126,7 +131,7 @@ export interface SessionOptions {
    * model reads state that may have changed since the session was created.
    * Returning an empty string appends nothing.
    */
-  systemPromptSection?: () => string;
+  systemPromptSection?: (message: string) => string;
   /**
    * IANA zone of the caller who opened this session, as their client
    * reported it. Rides every {@link ToolContext} so time-aware tools resolve
@@ -172,6 +177,9 @@ export interface SessionOptions {
 export interface SendOptions {
   /** A transport-owned backend for this turn; the canonical session still owns its lifecycle. */
   backend?: ChatBackend;
+  /** A host-selected tool projection for this turn only. */
+  httpToolSelection?: TurnInput["httpToolSelection"];
+  httpToolCompletesTurn?: TurnInput["httpToolCompletesTurn"];
 
   /** Queue receipt identities for presentation handoff, never model instructions. */
   submissionIds?: string[];
@@ -186,7 +194,28 @@ export interface SendOptions {
    * Context the host adds for the model on this turn only, after the user's
    * text. It is never broadcast, shown, or kept in the conversation's history.
    */
-  modelNote?: string;
+  modelNote?: string | Promise<string>;
+  /**
+   * Private context for this turn. Starts only once the session owns the turn,
+   * with its cancellation signal. Keep system context separate from notes
+   * appended to the user message. Neither is persisted or broadcast.
+   */
+  prepareContext?: (
+    signal: AbortSignal,
+    turn?: Pick<TurnInput, "sessionId" | "messageId">,
+  ) => Promise<{
+    systemPromptSection?: string;
+    /** Omit live conversation attachments such as the task being discussed. */
+    omitSessionSection?: boolean;
+    modelNote?: string;
+    sourcePassages?: SourcePassages;
+    /** Revalidate the same private context after an admission or token-count wait. */
+    refresh?: () => Promise<void>;
+    /** Confirm access to inherited text. Never attach a new passage here. */
+    confirmInherited?: () => Promise<void>;
+    /** For inherited input, guard access separately from fresh instructions. */
+    guardStart?: (scope?: "inherited") => DispatchGuard;
+  }>;
 }
 
 export type Subscriber = (event: AgentEvent) => void;
@@ -299,6 +328,10 @@ export class AgentSession {
     const key = refKey(input.ref);
     const existing = this.citations.get(key);
     if (existing) {
+      // Keep the stricter display policy when a later citation to the same
+      // record has been stripped of contextual text. Never expand it again.
+      if (existing.ref.snippet !== undefined && input.ref.snippet === undefined)
+        existing.ref = input.ref;
       existing.entries.push(input.entry);
       return existing;
     }
@@ -319,6 +352,10 @@ export class AgentSession {
   /** Returns the backend name (anthropic / replay / openai-compatible). */
   get backendName(): string {
     return (this.currentTurn?.backend ?? this.backend).name;
+  }
+
+  get supportsSourcePassages(): boolean {
+    return (this.currentTurn?.backend ?? this.backend).supportsSourcePassages === true;
   }
 
   /**
@@ -355,15 +392,55 @@ export class AgentSession {
     return this.history;
   }
 
+  private turnPrompt(message: string, section?: string, omitSessionSection = false): string {
+    return [
+      this.systemPrompt,
+      section,
+      omitSessionSection ? "" : this.systemPromptSection?.(message),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
+  /** Bind the guard to the same history snapshot that the backend sees.
+   * Rebuild after a conversation resume, without restoring any read grants. */
+  private toolsForHistory(
+    history: readonly ChatMessage[],
+    attempts?: CitationAttempts,
+  ): readonly ToolHandle[] {
+    if (
+      (!history.length && !attempts) ||
+      !this.tools.some((t) => t.name === "annotate_many" || t.name === "annotate")
+    )
+      return this.tools;
+    const ids = priorRecallIds(history);
+    if (!ids.size && !attempts) return this.tools;
+    return this.tools.map((tool) => {
+      if (tool.name !== "annotate_many" && tool.name !== "annotate") return tool;
+      return Object.assign(
+        Object.create(Object.getPrototypeOf(tool) as object) as ToolHandle,
+        tool,
+        attempts ? { recordCitationAttempts: attempts.record } : {},
+        ids.size
+          ? {
+              protectPendingCitations: () => true,
+              invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) =>
+                tool.invoke(args, { ...ctx, priorRecallIds: ids }),
+            }
+          : {},
+      );
+    });
+  }
+
   /** The same model-facing context and wrapped tools used by ordinary turns. */
-  modelContextSnapshot(): Pick<
-    import("./backend.js").TurnInput,
-    "systemPrompt" | "history" | "tools" | "timeZone" | "caller"
-  > {
+  modelContextSnapshot(
+    section?: string,
+  ): Pick<TurnInput, "systemPrompt" | "history" | "tools" | "timeZone" | "caller"> {
+    const history = this.historyView ? this.historyView(this.history) : [...this.history];
     return {
-      systemPrompt: this.systemPrompt,
-      history: this.historyView ? this.historyView(this.history) : [...this.history],
-      tools: this.tools,
+      systemPrompt: this.turnPrompt("", section),
+      history,
+      tools: this.toolsForHistory(history),
       timeZone: this.zone,
       caller: this.speaksFor,
     };
@@ -505,7 +582,7 @@ export class AgentSession {
       segments: [],
       pendingAssistantParts: [],
       pendingUserParts: [],
-      pendingToolUses: new Map(),
+      pendingToolUses: new PendingToolUses(),
       addedCitationsThisTurn: new Map(),
     };
     this.currentTurn = turn;
@@ -557,24 +634,66 @@ export class AgentSession {
     try {
       try {
         const priorHistory = this.historyView ? this.historyView(this.history) : [...this.history];
-        const section = this.systemPromptSection?.() ?? "";
-        const systemPrompt = section ? `${this.systemPrompt}\n\n${section}` : this.systemPrompt;
+        if (this.speaksFor?.kind === "operator") turn.citationAttempts = new CitationAttempts();
+        const turnTools = this.toolsForHistory(priorHistory, turn.citationAttempts);
         // Append user turn to canonical history before asking the backend to
         // build its stream so even a synchronous backend-construction throw
         // leaves a coherent transcript. The backend still receives the
         // pre-turn snapshot per TurnInput's contract.
         this.history.push(userTurn);
+        const { signal } = turn.abortController;
+        signal.throwIfAborted();
+        const pending = opts.prepareContext?.(signal, {
+          sessionId: this.sessionId,
+          messageId: turn.messageId,
+        });
+        const [context, note] =
+          pending || typeof opts.modelNote === "object"
+            ? await Promise.all([pending, opts.modelNote])
+            : ([undefined, opts.modelNote] as const);
+        signal.throwIfAborted();
+        // An opening need not include a recall tool call. Preserve the
+        // obligation to read again, even if the next turn has no Brain.
+        turn.offeredOriginals = this.speaksFor?.kind === "operator" && !!context?.sourcePassages;
+        const read = (guard?: DispatchGuard, mode?: "compare") => {
+          const sections = guard?.readSections?.(mode) ?? context;
+          const systemPrompt = this.turnPrompt(
+            text,
+            sections?.systemPromptSection,
+            context?.omitSessionSection,
+          );
+          const modelNote = [note, sections?.modelNote].filter(Boolean).join("\n\n");
+          return {
+            systemPrompt,
+            userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
+            ...(modelNote ? { modelNote } : {}),
+          };
+        };
         const stream = (opts.backend ?? this.backend).runTurn(
           {
             sessionId: this.sessionId,
             messageId: turn.messageId,
             history: priorHistory,
-            userMessage: opts.modelNote ? `${text}\n\n${opts.modelNote}` : text,
-            ...(opts.modelNote ? { modelNote: opts.modelNote } : {}),
-            tools: this.tools,
+            ...read(),
+            ...(context
+              ? {
+                  [dispatchContext]: {
+                    read,
+                    sourcePassages:
+                      this.speaksFor?.kind === "operator" ? context.sourcePassages : undefined,
+                    refresh: context.refresh,
+                    confirmInherited: context.confirmInherited,
+                    guardStart: context.guardStart,
+                  },
+                }
+              : {}),
+            tools: turnTools,
+            ...(opts.httpToolSelection ? { httpToolSelection: opts.httpToolSelection } : {}),
+            ...(opts.httpToolCompletesTurn
+              ? { httpToolCompletesTurn: opts.httpToolCompletesTurn }
+              : {}),
             timeZone: this.zone,
             caller: this.speaksFor,
-            systemPrompt,
             ...(this.reasoning === undefined ? {} : { reasoning: this.reasoning }),
             ...(this.rateLimitPatience === undefined
               ? {}
@@ -604,7 +723,15 @@ export class AgentSession {
             pendingToolBoundary = undefined;
           }
 
-          const event = this.normalizeEvent(rawEvent, turn);
+          // Custom and replay backends may emit a raw pending call.
+          const event =
+            rawEvent.type === "agent.tool.start"
+              ? toolStartEvent(
+                  this.speaksFor,
+                  turnTools.find((t) => t.name === rawEvent.payload.tool),
+                  rawEvent.payload,
+                )
+              : this.normalizeEvent(rawEvent, turn);
           if (event.type === "agent.message.end") {
             if (event.payload.stopReason === "tool_use") {
               pendingToolBoundary = event;
@@ -684,7 +811,7 @@ export class AgentSession {
       // history in a shape Anthropic rejects on the next turn. Synthesise
       // an error tool_result for every still-open call before emitting the
       // terminal end event so the assistant turn lands paired.
-      for (const toolCallId of [...turn.pendingToolUses.keys()]) {
+      for (const toolCallId of turn.pendingToolUses.unfinished()) {
         const stubResult: ToolResult = {
           kind: "error",
           code: "turn_aborted",
@@ -947,8 +1074,10 @@ export class AgentSession {
         // Persist any opaque provider signature (e.g. Gemini thought_signature)
         // alongside the call so it can be replayed when this turn's history is
         // sent on a later turn.
+        const priorHitPositions = turn.citationAttempts?.take(event.payload.toolCallId);
         const part: AssistantPart = {
           kind: "tool_use",
+          ...(priorHitPositions ? { priorHitPositions } : {}),
           toolCallId: event.payload.toolCallId,
           tool: event.payload.tool,
           args: event.payload.args,
@@ -960,24 +1089,23 @@ export class AgentSession {
             : {}),
         };
         turn.pendingAssistantParts.push(part);
-        turn.pendingToolUses.set(event.payload.toolCallId, true);
-        const argsSummary =
-          event.payload.argsSummary ?? truncate(JSON.stringify(event.payload.args), 200);
-        log.info(
-          `session ${this.sessionId} turn ${turn.messageId} → tool ${event.payload.tool}(${argsSummary})`,
-        );
+        turn.pendingToolUses.start(event.payload);
+        // UI summaries and raw arguments can include private quotations.
+        // Only log a registered name, never an arbitrary model-supplied string.
+        const name = this.tools.find((tool) => tool.name === event.payload.tool)?.name;
+        log.info(`session ${this.sessionId} turn ${turn.messageId} → tool ${name ?? "unknown"}`);
         break;
       }
       case "agent.tool.result": {
         // Drop orphan tool_result events — a tool_result that doesn't
         // match a preceding tool_use would corrupt the history into a
         // shape Anthropic rejects on the next turn.
-        if (!turn.pendingToolUses.has(event.payload.toolCallId)) {
-          log.warn(
-            `session ${this.sessionId} dropped orphan tool_result for ${event.payload.toolCallId}`,
-          );
+        const matched = turn.pendingToolUses.take(event.payload.toolCallId);
+        if (!matched) {
+          log.warn(`session ${this.sessionId} turn ${turn.messageId} dropped orphan tool_result`);
           break;
         }
+        turn.citationAttempts?.see(event.payload.result, matched === "recall");
         // Crossing from assistant to user: the model has finished emitting
         // its tool_use block(s) and the corresponding tool_result must
         // appear in a new user message AFTER the assistant message. Commit
@@ -987,8 +1115,12 @@ export class AgentSession {
           kind: "tool_result",
           toolCallId: event.payload.toolCallId,
           result: event.payload.result,
+          ...(turn.offeredOriginals &&
+          (event.payload.result.kind === "annotate.batch" ||
+            event.payload.result.kind === "annotate.recorded")
+            ? { rereadCitations: true as const }
+            : {}),
         });
-        turn.pendingToolUses.delete(event.payload.toolCallId);
 
         // Citation update: only annotate results contribute to the Citations
         // panel. Search / fetch / SQL never do — the agent cites explicitly.
@@ -1195,7 +1327,9 @@ interface TurnState {
   segments: ChatMessage[];
   pendingAssistantParts: AssistantPart[];
   pendingUserParts: UserPart[];
-  pendingToolUses: Map<string, true>;
+  pendingToolUses: PendingToolUses;
+  citationAttempts?: CitationAttempts;
+  offeredOriginals?: boolean;
   /** New cited-doc refs added during this turn — keyed by refKey. */
   addedCitationsThisTurn: Map<string, DocRef>;
   /**
@@ -1328,10 +1462,6 @@ function extractCitationsFromResult(result: unknown): RecordedCitation[] {
 
 function refKey(ref: DocRef): string {
   return `${ref.sourceType}:${ref.sourceId}:${ref.documentId}`;
-}
-
-function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
 function defaultIdGen(): string {

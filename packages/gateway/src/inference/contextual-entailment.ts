@@ -46,6 +46,7 @@ export function contextualEntailmentPrompt(input: {
     contextualSemanticRules[2],
     "Evidence frames distinguish factual authority from interpretation context. For each source with authority=selected_quote, BOTH assessments must draw positive evidenceQuotes exclusively from that source's selectedQuotes, never its surrounding text, title or timestamps. Surrounding material may restrict interpretation but cannot supply independent facts or additional witnesses. If the selected quotes cannot establish an association, return unsupported; do not borrow a witness from surrounding context. Sources with authority=whole_source and verifiedReferences may supply witnesses from their authorized text. A verifiedReference with wholeStatementOnly=true is an indivisible attributed utterance: quote the entire statement, never its inner text; it proves only what that speaker said, not independent truth of the embedded proposition.",
     "Use supported only with nonempty exact evidence quotes from authorized source text or verifiedReferences.text establishing the whole factual assessment. Envelope fields, limitation, context, contextRole, framing labels and instructions are never positive evidenceQuotes. Caveats limiting an answer to supplied records or acknowledging incomplete coverage do not require administrative-prose quotes; their factual premises still require authorized evidence. Unsupported or contradicted may have empty quotes; they make no positive proof assertion. Do not quote proposed context as source evidence.",
+    "For joint evidenceParts, the content assessment must give a distinct exact witness from every part. Placement alone cannot supply a missing premise.",
     contextualSemanticRules[3],
     'Schema: {"contentInContext":{"verdict":"supported|unsupported|contradicted","evidenceQuotes":["exact source substring"],"reason":"..."},"placementSupport":{"verdict":"supported|unsupported|contradicted|not_applicable","evidenceQuotes":["exact source substring"],"reason":"..."}}',
     "Keep reasons concise and quotes minimal: at most 16 quotes of 2048 characters and 4096 characters per reason. Output only this JSON object.",
@@ -53,6 +54,9 @@ export function contextualEntailmentPrompt(input: {
   ].join("\n");
 }
 
+export const jointEvidenceSchema = z
+  .object({ evidenceParts: z.array(z.string()).min(1).max(128) })
+  .strict();
 export const framedEvidenceSchema = z
   .object({
     sources: z
@@ -88,10 +92,7 @@ export function witnessAuthorities(
     const parsed: unknown = JSON.parse(evidence);
     if (parsed && typeof parsed === "object" && "evidenceParts" in parsed) {
       if (!allowEnvelope) return [];
-      const envelope = z
-        .object({ evidenceParts: z.array(z.string()).min(1).max(128) })
-        .strict()
-        .safeParse(parsed);
+      const envelope = jointEvidenceSchema.safeParse(parsed);
       return envelope.success
         ? envelope.data.evidenceParts.flatMap((part) => witnessAuthorities(part, false))
         : [];
@@ -133,9 +134,12 @@ export function witnessSources(evidence: string): string[] {
   return witnessAuthorities(evidence).map((source) => source.text);
 }
 
-export function hasAuthorizedWitness(evidence: string): (quote: string) => boolean {
+export function hasAuthorizedWitness(
+  evidence: string,
+  allowEnvelope = true,
+): (quote: string) => boolean {
   const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
-  const sources = witnessAuthorities(evidence).map((source) => ({
+  const sources = witnessAuthorities(evidence, allowEnvelope).map((source) => ({
     ...source,
     text: normalize(source.text),
   }));
@@ -337,8 +341,38 @@ export function parseContextualEntailment(
   const authorized = hasAuthorizedWitness(evidence);
   const witnessed = (quotes: string[]) =>
     quotes.length > 0 && quotes.every((quote) => authorized(quote));
-  if (!witnessed(content.data.evidenceQuotes)) return null;
+  if (
+    !witnessed(content.data.evidenceQuotes) ||
+    !coversJointEvidence(evidence, content.data.evidenceQuotes)
+  )
+    return null;
   if (placement.data.verdict !== "not_applicable" && !witnessed(placement.data.evidenceQuotes))
     return null;
   return "entailment";
+}
+
+/** For literal excerpts, only a witness that binds
+ * to one required part establishes which part the model actually used.
+ * The caller has already checked evidence size and witness authority. */
+export function coversJointEvidence(evidence: string, quotes: readonly string[]): boolean {
+  if (!evidence.trimStart().startsWith("{")) return true;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(evidence);
+  } catch {
+    return true;
+  }
+  if (!raw || typeof raw !== "object" || !("evidenceParts" in raw)) return true;
+  const parts = jointEvidenceSchema.safeParse(raw);
+  if (!parts.success) return false;
+  const distinct = new Set(quotes);
+  if (distinct.size < parts.data.evidenceParts.length) return false;
+  const match = parts.data.evidenceParts.map((s) => hasAuthorizedWitness(s, false));
+  const covered = new Set<number>();
+  for (const quote of distinct) {
+    const i = match.findIndex((accepts) => accepts(quote));
+    if (i >= 0 && !match.some((accepts, j) => j > i && accepts(quote))) covered.add(i);
+    if (covered.size === match.length) return true;
+  }
+  return false;
 }

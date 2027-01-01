@@ -18,14 +18,18 @@ import { existsSync, unlinkSync } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import Database from "better-sqlite3";
+import { createBrainSourceFence } from "../source-exclusion.js";
+import { trackSourceUse } from "../knowledge/source-use.js";
 import { withPersonProfileRead } from "../person-profile-test-tools.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import {
+  breakTemporalAnnotationEvidenceForDeletedDocs,
   getTemporalAnnotationById,
   listTemporalAnnotationEvidence,
 } from "../../enrichment/temporal-annotations/storage.js";
@@ -35,7 +39,6 @@ import { contextualEvidence } from "./annotation-gate-evidence.js";
 import { RunConsumptionTracker } from "./consumption.js";
 import { createOpenLoopMirror } from "./mirror.js";
 import { buildCognitionOwnTools, type CognitionToolDeps } from "./tools.js";
-import type Database from "better-sqlite3";
 import type { EntailCapability, ToolResult } from "@omnesis/core";
 import type { SearchPort, ToolHandle } from "@omnesis/agent";
 
@@ -263,6 +266,197 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     };
   }
 
+  test.each(["initial", "value", "resolution", "verification"] as const)(
+    "a source excluded during %s cannot ground a timeline entry",
+    async (stage) => {
+      const docId = insertDoc(db, "moving-visibility", TIX_QUOTE);
+      let blocked = stage === "initial",
+        values = 0,
+        requested = 0,
+        assessed = 0;
+      const sourceFence = createBrainSourceFence(db, () => (blocked ? ["gmail-test"] : []));
+      const tools = buildTools({
+        sourceFence,
+        checkRecord: async () => {
+          values++;
+          blocked = stage === "value";
+          return { save: true };
+        },
+        getEntailmentVerifier: async () => {
+          requested++;
+          blocked = stage === "resolution";
+          return {
+            verify: async () => {
+              assessed++;
+              blocked = stage === "verification";
+              return { label: "entailment" as const };
+            },
+            dispose() {},
+          };
+        },
+      });
+      const result = await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error" });
+      expect(values).toBe(stage === "initial" ? 0 : 1);
+      expect(requested).toBe(stage === "resolution" || stage === "verification" ? 1 : 0);
+      expect(assessed).toBe(stage === "verification" ? 1 : 0);
+      expect(db.prepare("SELECT id FROM temporal_annotations").all()).toEqual([]);
+    },
+  );
+
+  test.each(["evidence", "link"] as const)(
+    "an edit cannot attach an excluded replacement %s",
+    async (tag) => {
+      const docId = insertDoc(db, "change-during-edit", TIX_QUOTE);
+      const linked = sourceDoc("other", "The folder was moved.");
+      upsertDocuments(db, [{ ...linked, sourceId: SourceId("other-calendar") }]);
+      const link = db
+        .prepare<[], { id: string }>("SELECT id FROM documents WHERE external_id='other'")
+        .get()!.id;
+      let hidden: string[] = [];
+      const tools = buildTools({
+        sourceFence: createBrainSourceFence(db, () => hidden),
+        getEntailmentVerifier: async () => ({
+          verify: async () => {
+            hidden = [tag === "link" ? "other-calendar" : "gmail-test"];
+            return { label: "entailment" as const };
+          },
+          dispose() {},
+        }),
+      });
+      const annotationId = structured(
+        await tool(tools, "temporal_annotation_add").invoke(tixArgs(), CTX),
+      ).data.id as string;
+      const result = await tool(tools, "temporal_annotation_update").invoke(
+        {
+          annotationId,
+          documentIds: [link],
+          evidence: { docId, quote: TIX_QUOTE },
+        },
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error" });
+      expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+        documentIds: [],
+        revision: 1,
+      });
+      expect(listTemporalAnnotationEvidence(db, annotationId)).toEqual([]);
+    },
+  );
+
+  test("a legacy entry cannot silently drop the last link to its original", async () => {
+    const docId = insertDoc(db, "legacy-time", TIX_QUOTE);
+    const edit = tool(buildTools(), "temporal_annotation_update");
+    const { id: annotationId } = await directWriteGate(db).createTemporalAnnotation(
+      {
+        id: "legacy-time",
+        sentence: "passport expires",
+        kind: "expiry",
+        documentIds: [docId],
+        precision: "day",
+        canonical: "2027-02-23",
+        intervalStartMs: Date.UTC(2027, 1, 23),
+        intervalEndMs: Date.UTC(2027, 1, 24) - 1,
+        createdByRun: "legacy",
+      },
+      NOW,
+    );
+    for (const change of [{ documentIds: [] }, { when: "2027-02-24" }]) {
+      expect(await edit.invoke({ annotationId, ...change }, CTX)).toMatchObject({
+        kind: "error",
+        code: "invalid_args",
+      });
+    }
+    expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+      documentIds: [docId],
+      revision: 1,
+    });
+    expect(
+      await edit.invoke(
+        { annotationId, documentIds: [], evidence: { docId, quote: TIX_QUOTE } },
+        CTX,
+      ),
+    ).toMatchObject({ kind: "structured" });
+    expect(getTemporalAnnotationById(db, annotationId)?.documentIds).toEqual([docId]);
+  });
+
+  test("reversed endpoints do not reach the verifier, and instants name the effective moment", async () => {
+    const quote = "Doors open at 00:10 on 29 February 2028 (UTC+03:00).";
+    const docId = insertDoc(db, "doors-time", quote);
+    const verifier = fakeVerifier("entailment");
+    const tools = buildTools({ getEntailmentVerifier: async () => verifier });
+    const value = {
+      sentence: "Doors open",
+      evidence: { docId, quote },
+      kind: "event",
+      when: "2028-02-29T00:10+03:00",
+    };
+    const add = tool(tools, "temporal_annotation_add");
+    expect(await add.invoke({ ...value, until: "2028-02-02" }, CTX)).toMatchObject({
+      kind: "error",
+      code: "invalid_args",
+    });
+    const annotationId = structured(await add.invoke(value, CTX)).data.id as string;
+    const existing = getTemporalAnnotationById(db, annotationId);
+    // Queries display absolute instants in UTC. Copying their value back
+    // must not change the stored spelling or require another quotation.
+    expect(
+      (
+        await tool(tools, "temporal_annotation_update").invoke(
+          {
+            annotationId,
+            when: "2028-02-28T21:10:00.000Z",
+          },
+          CTX,
+        )
+      ).kind,
+    ).toBe("structured");
+    expect(getTemporalAnnotationById(db, annotationId)).toEqual(existing);
+    expect(
+      await tool(tools, "temporal_annotation_update").invoke(
+        { ...value, annotationId, when: "2028-02-31" },
+        CTX,
+      ),
+    ).toMatchObject({ kind: "error", code: "invalid_args" });
+    expect(verifier.calls.map((c) => c.claim)).toEqual([
+      "[event, instant 2028-02-28T21:10:00.000Z] Doors open",
+    ]);
+  });
+
+  test("a quotation barred by the source cannot establish or move a time", async () => {
+    const docId = insertDoc(db, "unattributed", TIX_QUOTE);
+    const blocked = { code: "unsupported_evidence", message: "No owner attribution" };
+    const evidence = { docId, quote: TIX_QUOTE };
+    let seen = 0;
+    const tools = buildTools({
+      validateAnnotationEvidence: async (id, quote) => {
+        expect({ docId: id, quote }).toEqual(evidence);
+        seen++;
+        return blocked;
+      },
+      checkRecord: async () => {
+        throw new Error("unexpected value check");
+      },
+      getEntailmentVerifier: async () => {
+        throw new Error("unexpected verifier");
+      },
+    });
+    const add = tool(tools, "temporal_annotation_add");
+    expect(await add.invoke(tixArgs({ evidence }), CTX)).toMatchObject({
+      kind: "error",
+      ...blocked,
+    });
+    const annotationId = structured(await add.invoke(tixArgs(), CTX)).data.id as string;
+    expect(
+      await tool(tools, "temporal_annotation_update").invoke({ annotationId, evidence }, CTX),
+    ).toMatchObject({ kind: "error", ...blocked });
+    expect(seen).toBe(2);
+    expect(getTemporalAnnotationById(db, annotationId)?.revision).toBe(1);
+  });
+
   test("temporal value refusal precedes verifier resolution and leaves no entry", async () => {
     const ev = insertDoc(db, "temporal-value", TIX_QUOTE);
     let values = 0,
@@ -470,7 +664,12 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     ]);
     // The gate judged the quote against the entry's sentence.
     expect(verifier.calls).toEqual([
-      { claim: "passport expires", evidence: TIX_QUOTE, signal: expect.any(AbortSignal) },
+      {
+        claim: "[expiry, day 2027-02-23] passport expires",
+        evidence: TIX_QUOTE,
+        beforeAttempt: expect.any(Function),
+        signal: expect.any(AbortSignal),
+      },
     ]);
   });
 
@@ -488,10 +687,12 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
 
     // An evidence-only update is a real mutation (re-grounding) — no other
     // field is required alongside it.
+    const used: string[] = [];
     const res = await tool(tools, "temporal_annotation_update").invoke(
       { annotationId: id, evidence: { docId: evB, quote: TIX_QUOTE } },
-      CTX,
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
     );
+    expect(used).toEqual([evB]);
     expect(structured(res).resultType).toBe("temporal_annotation.updated");
     // The atom set is REPLACED by the new grounding…
     expect(listTemporalAnnotationEvidence(db, id)).toEqual([
@@ -564,9 +765,193 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     expect(structured(res).resultType).toBe("temporal_annotation.updated");
     // No new sentence supplied → the standing one is what the gate judged.
     expect(verifier.calls).toEqual([
-      { claim: "passport expires", evidence: TIX_QUOTE, signal: expect.any(AbortSignal) },
+      {
+        claim: "[expiry, day 2027-02-23] passport expires",
+        evidence: TIX_QUOTE,
+        beforeAttempt: expect.any(Function),
+        signal: expect.any(AbortSignal),
+      },
     ]);
   });
+
+  test.each([
+    { sentence: "passport expires earlier" },
+    { when: "2027-02-25" },
+    { when: "2027-02-23", until: "2027-02-25" },
+    { when: "2027-02" },
+    { kind: "appointment" },
+    { when: "2027-02-25", documentIds: [] },
+  ])("a factual edit cannot carry an old quote forward, case %#", async (patch) => {
+    const docId = insertDoc(db, "dated", TIX_QUOTE);
+    const verifier = fakeVerifier("entailment");
+    const tools = buildTools({ getEntailmentVerifier: async () => verifier });
+    const created = structured(
+      await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+        CTX,
+      ),
+    );
+    const annotationId = created.data.id as string;
+    const before = getTemporalAnnotationById(db, annotationId);
+    const refusal = await tool(tools, "temporal_annotation_update").invoke(
+      { annotationId, ...patch },
+      CTX,
+    );
+    expect(refusal).toMatchObject({ kind: "error", code: "invalid_args" });
+    expect(verifier.calls).toHaveLength(1);
+    expect(getTemporalAnnotationById(db, annotationId)).toEqual(before);
+    expect(listTemporalAnnotationEvidence(db, annotationId)).toMatchObject([
+      { documentId: docId, quote: TIX_QUOTE, brokenAt: null },
+    ]);
+  });
+
+  test("a move must support the new time and the unchanged sentence together", async () => {
+    const docId = insertDoc(db, "initial-expiry", TIX_QUOTE);
+    const quote = "the new passport expiry is 27 February 2027";
+    const moved = insertDoc(db, "moved-expiry", quote);
+    const initial = structured(
+      await tool(buildTools(), "temporal_annotation_add").invoke(
+        tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+        CTX,
+      ),
+    );
+    const annotationId = initial.data.id as string;
+    const reject = fakeVerifier("contradiction");
+    const accept = fakeVerifier("entailment");
+    const tools = buildTools({
+      getEntailmentVerifier: async () => (reject.calls.length ? accept : reject),
+    });
+    const edit = tool(tools, "temporal_annotation_update");
+    const when = "2027-02-27";
+    const invalid = await edit.invoke(
+      { annotationId, when, evidence: { docId, quote: TIX_QUOTE } },
+      CTX,
+    );
+    expect(invalid).toMatchObject({ kind: "error", code: "evidence_does_not_entail_claim" });
+    expect(reject.calls[0]?.claim).toBe("[expiry, day 2027-02-27] passport expires");
+    expect(getTemporalAnnotationById(db, annotationId)?.canonical).toBe("2027-02-23");
+    expect(listTemporalAnnotationEvidence(db, annotationId)).toMatchObject([
+      { documentId: docId, quote: TIX_QUOTE },
+    ]);
+    expect(
+      (await edit.invoke({ annotationId, when, evidence: { docId: moved, quote } }, CTX)).kind,
+    ).toBe("structured");
+    expect(accept.calls[0]).toMatchObject({ claim: reject.calls[0]?.claim, evidence: quote });
+    expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+      canonical: when,
+      sentence: "passport expires",
+      revision: 2,
+    });
+    expect(listTemporalAnnotationEvidence(db, annotationId)).toMatchObject([
+      { documentId: moved, quote, brokenAt: null },
+    ]);
+    // Re-formatting links or replaying exactly the same fields introduces no new fact.
+    expect(
+      (await edit.invoke({ annotationId, when, sentence: "passport expires" }, CTX)).kind,
+    ).toBe("structured");
+    expect(accept.calls).toHaveLength(1);
+    expect(getTemporalAnnotationById(db, annotationId)?.revision).toBe(2);
+  });
+
+  test("a verifier sees the inclusive range on add and on a sentence-only edit", async () => {
+    const quote = "The print studio closes from 3 to 6 June 2027 for window repairs.";
+    const docId = insertDoc(db, "studio-break", quote);
+    const evidence = { docId, quote };
+    const verifier = fakeVerifier("entailment");
+    const tools = buildTools({ getEntailmentVerifier: async () => verifier });
+    const created = structured(
+      await tool(tools, "temporal_annotation_add").invoke(
+        {
+          sentence: "Print studio closed",
+          kind: "event",
+          when: "2027-06-03",
+          until: "2027-06-06",
+          evidence,
+        },
+        CTX,
+      ),
+    );
+    await tool(tools, "temporal_annotation_update").invoke(
+      { annotationId: created.data.id, sentence: "Closed for repairs", evidence },
+      CTX,
+    );
+    expect(verifier.calls.map((c) => c.claim)).toEqual([
+      "[event, range 2027-06-03 .. 2027-06-06 inclusive] Print studio closed",
+      "[event, range 2027-06-03 .. 2027-06-06 inclusive] Closed for repairs",
+    ]);
+  });
+
+  test.each(["add", "update", "other edit"] as const)(
+    "the writer rejects a late change during %s and keeps the prior state",
+    async (step) => {
+      const docId = insertDoc(db, "writer-expiry", TIX_QUOTE);
+      const evidence = { docId, quote: TIX_QUOTE };
+      const gate = directWriteGate(db);
+      const create = gate.createTemporalAnnotation;
+      const edit = gate.updateTemporalAnnotation;
+      const replaceSource = () =>
+        db.prepare("UPDATE documents SET content_hash='other' WHERE id=?").run(docId);
+      gate.createTemporalAnnotation = async (input, at) => {
+        if (step === "add") replaceSource();
+        return create(input, at);
+      };
+      gate.updateTemporalAnnotation = async (id, patch, at) => {
+        if (step === "update") replaceSource();
+        else if (step === "other edit") await edit(id, { sentence: "updated independently" }, at);
+        return edit(id, patch, at);
+      };
+      const tools = buildTools({ writeGate: gate });
+      const added = await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs(step === "add" ? { evidence } : {}),
+        CTX,
+      );
+      if (step === "add") {
+        expect(added).toMatchObject({ kind: "error", code: "revision_conflict" });
+        expect(db.prepare("SELECT 1 FROM temporal_annotations").get()).toBeUndefined();
+        return;
+      }
+      const annotationId = structured(added).data.id as string;
+      const updated = await tool(tools, "temporal_annotation_update").invoke(
+        { annotationId, evidence },
+        CTX,
+      );
+      expect(updated).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(listTemporalAnnotationEvidence(db, annotationId)).toEqual([]);
+      expect(getTemporalAnnotationById(db, annotationId)?.sentence).toBe(
+        step === "other edit" ? "updated independently" : "passport expires",
+      );
+    },
+  );
+
+  test.each([true, false])(
+    "a link replacement cannot outlive its only evidence (remove all %s)",
+    async (clear) => {
+      const docId = insertDoc(db, "initial-timeline", TIX_QUOTE);
+      const other = insertDoc(db, "second-timeline", "Check the binder.");
+      const gate = directWriteGate(db);
+      const edit = gate.updateTemporalAnnotation;
+      gate.updateTemporalAnnotation = async (id, patch, at) => {
+        expect(breakTemporalAnnotationEvidenceForDeletedDocs(db, [docId], at)).toEqual([id]);
+        return edit(id, patch, at);
+      };
+      const tools = buildTools({ writeGate: gate });
+      const annotationId = structured(
+        await tool(tools, "temporal_annotation_add").invoke(
+          tixArgs({ evidence: { docId, quote: TIX_QUOTE } }),
+          CTX,
+        ),
+      ).data.id as string;
+      const result = await tool(tools, "temporal_annotation_update").invoke(
+        { annotationId, documentIds: clear ? [] : [other] },
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(getTemporalAnnotationById(db, annotationId)).toMatchObject({
+        revision: 1,
+        documentIds: [docId],
+      });
+    },
+  );
 
   test("temporal_annotation_update refuses an unknown id before verification", async () => {
     const ev = insertDoc(db, "tix-ev", `Renewal notice: ${TIX_QUOTE}.`);
@@ -586,6 +971,31 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
     );
     expect(errorResult(res).code).toBe("not_found");
     expect(verifier.calls).toEqual([]);
+  });
+
+  test("temporal link edits credit additions and freshly checked evidence", async () => {
+    const original = insertDoc(db, "original", TIX_QUOTE);
+    const extra = insertDoc(db, "change", "A reminder of the expiry date.");
+    const evidence = { docId: original, quote: TIX_QUOTE };
+    const tools = buildTools();
+    const added = structured(
+      await tool(tools, "temporal_annotation_add").invoke(
+        tixArgs({ documentIds: [original], evidence }),
+        CTX,
+      ),
+    );
+    const update = async (patch: Record<string, unknown>) => {
+      const used: string[] = [];
+      const response = await tool(tools, "temporal_annotation_update").invoke(
+        { annotationId: added.data.id, ...patch },
+        trackSourceUse(CTX, (ids) => used.push(...ids)),
+      );
+      expect(structured(response).resultType).toBe("temporal_annotation.updated");
+      return used;
+    };
+    expect(await update({ documentIds: [original, extra] })).toEqual([extra]);
+    expect(await update({ documentIds: [extra, original] })).toEqual([]);
+    expect(await update({ documentIds: [extra, original], evidence })).toEqual([original]);
   });
 
   test("temporal_annotation_update without evidence never consults the verifier", async () => {
@@ -648,6 +1058,10 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
 
   const Q1 = "the studio invoice totals four hundred and eighty";
   const Q2 = "the rehearsal room bill also comes to four hundred and eighty";
+  const framing = (name: string) => {
+    const { title, sourceCreatedAt, sourceUpdatedAt } = sourceDoc(name, "");
+    return { title, titleTruncated: false, sourceCreatedAt, sourceUpdatedAt };
+  };
 
   function annotateArgs(subject: string, ev1: string, over: Record<string, unknown> = {}) {
     return {
@@ -661,6 +1075,453 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
       ...over,
     };
   }
+
+  test.each(["doc", "person"] as const)(
+    "cannot retire a %s note through a hidden citation on either side",
+    async (kind) => {
+      const primary = insertDoc(db, "open", Q1);
+      const secondary = insertDoc(db, "second", Q2);
+      db.prepare("UPDATE documents SET source_id='book:closed' WHERE id=?").run(secondary);
+      insertPerson("observer", "Observer");
+      const person = kind === "person";
+      const prefix = person ? "person_annotation" : "annotation";
+      const create = person ? "annotate_person" : "annotate_durable";
+      const { docId, ...rest } = annotateArgs(primary, primary);
+      const shared = { ...rest, ...(person ? { personId: "observer" } : { docId }) };
+      const seed = async (patch: Record<string, unknown>) =>
+        structured(await tool(buildTools(), create).invoke({ ...shared, ...patch }, CTX)).data
+          .id as string;
+      const hidden = await seed({ additionalEvidence: [{ docId: secondary, quote: Q2 }] });
+      const visible = await seed({ claimText: Q1, claimType: "fee" });
+      const sourceFence = createBrainSourceFence(db, () => ["book"]);
+      const restricted = buildTools({ sourceFence });
+      const blocked = { kind: "error", code: "excluded_source" };
+      for (const [id, supersededBy] of [
+        [visible, hidden],
+        [hidden, visible],
+      ]) {
+        expect(
+          await tool(restricted, prefix + "_supersede").invoke({ id, supersededBy }, CTX),
+        ).toMatchObject(blocked);
+      }
+      expect(
+        await tool(restricted, create).invoke(
+          { ...shared, claimText: Q1, supersedes: hidden },
+          CTX,
+        ),
+      ).toMatchObject(blocked);
+      expect(await tool(restricted, prefix + "_retract").invoke({ id: hidden }, CTX)).toMatchObject(
+        blocked,
+      );
+      expect(
+        await tool(buildTools(), prefix + "_retract").invoke({ id: hidden }, CTX),
+      ).toMatchObject({ kind: "structured" });
+    },
+  );
+
+  test.each(["doc", "person"] as const)(
+    "a %s revision checks inherited citations again before releasing work",
+    async (kind) => {
+      const secondary = insertDoc(db, "loan", Q2);
+      const primary = insertDoc(db, "main", Q1);
+      db.prepare("UPDATE documents SET source_id='papers:private' WHERE id=?").run(secondary);
+      insertPerson("keeper", "Keeper");
+      const { docId, ...note } = annotateArgs(primary, primary);
+      const person = kind === "person";
+      const saved = await tool(
+        buildTools(),
+        person ? "annotate_person" : "annotate_durable",
+      ).invoke(
+        {
+          ...note,
+          ...(person ? { personId: "keeper" } : { docId }),
+          additionalEvidence: [{ docId: secondary, quote: Q2 }],
+        },
+        CTX,
+      );
+      const id = structured(saved).data.id as string;
+      const name = person ? "person_annotation_revise" : "annotation_revise";
+      for (const at of ["queued", "validation", "resolve", "before send", "in flight", "enabled"]) {
+        let excluded = at === "queued",
+          validates = 0,
+          sends = 0;
+        const sourceFence = createBrainSourceFence(db, () => (excluded ? ["papers"] : []));
+        const tools = buildTools({
+          sourceFence,
+          backgroundEntailmentRechecks: true,
+          validateAnnotationEvidence: () => {
+            validates++;
+            if (at === "validation") excluded = true;
+            return Promise.resolve(null);
+          },
+          getEntailmentVerifier: () => {
+            if (at === "resolve") excluded = true;
+            return Promise.resolve({
+              verify: (input: Parameters<EntailCapability["verify"]>[0]) => {
+                if (at === "before send") excluded = true;
+                input.beforeAttempt?.();
+                sends++;
+                if (at === "in flight") excluded = true;
+                return Promise.resolve({ label: "entailment" as const });
+              },
+              dispose() {},
+            });
+          },
+        });
+        const outcome = await tool(tools, name).invoke({ id, confidence: 0.45 }, CTX);
+        if (at === "enabled") {
+          expect(outcome).toMatchObject({ kind: "structured" });
+          expect(sends).toBe(1);
+          continue;
+        }
+        expect(outcome, at).toMatchObject({ kind: "error", code: "excluded_source" });
+        if (at === "queued") expect(validates).toBe(0);
+        if (at === "validation") expect(validates).toBe(1);
+        expect(sends).toBe(at === "in flight" ? 1 : 0);
+        expect(
+          db.prepare(`SELECT confidence FROM ${kind}_annotations WHERE id=?`).pluck().get(id),
+        ).toBe(0.5);
+      }
+    },
+  );
+
+  test.each([
+    "validation",
+    "value",
+    "resolution",
+    "verification",
+    "writer",
+    "removal",
+    "metadata",
+  ] as const)("cannot save an observation against a superseded source during %s", async (stage) => {
+    const primary = insertDoc(db, "anchor", Q1),
+      secondary = insertDoc(db, "new", Q2);
+    let changed = false;
+    const edit = () => {
+      if (changed) return;
+      changed = true;
+      if (stage === "removal") {
+        db.prepare(
+          `INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+             SELECT provider_id,source_id,external_id,stream_id,? FROM documents WHERE id=?`,
+        ).run(NOW, secondary);
+      } else if (stage === "metadata")
+        db.prepare("UPDATE documents SET title='Draft example' WHERE id=?").run(secondary);
+      else upsertDocuments(db, [sourceDoc("new", "Illustrative estimate only. " + Q2)]);
+    };
+    const writer = directWriteGate(db);
+    let checked = 0;
+    const tools = buildTools({
+      validateAnnotationEvidence: () => {
+        if (stage === "validation") edit();
+        return Promise.resolve(null);
+      },
+      checkRecord: () => {
+        if (stage === "value") edit();
+        return Promise.resolve({ save: true });
+      },
+      getEntailmentVerifier: () => {
+        if (stage === "resolution") edit();
+        return Promise.resolve({
+          verify: () => {
+            checked++;
+            if (stage === "verification") edit();
+            return Promise.resolve({ label: "entailment" as const });
+          },
+          dispose() {},
+        });
+      },
+      writeGate: {
+        ...writer,
+        createDocAnnotation: (input, now) => {
+          if (stage === "writer" || stage === "removal" || stage === "metadata") edit();
+          return writer.createDocAnnotation(input, now);
+        },
+      },
+    });
+    const result = await tool(tools, "annotate_durable").invoke(
+      annotateArgs(primary, primary, { additionalEvidence: [{ docId: secondary, quote: Q2 }] }),
+      CTX,
+    );
+    expect(changed).toBe(true);
+    expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(checked).toBe(["validation", "value", "resolution"].includes(stage) ? 0 : 1);
+    expect(db.prepare("SELECT COUNT(*) n FROM doc_annotations").get()).toEqual({ n: 0 });
+  });
+
+  test.each(["doc", "person"] as const)(
+    "a late positive cannot undo an evidence correction on a %s revision",
+    async (kind) => {
+      const primary = insertDoc(db, "first", Q1),
+        secondary = insertDoc(db, "held", Q2);
+      const person = kind === "person";
+      insertPerson("per_1", "Subject");
+      const input = annotateArgs(primary, primary, {
+        additionalEvidence: [{ docId: secondary, quote: Q2 }],
+      });
+      const saved = person
+        ? await tool(buildTools(), "annotate_person").invoke(
+            {
+              personId: "per_1",
+              claimType: "pattern",
+              claimText: input.claimText,
+              claimBasis: "synthesized",
+              confidence: 0.5,
+              evidenceDocId: primary,
+              evidenceQuote: Q1,
+              additionalEvidence: [{ docId: secondary, quote: Q2 }],
+            },
+            CTX,
+          )
+        : await tool(buildTools(), "annotate_durable").invoke(input, CTX);
+      const id = structured(saved).data.id as string;
+      const verifier: EntailCapability = {
+        verify: () => {
+          upsertDocuments(db, [sourceDoc("held", "Rehearsal only. " + Q2)]);
+          db.prepare(
+            `UPDATE ${kind}_annotations SET verification_state='unverified',last_verified_at=NULL WHERE id=?`,
+          ).run(id);
+          return Promise.resolve({ label: "entailment" });
+        },
+        dispose() {},
+      };
+      const outcome = await tool(
+        buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+        person ? "person_annotation_revise" : "annotation_revise",
+      ).invoke({ id, claimText: "Both bills are now final." }, CTX);
+      expect(outcome).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(
+        db
+          .prepare(
+            `SELECT claim_text,verification_state,last_verified_at FROM ${kind}_annotations WHERE id=?`,
+          )
+          .get(id),
+      ).toEqual({
+        claim_text: input.claimText,
+        verification_state: "unverified",
+        last_verified_at: null,
+      });
+    },
+  );
+
+  test("keeps a concurrent owner rewrite even if the timestamp is unchanged", async () => {
+    const id = insertDoc(db, "first", Q1);
+    const saved = structured(
+      await tool(buildTools(), "annotate_durable").invoke(annotateArgs(id, id), CTX),
+    ).data.id as string;
+    const verifier: EntailCapability = {
+      verify: () => {
+        db.prepare("UPDATE doc_annotations SET claim_text='An estimate' WHERE id=?").run(saved);
+        return Promise.resolve({ label: "entailment" });
+      },
+      dispose() {},
+    };
+    const result = await tool(
+      buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+      "annotation_revise",
+    ).invoke({ id: saved, claimText: "Both settled." }, CTX);
+    expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(db.prepare("SELECT claim_text FROM doc_annotations WHERE id=?").get(saved)).toEqual({
+      claim_text: "An estimate",
+    });
+  });
+
+  test("nine passages in one source share each local read and keep their own framing", async () => {
+    const quotes = Array.from(
+      { length: 9 },
+      (_, i) => "Receipt for parcel " + (10021 + i) + " arrived.",
+    );
+    const primary = insertDoc(
+      db,
+      "parcels",
+      ["Mixed   whitespace.", ...quotes, "End of file."].join("\n" + "x".repeat(4800) + "\n"),
+    );
+    const verifier = fakeVerifier("entailment");
+    const toolset = buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) });
+    const read = vi.spyOn(db, "prepare");
+    try {
+      const result = await tool(toolset, "annotate_durable").invoke(
+        annotateArgs(primary, primary, {
+          evidenceQuote: quotes[0],
+          additionalEvidence: quotes.slice(1).map((quote) => ({ docId: primary, quote })),
+        }),
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "structured" });
+      const parts = (JSON.parse(verifier.calls[0]!.evidence) as { evidenceParts: string[] })
+        .evidenceParts;
+      expect(parts).toHaveLength(9);
+      for (const [i, part] of parts.entries()) {
+        const source = JSON.parse(part).sources[0];
+        expect(source.selectedQuotes).toEqual([quotes[i]]);
+        expect(source.text).toContain(quotes[i]);
+        expect(source.text).not.toContain(quotes[(i + 1) % 9]);
+      }
+      // No body cache crosses validation awaits. The second lookup supplies
+      // the verifier's metadata in the final checked snapshot.
+      expect(
+        read.mock.calls.filter(([q]) =>
+          q.includes("SELECT content, content_hash, json_extract(metadata"),
+        ),
+      ).toHaveLength(1);
+    } finally {
+      read.mockRestore();
+    }
+  });
+  test("a combining mark cannot move the selected passage to an earlier lookalike", async () => {
+    const quote = "Visit the cafe";
+    const conditional = "If approved. " + quote + ".";
+    const primary = insertDoc(
+      db,
+      "draft",
+      quote + "\u0301. " + "x".repeat(3800) + " " + conditional + " " + "y".repeat(3800),
+    );
+    const verifier = fakeVerifier("entailment");
+    const result = await tool(
+      buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+      "annotate_durable",
+    ).invoke(annotateArgs(primary, primary, { evidenceQuote: quote }), CTX);
+    expect(result.kind).toBe("structured");
+    expect(JSON.parse(verifier.calls[0]!.evidence).sources[0]).toMatchObject({
+      text: expect.stringContaining(conditional),
+      selectedQuotes: [quote],
+    });
+  });
+
+  test.each(["create", "rekey"] as const)(
+    "a competing claim takes the same slot during %s",
+    async (kind) => {
+      const doc = insertDoc(db, "slot", Q1);
+      const initial =
+        kind === "create"
+          ? null
+          : (structured(
+              await tool(buildTools(), "annotate_durable").invoke(annotateArgs(doc, doc), CTX),
+            ).data.id as string);
+      const verifier: EntailCapability = {
+        verify: async () => {
+          const other = await tool(buildTools(), "annotate_durable").invoke(
+            annotateArgs(doc, doc, {
+              claimType: "Balance",
+              claimText: "The amount is an estimate.",
+            }),
+            CTX,
+          );
+          expect(other.kind).toEqual("structured");
+          return { label: "entailment" };
+        },
+        dispose() {},
+      };
+      const result = await tool(
+        buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+        initial ? "annotation_revise" : "annotate_durable",
+      ).invoke(
+        initial
+          ? { id: initial, claimType: "balance" }
+          : annotateArgs(doc, doc, { claimType: "balance" }),
+        CTX,
+      );
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(
+        db.prepare("SELECT claim_text FROM doc_annotations WHERE claim_type='balance'").all(),
+      ).toEqual([{ claim_text: "The amount is an estimate." }]);
+      if (initial)
+        expect(
+          db.prepare("SELECT claim_type FROM doc_annotations WHERE id=?").get(initial),
+        ).toEqual({ claim_type: "pattern" });
+    },
+  );
+
+  test("a writer changes the wording between the first parent and child reads", async () => {
+    const doc = insertDoc(db, "snapshot", Q1);
+    const saved = structured(
+      await tool(buildTools(), "annotate_durable").invoke(annotateArgs(doc, doc), CTX),
+    ).data.id as string;
+    let edited = false;
+    const reader = new Database(path, {
+      readonly: true,
+      verbose: (sql) => {
+        if (!edited && /FROM doc_annotation_evidence\b/i.test(String(sql))) {
+          edited = true;
+          db.prepare("UPDATE doc_annotations SET claim_text='Revised amount' WHERE id=?").run(
+            saved,
+          );
+        }
+      },
+    });
+    try {
+      const verifier = fakeVerifier("entailment");
+      const result = await tool(
+        buildTools({ db: reader, getEntailmentVerifier: () => Promise.resolve(verifier) }),
+        "annotation_revise",
+      ).invoke({ id: saved, confidence: 0.4 }, CTX);
+      expect(edited).toBe(true);
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(verifier.calls).toHaveLength(0);
+      expect(
+        db
+          .prepare("SELECT claim_text,verification_state FROM doc_annotations WHERE id=?")
+          .get(saved),
+      ).toEqual({ claim_text: "Revised amount", verification_state: null });
+    } finally {
+      reader.close();
+    }
+  });
+
+  test("withdraws an annotation whose owner is purged during verification", async () => {
+    const doc = insertDoc(db, "pending", Q1);
+    const saved = structured(
+      await tool(buildTools(), "annotate_durable").invoke(annotateArgs(doc, doc), CTX),
+    ).data.id as string;
+    const verifier: EntailCapability = {
+      verify: () => {
+        db.prepare("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES(?,?)").run(
+          saved,
+          NOW + 1,
+        );
+        return Promise.resolve({ label: "entailment" });
+      },
+      dispose() {},
+    };
+    const result = await tool(
+      buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+      "annotation_revise",
+    ).invoke({ id: saved, claimText: "After withdrawal" }, CTX);
+    expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(
+      db.prepare("SELECT verification_state FROM doc_annotations WHERE id=?").get(saved),
+    ).toEqual({ verification_state: null });
+  });
+
+  test("a normalized quote keeps the original text and nearby conditions", async () => {
+    const words = "If approved. " + Q1.toUpperCase();
+    const primary = insertDoc(db, "draft", "x".repeat(3800) + " " + words + " " + "y".repeat(3800));
+    const verifier = fakeVerifier("entailment");
+    const result = await tool(
+      buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+      "annotate_durable",
+    ).invoke(annotateArgs(primary, primary), CTX);
+    expect(result.kind).toBe("structured");
+    expect(JSON.parse(verifier.calls[0]!.evidence).sources[0]).toMatchObject({
+      text: expect.stringContaining(words),
+      selectedQuotes: [Q1.toUpperCase()],
+    });
+  });
+
+  test("an ambiguous reflow cannot become a verified source by selecting the first match", async () => {
+    const primary = insertDoc(
+      db,
+      "repeat",
+      "Example only. " + Q1 + ". Correction. " + Q1.toUpperCase(),
+    );
+    const verifier = fakeVerifier("entailment");
+    const result = await tool(
+      buildTools({ getEntailmentVerifier: () => Promise.resolve(verifier) }),
+      "annotate_durable",
+    ).invoke(annotateArgs(primary, primary), CTX);
+    expect(result).toMatchObject({ kind: "error", code: "reference_invalid" });
+    expect(verifier.calls).toHaveLength(0);
+  });
 
   test("additionalEvidence writes the extra atoms and the gate judges the CONCATENATED quotes once", async () => {
     const subject = insertDoc(db, "d1", `Note — ${Q1}.`);
@@ -681,8 +1542,8 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
     expect(verifier.calls[0]).toHaveProperty("assessment", "annotation_atomic");
     expect(verifier.calls[0]!.evidence).toBe(
       annotationEvidenceFrame([
-        { quote: Q1, source: `Note — ${Q1}.` },
-        { quote: Q2, source: `Heads up: ${Q2}.` },
+        { quote: Q1, source: `Note — ${Q1}.`, metadata: framing("d1") },
+        { quote: Q2, source: `Heads up: ${Q2}.`, metadata: framing("d2") },
       ]),
     );
     const atoms = db
@@ -707,7 +1568,7 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
     expect(verifier.calls).toHaveLength(1);
     expect(verifier.calls[0]).toHaveProperty("assessment", "annotation_atomic");
     expect(verifier.calls[0]!.evidence).toBe(
-      annotationEvidenceFrame([{ quote: Q1, source: `Note — ${Q1}.` }]),
+      annotationEvidenceFrame([{ quote: Q1, source: `Note — ${Q1}.`, metadata: framing("d1") }]),
     );
   });
 
@@ -782,8 +1643,8 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
     expect(verifier.calls[0]).toHaveProperty("assessment", "annotation_atomic");
     expect(verifier.calls[0]!.evidence).toBe(
       annotationEvidenceFrame([
-        { quote: Q1, source: `Note — ${Q1}.` },
-        { quote: Q2, source: `Heads up: ${Q2}.` },
+        { quote: Q1, source: `Note — ${Q1}.`, metadata: framing("d1") },
+        { quote: Q2, source: `Heads up: ${Q2}.`, metadata: framing("d2") },
       ]),
     );
     expect(
@@ -796,8 +1657,8 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
     const subject = insertDoc(db, "d1", `Note — ${Q1}.`);
     const ev2 = insertDoc(db, "d2", `Heads up: ${Q2}.`);
     const joint = annotationEvidenceFrame([
-      { quote: Q1, source: `Note — ${Q1}.` },
-      { quote: Q2, source: `Heads up: ${Q2}.` },
+      { quote: Q1, source: `Note — ${Q1}.`, metadata: framing("d1") },
+      { quote: Q2, source: `Heads up: ${Q2}.`, metadata: framing("d2") },
     ]);
     // A verifier that entails ONLY on the concatenated atom set — a
     // synthesized claim whose atoms only jointly establish it. Gating the
@@ -831,13 +1692,18 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
         .get(id)!;
     expect(stamps()).toEqual({ s: "verified", t: NOW });
     // A stamps-only revise (standing confidence re-supplied) at a later time.
+    const used: string[] = [];
     const revised = await tool(
       buildTools({
         getEntailmentVerifier: () => Promise.resolve(verifier),
         clock: () => NOW + 5_000,
       }),
       "annotation_revise",
-    ).invoke({ id, confidence: 0.5 }, CTX);
+    ).invoke(
+      { id, confidence: 0.5 },
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
+    );
+    expect(used).toEqual([subject, ev2]);
     expect(structured(revised).resultType).toBe("annotation.revised");
     // The revise gate judged the same joint text the create gate did.
     expect(calls).toHaveLength(2);
@@ -851,8 +1717,8 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
     const ev1 = insertDoc(db, "d1", `Note — ${Q1}.`);
     const ev2 = insertDoc(db, "d2", `Heads up: ${Q2}.`);
     const joint = annotationEvidenceFrame([
-      { quote: Q1, source: `Note — ${Q1}.` },
-      { quote: Q2, source: `Heads up: ${Q2}.` },
+      { quote: Q1, source: `Note — ${Q1}.`, metadata: framing("d1") },
+      { quote: Q2, source: `Heads up: ${Q2}.`, metadata: framing("d2") },
     ]);
     const calls: Array<{ claim: string; evidence: string }> = [];
     const verifier: EntailCapability = {
@@ -890,13 +1756,18 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
         )
         .get(id)!;
     expect(stamps()).toEqual({ s: "verified", t: NOW });
+    const used: string[] = [];
     const revised = await tool(
       buildTools({
         getEntailmentVerifier: () => Promise.resolve(verifier),
         clock: () => NOW + 5_000,
       }),
       "person_annotation_revise",
-    ).invoke({ id, confidence: 0.5 }, CTX);
+    ).invoke(
+      { id, confidence: 0.5 },
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
+    );
+    expect(used).toEqual([ev1, ev2]);
     expect(structured(revised).resultType).toBe("person_annotation.revised");
     expect(calls).toHaveLength(2);
     expect(calls[1]!.evidence).toBe(joint);

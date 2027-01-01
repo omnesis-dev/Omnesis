@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability, type EntailCapability } from "@omnesis/core";
 import {
   createSourceInventoryTables,
   recordSourceInventoryDocument,
   recordSourceInventoryPage,
 } from "../../data/repositories/SourceInventoryRepository.js";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { createTemporalAnnotationTables } from "../../enrichment/temporal-annotations/storage.js";
 import { resolveBrainSettings } from "../config.js";
 import { createBrainSourceFence } from "../source-exclusion.js";
@@ -20,6 +21,7 @@ import {
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { createKnowledgeTables } from "./schema.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
 import { directKnowledgeGate } from "./writer.js";
 import { KnowledgeService } from "./service.js";
 import { KnowledgeEngine, type KnowledgeEngineDeps } from "./engine.js";
@@ -29,6 +31,7 @@ import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { listOrganizationAdmissions } from "./organization.js";
 import { getKnowledgeClaims } from "./storage-read.js";
 import { buildKnowledgeTools } from "./tools.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 
 const log = createLogger("test:knowledge-excluded-sources");
 const DAY = 86_400_000;
@@ -65,7 +68,10 @@ function configure(excludedSources: string[], bootstrap = true) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
+  createLabTable(db);
+  setLabFlag(db, "tasks", true);
   db.pragma("foreign_keys=ON");
   db.exec(
     `CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,content_hash TEXT NOT NULL,content TEXT NOT NULL,title TEXT NOT NULL,source_created_at TEXT,source_updated_at TEXT)`,
@@ -116,7 +122,10 @@ beforeEach(() => {
   } satisfies KnowledgeEngineDeps;
   engine = new KnowledgeEngine(deps);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  db.close();
+  vi.unstubAllEnvs();
+});
 
 /** A source document arriving now (a live change) unless `history` backdates it. */
 function source(id: string, sourceId: string, at = now) {
@@ -248,6 +257,31 @@ describe("brain.excludedSources retirement", () => {
     });
   });
 
+  it("withholds a source excluded while preparing a discovery judgement", async () => {
+    source("notice", "records:restricted");
+    await engine.tick();
+    const batch = db
+      .prepare<[], { id: string; runId: string }>(
+        "SELECT b.id,b.run_id AS runId FROM knowledge_batches b JOIN knowledge_work w ON w.batch_id=b.id WHERE w.subject_id='notice'",
+      )
+      .get()!;
+    const reads = directKnowledgeSelectionReads(db);
+    const capture = reads.knowledgeDecisionPayloadSubjects;
+    engine.deps.selectionReads = {
+      ...reads,
+      knowledgeDecisionPayloadSubjects: async (...args) => {
+        const result = await capture(...args);
+        configure(["records"], false);
+        return result;
+      },
+    };
+    const record = vi.spyOn(engine.deps.decisions.getDecision!()!, "decide");
+    const view = await engine.next(batch.id, batch.runId);
+    expect(view.items).toEqual([]);
+    expect(record).not.toHaveBeenCalled();
+    expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+  });
+
   it("settles a batched item of a newly excluded source without offering it", async () => {
     source("session", "codex:local");
     source("mail", "gmail:maya@example.com");
@@ -276,6 +310,63 @@ describe("brain.excludedSources retirement", () => {
 });
 
 describe("brain.excludedSources organization revisits", () => {
+  it.each(["before", "during"] as const)(
+    "releases mixed candidate work excluded %s batch completion without deciding it",
+    async (when) => {
+      history("public", "records:public", 3);
+      history("restricted", "records:restricted", 3);
+      db.exec(`
+      INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+        VALUES('batch','run','initial','routine','running',1,1);
+      INSERT INTO knowledge_candidates(id,identity_key,title,scope,evidence_ids_json,status,created_at,updated_at)
+        VALUES('mixed','scope','Draft','Reference','["public","restricted"]','proposed',1,1);
+      INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+        VALUES('batch','source:public','v1','{}',0,'unchanged');
+    `);
+      await writeGate["knowledge.enqueue"](
+        {
+          id: "work",
+          subjectId: "public",
+          subjectKind: "source",
+          reason: "review",
+          inputRevision: "v1",
+          tier: "routine",
+          dueAt: now,
+        },
+        now,
+      );
+      db.exec(`UPDATE knowledge_work SET status='batched',batch_id='batch' WHERE id='work';
+      INSERT INTO knowledge_candidate_decision_work VALUES('mixed',1,'work')`);
+      expect((await engine.next("batch", "run")).candidateDecisions).toEqual([
+        { id: "mixed", revision: 1 },
+      ]);
+      const optOut = () => configure(["records:restricted"], false);
+      if (when === "before") optOut();
+      else {
+        const finish = writeGate["knowledge.finishBatch"];
+        vi.spyOn(writeGate, "knowledge.finishBatch").mockImplementationOnce(async (...args) => {
+          const done = await finish(...args);
+          optOut();
+          return done;
+        });
+      }
+      const view = await engine.next("batch", "run");
+      expect(JSON.stringify(view)).not.toContain("mixed");
+      expect((await engine.next("batch", "run")).done).toBe(true);
+      expect(work()).toEqual([{ subject_id: "public", reason: "review", status: "completed" }]);
+      const due = () =>
+        listOrganizationAdmissions(db, {
+          now,
+          limit: 10,
+          retryMs: DAY,
+          excludedSources: settings.excludedSources,
+        });
+      expect(due()).toEqual([]);
+      configure([], false);
+      expect(due()).toEqual([{ kind: "candidate", id: "mixed", revision: 1 }]);
+    },
+  );
+
   it("never revisits gated evidence from an excluded source", () => {
     history("gated-session", "codex:local", 3);
     history("gated-mail", "gmail:maya@example.com", 3);
@@ -342,10 +433,11 @@ describe("brain.excludedSources page citations", () => {
   /** The background run's knowledge tools, fenced as the Brain fences them. */
   async function fencedTools(pageId = "workshop") {
     const sourceFence = createBrainSourceFence(db, () => settings.excludedSources);
+    const dependencyReceipts = new KnowledgeDependencyReceipts();
     const tools = fenceExcludedDocumentArguments(
-      buildKnowledgeTools(service, { runId: "run", sourceFence }),
+      buildKnowledgeTools(service, { runId: "run", sourceFence, dependencyReceipts }),
       sourceFence,
-      existingPageCitations(db),
+      existingPageCitations(db, dependencyReceipts),
     );
     const call = (name: string, args: unknown) =>
       tools.find((tool) => tool.name === name)!.invoke(args, invocation);
@@ -380,29 +472,45 @@ describe("brain.excludedSources page citations", () => {
     expect(verified).toEqual([]);
   });
 
-  it("keeps an unchanged claim on an excluded document without reading it again", async () => {
+  it("refuses an implicit-revision edit to a hidden claim even if the arguments name no source", async () => {
     const call = await fencedTools();
-    expect(await call("knowledge_reference", { ref: "source:mail-update" })).toMatchObject({
-      kind: "structured",
-    });
     const result = await call("knowledge_edit", {
       node: {
         id: "workshop",
-        expectedRevision: 1,
-        edits: [
-          {
-            op: "replace_text",
-            old: '<claim id="day" refs="source:mail">',
-            new: '<claim id="day" refs="source:mail-update">',
-          },
-          { op: "replace_text", old: "begins Friday", new: "begins Saturday" },
-        ],
+        edits: [{ op: "replace_text", old: "north hall", new: "south hall" }],
       },
     });
-    expect(result).toMatchObject({ kind: "structured" });
-    expect(verified.join("\n")).toContain("Saturday");
-    expect(verified.join("\n")).not.toContain("north hall");
+    expect(result).toMatchObject({ kind: "error", code: "excluded_source" });
+    expect(verified).toEqual([]);
+    expect(service.fetch("workshop", true)).toMatchObject({ revision: 1, markdown: PAGE });
   });
+
+  it.each([undefined, 1])(
+    "keeps an unchanged claim without rereading an excluded document (revision %s)",
+    async (expectedRevision) => {
+      const call = await fencedTools();
+      expect(await call("knowledge_reference", { ref: "source:mail-update" })).toMatchObject({
+        kind: "structured",
+      });
+      const result = await call("knowledge_edit", {
+        node: {
+          id: "workshop",
+          expectedRevision,
+          edits: [
+            {
+              op: "replace_text",
+              old: '<claim id="day" refs="source:mail">',
+              new: '<claim id="day" refs="source:mail-update">',
+            },
+            { op: "replace_text", old: "begins Friday", new: "begins Saturday" },
+          ],
+        },
+      });
+      expect(result).toMatchObject({ kind: "structured" });
+      expect(verified.join("\n")).toContain("Saturday");
+      expect(verified.join("\n")).not.toContain("north hall");
+    },
+  );
 
   it("never shows the verifier an unverified claim it carries through on an excluded document", async () => {
     // Saved while the verifier was unavailable, before the session was excluded.

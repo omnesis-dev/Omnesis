@@ -1,0 +1,309 @@
+{
+  "name": "brain-first-import-lexical",
+  "mode": "lexical",
+  "startedAt": "2026-12-28T22:13:59.383Z",
+  "source": {
+    "commit": "6e12ca7fccd7d6dc196847e2e7928b5ebb53ad4d",
+    "packagesTree": "aa3050670a7c93703f76bac7267316dff798d8ba",
+    "dirty": false,
+    "branch": "HEAD"
+  },
+  "dataset": {
+    "name": "miracl-dev-pools",
+    "poolSize": 100000,
+    "revisions": {
+      "topics": "5be20db9509754dadad47689368639fcec739c00",
+      "corpus": "d921ec7e349ce0d28daf30b2da9da5ee698bef0d"
+    }
+  },
+  "limits": {
+    "maxPassages": null,
+    "maxQueries": null
+  },
+  "embedder": null,
+  "gatewayConfig": {
+    "search": {
+      "params": {
+        "candidateLimit": 100
+      },
+      "temporal": {
+        "enabled": false
+      }
+    },
+    "indexer": {
+      "embedConcurrency": 8
+    }
+  },
+  "macro": {
+    "hit10": 0.8036902294182655,
+    "ndcg10": 0.510320208108112,
+    "recall100": 0.8857900585390346,
+    "mrr10": 0.5154016309354439
+  },
+  "languages": [
+    {
+      "language": "ar",
+      "queries": 2896,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 2896
+      },
+      "pool": "e26fe5124bab1715",
+      "hit10": 0.87603591160221,
+      "ndcg10": 0.5978926539988317,
+      "recall100": 0.9447502850127156,
+      "mrr10": 0.5888617578707355
+    },
+    {
+      "language": "bn",
+      "queries": 411,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 411
+      },
+      "pool": "67847eb792a97416",
+      "hit10": 0.8150851581508516,
+      "ndcg10": 0.5097659786151022,
+      "recall100": 0.922497393117831,
+      "mrr10": 0.5186459660912215
+    },
+    {
+      "language": "de",
+      "queries": 305,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 305
+      },
+      "pool": "0123053cc38dc173",
+      "hit10": 0.7081967213114754,
+      "ndcg10": 0.3554316659388434,
+      "recall100": 0.7681576893052303,
+      "mrr10": 0.3882526671870934
+    },
+    {
+      "language": "en",
+      "queries": 799,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 799
+      },
+      "pool": "1b185c56741e3ee2",
+      "hit10": 0.8798498122653317,
+      "ndcg10": 0.5531908974646358,
+      "recall100": 0.9510761558008117,
+      "mrr10": 0.5346017839760014
+    },
+    {
+      "language": "es",
+      "queries": 648,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 648
+      },
+      "pool": "6e4ccef26671dcbb",
+      "hit10": 0.9135802469135802,
+      "ndcg10": 0.5640388924737393,
+      "recall100": 0.9057135508524399,
+      "mrr10": 0.6565359837350574
+    },
+    {
+      "language": "fa",
+      "queries": 632,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 632
+      },
+      "pool": "95d5fe65f06f70f9",
+      "hit10": 0.7420886075949367,
+      "ndcg10": 0.45072938915046373,
+      "recall100": 0.8750056509945752,
+      "mrr10": 0.45165636929877395
+    },
+    {
+      "language": "fi",
+      "queries": 1271,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 1271
+      },
+      "pool": "f7289397d02da781",
+      "hit10": 0.7891424075531078,
+      "ndcg10": 0.5403295597605876,
+      "recall100": 0.8188696564384995,
+      "mrr10": 0.5624723689633212
+    },
+    {
+      "language": "fr",
+      "queries": 343,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 343
+      },
+      "pool": "39f54fd5e41ccd6c",
+      "hit10": 0.7755102040816326,
+      "ndcg10": 0.39470493686636093,
+      "recall100": 0.8712827988338194,
+      "mrr10": 0.3730991716414458
+    },
+    {
+      "language": "hi",
+      "queries": 350,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 350
+      },
+      "pool": "660fb0951af8aee5",
+      "hit10": 0.7342857142857143,
+      "ndcg10": 0.43688705668651195,
+      "recall100": 0.8508095238095236,
+      "mrr10": 0.45065306122448956
+    },
+    {
+      "language": "id",
+      "queries": 960,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 960
+      },
+      "pool": "fe185f5943d5e051",
+      "hit10": 0.865625,
+      "ndcg10": 0.5271553785140826,
+      "recall100": 0.9258862058080806,
+      "mrr10": 0.5870349702380951
+    },
+    {
+      "language": "ja",
+      "queries": 860,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 860
+      },
+      "pool": "a50f1574a7cf8ffb",
+      "hit10": 0.8569767441860465,
+      "ndcg10": 0.5554416661122671,
+      "recall100": 0.9345325346488138,
+      "mrr10": 0.5316523624953853
+    },
+    {
+      "language": "ko",
+      "queries": 213,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 213
+      },
+      "pool": "9af6011e32f90f10",
+      "hit10": 0.8450704225352113,
+      "ndcg10": 0.5204006304068,
+      "recall100": 0.9422962014511309,
+      "mrr10": 0.5183564349057308
+    },
+    {
+      "language": "ru",
+      "queries": 1252,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 1252
+      },
+      "pool": "ffc3317fad86567f",
+      "hit10": 0.8698083067092651,
+      "ndcg10": 0.569192179801322,
+      "recall100": 0.9137852451949896,
+      "mrr10": 0.5858426517571891
+    },
+    {
+      "language": "sw",
+      "queries": 482,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 482
+      },
+      "pool": "18da7a8728fbe3b4",
+      "hit10": 0.7261410788381742,
+      "ndcg10": 0.4735323078339614,
+      "recall100": 0.805851116380162,
+      "mrr10": 0.49122291378515415
+    },
+    {
+      "language": "te",
+      "queries": 828,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 828
+      },
+      "pool": "c31072b58ba6464d",
+      "hit10": 0.6739130434782609,
+      "ndcg10": 0.5151464328458295,
+      "recall100": 0.7987117552334942,
+      "mrr10": 0.4686848209493136
+    },
+    {
+      "language": "th",
+      "queries": 733,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 733
+      },
+      "pool": "705a1da55a77cded",
+      "hit10": 0.8321964529331515,
+      "ndcg10": 0.5386582507812849,
+      "recall100": 0.9363119599818098,
+      "mrr10": 0.513738387578769
+    },
+    {
+      "language": "yo",
+      "queries": 119,
+      "passages": 49043,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 119
+      },
+      "pool": "3e7bd772febe04ab",
+      "hit10": 0.7563025210084033,
+      "ndcg10": 0.6276993803082794,
+      "recall100": 0.8767507002801121,
+      "mrr10": 0.6108976924102975
+    },
+    {
+      "language": "zh",
+      "queries": 393,
+      "passages": 100000,
+      "emptyResults": 0,
+      "lexicalEngines": {
+        "memory": 393
+      },
+      "pool": "107d0e48ab5375d0",
+      "hit10": 0.806615776081425,
+      "ndcg10": 0.45556648838711183,
+      "recall100": 0.9019326305585846,
+      "mrr10": 0.4450199927299163
+    }
+  ],
+  "totals": {
+    "passages": 1749043,
+    "chunks": 1757079,
+    "queries": 13495
+  },
+  "timing": {
+    "ingestSeconds": 3050,
+    "indexSeconds": 2688,
+    "querySeconds": 150,
+    "queryMsP50": 39,
+    "queryMsP95": 69
+  }
+}

@@ -7,6 +7,7 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createLogger, type EntailCapability } from "@omnesis/core";
+import { captureAnnotationCheck } from "../storage/annotation-check.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { createDocAnnotation, getDocAnnotation } from "../storage/annotations.js";
@@ -36,7 +37,11 @@ beforeEach(() => {
        source_created_at,source_updated_at,ingested_at,updated_at)
      VALUES('source','test','test','source','Opening hours',?,'hash',?,?,?,?)`,
   ).run(QUOTE, NOW, NOW, NOW, NOW);
-  const stamps = { verificationState: "verified" as const, lastVerifiedAt: EARLIER };
+  const stamps = {
+    check: captureAnnotationCheck(db, ["source"]),
+    verificationState: "verified" as const,
+    lastVerifiedAt: EARLIER,
+  };
   createDocAnnotation(
     db,
     {
@@ -103,6 +108,21 @@ const stamps = (row: { verificationState: unknown; lastVerifiedAt: unknown } | n
 ];
 
 describe("a revise whose check gets no answer", () => {
+  test.each([{ claimBasis: "synthesized" }, { claimType: "renamed" }])(
+    "a classification change needs its own approval ($claimBasis $claimType)",
+    async (fields) => {
+      const invoke = tools(noAnswer);
+      expect(await invoke("annotation_revise", { id: "doc-note", ...fields })).toMatchObject({
+        kind: "structured",
+      });
+      expect(
+        await invoke("person_annotation_revise", { id: "person-note", ...fields }),
+      ).toMatchObject({ kind: "structured" });
+      expect(stamps(getDocAnnotation(db, "doc-note"))).toEqual(["unverified", null]);
+      expect(stamps(getPersonAnnotation(db, "person-note"))).toEqual(["unverified", null]);
+    },
+  );
+
   test("keeps the verdict on an unchanged document note", async () => {
     const result = await tools(noAnswer)("annotation_revise", { id: "doc-note", confidence: 0.8 });
 

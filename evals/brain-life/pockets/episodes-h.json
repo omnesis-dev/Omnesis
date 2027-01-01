@@ -1,0 +1,322 @@
+[
+  {
+    "id": "h01",
+    "language": "en",
+    "neutral": "What landmark should riders look for to know where to turn off the towpath?",
+    "aside": "My handlebar bag has a clear sleeve for a map. I keep a scrap of brown paper in there too. If someone draws me directions in the dust, I can copy them before the next bike comes through.",
+    "a": {
+      "title": "Kiln loop",
+      "route": "Kiln loop got into my cycling guide because my sister wanted a ride that took as long as a loaf took to rise. We timed our trial run with a kitchen timer clipped to my bell. Its little feet wore the paint off.",
+      "about": "Kiln loop was a test ride for the cycling guide, timed to fit in while bread was rising.",
+      "heading": "A better cue for the towpath exit",
+      "detail": "Kiln loop, correction for the pocket edition. Look for a row of red mooring rings and take the first left immediately after it. The boat with the striped awning that I used to put in the directions has sailed off, as boats do.",
+      "fact": "Riders on Kiln loop turn left just past a row of red mooring rings on the towpath.",
+      "value": "a row of red mooring rings",
+      "direct": "Which landmark signals the turn off the towpath on Kiln loop?",
+      "indirect": "On the ride we timed to fit in while bread was rising, what marks the way off the towpath now?",
+      "qualified": "What did we use to time the trial ride for Kiln loop, and which landmark tells riders where to leave the towpath?",
+      "missing": "How many miles along the towpath does the pocket edition of Kiln loop say to ride before taking that left?"
+    },
+    "b": {
+      "title": "Wheatsheaf",
+      "route": "I owe Wheatsheaf to a woman who overtook me with a double bass on a bike trailer. I asked about the gentlest way out of the valley and she drew the whole ride on a seed packet. The drawing went on the back cover of my guide.",
+      "about": "Wheatsheaf came from a cyclist towing a double bass who sketched a gentle route out of the valley.",
+      "heading": "Sunday ride report for the map drawer",
+      "detail": "Took two first-timers round Wheatsheaf. Both spotted the crooked stone bench on the towpath even with the weeds up. That's our landmark for the exit. Bear right level with it, keeping the water behind you. I can lose the inset map now.",
+      "fact": "The landmark for turning right off the towpath on Wheatsheaf is the crooked stone bench.",
+      "value": "the crooked stone bench",
+      "direct": "What landmark do I give for the towpath exit on Wheatsheaf?",
+      "indirect": "What marks the turn off the towpath on the ride I got from the cyclist towing a double bass?",
+      "qualified": "What did the cyclist sketch Wheatsheaf on, and which landmark tells me where to leave the towpath?",
+      "missing": "How far from the start of Wheatsheaf is the right turn off the towpath, measured along the ride?"
+    }
+  },
+  {
+    "id": "h02",
+    "language": "en",
+    "neutral": "Which sound did we choose to open the farewell recording?",
+    "aside": "I can still fold a sheet into sixteen pages without looking. Last time a few of us from the old bindery went out for lunch we each did it to a napkin while we waited for the bill.",
+    "a": {
+      "title": "Back row",
+      "route": "Bea got the old bindery crowd together to make Back row, a farewell recording for our proofreader. He once fixed a comma on the staff picnic banner in the middle of a tug of war. I did the interviews in a parked van.",
+      "about": "Back row was a recorded farewell to the bindery proofreader who corrected a picnic banner.",
+      "heading": "Listening copy approved",
+      "detail": "Thanks for letting me hear the cut of Back row with headphones on. Let's open with the clunk of the date stamp. One good solid hit, then straight into the voices. Save the bit with all of us trying to sing for after the credits.",
+      "fact": "Back row opens with the clunk of the date stamp just before the voices come in.",
+      "value": "the clunk of the date stamp",
+      "direct": "Which sound did we pick for the very start of Back row?",
+      "indirect": "What sound opens the farewell we made for the colleague who corrected the picnic banner?",
+      "qualified": "Where did I record the interviews for Back row, and what sound did we choose to open it?",
+      "missing": "How long does the approved cut of Back row run from the opening sound to the end of the singing after the credits?"
+    },
+    "b": {
+      "title": "Biscuit fund",
+      "route": "I called our dispatcher's send-off tape Biscuit fund after the tin she used to hide our bad attempts at origami. She was leaving to run a puppet theatre. Even the driver who'd moved away sent me a few words on tape.",
+      "about": "Biscuit fund was a goodbye tape for the dispatcher who kept everyone's failed origami.",
+      "heading": "Splice list, final pass",
+      "detail": "Biscuit fund starts with a bicycle freewheel ticking as it slows down. Use the take from inside the loading bay. At the end of the last tick bring up the spoken goodbyes together, then fade all but the first speaker.",
+      "fact": "The opening sound of Biscuit fund is a bicycle freewheel ticking, recorded in the loading bay.",
+      "value": "a bicycle freewheel ticking",
+      "direct": "What sound comes first on the Biscuit fund tape?",
+      "indirect": "Which sound did we use to open the send-off tape for the woman who hid our origami disasters?",
+      "qualified": "What was our dispatcher leaving to do when we made Biscuit fund, and which sound leads into the goodbyes?",
+      "missing": "How many seconds does the opening sound run on Biscuit fund before the spoken goodbyes come in?"
+    }
+  },
+  {
+    "id": "h03",
+    "language": "en",
+    "neutral": "How much blank paper did I decide to leave below the image on the numbered prints?",
+    "aside": "I turned an old dish rack into a drying rack for my prints. It's a bit of a squeeze at the sink now, and every so often I fish a teaspoon out from between two sheets of paper.",
+    "a": {
+      "title": "Night ferry",
+      "route": "The idea for Night ferry came from seeing a whole string of lit windows go past a gap in the curtains on a camping trip. I cut my first block on the lid of the cool box. In the proofs the passengers all look like teeth.",
+      "about": "Night ferry is a block print inspired by a string of lit windows seen on a camping trip.",
+      "heading": "Mounting instructions for the small edition",
+      "detail": "Please trim the numbered copies of Night ferry with 28 mm of plain paper below the ink. That's the finished bottom margin, measured from the lowest ripple. Leave the trial proofs at full size for me to play with.",
+      "fact": "The numbered prints of Night ferry get 28 mm of blank paper below the lowest ripple.",
+      "value": "28 mm",
+      "direct": "What's the bottom margin on the numbered prints of Night ferry?",
+      "indirect": "How wide a bottom margin did I want on the numbered prints inspired by lit windows on that camping trip?",
+      "qualified": "What did I use as a work surface to cut the first Night ferry block, and how much paper goes below the image on numbered copies?",
+      "missing": "How much plain paper should there be above the ink on a numbered copy of Night ferry after trimming?"
+    },
+    "b": {
+      "title": "Pipkin",
+      "route": "My nephew thought the dent in my soup pot was a dimple and asked me to give it another one. That got me drawing Pipkin. I borrowed a curved gouge from the man who carves the horses for the fair to cut the cheeks.",
+      "about": "Pipkin grew out of a sketch of a dented pot after my nephew saw a dimple in it.",
+      "heading": "The one that fits the frame",
+      "detail": "Finally sat Pipkin in the little walnut frame. For the numbered run I'm keeping a bottom margin of 41 mm from the base of the image to the cut edge. Any less and the pencilled edition number looks like it's falling off a ledge.",
+      "fact": "The numbered run of Pipkin has a bottom margin of 41 mm to leave room for the edition number.",
+      "value": "41 mm",
+      "direct": "How deep is the margin under the image on a numbered copy of Pipkin?",
+      "indirect": "How much paper goes below the image on the numbered prints of the pot my nephew thought had a dimple?",
+      "qualified": "Who lent me the gouge for Pipkin and what bottom margin did I settle on for the numbered run?",
+      "missing": "How much of the bottom margin on a numbered Pipkin is still visible inside the walnut frame?"
+    }
+  },
+  {
+    "id": "h04",
+    "language": "es",
+    "neutral": "¿Con qué pregunta quedamos en cerrar cada audio?",
+    "aside": "En casa tenemos la costumbre de mandar mensajes de voz mientras hacemos otra cosa. A mi madre le basta oír dos golpes de fondo para saber si estoy pelando ajos o sacudiendo la alfombrilla.",
+    "a": {
+      "title": "Sobremesa",
+      "route": "A mi primo se le ocurrió grabar Sobremesa el día en que la abuela nos contó por tercera vez cómo se coló en un baile con un acordeón prestado. Me encargué de montar los audios de la familia. La primera entrega la escuchamos todos en el huerto.",
+      "about": "Sobremesa reúne audios familiares a raíz de una anécdota de la abuela sobre un baile y un acordeón.",
+      "heading": "Una despedida para todas las entregas",
+      "detail": "Ya tenemos el remate de Sobremesa. Al final de cada audio voy a preguntar «¿A qué jugabas en el recreo?». Así quien tome el turno puede empezar contando una partida. Si salen las canicas otra vez, prometo dejar la historia entera.",
+      "fact": "La pregunta de cierre de cada audio de Sobremesa es «¿A qué jugabas en el recreo?».",
+      "value": "¿A qué jugabas en el recreo?",
+      "direct": "¿Cuál es la pregunta que va al final de cada audio de Sobremesa?",
+      "indirect": "¿Qué pregunta cierra los audios familiares que nacieron de la historia del acordeón prestado?",
+      "qualified": "¿Dónde escuchamos la primera entrega de Sobremesa y con qué pregunta quedamos en cerrar cada audio?",
+      "missing": "¿Cuánto tiempo tiene la persona que sigue en Sobremesa para mandar su respuesta a la pregunta de cierre?"
+    },
+    "b": {
+      "title": "Cabos sueltos",
+      "route": "Mi tía y yo empezamos Cabos sueltos para seguir charlando con los primos después de desmontar entre todos el teatrillo de sombras del verano. Para ordenar los audios usé los nombres de las constelaciones que venían en una baraja.",
+      "about": "Cabos sueltos nació para mantener la charla familiar tras desmontar un teatrillo de sombras.",
+      "heading": "Acuerdo de la ronda del domingo",
+      "detail": "En la votación para Cabos sueltos ganó «¿Qué guardarías en una lata?». Esa será la última pregunta de cada audio. La lee quien se despida, aunque haya más de una voz en la grabación. Se admiten respuestas con efectos sonoros caseros.",
+      "fact": "La familia eligió «¿Qué guardarías en una lata?» para cerrar cada audio de Cabos sueltos.",
+      "value": "¿Qué guardarías en una lata?",
+      "direct": "¿Qué pregunta ganó la votación para cerrar los audios de Cabos sueltos?",
+      "indirect": "¿Con qué pregunta terminan los audios que empezamos para seguir en contacto tras desmontar el teatrillo de sombras?",
+      "qualified": "¿De dónde saqué los nombres para ordenar los audios de Cabos sueltos y qué pregunta hay que leer al despedirse?",
+      "missing": "¿Qué otra pregunta quedó en segundo lugar en la votación para el cierre de los audios de Cabos sueltos?"
+    }
+  },
+  {
+    "id": "h05",
+    "language": "es",
+    "neutral": "¿Qué objeto tenían que pasarse los corredores para dar el relevo?",
+    "aside": "Me he ofrecido a pintar las calles de la pista en la arena. El año pasado seguí las pisadas de una gaviota por pura distracción y la calle de fuera acabó en una curva de lo más elegante.",
+    "a": {
+      "title": "Media luna",
+      "route": "Dibujé el recorrido de Media luna para que los que cuidaban los puestos de la feria pudieran ver los relevos sin abandonar el mostrador. El primer ensayo lo hicimos con los del coro, que insistieron en salir por orden de estatura.",
+      "about": "El recorrido de Media luna permitía seguir la carrera de relevos desde los puestos de la feria.",
+      "heading": "El cambio dentro de la zona de cal",
+      "detail": "Reglamento de Media luna. El testigo será una trenza de esparto con las puntas cosidas. El corredor que llega debe entregársela en mano al siguiente entre las dos rayas de cal. Si cae en la arena, la recoge quien la llevaba.",
+      "fact": "En la carrera Media luna se entrega una trenza de esparto en mano para dar el relevo.",
+      "value": "una trenza de esparto",
+      "direct": "¿Qué hace de testigo en los relevos de Media luna?",
+      "indirect": "En la carrera que diseñé para que se viera desde los puestos de la feria, ¿qué se pasan los corredores al dar el relevo?",
+      "qualified": "¿Quiénes ensayaron por primera vez el recorrido de Media luna y qué objeto se entrega en cada relevo?",
+      "missing": "¿A qué distancia una de otra se pintan las dos rayas de cal que delimitan la entrega del testigo en Media luna?"
+    },
+    "b": {
+      "title": "El remolino",
+      "route": "La idea de El remolino salió de una apuesta con mi hermana sobre cuántas vueltas daríamos a una sombrilla sin marearnos. Acabamos montando unos relevos en la playa. A mí me tocó coser los dorsales a unas camisetas que desteñían de lo lindo.",
+      "about": "El remolino empezó como una apuesta entre hermanos sobre dar vueltas a una sombrilla.",
+      "heading": "Recado para los capitanes",
+      "detail": "Para los relevos de El remolino os dejo un pez de corcho por equipo en la mesa de salida. Ese es el testigo. Pasa de mano en mano junto al banderín y vuelve a la mesa con el último corredor. Cuidado al cogerlo por la cola, que se suelta.",
+      "fact": "Cada equipo de El remolino usa un pez de corcho como testigo y lo pasa junto al banderín.",
+      "value": "un pez de corcho",
+      "direct": "¿Qué objeto hace de testigo al dar el relevo en El remolino?",
+      "indirect": "En los relevos que nacieron de la apuesta de dar vueltas a una sombrilla, ¿qué tenían que pasarse los corredores?",
+      "qualified": "¿Qué tarea de costura me cayó al organizar El remolino y qué tienen que entregar los corredores al dar el relevo?",
+      "missing": "¿Qué distancia hay en El remolino entre la mesa donde se recoge el testigo y el banderín donde se entrega al compañero?"
+    }
+  },
+  {
+    "id": "h06",
+    "language": "es",
+    "neutral": "Si nos pillaba la lluvia a mitad de la actividad del barrio, ¿dónde quedamos en guardar las sillas?",
+    "aside": "Cada vez que toca sacar muebles al patio aparece un vecino con una idea distinta para que las patas no rayen las baldosas. Tenemos una bolsa de calcetines desparejados para probar la última.",
+    "a": {
+      "title": "Coplas al fresco",
+      "route": "El vecino del bajo cantaba los precios de la fruta mientras tendía la ropa. Le pedí que nos enseñara la tonada y así arrancó Coplas al fresco. La primera noche repartí las letras impresas por detrás de mis mapas de bici defectuosos.",
+      "about": "Coplas al fresco arrancó con la tonada que cantaba un vecino al tender la ropa.",
+      "heading": "Por si cae un chaparrón durante la sesión",
+      "detail": "Vecindario, si rompe a llover en plena sesión de Coplas al fresco, guardamos las sillas en la antigua carbonera. Caben de pie si cerramos todas las plegables. Quien tenga las manos libres que acerque el atril al portal.",
+      "fact": "Si llueve durante Coplas al fresco, las sillas se guardan en la antigua carbonera.",
+      "value": "en la antigua carbonera",
+      "direct": "¿Dónde tenemos que guardar las sillas de Coplas al fresco si se pone a llover durante la sesión?",
+      "indirect": "Si llueve mientras cantamos con el vecino que pregonaba los precios de la fruta al tender, ¿dónde guardamos las sillas?",
+      "qualified": "¿Qué papel aproveché para repartir las letras la primera noche de Coplas al fresco y dónde van las sillas si llueve en plena sesión?",
+      "missing": "Si llueve en Coplas al fresco, ¿cuántas sillas plegadas caben de pie en el sitio que reservamos para guardarlas?"
+    },
+    "b": {
+      "title": "Zurcidos",
+      "route": "A nuestra tarde de arreglos del barrio la llamé Zurcidos. Todo empezó cuando llevé una cometa rasgada a la plaza y tres vecinos vinieron a casa con retales para el remiendo. El primer mantel de trabajo fue una cortina de ducha.",
+      "about": "Zurcidos es una tarde de arreglos vecinales que surgió de la reparación de una cometa.",
+      "heading": "Lo que decidimos en la última reunión",
+      "detail": "Queda anotado para la próxima tarde de Zurcidos. Si empieza a llover cuando ya estamos trabajando, llevaremos las sillas al porche de los azulejos y las dejaremos allí hasta que escampe. Las cajas de hilos se quedan conmigo.",
+      "fact": "Si llueve en plena sesión de Zurcidos, llevaremos las sillas al porche de los azulejos.",
+      "value": "al porche de los azulejos",
+      "direct": "¿Adónde llevamos las sillas de Zurcidos si empieza a llover cuando ya estamos trabajando?",
+      "indirect": "En las tardes de arreglos que surgieron por mi cometa rota, ¿dónde dejamos las sillas si nos pilla la lluvia?",
+      "qualified": "¿Qué usamos de mantel la primera vez que hicimos Zurcidos y adónde hay que llevar las sillas si empieza a llover?",
+      "missing": "¿Cuántas sillas podemos dejar a cubierto a la vez si empieza a llover en mitad de Zurcidos?"
+    }
+  },
+  {
+    "id": "h07",
+    "language": "es",
+    "neutral": "¿Qué día de la semana cierra el puesto donde paramos a merendar en la ruta en bici?",
+    "aside": "Para la edición en castellano de mi guía de bici he hecho un índice de meriendas. Ha salido más largo que el de cuestas. Mi hermana sostiene que eso explica el éxito de las salidas en grupo.",
+    "a": {
+      "title": "Las alforjas",
+      "route": "Bauticé la ruta Las alforjas después de pasarme una mañana buscando el sitio donde mi primo había perdido media vajilla de pícnic por un descosido. Nos supo tan bien la vuelta entre los almendros que la repetimos en sentido contrario.",
+      "about": "Las alforjas nació de una salida en busca de los platos de pícnic que iba perdiendo mi primo.",
+      "heading": "Corrección en la ficha de la merienda",
+      "detail": "Cambio en la página de Las alforjas. El puesto de empanadillas que marco como parada para merendar descansa los miércoles, según el cartel nuevo. El resto de la semana abre por la tarde, incluso si no hay mercado.",
+      "fact": "El puesto de empanadillas de la ruta Las alforjas cierra los miércoles.",
+      "value": "los miércoles",
+      "direct": "¿Qué día cierra el puesto de la merienda en la ruta Las alforjas?",
+      "indirect": "En la ruta en bici que surgió buscando la vajilla de pícnic de mi primo, ¿qué día descansa el puesto donde merendamos?",
+      "qualified": "¿Entre qué árboles hicimos el tramo que repetimos en Las alforjas y qué día cierra el puesto de la merienda?",
+      "missing": "¿A qué hora abre por la tarde el puesto de empanadillas de Las alforjas los días que hay mercado?"
+    },
+    "b": {
+      "title": "El bostezo",
+      "route": "El bostezo es la ruta que tracé para ver desperezarse a los molinos de papel del paseo cuando entra la brisa. La probé en una bici plegable que me prestó una antigua compañera del taller de encuadernación. Chirriaba hasta cuesta abajo.",
+      "about": "El bostezo es una ruta en bici pensada para ver girar los molinos de papel con la brisa.",
+      "heading": "Respuesta del chico del puesto",
+      "detail": "Me preguntabas por el descanso semanal del puesto de tortas que recomendaste para merendar en El bostezo. Cerramos los lunes para hacer la masa de toda la semana. Si venís en grupo cualquier otro día, os juntamos las mesas.",
+      "fact": "El puesto de tortas recomendado para merendar en El bostezo cierra los lunes.",
+      "value": "los lunes",
+      "direct": "¿Qué día de la semana cierra el puesto de tortas de la ruta El bostezo?",
+      "indirect": "¿Qué día descansa el puesto donde merendamos en la ruta en bici de los molinos de papel que giran con la brisa?",
+      "qualified": "¿Quién me prestó la bici plegable con la que probé El bostezo y qué día cierra el puesto que recomiendo para merendar?",
+      "missing": "¿A qué hora vuelve a abrir el puesto de tortas de El bostezo después del descanso semanal?"
+    }
+  },
+  {
+    "id": "h08",
+    "language": "pt",
+    "neutral": "Em que parte da ilustração do cartão a gente combinou de esconder a inicial de quem desenhou?",
+    "aside": "Minha tia faz questão de guardar até os envelopes dos cartões que trocamos. No fim do ano ela recorta as partes coloridas e monta um calendário de bolso para cada um da família.",
+    "a": {
+      "title": "Varal de nuvens",
+      "route": "Um dia minha mãe mandou um cartão com o desenho de uma nuvem que parecia um par de calças. Inventamos a série Varal de nuvens para a família adivinhar de quem era cada desenho. Fiz os primeiros cartões com sobras de capa de caderno.",
+      "about": "Varal de nuvens é uma série de cartões da família inspirada numa nuvem com jeito de calça.",
+      "heading": "Recado para quem for desenhar a próxima leva",
+      "detail": "Nos cartões de Varal de nuvens, esconda a inicial de quem fez o desenho no bolso do espantalho. Pode usar o traço da costura para disfarçar a letra. Deixe o verso livre para o palpite de quem receber o cartão.",
+      "fact": "Em cada cartão de Varal de nuvens, a inicial de quem desenhou fica no bolso do espantalho.",
+      "value": "no bolso do espantalho",
+      "direct": "Onde vai a inicial de quem desenhou o cartão de Varal de nuvens?",
+      "indirect": "Onde escondemos a inicial do artista nos cartões que começaram com o desenho de uma nuvem em forma de calça?",
+      "qualified": "Que material aproveitei nos primeiros cartões de Varal de nuvens e onde fica escondida a inicial de quem desenhou?",
+      "missing": "Qual é o tamanho máximo da letra para a inicial ficar disfarçada no traço da costura nos cartões de Varal de nuvens?"
+    },
+    "b": {
+      "title": "Minhocas",
+      "route": "Comecei a troca de cartões Minhocas com meus primos depois que brotou um pé de tomate no balde de iscas do meu tio. Cada um desenha uma horta impossível e os outros tentam descobrir o autor. Na minha nasceram guarda-chuvas.",
+      "about": "Minhocas é uma troca de cartões entre primos que nasceu de um tomateiro num balde de iscas.",
+      "heading": "A pista que vale para a rodada inteira",
+      "detail": "Fechamos a regra dos cartões de Minhocas por votação. A inicial de quem desenhou vai escondida na roda do carrinho de mão. Vale virar a letra de cabeça para baixo. Quem acertar de primeira escolhe o tema da rodada seguinte.",
+      "fact": "A turma de Minhocas decidiu esconder a inicial de quem desenhou na roda do carrinho de mão.",
+      "value": "na roda do carrinho de mão",
+      "direct": "Onde a gente decidiu esconder a inicial do desenhista nos cartões de Minhocas?",
+      "indirect": "Na troca de cartões que começou com um tomateiro no balde de iscas, em que parte do desenho vai a inicial do autor?",
+      "qualified": "O que nasceu na horta que desenhei para Minhocas e onde ficou combinado que cada artista esconderia sua inicial?",
+      "missing": "Qual foi a diferença de votos a favor do lugar escolhido para esconder a inicial nos cartões de Minhocas?"
+    }
+  },
+  {
+    "id": "h09",
+    "language": "pt",
+    "neutral": "Quantos exemplares do livrinho ficaram reservados para o pessoal que trabalhou na encadernadora?",
+    "aside": "Nos reencontros da turma da encadernação, a conversa sempre acaba em papel. Da última vez passamos meia hora tentando descobrir de que era feito o guardanapo do restaurante.",
+    "a": {
+      "title": "Bichos de dobra",
+      "route": "Fui levar um rolo de linha para a Bea e encontrei na estante dela o zoológico de papel que fazíamos no intervalo da oficina. Fotografei os bichos para o livrinho Bichos de dobra. Usei uma fronha azul como fundo e passei a tarde apagando vincos.",
+      "about": "Bichos de dobra reúne fotos dos animais de papel que a turma da oficina fazia nos intervalos.",
+      "heading": "Separação da tiragem antes da feira",
+      "detail": "Acabei de separar 12 exemplares de Bichos de dobra para o pessoal que trabalhou na encadernadora. Estão numa caixa com barbante cru debaixo da bancada. Só levem para a feira os da pilha ao lado da guilhotina.",
+      "fact": "Reservei 12 exemplares de Bichos de dobra para os antigos colegas da encadernadora.",
+      "value": "12 exemplares",
+      "direct": "Quantos exemplares de Bichos de dobra separei para os antigos colegas da encadernadora?",
+      "indirect": "Do livrinho com fotos dos animais de papel que fazíamos no intervalo, quantos exemplares reservei para a turma da encadernadora?",
+      "qualified": "O que usei de fundo nas fotos de Bichos de dobra e quantos exemplares ficaram reservados para os colegas da encadernadora?",
+      "missing": "Quantos exemplares de Bichos de dobra sobraram para levar à feira depois de separar a caixa dos antigos colegas?"
+    },
+    "b": {
+      "title": "Rodapé",
+      "route": "O livrinho Rodapé saiu de um caderno de frases que o pessoal da encadernadora inventava para testar os tipos móveis. Meu irmão achou o caderno dentro de uma caixa de dominó. Mantive até o erro que transformou um lago num mago.",
+      "about": "Rodapé recupera frases que os colegas da encadernadora inventavam para testar os tipos móveis.",
+      "heading": "Acerto com a mesa de distribuição",
+      "detail": "Pode dar baixa no meu pedido de Rodapé. Já recebi o pacote e deixei 18 exemplares reservados para quem trabalhou na encadernadora, incluindo o pessoal do turno da noite. O que for para as bibliotecas segue em outro pacote.",
+      "fact": "Na distribuição de Rodapé, ficaram 18 exemplares para a antiga equipe da encadernadora.",
+      "value": "18 exemplares",
+      "direct": "Quantos exemplares de Rodapé ficaram reservados para quem trabalhou na encadernadora?",
+      "indirect": "Quantos exemplares do livrinho de frases para testar tipos móveis ficaram separados para os antigos colegas da encadernadora?",
+      "qualified": "Onde meu irmão encontrou o caderno que deu origem a Rodapé e quantos exemplares do livro ficaram para a turma da encadernadora?",
+      "missing": "Dos exemplares de Rodapé reservados para a encadernadora, quantos vão para o pessoal do turno da noite?"
+    }
+  },
+  {
+    "id": "h10",
+    "language": "pt",
+    "neutral": "Qual foi a cor escolhida para a faixa lateral da camiseta da equipe de corrida?",
+    "aside": "Aprendi a prender o número de peito na camiseta com ela esticada no encosto de uma cadeira. Antes eu sempre acabava prendendo a frente nas costas e precisava de ajuda para entrar na roupa.",
+    "a": {
+      "title": "Passada miúda",
+      "route": "Entrei para a equipe de corrida Passada miúda por causa de uma vizinha que treinava recitando trava-línguas. No primeiro treino fui parar na fila de uma barraca de caldo de cana achando que era a chegada. Acabei desenhando a camiseta do grupo.",
+      "about": "Uma vizinha que treinava recitando trava-línguas me levou à equipe de corrida Passada miúda.",
+      "heading": "Amostra aprovada para o corte",
+      "detail": "Confirmo a amostra da camiseta de corrida da equipe Passada miúda. A faixa lateral fica em verde-garrafa dos dois lados, da cava até a barra. Por favor, usem o tecido fosco da segunda amostra para a faixa, que o outro brilha demais nas fotos.",
+      "fact": "A camiseta da equipe Passada miúda tem faixa lateral em verde-garrafa dos dois lados.",
+      "value": "verde-garrafa",
+      "direct": "De que cor ficou a faixa lateral da camiseta de corrida da equipe Passada miúda?",
+      "indirect": "Na equipe de corrida da vizinha que recitava trava-línguas treinando, que cor escolhemos para a faixa lateral da camiseta?",
+      "qualified": "Onde fui parar por engano no meu primeiro treino com a equipe Passada miúda e de que cor ficou a faixa lateral da camiseta?",
+      "missing": "Qual é a largura da faixa lateral na altura da barra na amostra aprovada da camiseta da equipe Passada miúda?"
+    },
+    "b": {
+      "title": "Poeira fina",
+      "route": "Meu primo juntou o pessoal que varria a quadra depois do jogo e inscreveu todo mundo na corrida do bairro como equipe Poeira fina. Fiquei com a tarefa de cuidar do uniforme porque fui a única pessoa a levar fita métrica ao churrasco.",
+      "about": "Meu primo formou a equipe Poeira fina para a corrida do bairro com a turma que varria a quadra.",
+      "heading": "Último ajuste antes de fechar a encomenda",
+      "detail": "Deu empate na escolha da faixa lateral da camiseta de corrida da equipe Poeira fina. A costureira desempatou a favor do amarelo-açafrão, que ela já tem no estoque. O pedido ficou fechado nessa cor, com a gola no mesmo tecido da faixa.",
+      "fact": "A equipe Poeira fina fechou o pedido de camisetas com a faixa lateral em amarelo-açafrão.",
+      "value": "amarelo-açafrão",
+      "direct": "Qual foi a cor escolhida para a faixa lateral da camiseta de corrida da equipe Poeira fina?",
+      "indirect": "Qual foi a cor da faixa lateral da camiseta de corrida da turma que varria a quadra depois do jogo?",
+      "qualified": "Por que fiquei com a tarefa de cuidar do uniforme da equipe Poeira fina e qual foi a cor escolhida para a faixa lateral da camiseta?",
+      "missing": "Com que outra cor empatou a escolhida para a faixa lateral da camiseta da equipe Poeira fina?"
+    }
+  }
+]

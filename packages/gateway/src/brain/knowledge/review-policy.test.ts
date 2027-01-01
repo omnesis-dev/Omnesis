@@ -99,7 +99,8 @@ it("uses canonical loop importance/deadline despite unrelated wiki metadata and 
     reviewDecidedAt: now,
     nextReviewAt: now,
   });
-  expect(packet).toMatchObject({
+  expect(packet).toBeUndefined();
+  expect(knowledgeReviewSignals(db, getKnowledgeNode(db, "loop")!, now)).toMatchObject({
     importance: 0.95,
     deadlineAt: now + 1000,
     canonicalState: "open",
@@ -396,4 +397,17 @@ it("tolerates a wiki removed after review nomination without inventing editorial
   node.metadata.lastReviewedAt = now - 1;
   db.prepare("DELETE FROM knowledge_nodes WHERE id=?").run(node.id);
   expect(knowledgeReviewSignals(db, node, now).editorial).toBeNull();
+});
+
+it("skips model decisions for stale and overdue pages while still scheduling both", async () => {
+  page("stale");
+  db.exec("UPDATE knowledge_nodes SET validity='stale' WHERE id='stale'");
+  page("overdue", now - cfg.maxReviewIntervalMs - 1);
+  let decisions = 0;
+  await upkeep(0, () => {
+    decisions++;
+  }).reviews();
+  expect(decisions).toBe(0);
+  expect(getKnowledgeNode(db, "stale")?.metadata.reviewReason).toBe("stale_support");
+  expect(getKnowledgeNode(db, "overdue")?.metadata.reviewReason).toBe("fairness_or_checkpoint");
 });

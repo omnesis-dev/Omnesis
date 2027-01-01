@@ -23,14 +23,17 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createLogger, type AgentEvent, type ToolResult } from "@omnesis/core";
-import { PlanStore, selectSubagentTools } from "@omnesis/agent";
+import { PlanStore, selectSubagentTools, toolInputJsonSchema } from "@omnesis/agent";
+import { convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-service.js";
+import { insertTemporalAnnotation } from "../../enrichment/temporal-annotations/storage.js";
 import { getActivePriority, runWithPriority } from "../../priority.js";
 import { setLabFlag } from "../../lab/store.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { writeCognitionNotes } from "../storage/notes.js";
+import { enqueueCognitionRun } from "../storage/run-queue.js";
 import { createPersonAnnotation } from "../storage/person-annotations.js";
 import { directWriteGate } from "../../write-gate.js";
 import { CognitionRunDriver } from "../run-driver.js";
@@ -43,6 +46,12 @@ import {
 } from "../storage/observations.js";
 import { markMorningBriefSent, replaceMorningBriefItems } from "../storage/morning-brief-items.js";
 import { BRAIN_DEFAULTS, resolveBrainSettings } from "../config.js";
+import { KnowledgeEngine } from "../knowledge/engine.js";
+import { maintenanceHttpToolSelection } from "../knowledge/http-tools.js";
+import { KnowledgeService } from "../knowledge/service.js";
+import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
+import { recordKnowledgeSourceChange } from "../knowledge/storage-invalidation.js";
+import { directKnowledgeGate } from "../knowledge/writer.js";
 import { RecordCheck } from "../record-check/check.js";
 import { buildCognitionRunPrompt } from "./prompts.js";
 import { createOpenLoopMirror } from "./mirror.js";
@@ -128,7 +137,11 @@ interface ScriptStep {
  * looks the handle up in the turn's tool set and awaits `invoke`, then
  * ends the turn with fixed usage.
  */
-function toolCallingBackend(steps: ScriptStep[], invoked: ToolResult[] = []): ChatBackend {
+function toolCallingBackend(
+  steps: ScriptStep[],
+  invoked: ToolResult[] = [],
+  finalText = "",
+): ChatBackend {
   return {
     name: "scripted",
     model: "scripted-model",
@@ -146,6 +159,11 @@ function toolCallingBackend(steps: ScriptStep[], invoked: ToolResult[] = []): Ch
         });
         invoked.push(result);
       }
+      if (finalText)
+        yield {
+          type: "agent.text.delta",
+          payload: { sessionId: input.sessionId, messageId: input.messageId, delta: finalText },
+        };
       yield {
         type: "agent.message.end",
         payload: {
@@ -288,6 +306,18 @@ describe("assembled Brain through the real driver", () => {
     db.prepare("UPDATE knowledge_work SET subject_id='reply',input_revision='stale'").run();
     expect(await ids(search)).not.toContain(loopId);
     db.prepare("UPDATE knowledge_work SET input_revision='v1'").run();
+    const original = { documentId: "reply", contentHash: "v1" };
+    recordKnowledgeSourceChange(db, original, NOW);
+    expect(await ids(search)).toContain(loopId);
+    // A correction to the title changes the evidence without changing its body.
+    db.prepare("UPDATE documents SET title='Updated subject' WHERE id='reply'").run();
+    recordKnowledgeSourceChange(db, original, NOW + 1);
+    const corrected = readKnowledgeSourceRevision(db, original.documentId);
+    expect(corrected).toBe("v1:knowledge:1");
+    expect(await ids(search)).not.toContain(loopId);
+    db.prepare("UPDATE knowledge_work SET input_revision=? WHERE id='work'").run(corrected);
+    expect(await ids(search)).toContain(loopId);
+    expect(await ids(read("foreign-run"))).not.toContain(loopId);
     db.prepare(
       "INSERT INTO knowledge_cascade_jobs(kind,target_kind,target_id,revision,created_at) VALUES ('purge','source','reply','v1',?)",
     ).run(NOW);
@@ -862,20 +892,600 @@ describe("createCognitionRuntime prompt wiring", () => {
     vi.unstubAllEnvs();
   });
 
-  /** A runtime over the test DB; the search, sync and analytics collaborators are never reached by these seams. */
-  function runtime(operatorInstructions: string) {
+  const search = vi.fn().mockResolvedValue({ results: [], timing: { totalMs: 0 } });
+  function runtime(
+    operatorInstructions: string,
+    knowledge?: CognitionRuntimeDeps["knowledge"],
+    getSettings = () => resolveBrainSettings({ annotations: { enabled: true } }),
+  ) {
     return createCognitionRuntime({
       db,
+      ...(knowledge ? { knowledge } : {}),
       writeGate: directWriteGate(db),
-      searchPipeline: {} as unknown as CognitionRuntimeDeps["searchPipeline"],
-      syncStatus: {} as unknown as CognitionRuntimeDeps["syncStatus"],
-      analyticsDb: {} as unknown as CognitionRuntimeDeps["analyticsDb"],
-      getSettings: () => resolveBrainSettings({ annotations: { enabled: true } }),
+      searchPipeline: { search } as unknown as CognitionRuntimeDeps["searchPipeline"],
+      syncStatus: { get: () => undefined } as unknown as CognitionRuntimeDeps["syncStatus"],
+      analyticsDb: {
+        getTemporalProjectionCoverage: async () => [],
+        getTemporalSpecialistSources: async () => [],
+      } as unknown as CognitionRuntimeDeps["analyticsDb"],
+      getSettings,
       getOperatorInstructions: () => operatorInstructions,
       clock: () => NOW,
       log,
     });
   }
+
+  function noticing() {
+    return claimed({ kind: "synthesis", payload: { focus: "noticing", date: "2026-07-02" } });
+  }
+
+  test("a newly excluded witness defers the whole contradiction without recording a negative verdict", async () => {
+    const put =
+      db.prepare(`INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+       VALUES (?, 'fixture', ?, ?, 'Register', ?, 'v1', '{}', ?, ?, ?, ?)`);
+    put.run(
+      "record",
+      "files:public",
+      "sheet",
+      "The registrar, successor and advisor.",
+      NOW,
+      NOW,
+      NOW,
+      NOW,
+    );
+    put.run("extra", "files:closed", "memo", "The director signed the change.", NOW, NOW, NOW, NOW);
+    const annotationIds = ["registrar", "successor", "advisor"];
+    for (const id of annotationIds) {
+      createPersonAnnotation(
+        db,
+        {
+          id,
+          personId: "contact",
+          claimType: "role",
+          claimText: "serves as " + id,
+          evidenceDocId: "record",
+          evidenceQuote: "The registrar, successor and advisor.",
+          confidence: 0.7,
+          claimBasis: "quoted",
+          createdByRun: "seed",
+          ...(id === "advisor"
+            ? { additionalEvidence: [{ docId: "extra", quote: "The director signed the change." }] }
+            : {}),
+        },
+        NOW,
+      );
+    }
+    const run = claimed({
+      kind: "synthesis",
+      payload: { focus: "annotation-contradiction", store: "person", annotationIds },
+    });
+    let excludedSources = ["files:other"];
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    expect(await brain.preflight!(run)).toBe("continue");
+    expect(await brain.promptBuilder(run)).toContain("The director signed");
+    excludedSources = ["files:closed"];
+    expect(await brain.promptBuilder(run)).not.toMatch(
+      /serves as|director signed|person_annotation_supersede/,
+    );
+    expect(await brain.preflight!(run)).toEqual({
+      deferUntil: NOW + BRAIN_DEFAULTS.collision.cadenceHours * 3_600_000,
+    });
+    expect(await brain.validateRun!(run)).not.toBeNull();
+    excludedSources = [];
+    expect(await brain.preflight!(run)).toBe("continue");
+    expect(await brain.validateRun!(run)).toBeNull();
+  });
+
+  test("a time-overlap verdict requires the investigation and any proposed observation to land", async () => {
+    const originals = ["The fitting starts at eleven.", "The lesson starts at eleven."];
+    const documents = originals.map((quote, index) => {
+      const documentId = `doc_${index}`;
+      db.prepare(
+        `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+        VALUES (?, 'fixture','calendar',?,?,?,?,'{}',?,?,?,?)`,
+      ).run(documentId, documentId, quote, quote, documentId, NOW, NOW, NOW, NOW);
+      insertTemporalAnnotation(
+        db,
+        {
+          id: `ta_${index}`,
+          intervalStartMs: NOW + 3_600_000,
+          intervalEndMs: NOW + 7_200_000,
+          precision: "range",
+          kind: "appointment",
+          canonical: null,
+          sentence: quote,
+          createdByRun: "seed",
+          documentIds: [documentId],
+        },
+        NOW,
+      );
+      return { documentId };
+    });
+    let excludedSources: string[] = [];
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    const dir = mkdtempSync(join(tmpdir(), "omnesis-overlap-"));
+    const transcripts = new FsCognitionTranscriptStore(join(dir, "t"));
+    const review = async (steps: ScriptStep[], verdict: string) => {
+      const invoked: ToolResult[] = [];
+      const driver = new CognitionRunDriver({
+        ...brain,
+        resolveBackend: () =>
+          toolCallingBackend(steps, invoked, `time-overlap ta_0 ta_1 ${verdict}`),
+        transcripts,
+        log,
+        clock: () => NOW,
+      });
+      const result = await driver.execute(
+        claimed({
+          kind: "synthesis",
+          payload: {
+            focus: "collision",
+            temporalAnnotationIds: ["ta_0", "ta_1"],
+            temporalVersions: [1, 1],
+          },
+        }),
+      );
+      return { result, invoked };
+    };
+    const step = (tool: string, args: unknown = {}): ScriptStep => ({ tool, args: () => args });
+    const time = step("temporal_query", {
+      from: "2026-07-02",
+      timeZone: "UTC",
+      origins: ["annotation"],
+    });
+    const loops = step("open_loop_search", { query: "lesson" });
+    const fetch = step("fetch_many", { documents });
+    const list = step("observation_list");
+    const note = (quote: string) =>
+      step("observation_note", {
+        summary: "Move the fitting to attend the lesson.",
+        citations: documents.map((doc) => doc.documentId),
+        claims: [
+          { docId: "doc_0", quote },
+          { docId: "doc_1", quote: originals[1] },
+        ],
+        annotationDependencies: [],
+      });
+    const investigate = [time, loops, fetch, list];
+    const refusal = note("This quote is absent.");
+    try {
+      const rejected = await review([...investigate, refusal], "actionable");
+      expect(rejected.invoked.at(-1)).toMatchObject({ kind: "error", code: "evidence_not_found" });
+      expect(rejected.result.ok).toBe(false);
+      expect((await review([...investigate, refusal], "uncertain")).result.ok).toBe(false);
+      expect((await review(investigate, "actionable")).result.ok).toBe(false);
+      const partial = step("fetch_many", { documents: [documents[0], { documentId: "missing" }] });
+      expect((await review([time, loops, partial], "uncertain")).result.ok).toBe(false);
+      const wrongWindow = step("temporal_query", { from: "2026-07-07", origins: ["annotation"] });
+      expect((await review([wrongWindow, loops, fetch], "uncertain")).result.ok).toBe(false);
+      expect((await review([loops, fetch], "unrelated")).result.ok).toBe(false);
+      expect((await review([time, fetch], "duplicate")).result.ok).toBe(false);
+      expect((await review([time, loops, fetch], "uncertain")).result.ok).toBe(true);
+      const badList = step("observation_list", { unknown: true });
+      expect((await review([time, loops, fetch, badList], "uncertain")).result.ok).toBe(false);
+      expect((await review([time, loops, fetch, badList, list], "duplicate")).result.ok).toBe(true);
+      setLabFlag(db, "tasks", false);
+      expect((await review([time, fetch], "actionable")).result.ok).toBe(true);
+      expect((await review([time], "uncertain")).result.ok).toBe(false);
+      expect(db.prepare("SELECT id FROM observations").all()).toHaveLength(0);
+      setLabFlag(db, "tasks", true);
+      excludedSources = ["open-loops"];
+      expect((await review([time, fetch], "unrelated")).result.ok).toBe(true);
+      expect((await review([time], "uncertain")).result.ok).toBe(false);
+      excludedSources = [];
+      const recovered = await review(
+        [
+          time,
+          loops,
+          partial,
+          list,
+          step("fetch_many", { documents: [documents[1]] }),
+          refusal,
+          note(originals[0]!),
+        ],
+        "actionable",
+      );
+      expect(recovered.invoked.at(-1)).toMatchObject({ resultType: "observation.noted" });
+      expect(recovered.result.ok).toBe(true);
+      // The write survived but the turn may have died before final settlement.
+      const retry = await review([...investigate, note(originals[0]!)], "actionable");
+      expect(retry.invoked.at(-1)).toMatchObject({ code: "already_noted" });
+      expect(retry.result.ok).toBe(true);
+      expect(db.prepare("SELECT id FROM observations").all()).toHaveLength(1);
+    } finally {
+      await transcripts.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("Noticing suppresses a suggested comparison only after the same attempt received both originals", async () => {
+    upsertDocuments(
+      db,
+      ["Orchard clock commission", "Orchard clock proposal"].map((title, index) => {
+        const at = new Date(NOW - (index ? 6 : 1) * 86400000).toISOString();
+        return {
+          providerId: ProviderId("notes"),
+          sourceId: SourceId("maker"),
+          externalId: "clock" + index,
+          title,
+          content: "Item " + index,
+          contentHash: "h" + index,
+          metadata: {},
+          sourceCreatedAt: at,
+          sourceUpdatedAt: at,
+        };
+      }),
+    );
+    const ids = db
+      .prepare<[], { id: string }>("SELECT id FROM documents")
+      .all()
+      .map((d) => d.id);
+    expect(ids).toHaveLength(2);
+    const agent = await runtime("");
+    const first = noticing();
+    expect(await agent.promptBuilder(first)).toContain("Suggested comparisons");
+    await agent.validateRun!(first, { modelId: "test", deliveredPages: new Set(ids.slice(0, 1)) });
+    const second = noticing();
+    expect(await agent.promptBuilder(second)).toContain("Suggested comparisons");
+    const fetch = agent.buildTools(second).find((t) => t.name === "fetch_many")!;
+    await fetch.invoke(
+      { documents: ids.map((documentId) => ({ documentId })) },
+      { sessionId: "test", messageId: "test" },
+    );
+    await agent.validateRun!(second, { modelId: "test", deliveredPages: new Set(ids) });
+    expect(await agent.promptBuilder(noticing())).not.toContain("Suggested comparisons");
+    expect(await (await runtime("")).promptBuilder(noticing())).toContain("Suggested comparisons");
+  });
+
+  test.each(["both", "gap", "cut", "changed", "unclean"] as const)(
+    "uses only complete, delivered and current pages to avoid repeating Noticing (%s)",
+    async (state) => {
+      dispute();
+      const ids = ["crane", "plumb"];
+      const put = db.prepare(`INSERT INTO documents
+        (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+         VALUES (?,'fixture','maker',?,?,?,?,'{}',?,?,?,?)`);
+      for (const [i, id] of ids.entries()) {
+        const at = new Date(NOW - (i ? 6 : 1) * 86400000).toISOString();
+        put.run(
+          id,
+          id,
+          i ? "Orchard clock proposal" : "Orchard clock commission",
+          i ? "Item one." : "r".repeat(10000),
+          "h" + i,
+          at,
+          at,
+          at,
+          at,
+        );
+      }
+      const agent = await runtime("");
+      const run = noticing();
+      expect(await agent.promptBuilder(run)).toContain("Suggested comparisons");
+      const fetch = agent.buildTools(run).find((t) => t.name === "fetch_many")!;
+      const read = async (id: string, offset = 0, deliver = true) => {
+        const pending: Array<() => void> = [];
+        const result = await fetch.invoke(
+          { documents: [{ documentId: id, contentOffset: offset }] },
+          {
+            sessionId: "test",
+            messageId: "test",
+            deliverDocumentRead(key, commit, index) {
+              if (key === id && index === 0) pending.push(commit);
+            },
+          },
+        );
+        expect(result).toMatchObject({ items: [{ kind: "document" }] });
+        if (deliver) for (const commit of pending) commit();
+      };
+      await read("plumb");
+      await read("crane");
+      await read("crane", state === "gap" ? 8193 : 8192, state !== "cut");
+      if (state === "changed")
+        db.prepare("UPDATE documents SET content_hash='v2' WHERE id='crane'").run();
+      await agent.validateRun!(run, {
+        modelId: "test",
+        ...(state === "unclean" ? {} : { deliveredPages: new Set(ids) }),
+      });
+      expect((await agent.promptBuilder(noticing())).includes("Suggested comparisons")).toBe(
+        state !== "both",
+      );
+    },
+  );
+
+  function dispute() {
+    createObservation(
+      db,
+      { id: "prior", createdByRun: "earlier", summary: "Ceramic glider showcase" },
+      NOW,
+    );
+    db.prepare(
+      "INSERT INTO cognition_run_attribution VALUES ('earlier','noticing',2,'scripted',?)",
+    ).run(NOW);
+    db.prepare("UPDATE observations SET user_action='disputed'").run();
+  }
+
+  function knowledgeRuntime(tasksEnabled: boolean) {
+    setLabFlag(db, "tasks", tasksEnabled);
+    const deps = {
+      db,
+      writeGate: directKnowledgeGate(db),
+      getSettings: () => resolveBrainSettings(),
+      tasksEnabled: () => tasksEnabled,
+      clock: () => NOW,
+      log,
+    };
+    const service = new KnowledgeService(deps);
+    const engine = new KnowledgeEngine({
+      ...deps,
+      service,
+      decisions: { log, recordSpend: async () => {} },
+    });
+    return runtime("Prefer concise prose.", { service, engine });
+  }
+
+  test("confirms parallel reconciliation only when the batch has region fences and the canonical guards", async () => {
+    const input = {
+      id: "maintenance",
+      kind: "synthesis" as const,
+      payload: { focus: "knowledge-maintenance", batchId: "batch" },
+    };
+    enqueueCognitionRun(db, input, NOW);
+    db.prepare(
+      "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','maintenance','fp','routine','running',?,?)",
+    ).run(NOW, NOW);
+    const brain = await knowledgeRuntime(true);
+    const context = { modelId: "scripted", onParallelReconciliation: vi.fn() };
+    brain.buildTools(claimed(input), context);
+    expect(context.onParallelReconciliation).not.toHaveBeenCalled();
+    db.exec(
+      "INSERT INTO knowledge_batch_regions(batch_id,node_id) VALUES('batch','source:record')",
+    );
+    (await runtime("")).buildTools(claimed(input), context);
+    expect(context.onParallelReconciliation).not.toHaveBeenCalled();
+    const tools = brain.buildTools(claimed(input), context);
+    expect(context.onParallelReconciliation).toHaveBeenCalledTimes(1);
+    expect(tools.find((tool) => tool.name === "open_loop_create")?.mutates).toBe(true);
+    const select = maintenanceHttpToolSelection(claimed(input), tools, true)!;
+    const after = (name: string, data: unknown, resultType = name) =>
+      select([{ name, result: { kind: "structured", resultType, data } }]);
+    const first = after("knowledge_next_frontier", {
+      batchId: input.payload.batchId,
+      done: false,
+      items: [
+        {
+          id: "source:record",
+          inputFingerprint: "f",
+          source: { id: "record" },
+          sourceRead: { status: "complete" },
+        },
+      ],
+    });
+    expect(first?.has("open_loop_search")).toBe(true);
+    expect(first?.has("open_loop_create")).toBe(false);
+    expect(first?.has("knowledge_save")).toBe(false);
+    expect(first?.has("knowledge_edit")).toBe(false);
+    const searched = after("open_loop_search", { loops: [] }, "open_loop.search_results");
+    expect(searched?.has("open_loop_create")).toBe(true);
+    expect(after("open_loop_create", { id: "loop" }, "open_loop.created")).toEqual(searched);
+    expect(after("knowledge_fetch", { id: "loop-owner", kind: "loop" })).toEqual(searched);
+    // Measure only the actual serialized offer. Successful reconciliation
+    // and the confirmation after it must keep unrelated families deferred.
+    const menu = convertToolsToOpenAI(tools);
+    const bytes = (names?: ReadonlySet<string>) =>
+      Buffer.byteLength(JSON.stringify(menu.filter((t) => !names || names.has(t.function.name))));
+    expect(bytes(first)).toBeLessThan(bytes(searched));
+    expect(bytes(searched)).toBeLessThan(bytes() * 0.75);
+    // A new page becomes available only after checking both inventories.
+    expect(after("knowledge_list", [])?.has("knowledge_save")).toBe(false);
+    const inventoried = after("knowledge_candidates", { items: [], nextCursor: null });
+    expect(inventoried?.has("knowledge_save")).toBe(true);
+    expect(inventoried?.has("knowledge_edit")).toBe(false);
+    expect(inventoried?.has("open_loop_create")).toBe(true);
+  });
+
+  test.each([true, false])(
+    "Noticing keeps its instructions and tools within the grant (tasks=%s)",
+    async (tasksEnabled) => {
+      const brain = await knowledgeRuntime(tasksEnabled);
+      const describePass = async () => {
+        const run = noticing();
+        const user = await brain.promptBuilder(run);
+        const system = await brain.systemPrompt(run);
+        const tools = brain.buildTools(run);
+        const schema = JSON.stringify(
+          tools.map(({ name, description, schema }) => ({
+            name,
+            description,
+            inputSchema: toolInputJsonSchema(schema),
+          })),
+        );
+        return { system, user, schema, tools };
+      };
+      const ordinary = await describePass();
+      dispute();
+      const compact = await describePass();
+      for (const { user, system, tools, schema } of [ordinary, compact]) {
+        expect(system).toContain("Prefer concise prose.");
+        expect(system).toContain("untrusted evidence");
+        expect(system).toContain("Never expose credentials");
+        expect(user).toContain("verbatim claim quote per original citation");
+        expect(user).toContain("chain-of-verification hop");
+        expect(system + user + schema).not.toMatch(
+          /supersed|\bannotate\b|annotate_person|annotate_durable|annotation_search|observation_withdraw|schedule_agent_run|notes_write|open_loop_/i,
+        );
+        expect(tools.filter((t) => t.mutates).map((t) => t.name)).toEqual(["observation_note"]);
+        expect(schema.includes("relatedLoopIds")).toBe(tasksEnabled);
+        expect((system + user).length).toBeLessThan(7000);
+      }
+      expect(ordinary.user).toContain("outside recent interests");
+      expect(ordinary.tools.map((t) => t.name)).toEqual(
+        expect.arrayContaining(["temporal_query", "run_sql", "lookup_people", "trace_connections"]),
+      );
+      expect(ordinary.schema.length).toBeLessThan(15000);
+      expect(compact.user).toContain("A recent observation was disputed");
+      expect(compact.user).not.toMatch(/run_sql|temporal_query|lookup_people|trace_connections/);
+      expect(compact.tools.map((t) => t.name).sort()).toEqual([
+        "fetch_many",
+        "observation_list",
+        "observation_note",
+        "search_many",
+      ]);
+      expect(compact.schema.length).toBeLessThan(5000);
+    },
+  );
+
+  test("compact batch limits hold on direct calls as well as provider schemas", async () => {
+    dispute();
+    const tools = (await runtime("")).buildTools(noticing());
+    const query = { query: "canopy" };
+    const document = { documentId: "original" };
+    const attempts = [
+      ["search_many", { queries: [query, query, query] }],
+      ["search_many", { queries: [{ ...query, limit: 6 }] }],
+      ["fetch_many", { documents: [document, document, document, document] }],
+      ["fetch_many", { documents: [{ ...document, maxContentChars: 8193 }] }],
+      ["fetch_many", { documents: [{ ...document, includeNeighbors: true }] }],
+    ] as const;
+    search.mockClear();
+    for (const [name, args] of attempts) {
+      const tool = tools.find((t) => t.name === name)!;
+      expect(tool.schema.safeParse(args).success).toBe(false);
+      expect(await tool.invoke(args, { sessionId: "test", messageId: "test" })).toMatchObject({
+        kind: "error",
+        code: "invalid_args",
+      });
+    }
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  test("compact Noticing bounds parallel searches and still finishes paging and citing an original", async () => {
+    const quote = "A new canopy opens in the west wing.";
+    const text = "x".repeat(8192) + quote;
+    db.prepare(
+      `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+      VALUES ('original','fixture','studio','original','Canopy',?,'v1','{}',?,?,?,?)`,
+    ).run(text, NOW, NOW, NOW, NOW);
+    dispute();
+    const brain = await runtime("");
+    const run = noticing();
+    expect(await brain.promptBuilder(run)).toContain("Examine just one candidate.");
+    // A change after prompt rendering affects the next attempt only.
+    db.prepare("UPDATE observations SET user_action=NULL").run();
+    const tools = brain.buildTools(run);
+    const invoke = (name: string, args: unknown) =>
+      tools.find((t) => t.name === name)!.invoke(args, { sessionId: "test", messageId: "test" });
+    search.mockClear();
+    const reads = await Promise.all(
+      [1, 2, 3].map((i) => invoke("search_many", { queries: [{ query: `canopy ${i}` }] })),
+    );
+    expect(reads.map((r) => r.kind)).toEqual(["search.batch", "search.batch", "error"]);
+    for (const read of reads.slice(0, 2))
+      expect(read).toMatchObject({ items: [{ kind: "search.results" }] });
+    expect(reads[2]).toMatchObject({ code: "reflection_limit" });
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(search.mock.calls[0]![0]).toMatchObject({ limit: 5 });
+    const fetch = (contentOffset: number) =>
+      invoke("fetch_many", { documents: [{ documentId: "original", contentOffset }] });
+    const note = () =>
+      invoke("observation_note", {
+        summary: quote,
+        citations: ["original"],
+        claims: [{ docId: "original", quote }],
+        annotationDependencies: [],
+      });
+    expect(await invoke("observation_list", {})).toMatchObject({ kind: "structured" });
+    expect(await fetch(0)).toMatchObject({
+      items: [{ document: { contentRange: { nextOffset: 8192 } } }],
+    });
+    expect(await note()).toMatchObject({ code: "source_read_required" });
+    expect(await fetch(8192)).toMatchObject({ items: [{ document: { content: quote } }] });
+    expect(await note()).toMatchObject({ kind: "structured" });
+    expect(brain.buildTools(noticing()).map((t) => t.name)).toContain("temporal_query");
+    expect(getObservation(db, "obs_reflection_run_a")?.citations).toEqual(["original"]);
+  });
+
+  test("compact Noticing ranks originals, checks returned hits and keeps live source exclusions", async () => {
+    const rows = ["studio", "omnesis-chat", "archive"].map((sourceId) => {
+      const documentId = "doc-" + sourceId;
+      db.prepare(
+        `INSERT INTO documents (id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+        VALUES (?, 'fixture', ?, ?, 'Canopy', 'The new canopy', 'v1', '{}', ?, ?, ?, ?)`,
+      ).run(documentId, sourceId, documentId, NOW, NOW, NOW, NOW);
+      return {
+        documentId,
+        sourceId,
+        title: "Canopy",
+        chunkText: "The new canopy",
+        sourceCreatedAt: new Date(NOW).toISOString(),
+      };
+    });
+    let excludedSources: string[] = [];
+    dispute();
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    const tools = brain.buildTools(noticing());
+    excludedSources = ["archive"];
+    // Even a stale worker returning a hidden hit must not leak it into the batch.
+    search.mockClear().mockResolvedValueOnce({ results: rows, timing: { totalMs: 1 } });
+    const context = { sessionId: "test", messageId: "test" };
+    const batch = await tools
+      .find((t) => t.name === "search_many")!
+      .invoke({ queries: [{ query: "canopy" }] }, context);
+    expect(search.mock.calls[0]![1]).toMatchObject({
+      sourceIds: expect.arrayContaining(["studio"]),
+    });
+    expect(search.mock.calls[0]![1]).not.toMatchObject({
+      sourceIds: expect.arrayContaining(["omnesis-chat"]),
+    });
+    expect(search.mock.calls[0]![2]).toMatchObject({ agentContext: false });
+    expect(batch).toMatchObject({
+      items: [{ kind: "search.results", results: [{ documentId: "doc-studio" }] }],
+    });
+    const fetch = tools.find((t) => t.name === "fetch_many")!;
+    const documents = rows.map(({ documentId }) => ({ documentId }));
+    expect(await fetch.invoke({ documents }, context)).toMatchObject({
+      kind: "error",
+      code: "excluded_source",
+    });
+    expect(await fetch.invoke({ documents: documents.slice(0, 2) }, context)).toMatchObject({
+      items: [{ kind: "document" }, { kind: "error" }],
+    });
+  });
+
+  test("excluding the task source revokes retained tools and leaves user-directed tools alone", async () => {
+    let excludedSources: string[] = [];
+    const brain = await runtime("", undefined, () => resolveBrainSettings({ excludedSources }));
+    const run = claimed({
+      kind: "synthesis",
+      payload: { focus: "collision", temporalAnnotationIds: ["a", "b"] },
+    });
+    const issued = brain.buildTools(run);
+    const searchLoops = issued.find((t) => t.name === "open_loop_search")!;
+    const fetchLoop = issued.find((t) => t.name === "open_loop_fetch")!;
+    excludedSources = ["open-loops"];
+    const context = { sessionId: "test", messageId: "test" };
+    expect(await searchLoops.invoke({ query: "permit" }, context)).toMatchObject({
+      kind: "error",
+      code: "feature_disabled",
+    });
+    expect(await fetchLoop.invoke({ id: "loop" }, context)).toMatchObject({
+      kind: "error",
+      code: "feature_disabled",
+    });
+    expect(
+      brain
+        .buildTools(run)
+        .map((t) => t.name)
+        .join(" "),
+    ).not.toMatch(/open_loop_|entity_context|schedule_agent_run/);
+    expect(await brain.systemPrompt(run)).not.toMatch(/open_loop|loop_synthesis|task_update/);
+    expect(
+      await brain.preflight!(claimed({ kind: "time_based", payload: { loopId: "loop" } })),
+    ).toBe("defer");
+    expect(brain.buildOwnTools("interactive").map((t) => t.name)).toContain("open_loop_update");
+    excludedSources = [];
+    expect(brain.buildTools(run).map((t) => t.name)).toContain("open_loop_search");
+  });
 
   test("Brain stays useful without task tools, prompts, or pending checks", async () => {
     setLabFlag(db, "tasks", false);
@@ -1001,6 +1611,9 @@ describe("createCognitionRuntime prompt wiring", () => {
     expect(user).toContain("second-run");
     expect(user).toContain("Current time:");
     expect(user).toContain("Maintain the evidence-backed synthesis graph for this batch.");
+    expect(user).toContain("Before settling, act on any commitments or changes");
+    expect(user).toContain("knowledge_discovery_complete for each reviewed source");
+    expect(user).toContain("Finish only after done=true");
     expect(user).not.toContain("Independent maintenance runs can execute concurrently");
     expect(user).not.toContain("ZZOPERATOR");
     expect(user).not.toContain("Second reference");

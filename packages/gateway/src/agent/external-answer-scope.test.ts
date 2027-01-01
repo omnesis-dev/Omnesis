@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDatabase } from "../db.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { AnalyticsDb } from "../analytics-db.js";
 import { setDocumentCaption } from "../data/document-captions.js";
 import { setLabFlag } from "../lab/store.js";
@@ -25,7 +25,7 @@ describe("external Answer context", () => {
   let analytics: AnalyticsDb;
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), "omnesis-answer-scopes-"));
-    db = createDatabase(join(directory, "corpus.db"));
+    db = createFreshTestDatabase(join(directory, "corpus.db"));
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     setLabFlag(db, "imageUnderstanding", true);
     analytics = new AnalyticsDb(join(directory, "analytics.db"));
@@ -130,6 +130,33 @@ describe("external Answer context", () => {
     expect(context.catalog.map((entry) => entry.tableName)).toEqual(["scope_whole"]);
     expect(context.selfMemory).toBe("");
     expect((await resolveExternalAnswerContext(db, analytics)).catalog).toHaveLength(3);
+  });
+
+  it("defers owner profile selection to the live turn and never grants identity to a restricted caller", async () => {
+    db.exec(`INSERT INTO people (id,canonical_name,source,is_self,first_seen,last_seen,created_at,updated_at)
+      VALUES ('self','Fictional owner','test',1,'2026-01-01','2026-01-01','2026-01-01','2026-01-01')`);
+    const prepare = vi.spyOn(db, "prepare");
+    try {
+      const owner = await resolveExternalAnswerContext(
+        db,
+        analytics,
+        undefined,
+        undefined,
+        "identity",
+      );
+      expect(owner).toMatchObject({ selfPersonId: "self", selfMemory: "", annotationIds: [] });
+      expect(prepare.mock.calls.some(([sql]) => sql.includes("person_annotations"))).toBe(false);
+    } finally {
+      prepare.mockRestore();
+    }
+    const grant = await resolveExternalAnswerContext(
+      db,
+      analytics,
+      authorization(false),
+      undefined,
+      "identity",
+    );
+    expect(grant.selfPersonId).toBeNull();
   });
 
   it("preserves source-only restricted Answer context and tool inventory", async () => {

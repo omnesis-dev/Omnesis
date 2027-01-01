@@ -12,6 +12,11 @@
  */
 
 import {
+  cognitionAuthoredSqlExclusion,
+  cognitionAuthoredDocumentTypes,
+} from "../cognition-authored.js";
+import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
+import {
   isKnowledgeOwnerReadable,
   knowledgeOwnerReadPredicate,
 } from "../knowledge/storage-fence.js";
@@ -24,6 +29,7 @@ import {
   type ObservationState,
 } from "./types.js";
 import { deleteInterestSignalsFor } from "./interest.js";
+import { currentTemporalPairSql, type TemporalObservationPair } from "./temporal-observation.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -116,10 +122,16 @@ function rowToObservation(db: Db, r: ObservationDbRow): ObservationRow {
 
 function replaceCitations(db: Db, id: string, citations: readonly string[]): void {
   db.prepare<[string]>("DELETE FROM observation_citations WHERE observation_id = ?").run(id);
-  const insert = db.prepare<[string, number, string]>(
-    "INSERT INTO observation_citations (observation_id, position, doc_id) VALUES (?, ?, ?)",
+  if (!citations.length) return;
+  // The citation belongs to the generation at creation, even if a later
+  // owner projection is built from a corrected copy of the document.
+  const insert = db.prepare<{ id: string; position: number; docId: string }>(
+    `INSERT INTO observation_citations (observation_id,position,doc_id,source_generation)
+     VALUES (@id,@position,@docId,COALESCE((
+       SELECT generation FROM knowledge_source_revisions WHERE document_id=@docId
+     ),0))`,
   );
-  [...new Set(citations)].forEach((docId, i) => insert.run(id, i, docId));
+  [...new Set(citations)].forEach((docId, position) => insert.run({ id, position, docId }));
 }
 
 function replaceRelatedLoops(db: Db, id: string, loopIds: readonly string[]): void {
@@ -149,13 +161,14 @@ export function createObservation(
   db: Db,
   input: CreateObservationInput,
   now: number,
+  temporalPair?: TemporalObservationPair,
 ): ObservationRow {
   db.transaction(() => {
     db.prepare<unknown[]>(
       `INSERT INTO observations (
          id, created_by_run, summary, why, user_authored, window_start, relevant_until,
-         claims_json, state, noted_scores_json, would_push_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?)`,
+         claims_json, state, noted_scores_json, would_push_at, created_at, updated_at, temporal_pair_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?, ?)`,
     ).run(
       input.id,
       input.createdByRun,
@@ -169,9 +182,18 @@ export function createObservation(
       input.wouldPushAt ?? null,
       now,
       now,
+      temporalPair ? JSON.stringify(temporalPair) : null,
     );
     replaceCitations(db, input.id, input.citations ?? []);
     replaceRelatedLoops(db, input.id, input.relatedLoopIds ?? []);
+    if (temporalPair) {
+      // Both entries' task links govern visibility and deletion, even when
+      // the model omits them. Copy them from the validated writer snapshot.
+      db.prepare(
+        `INSERT OR IGNORE INTO observation_related_loops (observation_id, loop_id)
+         SELECT ?, loop_id FROM temporal_annotation_loops WHERE annotation_id IN (?, ?)`,
+      ).run(input.id, temporalPair[0].id, temporalPair[1].id);
+    }
   })();
   const created = getObservation(db, input.id);
   if (!created) throw new Error(`observation ${input.id} vanished mid-create`);
@@ -184,6 +206,40 @@ export function getObservation(db: Db, id: string): ObservationRow | null {
     .prepare<[string], ObservationDbRow>("SELECT * FROM observations WHERE id = ?")
     .get(id);
   return row ? rowToObservation(db, row) : null;
+}
+
+/** Invalidated evidence no longer counts as covering a subject, even
+ * before its next morning check. Only apply this to bounded samples. */
+export function staleObservationSql(alias: "s" | "observations") {
+  // Legacy links have no generation. Only treat them as out of date if
+  // a known correction arrived after the note. Each seek starts at one
+  // observation, never at a shared source or the whole change queue.
+  return `(${alias}.close_reason IS 'stale' OR
+    (${alias}.temporal_pair_json IS NOT NULL AND NOT ${currentTemporalPairSql(`${alias}.temporal_pair_json`)}) OR EXISTS(
+    SELECT 1 FROM knowledge_nodes n
+    WHERE n.kind='observation' AND n.owner_id=${alias}.id AND n.validity='stale'
+  ) OR EXISTS(
+    SELECT 1 FROM knowledge_owner_changes c
+    WHERE c.kind='observation' AND c.owner_id=${alias}.id AND c.operation='review'
+  ) OR EXISTS(
+    SELECT 1 FROM observation_citations e
+    JOIN knowledge_source_revisions r ON r.document_id=e.doc_id
+    WHERE e.observation_id=${alias}.id AND (
+      r.deleted=1 OR r.generation<>e.source_generation OR
+      (e.source_generation IS NULL AND r.generation>0 AND r.updated_at>${alias}.created_at)
+    )
+  ))`;
+}
+
+export function staleObservationIds(db: Db, rows: readonly ObservationRow[]) {
+  if (!rows.length) return new Set<string>();
+  const stale = db
+    .prepare<[string], { id: string }>(
+      `SELECT id FROM observations WHERE id IN (SELECT value FROM json_each(?))
+     AND ${staleObservationSql("observations")}`,
+    )
+    .all(JSON.stringify(rows.map((r) => r.id)));
+  return new Set(stale.map((r) => r.id));
 }
 
 export interface ListObservationsOptions {
@@ -288,6 +344,33 @@ export function recordObservationScores(
   );
 }
 
+/** Revisit only the bounded morning selection. A source can be marked for
+ * removal before its row disappears or its revision ledger is updated. */
+export function currentMorningObservationIds(db: Db, ids: readonly string[], now: number) {
+  if (!ids.length) return new Set<string>();
+  // Includes old notes written before maintenance checked conversational
+  // provenance. Repeat this guard before delivery, even without a verifier.
+  const authored = cognitionAuthoredSqlExclusion("d.source_id");
+  const generated = cognitionAuthoredDocumentTypes();
+  const rows = db
+    .prepare<[string, number, ...string[]], { id: string }>(
+      `SELECT observations.id FROM json_each(?) selected
+       CROSS JOIN observations WHERE observations.id=selected.value
+       AND state IN ('live','held') AND (relevant_until IS NULL OR relevant_until>?)
+       AND ${knowledgeOwnerReadPredicate(db, "observations.id")}
+       AND NOT ${staleObservationSql("observations")}
+       AND NOT EXISTS (
+         SELECT 1 FROM observation_citations c WHERE c.observation_id=observations.id
+         AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=c.doc_id${pendingRemovalClause(db)}
+          AND ${authored.sql}
+          AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (${generated.map(() => "?").join(",")})
+          AND COALESCE(json_extract(d.metadata,'$.extra.harness'),'') IN ('',0))
+       )`,
+    )
+    .all(JSON.stringify(ids), now, ...authored.params, ...generated);
+  return new Set(rows.map((row) => row.id));
+}
+
 /** Record entailment verdicts for an open observation's claims. */
 export function recordObservationClaims(
   db: Db,
@@ -295,14 +378,19 @@ export function recordObservationClaims(
   claims: readonly ObservationClaim[],
   now: number,
 ): boolean {
-  return (
-    db
-      .prepare<[string, number, string]>(
-        `UPDATE observations SET claims_json = ?, updated_at = ?
+  return db.transaction(() => {
+    // A correction can commit while the verifier is running, or after
+    // the reader submits this write. Check inside the same transaction.
+    if (!currentMorningObservationIds(db, [id], now).has(id)) return false;
+    return (
+      db
+        .prepare<[string, number, string]>(
+          `UPDATE observations SET claims_json = ?, updated_at = ?
           WHERE id = ? AND state IN ('live','held')`,
-      )
-      .run(JSON.stringify(claims), now, id).changes > 0
-  );
+        )
+        .run(JSON.stringify(claims), now, id).changes > 0
+    );
+  })();
 }
 
 export interface ObservationTransition {

@@ -55,6 +55,19 @@ describe("Lab tool admission", () => {
     ]);
   });
 
+  it("rechecks a captured Brain read and hides it after opt-out", async () => {
+    let brain = true;
+    const tools = [handle("knowledge_fetch"), handle("knowledge_recall")];
+    const active = () => withLabTools(tools, (id) => id === "brain" && brain);
+    const captured = active();
+    expect(captured).toHaveLength(2);
+    brain = false;
+    expect(active()).toEqual([]);
+    for (const tool of captured)
+      expect(await tool.invoke({}, {} as never)).toMatchObject({ code: "feature_disabled" });
+    for (const tool of tools) expect(tool.invoke).not.toHaveBeenCalled();
+  });
+
   it("rejects a previously captured tool after its feature is disabled", async () => {
     let enabled = true;
     const task = handle("task_create");

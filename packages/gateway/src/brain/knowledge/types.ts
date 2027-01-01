@@ -29,6 +29,8 @@ export interface KnowledgeReviewMetadata {
   reviewDecision?: "now" | "defer" | "dormant";
   reviewReason?: string;
   reviewDecidedAt?: number;
+  /** Candidate streak. Requires matching completed work at this revision before use. */
+  quietReviews?: { revision: number; count: number };
   /** When a one-time review was last requested, by request reason. */
   reviewRequests?: Record<string, number>;
 }
@@ -61,7 +63,8 @@ export interface KnowledgeClaimState {
   validUntil?: number | null;
   /** Attestations are produced by the trusted verifier, never accepted from model tools. */
   verification?: {
-    status: "verified" | "rejected";
+    /** A pending policy repair is explicitly unverified, never an attestation. */
+    status: "verified" | "rejected" | "unverified";
     fingerprint: string;
     verifier: string;
     /** Exact sufficient branch accepted for any-support entailment. */
@@ -112,6 +115,7 @@ export interface SaveKnowledgeNodeInput {
     runId: string;
     inputFingerprint: string;
     reviewedClaimIds?: readonly string[];
+    routeReads?: readonly import("./route-outcomes.js").RouteRead[];
     placementAssessment?: import("./placement-assessment.js").KnowledgePlacementAssessment;
     placementRetryDelayMs?: number;
     curationDeferral?: {
@@ -169,7 +173,15 @@ export interface KnowledgeDependency {
 export class KnowledgeStorageError extends Error {
   constructor(
     readonly code:
-      "revision_conflict" | "reference_invalid" | "claim_invalid" | "cycle" | "root_conflict",
+      | "revision_conflict"
+      | "reconciliation_not_offered"
+      | "reconciliation_read_required"
+      | "excluded_source"
+      | "reference_invalid"
+      | "claim_invalid"
+      | "cycle"
+      | "root_conflict"
+      | "maintenance_handoff",
     message: string,
   ) {
     super(message);

@@ -6,6 +6,38 @@ import { BrainObs } from "./obs.js";
 import type { SyntheticE2EHarness } from "../synth-harness.js";
 
 describe("BrainObs runs", () => {
+  test("attributes a partial review to the confirming run and the rest to its successor", async () => {
+    const obs = new BrainObs({} as SyntheticE2EHarness);
+    vi.spyOn(obs, "runs").mockResolvedValue({ items: [{ id: "first" }, { id: "next" }] } as Awaited<
+      ReturnType<BrainObs["runs"]>
+    >);
+    const decision = (id: string) => ({ id: "source:" + id, review: "wait" });
+    const a = decision("first"),
+      b = decision("other"),
+      c = decision("last");
+    vi.spyOn(obs, "executedTools").mockImplementation(async (id) => [
+      {
+        tool: "knowledge_discovery_complete",
+        args: {
+          ...(id === "first" ? a : b),
+          phases: ["interpretation"],
+          additionalReviews: id === "first" ? [b, c] : [c],
+        },
+        result:
+          id === "first"
+            ? { kind: "error", code: "maintenance_handoff", completedPrefixLength: 1 }
+            : {
+                kind: "structured",
+                data: { reviews: [b, c].map((row) => ({ ...row, settled: true })) },
+              },
+      },
+    ]);
+    for (const name of ["first", "other", "last"]) {
+      const expected = name === "first" ? "first" : "next";
+      expect((await obs.runsForSource(name)).map((r) => r.id)).toEqual([expected]);
+      expect((await obs.interpretationsForSource(name)).map((r) => r.id)).toEqual([expected]);
+    }
+  });
   test("finds actual successful maintenance runs without a per-document datum alias", async () => {
     const obs = new BrainObs({} as SyntheticE2EHarness);
     vi.spyOn(obs, "runs").mockResolvedValue({

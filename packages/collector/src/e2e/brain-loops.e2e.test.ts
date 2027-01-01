@@ -138,38 +138,6 @@ interface MirrorDocRow {
 
 const HOUR = 3_600_000;
 
-/**
- * Pull a `deletedObservationIds` list out of a run transcript's event stream.
- * Tool results are carried verbatim (sometimes as a JSON string), so the scan
- * is structural rather than keyed on an event type.
- */
-function findDeletedObservationIds(value: unknown): string[] | null {
-  if (typeof value === "string") {
-    try {
-      return findDeletedObservationIds(JSON.parse(value));
-    } catch {
-      return null;
-    }
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findDeletedObservationIds(item);
-      if (found) return found;
-    }
-    return null;
-  }
-  if (value !== null && typeof value === "object") {
-    const obj = value as Record<string, unknown>;
-    if (Array.isArray(obj.deletedObservationIds)) return obj.deletedObservationIds as string[];
-    for (const nested of Object.values(obj)) {
-      const found = findDeletedObservationIds(nested);
-      if (found) return found;
-    }
-    return null;
-  }
-  return null;
-}
-
 /** Count join rows of one table for a loop. */
 function joinRowCount(bench: BrainBench, table: string, loopId: string): number {
   return (
@@ -307,13 +275,26 @@ describe("Brain Bench — open loops", () => {
             },
             {
               docTitle: B2.title,
-              plan: () => ({
-                calls: [
-                  call("open_loop_search", { query: `${B} lease review` }),
-                  call("open_loop_delete", { id: ref("open_loop_search", "loops.0.id") }),
-                ],
-                finalText: "The obligation was rescinded; the loop should never have existed.",
-              }),
+              plan: (_ctx, _item, steps) => {
+                // Deleting the mirror invalidates this offer. On re-entry
+                // search again and never delete a different result or reuse
+                // the ID of a loop that no longer exists.
+                const query = `${B} lease review`;
+                const lookup = steps
+                  .slice(steps.findLastIndex((step) => step.name === "knowledge_next_frontier") + 1)
+                  .findLast(
+                    (step) => step.name === "open_loop_search" && step.args?.query === query,
+                  );
+                const calls = [call("open_loop_search", { query })];
+                if (lookup) {
+                  const { loops } = z
+                    .object({ loops: z.array(z.object({ id: z.string(), title: z.string() })) })
+                    .parse(structuredData(lookup.result));
+                  const lease = loops.find((loop) => loop.title === `Review the ${B} lease`);
+                  if (lease) calls.push(call("open_loop_delete", { id: lease.id }));
+                }
+                return { calls, finalText: "The obligation was rescinded." };
+              },
             },
             {
               docTitle: P1.title,
@@ -671,9 +652,32 @@ describe("Brain Bench — open loops", () => {
     // The tool reported the cascade it performed.
     const deleteRun = await bench.obs.interpretationForSource(b2Id!);
     expect(deleteRun).toBeDefined();
-    const refs = await bench.obs.transcripts({ runId: deleteRun!.id });
-    const { transcript } = await bench.obs.transcript(refs.items.at(-1)!.fileName);
-    expect(findDeletedObservationIds(transcript.events)).toEqual([observationId]);
+    const tools = await bench.obs.executedTools(deleteRun!.id);
+    expect(tools.filter((step) => step.tool === "open_loop_delete")).toMatchObject([
+      {
+        args: { id: loopId },
+        result: {
+          kind: "structured",
+          resultType: "open_loop.deleted",
+          data: { loopId, deletedObservationIds: [observationId] },
+        },
+      },
+    ]);
+    expect(tools.some((step) => step.result?.code === "invalid_args")).toBe(false);
+    const afterDelete = tools.slice(
+      tools.findIndex((step) => step.tool === "open_loop_delete") + 1,
+    );
+    const refreshed = afterDelete.findIndex(
+      (step) => step.tool === "knowledge_next_frontier" && step.result?.kind === "structured",
+    );
+    expect(refreshed).toBeGreaterThanOrEqual(0);
+    expect(afterDelete.slice(refreshed + 1)).toContainEqual(
+      expect.objectContaining({
+        tool: "knowledge_discovery_complete",
+        args: expect.objectContaining({ id: `source:${b2Id}` }),
+        result: expect.objectContaining({ kind: "structured" }),
+      }),
+    );
 
     // Join rows and ledger went with it.
     expect(joinRowCount(bench, "open_loop_docs", loopId)).toBe(0);
@@ -790,11 +794,12 @@ describe("Brain Bench — open loops", () => {
     expect(pendingKeys.filter((k) => k === `decay:loop:${gone.id}`)).toHaveLength(1);
 
     const scheduled = await bench.obs.scheduled();
-    const scheduledForKeep = (
-      scheduled.items as unknown as Array<{ kind: string; loopId: string | null }>
-    ).filter((r) => r.loopId === keep.id);
-    expect(scheduledForKeep).toHaveLength(1);
-    expect(scheduledForKeep[0]!.kind).toBe("time_based");
+    const firstVisits = [keep.id, gone.id].map((loopId) => {
+      const visits = scheduled.items.filter((r) => r.loopId === loopId);
+      expect(visits).toHaveLength(1);
+      expect(visits[0]!.kind).toBe("time_based");
+      return { id: visits[0]!.id, dedupeKey: `decay:loop:${loopId}` };
+    });
 
     // ── first cycle: both loops are KEPT ────────────────────────────────
     await bench.clock.advance(2 * HOUR);
@@ -812,8 +817,13 @@ describe("Brain Bench — open loops", () => {
     expect(keptGone!.decayCheckCount).toBe(1);
 
     const decayRuns = await bench.obs.settledRuns("time_based");
-    expect(decayRuns.some((r) => r.dedupeKey === `decay:loop:${keep.id}`)).toBe(true);
-    expect(decayRuns.some((r) => r.dedupeKey === `decay:loop:${gone.id}`)).toBe(true);
+    // Both original checks must have settled once. Reusing a running row
+    // for the next visit erases its completion even if the KEEP landed.
+    for (const visit of firstVisits) {
+      expect(decayRuns.filter((r) => r.dedupeKey === visit.dedupeKey)).toMatchObject([
+        { ...visit, attempts: 1, status: "completed" },
+      ]);
+    }
     expect(decayRuns.every((r) => r.status === "completed")).toBe(true);
 
     // ── second cycle: the loop nothing came back on is reaped ───────────

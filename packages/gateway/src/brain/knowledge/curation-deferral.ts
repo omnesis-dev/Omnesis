@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { assertWikiRepairAssessment, wikiFactualRepairFingerprint } from "./wiki-factual-repair.js";
 import { parseClaimMarkup } from "./claims.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { proofPolicyCurrent } from "./proof-policy.js";
 import { pendingMaintenanceClaimIds } from "./claim-maintenance.js";
 import { getKnowledgeNode, getKnowledgeClaims, getKnowledgeDependencies } from "./storage-read.js";
 import { enqueueKnowledgeWork } from "./work.js";
@@ -141,10 +141,21 @@ export function recordCurationDeferral(
       "claim_invalid",
       "Review every offered claim against current evidence before deferring curation; unreviewed claims remain pending",
     );
+  let supports: Set<string> | undefined;
+  const isSupport = (id: string, ref: string) => {
+    supports ??= new Set(
+      getKnowledgeDependencies(db, input.id)
+        .filter((dep) => dep.relation === "supports")
+        .map((dep) => `${dep.claimId}:${dep.ref}`),
+    );
+    return supports.has(`${id}:${ref}`);
+  };
   if (
     requirePositiveProof &&
     getKnowledgeClaims(db, input.id).some(
-      (claim) => claim.verification !== "verified" || claim.verifier !== CONTEXTUAL_VERIFIER,
+      (claim) =>
+        claim.verification !== "verified" ||
+        !proofPolicyCurrent(input.kind, claim, (ref) => isSupport(claim.id, ref)),
     )
   )
     throw new KnowledgeStorageError(

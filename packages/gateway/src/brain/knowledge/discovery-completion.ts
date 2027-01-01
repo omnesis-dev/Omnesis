@@ -12,15 +12,19 @@ export function requiredKnowledgeDiscoveryPhases(
   subjectId: string,
   inputRevision: string,
   now: number,
+  retryMs: number,
 ): DiscoveryPhase[] {
   const covered = new Set<DiscoveryPhase>();
   for (const row of db
-    .prepare<[string, string, string, number], { phase: DiscoveryPhase }>(
+    .prepare<[string, string, string, number, number, number], { phase: DiscoveryPhase }>(
       `SELECT phase FROM knowledge_discovery_coverage
     WHERE subject_id=? AND input_revision=? AND policy_version=?
-      AND status IN ('considered','gated') AND (reconsider_at IS NULL OR reconsider_at>?)`,
+      AND status IN ('considered','gated')
+      AND CASE WHEN phase='organization' AND status='gated'
+        THEN COALESCE(reconsider_at,reviewed_at+?)>?
+        ELSE reconsider_at IS NULL OR reconsider_at>? END`,
     )
-    .all(subjectId, inputRevision, KNOWLEDGE_DISCOVERY_POLICY, now))
+    .all(subjectId, inputRevision, KNOWLEDGE_DISCOVERY_POLICY, retryMs, now, now))
     covered.add(row.phase);
   return (["interpretation", "organization"] as const).filter((phase) => !covered.has(phase));
 }
@@ -32,10 +36,15 @@ export function assertKnowledgeDiscoveryComplete(
   inputRevision: string,
   supplied: readonly DiscoveryPhase[],
   now: number,
+  retryMs: number,
 ): void {
-  const missing = requiredKnowledgeDiscoveryPhases(db, subjectId, inputRevision, now).filter(
-    (phase) => !supplied.includes(phase),
-  );
+  const missing = requiredKnowledgeDiscoveryPhases(
+    db,
+    subjectId,
+    inputRevision,
+    now,
+    retryMs,
+  ).filter((phase) => !supplied.includes(phase));
   if (missing.length)
     throw new KnowledgeStorageError(
       "claim_invalid",

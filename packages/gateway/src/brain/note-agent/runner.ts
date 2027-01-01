@@ -33,6 +33,7 @@ import { buildContinueInChatTool } from "./continue-in-chat-tool.js";
 import { captureNoteTaskSnapshot, renderNoteTaskContext } from "./task-context.js";
 import { hasPendingNotes, type NoteAgentReceipt, type NoteAgentRow } from "./storage.js";
 import type { ChatBackend, ToolHandle } from "@omnesis/agent";
+import type { ResolvedTaskReads } from "../tasks/resolved-lookup.js";
 import type { TaskService } from "../tasks/service.js";
 import type { WriteGate } from "../../write-gate.js";
 import type Database from "better-sqlite3";
@@ -41,6 +42,7 @@ export interface NoteAgentDeps {
   db: Database.Database;
   /** Applies task commands, with the cascades that follow a change. */
   tasks: Pick<TaskService, "apply">;
+  resolvedTaskReads?: ResolvedTaskReads;
   writeGate: Pick<
     WriteGate,
     | "transitionObservation"
@@ -461,6 +463,7 @@ export class NoteAgent {
       ? buildTaskTools({
           db: this.deps.db,
           tasks: this.deps.tasks,
+          resolvedTaskReads: this.deps.resolvedTaskReads,
           writeGate: this.deps.writeGate,
           origin: { surface: "note", runId },
           observations: enabled("brain"),

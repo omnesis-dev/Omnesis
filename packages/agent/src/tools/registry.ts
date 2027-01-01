@@ -44,6 +44,8 @@ import type { ToolPorts } from "./types.js";
 export interface BuiltinToolsOptions {
   /** The documents each turn has read, for a port that requires a read before a citation. */
   citationReads?: CitationReads;
+  /** Compare a quotation on the interactive owner path with the current body. */
+  checkOwnerQuotes?: () => boolean;
   ports: ToolPorts;
   /** Default limit for search_documents (default: 8). */
   defaultSearchLimit?: number;
@@ -116,7 +118,13 @@ export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
   // `annotate_many` shares the document port with `fetch_many` — each child
   // loads the doc body to obtain the canonical ref for the citation card.
   tools.push(
-    createAnnotateManyTool({ port: opts.ports.document, imageUnderstanding, citationReads }),
+    createAnnotateManyTool({
+      port: opts.ports.document,
+      imageUnderstanding,
+      citationReads,
+      checkOwnerQuotes: opts.checkOwnerQuotes,
+      originalsCurrent: opts.ports.search.originalsCurrent,
+    }),
   );
   tools.push(createPlanTool({ store: opts.planStore ?? new PlanStore() }));
   if (opts.ports.sourceBrowse) tools.push(createBrowseSourceTool(opts.ports.sourceBrowse));

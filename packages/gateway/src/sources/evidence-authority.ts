@@ -17,7 +17,24 @@ export function readSourceEvidenceAuthority(
   id: string,
   content: string,
 ): SourceEvidenceAuthority | undefined {
-  const selected = sourceEvidencePolicy(db, id);
+  const identity = readIdentity(db, id);
+  return identity && sourceEvidenceForStoredRow(db, id, content, identity);
+}
+
+interface SourceIdentity {
+  source_id: string | null;
+  provider_id: string | null;
+}
+
+/** Use only with identity projected from the same stored row as the body.
+ * Role and utterance proof still require the source's current projection. */
+export function sourceEvidenceForStoredRow(
+  db: Database.Database,
+  id: string,
+  content: string,
+  identity: SourceIdentity,
+): SourceEvidenceAuthority | undefined {
+  const selected = sourceEvidencePolicy(identity);
   if (!selected) return undefined;
   const { policy, providerMatches } = selected;
   const projection = providerMatches ? policy.read(db, id, content) : null;
@@ -29,17 +46,20 @@ export function readSourceEvidenceAuthority(
 }
 
 export function sourceRequiresEvidenceProjection(db: Database.Database, id: string): boolean {
-  return sourceEvidencePolicy(db, id) !== undefined;
+  const identity = readIdentity(db, id);
+  return !!identity && sourceEvidencePolicy(identity) !== undefined;
 }
-function sourceEvidencePolicy(db: Database.Database, id: string) {
+function readIdentity(db: Database.Database, id: string) {
   const columns = db.prepare<[], { name: string }>("PRAGMA table_info(documents)").all();
   if (!columns.some((c) => c.name === "source_id")) return undefined;
-  const row = db
-    .prepare<[string], { source_id: string; provider_id: string }>(
+  return db
+    .prepare<[string], SourceIdentity>(
       `SELECT source_id,${columns.some((c) => c.name === "provider_id") ? "provider_id" : "NULL AS provider_id"} FROM documents WHERE id=?`,
     )
     .get(id);
-  if (!row) return undefined;
+}
+
+function sourceEvidencePolicy(row: SourceIdentity) {
   const policy = policies.find((p) => p.sourceId === row.source_id);
   if (!policy) return undefined;
   return { policy, providerMatches: row.provider_id === policy.providerId };

@@ -74,6 +74,11 @@ function isProtocolMismatch(event: AgentEvent): boolean {
 }
 
 export class HttpAgentBackend implements ChatBackend {
+  // Either protocol can be selected on the first turn.
+  get supportsSourcePassages(): boolean {
+    return this.chat.supportsSourcePassages && this.responses.supportsSourcePassages;
+  }
+
   readonly name = "http";
   readonly model: string;
 

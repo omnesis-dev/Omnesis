@@ -27,15 +27,31 @@
  * and dated by the latest instant the record does keep at or before it.
  */
 
+import {
+  MAX_UNOPENED_CHARACTERS,
+  MAX_UNOPENED_HITS,
+  type DocRef,
+  type ToolResult,
+} from "@omnesis/core";
 import { ItemizedText } from "@omnesis/types";
+import { allDailyBriefs } from "../../agent/daily-brief-history.js";
+import { completedOwnerTurn } from "../../agent/conversation-owner-turn.js";
 import type { ChatMessage } from "@omnesis/agent";
 import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
 
 import type { ConversationRecord } from "../../agent/conversation-store.js";
 
+type RetrievalOutcome = "empty" | "mixed" | "found" | "proof_gap";
+
 export interface RenderedConversation {
   /** Dialogue-only markdown — see module doc for what is included. */
   body: string;
+  /** Optional, content-free retrieval outcome for the last completed owner turn. */
+  lastRetrieval?: RetrievalOutcome;
+  /** Completion time is independent of later queue and metadata saves. */
+  ownerTurnAt?: number;
+  /** Earlier verified turns refer to existing utterances, never copied text. */
+  priorRetrievals?: Array<{ utterance: number; at: number; outcome: RetrievalOutcome }>;
   /**
    * Pre-resolved citations harvested from `annotate.recorded` /
    * `cite_record.recorded` tool results. One entry per recording — the agent
@@ -113,9 +129,255 @@ export function stripDialogueMarkup(passage: string): string {
 }
 
 export function renderConversation(record: ConversationRecord): RenderedConversation {
-  const { body, utterances, items } = renderDialogue(record);
-  const citations = harvestCitations(record.messages);
-  return { body, citations, utterances, items };
+  return { ...renderDialogue(record), citations: harvestCitations(record.messages) };
+}
+
+// Historical transcripts can predate today's batch limits. Decline a hint
+// rather than clipping a turn and missing a successful retry.
+const MAX_RETRIEVAL_CALLS = 128;
+const MAX_BATCH_ITEMS = 16;
+const MAX_HIT_IDS = 1024;
+const MAX_SEARCH_RESULTS = 50;
+
+interface RetrievalCall {
+  tool: string;
+  issued: number;
+  attempts: boolean[] | undefined;
+  includeLeads: boolean;
+}
+
+function rememberHit(hits: Set<string>, ref: DocRef) {
+  if (
+    typeof ref?.documentId !== "string" ||
+    !ref.documentId ||
+    ref.documentId.length > 512 ||
+    typeof ref.sourceId !== "string" ||
+    !ref.sourceId ||
+    typeof ref.sourceType !== "string" ||
+    !ref.sourceType
+  )
+    return false;
+  hits.add(ref.documentId);
+  return hits.size <= MAX_HIT_IDS;
+}
+
+/** The host's batch runner returns items in request order. At call time
+ * remember only which positions target an earlier hit. A guessed ID or
+ * another parallel call's eventual result cannot establish a failure. */
+function attemptedHits(
+  tool: string,
+  args: unknown,
+  hits: ReadonlySet<string>,
+  positions?: boolean[],
+) {
+  if (!args || typeof args !== "object") return;
+  if (tool === "annotate_many" && "citationCount" in args) {
+    if (
+      hits.size &&
+      Array.isArray(positions) &&
+      positions.length === args.citationCount &&
+      positions.length <= MAX_BATCH_ITEMS &&
+      positions.every((flag) => typeof flag === "boolean")
+    )
+      return positions;
+    return;
+  }
+  const items =
+    tool === "fetch_many" && "documents" in args
+      ? args.documents
+      : tool === "annotate_many" && "annotations" in args
+        ? args.annotations
+        : undefined;
+  if (!Array.isArray(items) || !items.length || items.length > MAX_BATCH_ITEMS) return;
+  return items.map((item) => typeof item?.documentId === "string" && hits.has(item.documentId));
+}
+
+/** Only explicit, position-matched host refusals count. A partial success
+ * is ambiguous, so keep the success. A transient or malformed batch has no
+ * interpretation, even if another item in it looks like a refusal. */
+function proofBatch(call: RetrievalCall, result: ToolResult, hits: Set<string>) {
+  const { tool, attempts } = call;
+  if (
+    (result.kind !== "document.batch" && result.kind !== "annotate.batch") ||
+    (tool === "annotate_many") !== (result.kind === "annotate.batch") ||
+    !Array.isArray(result.items) ||
+    result.items.length > MAX_BATCH_ITEMS
+  )
+    return;
+  // Only a paired direct recall can offer alternatives. Remember their IDs
+  // for subsequent attempts without treating a preview as a successful read.
+  if (result.kind === "document.batch" && result.unopened !== undefined) {
+    const leads = result.unopened;
+    if (
+      !call.includeLeads ||
+      !result.items.length ||
+      !Array.isArray(leads) ||
+      leads.length > MAX_UNOPENED_HITS ||
+      JSON.stringify(leads).length > MAX_UNOPENED_CHARACTERS
+    )
+      return;
+    for (const lead of leads) if (!rememberHit(hits, lead)) return;
+  }
+  if (!result.items.length) return tool === "knowledge_recall" ? "empty" : undefined;
+  let accepted = false;
+  for (const [index, item] of result.items.entries()) {
+    if (item?.kind === "error") {
+      const failedRead = tool === "fetch_many" && item.code === "not_found";
+      const refused =
+        tool === "annotate_many" &&
+        (item.code === "citation_read_required" || item.code === "document_not_found");
+      if ((!failedRead && !refused) || attempts?.length !== result.items.length || !attempts[index])
+        return;
+      continue;
+    }
+    if (item?.kind === "annotate.recorded" && result.kind === "annotate.batch") {
+      if (!item.documentId || item.documentId !== item.ref?.documentId) return;
+    } else if (item?.kind === "document" && result.kind === "document.batch") {
+      if (
+        typeof item.ref?.documentId !== "string" ||
+        !item.ref.documentId ||
+        item.ref.documentId !== item.document?.id
+      )
+        return;
+      if (tool === "knowledge_recall" && !rememberHit(hits, item.ref)) return;
+    } else return;
+    accepted = true;
+  }
+  if (!accepted) return "refused";
+  return result.kind === "annotate.batch" ? "cited" : "read";
+}
+
+/**
+ * One complete owner turn only. A miss suggests exploring a topic if
+ * another document arrives. It cannot establish that the answer was wrong.
+ * An explicit host refusal on a prior hit counts only without a successful
+ * citation or a parallel/later successful retrieval. No query, result text,
+ * error message, document id or agent-authored topic crosses this boundary.
+ */
+function turnRetrieval(
+  messages: readonly ChatMessage[],
+  start: number,
+  end: number,
+): RetrievalOutcome | undefined {
+  const last = messages[end - 1];
+  if (
+    last?.role !== "assistant" ||
+    !joinAssistantTextParts(last) ||
+    last.parts.some(
+      (p) =>
+        p.kind === "tool_use" || (p.kind === "text" && withoutTerminalMarker(p.text) !== p.text),
+    )
+  )
+    return;
+  const hits = new Set<string>();
+  const pending = new Map<string, RetrievalCall>();
+  const completed = new Set<string>();
+  let empty = false;
+  let found = false;
+  let cited = false;
+  let failedAt = -1;
+  let succeededAt = -1;
+  let paired = true;
+  for (let i = start + 1; i < end - 1; i++) {
+    const message = messages[i]!;
+    if (message.role === "assistant") {
+      for (const part of message.parts) {
+        if (part.kind !== "tool_use") continue;
+        if (
+          typeof part.toolCallId !== "string" ||
+          !part.toolCallId ||
+          pending.has(part.toolCallId) ||
+          completed.has(part.toolCallId)
+        )
+          return;
+        if (completed.size + pending.size >= MAX_RETRIEVAL_CALLS) return;
+        // Bind the requested mode to this call ID. A survey stays a search
+        // even when the caller also requested alternatives.
+        const recall =
+          part.tool === "knowledge_recall" && typeof part.args === "object" && part.args !== null
+            ? part.args
+            : undefined;
+        const survey = recall && "survey" in recall && recall.survey === true;
+        pending.set(part.toolCallId, {
+          tool: survey ? "search_documents" : part.tool,
+          issued: i,
+          attempts: attemptedHits(part.tool, part.args, hits, part.priorHitPositions),
+          includeLeads:
+            !!recall &&
+            "includeLeads" in recall &&
+            recall.includeLeads === true &&
+            (!("survey" in recall) || recall.survey === false),
+        });
+      }
+      continue;
+    }
+    for (const part of message.parts) {
+      if (part.kind !== "tool_result") continue;
+      if (
+        typeof part.toolCallId !== "string" ||
+        !part.toolCallId ||
+        completed.has(part.toolCallId) ||
+        completed.size >= MAX_RETRIEVAL_CALLS
+      )
+        return;
+      const call = pending.get(part.toolCallId);
+      const tool = call?.tool;
+      if (!call) paired = false;
+      pending.delete(part.toolCallId);
+      completed.add(part.toolCallId);
+      const result = part.result;
+      if (!result || typeof result !== "object" || !("kind" in result)) return;
+      if (result.kind === "error") return;
+      if (
+        (tool === "search_many" && result.kind !== "search.batch") ||
+        (tool === "search_documents" && result.kind !== "search.results")
+      )
+        return;
+      if (
+        tool === "knowledge_recall" ||
+        tool === "fetch_many" ||
+        tool === "annotate_many" ||
+        result.kind === "document.batch" ||
+        result.kind === "annotate.batch"
+      ) {
+        if (!call) return;
+        const outcome = proofBatch(call, result, hits);
+        if (!outcome) return;
+        if (outcome === "refused") failedAt = Math.max(failedAt, call.issued);
+        if (outcome === "cited") cited = true;
+        if (outcome === "empty") empty = true;
+        if (outcome === "read") {
+          if (tool === "knowledge_recall") found = true;
+          succeededAt = Math.max(succeededAt, call.issued);
+        }
+        continue;
+      }
+      if (result.kind === "annotate.recorded" || result.kind === "cite_record.recorded")
+        cited = true;
+      if (result.kind !== "search.results" && result.kind !== "search.batch") continue;
+      const items = result.kind === "search.batch" ? result.items : [result];
+      if (!Array.isArray(items) || !items.length || items.length > MAX_BATCH_ITEMS) return;
+      // Legacy standalone search results can still supply counts, never a
+      // proof gap. Only a matching host tool can establish a prior hit.
+      if (tool !== (result.kind === "search.batch" ? "search_many" : "search_documents"))
+        paired = false;
+      for (const item of items) {
+        if (item?.kind !== "search.results" || !Array.isArray(item.results)) return;
+        if (item.results.length > 0) {
+          found = true;
+          if (call && paired) {
+            if (item.results.length > MAX_SEARCH_RESULTS) return;
+            for (const hit of item.results) if (!rememberHit(hits, hit)) return;
+            succeededAt = Math.max(succeededAt, call.issued);
+          }
+        } else empty = true;
+      }
+    }
+  }
+  if (pending.size) return;
+  if (found && paired && !cited && failedAt > succeededAt) return "proof_gap";
+  if (found) return empty ? "mixed" : "found";
+  return empty ? "empty" : undefined;
 }
 
 /**
@@ -133,22 +395,18 @@ export function conversationItemId(conversationId: string, index: number): strin
  * instant the latest brief at or before the message was sent.
  */
 function messageInstant(record: ConversationRecord): (index: number) => string {
-  const sent =
-    record.origin?.kind === "daily_brief"
-      ? record.origin.briefs.filter(
-          (brief): brief is typeof brief & { sentAt: string } =>
-            brief.sentAt !== undefined && !Number.isNaN(Date.parse(brief.sentAt)),
-        )
-      : [];
+  const sent = allDailyBriefs(record)
+    .filter(
+      (brief): brief is typeof brief & { sentAt: string } =>
+        brief.sentAt !== undefined && !Number.isNaN(Date.parse(brief.sentAt)),
+    )
+    .sort((a, b) => a.messageIndex - b.messageIndex);
+  // renderConversation visits messages in ascending order. Walk even a
+  // multi-year history once, regardless of the number of stored briefs.
+  let at = record.createdAt;
+  let next = 0;
   return (index) => {
-    let at = record.createdAt;
-    let from = -1;
-    for (const brief of sent) {
-      if (brief.messageIndex <= index && brief.messageIndex > from) {
-        from = brief.messageIndex;
-        at = brief.sentAt;
-      }
-    }
+    while (next < sent.length && sent[next]!.messageIndex <= index) at = sent[next++]!.sentAt;
     return at;
   };
 }
@@ -171,24 +429,49 @@ function messageAuthorship(
   return { author: { name: USER_LABEL, isSelf: true }, flags: ["fromSelf"] };
 }
 
-function renderDialogue(
-  record: ConversationRecord,
-): Pick<RenderedConversation, "body" | "utterances" | "items"> {
+function renderDialogue(record: ConversationRecord): Omit<RenderedConversation, "citations"> {
   const title = record.title || "(untitled)";
   const out = new ItemizedText().append(`# ${title}`);
   const utterances: ConversationUtterance[] = [];
   const evidenceStart = conversationEvidenceStart(record);
   const instantOf = messageInstant(record);
+  const receipt =
+    record.origin || record.originUnrecognized || record.lastTurnFailure || record.terminalFailure
+      ? undefined
+      : completedOwnerTurn(record);
+  const feedback: Pick<RenderedConversation, "lastRetrieval" | "ownerTurnAt" | "priorRetrievals"> =
+    {};
+  let request = -1;
+  let utterance = -1;
   let firstUserStampApplied = false;
   for (const [index, msg] of record.messages.entries()) {
     const text = msg.role === "user" ? joinUserTextParts(msg) : joinAssistantTextParts(msg);
     if (!text.length) continue;
     let label: string;
     if (msg.role === "user") {
+      request = index;
+      utterance = utterances.length;
       const stamp = firstUserStampApplied ? "" : ` (${formatStamp(record.createdAt)})`;
       firstUserStampApplied = true;
       label = `**${USER_LABEL}**${stamp}:`;
-    } else label = `**${ASSISTANT_LABEL}**:`;
+    } else {
+      label = `**${ASSISTANT_LABEL}**:`;
+      if (receipt && request >= 0) {
+        const end = index + 1;
+        const previous = receipt.prior?.find((turn) => turn.end === end);
+        if (previous) {
+          const outcome = turnRetrieval(record.messages, request, end);
+          if (outcome)
+            (feedback.priorRetrievals ??= []).push({ utterance, at: previous.at, outcome });
+        } else if (end === record.messages.length) {
+          const outcome = turnRetrieval(record.messages, request, end);
+          if (outcome) {
+            feedback.lastRetrieval = outcome;
+            feedback.ownerTurnAt = receipt.at;
+          }
+        }
+      }
+    }
     out.append("\n\n");
     out.item(
       {
@@ -206,7 +489,7 @@ function renderDialogue(
     );
   }
   const { content, items } = out.finish();
-  return { body: content, utterances, items };
+  return { body: content, utterances, items, ...feedback };
 }
 
 function joinUserTextParts(msg: Extract<ChatMessage, { role: "user" }>): string {

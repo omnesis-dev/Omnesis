@@ -78,6 +78,61 @@ describe("writeGateFromScheduler", () => {
     cleanupDb(dbPath);
   });
 
+  test("an expired annotation read returns a typed conflict from the real writer", async () => {
+    const gate = writeGateFromScheduler(scheduler);
+    const check = { sources: ["absent-citation"], version: "obsolete" };
+    const patch = { claimText: "The pottery course moved.", check };
+    const refusal = { name: "KnowledgeStorageError", code: "revision_conflict" };
+    await expect(gate.updateDocAnnotation("former", patch, 1)).rejects.toMatchObject(refusal);
+    await expect(gate.revisePersonAnnotation("former", patch, 1)).rejects.toMatchObject(refusal);
+    await expect(
+      gate.createPersonAnnotation(
+        {
+          id: "fact",
+          personId: "demo",
+          claimType: "interest",
+          claimText: "Studies clay.",
+          evidenceDocId: "source",
+          evidenceQuote: "Studies clay.",
+          confidence: 0.8,
+          claimBasis: "quoted",
+          createdByRun: "run",
+        },
+        1,
+        { maxFacts: 4, maxCharacters: 512, expectedProfileFingerprint: "outdated" },
+      ),
+    ).rejects.toMatchObject(refusal);
+  }, 60_000);
+
+  test("the worker returns a recoverable conflict for a delayed timeline edit or a changed quote", async () => {
+    const gate = writeGateFromScheduler(scheduler);
+    const input = {
+      id: "annotation-clay",
+      intervalStartMs: 42,
+      intervalEndMs: 42,
+      precision: "instant" as const,
+      canonical: "1970-01-01T00:00:00.042Z",
+      sentence: "Ceramics course",
+      documentIds: [],
+      createdByRun: "run-clay",
+    };
+    const changed = { docId: "no-longer-present", quote: "Course begins.", sourceRevision: "old" };
+    const conflict = { name: "KnowledgeStorageError", code: "revision_conflict" };
+    await expect(
+      gate.createTemporalAnnotation({ ...input, evidence: [changed] }, 1),
+    ).rejects.toMatchObject(conflict);
+    const saved = await gate.createTemporalAnnotation(input, 1);
+    expect(saved.revision).toBe(1);
+    const update = { expectedRevision: 1, sentence: "Course moved" };
+    await expect(
+      gate.updateTemporalAnnotation(input.id, { ...update, evidence: [changed] }, 1),
+    ).rejects.toMatchObject(conflict);
+    expect(await gate.updateTemporalAnnotation(input.id, update, 1)).toBe(true);
+    await expect(gate.updateTemporalAnnotation(input.id, update, 1)).rejects.toMatchObject(
+      conflict,
+    );
+  }, 60_000);
+
   test("policy rename and deletion run through the registered writer operations", async () => {
     const gate = writeGateFromScheduler(scheduler);
     const familyId = randomUUID();

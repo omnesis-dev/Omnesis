@@ -18,10 +18,15 @@ import { z } from "zod";
 
 import { assertNever, isSelfQuoteAuthor, type ToolResult } from "@omnesis/core";
 
-import { captionQuoteOnly } from "./citation-reads.js";
+import {
+  MAX_CITATION_QUOTE_CHARS,
+  captionQuoteOnly,
+  matchDocumentQuote,
+  type CitationReadResolution,
+  type CitationReads,
+} from "./citation-reads.js";
 import type { ToolContext, ToolHandle } from "../backend.js";
-import type { CitationReadResolution, CitationReads } from "./citation-reads.js";
-import type { DocumentPort } from "./types.js";
+import type { DocumentPort, DocumentPortResult } from "./types.js";
 
 const QUOTE_DESCRIPTION =
   "Short excerpt from the document body that supports the cited fact. " +
@@ -36,7 +41,7 @@ export const annotateArgsSchema = z.object({
         "lookup_document_by_url, or trace_connections. Never pass a raw " +
         "run_sql row value; cite an addressable SQL row with cite_record.",
     ),
-  quote: z.string().min(1).max(1024).optional().describe(QUOTE_DESCRIPTION),
+  quote: z.string().min(1).max(MAX_CITATION_QUOTE_CHARS).optional().describe(QUOTE_DESCRIPTION),
   quoteAuthor: z
     .string()
     .min(1)
@@ -79,9 +84,16 @@ export interface AnnotateToolDeps {
   /** Whether Image Understanding is on, so a document can carry a `caption`; absent means off. */
   imageUnderstanding?: () => boolean;
   citationReads?: CitationReads;
+  checkOwnerQuotes?: () => boolean;
 }
 
-export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
+export function createAnnotateTool(
+  deps: AnnotateToolDeps,
+  onRecorded?: (
+    item: Extract<ToolResult, { kind: "annotate.recorded" }>,
+    snapshot: DocumentPortResult["readSnapshot"],
+  ) => void,
+): ToolHandle {
   return {
     name: "annotate",
     description:
@@ -96,7 +108,9 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
     get schema() {
       return annotateSchema(deps.imageUnderstanding);
     },
+    protectPendingCitations: deps.checkOwnerQuotes,
     summarize(args: unknown): string | undefined {
+      if (deps.checkOwnerQuotes?.()) return "1 citation";
       if (!args || typeof args !== "object") return undefined;
       const a = args as Record<string, unknown>;
       const id = typeof a.documentId === "string" ? a.documentId.slice(0, 24) : "";
@@ -115,7 +129,15 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
       }
       const args = parsed.data;
       try {
-        const fetched = await deps.port.fetch(args.documentId, { includeNeighbors: false });
+        // An opt-out while the fetch is pending must not relax quote checks
+        // or reintroduce a preview of the rest of the source.
+        const operator = ctx.caller?.kind === "operator";
+        const protectedAtStart = operator && deps.checkOwnerQuotes?.();
+        const focusedReferences = deps.citationReads?.focusedReferences(ctx);
+        const fetched = await deps.port.fetch(args.documentId, {
+          includeNeighbors: false,
+          ...(focusedReferences ? { focusedReferences } : {}),
+        });
         if (!fetched) {
           return {
             kind: "error",
@@ -128,32 +150,68 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
               "cite_record instead. No citation was recorded.",
           };
         }
-        const observed = deps.port.requiresCitationRead
-          ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
-              ok: false as const,
-              reason: "unread" as const,
-              full: false,
-            })
-          : {
-              ok: true as const,
-              quote:
-                args.quote && captionQuoteOnly(fetched.document, args.quote)
-                  ? undefined
-                  : args.quote,
-            };
-        if (!observed.ok) {
+        const needsRead =
+          ctx.requireCitationRead ||
+          deps.port.requiresCitationRead ||
+          ctx.priorRecallIds?.has(fetched.ref.documentId) ||
+          deps.citationReads?.requiresRead(ctx, fetched.ref.documentId) ||
+          // A turn that ended during the fetch lost its receipt, not its
+          // requirement to recheck the proof that started this citation.
+          focusedReferences?.(fetched.ref.documentId) !== undefined;
+        const ownerRecall = protectedAtStart || (operator && deps.checkOwnerQuotes?.());
+        const checkQuote = !!args.quote && ownerRecall;
+        const observed =
+          needsRead || checkQuote
+            ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
+                ok: false as const,
+                reason: "unread" as const,
+                full: false,
+              })
+            : {
+                ok: true as const,
+                quote:
+                  args.quote && captionQuoteOnly(fetched.document, args.quote)
+                    ? undefined
+                    : args.quote,
+              };
+        const direct = !needsRead && !observed.ok && observed.reason === "unread";
+        const checked =
+          direct && args.quote ? matchDocumentQuote(fetched.document, args.quote) : observed;
+        if (!checked.ok) {
           return {
             kind: "error",
             code: "citation_read_required",
-            message: citationRecovery(observed),
+            message: direct
+              ? "No citation recorded. The quote cannot be confirmed in the current document. Read the source with fetch_many and copy an exact passage."
+              : citationRecovery(checked),
           };
         }
-        const quoteAuthor = observed.quote ? args.quoteAuthor : undefined;
-        return {
-          kind: "annotate.recorded",
+        // A short clarification can cite a safe span of a document containing
+        // several private values. Never attach its unrelated preview to the
+        // citation card, even in the first child event. Keep search hits intact.
+        const ref: DocumentPortResult["ref"] =
+          "bodyOnly" in checked && checked.bodyOnly
+            ? {
+                documentId: fetched.ref.documentId,
+                sourceId: fetched.ref.sourceId,
+                sourceType: fetched.ref.sourceType,
+              }
+            : { ...fetched.ref };
+        if (ownerRecall) {
+          // Connections can expose other records or tasks. They belong to
+          // the read, outside the authority of this one citation.
+          delete ref.snippet;
+          delete ref.imageDescription;
+          delete ref.openLoops;
+          delete ref.annotations;
+          delete ref.temporalAnnotations;
+        }
+        const quoteAuthor = checked.quote ? args.quoteAuthor : undefined;
+        const item = {
+          kind: "annotate.recorded" as const,
           documentId: fetched.ref.documentId,
-          ref: fetched.ref,
-          quote: observed.quote,
+          ref,
+          quote: checked.quote,
           quoteAuthor,
           // Resolve the agent's "You" convention to a boolean here so the
           // wire carries the orientation hint and renderers never re-derive
@@ -161,6 +219,8 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
           quoteIsSelf: isSelfQuoteAuthor(quoteAuthor) ? true : undefined,
           note: args.note,
         };
+        onRecorded?.(item, fetched.readSnapshot);
+        return item;
       } catch {
         return {
           kind: "error",

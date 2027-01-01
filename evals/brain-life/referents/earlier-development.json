@@ -1,0 +1,1285 @@
+[
+  {
+    "id": "archive-a4918020569c",
+    "lang": "ja",
+    "question": "私が借りたロッカーは何番だった？",
+    "pages": [
+      {
+        "title": "春の陶芸教室",
+        "facts": ["2024年4月に駅前の陶芸教室に通い始めた。", "陶芸教室では12番のロッカーを借りた。"]
+      },
+      {
+        "title": "秋の水泳教室",
+        "facts": [
+          "2024年9月から市民プールで泳ぎを習った。",
+          "プールで借りたロッカーは21番だった。",
+          "プールの回数券は水着の袋に入れていた。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-165dfe4632ff",
+    "lang": "ja",
+    "question": "山小屋で使ったランプの電池は何本必要だった？",
+    "pages": [
+      {
+        "title": "登山の準備",
+        "facts": [
+          "2024年8月の登山には予備の電池を6本持っていった。",
+          "頭に付けるライトは単四電池を3本使う。"
+        ]
+      },
+      {
+        "title": "山小屋の夜",
+        "facts": [
+          "山小屋では食卓にランプを置いた。",
+          "山小屋で使ったランプは兄から借りた。",
+          "山小屋では寝る前にランプの明るさを一段下げた。",
+          "山小屋のランプを点けるには単三電池が4本必要だった。"
+        ]
+      },
+      {
+        "title": "帰宅後の片付け",
+        "facts": ["借りたランプは9月に兄に返した。", "予備の電池は玄関の引き出しにしまった。"]
+      }
+    ],
+    "expected": [1, 3],
+    "answer": "4本"
+  },
+  {
+    "id": "archive-139aa021febc",
+    "lang": "fr",
+    "question": "Où ai-je retrouvé le carnet que je croyais avoir perdu au refuge ?",
+    "pages": [
+      {
+        "title": "Nuit au refuge",
+        "facts": [
+          "En septembre 2024, j’ai dormi au refuge du Col des Lucioles.",
+          "Au départ du refuge, je pensais y avoir oublié mon carnet de croquis."
+        ]
+      },
+      {
+        "title": "Objets trouvés",
+        "facts": [
+          "La gardienne du refuge a trouvé un carnet de comptes sous un lit.",
+          "Le carnet de comptes retrouvé au refuge appartenait au cuisinier."
+        ]
+      },
+      {
+        "title": "Matériel de dessin",
+        "facts": [
+          "J’avais emporté deux crayons au refuge en septembre 2024.",
+          "Je gardais une gomme dans la poche du carnet de croquis."
+        ]
+      },
+      {
+        "title": "Retour de randonnée",
+        "facts": [
+          "J’ai retrouvé mon bonnet dans une chaussure en vidant mon sac.",
+          "Le carnet de croquis que je croyais perdu au refuge était dans la doublure de mon sac."
+        ]
+      }
+    ],
+    "expected": [3, 1],
+    "answer": "dans la doublure de mon sac"
+  },
+  {
+    "id": "archive-5a1e01151a01",
+    "lang": "hi",
+    "question": "मेरे मिट्टी के घोड़े को किसने रंगा था?",
+    "pages": [
+      {
+        "title": "मिट्टी के खिलौने",
+        "facts": [
+          "मार्च २०२४ में मैंने मिट्टी का एक घोड़ा बनाया था।",
+          "मेरे मिट्टी के घोड़े पर नीले रंग की धारियाँ थीं।"
+        ]
+      },
+      {
+        "title": "रंगों का डिब्बा",
+        "facts": [
+          "मेरी बहन ने अपने मिट्टी के हाथी पर हरी बूँदें बनाई थीं।",
+          "घोड़े के लिए नीला रंग मेरे भाई ने खरीदा था।"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-030ed1bb76a4",
+    "lang": "ja",
+    "question": "手織りのマフラーに使った毛糸はどこの国のもの？",
+    "pages": [
+      {
+        "title": "冬の織物",
+        "facts": [
+          "2023年12月にえんじ色の毛糸でマフラーを織った。",
+          "マフラー用の毛糸は商店街の手芸店で買った。",
+          "手織りのマフラーは妹に贈った。"
+        ]
+      },
+      {
+        "title": "編み物の材料",
+        "facts": [
+          "手袋にはフィンランド産の毛糸を使った。",
+          "帽子用の毛糸は手芸店でマフラー用の毛糸と一緒に買った。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-21bd6d3a2c8c",
+    "lang": "hi",
+    "question": "बारिश में भीगने के बाद डायरी के पन्ने सूखने में कितना वक्त लगा था?",
+    "pages": [
+      {
+        "title": "पहाड़ी सफ़र",
+        "facts": [
+          "जुलाई २०२३ में पहाड़ पर चढ़ते समय मेरी डायरी बारिश में भीग गई थी।",
+          "मैंने डायरी के भीगे पन्नों के बीच अख़बार रखा था।",
+          "डायरी के पन्ने पूरी तरह सूखने में दो दिन लगे थे।"
+        ]
+      },
+      {
+        "title": "गीला सामान",
+        "facts": ["मेरे जूते सूखने में तीन दिन लगे थे।", "मैंने भीगा नक्शा रात भर पंखे के नीचे रखा था।"]
+      },
+      {
+        "title": "नई डायरी",
+        "facts": [
+          "अगस्त २०२३ में मैंने जलरोधी कवर वाली डायरी खरीदी थी।",
+          "नई डायरी में मैंने पहाड़ का नक्शा बनाया था।"
+        ]
+      }
+    ],
+    "expected": [0, 2],
+    "answer": "दो दिन"
+  },
+  {
+    "id": "archive-3b788e6578c2",
+    "lang": "fr",
+    "question": "Quelle était la référence de la courroie du petit tour à bois ?",
+    "pages": [
+      {
+        "title": "Coin menuiserie",
+        "facts": [
+          "J’ai installé le petit tour à bois près de la fenêtre en janvier 2024.",
+          "La courroie du grand tour porte la référence CT-64."
+        ]
+      },
+      {
+        "title": "Pièces de rechange",
+        "facts": [
+          "J’ai commandé une courroie pour le petit tour à bois en février 2024.",
+          "La scie à ruban utilise le modèle CT-45.",
+          "La courroie du petit tour à bois porte la référence CT-46."
+        ]
+      },
+      {
+        "title": "Montage du tour",
+        "facts": [
+          "J’ai changé la courroie du petit tour en mars 2024.",
+          "J’ai rangé la clé de réglage dans le tiroir 46."
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "CT-46"
+  },
+  {
+    "id": "archive-55140dae2a01",
+    "lang": "fr",
+    "question": "À quelle heure passait le bac que j’ai pris ?",
+    "pages": [
+      {
+        "title": "Week-end au marais",
+        "facts": [
+          "En mai 2023, j’ai traversé le marais sur le bac de 9 h 15.",
+          "J’ai fait le retour du marais à vélo."
+        ]
+      },
+      {
+        "title": "Stage sur l’île",
+        "facts": [
+          "En juin 2024, j’ai pris le bac de 11 h 40 pour rejoindre le stage sur l’île.",
+          "J’ai laissé mon vélo sur le quai avant le stage."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-e6634657f5af",
+    "lang": "ru",
+    "question": "По какому билету я выиграл набор резцов?",
+    "pages": [
+      {
+        "title": "Праздник ремёсел",
+        "facts": [
+          "В мае 2024 года я побывал на празднике ремёсел.",
+          "Моё место на мастер-классе по резьбе было под номером 48."
+        ]
+      },
+      {
+        "title": "Лотерея на площади",
+        "facts": [
+          "На празднике ремёсел я купил три лотерейных билета.",
+          "По билету № 084 мне достался альбом для эскизов."
+        ]
+      },
+      {
+        "title": "Призы из мастерской",
+        "facts": [
+          "Набор резцов я выиграл по билету № 048.",
+          "Я подарил один из выигранных резцов брату."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "048"
+  },
+  {
+    "id": "archive-2eaa72674246",
+    "lang": "fr",
+    "question": "Combien de temps ai-je laissé sécher les bols avant la première cuisson ?",
+    "pages": [
+      {
+        "title": "Bols en grès",
+        "facts": [
+          "En avril 2024, j’ai laissé sécher les bols en grès neuf jours avant la première cuisson.",
+          "La première cuisson des bols a duré huit heures.",
+          "Un seul bol s’est fendu dans le four."
+        ]
+      },
+      {
+        "title": "Atelier du mercredi",
+        "facts": [
+          "En avril 2024, j’ai laissé sécher les tasses pendant cinq jours.",
+          "J’ai émaillé les bols un mercredi soir."
+        ]
+      },
+      {
+        "title": "Étagères de séchage",
+        "facts": [
+          "En mars 2024, j’ai monté deux étagères dans l’atelier.",
+          "J’ai réservé la tablette du haut aux bols."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "neuf jours"
+  },
+  {
+    "id": "archive-0f54dac496ef",
+    "lang": "ru",
+    "question": "Какого цвета был чехол от моего складного каяка?",
+    "pages": [
+      {
+        "title": "Складной каяк",
+        "facts": [
+          "В июне 2024 года у меня появился складной каяк с красной палубой.",
+          "Чехол от складного каяка сшит из плотной парусины."
+        ]
+      },
+      {
+        "title": "Снаряжение для сплава",
+        "facts": [
+          "Моё весло лежало в оранжевом чехле.",
+          "В июле 2024 года мы взяли в поход складной каяк.",
+          "В гермомешке я держу запасные перчатки."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-99d75c2aea45",
+    "lang": "es",
+    "question": "¿Qué puse al final en vez de nueces en el pan del concurso?",
+    "pages": [
+      {
+        "title": "Pan de concurso",
+        "facts": [
+          "En noviembre de 2023 ensayé un pan con nueces para el concurso del barrio.",
+          "Descarté las avellanas tras la segunda prueba.",
+          "En el pan que presenté al concurso sustituí las nueces por pipas de calabaza."
+        ]
+      },
+      {
+        "title": "Merienda del jurado",
+        "facts": [
+          "Hice unas galletas con almendras para la merienda del concurso.",
+          "El jurado probó mi pan antes de la merienda."
+        ]
+      },
+      {
+        "title": "Compras a granel",
+        "facts": [
+          "En octubre de 2023 compré nueces para el pan de casa.",
+          "Guardé las pipas de girasol en un bote de cristal."
+        ]
+      }
+    ],
+    "expected": [0, 2],
+    "answer": "pipas de calabaza"
+  },
+  {
+    "id": "archive-a6b4328c0419",
+    "lang": "zh",
+    "question": "我的摊位是几号？",
+    "pages": [
+      {
+        "title": "春季花市",
+        "facts": ["2024年3月我在春季花市卖过多肉植物。", "我在花市分到的是16号摊位。"]
+      },
+      {
+        "title": "秋季旧物集市",
+        "facts": [
+          "2024年10月我去旧物集市摆摊卖唱片。",
+          "我在旧物集市的摊位是61号。",
+          "我和隔壁摊主换了一本画册。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-d488884030e2",
+    "lang": "ar",
+    "question": "أي رقم كان على الصندوق الذي وصلت فيه قطع الفسيفساء الزرقاء؟",
+    "pages": [
+      {
+        "title": "مشروع الفناء",
+        "facts": ["رسمت مخطط فسيفساء الفناء في أغسطس 2024.", "اخترت قطعًا زرقاء لإطار الفسيفساء."]
+      },
+      {
+        "title": "شحنة سبتمبر",
+        "facts": [
+          "وصلت قطع الفسيفساء البيضاء في الصندوق رقم ١٣.",
+          "كان الصندوق رقم ٣٧ مخصصًا لأدوات القص.",
+          "وصلت قطع الفسيفساء الزرقاء في الصندوق رقم ٣١."
+        ]
+      },
+      {
+        "title": "فرز القطع",
+        "facts": [
+          "وضعت القطع الزرقاء في الدرج رقم ١٣ بعد فرزها.",
+          "في سبتمبر 2024 أعدت صندوق الأدوات الفارغ."
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "٣١"
+  },
+  {
+    "id": "archive-04db0372efb3",
+    "lang": "hi",
+    "question": "दादी की पुरानी सिलाई मशीन अब घर में कहाँ रखी है?",
+    "pages": [
+      {
+        "title": "घर की सफ़ाई",
+        "facts": [
+          "अप्रैल २०२४ में हमने दादी की पुरानी सिलाई मशीन अटारी से उतारी थी।",
+          "दादी की संदूकची अब भी अटारी में है।"
+        ]
+      },
+      {
+        "title": "सिलाई का सामान",
+        "facts": ["मेरी अपनी सिलाई मशीन खिड़की के पास रखी है।", "दादी के धागों का डिब्बा मेरी मेज़ पर है।"]
+      },
+      {
+        "title": "नीचे का कमरा",
+        "facts": [
+          "मई २०२४ से दादी की पुरानी सिलाई मशीन सीढ़ियों के नीचे रखी है।",
+          "मई में हमने सीढ़ियों के पास एक बल्ब भी लगाया था।"
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "सीढ़ियों के नीचे"
+  },
+  {
+    "id": "archive-ae292d243056",
+    "lang": "en",
+    "question": "What size brass rings did I buy for the puppet curtain?",
+    "pages": [
+      {
+        "title": "Puppet booth",
+        "facts": [
+          "I built a folding puppet booth in July 2023.",
+          "The curtain rod on the booth is 8 mm thick."
+        ]
+      },
+      {
+        "title": "Haberdashery haul",
+        "facts": [
+          "I bought 20 mm wooden rings for the toy sail in August 2023.",
+          "I got 12 mm brass rings for the puppet theatre drape.",
+          "The puppet curtain took ten rings."
+        ]
+      },
+      {
+        "title": "Window repairs",
+        "facts": [
+          "I replaced the brass catches on the attic windows in September 2023.",
+          "The window curtains hang on 25 mm rings."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "12 mm"
+  },
+  {
+    "id": "archive-61b6060e34e2",
+    "lang": "ru",
+    "question": "На какое число перенесли репетицию?",
+    "pages": [
+      {
+        "title": "Кукольный спектакль",
+        "facts": [
+          "В марте 2024 года я озвучивал лису в кукольном спектакле.",
+          "Репетицию спектакля перенесли на 14 марта 2024 года."
+        ]
+      },
+      {
+        "title": "Весенний хор",
+        "facts": [
+          "В марте 2024 года наш хор готовился к концерту.",
+          "Репетицию хора перенесли на 16 марта 2024 года.",
+          "На концерт хора я пригласил дедушку."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-16e759335afe",
+    "lang": "es",
+    "question": "¿Cuál era el número de mi parcela en el huerto de la vía?",
+    "pages": [
+      {
+        "title": "Huerto del estanque",
+        "facts": [
+          "En 2023 cultivé tomates en la parcela 72 del huerto del estanque.",
+          "Devolví la llave del huerto del estanque en enero de 2024."
+        ]
+      },
+      {
+        "title": "Huerto de la vía",
+        "facts": [
+          "En febrero de 2024 me asignaron la parcela 27 en el huerto junto a la vía.",
+          "Mi taquilla en el huerto de la vía era la 17.",
+          "En la parcela junto a la vía sembré habas."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "27"
+  },
+  {
+    "id": "archive-335dbe082065",
+    "lang": "ja",
+    "question": "修理に出した柱時計の伝票番号は？",
+    "pages": [
+      {
+        "title": "時計の修理",
+        "facts": [
+          "2024年3月に居間の柱時計を修理に出した。",
+          "腕時計の修理伝票にはR-280と書いてあった。"
+        ]
+      },
+      {
+        "title": "伝票の控え",
+        "facts": [
+          "柱時計の修理伝票の番号はR-208だった。",
+          "柱時計の型番はK-208だった。",
+          "修理の伝票は青い封筒にまとめた。"
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "R-208"
+  },
+  {
+    "id": "archive-0315710ad479",
+    "lang": "zh",
+    "question": "我在旧书摊买的那本星图是谁画的？",
+    "pages": [
+      {
+        "title": "周末淘书",
+        "facts": [
+          "2024年5月我在旧书摊买了一本手绘星图。",
+          "那本星图的封面上印着一只白鲸。",
+          "旧书摊的老板送了我一张书签。"
+        ]
+      },
+      {
+        "title": "观星笔记",
+        "facts": ["我弟弟画了笔记本里的月相图。", "2024年6月我照着旧星图找到了北斗七星。"]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-851fc6f18844",
+    "lang": "ja",
+    "question": "祖母の浴衣をほどいて何に仕立て直したっけ？",
+    "pages": [
+      {
+        "title": "浴衣のリメイク",
+        "facts": [
+          "2023年の夏、祖母の浴衣をほどいて日傘に仕立て直した。",
+          "祖母の浴衣には朝顔の柄が入っていた。"
+        ]
+      },
+      {
+        "title": "布小物",
+        "facts": [
+          "自分の古い浴衣から巾着を二つ作った。",
+          "2023年の秋に母の帯を手提げ袋に作り替えた。"
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "日傘"
+  },
+  {
+    "id": "archive-9f6ab0e2e2b8",
+    "lang": "ar",
+    "question": "أين تركت مفتاح صندوق أدوات الحديقة قبل السفر؟",
+    "pages": [
+      {
+        "title": "الاستعداد للسفر",
+        "facts": [
+          "في مايو 2024 اتفقت مع أختي على أن تسقي الحديقة في غيابي.",
+          "قبل السفر وضعت مفتاح صندوق أدوات الحديقة تحت أصيص الريحان.",
+          "تركت مفتاح البوابة مع جارتي."
+        ]
+      },
+      {
+        "title": "ترتيب الحديقة",
+        "facts": [
+          "نقلت صندوق الأدوات إلى جانب شجرة التين في أبريل 2024.",
+          "وضعت أصيص النعناع قرب البوابة."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "تحت أصيص الريحان"
+  },
+  {
+    "id": "archive-e6aa74bd1333",
+    "lang": "hi",
+    "question": "मैंने वापसी की ट्रेन कितने बजे पकड़ी थी?",
+    "pages": [
+      {
+        "title": "झील की सैर",
+        "facts": [
+          "फ़रवरी २०२४ में मैं झील देखने गया था।",
+          "झील की सैर से वापसी के लिए मैंने सुबह साढ़े नौ बजे की ट्रेन पकड़ी थी।"
+        ]
+      },
+      {
+        "title": "किले की सैर",
+        "facts": [
+          "मार्च २०२४ में मैंने पहाड़ी किला देखा था।",
+          "किले की सैर के बाद मैंने शाम पाँच बजे की वापसी की ट्रेन पकड़ी थी।",
+          "किले की तस्वीरें मैंने ट्रेन में ही छाँट ली थीं।"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-8c2fbbebeb94",
+    "lang": "en",
+    "question": "What time did the lantern walk set off?",
+    "pages": [
+      {
+        "title": "Orchard camp",
+        "facts": [
+          "Our April 2024 camp ended with a lantern walk.",
+          "The orchard lantern walk set off at 7 pm.",
+          "I carried a paper owl on the walk."
+        ]
+      },
+      {
+        "title": "Island weekend",
+        "facts": [
+          "I helped lead a lantern walk on the island in October 2024.",
+          "The island lantern walk started at 8:30 pm.",
+          "The last ferry back left at ten."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-82296e28a852",
+    "lang": "ar",
+    "question": "ما اسم القصة التي قرأتها للأطفال في الحافلة؟",
+    "pages": [
+      {
+        "title": "رحلة المكتبة",
+        "facts": [
+          "في يونيو 2024 رافقت الأطفال في رحلة إلى المكتبة.",
+          "قرأت للأطفال في الحافلة قصة عن سلحفاة تحمل مصباحًا.",
+          "استغرقت قراءة القصة في الحافلة عشر دقائق."
+        ]
+      },
+      {
+        "title": "ساعة الحكايات",
+        "facts": [
+          "قرأت للأطفال داخل المكتبة قصة «السلم الذي يعطس».",
+          "أعارني أمين المكتبة كتابًا عن السلاحف بعد اللقاء."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-0925c78d45c4",
+    "lang": "ja",
+    "question": "庭の巣箱で初めてひなが顔を出したのはいつ？",
+    "pages": [
+      {
+        "title": "巣箱作り",
+        "facts": ["2024年2月に父と庭の梅の木に巣箱を取り付けた。", "巣箱の入り口は東向きにした。"]
+      },
+      {
+        "title": "公園の観察会",
+        "facts": [
+          "2024年5月12日に公園の巣箱からひなが顔を出すのを見た。",
+          "観察会では双眼鏡を借りた。"
+        ]
+      },
+      {
+        "title": "庭の観察日記",
+        "facts": [
+          "庭の巣箱から初めて鳴き声が聞こえたのは2024年5月9日だった。",
+          "庭の巣箱からひなが初めて顔を出したのは2024年5月18日だった。",
+          "5月22日に庭のひなが巣立った。"
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "2024年5月18日"
+  },
+  {
+    "id": "archive-0a8d9511e075",
+    "lang": "fr",
+    "question": "Quel tissu ai-je choisi pour doubler la housse du violoncelle ?",
+    "pages": [
+      {
+        "title": "Housse de voyage",
+        "facts": [
+          "En mars 2024, j’ai découpé la toile extérieure de ma housse de violoncelle.",
+          "J’ai renforcé le fond de la housse avec du feutre."
+        ]
+      },
+      {
+        "title": "Chutes de tissu",
+        "facts": [
+          "J’ai doublé ma trousse à archets de satin gris.",
+          "Pour l’intérieur de la housse du violoncelle, j’ai choisi de la flanelle.",
+          "En avril 2024, j’ai donné le reste du satin à ma tante."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "flanelle"
+  },
+  {
+    "id": "archive-7cbaec4ee60e",
+    "lang": "zh",
+    "question": "我第一次独自划船过湖用了多久？",
+    "pages": [
+      {
+        "title": "夏天的渡湖记录",
+        "facts": [
+          "2024年7月我第一次独自划船横渡了湖。",
+          "我头一回独自划船过湖花了四十六分钟。",
+          "第二次我一个人划到对岸只用了三十九分钟。"
+        ]
+      },
+      {
+        "title": "春季练习",
+        "facts": ["2024年4月我和表姐一起划船过湖用了半小时。", "春天练习时我们租的是双人船。"]
+      },
+      {
+        "title": "沿湖骑行",
+        "facts": ["2024年8月我第一次独自骑车绕湖。", "骑车绕湖一圈用了两个小时。"]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "四十六分钟"
+  },
+  {
+    "id": "archive-bb14119e795b",
+    "lang": "es",
+    "question": "¿En qué parada me bajé para llegar al taller de encuadernación?",
+    "pages": [
+      {
+        "title": "Clases de primavera",
+        "facts": [
+          "Me apunté al taller de encuadernación en marzo de 2024.",
+          "El taller de grabado se impartía en el mismo edificio."
+        ]
+      },
+      {
+        "title": "Ruta en bici",
+        "facts": [
+          "En abril de 2024 dejé la bici junto a la parada del Molino de Tiza.",
+          "Desde el Molino de Tiza caminé hasta el taller de grabado."
+        ]
+      },
+      {
+        "title": "Primer día de encuadernación",
+        "facts": [
+          "Para ir a encuadernación tomé el autobús 37.",
+          "Me bajé en Los Tres Dedales para ir al taller de encuadernación.",
+          "Al salir del taller de encuadernación cogí el autobús en la plaza del Hilo."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "Los Tres Dedales"
+  },
+  {
+    "id": "archive-17d89c22047a",
+    "lang": "es",
+    "question": "¿Cuánto pesaba mi cometa de tela?",
+    "pages": [
+      {
+        "title": "Cometas de verano",
+        "facts": [
+          "En junio de 2024 cosí una cometa de tela con forma de pez.",
+          "La cola de mi cometa de tela medía dos metros.",
+          "Mi cometa de papel pesaba 85 gramos."
+        ]
+      },
+      {
+        "title": "Maleta de la costa",
+        "facts": [
+          "La bolsa con las dos cometas pesaba 650 gramos.",
+          "En julio de 2024 llevé la cometa de tela a la costa."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-77c1277a6715",
+    "lang": "zh",
+    "question": "做桂花糕那回，我最后用什么代替了蜂蜜？",
+    "pages": [
+      {
+        "title": "秋天的点心",
+        "facts": ["2023年10月我第一次做桂花糕。", "桂花糕的原方里写的是蜂蜜。"]
+      },
+      {
+        "title": "厨房试做",
+        "facts": ["我试过在红豆糕里用红糖代替蜂蜜。", "我觉得白糖做的那小块桂花糕太甜了。"]
+      },
+      {
+        "title": "定下来的配方",
+        "facts": [
+          "那次做桂花糕，我最后选了麦芽糖来代替蜂蜜。",
+          "我把桂花糕的配方抄在了蓝色卡片上。"
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "麦芽糖"
+  },
+  {
+    "id": "archive-d89d2db95871",
+    "lang": "ar",
+    "question": "متى سمعت صوت البومة لأول مرة من شرفة البيت؟",
+    "pages": [
+      {
+        "title": "جولة ليلية",
+        "facts": [
+          "في مساء 4 نوفمبر 2023 سمعت بومة قرب الساقية.",
+          "سجلت صوت الماء في جولتي قرب الساقية."
+        ]
+      },
+      {
+        "title": "أصوات الشرفة",
+        "facts": [
+          "سمعت بومة من شرفة بيتي لأول مرة ليلة 12 نوفمبر 2023.",
+          "نجحت في تسجيل صوت البومة من الشرفة ليلة 15 نوفمبر 2023.",
+          "وضعت المسجل فوق سور الشرفة."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "ليلة 12 نوفمبر 2023"
+  },
+  {
+    "id": "archive-9fdfb211da28",
+    "lang": "hi",
+    "question": "पतंग बनाने की कक्षा के लिए मैंने कौन सा कमरा बुक किया था?",
+    "pages": [
+      {
+        "title": "गर्मी की कक्षाएँ",
+        "facts": [
+          "जून २०२४ में मैंने बच्चों को पतंग बनाना सिखाया था।",
+          "कागज़ की नाव बनाने की कक्षा कमरे नंबर ४२ में हुई थी।"
+        ]
+      },
+      {
+        "title": "भवन की बुकिंग",
+        "facts": [
+          "मैंने पतंगों की प्रदर्शनी के लिए बड़ा हॉल बुक किया था।",
+          "पतंग बनाने की कक्षा के लिए मैंने कमरा २४ बुक किया था।",
+          "पतंग की कक्षा के लिए मुझे चाबी चौकीदार से मिली थी।"
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "कमरा २४"
+  },
+  {
+    "id": "archive-a5a5a800085d",
+    "lang": "en",
+    "question": "Which test tile came out of the kiln the blue I wanted?",
+    "pages": [
+      {
+        "title": "Spring glaze trials",
+        "facts": [
+          "Sample B-12 went into the kiln bright blue in April 2024.",
+          "Tile B-17 was the only one that fired to the deep blue I was after.",
+          "I kept the cracked B-19 tile for mixing paint."
+        ]
+      },
+      {
+        "title": "Studio drawers",
+        "facts": [
+          "My blue pigment is in drawer B-71.",
+          "I moved the test tiles into the shallow drawer in May 2024."
+        ]
+      },
+      {
+        "title": "Kiln repairs",
+        "facts": [
+          "The studio kiln got a new switch in March 2024.",
+          "The blue indicator light failed in June 2024."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "B-17"
+  },
+  {
+    "id": "archive-7a3e4b7ec040",
+    "lang": "zh",
+    "question": "我后来把给外婆录的那盘磁带放哪儿了？",
+    "pages": [
+      {
+        "title": "家里的老磁带",
+        "facts": ["2023年冬天我给外婆录了一盘童谣。", "外婆年轻时录的戏曲磁带一直放在抽屉里。"]
+      },
+      {
+        "title": "书房整理",
+        "facts": [
+          "2024年3月我把旧录音机收进了书柜。",
+          "空白磁带都放进了鞋盒。",
+          "我把给外婆录的那盘童谣收在了饼干铁盒里。"
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "饼干铁盒里"
+  },
+  {
+    "id": "archive-c4844942718e",
+    "lang": "ru",
+    "question": "Где мы в итоге поставили стол для проявки снимков?",
+    "pages": [
+      {
+        "title": "Планы фотолаборатории",
+        "facts": [
+          "В феврале 2024 года мы хотели оборудовать фотолабораторию в ванной.",
+          "Для проявки снимков мы купили складной стол."
+        ]
+      },
+      {
+        "title": "Домашняя фотолаборатория",
+        "facts": [
+          "В марте 2024 года мы повесили плотную штору в коридоре.",
+          "Фотоувеличитель мы поставили на тумбу у двери.",
+          "Стол для проявки фотографий мы в итоге установили в кладовке под лестницей."
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "в кладовке под лестницей"
+  },
+  {
+    "id": "archive-5a58a632ca2c",
+    "lang": "ar",
+    "question": "كم مترًا من القماش احتجت لشراع القارب الصغير؟",
+    "pages": [
+      {
+        "title": "قارب البحيرة",
+        "facts": ["في ربيع 2023 صنعت قاربًا صغيرًا مع أخي.", "كان طول صاري القارب مترين."]
+      },
+      {
+        "title": "مشتريات السوق",
+        "facts": [
+          "اشتريت خمسة أمتار من القماش الأبيض في مارس 2023.",
+          "اشتريت أربعة أمتار من الحبل لرفع الشراع."
+        ]
+      },
+      {
+        "title": "غطاء القارب",
+        "facts": [
+          "صنعت غطاء القارب من قماش مقاوم للماء.",
+          "احتجت إلى مترين ونصف من القماش لغطاء القارب."
+        ]
+      },
+      {
+        "title": "خياطة الشراع",
+        "facts": [
+          "استعرت ماكينة خياطة من خالتي في أبريل 2023.",
+          "استهلك شراع القارب الصغير ثلاثة أمتار ونصف من القماش.",
+          "صنعت من بقايا القماش كيسًا للحبال."
+        ]
+      }
+    ],
+    "expected": [3, 1],
+    "answer": "ثلاثة أمتار ونصف"
+  },
+  {
+    "id": "archive-d64eba39de95",
+    "lang": "es",
+    "question": "¿Dónde recogí el dorsal?",
+    "pages": [
+      {
+        "title": "Carrera del viaducto",
+        "facts": [
+          "En mayo de 2024 participé en la carrera del viaducto.",
+          "Recogí mi dorsal para la carrera del viaducto en el polideportivo."
+        ]
+      },
+      {
+        "title": "Travesía a nado",
+        "facts": [
+          "En agosto de 2024 terminé la travesía a nado del embalse.",
+          "Recogí el dorsal de la travesía en el puesto del embarcadero."
+        ]
+      },
+      {
+        "title": "Recuerdos de deporte",
+        "facts": [
+          "Guardé los dos dorsales de 2024 en una carpeta verde.",
+          "Enmarqué la foto de la llegada al viaducto."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-d191115986f7",
+    "lang": "ru",
+    "question": "Сколько банок вишнёвого варенья у нас получилось со второго раза?",
+    "pages": [
+      {
+        "title": "Июльские заготовки",
+        "facts": [
+          "В июле 2023 года из первой партии вишни вышло пять банок варенья.",
+          "Во второй раз мы сварили восемь банок вишнёвого варенья.",
+          "Две банки вишнёвого варенья мы отдали соседям."
+        ]
+      },
+      {
+        "title": "Сливовое варенье",
+        "facts": [
+          "В августе 2023 года мы сварили шесть банок сливового варенья.",
+          "Вторая партия сливового варенья заняла девять банок."
+        ]
+      },
+      {
+        "title": "Полки в погребе",
+        "facts": [
+          "На нижней полке у нас стоят банки с вишнёвым компотом.",
+          "В сентябре 2023 года мы добавили в погреб ещё одну полку."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "восемь"
+  },
+  {
+    "id": "archive-13620ee759f0",
+    "lang": "en",
+    "question": "How much did the night coach ticket cost?",
+    "pages": [
+      {
+        "title": "Trip to the dunes",
+        "facts": [
+          "I booked the overnight coach to the dunes in August 2023.",
+          "My seat on the night coach was 14C.",
+          "The shuttle from the dunes to camp cost £6."
+        ]
+      },
+      {
+        "title": "Autumn travel",
+        "facts": [
+          "I paid £32 for a daytime coach to the marshes in October 2023.",
+          "I kept my night coach ticket in the travel journal."
+        ]
+      },
+      {
+        "title": "Dune camp",
+        "facts": [
+          "Our pitch at the dunes cost £18 for two nights.",
+          "I borrowed my aunt's tent for the dune trip."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-0755e626c4cc",
+    "lang": "ru",
+    "question": "Чем я пометил тропу к роднику, чтобы не сбиваться в тумане?",
+    "pages": [
+      {
+        "title": "Лагерь у скал",
+        "facts": [
+          "В сентябре 2024 года я разбил лагерь у скал.",
+          "У самого родника я сложил пирамидку из камней.",
+          "Утром из лагеря не было видно родника.",
+          "Чтобы не сбиться в тумане, я развесил вдоль тропы к роднику белые ленты."
+        ]
+      },
+      {
+        "title": "Путь к перевалу",
+        "facts": [
+          "Поворот к перевалу я отметил красной лентой.",
+          "В сентябре 2024 года на перевале часто стоял туман."
+        ]
+      },
+      {
+        "title": "Сборы домой",
+        "facts": [
+          "Перед отъездом я снял все метки с обеих троп.",
+          "Бутылку с родниковой водой я положил в боковой карман."
+        ]
+      }
+    ],
+    "expected": [0, 3],
+    "answer": "белые ленты"
+  },
+  {
+    "id": "archive-396f15c3e5d5",
+    "lang": "zh",
+    "question": "我那把小提琴换上的是哪一款琴弦？",
+    "pages": [
+      {
+        "title": "小提琴保养",
+        "facts": [
+          "2024年11月我请老师帮忙挑了一套小提琴弦。",
+          "老师推荐的第一款是V-37。",
+          "我的小提琴最后换上了V-73这款琴弦。"
+        ]
+      },
+      {
+        "title": "琴盒里的备件",
+        "facts": ["琴盒里还放着一套没拆封的V-38琴弦。", "我在2024年12月换了琴弓上的弓毛。"]
+      }
+    ],
+    "expected": [0, 2],
+    "answer": "V-73"
+  },
+  {
+    "id": "archive-35907fd9b018",
+    "lang": "ar",
+    "question": "في أي قاعة عُرضت لوحتي؟",
+    "pages": [
+      {
+        "title": "معرض الشتاء",
+        "facts": ["شاركت في معرض الشتاء في يناير 2024.", "عُرضت لوحتي عن الميناء في قاعة الأقواس."]
+      },
+      {
+        "title": "معرض الخريف",
+        "facts": [
+          "في أكتوبر 2024 شاركت بلوحة عن أشجار التين في معرض الخريف.",
+          "عُرضت لوحتي عن أشجار التين في قاعة الفوانيس."
+        ]
+      },
+      {
+        "title": "دفتر المعارض",
+        "facts": [
+          "احتفظت ببطاقتي الدعوة إلى المعرضين.",
+          "طبعت صورة لوحة الميناء على غلاف دفتري في نوفمبر 2024."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "archive-b5344a81d50d",
+    "lang": "en",
+    "question": "When did I first read the opening scene to an audience?",
+    "pages": [
+      {
+        "title": "Play notes",
+        "facts": [
+          "I drafted the opening scene of my lighthouse play in March 2024.",
+          "I gave my sister the ending of my play to read in June 2024."
+        ]
+      },
+      {
+        "title": "Reading practice",
+        "facts": [
+          "I recorded myself reading the opening scene at home on 9 September 2024.",
+          "My first recording of the opening scene ran to eleven minutes."
+        ]
+      },
+      {
+        "title": "Rehearsal room",
+        "facts": [
+          "I hired the rehearsal room for 15 September 2024.",
+          "I spent my rehearsal working on the last scene alone."
+        ]
+      },
+      {
+        "title": "Library open mic",
+        "facts": [
+          "I first read the opening scene in public on 16 September 2024.",
+          "The library lent me a music stand for the reading.",
+          "I read the second scene at the library on 21 October 2024."
+        ]
+      }
+    ],
+    "expected": [3, 0],
+    "answer": "16 September 2024"
+  },
+  {
+    "id": "archive-a1acede9b088",
+    "lang": "es",
+    "question": "¿Cuántas copias del fanzine se quedaron sin vender en la feria?",
+    "pages": [
+      {
+        "title": "La tirada de otoño",
+        "facts": [
+          "En septiembre de 2024 imprimí 60 ejemplares de mi fanzine de viñetas.",
+          "Regalé cinco ejemplares a quienes colaboraron."
+        ]
+      },
+      {
+        "title": "Feria de ilustración",
+        "facts": [
+          "En octubre de 2024 compartí mesa en la feria con mi prima.",
+          "Llevé 30 postales a la feria.",
+          "Al terminar la feria me sobraron nueve postales."
+        ]
+      },
+      {
+        "title": "Recuento de la feria",
+        "facts": [
+          "Mi prima vendió todos sus cuadernos en la feria.",
+          "Aparté dos ejemplares de mi fanzine para la biblioteca antes de ir.",
+          "Al cerrar la feria regalé el cartel del puesto.",
+          "De la feria volví con siete ejemplares del fanzine sin vender."
+        ]
+      }
+    ],
+    "expected": [2, 3],
+    "answer": "siete"
+  },
+  {
+    "id": "archive-8f78fab32954",
+    "lang": "en",
+    "question": "Where did we end up hanging the long map?",
+    "pages": [
+      {
+        "title": "Map printing",
+        "facts": [
+          "I printed the long canal map in February 2024.",
+          "We dried the long map on the kitchen table.",
+          "The smaller canal print went above the stairs."
+        ]
+      },
+      {
+        "title": "A weekend with the drill",
+        "facts": [
+          "I put a shelf above the workbench in May 2024.",
+          "The wall beside the piano was too narrow for the long map.",
+          "We hung the long canal map above the piano that May."
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "above the piano"
+  },
+  {
+    "id": "archive-f4c36713012d",
+    "lang": "hi",
+    "question": "स्कूल के मेले में मेरा कौन सा अचार सबसे पहले खत्म हुआ था?",
+    "pages": [
+      {
+        "title": "अचार की तैयारी",
+        "facts": [
+          "नवंबर २०२३ में मैंने स्कूल के मेले के लिए तीन तरह के अचार बनाए थे।",
+          "आम के अचार की सबसे ज़्यादा शीशियाँ तैयार हुई थीं।"
+        ]
+      },
+      {
+        "title": "मेले की दुकान",
+        "facts": [
+          "मेरे स्टॉल पर पहली बिक्री मिर्च के अचार की हुई थी।",
+          "आम के अचार की दो शीशियाँ बच गई थीं।",
+          "स्कूल के मेले में मेरा नींबू का अचार ही सबसे पहले पूरी तरह बिक गया था।"
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "नींबू का अचार"
+  },
+  {
+    "id": "archive-307a81f32a0b",
+    "lang": "fr",
+    "question": "Qui a gravé le dessin sur ma boîte à thé ?",
+    "pages": [
+      {
+        "title": "Boîte à thé",
+        "facts": [
+          "En décembre 2023, j’ai reçu une boîte à thé en merisier.",
+          "Sur le couvercle de ma boîte à thé, on a gravé une baleine."
+        ]
+      },
+      {
+        "title": "Cadeaux en bois",
+        "facts": [
+          "Mon oncle a fabriqué le coffret à épices en décembre 2023.",
+          "Ma sœur a gravé un voilier sur le coffret à épices.",
+          "J’ai offert du thé en vrac à ma sœur."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  }
+]

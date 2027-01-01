@@ -1,0 +1,266 @@
+[
+  {
+    "id": "probe0",
+    "lang": "en",
+    "question": "Which building hosts our robot class?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["Robot class uses the building across the road."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "Across the road the barber is leaving the building.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe1",
+    "lang": "en",
+    "question": "What time does my fern club close?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The fern club can set its own opening hours."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "New opening hours mean the clothing store will close early.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe2",
+    "lang": "en",
+    "question": "Which shuttle is for my pottery class?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The class for beginners in pottery meets near Blue River."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "A Blue River hotel runs the shuttle.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe3",
+    "lang": "en",
+    "question": "Where does my printing club collect ink?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The printing club is not registered as QK814."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "QK814 members can collect their parcels at the gate.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe4",
+    "lang": "en",
+    "question": "What material does the songbook binder need?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["Our songbook binder borrows stock from Glass Heron."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "Glass Heron needs material for a birthday card.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe5",
+    "lang": "en",
+    "question": "What date is the garden meeting?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The garden meeting is next to Yellow Gravel."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "Yellow Gravel's start date appears on the booklet.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe6",
+    "lang": "en",
+    "question": "Which colour does my carnival team wear?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["My carnival team no longer uses the name Shadow Creek."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "Shadow Creek will wear grey.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe7",
+    "lang": "en",
+    "question": "Which counter holds the river map?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The river map is reserved under SD348."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "SD348 is at the counter for a different river.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe8",
+    "lang": "en",
+    "question": "What day does the water display launch?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The water display involves two groups, Ash Pencil and Lost Notebook."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "Ash Pencil may launch on a different day.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe9",
+    "lang": "en",
+    "question": "Which size of seed packets for the greenhouse project?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The greenhouse project uses materials from Sunny Slate and White Slipper."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "White Slipper publishes a size guide for boots.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe10",
+    "lang": "en",
+    "question": "Which staircase for our jazz recital?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The jazz recital project has two separate sections called ZU328 and ZU329."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "There is a staircase outside ZU329.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "probe11",
+    "lang": "en",
+    "question": "Which seat is mine for the owl show?",
+    "pages": [
+      {
+        "title": "Plans",
+        "facts": ["The owl show bookings share the name Dream Orchard."]
+      },
+      {
+        "title": "Other",
+        "facts": ["Paint brushes belong in the jar."]
+      }
+    ],
+    "updates": [
+      "The rest of the team went out.",
+      "Dream Orchard has released one more aisle seat.",
+      "Spare tickets went back."
+    ],
+    "pair": null,
+    "answer": ""
+  }
+]

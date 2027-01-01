@@ -48,17 +48,19 @@
      "kind": "synthesis",
      "payload": {
       "focus": "collision",
-      "loopIds": [
-       "loop-173",
-       "loop-192",
-       "loop-296",
-       "loop-32"
+      "temporalAnnotationIds": [
+       "ta-396",
+       "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
-       "doc:doc-450"
+       "time-overlap:2026-06-24..2026-07-06"
       ]
      },
-     "dedupeKey": "synthesis:collision:loop-173,loop-192,loop-296,loop-32",
+     "dedupeKey": "synthesis:collision:ta-396,ta-432",
      "now": 1782986400000
     },
     {
@@ -148,17 +150,19 @@
      "kind": "synthesis",
      "payload": {
       "focus": "collision",
-      "loopIds": [
-       "loop-173",
-       "loop-192",
-       "loop-296",
-       "loop-32"
+      "temporalAnnotationIds": [
+       "ta-396",
+       "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
-       "doc:doc-450"
+       "time-overlap:2026-06-24..2026-07-06"
       ]
      },
-     "dedupeKey": "synthesis:collision:loop-173,loop-192,loop-296,loop-32",
+     "dedupeKey": "synthesis:collision:ta-396,ta-432",
      "now": 1782986400000
     }
    ],
@@ -1302,15 +1306,19 @@
      "kind": "synthesis",
      "payload": {
       "focus": "collision",
-      "loopIds": [
-       "loop-15",
-       "loop-75"
+      "temporalAnnotationIds": [
+       "ta-396",
+       "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
-       "deadline-day:2026-09-03"
+       "time-overlap:2026-06-24..2026-07-06"
       ]
      },
-     "dedupeKey": "synthesis:collision:loop-15,loop-75",
+     "dedupeKey": "synthesis:collision:ta-396,ta-432",
      "now": 1782986400000
     },
     {
@@ -3210,15 +3218,19 @@
      "kind": "synthesis",
      "payload": {
       "focus": "collision",
-      "loopIds": [
-       "loop-15",
-       "loop-75"
+      "temporalAnnotationIds": [
+       "ta-396",
+       "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
-       "deadline-day:2026-09-03"
+       "time-overlap:2026-06-24..2026-07-06"
       ]
      },
-     "dedupeKey": "synthesis:collision:loop-15,loop-75",
+     "dedupeKey": "synthesis:collision:ta-396,ta-432",
      "now": 1782986400000
     },
     {
@@ -3461,12 +3473,16 @@
   "temporal": {
    "horizon 1d": {
     "count": 58,
-    "sha256": "083c142de0b0eadcd99dc484df5ad71b245516be616830146bb43958c099c4e7",
+    "sha256": "d58e9e39dd1c2d9946b8b702cb090e5530036ace4adaf4278ab2b2a418578851",
     "head": [
      {
       "temporalAnnotationIds": [
        "ta-396",
        "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-06-24..2026-07-06"
@@ -3477,6 +3493,10 @@
        "ta-1242",
        "ta-396"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-06-28..2026-07-06"
       ]
@@ -3485,6 +3505,10 @@
       "temporalAnnotationIds": [
        "ta-1242",
        "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-06-28..2026-07-22"
@@ -3495,6 +3519,10 @@
        "ta-1242",
        "ta-821"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-07"
       ]
@@ -3503,6 +3531,10 @@
       "temporalAnnotationIds": [
        "ta-396",
        "ta-821"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-06"
@@ -3513,6 +3545,10 @@
        "ta-432",
        "ta-821"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-07"
       ]
@@ -3522,6 +3558,10 @@
        "ta-1242",
        "ta-1381"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-02"
       ]
@@ -3530,6 +3570,10 @@
       "temporalAnnotationIds": [
        "ta-1381",
        "ta-396"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-02"
@@ -3539,12 +3583,16 @@
    },
    "horizon 60d": {
     "count": 1259,
-    "sha256": "d4d9d266a6786e09e9caedd4c88e5fa632b0fbd59aafdac7fd65e06373c13974",
+    "sha256": "78981444218dd819d3b2207158217fd4118baa27c7ae98c4d643f861cc6441ae",
     "head": [
      {
       "temporalAnnotationIds": [
        "ta-396",
        "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-06-24..2026-07-06"
@@ -3555,6 +3603,10 @@
        "ta-1242",
        "ta-396"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-06-28..2026-07-06"
       ]
@@ -3563,6 +3615,10 @@
       "temporalAnnotationIds": [
        "ta-1242",
        "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-06-28..2026-07-22"
@@ -3573,6 +3629,10 @@
        "ta-1242",
        "ta-821"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-07"
       ]
@@ -3581,6 +3641,10 @@
       "temporalAnnotationIds": [
        "ta-396",
        "ta-821"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-06"
@@ -3591,6 +3655,10 @@
        "ta-432",
        "ta-821"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-07"
       ]
@@ -3600,6 +3668,10 @@
        "ta-1242",
        "ta-1381"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-02"
       ]
@@ -3608,6 +3680,10 @@
       "temporalAnnotationIds": [
        "ta-1381",
        "ta-396"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-02"
@@ -3617,12 +3693,16 @@
    },
    "horizon 400d": {
     "count": 1620,
-    "sha256": "2b6bd17bf63ad078ad55a8715681648d7d199eda147718710dacce1753fe79c5",
+    "sha256": "69a9dc718c14f349244b3d942139f6c11c4e389b1f80a76a70098141dcccf339",
     "head": [
      {
       "temporalAnnotationIds": [
        "ta-396",
        "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-06-24..2026-07-06"
@@ -3633,6 +3713,10 @@
        "ta-1242",
        "ta-396"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-06-28..2026-07-06"
       ]
@@ -3641,6 +3725,10 @@
       "temporalAnnotationIds": [
        "ta-1242",
        "ta-432"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-06-28..2026-07-22"
@@ -3651,6 +3739,10 @@
        "ta-1242",
        "ta-821"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-07"
       ]
@@ -3659,6 +3751,10 @@
       "temporalAnnotationIds": [
        "ta-396",
        "ta-821"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-06"
@@ -3669,6 +3765,10 @@
        "ta-432",
        "ta-821"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-07"
       ]
@@ -3678,6 +3778,10 @@
        "ta-1242",
        "ta-1381"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-02"
       ]
@@ -3686,6 +3790,10 @@
       "temporalAnnotationIds": [
        "ta-1381",
        "ta-396"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-01..2026-07-02"

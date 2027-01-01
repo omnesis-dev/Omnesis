@@ -646,6 +646,27 @@ describe("temporal query — mention layer", () => {
     expect(item.label).toContain("… — “12 October”");
   });
 
+  it("excludes hidden sources from the mention page, count and extraction backlog", async () => {
+    const notes = { sourceId: "fictional-notes:primary" as DocumentInput["sourceId"] };
+    seed("hidden", [date("2026-10-12")]);
+    const visible = seed("visible", [date("2026-10-12")], notes);
+    upsertDocuments(db, [doc("pending-hidden"), doc("pending-visible", notes)]);
+    service = new TemporalQueryService(db, undefined, {
+      getWindowExclusions: () => ["fictional-mail"],
+    });
+    const day = { from: "2026-10-12", limit: 1 };
+    expect(await mentions(day)).toMatchObject({
+      items: [{ mention: { documentId: visible } }],
+      coverage: { mentions: { pendingDocuments: 1 } },
+      summary: { anchored: 1, spanning: 0 },
+      truncated: false,
+    });
+    expect(await mentions({ ...day, sourceIds: ["fictional-mail:primary"] })).toMatchObject({
+      items: [],
+      coverage: { mentions: { pendingDocuments: 0 } },
+    });
+  });
+
   it("counts pending documents within the requested sources", async () => {
     upsertDocuments(db, [
       doc("pending-mail"),

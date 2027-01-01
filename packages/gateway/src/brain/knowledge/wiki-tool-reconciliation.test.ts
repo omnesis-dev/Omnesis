@@ -350,44 +350,54 @@ it("candidate decisions keep their read revision across concurrent collection ed
   ).toMatchObject({ kind: "structured", data: { revision: 2 } });
 });
 
-it("requires the publication candidate itself to have been returned by a read", async () => {
-  proposeKnowledgeCandidate(db, { ...proposal, id: "a-observed" }, 1);
-  proposeKnowledgeCandidate(
-    db,
-    { ...proposal, id: "z-unseen", identityKey: "unseen-candidate" },
-    2,
-  );
-  const entries = tools("run");
-  await call(entries, "knowledge_list", { kind: "wiki" });
-  await call(entries, "knowledge_candidates", { limit: 1 });
-  expect(
-    await call(entries, "knowledge_save", {
-      node,
-      candidateId: "z-unseen",
-      creationAssessment: {
-        reason: "The workshop reference synthesizes timing and approved materials allocation.",
-        relatedPageIds: [],
-      },
-    }),
-  ).toMatchObject({
-    kind: "error",
-    code: "revision_conflict",
-  });
-  expect(getKnowledgeNode(db, node.id)).toBeNull();
-  await call(entries, "knowledge_candidates", { afterId: "a-observed" });
-  expect(
-    await call(entries, "knowledge_save", {
-      node,
-      candidateId: "z-unseen",
-      creationAssessment: {
-        reason: "The workshop reference synthesizes timing and approved materials allocation.",
-        relatedPageIds: [],
-      },
-    }),
-  ).toMatchObject({
-    kind: "structured",
-  });
-});
+it.each([false, true])(
+  "requires the publication candidate itself to have been returned by a read (inventory=%s)",
+  async (inventory) => {
+    proposeKnowledgeCandidate(db, { ...proposal, id: "a-observed" }, 1);
+    proposeKnowledgeCandidate(
+      db,
+      { ...proposal, id: "z-unseen", identityKey: "unseen-candidate" },
+      2,
+    );
+    const entries = tools("run");
+    if (inventory)
+      expect(await call(entries, "knowledge_list", { mode: "inventory", limit: 1 })).toMatchObject({
+        kind: "structured",
+        data: { candidates: { items: [{ id: "a-observed" }], nextCursor: "a-observed" } },
+      });
+    else {
+      await call(entries, "knowledge_list", { kind: "wiki" });
+      await call(entries, "knowledge_candidates", { limit: 1 });
+    }
+    expect(
+      await call(entries, "knowledge_save", {
+        node,
+        candidateId: "z-unseen",
+        creationAssessment: {
+          reason: "The workshop reference synthesizes timing and approved materials allocation.",
+          relatedPageIds: [],
+        },
+      }),
+    ).toMatchObject({
+      kind: "error",
+      code: "revision_conflict",
+    });
+    expect(getKnowledgeNode(db, node.id)).toBeNull();
+    await call(entries, "knowledge_candidates", { afterId: "a-observed" });
+    expect(
+      await call(entries, "knowledge_save", {
+        node,
+        candidateId: "z-unseen",
+        creationAssessment: {
+          reason: "The workshop reference synthesizes timing and approved materials allocation.",
+          relatedPageIds: [],
+        },
+      }),
+    ).toMatchObject({
+      kind: "structured",
+    });
+  },
+);
 
 it("reports a candidate another run published after this run proposed it as contention", async () => {
   const first = tools("first");
@@ -603,4 +613,155 @@ it("refuses a new wiki that overlaps an unconsidered current page until the run 
     kind: "structured",
     data: { node: { id: node.id, revision: 1 } },
   });
+});
+
+it("checks the wiki directory and proposed subjects together and refuses stale results", async () => {
+  const first = tools("combined");
+  const second = tools("separate");
+  await reconcile(second);
+  expect(await call(first, "knowledge_list", { kind: "wiki", mode: "inventory" })).toMatchObject({
+    kind: "structured",
+    data: { pages: [], nextPage: null, candidates: { items: [], nextCursor: null } },
+  });
+  expect(await call(second, "knowledge_propose_page", proposal)).toMatchObject({
+    kind: "structured",
+  });
+  const args = { ...proposal, identityKey: "other-topic" };
+  expect(await call(first, "knowledge_propose_page", args)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+  expect(await call(first, "knowledge_list", { mode: "inventory" })).toMatchObject({
+    kind: "structured",
+    data: { pages: [], candidates: { items: [{ title: "Workshop" }] } },
+  });
+  expect(await call(first, "knowledge_propose_page", args)).toMatchObject({ kind: "structured" });
+});
+
+it("keeps combined reads and their instructions specific to a maintenance batch", async () => {
+  const outside = buildKnowledgeTools(service, { runId: "outside" });
+  for (const tool of outside.filter(
+    (t) => t.name === "knowledge_list" || t.name === "knowledge_propose_page",
+  ))
+    expect(tool.description).not.toContain("mode=inventory");
+  expect(outside.find((t) => t.name === "knowledge_propose_page")?.description).not.toContain(
+    'mode:"inventory"',
+  );
+  expect(await call(outside, "knowledge_list", { mode: "inventory" })).toMatchObject({
+    kind: "error",
+    code: "invalid_arguments",
+  });
+});
+
+it("does not let partial, oversized or filtered inventory authorize a proposal", async () => {
+  const entries = tools("limited");
+  const list = entries.find((e) => e.name === "knowledge_list")!;
+  const stage = vi.fn();
+  for (const input of [{ afterId: "p" }, { kind: "root" }]) {
+    expect(await list.invoke({ mode: "inventory", ...input }, invocation)).toMatchObject({
+      kind: "error",
+    });
+  }
+  expect(
+    await list.invoke(
+      { mode: "inventory" },
+      { ...invocation, structuredReadDelivery: { maxCharacters: 15, stage } },
+    ),
+  ).toMatchObject({ kind: "error" });
+  expect(stage).not.toHaveBeenCalled();
+  expect(await call(entries, "knowledge_propose_page", proposal)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+});
+
+it.each(["inventory", "separate"])(
+  "waits for intact %s results before granting both inventory reads",
+  async (mode) => {
+    const entries = tools("delivery");
+    const receipts = new Map<object, Array<() => void>>();
+    const stage = (data: object, accept: () => void) =>
+      receipts.set(data, [...(receipts.get(data) ?? []), accept]);
+    for (const name of mode === "inventory"
+      ? ["knowledge_list"]
+      : ["knowledge_list", "knowledge_candidates"]) {
+      const result = await entries
+        .find((t) => t.name === name)!
+        .invoke(
+          name === "knowledge_list"
+            ? { kind: "wiki", mode: mode === "inventory" ? "inventory" : "directory" }
+            : {},
+          { ...invocation, structuredReadDelivery: { maxCharacters: 64000, stage } },
+        );
+      if (result.kind !== "structured" || typeof result.data !== "object" || !result.data)
+        throw Error("Missing result");
+      expect(receipts.has(result.data)).toBe(true);
+    }
+    const propose = () => call(entries, "knowledge_propose_page", proposal);
+    expect(await propose()).toMatchObject({ kind: "error", code: "revision_conflict" });
+    for (const finish of receipts.values()) for (const accept of finish) accept();
+    expect(await propose()).toMatchObject({ kind: "structured" });
+  },
+);
+
+it.each(["scope", "library"])(
+  "does not upgrade an earlier delivery after a change to %s",
+  async (change) => {
+    const entries = tools("late");
+    const receipts: Array<() => void> = [];
+    const list = entries.find((t) => t.name === "knowledge_list")!;
+    const held = await list.invoke(
+      { mode: "inventory" },
+      {
+        ...invocation,
+        structuredReadDelivery: {
+          maxCharacters: 64000,
+          stage: (_data, accept) => receipts.push(accept),
+        },
+      },
+    );
+    expect(held).toMatchObject({ kind: "structured" });
+    if (change === "library") proposeKnowledgeCandidate(db, { ...proposal, id: "competitor" }, 20);
+    else vi.spyOn(service, "tasksEnabled").mockReturnValue(false);
+    for (const accept of receipts) accept();
+    expect(
+      await call(entries, "knowledge_propose_page", { ...proposal, identityKey: "other" }),
+    ).toMatchObject({ kind: "error", code: "revision_conflict" });
+  },
+);
+
+it("grants receipts only for candidates that fit the delivered first page", async () => {
+  const entries = tools("fit");
+  proposeKnowledgeCandidate(
+    db,
+    { ...proposal, id: "a-first", scope: "A small studio for a workshop." },
+    10,
+  );
+  proposeKnowledgeCandidate(
+    db,
+    { ...proposal, id: "b-next", identityKey: "following", scope: "Another workshop. ".repeat(80) },
+    20,
+  );
+  const receipts: Array<() => void> = [];
+  const read = await entries
+    .find((t) => t.name === "knowledge_list")!
+    .invoke(
+      { mode: "inventory" },
+      {
+        ...invocation,
+        structuredReadDelivery: {
+          maxCharacters: 900,
+          stage: (_data, accept) => receipts.push(accept),
+        },
+      },
+    );
+  expect(read).toMatchObject({
+    kind: "structured",
+    data: { candidates: { items: [{ id: "a-first" }], nextCursor: "a-first" } },
+  });
+  for (const accept of receipts) accept();
+  const decide = (id: string) =>
+    call(entries, "knowledge_candidate_decide", { id, expectedRevision: 1, status: "deferred" });
+  expect(await decide("b-next")).toMatchObject({ kind: "error", code: "revision_conflict" });
+  expect(await decide("a-first")).toMatchObject({ kind: "structured" });
 });
