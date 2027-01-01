@@ -16,9 +16,18 @@ const run = promisify(execFile);
 
 export type MouseButton = "left" | "middle" | "right";
 
+const cover = z.object({ by: z.string(), ms: z.number() });
+/** The program whose window covered a place, and how long the wait for it took. */
+export type Cover = z.infer<typeof cover>;
+
 /** A real pointer, keyboard and screen, in screen pixels. */
 export interface Input {
   click(x: number, y: number, button?: MouseButton, count?: number): Promise<void>;
+  /**
+   * Waits for a while until no other program's window covers this place, such as a notification over
+   * the application's corner. Answers what covered it. Absent where notifications show elsewhere.
+   */
+  uncover?(x: number, y: number): Promise<Cover | undefined>;
   /** Positive turns scroll down. */
   scroll(x: number, y: number, turns: number): Promise<void>;
   type(text: string): Promise<void>;
@@ -275,6 +284,7 @@ export function windowsInput(): WindowsDesktop {
   };
   return {
     click: (x, y, button = "left", count = 1) => act({ do: "click", x, y, button, count }),
+    uncover: async (x, y) => cover.optional().parse(await ask({ do: "uncover", x, y })),
     scroll: (x, y, turns) => act({ do: "scroll", x, y, turns }),
     type: (text) => act({ do: "type", text }),
     press: (keys) => act({ do: "press", keys }),

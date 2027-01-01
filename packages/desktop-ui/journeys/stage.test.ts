@@ -297,6 +297,35 @@ describe("the journey stage", () => {
     expect(application.events.some((event) => event.node === cover.id)).toBe(false);
   });
 
+  it("waits for a notification over a control, then clicks where the control is by then", async () => {
+    const allow = application.add("allow", 500);
+    const uncover = vi
+      .fn<NonNullable<Input["uncover"]>>()
+      .mockImplementationOnce(() => {
+        expect(application.events).toEqual([]);
+        allow.bounds = { x: 100, y: 300, width: 200, height: 40 };
+        return Promise.resolve({ by: "ShellExperienceHost", ms: 4_200 });
+      })
+      .mockResolvedValue({ by: "ShellExperienceHost", ms: 15_000 });
+    await new Stage(automation, Object.assign(application, { uncover }), folder).click("allow");
+    expect(uncover.mock.calls).toEqual([[200, 560]]);
+    expect(application.events).toEqual([expect.objectContaining({ node: allow.id })]);
+  });
+
+  it("says what covered a control, and clicks at once where nothing does", async () => {
+    application.add("allow", 500);
+    const uncover = vi
+      .fn<NonNullable<Input["uncover"]>>()
+      .mockResolvedValueOnce({ by: "ShellExperienceHost", ms: 4_200 })
+      .mockResolvedValue(undefined);
+    const covered = new Stage(automation, Object.assign(application, { uncover }), folder);
+    await covered.click("allow");
+    expect(covered.slow).toEqual(['"allow" was under ShellExperienceHost for 4200 ms']);
+    await covered.click("allow");
+    expect(covered.slow).toHaveLength(1);
+    expect(application.events).toHaveLength(2);
+  });
+
   it("scrolls to a control further down the page", async () => {
     const far = application.add("far", 0, { visible: false, bounds: undefined });
     await stage.click("far");
