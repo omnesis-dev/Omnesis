@@ -69,6 +69,7 @@ function harness() {
     "../dialogue-documents.mts",
     "../dialogue-gateway.mts",
     "../dialogue-protocol.mts",
+    "../rehearsal-search.mts",
     "../dialogue-trace.mts",
     "../dialogue-run.mts",
     "../luna.mts",

@@ -59,6 +59,7 @@ const contract = () =>
     "story.mts",
     "../../../package-lock.json",
     "../dialogue-bridge.mts",
+    "../rehearsal-search.mts",
     "../dialogue-protocol.mts",
     "../dialogue-documents.mts",
     "../dialogue-trace.mts",
@@ -152,9 +153,10 @@ export function verifyRehearsal(id: string, arm: string, result: z.infer<typeof 
   if (
     id === "s1a" &&
     arm === "direct" &&
-    !result.accepted.some((a) => a.key === "q18" && a.step === 0 && a.acceptedAt === 1)
+    (result.actions[0] !== "search_many" ||
+      !result.accepted.some((a) => a.key === "q18" && a.step === 0 && a.acceptedAt === 2))
   )
-    throw Error("Missing scripted first-response citation");
+    throw Error("Missing scripted opening citation after search");
 }
 
 /** One writer. Seal every private image, admission, model meter and terminal

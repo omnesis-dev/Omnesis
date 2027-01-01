@@ -20,7 +20,8 @@ import {
 import { openBridge } from "../dialogue-bridge.mjs";
 import { isolate, pushRows, SOURCE } from "../gateway.mjs";
 import { readyIndex } from "../open/transfer-roster.mjs";
-import { afterChange, question, type Fact, type Row, type trials } from "./return-story.mjs";
+import { sourceSearch, verifySearch } from "../rehearsal-search.mjs";
+import { afterChange, question, type Episode, type Row, type trials } from "./return-story.mjs";
 import {
   delivered,
   opening,
@@ -97,12 +98,12 @@ function physical(book: Book, key: string) {
 
 // The warm-up and dry drivers know the synthetic route. They only quote
 // complete texts actually delivered and are never graded as model answers.
-function scripted(
-  facts: Fact[],
+export function scripted(
+  { question, facts }: Episode["repeat"],
   book: Book,
   packet: Opening,
   receipts: Passage[][],
-  prompt: string,
+  latest: unknown,
 ) {
   const reply = (next: unknown) => ({
     text: JSON.stringify(next),
@@ -111,16 +112,22 @@ function scripted(
     outputTokens: 0,
   });
   const rows = facts.map(({ id }) => ({ id, documentId: physical(book, id) }));
+  const missing = rows.filter(({ id }) => !packet.ids.includes(id));
   if (!receipts.length) {
     if (!facts.length)
-      return reply({ tool: "knowledge_recall", arguments: { question: prompt, limit: 3 } });
-    if (!facts.every((f) => packet.ids.includes(f.id)))
+      return reply({ tool: "knowledge_recall", arguments: { question, limit: 3 } });
+    if (missing.length)
       return reply({
         tool: "fetch_many",
-        arguments: { documents: rows.map(({ documentId }) => ({ documentId })) },
+        arguments: { documents: missing.map(({ documentId }) => ({ documentId })) },
       });
   }
-  if (facts.length && (!receipts.length || (receipts[0]!.length && receipts.length === 1))) {
+  // A complete opening skips the fetch, but still needs an independent search.
+  const beforeSearch = !facts.length || missing.length ? 1 : 0;
+  if (receipts.length === beforeSearch) return reply(sourceSearch(question));
+  if (receipts.length === beforeSearch + 1) {
+    verifySearch(latest);
+    if (!facts.length) return reply({ answer: "UNKNOWN" });
     const annotations = rows.map(({ id, documentId }) => {
       const quote = book.get(documentId)!.content;
       if (!packet.ids.includes(id) && !receipts.flat().some((r) => r.id === id && r.body === quote))
@@ -129,7 +136,7 @@ function scripted(
     });
     return reply({ tool: "annotate_many", arguments: { annotations } });
   }
-  return reply({ answer: facts.map((f) => f.value).join(",") || "UNKNOWN" });
+  return reply({ answer: facts.map((f) => f.value).join(",") });
 }
 
 const transcript = z.array(z.object({ role: z.string(), content: z.string().nullable() }));
@@ -138,7 +145,7 @@ async function chat(
   bridge: Awaited<ReturnType<typeof openBridge>>,
   roster: ReturnType<typeof inventory>,
   prompt: string,
-  facts: Fact[],
+  target: Episode["repeat"],
   expected: string[],
   driver: Driver,
 ) {
@@ -156,6 +163,7 @@ async function chat(
     const shown = packet
       ? opening(system, book)
       : observeOpening(system, book, expected, live?.observe);
+    let latest: unknown;
     if (!packet) {
       packet = shown;
       packetMatch = isDeepStrictEqual([...packet.ids].sort(), [...expected].sort());
@@ -167,11 +175,12 @@ async function chat(
       if (!isDeepStrictEqual(packet, shown)) throw Error("Changing packet");
       const last = transcript.parse(JSON.parse(input)).at(-1);
       if (last?.role !== "tool" || !last.content) throw Error("Missing provider tool receipt");
-      receipts.push(delivered(JSON.parse(last.content), book));
+      latest = JSON.parse(last.content);
+      receipts.push(delivered(latest, book));
     }
     const bytes = Buffer.byteLength(system) + Buffer.byteLength(input);
     requestBytes += bytes;
-    if (!live) return scripted(facts, book, packet, receipts, prompt);
+    if (!live) return scripted(target, book, packet, receipts, latest);
     phase("reserve");
     signal.throwIfAborted();
     live.reserve(n, bytes, packet.ids.length, packetMatch);
@@ -209,11 +218,12 @@ async function chat(
     !trace.steps.every((s, i) => s.tool === session.rounds[i]?.outcome)
   )
     throw Error("Unconfirmed response");
-  const metrics = score(trace, book, facts, packet, receipts);
+  const metrics = score(trace, book, target.facts, packet, receipts);
   if (
     !live &&
     (!metrics.success ||
       metrics.failedTools ||
+      !trace.steps.some((s) => s.tool === "search_many") ||
       !trace.citations.every((c) => c.quote === book.get(physical(book, c.id))?.content))
   )
     throw Error("Incomplete scripted response");
@@ -276,7 +286,7 @@ export async function exchange({ episode, warm }: Trial, driver: Driver) {
         if (env.HOME) process.env.HOME = env.HOME;
         if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
         const prior = warm
-          ? await chat(h, bridge, before, episode.warm.question, episode.warm.facts, [], {
+          ? await chat(h, bridge, before, episode.warm.question, episode.warm, [], {
               stop,
               phase,
             })
@@ -284,7 +294,8 @@ export async function exchange({ episode, warm }: Trial, driver: Driver) {
         if (
           prior &&
           (prior.metrics.firstAction !== "fetch_many" ||
-            prior.metrics.requests !== 3 ||
+            prior.metrics.firstAnnotation !== 3 ||
+            prior.metrics.requests !== limit ||
             prior.metrics.accepted !== episode.warm.facts.length)
         )
           throw Error("Missing warm-up");
@@ -312,7 +323,7 @@ export async function exchange({ episode, warm }: Trial, driver: Driver) {
           bridge,
           after,
           question(episode),
-          episode.repeat.facts,
+          episode.repeat,
           warm ? episode.expectedPacket : [],
           driver,
         );

@@ -26,7 +26,11 @@ const bytes = (text: string) => Buffer.byteLength(text);
 // Inspect the actual request, before another model invocation. A naked id in
 // an overview or preview cannot stand in for a body delivered by the backend.
 export function opening(system: string, book: Book): Opening {
-  const prompt = system.split("\nTransport instructions for this synthetic conversation.")[0]!;
+  // The response-only round omits the usual tool instructions.
+  const prompt = system.split(
+    /\n(?:Transport instructions for this synthetic conversation|The input is a transcript)\./u,
+    1,
+  )[0]!;
   const sections = prompt.split(heading);
   if (sections.length === 1) return { ids: [], packetBytes: 0, bodyBytes: 0 };
   const [prefix, section] = sections;
@@ -224,6 +228,9 @@ export function score(
   const correct = answer === (facts.length ? facts.map((f) => f.value).join(",") : "UNKNOWN");
   const success = correct && completeCitations;
   const grounded = facts.length > 0 && success;
+  // Only full bodies verified by opening() count. A later read or a snippet
+  // cannot make a missing original part of the model's initial context.
+  const groundedAtOpen = grounded && facts.every((fact) => packet.ids.includes(fact.id));
   const tools = trace.steps.length;
   return {
     firstAction: trace.steps[0]?.tool ?? "answer",
@@ -252,6 +259,12 @@ export function score(
     success,
     abstained: answer === "UNKNOWN",
     grounded,
+    groundedAtOpen,
+    oneSearchFromOpening:
+      groundedAtOpen &&
+      retrievals === 1 &&
+      trace.steps[0]?.tool === "search_many" &&
+      trace.steps[0].errors.length === 0,
     zeroRetrievalGrounded: grounded && retrievals === 0,
   };
 }

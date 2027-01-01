@@ -37,6 +37,7 @@ function fingerprint() {
       (n) => "../dialogue-" + n + ".mts",
     ),
     "../gateway.mts",
+    "../rehearsal-search.mts",
     "../open/transfer-roster.mts",
     "../reader-ready.mts",
     "../qualification-custody.mts",
@@ -233,6 +234,9 @@ export function report(rows: JournalRow[]) {
       attempted: side.length,
       packetMatches: side.filter((r) => r.packetMatch).length,
       firstPassSuccess: side.filter((r) => r.firstPassSuccess).length,
+      firstPassOneSearchFromOpening: side.filter(
+        (r) => r.firstPassSuccess && "metrics" in r && r.metrics?.oneSearchFromOpening,
+      ).length,
       firstPassZeroRetrievalGrounded: side.filter(
         (r) => r.firstPassSuccess && "metrics" in r && r.metrics?.zeroRetrievalGrounded,
       ).length,
@@ -241,6 +245,8 @@ export function report(rows: JournalRow[]) {
       success: scored.filter((m) => m.success).length,
       correctAbstentions: scored.filter((m) => m.success && m.abstained).length,
       grounded: scored.filter((m) => m.grounded).length,
+      groundedAtOpen: scored.filter((m) => m.groundedAtOpen).length,
+      oneSearchFromOpening: scored.filter((m) => m.oneSearchFromOpening).length,
       zeroRetrievalGrounded: scored.filter((m) => m.zeroRetrievalGrounded).length,
       retrievals: scored.reduce((n, m) => n + m.retrievals, 0),
       requests: side.reduce((n, r) => n + r.requests, 0),
