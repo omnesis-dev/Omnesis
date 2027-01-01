@@ -108,46 +108,6 @@ struct IntegrationPairFields: View {
     }
 }
 
-/// What an integration's questions meet once it redeems its code.
-enum IntegrationAnswers: Equatable {
-    case chosen(level: String)
-    case kept(level: String)
-    /// It keeps its level, whose name could not be read.
-    case keptUnread
-    case refused
-
-    /// `chosen` is the level a new integration's code was made with; `keptLevelId` the one a repaired integration
-    /// holds. Questions are refused on no level, and on one that is gone or cannot answer. `overview` is nil when
-    /// the levels could not be read.
-    init(chosen: AccessLevelSummary?, keptLevelId: String?, overview: AccessOverview?) {
-        if let chosen {
-            self = .chosen(level: chosen.name)
-        } else if let keptLevelId {
-            guard let overview else {
-                self = .keptUnread
-                return
-            }
-            let level = accessLevelsForIntegrations(overview).first { $0.id == keptLevelId }
-            self = level.map { .kept(level: $0.name) } ?? .refused
-        } else {
-            self = .refused
-        }
-    }
-
-    var sentence: String {
-        switch self {
-        case .chosen(let level):
-            String(localized: "Its answers use the access level “\(level)”.")
-        case .kept(let level):
-            String(localized: "It comes back on the access level “\(level)”.")
-        case .keptUnread:
-            String(localized: "It keeps the access level it already has.")
-        case .refused:
-            String(localized: "Its questions are refused until you choose its access level on its page in Devices.")
-        }
-    }
-}
-
 /// What to run where the integration runs, and the access level it answers under.
 @available(iOS 17.0, *)
 struct IntegrationRedeemSteps: View {
