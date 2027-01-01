@@ -1033,6 +1033,7 @@
     <string name="access_integration_levels_failed">Не удалось загрузить уровни доступа.</string>
     <string name="access_integration_only">Уровень доступа назначается только интеграциям.</string>
     <string name="access_integration_refused">Вопросы этой интеграции отклоняются, пока вы не выберете уровень доступа.</string>
+    <string name="access_pair_level_keeps">Интеграция сохранит уровень доступа, который у неё уже есть.</string>
     <string name="access_pair_level_kept">Интеграция вернётся на уровень доступа «%1$s».</string>
     <string name="access_pair_level_used">Её ответы используют уровень доступа «%1$s».</string>
     <string name="access_pair_name">Название</string>

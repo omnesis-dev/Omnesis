@@ -476,6 +476,7 @@ export const access = {
   "access.devices.pair.integrationLabel": "在运行该集成的机器上，将配对码兑换到它读取的 token 文件中：",
   "access.devices.pair.integrationNoCli": "那里没有 Omnesis CLI？直接兑换配对码并保存返回的 token：",
   "access.devices.pair.integrationRepairLevel": "它将以访问级别“{name}”恢复。",
+  "access.devices.pair.integrationKeepsLevel": "它会保留已有的访问级别。",
   "access.devices.pair.integrationNewLevel": "其回答使用访问级别“{name}”。",
   "access.devices.pair.integrationNoLevel": "在你于其卡片上选择访问级别之前，它的问题会被拒绝。",
   "access.devices.pair.portalPrompt": "在新设备上打开 Omnesis 门户，将上面的配对码粘贴到登录界面：",

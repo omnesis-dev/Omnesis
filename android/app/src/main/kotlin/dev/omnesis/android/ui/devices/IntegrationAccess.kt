@@ -76,14 +76,38 @@ internal fun IntegrationPairFields(request: DevicePairingRequest, overview: Acce
     }
 }
 
+/** What an integration's questions meet once it redeems its code. */
+internal sealed interface IntegrationAnswers {
+    data class Chosen(val level: String) : IntegrationAnswers
+    data class Kept(val level: String) : IntegrationAnswers
+
+    /** It keeps its level, whose name has not been read. */
+    data object KeptUnread : IntegrationAnswers
+    data object Refused : IntegrationAnswers
+}
+
+/**
+ * [chosen] names the level a new integration's code was made with; [keptLevelId] is the one a repaired integration
+ * holds. Questions are refused on no level, and on one that is gone or cannot answer. [overview] is null until the
+ * levels are read.
+ */
+internal fun integrationAnswers(chosen: String?, keptLevelId: String?, overview: AccessOverview?): IntegrationAnswers = when {
+    chosen != null -> IntegrationAnswers.Chosen(chosen)
+    keptLevelId == null -> IntegrationAnswers.Refused
+    overview == null -> IntegrationAnswers.KeptUnread
+    else -> levelsForIntegrations(overview).firstOrNull { it.id == keptLevelId }?.let { IntegrationAnswers.Kept(it.name) }
+        ?: IntegrationAnswers.Refused
+}
+
 /** What to run where the integration runs, and the access level it answers under. */
 @Composable
-internal fun IntegrationRedeemSteps(gatewayUrl: String, pairingCode: String, levelName: String?, repaired: Boolean, pin: PairingCertificatePin? = null) {
+internal fun IntegrationRedeemSteps(gatewayUrl: String, pairingCode: String, answers: IntegrationAnswers, pin: PairingCertificatePin? = null) {
     val (cli, http) = integrationRedeemCommands(gatewayUrl, pairingCode, pin)
-    val outcome = when {
-        levelName == null -> stringResource(R.string.pair_level_missing)
-        repaired -> stringResource(R.string.access_pair_level_kept, levelName)
-        else -> stringResource(R.string.access_pair_level_used, levelName)
+    val outcome = when (answers) {
+        is IntegrationAnswers.Chosen -> stringResource(R.string.access_pair_level_used, answers.level)
+        is IntegrationAnswers.Kept -> stringResource(R.string.access_pair_level_kept, answers.level)
+        IntegrationAnswers.KeptUnread -> stringResource(R.string.access_pair_level_keeps)
+        IntegrationAnswers.Refused -> stringResource(R.string.pair_level_missing)
     }
     val note = pinNote(pin)?.show()
     PairingStepGroup(stringResource(R.string.pair_integration_redeem), if (http == null) listOfNotNull(note, outcome).joinToString("\n\n") else note) { AgentCopyRow(cli) }

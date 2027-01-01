@@ -1009,6 +1009,7 @@
     <string name="access_integration_levels_failed">The access levels could not be loaded.</string>
     <string name="access_integration_only">Only an integration is put on an access level.</string>
     <string name="access_integration_refused">This integration\'s questions are refused until you choose an access level.</string>
+    <string name="access_pair_level_keeps">It keeps the access level it already has.</string>
     <string name="access_pair_level_kept">It comes back on the access level “%1$s”.</string>
     <string name="access_pair_level_used">Its answers use the access level “%1$s”.</string>
     <string name="access_pair_name">Name</string>

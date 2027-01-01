@@ -497,6 +497,7 @@ export const access = {
   "access.devices.pair.integrationLabel": "On the machine the integration runs on, redeem the code into a token file it reads:",
   "access.devices.pair.integrationNoCli": "No Omnesis CLI there? Redeem the code directly and keep the returned token:",
   "access.devices.pair.integrationRepairLevel": "It comes back on the access level “{name}”.",
+  "access.devices.pair.integrationKeepsLevel": "It keeps the access level it already has.",
   "access.devices.pair.integrationNewLevel": "Its answers use the access level “{name}”.",
   "access.devices.pair.integrationNoLevel": "Its questions are refused until you choose its access level on its card.",
   "access.devices.pair.portalPrompt": "Open the Omnesis portal on the new device and paste the pairing code above into its login screen:",

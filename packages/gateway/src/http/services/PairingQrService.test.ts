@@ -454,6 +454,49 @@ describe("PairingQrService", () => {
       }
     });
 
+    describe("for a device that verifies the gateway as a browser does", () => {
+      const at = (kind: DeviceKind) =>
+        qr("ab".repeat(32), [], kind, {
+          listenPort: 7600,
+          publiclyTrustedHosts: ["studio.tail-example.ts.net"],
+          certificateRenewsAt: new Date("2026-11-24T12:00:00Z"),
+          relayAddress: async () => ({
+            origin: "https://gw-fictional.relay.example.net",
+            ready: true,
+          }),
+        }).pairingAddresses({
+          pairingCode: "ABCDEF0123",
+          requestHost: "192.168.1.20",
+          requestPort: "7600",
+        });
+
+      it.each(["portal", "browser"] as const)(
+        "never tells a %s to pair again for a renewed certificate, which it does not keep",
+        async (kind) => {
+          const { addresses } = await at(kind);
+          expect(JSON.stringify(addresses)).not.toContain("renews");
+          expect(addresses.find((a) => a.label === "Local network")).toMatchObject({
+            summary: expect.stringContaining(
+              "Pair again if the router gives the gateway a new address.",
+            ),
+          });
+        },
+      );
+
+      it("warns whoever opens the portal exactly where no public authority vouches for it", async () => {
+        const { addresses } = await at("portal");
+        const warned = addresses.filter(
+          (a) =>
+            a.usable &&
+            a.summary.endsWith(" The browser may warn about the gateway's certificate there."),
+        );
+        expect(warned.map((a) => a.label).sort()).toEqual(["Local network", "Tailscale IP"]);
+        expect(addresses.filter((a) => a.usable).length).toBeGreaterThan(warned.length);
+        for (const kind of ["browser", "android", "ios", "cli"] as const)
+          expect(JSON.stringify(await at(kind)), kind).not.toContain("browser may warn");
+      });
+    });
+
     it("leaves out the host's own .local name even when the caller reached the gateway by it", async () => {
       const result = await plan(
         "android",

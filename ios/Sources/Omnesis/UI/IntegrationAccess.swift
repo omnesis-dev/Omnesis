@@ -113,20 +113,11 @@ struct IntegrationPairFields: View {
 struct IntegrationRedeemSteps: View {
     let gatewayURL: String
     let pairingCode: String
-    let levelName: String?
-    let repaired: Bool
+    let answers: IntegrationAnswers
     var pin: PairingCertificatePin?
 
-    private var outcome: String {
-        guard let levelName else {
-            return String(localized: "Its questions are refused until you choose its access level on its page in Devices.")
-        }
-        return repaired
-            ? String(localized: "It comes back on the access level “\(levelName)”.")
-            : String(localized: "Its answers use the access level “\(levelName)”.")
-    }
-
     var body: some View {
+        let outcome = answers.sentence
         let commands = integrationRedeemCommands(gatewayURL: gatewayURL, pairingCode: pairingCode, pin: pin)
         let note = pairingPinNote(pin)
         PairingStepGroup(

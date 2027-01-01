@@ -1808,6 +1808,20 @@ describe("device access levels in the list", () => {
     });
   });
 
+  it("tells a repaired integration whether it comes back on an access level", () => {
+    const lines = (accessLevelId: string | null) =>
+      repairInstructionLines(
+        "integration",
+        { name: "Kitchen display", accessLevelId },
+        "ABCDEF1234",
+        "https://gateway.example.org:7600",
+      ).join("\n");
+    expect(lines("level-voice")).toContain("on the access level it kept");
+    expect(lines("level-voice")).not.toContain("refused");
+    expect(lines(null)).toContain("its questions are refused until you choose one");
+    expect(lines(null)).not.toContain("it kept");
+  });
+
   it("tells an integration paired from the CLI where its access level is chosen", () => {
     const lines = pairInstructionLines(
       "integration",

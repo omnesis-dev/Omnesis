@@ -483,6 +483,7 @@ export const access = {
   "access.devices.pair.integrationLabel": "En el equipo donde se ejecuta la integración, canjea el código en un archivo de token que ella lea:",
   "access.devices.pair.integrationNoCli": "¿No hay CLI de Omnesis allí? Canjea el código directamente y guarda el token devuelto:",
   "access.devices.pair.integrationRepairLevel": "Vuelve con el nivel de acceso «{name}».",
+  "access.devices.pair.integrationKeepsLevel": "Conserva el nivel de acceso que ya tiene.",
   "access.devices.pair.integrationNewLevel": "Sus respuestas usan el nivel de acceso «{name}».",
   "access.devices.pair.integrationNoLevel": "Sus preguntas se rechazan hasta que elijas su nivel de acceso en su tarjeta.",
   "access.devices.pair.portalPrompt": "Abre el portal de Omnesis en el dispositivo nuevo y pega el código de vinculación de arriba en la pantalla de inicio de sesión:",

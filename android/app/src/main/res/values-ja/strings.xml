@@ -997,6 +997,7 @@
     <string name="access_integration_levels_failed">アクセスレベルを読み込めませんでした。</string>
     <string name="access_integration_only">アクセスレベルを設定できるのは連携だけです。</string>
     <string name="access_integration_refused">アクセスレベルを選ぶまで、この連携からの質問は拒否されます。</string>
+    <string name="access_pair_level_keeps">現在のアクセスレベルをそのまま引き継ぎます。</string>
     <string name="access_pair_level_kept">アクセスレベル「%1$s」で復帰します。</string>
     <string name="access_pair_level_used">回答にはアクセスレベル「%1$s」が使われます。</string>
     <string name="access_pair_name">名前</string>

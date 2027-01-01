@@ -999,6 +999,7 @@
     <string name="access_integration_levels_failed">Impossibile caricare i livelli di accesso.</string>
     <string name="access_integration_only">Solo un\'integrazione può essere associata a un livello di accesso.</string>
     <string name="access_integration_refused">Le domande di questa integrazione sono rifiutate finché non scegli un livello di accesso.</string>
+    <string name="access_pair_level_keeps">Mantiene il livello di accesso che ha già.</string>
     <string name="access_pair_level_kept">Torna sul livello di accesso “%1$s”.</string>
     <string name="access_pair_level_used">Le sue risposte usano il livello di accesso “%1$s”.</string>
     <string name="access_pair_name">Nome</string>

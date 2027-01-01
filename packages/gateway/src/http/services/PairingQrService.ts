@@ -148,6 +148,15 @@ const PAIRED_BY_COMMAND: ReadonlySet<DeviceKind> = new Set([
 ]);
 
 /**
+ * The devices that verify the gateway as a browser does. They keep no
+ * certificate from pairing, so its renewal never undoes one.
+ */
+const VERIFIES_AS_BROWSER: ReadonlySet<DeviceKind> = new Set(["portal", "browser"]);
+
+/** What an owner meets who opens the portal where a browser does not accept the gateway's certificate. */
+const PORTAL_WARNING = "The browser may warn about the gateway's certificate there.";
+
+/**
  * Chooses and encodes pairing QR payloads. Every address is judged for the
  * phone the pairing code was minted for (`judgePairingAddress`), so what the
  * portal and CLI offer and what this encoder accepts are the same rule: no
@@ -447,7 +456,8 @@ export class PairingQrService {
   ): PairingAddressPlan {
     const { relay, serve } = live;
     const platform = pairingPlatformForKind(kind);
-    const context = this.judgeContext(platform, live, browser?.misdeclared);
+    const judging = this.judgeContext(platform, live, browser?.misdeclared);
+    const context = VERIFIES_AS_BROWSER.has(kind) ? { ...judging, pinnedUntil: null } : judging;
     const view = this.network.view(discovered, input.requestPort);
     const { identities, hostNames, container } = view;
     const labelFor = (host: string, otherwise: string) => {
@@ -563,6 +573,9 @@ export class PairingQrService {
         label,
         ...verdict,
       };
+      if (kind === "portal" && option.usable && !isPubliclyTrusted(option)) {
+        option.summary = `${option.summary} ${PORTAL_WARNING}`;
+      }
       return [{ option, rank: leads(option) ? -1 : pairingReachRank(verdict), index }];
     });
     for (const refused of container?.refused ?? []) {

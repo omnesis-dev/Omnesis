@@ -1,6 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "desktop": "The desktop applications give an assistant only the library's Omnesis address or one a public authority vouches for, from the addresses the gateway accepts sign-ins at, so they have no address to warn about and no fingerprint to pass."
-  }
-}

@@ -476,6 +476,7 @@ export const access = {
   "access.devices.pair.integrationLabel": "통합이 실행되는 컴퓨터에서 코드를 사용해 통합이 읽는 token 파일을 만드세요:",
   "access.devices.pair.integrationNoCli": "Omnesis CLI가 없나요? 코드를 직접 사용하고 반환된 token을 보관하세요:",
   "access.devices.pair.integrationRepairLevel": "“{name}” 접근 수준으로 돌아옵니다.",
+  "access.devices.pair.integrationKeepsLevel": "이미 설정된 접근 수준을 그대로 유지합니다.",
   "access.devices.pair.integrationNewLevel": "답변에는 “{name}” 접근 수준이 적용됩니다.",
   "access.devices.pair.integrationNoLevel": "카드에서 접근 수준을 선택할 때까지 질문이 거부됩니다.",
   "access.devices.pair.portalPrompt": "새 기기에서 Omnesis 포털을 열고 위의 페어링 코드를 로그인 화면에 붙여 넣으세요:",

@@ -1842,7 +1842,7 @@ const devicesRevokeCommand = defineCommand({
  */
 export function repairInstructionLines(
   kind: DeviceKind,
-  device: { name: string },
+  device: { name: string; accessLevelId?: string | null },
   code: string,
   gatewayUrl: string,
   browserCertificate?: BrowserCertificateVerdict,
@@ -1851,7 +1851,7 @@ export function repairInstructionLines(
   const head = [
     "",
     kind === "integration"
-      ? `${c.dim}This code is bound to ${c.reset}${device.name}${c.dim} — redeeming it restores that exact device, on the access level it kept.${c.reset}`
+      ? `${c.dim}This code is bound to ${c.reset}${device.name}${c.dim} — redeeming it restores that exact device, ${device.accessLevelId === null ? "on no access level, so its questions are refused until you choose one on the portal's Devices page" : "on the access level it kept"}.${c.reset}`
       : `${c.dim}This code is bound to ${c.reset}${device.name}${c.dim} — redeeming it restores that exact device, with its sources, memberships and cursors intact.${c.reset}`,
   ];
   switch (kind) {

@@ -134,7 +134,7 @@ class DevicesViewModel @Inject constructor(
         @StringRes val stepUpProblem: Int? = null,
         /** The address this phone reaches the gateway at, for an integration the gateway offers no address for. */
         val gatewayUrl: String? = null,
-        /** The access level the integration the code is for answers under. */
+        /** The access level a new integration's code was made with. */
         val levelName: String? = null,
     )
 
@@ -309,6 +309,7 @@ class DevicesViewModel @Inject constructor(
     fun openRepair(device: DeviceRecord) {
         pairRequests.beginSheet()
         _pair.update { PairState(repairTarget = device) }
+        if (device.accessLevelId != null) loadAccess()
     }
 
     fun closePair() {
@@ -324,8 +325,6 @@ class DevicesViewModel @Inject constructor(
         if (_pair.value?.submitting != false) return
         val generation = pairRequests.currentSheet()
         val repairTarget = _pair.value?.repairTarget
-        // A repaired integration comes back on the level it kept.
-        val levelName = request.integrationLevel?.name ?: repairTarget?.accessLevelId?.let { id -> _access.value?.levels?.firstOrNull { it.id == id }?.name }
         _pair.update { it?.copy(submitting = true, error = null, stepUpProblem = null) }
         viewModelScope.launch {
             runCatching {
@@ -336,7 +335,7 @@ class DevicesViewModel @Inject constructor(
                 .fold(
                     onSuccess = { pending ->
                         if (!pairRequests.ownsSheet(generation)) return@fold
-                        _pair.update { it?.copy(submitting = false, pending = pending, kind = kind, gatewayUrl = session.session?.pairing?.url, levelName = levelName) }
+                        _pair.update { it?.copy(submitting = false, pending = pending, kind = kind, gatewayUrl = session.session?.pairing?.url, levelName = request.integrationLevel?.name) }
                         loadPairAddresses(generation)
                     },
                     onFailure = { e ->

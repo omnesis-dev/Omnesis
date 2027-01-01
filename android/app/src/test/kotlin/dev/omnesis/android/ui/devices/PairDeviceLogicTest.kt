@@ -5,6 +5,12 @@ package dev.omnesis.android.ui.devices
 
 import dev.omnesis.android.R
 import dev.omnesis.android.transport.client.AdminClient
+import dev.omnesis.android.transport.dto.AccessAnswerRelease
+import dev.omnesis.android.transport.dto.AccessGrantRule
+import dev.omnesis.android.transport.dto.AccessLevelSummary
+import dev.omnesis.android.transport.dto.AccessOverview
+import dev.omnesis.android.transport.dto.AccessSourceBoundary
+import dev.omnesis.android.transport.dto.AccessSourceMode
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
 import dev.omnesis.android.transport.dto.PairingCertificatePin
@@ -49,6 +55,26 @@ class PairDeviceLogicTest {
         assertEquals(listOf(refused), plan.refused)
         assertEquals("Android phone", pairingNoun("android"))
         assertEquals("iPhone", pairingNoun("ios"))
+    }
+
+    @Test
+    fun `an integration's code says what its questions meet`() {
+        val answer = AccessGrantRule.answer(AccessSourceBoundary(AccessSourceMode.ALL, emptyList()), AccessAnswerRelease.reviewed("family-everyday"))
+        val read = AccessOverview(
+            principals = emptyList(), sources = emptyList(), policyFamilies = emptyList(),
+            levels = listOf(
+                AccessLevelSummary("level-voice", "Voice answers", 1, listOf(answer), 0),
+                AccessLevelSummary("level-notes", "Notes", 1, listOf(AccessGrantRule.notes()), 0),
+            ),
+        )
+        assertEquals(IntegrationAnswers.Chosen("Voice answers"), integrationAnswers("Voice answers", null, null))
+        assertEquals(IntegrationAnswers.Kept("Voice answers"), integrationAnswers(null, "level-voice", read))
+        // Levels that are not read yet never turn into a refusal.
+        assertEquals(IntegrationAnswers.KeptUnread, integrationAnswers(null, "level-voice", null))
+        assertEquals(IntegrationAnswers.Refused, integrationAnswers(null, "level-gone", read))
+        // A level without Answer refuses questions.
+        assertEquals(IntegrationAnswers.Refused, integrationAnswers(null, "level-notes", read))
+        assertEquals(IntegrationAnswers.Refused, integrationAnswers(null, null, null))
     }
 
     @Test
