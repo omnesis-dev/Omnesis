@@ -7,8 +7,12 @@ import {
   computeContentHash,
   countryNameToISO2,
   createLogger,
+  describeChatPicture,
   normalizePhone,
+  resolveEffectiveMimeType,
+  transcriptionPlaceholderNote,
 } from "@omnesis/core";
+import { chatFileBudget } from "@omnesis/source-sdk";
 import { DOCUMENT_ITEM_LIMITS, renderItemizedParts } from "@omnesis/types";
 import { historyCoverage } from "./coverage.js";
 import {
@@ -22,6 +26,7 @@ import {
   utcTime,
   type OmatelCursor,
 } from "./group-sync.js";
+import { fileKey, omatelDayFiles } from "./media.js";
 import { OMATEL_MESSAGES_TABLE } from "./schemas.js";
 import { MESSAGES_STORE, openStore } from "./store.js";
 import type {
@@ -33,7 +38,14 @@ import type {
   ProviderId,
   SourceId,
 } from "@omnesis/types";
-import type { StructuredSyncResult } from "@omnesis/source-sdk";
+import type {
+  ChatDayFiles,
+  ChatFileBudget,
+  HeardVoice,
+  StructuredSyncResult,
+  SyncOptions,
+} from "@omnesis/source-sdk";
+import type { OmatelMedia, SentPart } from "./media.js";
 
 const log = createLogger("source:omatel-messages");
 
@@ -41,7 +53,7 @@ const log = createLogger("source:omatel-messages");
  * Bump when what a conversation-day document carries changes: its rendering,
  * or what it declares beside the body.
  */
-export const MESSAGES_RENDER_VERSION = 2;
+export const MESSAGES_RENDER_VERSION = 3;
 
 /**
  * The most text one conversation-day document carries, in characters. A
@@ -50,6 +62,11 @@ export const MESSAGES_RENDER_VERSION = 2;
 export const MAX_DAY_PART_CHARS = 2_000_000;
 
 const PAGE_GROUPS = 100;
+
+/** Recordings, and other files, read in one page. */
+const FILES_PER_PAGE = 10;
+/** Files read in one cycle; the rest wait for the next. */
+const FILES_PER_CYCLE = 200;
 
 /** One message joined with its conversation. Times are epoch milliseconds. */
 export interface MessageRow {
@@ -68,7 +85,10 @@ export interface MessageRow {
 export interface PartRow {
   message_id: number;
   mime: string;
+  /** Relative to the data folder. */
   file: string;
+  /** In bytes; 0 when omatel did not record it. */
+  size: number;
 }
 
 export interface MessagesSnapshot {
@@ -88,6 +108,12 @@ export interface MessagesSyncOptions {
   phoneRegion?: string;
   /** The most text one document carries; {@link MAX_DAY_PART_CHARS} when unset. */
   maxPartChars?: number;
+  /** Reads the attachments; without it a message only names them. */
+  media?: OmatelMedia;
+  /** {@link FILES_PER_PAGE} when unset. */
+  filesPerPage?: number;
+  /** {@link FILES_PER_CYCLE} when unset. */
+  filesPerCycle?: number;
 }
 
 export function readMessages(dataDir: string, dataCutoff?: string): MessagesSnapshot | null {
@@ -116,7 +142,7 @@ export function readMessages(dataDir: string, dataCutoff?: string): MessagesSnap
       }
       const parts = new Map<number, PartRow[]>();
       for (const part of db
-        .prepare("SELECT message_id, mime, file FROM parts ORDER BY message_id, id")
+        .prepare("SELECT message_id, mime, file, size FROM parts ORDER BY message_id, id")
         .all() as PartRow[]) {
         const list = parts.get(part.message_id);
         if (list) list.push(part);
@@ -194,9 +220,65 @@ function incomingAuthor(
   return author.name || author.identifiers ? author : undefined;
 }
 
+/** How a conversation is named, and whether it has several other members. */
+function conversationOf(
+  first: MessageRow,
+  snapshot: MessagesSnapshot,
+): { members: string[]; isGroup: boolean; name: string | undefined; label: string } {
+  const members = membersOf(first, snapshot);
+  const isGroup = members.length > 1;
+  const name = displayName(first.title);
+  return { members, isGroup, name, label: name ?? (isGroup ? members.join(", ") : first.address) };
+}
+
+/** The attachments of one conversation's day. */
+function dayFiles(
+  day: string,
+  rows: readonly MessageRow[],
+  snapshot: MessagesSnapshot,
+  opts: Pick<MessagesSyncOptions, "dataDir" | "phoneRegion">,
+): ChatDayFiles {
+  const first = rows[0]!;
+  const { isGroup, name, label } = conversationOf(first, snapshot);
+  const sent = rows.flatMap((row): SentPart[] => {
+    const outgoing = row.direction === "out";
+    const author = outgoing ? undefined : incomingAuthor(row, first, isGroup, name, opts);
+    const speaker = outgoing
+      ? { isSelf: true }
+      : author?.identifiers
+        ? { identifiers: author.identifiers }
+        : undefined;
+    return (snapshot.parts.get(row.id) ?? []).map((part) => ({
+      messageId: messageItemId(row),
+      part,
+      sentAt: row.at,
+      ...(speaker ? { speaker } : {}),
+      describe: (mimeType) =>
+        describeChatPicture({
+          mimeType,
+          chat: label,
+          isGroup,
+          ...(outgoing ? {} : { sender: isGroup ? row.sender || "Unknown" : label }),
+          date: day,
+          time: utcTime(row.at),
+        }),
+    }));
+  });
+  return omatelDayFiles(opts.dataDir, first.address, day, sent);
+}
+
+/** An attachment's marker; a recording without words says why it has none. */
+function marker(part: PartRow, heard: HeardVoice | undefined): string {
+  const filename = basename(part.file);
+  const label = attachmentLabel(resolveEffectiveMimeType(filename, part.mime));
+  const note = heard?.placeholder ? ` — ${transcriptionPlaceholderNote(heard.placeholder)}` : "";
+  return `[${label}: ${filename}${note}]`;
+}
+
 /**
  * The documents of one conversation's day: one, or several parts when the
- * day's text or message count is more than one document carries.
+ * day's text or message count is more than one document carries. `heard` is
+ * what the day's recordings say, by {@link fileKey}.
  */
 export function buildConversationDay(
   day: string,
@@ -205,12 +287,10 @@ export function buildConversationDay(
   opts: Pick<MessagesSyncOptions, "sourceId" | "providerId" | "phoneRegion"> & {
     maxPartChars?: number;
   },
+  heard: ReadonlyMap<string, HeardVoice> = new Map(),
 ): DocumentInput[] {
   const first = rows[0]!;
-  const members = membersOf(first, snapshot);
-  const isGroup = members.length > 1;
-  const name = displayName(first.title);
-  const label = name ?? (isGroup ? members.join(", ") : first.address);
+  const { members, isGroup, name, label } = conversationOf(first, snapshot);
 
   const people: PersonMention[] = [{ role: "participant", name: "You", isSelf: true }];
   const seen = new Set<string>();
@@ -237,23 +317,36 @@ export function buildConversationDay(
       : isGroup
         ? row.sender || "Unknown"
         : (name ?? phoneOf(first.address, opts.phoneRegion) ?? first.address);
-    const markers = (snapshot.parts.get(row.id) ?? []).map(
-      (part) => `[${attachmentLabel(part.mime)}: ${basename(part.file)}]`,
-    );
+    const id = messageItemId(row);
+    const parts = (snapshot.parts.get(row.id) ?? []).map((part) => {
+      const voice = heard.get(fileKey(id, part));
+      return { marker: marker(part, voice), transcript: voice?.transcript };
+    });
     const note = outgoing ? (OUTGOING_STATE_NOTES[row.state] ?? "") : "";
     const heading = `**${utcTime(row.at)}** ${sender}: `;
-    const afterBody = `${row.body.length > 0 && markers.length > 0 ? "\n" : ""}${markers.join("\n")}${note}`;
-    const write: ItemizedBlock["write"] = (writer) =>
-      writer.append(heading).text(row.body).append(afterBody);
-    const id = messageItemId(row);
+    const write: ItemizedBlock["write"] = (writer) => {
+      writer.append(heading).text(row.body);
+      parts.forEach(({ marker, transcript }, index) => {
+        writer.append(`${row.body.length > 0 || index > 0 ? "\n" : ""}${marker}`);
+        if (!transcript) return;
+        writer.append(" ");
+        // A recording sent on its own is what its sender said.
+        if (row.body.length === 0 && index === 0) writer.transcript(transcript);
+        else writer.append(transcript);
+      });
+      writer.append(note);
+    };
     // The store's key makes a repeated row impossible; one handed in twice is
     // written again as plain text, since an id is declared once.
     if (declared.has(id)) return { write };
     declared.add(id);
     const author = outgoing ? selfAuthor : incomingAuthor(row, first, isGroup, name, opts);
+    const transcripts = parts.flatMap(({ transcript }) => transcript ?? []);
     const facts: DocumentItemFacts = {
       id,
       at: row.at,
+      // What was typed and what was said.
+      ...(transcripts.length > 0 ? { fingerprintOf: [row.body, ...transcripts].join("\n") } : {}),
       ...(author ? { author } : {}),
       ...(outgoing ? { flags: ["fromSelf"] as const } : {}),
     };
@@ -317,15 +410,28 @@ export function messageToRecord(
   };
 }
 
+/** A group's conversation address and UTC day, from its key. */
+function splitKey(key: string): { address: string; day: string } {
+  const at = key.lastIndexOf(":");
+  return { address: key.slice(0, at), day: key.slice(at + 1) };
+}
+
 /**
- * One page of SMS: one `conversation` document per conversation and UTC day,
- * rebuilt only when that day's messages changed (a delivery report, a retry,
- * a deletion), and one `omatel_messages` row per message without its text.
+ * One page of SMS and MMS: one `conversation` document per conversation and
+ * UTC day, rebuilt only when that day's messages changed (a delivery report, a
+ * retry, a deletion), and one `omatel_messages` row per message without its
+ * text.
+ *
+ * The attachments of a first import are read once every conversation is
+ * written, newest first, a few a page. The cursor names the days a page is
+ * about to read files for, so a page that never reached the gateway is
+ * rendered again though its files are read already.
  */
-export function syncMessages(
+export async function syncMessages(
   cursor: OmatelCursor | null,
   opts: MessagesSyncOptions,
-): StructuredSyncResult<OmatelCursor> {
+  run: Pick<SyncOptions, "signal" | "run"> = {},
+): Promise<StructuredSyncResult<OmatelCursor>> {
   const snapshot = readMessages(opts.dataDir, opts.dataCutoff);
   if (snapshot === null) {
     return storeUnavailablePage(
@@ -335,6 +441,11 @@ export function syncMessages(
       opts.dataCutoff,
     );
   }
+  const media = opts.media?.reader.active ? opts.media : undefined;
+  if (cursor) await media?.store.open();
+  // A resync reads the files again too.
+  else await media?.store.readAgain();
+
   const groups = groupRows(snapshot.messages, (row) => `${row.address}:${utcDay(row.at)}`);
   const current = new Map<string, string>();
   for (const [key, rows] of groups) {
@@ -350,20 +461,54 @@ export function syncMessages(
     );
   }
   const plan = planPage(cursor, current, MESSAGES_RENDER_VERSION, PAGE_GROUPS);
+  const firstImport = cursor?.render !== MESSAGES_RENDER_VERSION;
+  const filesBefore = firstImport ? 0 : (cursor.files?.read ?? 0);
+  const perPage = opts.filesPerPage ?? FILES_PER_PAGE;
+  const perCycle = opts.filesPerCycle ?? FILES_PER_CYCLE;
+  const deadline = run.run?.deadline;
+  const budget = chatFileBudget(
+    firstImport || plan.hasMore ? 0 : Math.min(perPage, Math.max(0, perCycle - filesBefore)),
+    deadline,
+  );
+
+  const readingNow = media && !firstImport ? (cursor.files?.reading ?? []) : [];
+  const reading = readingNow.filter((key) => groups.has(key) && !plan.render.includes(key));
   const renderedParts = new Map<string, number>();
-  const documents = plan.render.flatMap((key) => {
+  const documents: DocumentInput[] = [];
+  const retired: string[] = [];
+  for (const key of [...plan.render, ...reading]) {
     const rows = groups.get(key)!;
-    const parts = buildConversationDay(utcDay(rows[0]!.at), rows, snapshot, opts);
-    renderedParts.set(key, parts.length);
-    return parts;
-  });
+    const day = await renderDay(utcDay(rows[0]!.at), rows, snapshot, opts, media, budget, run);
+    renderedParts.set(key, day.parts);
+    documents.push(...day.documents);
+    retired.push(...day.retired);
+  }
+  for (const key of media ? plan.removed : []) await forgetDay(media!, splitKey(key));
+
   const settled = settlePage(plan, renderedParts, (key) => `sms:${key}`);
   const records = plan.render.flatMap((key) =>
     groups.get(key)!.map((row) => messageToRecord(row, snapshot, opts.phoneRegion)),
   );
-  if (plan.render.length > 0 || plan.removed.length > 0) {
+
+  // A page that read for named days counts for one file at least, so a cycle
+  // always ends.
+  const filesRead =
+    filesBefore + Math.max(budget.attempted, readingNow.length > 0 && !plan.hasMore ? 1 : 0);
+  const next =
+    media && !plan.hasMore && !budget.halted && filesRead < perCycle
+      ? await daysToRead(media, perPage, current, deadline)
+      : [];
+  const hasMore = plan.hasMore || next.length > 0;
+  // Days named before and not reached by a page of changed conversations stay named.
+  const named = plan.hasMore ? readingNow.filter((key) => !renderedParts.has(key)) : next;
+  const nextCursor: OmatelCursor =
+    hasMore && (named.length > 0 || filesRead > 0)
+      ? { ...settled.cursor, files: { reading: named, read: filesRead } }
+      : settled.cursor;
+
+  if (plan.render.length > 0 || plan.removed.length > 0 || budget.attempted > 0) {
     log.info(
-      `Messages page: ${plan.render.length} conversation days rendered, ${plan.removed.length} removed, ${records.length} messages (hasMore: ${plan.hasMore})`,
+      `Messages page: ${plan.render.length} conversation days rendered, ${plan.removed.length} removed, ${records.length} messages, ${budget.attempted} files read (hasMore: ${hasMore})`,
     );
   }
   return {
@@ -372,16 +517,14 @@ export function syncMessages(
       records,
       // The last page of every cycle names every message still in the store,
       // so one the owner deleted leaves the table once enough snapshots agree.
-      ...(plan.hasMore
-        ? {}
-        : { presentKeys: snapshot.messages.map((row) => ({ id: String(row.id) })) }),
+      ...(hasMore ? {} : { presentKeys: snapshot.messages.map((row) => ({ id: String(row.id) })) }),
     },
     documents,
-    deletedExternalIds: settled.deletedExternalIds,
-    cursor: settled.cursor,
-    hasMore: plan.hasMore,
+    deletedExternalIds: [...settled.deletedExternalIds, ...retired],
+    cursor: nextCursor,
+    hasMore,
     // A complete read clears a withheld snapshot an unavailable store left.
-    issues: plan.hasMore ? undefined : [],
+    issues: hasMore ? undefined : (media?.reader.issues() ?? []),
     progress: {
       phase: cursor === null ? "bootstrap" : "incremental",
       processed: Object.keys(plan.next.groups).length,
@@ -393,4 +536,58 @@ export function syncMessages(
       ...historyCoverage(opts.dataCutoff),
     },
   };
+}
+
+/** One conversation's day with its attachments, reading those due while `budget` lasts. */
+async function renderDay(
+  day: string,
+  rows: readonly MessageRow[],
+  snapshot: MessagesSnapshot,
+  opts: MessagesSyncOptions,
+  media: OmatelMedia | undefined,
+  budget: ChatFileBudget,
+  { signal }: Pick<SyncOptions, "signal">,
+): Promise<{ documents: DocumentInput[]; parts: number; retired: string[] }> {
+  if (!media) {
+    const documents = buildConversationDay(day, rows, snapshot, opts);
+    return { documents, parts: documents.length, retired: [] };
+  }
+  const files = dayFiles(day, rows, snapshot, opts);
+  const heard = await media.reader.transcribe(files, budget, signal);
+  const documents = buildConversationDay(day, rows, snapshot, opts, heard);
+  // The day's first document is the parent of all its files.
+  const attached = await media.reader.attachments(files, documents[0]!, budget, signal);
+  await media.reader.settle(files, true, budget);
+  return {
+    documents: [...documents, ...attached.documents],
+    parts: documents.length,
+    retired: attached.retired,
+  };
+}
+
+/** Drop what is kept of the files of a day that has no messages any more. */
+function forgetDay(
+  media: OmatelMedia,
+  { address, day }: { address: string; day: string },
+): Promise<void> {
+  return media.reader.forget({ chatId: address, day, files: [], knows: () => true });
+}
+
+/** The keys of the days whose files the next page reads; none when nothing is due. */
+async function daysToRead(
+  media: OmatelMedia,
+  limit: number,
+  current: ReadonlyMap<string, string>,
+  deadline: number | undefined,
+): Promise<string[]> {
+  if (deadline !== undefined && media.reader.endsSoon(deadline)) return [];
+  for (;;) {
+    const due = media.store.nextDue(media.now(), limit);
+    if (!due) return [];
+    const days = due.days.map((day) => ({ address: due.chatId, day }));
+    const held = days.filter(({ address, day }) => current.has(`${address}:${day}`));
+    if (held.length > 0) return held.map(({ address, day }) => `${address}:${day}`);
+    // Files of days the store no longer holds, as after a narrower data cutoff.
+    for (const day of days) await forgetDay(media, day);
+  }
 }
