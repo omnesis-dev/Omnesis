@@ -98,7 +98,7 @@ final class ShareJourneyTests: XCTestCase {
         return field
     }
 
-    private func save(in sender: XCUIApplication) throws {
+    private func save(in sender: XCUIApplication, gateway: JourneyGateway) throws {
         let composer = sender.navigationBars["Save to Omnesis"]
         let save = composer.buttons["Save"]
         try require(appears(save, within: 5), sender)
@@ -107,7 +107,12 @@ final class ShareJourneyTests: XCTestCase {
         try require(disappears(save, within: 20), sender)
         // Like the live sign-in journey, allow a busy simulator and gateway up to two minutes.
         // The annotation also disappears on “Queued”, so require the whole composer to close.
-        try require(disappears(composer, within: 120), sender)
+        let closed = disappears(composer, within: 120)
+        // A save that never returned, or ended queued after a timeout, left nothing in the
+        // gateway's log (#2355). Whether this process reaches the gateway now tells a stalled
+        // simulator network from a stuck extension.
+        if !closed { gateway.logTransport() }
+        try require(closed, sender)
     }
 
     /// Records the slow-query notice inside a wait, as a busy simulator does, then requires the
@@ -153,6 +158,9 @@ final class ShareJourneyTests: XCTestCase {
             XCTAssertEqual(items.count, 1)
             return try XCTUnwrap(items.first)
         }
+        // This runner process is new, and on a loaded host its first connection has waited
+        // minutes to open while the gateway was answering (#2355).
+        try gateway.waitForTransport()
         let before = try history().compactMap { $0["id"] as? String }
         let sender = XCUIApplication()
         sender.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -173,7 +181,7 @@ final class ShareJourneyTests: XCTestCase {
         linkOnly.tap()
         field.tap()
         field.typeText(annotation)
-        try save(in: sender)
+        try save(in: sender, gateway: gateway)
         let link = try await receipt(for: annotation)
         XCTAssertEqual(link["url"] as? String, "https://example.invalid/simulator-share")
         XCTAssertEqual(link["status"] as? String, "ready")
@@ -182,7 +190,7 @@ final class ShareJourneyTests: XCTestCase {
         let document = try openComposer(in: sender, sample: "PDF")
         document.tap()
         document.typeText("Workshop notes")
-        try save(in: sender)
+        try save(in: sender, gateway: gateway)
         let pdf = try await receipt(for: "Workshop notes")
         XCTAssertEqual(pdf["mimeType"] as? String, "application/pdf")
         XCTAssertTrue((pdf["text"] as? String)?.contains("Ultramarinepalette") == true)
@@ -194,7 +202,7 @@ final class ShareJourneyTests: XCTestCase {
         try require(!sender.switches["Keep original on gateway"].exists, sender)
         photo.tap()
         photo.typeText("Paint sample")
-        try save(in: sender)
+        try save(in: sender, gateway: gateway)
         let image = try await receipt(for: "Paint sample")
         XCTAssertEqual(image["mimeType"] as? String, "image/jpeg")
         XCTAssertEqual(image["hasOriginal"] as? Bool, false)

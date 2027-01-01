@@ -19,6 +19,10 @@ struct JourneyGateway {
     let fingerprint: String
     /// Set only on the gateway of the picture journeys.
     var pictures: PictureStage?
+    /// The transport, which a test of this helper replaces with a stub.
+    var configuration: URLSessionConfiguration = .ephemeral
+    /// Where a slow or failed request's phases go: the test log, with the time of day.
+    var log: (String) -> Void = { NSLog("[journey] %@", $0) }
 
     private struct Config: Decodable {
         let gatewayURL: String
@@ -89,7 +93,7 @@ struct JourneyGateway {
               let deviceToken = object?["token"] as? String, !deviceToken.isEmpty else {
             throw JourneyGatewayError.unexpectedResponse("paired owner configuration")
         }
-        return JourneyGateway(url: url, token: deviceToken, fingerprint: fingerprint)
+        return JourneyGateway(url: url, token: deviceToken, fingerprint: fingerprint, configuration: configuration, log: log)
     }
 
     /// Mints a one-time iPhone pairing code and returns the QR payload the
@@ -245,20 +249,25 @@ struct JourneyGateway {
         for _ in 0 ..< 4 {
             do {
                 return try read()
-            } catch JourneyGatewayError.timedOut {
-                continue
-            } catch let error as URLError where error.code == .timedOut {
+            } catch where isTimeout(error) {
                 continue
             }
         }
         throw JourneyGatewayError.timedOut(path)
     }
 
+    static func isTimeout(_ error: Error) -> Bool {
+        if case JourneyGatewayError.timedOut = error { return true }
+        return (error as? URLError)?.code == .timedOut
+    }
+
     func request(
         _ method: String,
         _ path: String,
         body: [String: Any]?,
-        authorized: Bool = true
+        authorized: Bool = true,
+        timeout: TimeInterval = 30,
+        logPhases: Bool = false
     ) throws
         -> [String: Any] {
         guard let endpoint = URL(string: path, relativeTo: url) else {
@@ -266,7 +275,7 @@ struct JourneyGateway {
         }
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         if authorized {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -274,24 +283,37 @@ struct JourneyGateway {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let session = URLSession(
-            configuration: .ephemeral,
-            delegate: PinnedLeafDelegate(fingerprint: fingerprint),
-            delegateQueue: nil
-        )
+        let began = Date()
+        let delegate = PinnedLeafDelegate(fingerprint: fingerprint)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
 
         var outcome: Result<(Data, URLResponse), Error>?
         let done = DispatchSemaphore(value: 0)
-        session.dataTask(with: request) { data, response, error in
+        let task = session.dataTask(with: request) { data, response, error in
             if let data, let response {
                 outcome = .success((data, response))
             } else {
                 outcome = .failure(error ?? JourneyGatewayError.unexpectedResponse(path))
             }
             done.signal()
-        }.resume()
-        guard done.wait(timeout: .now() + 45) == .success, let outcome else {
+        }
+        let started = Date()
+        task.resume()
+        let finished = done.wait(timeout: .now() + timeout + 15) == .success
+        if !finished { task.cancel() }
+        let elapsed = Date().timeIntervalSince(began)
+        // A timeout says nothing about how far the request got. The phases separate a
+        // simulator that never connected from a gateway that never answered, and `setup`
+        // the time this process took to create the session and the task at all (#2355).
+        var failure: NSError?
+        if finished, case .failure(let error)? = outcome { failure = error as NSError }
+        if logPhases || !finished || failure != nil || elapsed >= 5 {
+            let ending = !finished ? "had no completion" : failure.map { "failed with \($0.domain) \($0.code)" } ?? "answered"
+            let setup = String(format: "%.2f", started.timeIntervalSince(began))
+            log("\(method) \(path) \(ending) after \(String(format: "%.2f", elapsed)) s: setup=\(setup)s \(delegate.phases(within: 2))")
+        }
+        guard finished, let outcome else {
             throw JourneyGatewayError.timedOut(path)
         }
         let (data, response) = try outcome.get()
@@ -304,11 +326,48 @@ struct JourneyGateway {
     }
 }
 
+extension JourneyGateway {
+    /// Waits until this process gets an answer from the gateway, so a journey's
+    /// first read judges the gateway rather than the simulator it runs in. On a
+    /// loaded runner a freshly started process can wait seconds to minutes for
+    /// its first connection to open, as the live suites' own probe of the same
+    /// budget has seen (#2355). Only a timeout is tried again: any answer,
+    /// whatever its status, and any other failure end the wait, so the
+    /// journey's own request still reports them.
+    func waitForTransport(budget: TimeInterval = 240, attempt: TimeInterval = 15) throws {
+        let started = Date()
+        while true {
+            do {
+                _ = try request("GET", "/health", body: nil, authorized: false, timeout: attempt)
+                break
+            } catch where Self.isTimeout(error) {
+                let waited = Date().timeIntervalSince(started)
+                guard waited < budget else { throw JourneyGatewayError.noTransport(waited) }
+            } catch {
+                break
+            }
+        }
+        let waited = Date().timeIntervalSince(started)
+        if waited >= 1 {
+            log(String(format: "transport ready after %.1f s", waited))
+        }
+    }
+
+    /// Logs one `/health` request's phases from this process, for a step that
+    /// failed while another process (the app or an extension) was waiting on
+    /// the gateway: it tells a simulator whose network is stalled as a whole
+    /// from one process that is stuck. Never throws.
+    func logTransport() {
+        _ = try? request("GET", "/health", body: nil, authorized: false, timeout: 15, logPhases: true)
+    }
+}
+
 enum JourneyGatewayError: Error, CustomStringConvertible {
     case missingConfiguration
     case invalidConfiguration(String)
     case unexpectedResponse(String)
     case timedOut(String)
+    case noTransport(TimeInterval)
     case httpStatus(String, Int, String)
 
     var description: String {
@@ -321,6 +380,8 @@ enum JourneyGatewayError: Error, CustomStringConvertible {
             "The gateway answered \(path) without the expected fields."
         case .timedOut(let path):
             "The gateway did not answer \(path) in time."
+        case .noTransport(let waited):
+            String(format: "No answer from the gateway after %.0f s of /health probes; the log shows each probe's phases.", waited)
         case .httpStatus(let path, let status, let body):
             "The gateway answered \(path) with HTTP \(status): \(body)"
         }
@@ -366,11 +427,28 @@ struct PictureStage: Decodable {
 
 /// Trusts exactly the gateway's self-signed leaf certificate, the way a
 /// paired app does, so the setup calls never disable certificate checks.
-private final class PinnedLeafDelegate: NSObject, URLSessionDelegate {
+/// Keeps where the request spent its time for the log.
+private final class PinnedLeafDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let fingerprint: String
+    private let collected = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var metrics: URLSessionTaskMetrics?
 
     init(fingerprint: String) {
         self.fingerprint = fingerprint
+    }
+
+    func urlSession(_: URLSession, task _: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        lock.withLock { self.metrics = metrics }
+        collected.signal()
+    }
+
+    /// The task's phases, waiting a moment for them: the system can report them
+    /// just after the completion handler, or after a cancelled task ends.
+    func phases(within seconds: TimeInterval) -> String {
+        _ = collected.wait(timeout: .now() + seconds)
+        guard let metrics = lock.withLock({ metrics }) else { return "no metrics were reported" }
+        return RequestPhases(metrics).description
     }
 
     func urlSession(
@@ -393,5 +471,74 @@ private final class PinnedLeafDelegate: NSObject, URLSessionDelegate {
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
+    }
+}
+
+/// Where one request spent its time, transaction by transaction. Each phase reads
+/// `+start duration` from the task's start, `+start unfinished` when it began and
+/// never ended, and `-` when it was never reached, so a request stuck before
+/// connecting reads differently from one the gateway never answered.
+struct RequestPhases: CustomStringConvertible {
+    struct Transaction {
+        var reused = false
+        var fetch: Date?
+        var dns: (Date?, Date?) = (nil, nil)
+        var connect: (Date?, Date?) = (nil, nil)
+        var tls: (Date?, Date?) = (nil, nil)
+        var sent: (Date?, Date?) = (nil, nil)
+        var response: (Date?, Date?) = (nil, nil)
+        var peer: String?
+    }
+
+    let start: Date
+    let transactions: [Transaction]
+
+    init(start: Date, transactions: [Transaction]) {
+        self.start = start
+        self.transactions = transactions
+    }
+
+    init(_ metrics: URLSessionTaskMetrics) {
+        start = metrics.taskInterval.start
+        transactions = metrics.transactionMetrics.map { metric in
+            Transaction(
+                reused: metric.isReusedConnection,
+                fetch: metric.fetchStartDate,
+                dns: (metric.domainLookupStartDate, metric.domainLookupEndDate),
+                connect: (metric.connectStartDate, metric.connectEndDate),
+                tls: (metric.secureConnectionStartDate, metric.secureConnectionEndDate),
+                sent: (metric.requestStartDate, metric.requestEndDate),
+                response: (metric.responseStartDate, metric.responseEndDate),
+                peer: metric.remoteAddress
+            )
+        }
+    }
+
+    var description: String {
+        guard !transactions.isEmpty else { return "no connection was attempted" }
+        return transactions.enumerated().map { index, item in
+            [
+                "#\(index + 1) reused=\(item.reused)",
+                "fetch=\(item.fetch.map(offset) ?? "-")",
+                "dns=\(span(item.dns))",
+                "connect=\(span(item.connect))",
+                "tls=\(span(item.tls))",
+                "sent=\(span(item.sent))",
+                // From the request's last byte to the answer's first: the gateway's turn.
+                "firstByte=\(span((item.sent.1, item.response.0)))",
+                "body=\(span(item.response))",
+                "peer=\(item.peer ?? "-")",
+            ].joined(separator: " ")
+        }.joined(separator: "; ")
+    }
+
+    private func offset(_ date: Date) -> String {
+        String(format: "+%.2fs", date.timeIntervalSince(start))
+    }
+
+    private func span(_ phase: (Date?, Date?)) -> String {
+        guard let begun = phase.0 else { return "-" }
+        guard let ended = phase.1 else { return offset(begun) + " unfinished" }
+        return offset(begun) + String(format: " %.2fs", ended.timeIntervalSince(begun))
     }
 }
