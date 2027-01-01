@@ -933,6 +933,7 @@ export {
   shouldExtractAttachment,
   fileKindName,
   resolveEffectiveMimeType,
+  attachmentFileExtensions,
   buildAttachmentDocuments,
   extractionContentState,
   attachmentDocumentIds,

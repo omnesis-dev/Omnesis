@@ -33,9 +33,10 @@ export default defineSource<SynthCursor>({
   // the real service.
   authenticate: undefined,
   // A double drives its own cursor, which the real source's decoder does not
-  // know. Inheriting the declaration would refuse that cursor on the tick
-  // after the first one and park the source.
-  contract: undefined,
+  // know. Inheriting the whole declaration would refuse that cursor on the
+  // tick after the first one and park the source, so only the revision of what
+  // it writes comes along.
+  contract: { outputRevision: realObsidian.contract?.outputRevision },
   cleanupCredentials: undefined,
   async create({ sourceId, providerId }) {
     const entries = loadNotes();

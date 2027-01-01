@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { AttachmentInfo } from "@omnesis/core";
+
 /**
  * Per-file state tracked across sync cycles. Path is the lookup key; the
  * `stableId` is what's emitted as `externalId` on the document so a rename
@@ -27,6 +29,41 @@ export interface ObsidianFileState {
    * on state written before the version existed, which reads as stale.
    */
   renderVersion?: number;
+  /**
+   * The links of the files the note embeds, as written. Absent until they
+   * were looked for, and on a host that reads no attachments.
+   */
+  embeds?: string[];
+  /** The files those links meant at the last sync, and what became of each. */
+  files?: ObsidianEmbeddedFile[];
+}
+
+/** One file a note embeds. */
+export interface ObsidianEmbeddedFile {
+  /** Vault-relative, with forward slashes. */
+  path: string;
+  /** The version this record is about; absent while the file was never on this computer. */
+  version?: { mtime: number; size: number };
+  /** Its place among the note's files alike in name, size and type; 0 when absent. */
+  seq?: number;
+  state: "pending" | "done";
+  /** Why it has no text, once that is known. */
+  reason?: AttachmentInfo["reason"];
+  /** What keeps it from being opened, when that is for the owner to know. */
+  error?: "not-downloaded" | "refused";
+  /** Failed attempts, and the earliest time of the next, in epoch milliseconds. */
+  attempts?: number;
+  nextAttempt?: number;
+  /** The attachment documents the gateway holds of it, perhaps of an earlier version. */
+  held?: {
+    /** The attachment id in their external ids. */
+    id: string;
+    parts: number;
+    /** One document saying what the file is, since no text was read from it. */
+    described?: true;
+    /** Some pages of this version still wait for OCR. */
+    partial?: true;
+  };
 }
 
 /**
@@ -55,9 +92,10 @@ export interface ObsidianSyncCursor {
    */
   cycleProcessed?: number;
   /**
-   * Identities that notes at tracked paths stopped using earlier in the
-   * current cycle, carried to the final page where their documents are
-   * deleted unless another live note holds them. Cleared when the cycle ends.
+   * Documents the vault's notes stopped having earlier in the current cycle:
+   * identities that notes at tracked paths gave up, and attachment documents
+   * of files no longer embedded. Carried until every note was read, then
+   * deleted unless a live note holds them.
    */
   supersededStableIds?: string[];
   /**

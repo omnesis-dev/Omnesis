@@ -78,7 +78,7 @@ const EXPECTED: Record<string, string[]> = {
   maildir: [...SCHEDULED, ...PICTURES],
   "notion-databases": [...SCHEDULED, ...PICTURES],
   "notion-pages": [...SCHEDULED, ...PICTURES],
-  "obsidian-notes": SCHEDULED,
+  "obsidian-notes": [...SCHEDULED, ...PICTURES],
   "omatel-calls": SCHEDULED,
   "omatel-messages": [...SCHEDULED, ...PICTURES],
   onedrive: [...SCHEDULED, ...PICTURES],

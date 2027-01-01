@@ -1281,10 +1281,18 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">Vault path</span>
                 </td>
                 <td>
-                  Markdown notes as documents, with frontmatter, tags, and wikilinks. Vaults with
-                  the same folder name on one collector remain separate sources. Links outside the
-                  selected vault are not indexed. If the vault path is redirected to another folder,
-                  restore the original folder or update the source's vault path before syncing.
+                  Markdown notes as documents, with frontmatter, tags, and wikilinks. A file a note
+                  embeds, as <code>![[scan.pdf]]</code> or <code>![](photo.png)</code>, becomes an
+                  attachment document of that note: its text, a picture's text when an OCR model is
+                  assigned, and a recording's words when a transcriber is. A file embedded in
+                  several notes is a document of each, and a file no note embeds is not read, nor is
+                  a picture on the web. Changing an embedded file updates it without touching the
+                  note. A file a sync service keeps only in the cloud is read once it is on the
+                  computer. Notes indexed before get their files over the next sync, notes first.
+                  Vaults with the same folder name on one collector remain separate sources. Links
+                  outside the selected vault are not indexed. If the vault path is redirected to
+                  another folder, restore the original folder or update the source's vault path
+                  before syncing.
                 </td>
               </tr>
               <tr>
@@ -2936,11 +2944,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Quo,
-          Slack, Omamobile Messages, Google Calendar, Outlook Email, Outlook Calendar, Apple Notes,
-          Apple Reminders, Notion, Beeper and Local Files can save a small preview of each photo,
-          video and PDF they hold: the photo itself, the first frame of a video, the first page of a
-          PDF. It is off until you turn on
+          Gmail, Google Drive, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Quo, Slack,
+          Omamobile Messages, Google Calendar, Outlook Email, Outlook Calendar, Apple Notes, Apple
+          Reminders, Notion, Obsidian, Beeper and Local Files can save a small preview of each
+          photo, video and PDF they hold: the photo itself, the first frame of a video, the first
+          page of a PDF. It is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >
