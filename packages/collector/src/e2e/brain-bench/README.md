@@ -544,7 +544,10 @@ waits until the shared interval ends and settles without a puppet call.
 `drainUntilQuiet` polls `/admin/brain/pulse` and the durable maintenance buffers.
 Run settlement or a change in maintenance phases, input generations, batch revisions
 or cascade cursors resets its stall timer, even when the pending total is unchanged.
-No-op timestamps do not reset it. The overall timeout remains fixed. A stalled engine fails with actual queue and buffer
+No-op timestamps do not reset it. Under a virtual clock, when the only work left is a
+pending run deferred less than 15 s ahead (a preflight that found its inputs changing,
+a retry backoff), it sets the clock to that run's retry time, since a frozen clock would
+never make it due. The overall timeout remains fixed. A stalled engine fails with actual queue and buffer
 contents rather than passing unfinished work as quiet.
 Never replace it with a fixed sleep.
 
