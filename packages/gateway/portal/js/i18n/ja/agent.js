@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "関連情報を確認",
+  "agent.tools.recallUnavailable": "関連情報を取得できません",
+
   "agent.decision.subjectUnavailable": "対象を取得できません",
   "agent.decision.untitled": "無題",
   "agent.cloudInference.enableError": "クラウド推論を有効にできませんでした。",

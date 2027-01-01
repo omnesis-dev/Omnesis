@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -155,7 +156,7 @@ private fun AgentInlineActivity(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
- * Tool-name + arg header common to all cards. The small glyph carries the accent;
+ * Tool-name + arg header common to all cards. The small glyph defaults to the accent;
  * the `label` is rendered in `textSecondary` semibold (no accent on the word
  * itself), and the mono arg is dimmer (`textMuted`). A small accent spinner shows
  * at the far right only while pending. Mirrors iOS `AgentInlineHeader`.
@@ -166,13 +167,15 @@ private fun AgentInlineHeader(
     label: String,
     monoArg: String? = null,
     showSpinner: Boolean,
+    glyphTint: Color = OmTheme.colors.accent,
+    glyphSize: Dp = 11.dp,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(glyph, null, Modifier.size(11.dp), tint = OmTheme.colors.accent)
+        Icon(glyph, null, Modifier.size(glyphSize), tint = glyphTint)
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -559,6 +562,75 @@ private fun trailDocs(result: AgentToolResult.EventTrailBuilt?): List<AgentTrail
         }
     }
     return out
+}
+
+// MARK: - Recall context
+
+internal data class AgentRecallRow(val ref: AgentDocRef?, val text: String)
+
+/** One line per opened original or survey hit. Skip failed children when a sibling succeeded. */
+internal fun agentRecallRows(result: AgentToolResult?): List<AgentRecallRow> {
+    fun String?.firstLine() = this?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(200)
+    fun row(ref: AgentDocRef, content: String? = null) =
+        AgentRecallRow(ref, content.firstLine() ?: ref.title.firstLine() ?: ref.snippet.firstLine() ?: "Untitled")
+    val rows = when (result) {
+        null -> return emptyList()
+        is AgentToolResult.DocumentBatch -> result.items.asSequence()
+            .filterIsInstance<AgentToolResult.DocumentResult>()
+            .map { row(it.ref, it.document?.content) }
+        is AgentToolResult.SearchResults -> result.results.asSequence().map { row(it) }
+        else -> return listOf(AgentRecallRow(null, "Unavailable"))
+    }
+    return rows.take(MaxItemsToReveal).toList().ifEmpty {
+        val failed = result is AgentToolResult.DocumentBatch && result.items.isNotEmpty()
+        listOf(AgentRecallRow(null, if (failed) "Unavailable" else "No results"))
+    }
+}
+
+@Composable
+internal fun AgentEphemeralRecallCard(
+    call: AgentToolCall,
+    catalog: SourceCatalog,
+    onFlushEphemeral: (String) -> Unit,
+    freeze: Boolean = false,
+) {
+    val rows = remember(call.result) { agentRecallRows(call.result) }
+    EphemeralCardFrame(
+        call = call,
+        itemCount = rows.size,
+        onFlushEphemeral = onFlushEphemeral,
+        freeze = freeze,
+        pictureIds = rows.mapNotNullTo(mutableSetOf()) { it.ref?.documentId },
+    ) { currentIndex ->
+        AgentInlineHeader(
+            glyph = AgentToolCards.icon(call.tool),
+            label = AgentToolCards.label(call.tool),
+            showSpinner = call.result == null,
+            glyphTint = if (OmTheme.colors.isDark) Color.White else Color.Black,
+            glyphSize = 14.dp,
+        ) {
+            val question = call.argString("question")
+            if (question.isNotBlank()) {
+                Text(
+                    middleTruncate(question, 36),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OmTheme.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
+        if (rows.isNotEmpty()) {
+            AgentRollingSlot(rows, currentIndex, slotHeight = slotRowHeight, animate = !freeze) { row ->
+                if (row.ref != null) {
+                    SlotDocRow(row.ref, catalog, title = row.text)
+                } else {
+                    Text(row.text, style = MaterialTheme.typography.labelSmall, color = OmTheme.colors.textMuted)
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Open document
@@ -1401,7 +1473,11 @@ private fun EphemeralDismissContainer(
  * source for (experimental-only [AgentDocRef.openLoops]).
  */
 @Composable
-private fun SlotDocRow(ref: AgentDocRef, catalog: SourceCatalog) {
+private fun SlotDocRow(
+    ref: AgentDocRef,
+    catalog: SourceCatalog,
+    title: String = ref.title?.takeIf { it.isNotBlank() } ?: "Untitled",
+) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1409,7 +1485,7 @@ private fun SlotDocRow(ref: AgentDocRef, catalog: SourceCatalog) {
     ) {
         SlotPicture(ref.documentId) { SourceIcon(catalog.iconModel(ref.sourceId), size = 11.dp) }
         Text(
-            ref.title?.takeIf { it.isNotBlank() } ?: "Untitled",
+            title,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Normal,
             color = OmTheme.colors.textSecondary,

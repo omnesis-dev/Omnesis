@@ -27,6 +27,12 @@
     "icon": "wiki",
     "scrollsContent": true
   },
+  "knowledge_recall": {
+    "presentation": "ephemeral",
+    "label": "Recall context",
+    "icon": "brain",
+    "scrollsContent": true
+  },
   "run_sql": {
     "presentation": "ephemeral",
     "label": "Run SQL",

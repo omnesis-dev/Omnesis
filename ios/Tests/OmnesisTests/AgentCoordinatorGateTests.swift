@@ -579,3 +579,63 @@ final class AgentCoordinatorGateTests: XCTestCase {
         XCTAssertEqual(partTags(coord), ["tool:lp", "text:The answer."])
     }
 }
+
+extension AgentCoordinatorGateTests {
+    func testRecallSpinnerStopsIfTheTurnEndsWhileArgumentsAreStreaming() async throws {
+        let coord = makeCoordinator()
+        await coord.applyEventForTesting(.messageStart(sessionId: "sess-1", messageId: "msg-1"))
+        await coord.applyEventForTesting(.toolInputStart(
+            sessionId: "sess-1",
+            messageId: "msg-1",
+            toolCallId: "recall",
+            tool: "knowledge_recall"
+        ))
+        let pending = try XCTUnwrap(toolCall(coord, toolCallId: "recall"))
+        XCTAssertTrue(agentShowsRecallActivity(pending, turnDone: false, freeze: false))
+        await coord.applyEventForTesting(.messageEnd(sessionId: "sess-1", messageId: "msg-1", stopReason: "canceled"))
+        guard case .assistant(let turn) = coord.turns.last else { return XCTFail("Missing stopped turn") }
+        let stopped = try XCTUnwrap(toolCall(coord, toolCallId: "recall"))
+        XCTAssertNil(stopped.result)
+        XCTAssertFalse(agentShowsRecallActivity(stopped, turnDone: turn.isComplete, freeze: false))
+    }
+
+    func testRecallGatesAndReleasesOneAnswerForTheWholeResult() async throws {
+        let results: [AgentToolResult] = [
+            .documentBatch(items: [documentResult("blue"), documentResult("yellow")]),
+            searchResult([docRef("blue")]),
+            .documentBatch(items: []),
+            .error(code: "recall_unavailable", message: "Unavailable"),
+        ]
+        for result in results {
+            let coord = makeCoordinator()
+            await coord.applyEventForTesting(.messageStart(sessionId: "sess-1", messageId: "msg-1"))
+            await coord.applyEventForTesting(.toolStart(
+                sessionId: "sess-1",
+                messageId: "msg-1",
+                toolCallId: "recall",
+                tool: "knowledge_recall",
+                args: JSONAny(value: ["question": "Which kites need repairs?"]),
+                argsSummary: nil
+            ))
+            await coord.applyEventForTesting(.toolResult(
+                sessionId: "sess-1",
+                messageId: "msg-1",
+                toolCallId: "recall",
+                result: result,
+                durationMs: 10
+            ))
+            await coord.applyEventForTesting(.textDelta(sessionId: "sess-1", messageId: "msg-1", delta: "Answer"))
+            let active = try XCTUnwrap(toolCall(coord, toolCallId: "recall"))
+            XCTAssertTrue(agentEphemeralHasPendingAnswerText(active.pendingTail))
+            XCTAssertTrue(agentShowsRecallActivity(active, turnDone: false, freeze: false))
+            XCTAssertEqual(partTags(coord), ["tool:recall"])
+            await coord.flushEphemeralTail(toolCallId: "recall")
+            let dismissed = try XCTUnwrap(toolCall(coord, toolCallId: "recall"))
+            XCTAssertTrue(dismissed.tailDismissed)
+            XCTAssertEqual(dismissed.result, result)
+            XCTAssertFalse(agentShowsRecallActivity(dismissed, turnDone: false, freeze: false))
+            XCTAssertTrue(agentShowsRecallActivity(dismissed, turnDone: true, freeze: true))
+            XCTAssertEqual(partTags(coord), ["tool:recall", "text:Answer"])
+        }
+    }
+}

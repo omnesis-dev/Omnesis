@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "Recuperar contexto",
+  "agent.tools.recallUnavailable": "Contexto no disponible",
+
   "agent.decision.subjectUnavailable": "Asunto no disponible",
   "agent.decision.untitled": "Sin título",
   "agent.cloudInference.enableError": "No se pudo activar la inferencia en la nube.",

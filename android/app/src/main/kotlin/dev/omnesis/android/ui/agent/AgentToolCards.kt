@@ -20,7 +20,13 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
 import dev.omnesis.android.transport.dto.AgentToolResult
 
 /**
@@ -60,6 +66,7 @@ object AgentToolCards {
         "search_documents" to ephemeral("Search", "search"),
         "fetch_many" to ephemeral("Open document", "document", scrolls = true),
         "fetch_document" to ephemeral("Open document", "document", scrolls = true),
+        "knowledge_recall" to ephemeral("Recall context", "brain", scrolls = true),
         "knowledge_fetch" to ephemeral("Read wiki page", "wiki", scrolls = true),
         "run_sql" to ephemeral("Run SQL", "sql"),
         "trace_connections" to ephemeral("Trace connections", "trail"),
@@ -136,10 +143,11 @@ object AgentToolCards {
         "time_index_delete" to "temporal_annotation_delete",
     )
 
-    /** Material icon for each icon the table names. */
+    /** Glyph for each icon the table names. */
     val icons: Map<String, ImageVector> = mapOf(
         "search" to Icons.Outlined.Search,
         "document" to Icons.Outlined.Description,
+        "brain" to recallBrain,
         "wiki" to Icons.AutoMirrored.Outlined.MenuBook,
         "sql" to Icons.Outlined.TableChart,
         "trail" to Icons.Outlined.Hub,
@@ -171,6 +179,25 @@ object AgentToolCards {
     val silentTools: Set<String> =
         table.filterValues { it.presentation == AgentToolPresentation.Silent }.keys
 }
+
+private val recallBrain = ImageVector.Builder(
+    name = "RecallBrain",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).addPath(
+    pathData = PathParser().parsePathString(
+        "M12 5 C12 1 6 1 6 5 C3 5 2 8 3.5 10 C1 12 1.8 16 4.5 17 C4.5 22.5 12 23.5 12 19 V5 " +
+            "M12 5 C12 1 18 1 18 5 C21 5 22 8 20.5 10 C23 12 22.2 16 19.5 17 C19.5 22.5 12 23.5 12 19 " +
+            "M6 5 Q6 7 8 7.5 M18 5 Q18 7 16 7.5 M4.5 17 Q5 14.5 7 14.5 M19.5 17 Q19 14.5 17 14.5 " +
+            "M12 9 Q11.5 12 9 12 M12 9 Q12.5 12 15 12",
+    ).toNodes(),
+    stroke = SolidColor(Color.Black),
+    strokeLineWidth = 1.8f,
+    strokeLineCap = StrokeCap.Round,
+    strokeLineJoin = StrokeJoin.Round,
+).build()
 
 /**
  * The document a read returned: a `document` result, or the first document of a `document.batch`

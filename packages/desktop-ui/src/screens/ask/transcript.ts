@@ -349,7 +349,8 @@ export class Transcript extends Model {
         tool: batchOf(part.tool) ?? part.tool,
         args: undefined,
         summary: undefined,
-        result: undefined,
+        lines: [],
+        failed: false,
         line: 0,
         phase: "running",
       };
@@ -395,13 +396,14 @@ export class Transcript extends Model {
   /** Lets the results of a finished call pass by, one after another, before its card leaves. */
   #show(part: ToolPart, card: ActivityCard, result: ToolResult): void {
     if (card.phase !== "running") return;
-    card.result = result;
     if (this.#replaying) {
       part.cards = part.cards.filter((candidate) => candidate !== card);
       return;
     }
     card.phase = "showing";
-    const lines = toolLines(result).length;
+    card.lines = toolLines(card.tool, result);
+    card.failed = result.kind === "error";
+    const lines = card.lines.length;
     const showing: Showing = { part, lines, since: Date.now(), timer: undefined };
     this.#showing.set(card, showing);
     const step = (): void => {

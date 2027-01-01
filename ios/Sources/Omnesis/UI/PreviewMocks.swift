@@ -4258,6 +4258,44 @@ enum PreviewMocks {
         durationMs: 6854
     )
 
+    /// The same question as it runs, reads two documents, or surveys titles.
+    static let agentRecallCalls: [AgentToolCall] = {
+        let question = "Which kites need repairs?"
+        let inventory = AgentDocRef(
+            documentId: "kite-inventory",
+            sourceType: sourceAppleNotes.type,
+            sourceId: sourceAppleNotes.id,
+            title: "Kite inventory"
+        )
+        let supplies = AgentDocRef(
+            documentId: "kite-supplies",
+            sourceType: sourceGmail.type,
+            sourceId: sourceGmail.id,
+            title: "Repair supplies"
+        )
+        func call(_ id: String, _ result: AgentToolResult?, survey: Bool = false) -> AgentToolCall {
+            AgentToolCall(
+                toolCallId: id,
+                tool: "knowledge_recall",
+                args: JSONAny(value: ["question": question, "survey": survey] as [String: Any]),
+                argsSummary: "Find original records",
+                argsKnown: true,
+                result: result,
+                durationMs: result == nil ? nil : 32
+            )
+        }
+        return [
+            call("pending", nil),
+            call("reads", .documentBatch(items: [
+                .document(ref: inventory, content: "The blue kite has a broken spar.", neighbors: []),
+                .document(ref: supplies, content: "We have new string for the yellow kite.", neighbors: []),
+            ])),
+            call("survey", .searchResults(query: question, durationMs: 12, candidates: 2, results: [inventory, supplies]), survey: true),
+            call("empty", .documentBatch(items: [])),
+            call("failed", .error(code: "recall_unavailable", message: "Recall unavailable.")),
+        ]
+    }()
+
     /// A wiki read while it runs: the gateway summarized the call with the
     /// page's title, so the card names the page before it lands.
     static let agentToolCallWikiReadRunning = AgentToolCall(

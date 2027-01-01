@@ -10,6 +10,7 @@ import {
   type ToolCaller,
   type TurnInput,
 } from "@omnesis/agent";
+import { AGENT_TOOL_CARDS } from "@omnesis/core";
 import {
   createDecisionPayloadTables,
   prepareDecisionPayloadErasureReader,
@@ -787,6 +788,28 @@ it.each([true, false])(
     }
   },
 );
+
+it("covers the final owner tool catalog, including tools installed after the builtins, with transcript cards", async () => {
+  const { open, send, inputs } = fixture(
+    {},
+    true,
+    () => true,
+    () => true,
+    true,
+  );
+  await send(await open(owner), "Which opening?");
+  const { tools } = inputs.at(-1)!;
+  for (const { name } of tools) {
+    // Clarification is a choice control with its own presentation.
+    if (name !== "ask_clarification") expect(AGENT_TOOL_CARDS[name], name).toBeDefined();
+  }
+  expect(tools.some(({ name }) => name === "knowledge_recall")).toBe(true);
+  expect(AGENT_TOOL_CARDS.knowledge_recall).toMatchObject({
+    presentation: "ephemeral",
+    icon: "brain",
+    scrollsContent: true,
+  });
+});
 
 it("keeps the owner recall prompt and registry together across refresh, profile swap and voice attachment", async () => {
   let enabled = true;

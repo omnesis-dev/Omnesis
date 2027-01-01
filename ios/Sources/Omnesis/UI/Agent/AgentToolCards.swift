@@ -36,6 +36,7 @@ public enum AgentToolCards {
         "search_documents": ephemeral("Search", "search"),
         "fetch_many": ephemeral("Open document", "document", scrolls: true),
         "fetch_document": ephemeral("Open document", "document", scrolls: true),
+        "knowledge_recall": ephemeral("Recall context", "brain", scrolls: true),
         "knowledge_fetch": ephemeral("Read wiki page", "wiki", scrolls: true),
         "run_sql": ephemeral("Run SQL", "sql"),
         "trace_connections": ephemeral("Trace connections", "trail"),
@@ -117,6 +118,7 @@ public enum AgentToolCards {
     public static let symbols: [String: String] = [
         "search": "magnifyingglass",
         "document": "doc.text",
+        "brain": "brain",
         "wiki": "book.pages",
         "sql": "tablecells",
         "trail": "point.3.connected.trianglepath.dotted",
@@ -178,4 +180,48 @@ public func agentDocumentRead(_ result: AgentToolResult?) -> (ref: AgentDocRef, 
     default:
         return nil
     }
+}
+
+/// A remounted live view must respect the coordinator's dismissal. A stopped
+/// turn can also end while arguments are streaming, with no result to dismiss.
+@available(iOS 17.0, *)
+func agentShowsRecallActivity(_ call: AgentToolCall, turnDone: Bool, freeze: Bool) -> Bool {
+    freeze || (!call.tailDismissed && !turnDone)
+}
+
+/// One rolling line. Only a document or survey hit carries a source icon.
+public struct AgentRecallRow: Equatable, Sendable {
+    public let ref: AgentDocRef?
+    public let text: String
+}
+
+/// A glance at each opened document, in order. Survey hits have no opened
+/// body. Both use the search card's 12-row limit and leave the result intact.
+public func agentRecallRows(_ result: AgentToolResult?) -> [AgentRecallRow] {
+    guard let result else { return [] }
+    let limit = 12
+    func line(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return String(value.prefix(200).prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
+    }
+    func row(_ ref: AgentDocRef, content: String? = nil) -> AgentRecallRow {
+        let text = line(content) ?? line(ref.title) ?? line(ref.snippet) ?? String(localized: "Untitled")
+        return AgentRecallRow(ref: ref, text: text)
+    }
+
+    switch result {
+    case .documentBatch(let items):
+        var rows: [AgentRecallRow] = []
+        for case .document(let ref, let content, _) in items {
+            rows.append(row(ref, content: content))
+            if rows.count == limit { break }
+        }
+        if !rows.isEmpty { return rows }
+        if !items.isEmpty { return [AgentRecallRow(ref: nil, text: String(localized: "Unavailable"))] }
+    case .searchResults(_, _, _, let results):
+        if !results.isEmpty { return results.prefix(limit).map { row($0) } }
+    default:
+        return [AgentRecallRow(ref: nil, text: String(localized: "Unavailable"))]
+    }
+    return [AgentRecallRow(ref: nil, text: String(localized: "No results"))]
 }

@@ -107,6 +107,12 @@ discarded. A receiving library with a recognized earlier schema needs an
 upgrade first. A backup missing a column its own migrations say it added
 fails the schema check, including during preview.
 
+In Ask, `knowledge_recall` shows one temporary activity with a brain outline.
+The card cycles through returned passages, or through search hits in survey
+mode. Unopened alternatives and retry identifiers stay off the card. Reopening
+the conversation restores the answer and its citations without replaying the
+activity. The stored tool history remains available for inspection.
+
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
 limit. The tool uses the same clock as the owner’s prompt, including on a new

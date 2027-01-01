@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "Recall context",
+  "agent.tools.recallUnavailable": "Recall unavailable",
+
   // views/knowledge-decision-subject.js
   "agent.decision.subjectUnavailable": "Subject unavailable",
   "agent.decision.untitled": "Untitled",

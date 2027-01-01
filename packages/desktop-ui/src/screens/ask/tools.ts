@@ -9,25 +9,32 @@ import type { SymbolName } from "../../protocol/shapes.js";
  * `citation` calls add to the sources, `subagent` calls start a researcher, and `silent` ones are
  * never drawn.
  */
-export interface ToolCard {
-  readonly presentation: "ephemeral" | "persistent" | "citation" | "subagent" | "silent";
+export type ToolCard = {
   readonly label?: string;
-  readonly symbol?: SymbolName;
-}
+  readonly scrollsContent?: true;
+} & (
+  | { readonly presentation: "ephemeral"; readonly symbol: SymbolName | "brain" }
+  | {
+      readonly presentation: "persistent" | "citation" | "subagent" | "silent";
+      readonly symbol?: SymbolName;
+    }
+);
 
-const passing = (label: string, symbol: SymbolName): ToolCard => ({
+const passing = (label: string, symbol: SymbolName | "brain", scrollsContent?: true): ToolCard => ({
   presentation: "ephemeral",
   label,
   symbol,
+  ...(scrollsContent && { scrollsContent }),
 });
 
 /** The table every client follows; its test compares it with the one the library publishes. */
 export const toolCards: Readonly<Record<string, ToolCard>> = {
   search_many: passing("Search", "search"),
   search_documents: passing("Search", "search"),
-  fetch_many: passing("Open document", "document"),
-  fetch_document: passing("Open document", "document"),
-  knowledge_fetch: passing("Read wiki page", "library"),
+  fetch_many: passing("Open document", "document", true),
+  fetch_document: passing("Open document", "document", true),
+  knowledge_fetch: passing("Read wiki page", "library", true),
+  knowledge_recall: passing("Recall context", "brain", true),
   run_sql: passing("Run SQL", "database"),
   trace_connections: passing("Trace connections", "connection"),
   entity_context: passing("Gather context", "connection"),
@@ -181,8 +188,40 @@ function cell(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+/** A recall has one rolling card. A search hit can show its title, but only
+ * a successful read can supply body text. Ignore unopened alternatives. */
+function recallLines(result: ToolResult): ToolLine[] {
+  const reads = result.kind === "document.batch";
+  const rows = reads ? result.items : result.kind === "search.results" ? result.results : null;
+  if (!Array.isArray(rows)) return [{ text: "Unavailable" }];
+  const firstLine = (value: unknown) => {
+    if (typeof value !== "string") return "";
+    const first = value
+      .trimStart()
+      .slice(0, 400)
+      .split(/[\r\n\u2028\u2029]/, 1)[0]!;
+    return Array.from(first).slice(0, 200).join("").trimEnd();
+  };
+  const lines: ToolLine[] = [];
+  for (const row of rows) {
+    const item = fields(row);
+    if (reads && item.kind !== "document") continue;
+    const ref = reads ? fields(item.ref) : item;
+    if (typeof ref.documentId !== "string" || !ref.documentId) continue;
+    const body = reads ? fields(item.document).content : undefined;
+    lines.push({
+      text: firstLine(body) || firstLine(ref.title) || firstLine(ref.snippet) || "Untitled",
+      documentId: ref.documentId,
+      sourceId: typeof ref.sourceId === "string" ? ref.sourceId : undefined,
+    });
+    if (lines.length === MAX_LINES) break;
+  }
+  return lines.length ? lines : [{ text: rows.length ? "Unavailable" : "No results" }];
+}
+
 /** What a finished call shows passing by, one line after another. */
-export function toolLines(result: ToolResult): ToolLine[] {
+export function toolLines(tool: string, result: ToolResult): ToolLine[] {
+  if (tool === "knowledge_recall") return recallLines(result);
   const lines: ToolLine[] = [];
   const add = (value: unknown, from: Omit<ToolLine, "text">): void => {
     const text = words(value);

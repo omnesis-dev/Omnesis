@@ -24,6 +24,7 @@ export const AGENT_TOOL_CARDS = Object.freeze({
   fetch_many: ephemeral("Open document", "document", true),
   fetch_document: ephemeral("Open document", "document", true),
   knowledge_fetch: ephemeral("Read wiki page", "wiki", true),
+  knowledge_recall: ephemeral("Recall context", "brain", true),
   run_sql: ephemeral("Run SQL", "sql"),
   trace_connections: ephemeral("Trace connections", "trail"),
   entity_context: ephemeral("Gather context", "trail"),

@@ -196,6 +196,7 @@ class AgentTurnBuilderTest {
                 AssistantPart.Text("On it."),
                 AssistantPart.ToolUse("tu_search", "search_documents", args("query" to "gifts")),
                 AssistantPart.ToolUse("tu_fetch", "fetch_document", args("documentId" to "doc-1")),
+                AssistantPart.ToolUse("tu_recall", "knowledge_recall", args("question" to "Gift ideas?")),
                 AssistantPart.ToolUse("tu_sql", "run_sql", args("sql" to "SELECT 1")),
                 AssistantPart.ToolUse("tu_temporal", "temporal_query", args("from" to "2026-06")),
                 AssistantPart.ToolUse("tu_list_loops", "list_loops", args()),
@@ -205,6 +206,7 @@ class AgentTurnBuilderTest {
             user(
                 UserPart.ToolResultPart("tu_search", err("ok", "")),
                 UserPart.ToolResultPart("tu_fetch", err("ok", "")),
+                UserPart.ToolResultPart("tu_recall", AgentToolResult.DocumentBatch()),
                 UserPart.ToolResultPart("tu_sql", err("ok", "")),
                 UserPart.ToolResultPart(
                     "tu_temporal",
