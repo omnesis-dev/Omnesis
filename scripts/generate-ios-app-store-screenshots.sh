@@ -11,6 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/lib/boot_budget"
+source "$ROOT/scripts/lib/test_instance"
 
 [[ "$(uname -s)" == "Darwin" ]] || {
   echo "error: App Store screenshots require macOS with Xcode simulators" >&2
@@ -82,10 +83,10 @@ wait_for_gateway() {
 }
 
 wait_for_index() {
-  local attempts=0 ready
+  local attempts=0 ready credential="$1"
   while true; do
     ready="$(curl -sfk "https://localhost:$GATEWAY_PORT/index/stats" \
-      -H "Authorization: Bearer $(<"$DEMO_CONFIG_DIR/token")" 2>/dev/null \
+      -H "Authorization: Bearer $credential" 2>/dev/null \
       | node -e '
           let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
             try { const j=JSON.parse(s); process.stdout.write((j.totalGatewayDocs||0)>0 && j.totalIndexed>=j.totalGatewayDocs ? "1" : "0"); }
@@ -164,15 +165,15 @@ capture_family() {
 export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
 echo "==> Starting isolated synthetic gateway"
 OMNESIS_CONFIG_DIR="$DEMO_CONFIG_DIR" OMNESIS_GATEWAY_PORT="$GATEWAY_PORT" \
-  bash scripts/start-demo-gateway.sh start
+  bash scripts/start-demo-gateway.sh start >/dev/null
 wait_for_gateway
 
-token="$(<"$DEMO_CONFIG_DIR/token")"
+token="$(read_instance_token "$DEMO_CONFIG_DIR")"
 fingerprint="$(openssl x509 -in "$DEMO_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 \
   | sed 's/://g' | awk -F= '{print tolower($2)}')"
 printf '{"url":"https://localhost:%s","token":"%s","fingerprint":"%s","name":"Synthetic Review Gateway"}\n' \
   "$GATEWAY_PORT" "$token" "$fingerprint" >"$PAIRING_FILE"
-wait_for_index
+wait_for_index "$token"
 
 echo "==> Generating Xcode project"
 (cd ios && xcodegen generate >/dev/null)

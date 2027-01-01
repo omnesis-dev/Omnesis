@@ -153,3 +153,66 @@ source "$1" "" --keep --out "$2"`,
     }
   },
 );
+
+it("pairs the store simulator with the same decoded credential used to wait for indexing", async () => {
+  vi.stubEnv("OMNESIS_SECRET_STORE", "file");
+  const dir = fixture();
+  const gateway = join(dir, "gateway");
+  mkdirSync(gateway);
+  const token = "fictional-store-capture";
+  await ensureInstallRootKey({ backend: "file", configDir: gateway });
+  writeSecretTextFileSync(join(gateway, "token"), token, { backend: "file", configDir: gateway });
+  const stored = readFileSync(join(gateway, "token"), "utf8");
+  expect(stored).not.toContain(token);
+
+  // Execute the actual bootstrap up to project generation. No simulator, port,
+  // shared lock, real network or gateway participates in this fixture.
+  const result = spawnSync(
+    bashExecutable(),
+    [
+      "-c",
+      `uname() { echo Darwin; }
+xcodegen() { return 42; }
+xcrun() { return 91; }
+mkdir() { return 0; }
+rmdir() { return 0; }
+rm() { return 92; }
+mktemp() { printf '%s' "$FIXTURE_ROOT"; }
+bash() { if [[ "$2" == start ]]; then echo 'fictional demo login'; fi; }
+openssl() { echo 'SHA256 Fingerprint=AB:CD'; }
+curl() {
+  case "$*" in
+    */health*) return 0 ;;
+    */index/stats*) printf '%s' "$*" > "$FIXTURE_ROOT/request"
+      echo '{"totalGatewayDocs":7,"totalIndexed":7}' ;;
+    *) return 93 ;;
+  esac
+}
+sleep() { return 94; }
+source "$1"`,
+      "fixture",
+      bashFixturePath(resolve("scripts/generate-ios-app-store-screenshots.sh")),
+    ],
+    {
+      encoding: "utf8",
+      timeout: 15000,
+      env: bashEnvironment({
+        ...process.env,
+        FIXTURE_ROOT: bashFixturePath(dir),
+        OMNESIS_GATEWAY_PORT: "43123",
+        OMNESIS_SECRET_STORE: "file",
+      }),
+    },
+  );
+  expect(result.error).toBeUndefined();
+  expect(result.status, result.stderr).toBe(42);
+  expect(readFileSync(join(dir, "request"), "utf8")).toContain("Authorization: Bearer " + token);
+  expect(JSON.parse(readFileSync(join(dir, "pairing.json"), "utf8"))).toMatchObject({
+    url: "https://localhost:43123",
+    token,
+    fingerprint: "abcd",
+  });
+  for (const value of [token, "fictional demo login", "omnesis.secret-file"]) {
+    expect(result.stdout + result.stderr).not.toContain(value);
+  }
+});
