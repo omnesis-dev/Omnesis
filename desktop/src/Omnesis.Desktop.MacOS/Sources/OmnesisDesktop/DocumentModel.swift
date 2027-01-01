@@ -154,7 +154,7 @@ enum DesktopDocumentLoader {
     static func surroundings(of loaded: DesktopDocumentRecord, api: DesktopAPI) async throws -> DesktopDocumentContent {
         try Task.checkCancellation()
         let id = loaded.document.id
-        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
         let path = try "documents/" + pathPart(id)
         // Everything beside the document itself is optional, as on the portal: a list a library
         // cannot give (an older one, or one outside experimental mode) leaves its section out.
@@ -208,7 +208,7 @@ enum DesktopDocumentLoader {
     ) async throws
         -> DesktopDocumentContent {
         var content = loaded
-        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
         let id = content.document.id
         switch list {
         case .inbound:
@@ -241,7 +241,7 @@ enum DesktopDocumentLoader {
 
     /// The documents connected to this one, in date order, as the portal's Timeline shows them.
     static func trail(id: String, api: DesktopAPI) async throws -> DocumentEventTrail {
-        try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session).documentTrail(id)
+        try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport).documentTrail(id)
     }
 
     /// Files a developer note about this document.

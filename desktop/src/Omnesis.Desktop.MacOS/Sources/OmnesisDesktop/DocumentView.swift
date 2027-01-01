@@ -277,7 +277,7 @@ struct DesktopDocumentView: View {
         actions.run("delete") {
             do {
                 try await context.perform { api in
-                    let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                    let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                     _ = try await client.deleteDocument(id: document.id, keepCopy: keepCopy)
                 }
             } catch {

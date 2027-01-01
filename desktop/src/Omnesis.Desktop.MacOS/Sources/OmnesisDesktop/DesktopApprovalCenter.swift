@@ -541,7 +541,7 @@ extension DesktopApprovalCenter {
                 call.setValue("application/json", forHTTPHeaderField: "Accept")
                 call.httpBody = try JSONSerialization.data(withJSONObject: ["approve": approve])
                 let session: any URLSessionLike = approve
-                    ? DesktopStepUpSession(base: api.session, confirm: DesktopStepUpBrowser.confirm) : api.session
+                    ? DesktopStepUpSession(base: api.transport, confirm: DesktopStepUpBrowser.confirm) : api.transport
                 let (_, response) = try await session.data(for: call)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 // 404: it ran out of time or was decided elsewhere; the refresh below drops it.
@@ -571,11 +571,11 @@ extension DesktopApprovalCenter {
     }
 
     static func privacy(_ api: DesktopAPI) -> PrivacyClient {
-        PrivacyClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        PrivacyClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
     }
 
     static func watches(_ api: DesktopAPI) -> WatchesClient {
-        WatchesClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        WatchesClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
     }
 }
 

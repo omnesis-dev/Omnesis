@@ -32,7 +32,10 @@ final class DesktopAPI: @unchecked Sendable {
         return true
     }
 
+    /// Keeps its connections open between requests, for reads such as streams and previews. A change
+    /// goes through `transport`, which sends it on a connection of its own.
     let session: URLSession
+    let transport: DesktopLibrarySession
     let sessionOverride: URLSession?
     let previews: DocumentPreviewLoader
     let agent: AgentClient
@@ -71,6 +74,7 @@ final class DesktopAPI: @unchecked Sendable {
             pin = nil
             session = URLSession(configuration: .ephemeral.withoutResponseCache())
         }
+        transport = DesktopLibrarySession(reads: session)
         // A joined library can reuse the same local proxy address after a switch.
         previews = DocumentPreviewLoader(
             baseURL: connection.url,
@@ -78,8 +82,8 @@ final class DesktopAPI: @unchecked Sendable {
             session: session,
             cache: DocumentPreviewCache(directory: nil)
         )
-        agent = AgentClient(baseURL: connection.url, token: connection.token, session: session)
-        admin = AdminClient(baseURL: connection.url, token: connection.token, session: session)
+        agent = AgentClient(baseURL: connection.url, token: connection.token, session: session, requests: transport)
+        admin = AdminClient(baseURL: connection.url, token: connection.token, session: transport)
     }
 
     func request<T: Decodable>(
@@ -102,7 +106,7 @@ final class DesktopAPI: @unchecked Sendable {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await transport.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200 ..< 300).contains(response.statusCode) else {
             let refusal = try? JSONDecoder().decode(DesktopAPIRefusal.self, from: data)

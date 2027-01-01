@@ -63,7 +63,7 @@ final class DesktopStepUpBrowser: NSObject, ASWebAuthenticationPresentationConte
 /// A session that confirms with the owner's passkey whenever the gateway asks for it, then sends
 /// the refused request again.
 struct DesktopStepUpSession: URLSessionLike {
-    let base: URLSession
+    let base: any URLSessionLike
     let confirm: GatewayStepUp.Confirm
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -78,7 +78,7 @@ extension DesktopAPI {
         AdminClient(
             baseURL: connection.url,
             token: connection.token,
-            session: DesktopStepUpSession(base: session, confirm: DesktopStepUpBrowser.confirm)
+            session: DesktopStepUpSession(base: transport, confirm: DesktopStepUpBrowser.confirm)
         )
     }
 }

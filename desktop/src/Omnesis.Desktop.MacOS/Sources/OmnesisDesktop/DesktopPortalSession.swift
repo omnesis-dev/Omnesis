@@ -50,7 +50,7 @@ actor DesktopOwnerSessionCache {
         } else {
             client = api.session
         }
-        return try await client.data(for: request, delegate: OwnerRedirectGuard())
+        return try await DesktopLibrarySession(reads: client).data(for: request, delegate: OwnerRedirectGuard())
     }
 
     private var session: DesktopPortalSession?

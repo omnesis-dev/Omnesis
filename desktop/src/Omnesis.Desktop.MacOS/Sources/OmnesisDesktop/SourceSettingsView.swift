@@ -716,7 +716,7 @@ extension DesktopSourceSettingsView {
 
     private func loadRecent() async {
         let api = flow.api
-        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
         guard let page = try? await client.recentItems(sourceId: flow.sourceId, limit: allRecent ? Self.manyRecent : Self.fewRecent + 1),
               !Task.isCancelled else { return }
         if case .documents(let documents) = page.content {

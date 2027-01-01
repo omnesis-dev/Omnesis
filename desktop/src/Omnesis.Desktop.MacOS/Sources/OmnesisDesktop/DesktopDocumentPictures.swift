@@ -56,7 +56,7 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
         asked.formUnion(missing)
         do {
             found = try await found.merging(context.perform { api in
-                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                     .documentPictures(ids: missing.sorted(), described: described)
             })
         } catch {

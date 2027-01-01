@@ -44,9 +44,15 @@ struct GatewayServerSentEventParser {
     }
 }
 
+/// A session that wraps a `URLSession` and offers it for streaming reads.
+public protocol GatewayStreamingSessionProviding: URLSessionLike {
+    var streamingSession: URLSession { get }
+}
+
 /// The concrete session a streaming read needs. A test double has none, and
 /// a streaming read is then not attempted.
 func gatewayStreamingSession(_ session: URLSessionLike) -> URLSession? {
+    if let provider = session as? any GatewayStreamingSessionProviding { return provider.streamingSession }
     if let routed = session as? RouteHealingSession { return routed.session }
     if let owned = session as? GatewayOwnedSession { return owned.session }
     return session as? URLSession

@@ -341,7 +341,7 @@ final class DesktopSafariCapture {
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, response) = try await DesktopStepUpSession(base: api.session, confirm: confirm).data(for: request)
+            let (data, response) = try await DesktopStepUpSession(base: api.transport, confirm: confirm).data(for: request)
             guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
                 throw URLError(.badServerResponse)
             }
