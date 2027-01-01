@@ -143,17 +143,20 @@ describe("the connection to a library", () => {
     expect(() => new LibraryApi({ url, token })).toThrow("requires an encrypted connection");
   });
 
-  it("asks a read again when the library closed its kept-alive connection under it", async () => {
+  it("asks a read again when its kept-alive connection closed, and sends a change on a new one", async () => {
     // The library drops the second request on a connection, as it does when a request reaches a
-    // connection it is closing for having been idle.
-    const seen: { method: string | undefined; connection: number }[] = [];
+    // connection it is closing for having been idle, and every request to /lost.
+    const seen: { method: string | undefined; url: string | undefined; connection: number }[] = [];
     const connections = new Map<object, number>();
     const library = createServer((request, response) => {
       const { socket } = request;
       if (!connections.has(socket)) connections.set(socket, connections.size + 1);
       const connection = connections.get(socket)!;
-      seen.push({ method: request.method, connection });
-      if (seen.filter((entry) => entry.connection === connection).length === 2) {
+      seen.push({ method: request.method, url: request.url, connection });
+      if (
+        request.url === "/lost" ||
+        seen.filter((entry) => entry.connection === connection).length === 2
+      ) {
         socket.resetAndDestroy();
         return;
       }
@@ -169,15 +172,28 @@ describe("the connection to a library", () => {
       await api.json("GET", "/status", ok);
       expect(await api.json("GET", "/status", ok)).toEqual({ ok: true });
       expect(seen).toEqual([
-        { method: "GET", connection: 1 },
-        { method: "GET", connection: 1 },
-        { method: "GET", connection: 2 },
+        { method: "GET", url: "/status", connection: 1 },
+        { method: "GET", url: "/status", connection: 1 },
+        { method: "GET", url: "/status", connection: 2 },
       ]);
-      // A change may have been carried out before the connection ended, so it is never repeated.
-      await expect(api.json("PATCH", "/status", ok, { body: {} })).rejects.toMatchObject({
+      // A change never goes on a kept connection, which may be the one the library is closing.
+      await api.send("PATCH", "/config", { body: {} });
+      await api.send("PATCH", "/config", { body: {} });
+      expect(seen.slice(3)).toEqual([
+        { method: "PATCH", url: "/config", connection: 3 },
+        { method: "PATCH", url: "/config", connection: 4 },
+      ]);
+      // A change may have been carried out before its connection ended, so it is never repeated.
+      await expect(api.send("PATCH", "/lost", { body: {} })).rejects.toMatchObject({
         code: "ECONNRESET",
       });
-      expect(seen.slice(3)).toEqual([{ method: "PATCH", connection: 2 }]);
+      expect(seen.slice(5)).toEqual([{ method: "PATCH", url: "/lost", connection: 5 }]);
+      // Reads still go on the kept connection, and are asked again when it was closing.
+      expect(await api.json("GET", "/status", ok)).toEqual({ ok: true });
+      expect(seen.slice(6)).toEqual([
+        { method: "GET", url: "/status", connection: 2 },
+        { method: "GET", url: "/status", connection: 6 },
+      ]);
     } finally {
       api.close();
       library.close();

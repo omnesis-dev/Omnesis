@@ -120,7 +120,14 @@ export function continues(earlier: LibraryConnection, connection: LibraryConnect
 export class LibraryApi {
   #connection: LibraryConnection;
   #origin: URL;
+  /** Keeps connections open between reads. */
   readonly #agent: http.Agent;
+  /**
+   * Opens a connection for each change. A kept connection may be one the library is closing for
+   * having been idle, and a change written to it just then fails unread; unlike a read, it is never
+   * sent again, because the library may have carried it out before the connection ended.
+   */
+  readonly #changes: http.Agent;
   /** Connects to the library's own address, where that is not the one other requests use. */
   readonly #ownAddress: http.Agent | undefined;
   readonly #closed = new AbortController();
@@ -128,12 +135,15 @@ export class LibraryApi {
   constructor(connection: LibraryConnection, reach?: Lifecycle["reach"]) {
     this.#connection = connection;
     this.#origin = trustedOrigin(connection);
-    this.#agent = isProxied(connection)
-      ? new http.Agent({ keepAlive: true })
-      : new https.Agent({
-          keepAlive: true,
-          ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
-        });
+    const agent = (keepAlive: boolean): http.Agent =>
+      isProxied(connection)
+        ? new http.Agent({ keepAlive })
+        : new https.Agent({
+            keepAlive,
+            ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
+          });
+    this.#agent = agent(true);
+    this.#changes = agent(false);
     if (connection.capture && reach) {
       this.#ownAddress = new http.Agent();
       this.#ownAddress.createConnection = (_, connected) => {
@@ -174,6 +184,7 @@ export class LibraryApi {
   close(): void {
     this.#closed.abort();
     this.#agent.destroy();
+    this.#changes.destroy();
     this.#ownAddress?.destroy();
   }
 
@@ -278,7 +289,7 @@ export class LibraryApi {
     ]);
     const settings: https.RequestOptions = {
       method,
-      agent: direct ?? this.#agent,
+      agent: direct ?? (RESENDABLE.has(method) ? this.#agent : this.#changes),
       signal,
       headers: {
         ...this.#credential(options.credential),
@@ -327,10 +338,10 @@ export class LibraryApi {
           outgoing.destroy(new Error("Your library took too long to answer. Try again.")),
         );
         outgoing.on("error", (error) => {
-          // The library closes a connection that has waited a few seconds unused. A request
-          // written to one just as it closes fails before the library reads it, so a read is
-          // asked again. Each such failure takes a closed connection out of the pool, and a
-          // new connection is never retried, so this ends.
+          // The library closes a connection that has waited a few seconds unused. A read
+          // written to one just as it closes fails before the library reads it, so it is asked
+          // again. Each such failure takes a closed connection out of the pool, and a new
+          // connection is never retried, so this ends. Changes never reuse a connection.
           if (
             outgoing.reusedSocket &&
             !answered &&
