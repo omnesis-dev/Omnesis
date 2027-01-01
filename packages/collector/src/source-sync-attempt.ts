@@ -9,7 +9,11 @@ import type { RegisteredSource } from "./sync-engine-types.js";
 
 const log = createLogger("collector:sync");
 
-/** Run one source operation with timeout, status fencing, and epoch revocation. */
+/**
+ * Run one source operation with timeout, status fencing, and epoch revocation.
+ * The operation has `timeoutMs` to settle, counted again from each `progressed`
+ * call: the limit catches a source that is stuck, not one with a lot to read.
+ */
 export async function runWithSyncTimeout<T>(args: {
   source: RegisteredSource;
   registry: SourceRegistry;
@@ -18,7 +22,11 @@ export async function runWithSyncTimeout<T>(args: {
   attemptId: string;
   isCurrent: () => boolean;
   finish: () => void;
-  operation: (signal: AbortSignal, onEpochClaimed: (epoch: number) => void) => Promise<T>;
+  operation: (
+    signal: AbortSignal,
+    onEpochClaimed: (epoch: number) => void,
+    progressed: () => void,
+  ) => Promise<T>;
 }): Promise<T> {
   const { source, registry, gateway, timeoutMs, attemptId, isCurrent, finish, operation } = args;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -36,22 +44,34 @@ export async function runWithSyncTimeout<T>(args: {
     });
     log.error(`Sync timeout for ${source.id}: ${toErrorMessage(error)}`);
   };
+  let onTimeout!: () => void;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    onTimeout = () => {
       const error = new Error(
-        `Sync timed out after ${Math.round(timeoutMs / 60_000)}m for ${source.id} — provider may be stuck. Source flipped to error; next tick will retry.`,
+        `Sync timed out after ${Math.round(timeoutMs / 60_000)}m without progress for ${source.id} — provider may be stuck. Source flipped to error; next tick will retry.`,
       );
       timeoutController.abort(error);
       markTimedOut(error);
       reject(error);
-    }, timeoutMs);
+    };
   });
+  let settled = false;
+  const restartTimer = (): void => {
+    if (settled || timeoutController.signal.aborted) return;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(onTimeout, timeoutMs);
+  };
+  restartTimer();
 
   try {
     return await Promise.race([
-      operation(timeoutController.signal, (epoch) => {
-        claimedEpoch = epoch;
-      }),
+      operation(
+        timeoutController.signal,
+        (epoch) => {
+          claimedEpoch = epoch;
+        },
+        restartTimer,
+      ),
       timeout,
     ]);
   } catch (error) {
@@ -74,6 +94,7 @@ export async function runWithSyncTimeout<T>(args: {
     // attempt or supersede a newer one.
     throw error;
   } finally {
+    settled = true;
     finish();
     if (timer !== undefined) clearTimeout(timer);
   }

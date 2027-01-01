@@ -389,21 +389,29 @@ export class SourceSyncRunner {
         this.stopLeaseHeartbeat(source.id);
         this.activeAttempts.delete(source.id);
       },
-      operation: (signal, onEpochClaimed) =>
-        this.runPageLoop(source, signal, attemptToken, onEpochClaimed, {
+      operation: (signal, onEpochClaimed, progressed) => {
+        const runInfo = {
           reason,
           // The wall clock the host will actually enforce. Two sources race
           // their own timers against it because they could not see it.
           deadline: Date.now() + this.syncTimeoutMs,
-        }).finally(() => {
-          // Each written page released its offers already; whatever is still
-          // staged rode on a page that was refused, superseded, aborted or
-          // never sent, and is deferred for the source to offer again. Offers
-          // are staged per source, so while a newer run reads the source they
-          // are its own to release or drop.
-          const active = this.activeAttempts.get(source.id);
-          if (active === undefined || active === attemptToken) this.previews?.drop(source.id);
-        }),
+          progressed: () => {
+            progressed();
+            runInfo.deadline = Date.now() + this.syncTimeoutMs;
+          },
+        };
+        return this.runPageLoop(source, signal, attemptToken, onEpochClaimed, runInfo).finally(
+          () => {
+            // Each written page released its offers already; whatever is still
+            // staged rode on a page that was refused, superseded, aborted or
+            // never sent, and is deferred for the source to offer again. Offers
+            // are staged per source, so while a newer run reads the source they
+            // are its own to release or drop.
+            const active = this.activeAttempts.get(source.id);
+            if (active === undefined || active === attemptToken) this.previews?.drop(source.id);
+          },
+        );
+      },
     });
   }
 
@@ -416,7 +424,7 @@ export class SourceSyncRunner {
     timeoutSignal: AbortSignal,
     attemptToken: string,
     onEpochClaimed: (epoch: number) => void,
-    runInfo: { reason: SyncReason; deadline: number },
+    runInfo: { reason: SyncReason; deadline: number; progressed: () => void },
   ): Promise<SyncOutcome> {
     if (!this.registry.isCurrentSource(source)) {
       log.info(`Ignoring stale source instance for ${source.id}`);
@@ -947,6 +955,7 @@ export class SourceSyncRunner {
         ? undefined
         : new CycleFrontier(source, status.syncIntervalMs);
       let hasMore = true;
+      let committedCursor = JSON.stringify(cursor);
       // TODO: End the tick with a log.error when a structured page carries no rows, deletes or
       // documents, leaves the cursor unchanged and still says hasMore; it is refetched at once
       // until the sync times out. A source-sdk/testing conformance check could flag such sources.
@@ -998,7 +1007,7 @@ export class SourceSyncRunner {
           // result is what re-creates rows for a source that is already gone.
           if (signal.aborted) {
             log.info(
-              `Discarding a page fetched for ${source.id} — source removed or disabled mid-sync`,
+              `Discarding a page fetched for ${source.id} — source removed or disabled, or its run stopped, mid-sync`,
             );
             return;
           }
@@ -1386,7 +1395,7 @@ export class SourceSyncRunner {
           if (stoppedOnLostLease()) return;
           if (signal.aborted) {
             log.info(
-              `Discarding a page fetched for ${source.id} — source removed or disabled mid-sync`,
+              `Discarding a page fetched for ${source.id} — source removed or disabled, or its run stopped, mid-sync`,
             );
             return;
           }
@@ -1492,6 +1501,13 @@ export class SourceSyncRunner {
           }
         }
         sourcePageWritten(source);
+        // Only a page that moved the cursor counts: a source that returns the
+        // same page for ever must still run into the time limit.
+        const pageCursor = JSON.stringify(cursor);
+        if (pageCursor !== committedCursor) {
+          committedCursor = pageCursor;
+          runInfo.progressed();
+        }
         // Once the first page is committed, the gateway's cursor owns the
         // rest of the re-read. Otherwise a rate limit or timeout on a later
         // page would start the same import from scratch on every retry.

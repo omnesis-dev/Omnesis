@@ -2203,6 +2203,52 @@ describe("SyncEngine stopSyncLoopAndDrain", () => {
     resolveSync();
     timeoutEngine.stopSyncLoop();
   });
+
+  /** A source whose every page takes `pageMs`, answering with the cursor `cursorOf` names. */
+  function pagedSource(pageMs: number, pages: number, cursorOf: (page: number) => number) {
+    const deadlines: number[] = [];
+    let page = 0;
+    const source = makeSource("slow-pages", "test", async (_cursor, opts) => {
+      deadlines.push(opts!.run!.deadline! - Date.now());
+      await new Promise((resolve) => setTimeout(resolve, pageMs));
+      page++;
+      return {
+        documents: [makeDoc(`slow-${page}`)],
+        deletedExternalIds: [],
+        cursor: { at: cursorOf(page) },
+        hasMore: page < pages,
+      };
+    });
+    return { source, deadlines, pagesRead: () => page };
+  }
+
+  test("a run that keeps moving its cursor may outlast the time limit", async () => {
+    const progressEngine = new SyncEngine(gateway, { syncTimeoutMs: 2_000 });
+    const { source, deadlines, pagesRead } = pagedSource(300, 8, (page) => page);
+    progressEngine.registerProvider(makeProvider("test", true, [source]));
+
+    await progressEngine.syncSource(source);
+
+    expect(pagesRead()).toBe(8);
+    expect(progressEngine.getStatuses()[0]).toMatchObject({ state: "idle" });
+    // Every page is told of the limit it has, not what the first page left.
+    expect(Math.min(...deadlines)).toBeGreaterThan(500);
+    progressEngine.stopSyncLoop();
+  });
+
+  test("a run whose pages leave the cursor where it was still times out", async () => {
+    const stuckEngine = new SyncEngine(gateway, { syncTimeoutMs: 400 });
+    const { source } = pagedSource(100, 1_000, () => 1);
+    stuckEngine.registerProvider(makeProvider("test", true, [source]));
+
+    await stuckEngine.syncSource(source);
+
+    expect(stuckEngine.getStatuses()[0]).toMatchObject({
+      state: "error",
+      lastError: expect.stringContaining("without progress"),
+    });
+    stuckEngine.stopSyncLoop();
+  });
 });
 
 describe("SyncEngine forwards metadata.sourceUrl verbatim", () => {
