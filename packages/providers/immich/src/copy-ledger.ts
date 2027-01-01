@@ -137,6 +137,20 @@ export class ImmichCopyLedger {
   }
 
   /**
+   * Take back an offer that ended before its picture was read: it counts as
+   * no attempt, and the picture is due at once.
+   */
+  withdrawn(entries: readonly CopyLedgerEntry[]): void {
+    const write = this.db.prepare(
+      `UPDATE copies SET attempts = MAX(attempts - 1, 0), next_attempt_ms = 0
+        WHERE asset_id = ? AND version = ? AND state = 'waiting'`,
+    );
+    this.db.transaction(() => {
+      for (const { assetId, version } of entries) write.run(assetId, version);
+    })();
+  }
+
+  /**
    * Record how an offer ended. An answer about a picture that has changed
    * since is ignored: the newer one waits for an offer of its own.
    */

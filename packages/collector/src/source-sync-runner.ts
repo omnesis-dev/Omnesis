@@ -398,8 +398,11 @@ export class SourceSyncRunner {
         }).finally(() => {
           // Each written page released its offers already; whatever is still
           // staged rode on a page that was refused, superseded, aborted or
-          // never sent, and is deferred for the source to offer again.
-          this.previews?.drop(source.id);
+          // never sent, and is deferred for the source to offer again. Offers
+          // are staged per source, so while a newer run reads the source they
+          // are its own to release or drop.
+          const active = this.activeAttempts.get(source.id);
+          if (active === undefined || active === attemptToken) this.previews?.drop(source.id);
         }),
     });
   }

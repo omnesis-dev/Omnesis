@@ -17,7 +17,8 @@
  *   not offered again until the file changes.
  * - `deferred`: nothing was decided yet — the offer is in flight, its page
  *   was not written, the gateway was busy, or the per-run cap was reached.
- *   Offered again once its next attempt is due, by `due()`.
+ *   Offered again once its next attempt is due, by `due()`; at once when the
+ *   offer ended before its thumbnail was made.
  *
  * An offer is written down as `deferred` with its next attempt already
  * scheduled before it is made, so one lost to a crash or a restart is retried
@@ -107,6 +108,19 @@ export class IMessagePreviewLedger {
       previous && previous.file_signature === entry.fileSignature ? previous.attempts + 1 : 1;
     const delaySec = RETRY_BACKOFF_SEC[Math.min(attempts - 1, RETRY_BACKOFF_SEC.length - 1)]!;
     this.write(entry, "deferred", attempts, nowMs + delaySec * 1000);
+  }
+
+  /**
+   * Take back an offer that ended before its thumbnail was made: it counts as
+   * no attempt, and the attachment is due at once.
+   */
+  withdraw(key: string, fileSignature: string, nowMs: number): void {
+    this.db
+      .prepare(
+        `UPDATE preview_offers SET attempts = MAX(attempts - 1, 0), next_attempt_ms = ?
+          WHERE attachment_key = ? AND file_signature = ? AND state = 'deferred'`,
+      )
+      .run(nowMs, key, fileSignature);
   }
 
   /** Record an attachment left for a later run, due at once, without counting an attempt. */
