@@ -212,8 +212,9 @@ export class SlackSource {
   /** End the cycle on the page that leaves no conversation and no file to read, with its report. */
   private close(page: Page, deadline: number | undefined): Page {
     const files = page.cursor.pending?.files;
-    if (files && page.cursor.pending?.queue.length === 0 && !this.filesLeft(files, deadline)) {
-      delete page.cursor.pending;
+    if (files && page.cursor.pending?.queue.length === 0) {
+      if (!this.filesLeft(files, deadline)) delete page.cursor.pending;
+      else if (!files.walk?.length) files.next = this.nextDue();
     }
     page.hasMore = !!page.cursor.pending;
     if (page.hasMore || !this.media) return page;
@@ -550,7 +551,8 @@ export class SlackSource {
       }
       return page;
     }
-    const due = this.nextDue();
+    const due = files.next ?? this.nextDue();
+    delete files.next;
     if (!due) return page;
     const reader = this.media!.reader;
     const budget = this.fileBudget(files, deadline);
@@ -653,6 +655,21 @@ export class SlackSource {
     return [...new Set(days)].sort();
   }
 
+  /** Every conversation the account is in, archived ones too. */
+  private async listed(
+    client: SlackClient,
+    signal: AbortSignal | undefined,
+  ): Promise<Conversation[]> {
+    const rows = await client.list(
+      "users.conversations",
+      "channels",
+      { types: "public_channel,private_channel,im,mpim", exclude_archived: "false" },
+      signal,
+    );
+    this.conversations = rows.map((v) => conversationSchema.parse(v));
+    return this.conversations;
+  }
+
   private async run(
     prior: SlackCursor | null,
     signal: AbortSignal | undefined,
@@ -691,15 +708,7 @@ export class SlackSource {
     if (!cur.pending) {
       // Archived conversations are listed too: nothing new is read from them,
       // but their days stay in the index, so a filter must be able to name them.
-      const listed = (
-        await client.list(
-          "users.conversations",
-          "channels",
-          { types: "public_channel,private_channel,im,mpim", exclude_archived: "false" },
-          signal,
-        )
-      ).map((v) => conversationSchema.parse(v));
-      this.conversations = listed;
+      const listed = await this.listed(client, signal);
       const conversations = listed.filter((c) => !c.is_archived);
       const active = new Set(
         Object.entries(cur.channels)
@@ -777,7 +786,9 @@ export class SlackSource {
     }
     const p = cur.pending;
     const c = p.queue[0];
-    if (!c && p.files && this.media && this.filesLeft(p.files, deadline))
+    // Unknown after a restart, and needed for the days named to be read.
+    if (!c && p.files?.next && this.media && !this.conversations) await this.listed(client, signal);
+    if (!c && p.files && this.media && (p.files.next || this.filesLeft(p.files, deadline)))
       return this.filesStep(runtime, cur, now, deadline, signal);
     if (!c) {
       delete cur.pending;

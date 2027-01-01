@@ -387,7 +387,28 @@ describe("the order files are read in", () => {
     expect(Math.min(...oldest) * 1000).toBeGreaterThan(NOW - 40 * DAY);
   });
 
-  test("a restart part-way through the files ends the cycle and the next one goes on", async () => {
+  test.each([
+    ["the same run", false],
+    ["a restarted one", true],
+  ])("a page of files that never arrived is sent again by %s", async (_, restart) => {
+    const h = harness({ filesPerCall: 1 });
+    for (const back of [1, 2])
+      post(h, [h.server.share(`${back}.png`, `page ${back}`)], { at: NOW - back * DAY });
+    let cursor: SlackCursor | null = null;
+    for (;;) {
+      const page = await h.src.syncStructured(cursor);
+      // Read, and lost on its way to the gateway.
+      if (page.documents?.some((doc) => doc.metadata.documentType === "attachment")) break;
+      h.db.commit(page.analytics);
+      for (const doc of page.documents ?? []) h.held.set(doc.externalId, doc);
+      cursor = page.cursor;
+    }
+    await cycle(h, cursor, restart ? h.make() : h.src);
+    expect(filesOf(h)).toHaveLength(2);
+    expect(h.server.downloads).toHaveLength(2);
+  });
+
+  test("a restart part-way through the files goes on with them", async () => {
     const h = harness({ filesPerCall: 1 });
     for (let back = 1; back <= 3; back++)
       post(h, [h.server.share(`${back}.png`, `page ${back}`)], { at: NOW - back * DAY });

@@ -40,6 +40,11 @@ const cursorSchema = z.object({
           days: z.array(z.string().date()).optional(),
           /** Slack did not let this sign-in look up a file. */
           refused: z.boolean().optional(),
+          /**
+           * The days whose files the next page reads. Named before they are
+           * read, so a page that never reached the gateway is rendered again.
+           */
+          next: z.object({ chatId: z.string(), days: z.array(z.string().date()) }).optional(),
         })
         .optional(),
     })
