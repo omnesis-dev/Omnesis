@@ -68,6 +68,7 @@ function candidateId() {
     "../dialogue-documents",
     "../dialogue-protocol",
     "../reader-ready",
+    "../rehearsal-search",
     "../open/transfer-roster",
     "../qualification-custody",
     "../gateway",

@@ -3,7 +3,9 @@
 
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
+import { delivered } from "../../../brain-life/awareness/return-score.mts";
 import { command, report, trials } from "../../../brain-life/companions/chat.mts";
+import { budget, scriptedReader } from "../../../brain-life/companions/chat-gateway.mts";
 import { action, evaluate, expected, key } from "../../../brain-life/companions/chat-score.mts";
 
 const roster = trials();
@@ -61,6 +63,73 @@ it("records actual action shape without persisting the question, including optio
     expect(search(q, extra)).toMatchObject({ exact: true, direct: false });
   expect(search(scene.followUp)).toMatchObject({ exact: false, direct: false });
   expect(JSON.stringify(first)).not.toContain(q);
+});
+
+it.each([false, true])("checks the search and both citation receipts (revision=%s)", (revision) => {
+  const rows = revision ? [...scene.records, scene.correction] : scene.records;
+  const book = new Map(rows.map(([, content], i) => ["doc-" + key(i), { id: key(i), content }]));
+  const { facts } = expected(scene, revision);
+  const annotations = facts.map(({ id }) => {
+    const documentId = "doc-" + id;
+    return { documentId, quote: book.get(documentId).content };
+  });
+  const opened = (...items) => ({
+    kind: "document.batch",
+    items: items.map(({ documentId, quote }) => ({
+      kind: "document",
+      ref: { documentId },
+      document: { id: documentId, content: quote },
+    })),
+  });
+  const history = [],
+    shown = [];
+  function next(latest) {
+    const reads = latest && delivered(latest, book);
+    const receipts = reads ? [...shown, reads] : shown;
+    const { text } = scriptedReader(scene, revision, book, history, receipts, latest);
+    if (reads) shown.push(reads);
+    history.push(action(text, scene.question));
+    return JSON.parse(text);
+  }
+
+  expect(next()).toMatchObject({
+    tool: "knowledge_recall",
+    arguments: { question: scene.question },
+  });
+  if (!revision) {
+    expect(next(opened(annotations[0]))).toMatchObject({
+      tool: "knowledge_recall",
+      arguments: { question: scene.followUp },
+    });
+    expect(next(opened())).toEqual({
+      tool: "fetch_many",
+      arguments: { documents: [{ documentId: annotations[1].documentId }] },
+    });
+  }
+  expect(next(revision ? opened(...annotations) : opened(annotations[1]))).toEqual({
+    tool: "search_many",
+    arguments: { queries: [{ query: scene.question, limit: 6 }] },
+  });
+  const results = { kind: "search.results", results: [] };
+  const denied = { kind: "error", code: "original_search_required" };
+  expect(() => next(results)).toThrow("Missing completed rehearsal search");
+  expect(() => next({ kind: "search.batch", items: [denied] })).toThrow("Missing completed");
+  expect(next({ kind: "search.batch", items: [results] })).toEqual({
+    tool: "annotate_many",
+    arguments: { annotations },
+  });
+  const items = annotations.map((a) => ({
+    kind: "annotate.recorded",
+    ref: { documentId: a.documentId },
+    ...a,
+  }));
+  expect(() => next(denied)).toThrow("Unconfirmed scripted citations");
+  expect(() => next({ kind: "annotate.batch", items: [items[0], denied] })).toThrow();
+  expect(() => next({ kind: "annotate.batch", items: [items[0], items[0]] })).toThrow();
+  expect(next({ kind: "annotate.batch", items })).toEqual({ answer: facts[1].value });
+  expect(shown.slice(-2)).toEqual([[], []]);
+  expect(history).toHaveLength(revision ? 4 : 6);
+  expect(budget).toBe(5);
 });
 
 const reply = action(JSON.stringify({ answer: "unknown" }), scene.question);

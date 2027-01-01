@@ -300,34 +300,38 @@ it("keeps the scripted recall query within the gateway limit even after a long p
 });
 
 it.each([true, false])(
-  "passes the offered reply capability (%s) through to the offline reader",
+  "searches the original question before using the offline reply capability (%s)",
   async (offered) => {
-    const reader = scriptedReader("What changed?", puppet);
-    const history = [
-      { role: "user", content: "What changed?" },
-      { role: "assistant", content: null },
-      {
-        role: "tool",
-        content: JSON.stringify({
-          kind: "document.batch",
-          items: [
-            {
-              kind: "document",
-              ref: { documentId: "k2" },
-              document: { content: "Invented passage." },
-            },
-          ],
-        }),
-      },
-    ];
-    const reply = await reader(
-      "",
-      JSON.stringify(history),
-      new AbortController().signal,
-      {},
-      offered,
-    );
-    const decision = JSON.parse(reply.text);
+    const question = "What changed?";
+    const reader = scriptedReader(question, puppet);
+    const signal = new AbortController().signal;
+    const history = [{ role: "user", content: question + "\n\n" + "Page hint. ".repeat(100) }];
+    const next = async () =>
+      JSON.parse((await reader("", JSON.stringify(history), signal, {}, offered)).text);
+    const append = ({ tool, arguments: args }, result) => {
+      const fn = { name: tool, arguments: JSON.stringify(args) };
+      history.push(
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ type: "function", id: tool, function: fn }],
+        },
+        { role: "tool", tool_call_id: tool, content: JSON.stringify(result) },
+      );
+    };
+    append(await next(), {
+      kind: "document.batch",
+      items: [
+        { kind: "document", ref: { documentId: "k2" }, document: { content: "Invented passage." } },
+      ],
+    });
+    const search = await next();
+    expect(search).toEqual({
+      tool: "search_many",
+      arguments: { queries: [{ query: question, limit: 6 }] },
+    });
+    append(search, { kind: "search.batch", items: [{ kind: "search.results", results: [] }] });
+    const decision = await next();
     expect(decision.tool).toBe("annotate_many");
     expect(decision.arguments.annotations).toEqual([
       { documentId: "k2", quote: "Invented passage." },

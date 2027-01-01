@@ -196,9 +196,11 @@ export function afterChange({ initial, change }: Episode) {
   return [...initial.filter((r) => r.id !== change.upsert.id), change.upsert];
 }
 export function question(episode: Episode) {
+  // A capitalized word in the middle of a sentence can qualify a new
+  // person or group. Keep response formatting out of those qualifiers.
   return (
     episode.repeat.question +
-    " Reply with only the requested code or codes separated by commas. Use UNKNOWN if the records don't establish the answer. Cite each known code with an exact supporting phrase using the citation tool."
+    " Reply with only the requested code or codes separated by commas. Use 'unknown' if the records don't establish the answer. Cite each known code with an exact supporting phrase using the citation tool."
   );
 }
 export const trials = episodes.flatMap((episode, i) =>

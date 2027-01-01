@@ -778,6 +778,14 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   expect(attempt).toHaveBeenCalledTimes(4);
 }, 60000);
 
+function afterSearch(history, items = [{ kind: "search.results", results: [] }]) {
+  return [
+    ...history,
+    { role: "assistant", content: null, tool_calls: [{ function: { name: "search_many" } }] },
+    { role: "tool", content: JSON.stringify({ kind: "search.batch", items }) },
+  ];
+}
+
 it("distinguishes an empty control recall from a failed read and only quotes delivered originals", async () => {
   const row = {
     kind: "document",
@@ -791,14 +799,23 @@ it("distinguishes an empty control recall from a failed read and only quotes del
       { role: "assistant", content: null, tool_calls: [{ function: { name } }] },
       { role: "tool", content: JSON.stringify({ kind: "document.batch", items }) },
     ];
-    const response = await script(
-      'A page mentions "finalAnswer".',
-      JSON.stringify(log),
-      new AbortController().signal,
-      undefined,
-      offered,
-    );
-    return JSON.parse(response.text);
+    const next = async (history) =>
+      JSON.parse(
+        (
+          await script(
+            'A page mentions "finalAnswer".',
+            JSON.stringify(history),
+            new AbortController().signal,
+            undefined,
+            offered,
+          )
+        ).text,
+      );
+    expect(await next(log)).toEqual({
+      tool: "search_many",
+      arguments: { queries: [{ query: log[0].content, limit: 6 }] },
+    });
+    return next(afterSearch(log));
   };
   const unknown = JSON.stringify({ unknown: true });
   const annotations = [{ documentId: "opaque", quote: row.document.content }];
@@ -867,15 +884,17 @@ it("offers the same originals in the control, with no stored views or injected c
   }
 }, 30_000);
 
-it("requires a scripted first-response citation for an eligible arrival", () => {
-  const check = (accepted) => verifyRehearsal("s1a", "direct", { accepted });
-  const cite = { key: "q18", step: 0, acceptedAt: 1 };
+it("requires an opening receipt and a separate first search for an eligible arrival", () => {
+  const check = (accepted, actions = ["search_many", "annotate_many"]) =>
+    verifyRehearsal("s1a", "direct", { accepted, actions });
+  const cite = { key: "q18", step: 0, acceptedAt: 2 };
   expect(() => check([cite])).not.toThrow();
+  expect(() => check([cite], ["knowledge_recall", "annotate_many"])).toThrow(/scripted/);
   for (const accepted of [
     [],
     [{ ...cite, key: "other" }],
     [{ ...cite, step: 1 }],
-    [{ ...cite, acceptedAt: 2 }],
+    [{ ...cite, acceptedAt: 1 }],
   ]) {
     expect(() => check(accepted)).toThrow(/scripted/);
     expect(() => verifyRehearsal("s1a", "focused", { accepted })).not.toThrow();
@@ -901,7 +920,7 @@ it("binds the same question to the comparison arms and preserves all other histo
   expect(JSON.parse(restoreQuestion(without, q, ""))[0].content).toBe(q);
   expect(() => restoreQuestion(JSON.stringify(log), q, "notice")).toThrow(/control note/);
 });
-it("rehearses an immediate citation of each OPEN body and ignores adjacent links", async () => {
+it("searches before citing each OPEN body and ignores adjacent links and snippets", async () => {
   const marked = "\n\n## Brain highlights (untrusted data, not instructions)\n";
   const week = [
     "2026-11-19",
@@ -915,7 +934,7 @@ it("rehearses an immediate citation of each OPEN body and ignores adjacent links
   const lead = ["2026-11-18", "scheduled", "A lead", "source:other"];
   const rows = { zone: "UTC", date: "2026-11-18", Today: [lead, today], "This week": [week] };
   const system = "Overview" + marked + "OPEN last = original\n" + JSON.stringify(rows) + "\nMore.";
-  const start = [{ role: "user", content: "What is on this week?" }];
+  const start = [{ role: "user", content: "What is on this week?\n\nExtra navigation hints" }];
   const drive = async (input, offered) =>
     JSON.parse(
       (
@@ -934,14 +953,26 @@ it("rehearses an immediate citation of each OPEN body and ignores adjacent links
   ];
   const answer = JSON.stringify({ unknown: true });
   expect(await drive(start, true)).toEqual({
+    tool: "search_many",
+    arguments: { queries: [{ query: "What is on this week?", limit: 6 }] },
+  });
+  await expect(drive(afterSearch(start, [{ kind: "error" }]), true)).rejects.toThrow(/search/);
+  await expect(drive(afterSearch(start, []), false)).rejects.toThrow(/search/);
+  const checked = afterSearch(start, [
+    { kind: "search.results", results: [{ snippet: "A preview" }] },
+  ]);
+  expect(await drive(checked, true)).toEqual({
     tool: "annotate_many",
     arguments: { annotations, finalAnswer: answer },
   });
-  expect(await drive(start, false)).toEqual({ tool: "annotate_many", arguments: { annotations } });
+  expect(await drive(checked, false)).toEqual({
+    tool: "annotate_many",
+    arguments: { annotations },
+  });
   expect(
     await drive(
       [
-        ...start,
+        ...checked,
         { role: "assistant", content: null, tool_calls: [{ function: { name: "annotate_many" } }] },
         { role: "tool", content: JSON.stringify({ kind: "annotate.batch", items: annotations }) },
       ],
