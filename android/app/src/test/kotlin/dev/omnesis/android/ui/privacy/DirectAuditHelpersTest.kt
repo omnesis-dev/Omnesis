@@ -5,6 +5,7 @@ package dev.omnesis.android.ui.privacy
 
 import dev.omnesis.android.transport.dto.DirectAuditEvent
 import dev.omnesis.android.transport.dto.DirectAuditSession
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.serialization.json.JsonPrimitive
@@ -95,7 +96,7 @@ class DirectAuditHelpersTest {
         )
         val days = directTranscriptDays(
             events,
-            nowMillis = first + 82_800_000L,
+            today = LocalDate.of(2026, 9, 12),
             zoneId = zone,
             locale = locale,
         )
@@ -113,7 +114,7 @@ class DirectAuditHelpersTest {
             DirectAuditEvent(id = "a", createdAt = 0),
             DirectAuditEvent(id = "b", createdAt = -1),
         )
-        val days = directTranscriptDays(events, nowMillis = 1_789_120_800_000L, zoneId = zone)
+        val days = directTranscriptDays(events, today = LocalDate.of(2026, 9, 11), zoneId = zone)
         assertEquals(1, days.size)
         assertEquals("Date unknown", days[0].heading)
     }
