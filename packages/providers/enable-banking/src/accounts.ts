@@ -1016,31 +1016,68 @@ function stateKey(session: StoredSession, account: StoredSessionAccount): string
   return JSON.stringify([account_key, currency, name, product, cash_account_type]);
 }
 
-/** Hand state filed under a key that accounts share to each of those accounts. */
+/** The `account_key` and currency a `stateKey` was made from. */
+function parseStateKey(key: string): { accountKey: string; currency: string | null } | null {
+  if (!key.startsWith("[")) return null;
+  try {
+    const [accountKey, currency] = JSON.parse(key) as [string, string | null];
+    return { accountKey, currency };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The cursor with each account's state under its current `stateKey`. That key
+ * changes when a renewed consent renames an account, or changes whether others
+ * share its `account_key`; state left behind would make the account look new
+ * and skip whatever happened since its watermark.
+ */
 function withStatePerAccount(
   cursor: EnableBankingCursor | null,
   session: StoredSession,
 ): EnableBankingCursor | null {
   if (!cursor) return cursor;
-  const sharing = session.accounts
-    .map((account) => ({ shared: account.account_key, own: stateKey(session, account) }))
-    .filter(({ shared, own }) => own !== shared);
-  if (sharing.length === 0) return cursor;
-  const split = <T>(state: Record<string, T> | undefined): Record<string, T> | undefined => {
+  const held = new Set(
+    [cursor.lastBookingDates, cursor.bootstrapReach, cursor.recentSeen, cursor.unfinishedSeen]
+      .map((state) => Object.keys(state ?? {}))
+      .flat(),
+  );
+  const current = new Set(session.accounts.map((account) => stateKey(session, account)));
+  const unclaimed = [...held].filter((key) => !current.has(key));
+  const moves: { from: string; to: string }[] = [];
+  for (const account of session.accounts) {
+    const to = stateKey(session, account);
+    if (held.has(to)) continue;
+    const find = (matches: (currency: string | null) => boolean) =>
+      unclaimed.findIndex((key) => {
+        const parsed = parseStateKey(key);
+        return parsed?.accountKey === account.account_key && matches(parsed.currency);
+      });
+    let index = find((currency) => currency === account.currency);
+    if (index < 0) index = find((currency) => currency === null || account.currency === null);
+    if (index >= 0) {
+      moves.push({ from: unclaimed.splice(index, 1)[0], to });
+    } else if (held.has(account.account_key)) {
+      // Filed when the accounts sharing the key were not told apart: it is
+      // every one of theirs.
+      moves.push({ from: account.account_key, to });
+    }
+  }
+  if (moves.length === 0) return cursor;
+  const move = <T>(state: Record<string, T> | undefined): Record<string, T> | undefined => {
     if (!state) return state;
     const next = { ...state };
-    for (const { shared, own } of sharing) {
-      if (shared in state && !(own in state)) next[own] = state[shared];
-    }
-    for (const { shared } of sharing) delete next[shared];
+    for (const { from } of moves) delete next[from];
+    for (const { from, to } of moves) if (from in state) next[to] = state[from];
     return next;
   };
   return {
     ...cursor,
-    lastBookingDates: split(cursor.lastBookingDates),
-    bootstrapReach: split(cursor.bootstrapReach),
-    recentSeen: split(cursor.recentSeen),
-    unfinishedSeen: split(cursor.unfinishedSeen),
+    lastBookingDates: move(cursor.lastBookingDates),
+    bootstrapReach: move(cursor.bootstrapReach),
+    recentSeen: move(cursor.recentSeen),
+    unfinishedSeen: move(cursor.unfinishedSeen),
   };
 }
 

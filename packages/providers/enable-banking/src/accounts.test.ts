@@ -1319,4 +1319,35 @@ describe("rows stored under another key", () => {
     expect(stored.has("T-usd")).toBe(false);
     expect([...stored.values()].sort()).toEqual(["2026-05-10", "2026-05-31"]);
   });
+
+  test("an account sharing a key keeps its place when a renewal renames it or lists it alone", async () => {
+    const both = makeSession();
+    both.accounts[1].account_key = "hash-eur";
+    saveSession(ACCOUNT_ID, both, configDir);
+    const { cursor } = await runTick(makeSource(), {
+      ...settled,
+      lastBookingDates: { "hash-eur": "2026-02-01" },
+    });
+
+    const renamed = structuredClone(both);
+    renamed.accounts[0].name = "Everyday";
+    const alone = structuredClone(both);
+    alone.accounts.pop();
+    for (const session of [both, renamed, alone]) {
+      saveSession(ACCOUNT_ID, session, configDir);
+      client = new FakeClient();
+      const next = await runTick(makeSource(), cursor);
+      expect(client.transactionsCalls.map((c) => c.params.dateFrom)).toEqual(
+        session.accounts.map(() => "2026-01-25"),
+      );
+      // The other account's place is still there when it comes back.
+      saveSession(ACCOUNT_ID, both, configDir);
+      client = new FakeClient();
+      await runTick(makeSource(), next.cursor);
+      expect(client.transactionsCalls.map((c) => c.params.dateFrom)).toEqual([
+        "2026-01-25",
+        "2026-01-25",
+      ]);
+    }
+  });
 });
