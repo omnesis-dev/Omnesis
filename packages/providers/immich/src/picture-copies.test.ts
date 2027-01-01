@@ -250,6 +250,42 @@ describe("small image copies", () => {
     expect(f.offered()).toEqual([uuid(3), uuid(2), uuid(1)]);
   });
 
+  it("offers a picture at the next sync when its page was not written", async () => {
+    const f = setup([asset(1)]);
+    const { source } = f.open();
+    // The host drops the offer without asking for the picture.
+    const offer = vi.spyOn(f.sink, "offer").mockResolvedValueOnce("deferred");
+    const { cursor } = await cycle(source, null);
+    await vi.waitFor(async () => expect(await offer.mock.results[0]!.value).toBe("deferred"));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.offered()).toEqual([]);
+    await cycle(source, cursor);
+    await f.sink.settled();
+    expect(f.sink.offers).toMatchObject([{ externalId: uuid(1), outcome: "stored" }]);
+  });
+
+  it("goes on at once with a picture that was being read when the source was replaced", async () => {
+    const f = setup([asset(1)]);
+    const before = f.open();
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    f.renderPicture.mockImplementationOnce(async () => {
+      await held;
+      throw new Error("the source was replaced");
+    });
+    const { cursor } = await cycle(before.source, null);
+    await vi.waitFor(() => expect(f.renderPicture).toHaveBeenCalledTimes(1));
+    const after = f.open();
+    before.copies!.close();
+    await cycle(after.source, cursor);
+    finish();
+    await f.sink.settled();
+    expect(f.sink.offers).toMatchObject([
+      { externalId: uuid(1), outcome: "deferred" },
+      { externalId: uuid(1), outcome: "stored" },
+    ]);
+  });
+
   it("tries again later for a picture Immich has yet to make, and gives up on one that is gone", async () => {
     const f = setup([asset(1), asset(2)]);
     f.server.pictures.delete(uuid(1));

@@ -438,6 +438,8 @@ export class AppleIMessageSource {
   /** Opened on the first offer, so a source without previews opens nothing. */
   private previewLedger?: IMessagePreviewLedger;
   private previewLedgerFailed = false;
+  /** Thumbnails offered and not answered yet. */
+  private readonly unansweredPreviews = new Set<PreviewLedgerEntry>();
   /** Set once the sidecar would not open for the extraction cache; reads go uncached. */
   private extractionCacheFailed = false;
   /** The media documents this sync pass wrote, collected as its days are built. */
@@ -2311,6 +2313,11 @@ export class AppleIMessageSource {
   dispose(): void {
     this.transcriptCache?.close();
     this.transcriptCache = undefined;
+    // Cut short by the close, which says nothing about the files: whoever
+    // opens the ledger next offers them at once.
+    for (const { key, fileSignature } of this.unansweredPreviews)
+      this.previewLedger?.withdraw(key, fileSignature, Date.now());
+    this.unansweredPreviews.clear();
     this.previewLedger?.close();
     this.previewLedger = undefined;
   }
@@ -2422,12 +2429,25 @@ export class AppleIMessageSource {
     nowMs: number,
   ): void {
     ledger.markOffered(entry, nowMs);
+    this.unansweredPreviews.add(entry);
+    let rendered = false;
     sink
-      .offer({ externalId: entry.externalId, render: () => this.renderPreview(filePath, mimeType) })
+      .offer({
+        externalId: entry.externalId,
+        render: () => {
+          rendered = true;
+          return this.renderPreview(filePath, mimeType);
+        },
+      })
       .then(
         (outcome) => {
           // A ledger closed or replaced since has nothing to record this in.
-          if (this.previewLedger === ledger) ledger.record(entry.key, entry.fileSignature, outcome);
+          if (this.previewLedger !== ledger) return;
+          this.unansweredPreviews.delete(entry);
+          // Never asked for its thumbnail: the page it was made on was not written.
+          if (outcome === "deferred" && !rendered)
+            ledger.withdraw(entry.key, entry.fileSignature, nowMs);
+          else ledger.record(entry.key, entry.fileSignature, outcome);
         },
         (err: unknown) => {
           log.debug(`Thumbnail offer failed: ${err instanceof Error ? err.message : String(err)}`);

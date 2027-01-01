@@ -4259,6 +4259,58 @@ describe("SourceSyncRunner — previews wait for their page", () => {
     expect(events.filter((event) => event.startsWith("begin"))).toHaveLength(1);
   });
 
+  test("a run superseded by a replaced source leaves the newer run's offers alone", async () => {
+    const id = "photos-synth:maya@example.com";
+    const { registry } = makeRegistry();
+    const gateway = new RecordingGateway();
+    const outbox = new PreviewOutbox({
+      uploader: { putDocumentPreview: async () => ({ outcome: "stored" }) },
+    });
+    const runner = new SourceSyncRunner(
+      gateway as unknown as GatewayClient,
+      registry,
+      60_000,
+      undefined,
+      undefined,
+      outbox,
+    );
+    // Each run's write is answered when the test says so.
+    const answers: Array<(response: UpsertWithCursorResponse) => void> = [];
+    vi.spyOn(gateway, "upsertWithCursor").mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    const outcomes: Array<Promise<string>> = [];
+    const instance = (externalId: string) =>
+      makeDocumentSource(id, async () => {
+        const sink = outbox.sinkFor({ sourceId: id, providerId: "p" });
+        outcomes.push(sink.offer({ externalId, render: async () => image }));
+        return {
+          documents: [makeDoc(externalId, id)],
+          deletedExternalIds: [],
+          cursor: { page: 1 },
+          hasMore: false,
+        };
+      });
+
+    const before = instance("photo-1");
+    registry.registerProvider(makeProvider(before));
+    const superseded = runner.runOne(before);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    const after = instance("photo-2");
+    registry.registerProvider(makeProvider(after));
+    const current = runner.runOne(after);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+    answers[0]!({ ingested: 0, rejected: true } as unknown as UpsertWithCursorResponse);
+    await superseded;
+    answers[1]!({ ingested: 1 } as unknown as UpsertWithCursorResponse);
+    await current;
+
+    expect(await outcomes[1]).toBe("stored");
+    await outcomes[0];
+    expect(outbox.pending).toBe(0);
+  });
+
   test("a sync that throws defers the offers its page made", async () => {
     const { registry } = makeRegistry();
     const gateway = new RecordingGateway();

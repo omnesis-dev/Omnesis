@@ -2903,6 +2903,27 @@ describe("AppleIMessageSource", () => {
       attSource.dispose();
     });
 
+    test("a thumbnail is offered at the next pass when its page was not written, or the source was replaced", async () => {
+      photoMessage(1, DATE_2024_03_08_10AM);
+      // The host drops the offer without asking for the thumbnail.
+      const offer = vi.spyOn(sink, "offer").mockResolvedValueOnce("deferred");
+      const before = thumbSource();
+      const first = await before.sync(null);
+      await settle();
+      expect(sink.offers).toHaveLength(0);
+
+      // Its next offer has no answer yet when another instance takes over.
+      offer.mockReturnValueOnce(new Promise(() => {}));
+      const second = await before.sync(first.cursor);
+      expect(offer).toHaveBeenCalledTimes(2);
+      before.dispose();
+      const after = thumbSource();
+      await after.sync(second.cursor);
+      await settle();
+      expect(sink.offers.map((o) => o.outcome)).toEqual(["stored"]);
+      after.dispose();
+    });
+
     test("a document the gateway does not know is forgotten and offered with its day again", async () => {
       photoMessage(1, DATE_2024_03_08_10AM);
       const attSource = thumbSource();

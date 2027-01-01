@@ -53,6 +53,8 @@ export class ImmichPictureCopies {
   /** Known once the key was seen to have the permission; asked again after a refusal. */
   private permitted = false;
   private batchUnderWay = false;
+  /** Offers made and not answered yet. */
+  private readonly unanswered = new Set<CopyLedgerEntry>();
   private onMore?: () => void;
 
   /**
@@ -144,6 +146,10 @@ export class ImmichPictureCopies {
   close(): void {
     if (this.closing.signal.aborted) return;
     this.closing.abort();
+    // Cut short by the close, which says nothing about the pictures: whoever
+    // opens the record next offers them at once.
+    this.ledger.withdrawn([...this.unanswered]);
+    this.unanswered.clear();
     this.ledger.close();
   }
 
@@ -151,13 +157,21 @@ export class ImmichPictureCopies {
   private offer(batch: readonly CopyLedgerEntry[]): Promise<boolean>[] {
     this.ledger.offered(batch, this.nowMs());
     return batch.map(async (entry) => {
+      let read = false;
+      this.unanswered.add(entry);
       const outcome = await this.opts.previews.offer({
         externalId: entry.assetId,
-        render: () => this.render(entry.assetId),
+        render: () => {
+          read = true;
+          return this.render(entry.assetId);
+        },
       });
-      // Closed meanwhile: the offer is on record and is made again.
+      // Closed meanwhile: the offer was withdrawn and is made again.
       if (this.closing.signal.aborted) return false;
-      this.ledger.settled(entry, outcome);
+      this.unanswered.delete(entry);
+      // Never asked for its picture: the page it was made on was not written.
+      if (outcome === "deferred" && !read) this.ledger.withdrawn([entry]);
+      else this.ledger.settled(entry, outcome);
       return outcome !== "deferred";
     });
   }

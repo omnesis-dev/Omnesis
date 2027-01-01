@@ -143,8 +143,9 @@ export class ContentPassRunner {
         sourceVersion: source.sourceVersion,
       });
       if (refused) {
-        this.previews?.drop(source.id);
+        // The sync this pass ends settles what is staged when it was superseded.
         if (refused.reason !== "content-pass") return "superseded";
+        this.previews?.drop(source.id);
         this.report(source, pass, total, "stopped");
         return "finished";
       }
