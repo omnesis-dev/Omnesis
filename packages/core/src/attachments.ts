@@ -392,12 +392,18 @@ const INLINE_DECORATION_MAX_BYTES = 64 * 1024;
  * larger, and it may carry text worth reading.
  */
 export function isInlineDecorationImage(
-  part: { mimeType: string; contentId?: string; size: number | null },
+  part: {
+    mimeType: string;
+    contentId?: string;
+    size: number | null;
+    /** Set when the service that holds the item says its body displays the image. */
+    inline?: boolean;
+  },
   html: string | undefined,
 ): boolean {
   if (!part.mimeType.toLowerCase().startsWith("image/")) return false;
   if (part.size === null || part.size > INLINE_DECORATION_MAX_BYTES) return false;
-  return isShownInline(part.contentId, html);
+  return part.inline === true || isShownInline(part.contentId, html);
 }
 
 /** The smallest picture worth a document or a small copy, by its longer and its shorter side. */

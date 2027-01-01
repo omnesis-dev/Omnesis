@@ -98,7 +98,7 @@
     "filters": {}
   },
   "google-calendar": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.calendarId": 0,
       "people": 2
@@ -179,7 +179,7 @@
     "filters": {}
   },
   "outlook-calendar": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.calendarId": 0
     }

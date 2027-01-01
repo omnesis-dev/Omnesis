@@ -1521,7 +1521,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Google Calendar<br /><span class="pill">any collector</span>
                   <span class="pill">OAuth</span>
                 </td>
-                <td>Events as documents, plus a typed events table for SQL queries.</td>
+                <td>
+                  Events as documents, plus a typed events table for SQL queries. Files attached to
+                  an event are named in it with their links, and the content of those in Google
+                  Drive becomes a document of its own; see <a href="#calendar-files">below</a>.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1545,7 +1549,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   individual occurrences, and each event records how it marks your availability, so
                   a block held as free is distinguishable from a meeting. Events on your own
                   calendar also carry your invitation response when available. Resync the source in
-                  place to add that field to older documents.
+                  place to add that field to older documents. Files attached to an event are named
+                  in it, and the content of each becomes a document of its own; see
+                  <a href="#calendar-files">below</a>.
                 </td>
               </tr>
               <tr>
@@ -1568,6 +1574,29 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             </tbody>
           </table>
         </div>
+
+        <h3 id="calendar-files">Files attached to events</h3>
+        <p>
+          The files attached to Google Calendar and Outlook Calendar events are read like mail
+          attachments: text is extracted, scans and pictures are OCR'd, and recordings are
+          transcribed when a model is assigned for it. A recurring event's file is read once; its
+          document hangs from one occurrence, and the others name the file. Up to 60 files are read
+          per sync, so a calendar with many of them takes several. To leave them out, turn off
+          attachment reading in the source's settings.
+        </p>
+        <ul>
+          <li>
+            <strong>Google Calendar</strong> reads files in Google Drive and needs Drive access on
+            the same sign-in; without it the source says so and events keep only the names and
+            links. A file the account cannot open also keeps its name and link, as do files stored
+            elsewhere. Changes to an attached file are picked up within about a week.
+          </li>
+          <li>
+            <strong>Outlook Calendar</strong> reads the files stored on the event. Small pictures
+            shown in the event's text, such as logos in a signature, are left out. A linked OneDrive
+            file keeps its name and link; the OneDrive source is what reads it.
+          </li>
+        </ul>
 
         <h2 id="files">Files</h2>
         <div class="table-wrap">
@@ -2821,9 +2850,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Beeper and
-          Local Files can save a small preview of each photo, video and PDF they hold: the photo
-          itself, the first frame of a video, the first page of a PDF. It is off until you turn on
+          Gmail, Google Drive, Google Calendar, Outlook Email, Outlook Calendar, OneDrive, IMAP,
+          Maildir, Telegram, WhatsApp, Beeper and Local Files can save a small preview of each
+          photo, video and PDF they hold: the photo itself, the first frame of a video, the first
+          page of a PDF. It is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >

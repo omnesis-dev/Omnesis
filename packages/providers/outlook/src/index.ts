@@ -340,6 +340,9 @@ export default defineProvider<MicrosoftContext>({
       description: "Events from your Outlook calendar",
       unitName: "events",
       frontier: { vouches: true },
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       urlPatterns: [
         // Outlook web calendar deep links carry the event in an `itemid` query
         // param, e.g. https://outlook.live.com/calendar/0/view/...?itemid=<id>
@@ -375,19 +378,32 @@ export default defineProvider<MicrosoftContext>({
         apiVersion: 2,
         requires: ["state-envelope", "snapshot-sessions"],
       },
-      async create({ sourceId, providerId, dataCutoff }, ctx) {
+      async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
+        // Files attached to events are read by default; `extractAttachments:
+        // false` per source leaves them out.
+        const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
+          defaultEnabled: true,
+          includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
+        });
         const source = new OutlookCalendarSource(
           (opts) => ctx.provider.getAccessToken(opts),
           sourceId,
           providerId,
           dataCutoff,
+          {
+            attachmentConfig,
+            extractAttachment: host?.extractAttachment,
+            pictures: host?.pictures,
+            now: host ? () => host.now().getTime() : undefined,
+          },
         );
         // Event documents sync alongside the analytics dual-push: an
         // `outlook_calendar_events` table and the synthesized doc↔row edge.
         return withFilterLists(
           {
-            sync: (cursor) => source.sync(cursor),
-            syncStructured: (cursor) => source.syncStructured(cursor),
+            sync: (cursor, options) => source.sync(cursor, options),
+            syncStructured: (cursor, options) => source.syncStructured(cursor, options),
             analyticsSchemas: source.analyticsSchemas,
           },
           { [OUTLOOK_CALENDAR_FIELD]: () => source.listCalendarItems() },

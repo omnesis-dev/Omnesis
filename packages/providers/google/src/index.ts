@@ -287,6 +287,9 @@ export default defineProvider<GoogleContext>({
       unitName: "events",
       frontier: { vouches: true },
       catalogRank: 50,
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       urlPatterns: [{ regex: "(?:calendar|www)\\.google\\.com/calendar/[^#]*[?&]eid=([^&#]+)" }],
       // One event is linked under many URLs: the invitation email's
       // `calendar.google.com/calendar/event?action=…&eid=…&tok=…`, the web
@@ -326,19 +329,34 @@ export default defineProvider<GoogleContext>({
         requires: ["state-envelope"],
       },
       documentEventProfile: googleCalendarDocumentEventProfile,
-      resyncCost: "This rereads events in the configured calendar history window from Google.",
-      async create({ dataCutoff }, ctx) {
+      resyncCost:
+        "This rereads events in the configured calendar history window from Google and downloads the files attached to them again.",
+      async create({ dataCutoff, sourceConfig, host }, ctx) {
+        // Files attached to events are read by default; `extractAttachments:
+        // false` per source leaves them out.
+        const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
+          defaultEnabled: true,
+          includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
+        });
         const source = new GoogleCalendarSource(
           authFor(ctx, "calendar"),
           ctx.accountId,
           dataCutoff,
+          {
+            attachmentConfig,
+            extractAttachment: host?.extractAttachment,
+            pictures: host?.pictures,
+            driveAuth: () => authFor(ctx, "drive"),
+            now: host ? () => host.now().getTime() : undefined,
+          },
         );
         // Event documents sync alongside the analytics dual-push: a
         // `google_calendar_events` table and the synthesized doc↔row edge.
         return withFilterLists(
           {
-            sync: (cursor) => source.sync(cursor),
-            syncStructured: (cursor) => source.syncStructured(cursor),
+            sync: (cursor, options) => source.sync(cursor, options),
+            syncStructured: (cursor, options) => source.syncStructured(cursor, options),
             analyticsSchemas: source.analyticsSchemas,
           },
           { [GOOGLE_CALENDAR_FIELD]: () => source.listCalendarItems() },

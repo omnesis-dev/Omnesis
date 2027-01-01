@@ -18,6 +18,7 @@ import {
   isDecorativePicture,
   isPictureMimeType,
   isRepeatableDecoration,
+  isInlineDecorationImage,
   isShownInline,
   isTrivialExtraction,
   ATTACHMENT_PART_CHARS,
@@ -1163,6 +1164,26 @@ describe("isShownInline", () => {
     expect(isShownInline("photo02@example.com", html)).toBe(false);
     expect(isShownInline(undefined, html)).toBe(false);
     expect(isShownInline("logo01@example.com", undefined)).toBe(false);
+  });
+});
+
+describe("isInlineDecorationImage", () => {
+  const logo = { mimeType: "image/png", size: 4_000 };
+
+  test("a small picture the body shows, by its id or on the service's word", () => {
+    const html = '<img src="cid:logo01@example.com">';
+    expect(isInlineDecorationImage({ ...logo, contentId: "logo01@example.com" }, html)).toBe(true);
+    expect(isInlineDecorationImage({ ...logo, inline: true }, undefined)).toBe(true);
+    expect(isInlineDecorationImage({ ...logo, inline: false }, html)).toBe(false);
+  });
+
+  test("never a large picture or another kind of file", () => {
+    expect(isInlineDecorationImage({ ...logo, size: 900_000, inline: true }, undefined)).toBe(
+      false,
+    );
+    expect(
+      isInlineDecorationImage({ mimeType: "application/pdf", size: 10, inline: true }, undefined),
+    ).toBe(false);
   });
 });
 

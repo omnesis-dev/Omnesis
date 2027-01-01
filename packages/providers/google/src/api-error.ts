@@ -42,6 +42,24 @@ export function googleApiStatus(err: unknown): number | undefined {
   return err && typeof err === "object" ? getStatus(err as GaxiosLikeError) : undefined;
 }
 
+/**
+ * Every reason a Google API error names: `errors[].reason`, on the error or in
+ * the response body, and the `details[].reason` of Google's newer envelope.
+ */
+export function googleApiErrorReasons(err: unknown): string[] {
+  if (!err || typeof err !== "object") return [];
+  const e = err as { errors?: unknown; response?: { data?: { error?: unknown } } };
+  const body = e.response?.data?.error as { errors?: unknown; details?: unknown } | undefined;
+  return [e.errors, body?.errors, body?.details].flatMap((list) =>
+    Array.isArray(list)
+      ? list.flatMap((entry) => {
+          const reason = (entry as { reason?: unknown } | null)?.reason;
+          return typeof reason === "string" ? [reason] : [];
+        })
+      : [],
+  );
+}
+
 function firstReason(e: GaxiosLikeError): string | undefined {
   if (e.errors?.[0]?.reason) return e.errors[0].reason;
   const nested = e.response?.data?.error;
