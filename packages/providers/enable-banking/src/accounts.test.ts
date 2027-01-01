@@ -17,6 +17,7 @@ import {
   saveSession,
   writeBootstrapPage,
 } from "./session.js";
+import { EnableBankingRequestError } from "./client.js";
 import { validateEnableBankingCursor } from "./types.js";
 import type { EnableBankingTransport, GetTransactionsParams } from "./client.js";
 import type {
@@ -80,6 +81,8 @@ class FakeClient implements EnableBankingTransport {
   balancesByUid = new Map<string, EbBalance[]>();
   /** A balances request for one of these uids fails with its error. */
   balanceErrorsByUid = new Map<string, Error>();
+  /** Earliest date the bank serves; an earlier `default` request is refused. */
+  servedFrom?: string;
   /** Queue of pages per uid; the last entry is returned once the queue drains. */
   transactionPagesByUid = new Map<string, EbTransactionsPage[]>();
 
@@ -95,6 +98,17 @@ class FakeClient implements EnableBankingTransport {
     params: GetTransactionsParams = {},
   ): Promise<EbTransactionsPage> {
     this.transactionsCalls.push({ uid, params });
+    if (
+      this.servedFrom &&
+      params.strategy !== "longest" &&
+      (params.dateFrom ?? "") < this.servedFrom
+    ) {
+      throw new EnableBankingRequestError(
+        "Enable Banking request to /accounts/…/transactions failed (HTTP 422) (WRONG_TRANSACTIONS_PERIOD).",
+        422,
+        "WRONG_TRANSACTIONS_PERIOD",
+      );
+    }
     const queue = this.transactionPagesByUid.get(uid);
     if (!queue || queue.length === 0) return { transactions: [] };
     return queue.length > 1 ? queue.shift()! : queue[0];
@@ -851,5 +865,86 @@ describe("phase: incremental", () => {
       .map((r) => r.transaction_key);
     expect(keys).toContain("ref-1");
     expect(keys).not.toContain("ref-old");
+  });
+});
+
+describe("a bank that serves less than the requested period", () => {
+  const SERVED_FROM = "2026-05-02"; // 30 days before NOW
+  const resumed = (lastBookingDates: Record<string, string>): EnableBankingCursor => ({
+    phase: "incremental",
+    lastBookingDates,
+    lastBalancesDate: "2026-06-01",
+  });
+  const eurCalls = () =>
+    client.transactionsCalls.filter((c) => c.uid === "uid-eur-1").map((c) => c.params);
+
+  beforeEach(() => {
+    client.servedFrom = SERVED_FROM;
+  });
+
+  test("the bootstrap fallback window completes with what the bank serves", async () => {
+    client.transactionPagesByUid.set("uid-eur-1", [
+      // `longest` may answer with an empty page that still continues.
+      { transactions: [], continuation_key: "ck-1" },
+      { transactions: [txn({ booking_date: "2026-05-20" })] },
+    ]);
+    const { pages, cursor } = await runTick(makeSource(), null);
+
+    expect(pages.flatMap((p) => rowsFor(p, "bank_transactions"))).toHaveLength(1);
+    expect(cursor?.phase).toBe("incremental");
+    expect(cursor?.lastBookingDates).toEqual({ "hash-eur": "2026-05-20" });
+    expect(client.transactionsCalls.every((c) => c.params.strategy === "longest")).toBe(true);
+  });
+
+  test("an account with no watermark syncs on every incremental tick", async () => {
+    const source = makeSource();
+    const first = await runTick(source, resumed({}));
+    await runTick(source, first.cursor ?? null);
+
+    expect(eurCalls()).toHaveLength(2);
+    expect(eurCalls().every((p) => p.strategy === "longest")).toBe(true);
+  });
+
+  test("a recent watermark keeps the default strategy", async () => {
+    await runTick(makeSource(), resumed({ "hash-eur": "2026-05-25", "hash-usd": "2026-05-25" }));
+    expect(client.transactionsCalls.map((c) => c.params.strategy)).toEqual(["default", "default"]);
+  });
+
+  test("a watermark the bank no longer reaches retries with longest, through every page", async () => {
+    client.transactionPagesByUid.set("uid-eur-1", [
+      { transactions: [txn({ booking_date: "2026-05-10" })], continuation_key: "ck-1" },
+      { transactions: [txn({ entry_reference: "ref-2", booking_date: "2026-05-28" })] },
+    ]);
+    const { cursor } = await runTick(
+      makeSource(),
+      resumed({ "hash-eur": "2026-01-15", "hash-usd": "2026-05-25" }),
+    );
+
+    expect(eurCalls().map((p) => [p.strategy, p.continuationKey])).toEqual([
+      ["default", undefined],
+      ["longest", undefined],
+      ["longest", "ck-1"],
+    ]);
+    expect(new Set(eurCalls().map((p) => p.dateFrom))).toEqual(new Set(["2026-01-08"]));
+    // The next account, and the next tick, start from the default again.
+    expect(client.transactionsCalls.at(-1)?.params.strategy).toBe("default");
+    expect(cursor?.windowStrategy).toBeUndefined();
+    expect(cursor?.lastBookingDates?.["hash-eur"]).toBe("2026-05-28");
+  });
+
+  test("an age limit that skips every transaction still leaves a watermark", async () => {
+    client.transactionPagesByUid.set("uid-eur-1", [
+      { transactions: [txn({ booking_date: "2026-05-25" })] },
+    ]);
+    const source = makeSource({ dataCutoff: "2026-05-31T20:00:00.000Z" });
+    const first = await runTick(source, null);
+    expect(first.pages.flatMap((p) => rowsFor(p, "bank_transactions"))).toEqual([]);
+    expect(first.cursor?.lastBookingDates).toEqual({ "hash-eur": "2026-05-25" });
+
+    client.transactionsCalls = [];
+    await runTick(source, first.cursor ?? null);
+    expect(eurCalls()).toEqual([
+      expect.objectContaining({ dateFrom: "2026-05-18", strategy: "default" }),
+    ]);
   });
 });

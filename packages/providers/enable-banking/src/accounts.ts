@@ -4,10 +4,12 @@
 import { createLogger } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
 import { bankAccountsSchema, bankBalancesSchema, bankTransactionsSchema } from "./schemas.js";
+import { isWrongTransactionsPeriod } from "./client.js";
 import {
   BOOKED_STATUS,
   accountToRecord,
   balancesToRecords,
+  laterDate,
   processTransactionsPage,
 } from "./normalizer.js";
 import {
@@ -22,15 +24,24 @@ import {
 } from "./session.js";
 import type { HistoryCoverage, StructuredSyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
-import type { EnableBankingTransport } from "./client.js";
-import type { EnableBankingCursor, StoredSession, StoredSessionAccount } from "./types.js";
+import type { EnableBankingTransport, TransactionsStrategy } from "./client.js";
+import type {
+  EbTransactionsPage,
+  EnableBankingCursor,
+  StoredSession,
+  StoredSessionAccount,
+} from "./types.js";
 
 const log = createLogger("provider:enable-banking:accounts");
 
 /** Incremental overlap: re-fetch the last 7 days so late-booked entries land. */
 const INCREMENTAL_OVERLAP_DAYS = 7;
 
-/** Network fallback window when the auth-time full-history cache is absent. */
+/**
+ * Network fallback window when the auth-time full-history cache is absent. Some
+ * banks serve less than this, so it is always requested with the `longest`
+ * strategy, which returns what they do serve instead of failing.
+ */
 const FALLBACK_WINDOW_DAYS = 90;
 
 /**
@@ -316,7 +327,7 @@ export class EnableBankingAccountsSource {
     };
   }
 
-  /** No usable cache — fetch the last 90 days from the network. */
+  /** No usable cache — fetch the last 90 days, or what the bank serves of them. */
   private async bootstrapFromNetwork(
     session: StoredSession,
     cursor: EnableBankingCursor,
@@ -329,6 +340,7 @@ export class EnableBankingAccountsSource {
     try {
       page = await this.client.getTransactions(account.uid, {
         dateFrom,
+        strategy: "longest",
         transactionStatus: BOOKED_STATUS,
         continuationKey: cursor.continuationKey,
       });
@@ -536,13 +548,13 @@ export class EnableBankingAccountsSource {
           ? fallbackWindowCoverage(account.account_key)
           : undefined;
 
-    let page;
+    let page: EbTransactionsPage;
+    let windowStrategy = cursor.windowStrategy;
     try {
-      page = await this.client.getTransactions(account.uid, {
+      ({ page, windowStrategy } = await this.fetchIncrementalPage(account, cursor, {
         dateFrom,
-        transactionStatus: BOOKED_STATUS,
-        continuationKey: cursor.continuationKey,
-      });
+        strategy: windowStrategy ?? (lastBookingDate ? "default" : "longest"),
+      }));
     } catch (err) {
       if (isStaleContinuationFailure(err, cursor.continuationKey)) {
         return this.restartWindowAfterStaleContinuation(
@@ -572,6 +584,7 @@ export class EnableBankingAccountsSource {
           incStage: "transactions",
           incrementalAccountIndex: accountIndex,
           continuationKey: page.continuation_key,
+          windowStrategy,
           windowMaxBookingDate: processed.windowMaxBookingDate,
           windowHashCounts: processed.windowHashCounts,
         },
@@ -602,6 +615,41 @@ export class EnableBankingAccountsSource {
         : { ...baseIncrementalCursor(cursor), lastBookingDates },
       hasMore: moreAccounts,
     };
+  }
+
+  /**
+   * One page of an account's incremental window. A window resumes from the last
+   * transaction seen, so an account with no movement for months, or a collector
+   * that was off for as long, asks for dates the bank may no longer serve. The
+   * same request would be refused on every later sync, so the window starts
+   * over with the `longest` strategy and takes what the bank still has.
+   */
+  private async fetchIncrementalPage(
+    account: StoredSessionAccount,
+    cursor: EnableBankingCursor,
+    window: { dateFrom: string; strategy: TransactionsStrategy },
+  ): Promise<{ page: EbTransactionsPage; windowStrategy: EnableBankingCursor["windowStrategy"] }> {
+    const fetchPage = (strategy: TransactionsStrategy) =>
+      this.client.getTransactions(account.uid, {
+        dateFrom: window.dateFrom,
+        strategy,
+        transactionStatus: BOOKED_STATUS,
+        continuationKey: cursor.continuationKey,
+      });
+    try {
+      return {
+        page: await fetchPage(window.strategy),
+        windowStrategy: cursor.windowStrategy,
+      };
+    } catch (err) {
+      const refusedDates =
+        window.strategy === "default" && !cursor.continuationKey && isWrongTransactionsPeriod(err);
+      if (!refusedDates) throw err;
+      log.info(
+        `The bank does not serve transactions from ${window.dateFrom} for ${this.accountId} account …${account.account_key.slice(-6)}; fetching the longest period it does`,
+      );
+      return { page: await fetchPage("longest"), windowStrategy: "longest" };
+    }
   }
 
   // ── Shared helpers ────────────────────────────────────────────────
@@ -716,7 +764,7 @@ export class EnableBankingAccountsSource {
     log.debug(
       `entry_reference present on ${processed.entryRefPresent}/${processed.total} transactions for ${this.accountId}`,
     );
-    const windowMax = maxDate(cursor.windowMaxBookingDate, processed.maxBookingDate);
+    const windowMax = laterDate(cursor.windowMaxBookingDate, processed.maxBookingDate);
     return {
       records: processed.records,
       documents: processed.documents,
@@ -770,13 +818,7 @@ function promoteWatermark(
 ): Record<string, string> {
   const next = { ...(lastBookingDates ?? {}) };
   const existing = next[accountKey];
-  const promoted = maxDate(existing, windowMax);
+  const promoted = laterDate(existing, windowMax);
   if (promoted) next[accountKey] = promoted;
   return next;
-}
-
-function maxDate(a: string | undefined, b: string | undefined): string | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  return a >= b ? a : b;
 }

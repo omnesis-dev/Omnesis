@@ -29,6 +29,9 @@ export const EB_RATE_LIMIT_RETRY_MS = 6 * 60 * 60 * 1000;
  */
 const EB_ASPSP_ERROR = "ASPSP_ERROR";
 
+/** The bank does not serve the requested transaction dates. */
+const EB_WRONG_TRANSACTIONS_PERIOD = "WRONG_TRANSACTIONS_PERIOD";
+
 const ASPSP_ERROR_REMEDIATION: SyncRemediation = {
   summary: "Your bank returned an error",
   steps: [
@@ -61,10 +64,24 @@ export interface StartAuthParams {
   state: string;
 }
 
+/**
+ * How Enable Banking treats the requested dates. `default` asks the bank for
+ * exactly them, and fails with `WRONG_TRANSACTIONS_PERIOD` when the bank does
+ * not serve that range. `longest` treats `date_from` as a lower bound and
+ * returns whatever part of the range the bank does serve, possibly nothing, at
+ * the cost of extra requests to the bank.
+ */
+export type TransactionsStrategy = "default" | "longest";
+
 export interface GetTransactionsParams {
   /** YYYY-MM-DD lower bound (inclusive). Omit for full history (post-SCA window). */
   dateFrom?: string;
-  /** Continuation key from the previous page. */
+  /** Omitted, Enable Banking applies `default`. */
+  strategy?: TransactionsStrategy;
+  /**
+   * Continuation key from the previous page. Every other parameter must match
+   * the request that started the window.
+   */
   continuationKey?: string;
   /** Transaction status filter — this source always syncs "BOOK" (booked only). */
   transactionStatus?: string;
@@ -169,6 +186,7 @@ export class EnableBankingClient implements EnableBankingTransport {
   ): Promise<EbTransactionsPage> {
     const query = new URLSearchParams();
     if (params.dateFrom) query.set("date_from", params.dateFrom);
+    if (params.strategy) query.set("strategy", params.strategy);
     if (params.transactionStatus) query.set("transaction_status", params.transactionStatus);
     if (params.continuationKey) query.set("continuation_key", params.continuationKey);
     const suffix = query.size > 0 ? `?${query.toString()}` : "";
@@ -282,6 +300,11 @@ export class EnableBankingRequestError extends SyncError {
     super("unknown", message);
     this.name = "EnableBankingRequestError";
   }
+}
+
+/** Whether a transactions request failed because the bank does not serve its dates. */
+export function isWrongTransactionsPeriod(err: unknown): boolean {
+  return err instanceof EnableBankingRequestError && err.errorCode === EB_WRONG_TRANSACTIONS_PERIOD;
 }
 
 /**
