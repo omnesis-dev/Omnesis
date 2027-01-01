@@ -987,6 +987,64 @@
         }
       }
     },
+    "%@ carries this gateway's certificate fingerprint, so the command connects only to this gateway.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ enthält den Fingerabdruck des Zertifikats dieses gateway, sodass sich der Befehl nur mit diesem gateway verbindet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ lleva la huella del certificado de este gateway, así que el comando solo se conecta a este gateway."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ contient l’empreinte du certificat de ce gateway : la commande ne se connecte qu’à ce gateway."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ contiene l'impronta del certificato di questo gateway, così il comando si connette solo a questo gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@にはこのgatewayの証明書のフィンガープリントが入っているため、コマンドはこのgatewayにだけ接続します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에는 이 gateway의 인증서 지문이 들어 있어 명령이 이 gateway에만 연결합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ leva a impressão digital do certificado deste gateway, então o comando só se conecta a este gateway."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ содержит отпечаток сертификата этого gateway, поэтому команда подключается только к этому gateway."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 携带此 gateway 的证书指纹，因此命令只会连接到此 gateway。"
+          }
+        }
+      }
+    },
     "%@ GB RAM": {
       "localizations": {
         "de": {
@@ -1157,6 +1215,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "有 %@ 个 PDF 无法获取。"
+          }
+        }
+      }
+    },
+    "%@ refuses to connect to this address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ verweigert die Verbindung zu dieser Adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se niega a conectarse a esta dirección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ refuse de se connecter à cette adresse."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ rifiuta di connettersi a questo indirizzo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はこのアドレスへの接続を拒否します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@이(가) 이 주소로의 연결을 거부합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se recusa a conectar a este endereço."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ отказывается подключаться к этому адресу."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 拒绝连接到此地址。"
           }
         }
       }
@@ -30915,6 +31031,64 @@
         }
       }
     },
+    "Choose Somewhere else to use an address the certificate names.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie „Anderswo“, um eine Adresse zu verwenden, die das Zertifikat nennt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige En otro lugar para usar una dirección que el certificado incluya."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez Ailleurs pour utiliser une adresse mentionnée par le certificat."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli Altrove per usare un indirizzo incluso nel certificato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「別の場所」を選ぶと、証明書に含まれるアドレスを使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'다른 곳'을 선택하면 인증서에 포함된 주소를 사용할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha Em outro lugar para usar um endereço que o certificado inclua."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите «В другом месте», чтобы использовать адрес, указанный в сертификате."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择“其他位置”可使用证书包含的地址。"
+          }
+        }
+      }
+    },
     "Choose the model.": {
       "localizations": {
         "de": {
@@ -35087,6 +35261,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接一个助手，然后选择它可以读取的内容。该选择即为访问级别，会列在此处。"
+          }
+        }
+      }
+    },
+    "Connect Tailscale on the computer that runs %@ first: this address answers only on your Tailscale network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden Sie zuerst Tailscale auf dem Computer, auf dem %@ läuft: Diese Adresse antwortet nur in Ihrem Tailscale-Netzwerk."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta primero Tailscale en el equipo que ejecuta %@: esta dirección solo responde en tu red de Tailscale."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez d’abord Tailscale sur l’ordinateur qui exécute %@ : cette adresse ne répond que sur votre réseau Tailscale."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima collega Tailscale sul computer che esegue %@: questo indirizzo risponde solo sulla tua rete Tailscale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に%@を実行するコンピュータでTailscaleを接続してください。このアドレスはあなたのTailscaleネットワーク上でのみ応答します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 %@을(를) 실행하는 컴퓨터에서 Tailscale을 연결하세요. 이 주소는 내 Tailscale 네트워크에서만 응답합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primeiro conecte o Tailscale no computador que executa %@: este endereço só responde na sua rede Tailscale."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала подключите Tailscale на компьютере, где работает %@: этот адрес отвечает только в вашей сети Tailscale."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在运行 %@ 的电脑上连接 Tailscale：此地址只在你的 Tailscale 网络中响应。"
+          }
+        }
+      }
+    },
+    "Connect Tailscale on the computer that runs %@ first: this address pairs a machine only on your Tailscale network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden Sie zuerst Tailscale auf dem Computer, auf dem %@ läuft: Über diese Adresse lässt sich ein Rechner nur in Ihrem Tailscale-Netzwerk koppeln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta primero Tailscale en el equipo que ejecuta %@: esta dirección solo vincula una máquina en tu red de Tailscale."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez d’abord Tailscale sur l’ordinateur qui exécute %@ : cette adresse n’appaire une machine que sur votre réseau Tailscale."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima collega Tailscale sul computer che esegue %@: questo indirizzo abbina una macchina solo sulla tua rete Tailscale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に%@を実行するコンピュータでTailscaleを接続してください。このアドレスでマシンをペアリングできるのは、あなたのTailscaleネットワーク上だけです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 %@을(를) 실행하는 컴퓨터에서 Tailscale을 연결하세요. 이 주소로는 내 Tailscale 네트워크에서만 기기를 페어링할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primeiro conecte o Tailscale no computador que executa %@: este endereço só pareia uma máquina na sua rede Tailscale."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала подключите Tailscale на компьютере, где работает %@: по этому адресу компьютер можно сопрячь только в вашей сети Tailscale."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在运行 %@ 的电脑上连接 Tailscale：此地址只能在你的 Tailscale 网络中配对设备。"
           }
         }
       }
@@ -53593,6 +53883,64 @@
         }
       }
     },
+    "Give the gateway a certificate that names this address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dem gateway ein Zertifikat geben, das diese Adresse nennt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar al gateway un certificado que incluya esta dirección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donner au gateway un certificat qui mentionne cette adresse."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dai al gateway un certificato che includa questo indirizzo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアドレスを含む証明書をgatewayに設定する。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 주소를 포함하는 인증서를 gateway에 설정하기."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar ao gateway um certificado que inclua este endereço."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выдать gateway сертификат, в котором указан этот адрес."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 gateway 配置包含此地址的证书。"
+          }
+        }
+      }
+    },
     "Give the gateway a Tailscale certificate or use a domain of your own.": {
       "localizations": {
         "de": {
@@ -59799,6 +60147,64 @@
         }
       }
     },
+    "It accepts only a certificate that an authority it knows issued for the address it connects to, and this gateway has none for its home addresses.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er akzeptiert nur ein Zertifikat, das eine ihm bekannte Stelle für die Adresse ausgestellt hat, mit der er sich verbindet, und dieser gateway hat keines für seine Adressen im Heimnetz."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo acepta un certificado que una autoridad que conozca haya emitido para la dirección a la que se conecta, y este gateway no tiene ninguno para sus direcciones de la red doméstica."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il n’accepte qu’un certificat émis par une autorité qu’il connaît pour l’adresse à laquelle il se connecte, et ce gateway n’en a pas pour ses adresses sur le réseau domestique."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accetta solo un certificato che un'autorità che conosce ha emesso per l'indirizzo a cui si connette, e questo gateway non ne ha uno per i suoi indirizzi sulla rete domestica."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続先のアドレスに対して、知っている認証局が発行した証明書しか受け入れません。このgatewayにはホームネットワークのアドレス用のそうした証明書がありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결하는 주소에 대해 알고 있는 인증 기관이 발급한 인증서만 받아들이는데, 이 gateway에는 홈 네트워크 주소용 인증서가 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele só aceita um certificado que uma autoridade que ele conhece emitiu para o endereço ao qual se conecta, e este gateway não tem nenhum para seus endereços na rede doméstica."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Он принимает только сертификат, выданный известным ему центром для адреса, к которому он подключается, а у этого gateway такого сертификата для адресов домашней сети нет."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它只接受由其认识的颁发机构为所连接地址签发的证书，而此 gateway 的家庭网络地址没有这样的证书。"
+          }
+        }
+      }
+    },
     "It can be added again once this has finished.": {
       "localizations": {
         "de": {
@@ -61129,64 +61535,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "之后它将无法代表 %@ 访问。"
-          }
-        }
-      }
-    },
-    "It trusts only a certificate from an authority it knows, and the one this gateway serves there isn't.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Er vertraut nur einem Zertifikat einer ihm bekannten Stelle, und das, was dieser gateway dort liefert, stammt von keiner."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo confía en certificados de una autoridad que conozca, y el que este gateway sirve ahí no lo es."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il ne fait confiance qu’à un certificat émis par une autorité qu’il connaît, et celui que ce gateway y présente n’en est pas un."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si fida solo di un certificato di un'autorità che conosce, e quello servito lì da questo gateway non lo è."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "知っている認証局の証明書しか信頼しませんが、このgatewayがそこで提供している証明書はそれに該当しません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "알고 있는 인증 기관의 인증서만 신뢰하는데, gateway가 그곳에서 제공하는 인증서는 그렇지 않습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ele só confia em certificados de autoridades que conhece, e o que este gateway usa lá não é um deles."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Он доверяет только сертификату от известного ему центра, а тот, что там отдаёт этот gateway, не такой."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "它只信任由其认识的颁发机构签发的证书，而 gateway 在该处提供的证书并非如此。"
           }
         }
       }
@@ -76735,60 +77083,60 @@
         }
       }
     },
-    "None of this gateway's addresses can be used by this device.": {
+    "None of this gateway's addresses would work for this device, so there is no command to run.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine Adresse dieses Gateways ist für dieses Gerät nutzbar."
+            "value": "Keine der Adressen dieses gateway würde für dieses Gerät funktionieren, daher gibt es keinen Befehl zum Ausführen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este dispositivo no puede usar ninguna dirección de este gateway."
+            "value": "Ninguna de las direcciones de este gateway serviría para este dispositivo, así que no hay ningún comando que ejecutar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune adresse de ce gateway n’est utilisable par cet appareil."
+            "value": "Aucune des adresses de ce gateway ne fonctionnerait pour cet appareil : il n’y a donc pas de commande à exécuter."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessun indirizzo di questo gateway è utilizzabile da questo dispositivo."
+            "value": "Nessuno degli indirizzi di questo gateway funzionerebbe per questo dispositivo, quindi non c'è un comando da eseguire."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このデバイスで使えるgatewayのアドレスはありません。"
+            "value": "このgatewayのアドレスはどれもこのデバイスでは使えないため、実行するコマンドはありません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 기기에서 쓸 수 있는 gateway 주소가 없습니다."
+            "value": "이 gateway의 주소 중 이 기기에서 작동하는 주소가 없으므로 실행할 명령이 없습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nenhum endereço deste gateway pode ser usado por este dispositivo."
+            "value": "Nenhum dos endereços deste gateway funcionaria para este dispositivo, então não há comando para executar."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ни один адрес этого gateway не подходит этому устройству."
+            "value": "Ни один из адресов этого gateway не подойдёт этому устройству, поэтому выполнять нечего."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备无法使用该 gateway 的任何地址。"
+            "value": "此 gateway 的地址都不适用于该设备，因此没有可运行的命令。"
           }
         }
       }
@@ -85029,64 +85377,6 @@
         }
       }
     },
-    "On the new device, run this and enter the code:": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Führe dies auf dem neuen Gerät aus und gib den Code ein:"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En el nuevo dispositivo, ejecuta esto e introduce el código:"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sur le nouvel appareil, exécutez ceci et saisissez le code :"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sul nuovo dispositivo, esegui questo e inserisci il codice:"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新しいデバイスで次を実行し、コードを入力します："
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "새 기기에서 다음을 실행하고 코드를 입력하세요:"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No novo dispositivo, execute isto e digite o código:"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "На новом устройстве выполните эту команду и введите код:"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在新设备上运行此命令并输入配对码："
-          }
-        }
-      }
-    },
     "On the new device, run:": {
       "localizations": {
         "de": {
@@ -93203,6 +93493,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "与 gateway 重新配对"
+          }
+        }
+      }
+    },
+    "Reach this gateway from away, through an address set up in Settings, Connectivity.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erreichen Sie diesen gateway von unterwegs über eine Adresse, die Sie hier einrichten: Einstellungen, Konnektivität."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llega a este gateway desde fuera, por una dirección configurada en Ajustes, Conectividad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atteignez ce gateway comme de l’extérieur, via une adresse configurée dans Réglages, Connectivité."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raggiungi questo gateway da fuori casa, tramite un indirizzo configurato in Impostazioni, Connettività."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次で設定したアドレスを使って外出先から接続してください:設定の「接続」。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음에서 설정한 주소로 외부에서 이 gateway에 접속하세요: 설정 → 연결."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alcance este gateway de fora, por um endereço configurado em Configurações, Conectividade."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключайтесь к этому gateway извне, по адресу, настроенному в разделе «Настройки → Подключения»."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在外访问此 gateway，使用的地址需在此处设置：设置 → 连接。"
           }
         }
       }
@@ -120293,6 +120641,64 @@
         }
       }
     },
+    "The gateway's certificate doesn't name %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Zertifikat des gateway nennt %@ nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El certificado del gateway no incluye %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le certificat du gateway ne mentionne pas %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il certificato del gateway non include %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gatewayの証明書に%@が含まれていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway의 인증서에 %@이(가) 포함되어 있지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O certificado do gateway não inclui %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В сертификате gateway не указан %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway 的证书未包含 %@。"
+          }
+        }
+      }
+    },
     "The key for this service is missing. Add it again, or choose another model.": {
       "localizations": {
         "de": {
@@ -137519,64 +137925,6 @@
         }
       }
     },
-    "To check the gateway instead of trusting it on sight, add %@ with its certificate fingerprint. The gateway printed the whole line when it was installed.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um das Gateway zu prüfen, statt ihm ungesehen zu vertrauen, füge %@ mit dem Fingerabdruck seines Zertifikats hinzu. Das Gateway hat die ganze Zeile bei der Installation ausgegeben."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Para comprobar el gateway en lugar de confiar a primera vista, añade %@ con la huella de su certificado. El gateway mostró la línea completa al instalarse."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pour vérifier le gateway au lieu de lui faire confiance d’emblée, ajoutez %@ avec l’empreinte de son certificat. Le gateway a affiché la ligne complète lors de son installation."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per verificare il gateway invece di fidarti a prima vista, aggiungi %@ con l’impronta del suo certificato. Il gateway ha mostrato l’intera riga durante l’installazione."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "gatewayをそのまま信頼せずに確認するには、証明書のフィンガープリントを付けて%@を追加します。行全体はgatewayのインストール時に表示されています。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "gateway를 바로 신뢰하지 않고 확인하려면 인증서 지문과 함께 %@을(를) 추가하세요. 전체 줄은 gateway를 설치할 때 표시되었습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Para verificar o gateway em vez de confiar à primeira vista, adicione %@ com a impressão digital do certificado. O gateway mostrou a linha inteira ao ser instalado."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Чтобы проверить gateway, а не доверять ему сразу, добавьте %@ с отпечатком его сертификата. Вся строка была показана при установке gateway."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "若要核验 gateway 而非直接信任，请添加 %@ 并附上其证书指纹。gateway 安装时已显示完整命令。"
-          }
-        }
-      }
-    },
     "To review": {
       "localizations": {
         "de": {
@@ -141227,6 +141575,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "重建完成前仅可使用关键词搜索。"
+          }
+        }
+      }
+    },
+    "Until then this address needs a certificate step that not every agent supports.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis dahin braucht diese Adresse einen Zertifikatsschritt, den nicht jeder Agent unterstützt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hasta entonces, esta dirección necesita un paso de certificado que no todos los agentes admiten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attendant, cette adresse demande une étape de certificat que tous les agents ne prennent pas en charge."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino ad allora questo indirizzo richiede un passaggio per il certificato che non tutti gli agenti supportano."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "それまでは、このアドレスには証明書の手順が必要で、対応していないエージェントもあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그때까지 이 주소에는 인증서 단계가 필요하며, 이를 지원하지 않는 에이전트도 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até lá, este endereço precisa de uma etapa de certificado que nem todo agente aceita."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "До тех пор этому адресу нужен шаг с сертификатом, который поддерживают не все агенты."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此之前，此地址需要一个证书步骤，并非所有代理都支持。"
           }
         }
       }

@@ -17,6 +17,10 @@ public struct AccessOAuthAddresses: Codable, Equatable, Sendable {
         public let certificatePending: Bool?
         /// `private` or `public` for the Tailscale address of the gateway's computer.
         public let tailscaleHost: String?
+        /// Whether the certificate at this address names it. An agent refuses an address its certificate does not name.
+        public let namesAddress: Bool?
+        /// Whether another machine pairs here only from the owner's Tailscale network.
+        public let pairsOnTailnetOnly: Bool?
 
         public init(
             resource: String,
@@ -24,7 +28,9 @@ public struct AccessOAuthAddresses: Codable, Equatable, Sendable {
             direct: Bool? = nil,
             publiclyTrusted: Bool? = nil,
             certificatePending: Bool? = nil,
-            tailscaleHost: String? = nil
+            tailscaleHost: String? = nil,
+            namesAddress: Bool? = nil,
+            pairsOnTailnetOnly: Bool? = nil
         ) {
             self.resource = resource
             self.servedByGateway = servedByGateway
@@ -32,6 +38,8 @@ public struct AccessOAuthAddresses: Codable, Equatable, Sendable {
             self.publiclyTrusted = publiclyTrusted
             self.certificatePending = certificatePending
             self.tailscaleHost = tailscaleHost
+            self.namesAddress = namesAddress
+            self.pairsOnTailnetOnly = pairsOnTailnetOnly
         }
     }
 
@@ -52,12 +60,21 @@ public struct AccessOAuthAddresses: Codable, Equatable, Sendable {
         public let resource: String?
         public let port: Int?
         public let gatewayUrl: String?
+        /// Whether the gateway's certificate names the host of `gatewayUrl`.
+        public let namesAddress: Bool?
 
-        public init(state: String, resource: String? = nil, port: Int? = nil, gatewayUrl: String? = nil) {
+        public init(
+            state: String,
+            resource: String? = nil,
+            port: Int? = nil,
+            gatewayUrl: String? = nil,
+            namesAddress: Bool? = nil
+        ) {
             self.state = state
             self.resource = resource
             self.port = port
             self.gatewayUrl = gatewayUrl
+            self.namesAddress = namesAddress
         }
     }
 

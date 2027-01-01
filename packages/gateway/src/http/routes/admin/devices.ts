@@ -635,8 +635,8 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     return c.json({ qrPayload });
   });
 
-  // Every address the phone behind a pending code can be given, judged for
-  // that phone: the portal and CLI offer the usable ones, best first, and say
+  // Every address the device behind a pending code can be given, judged for
+  // that device: the portal and CLI offer the usable ones, best first, and say
   // where each works. The caller's own host is a candidate too, at the port
   // it reached the gateway on.
   app.post(
@@ -646,15 +646,16 @@ export function mountDeviceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     async (c) => {
       const requestUrl = new URL(c.req.url);
       const { pairingCode } = c.req.valid("json");
-      const browser =
-        deps.pairingService.pendingPairingKind(pairingCode) === "browser"
-          ? await browserTrust()
-          : undefined;
+      const kind = deps.pairingService.pendingPairingKind(pairingCode);
+      const browser = kind === "browser" ? await browserTrust() : undefined;
+      const agentOrigins =
+        kind === "agent" ? await deps.agentSignInOrigins?.(c.req.url) : undefined;
       const plan = await pairingQrService.pairingAddresses({
         pairingCode,
         requestHost: requestUrl.hostname,
         requestPort: requestUrl.port,
         ...(browser ? { browser: browser.trust } : {}),
+        ...(agentOrigins ? { agentOrigins } : {}),
       });
       return c.json(plan);
     },

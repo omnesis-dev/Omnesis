@@ -112,11 +112,11 @@ class DevicesViewModel @Inject constructor(
 
     /** State for the pair-a-device sheet. */
     data class PairState(
-        /** The gateway's judgement of each address for the phone or agent the pending code is for. */
+        /** The gateway's judgement of each address for the device the pending code is for. */
         val addressPlan: PairingAddressPlan? = null,
         val planError: String? = null,
         /**
-         * The plan's usable address in the QR or the agent setup commands: its `gatewayUrl`,
+         * The plan's usable address in the QR or the commands to run: its `gatewayUrl`,
          * exactly as the gateway gave it. The app never builds one from its own origin: a phone
          * that reaches the gateway through its Omnesis address knows neither the gateway's home
          * addresses nor the port it listens on there.
@@ -132,7 +132,7 @@ class DevicesViewModel @Inject constructor(
         val repairTarget: DeviceRecord? = null,
         /** Why the owner's passkey confirmation did not let the code be made. */
         @StringRes val stepUpProblem: Int? = null,
-        /** The address this phone reaches the gateway at, for an integration's commands. */
+        /** The address this phone reaches the gateway at, for an integration the gateway offers no address for. */
         val gatewayUrl: String? = null,
         /** The access level the integration the code is for answers under. */
         val levelName: String? = null,
@@ -337,9 +337,7 @@ class DevicesViewModel @Inject constructor(
                     onSuccess = { pending ->
                         if (!pairRequests.ownsSheet(generation)) return@fold
                         _pair.update { it?.copy(submitting = false, pending = pending, kind = kind, gatewayUrl = session.session?.pairing?.url, levelName = levelName) }
-                        // Only a phone or an agent is told which address to use; a CLI, portal
-                        // or collector pairs by exchanging the raw code.
-                        if (pairingChoosesAddress(kind)) loadPairAddresses(generation)
+                        loadPairAddresses(generation)
                     },
                     onFailure = { e ->
                         if (!pairRequests.ownsSheet(generation)) return@fold
@@ -362,7 +360,7 @@ class DevicesViewModel @Inject constructor(
         GatewayStepUpException.Reason.NOT_CONFIRMED, GatewayStepUpException.Reason.UNEXPECTED -> R.string.access_step_up_unfinished
     }
 
-    /** One of the plan's usable addresses, for the QR or the agent commands. A refused or unknown address changes nothing. */
+    /** One of the plan's usable addresses, for the QR or the commands. A refused or unknown address changes nothing. */
     fun selectPairAddress(gatewayUrl: String) {
         val state = _pair.value ?: return
         if (state.addressPlan?.selected(gatewayUrl) == null || state.selectedUrl == gatewayUrl) return

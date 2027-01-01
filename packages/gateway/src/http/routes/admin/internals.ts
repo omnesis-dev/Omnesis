@@ -151,6 +151,11 @@ export interface AdminRoutesDeps {
   tlsLifecycle?: TlsLifecyclePort;
   /** Every address this gateway has, read afresh on each request. */
   gatewayAddresses: import("../../../remote-access/gateway-addresses.js").GatewayAddresses;
+  /**
+   * The origins an agent may sign in to MCP at, as a request to `requestUrl` sees them.
+   * Absent, every address is taken to accept one.
+   */
+  agentSignInOrigins?: (requestUrl: string) => Promise<ReadonlySet<string>>;
   /** The owner put the Omnesis relay ahead of Tailscale; read on every pairing request. */
   pairingPrefersRelay?: () => boolean;
   /** When the served certificate will next be replaced by the gateway, or null. */

@@ -118,29 +118,32 @@ struct AgentHarnessAddress: Equatable, Identifiable {
     let gatewayUrl: String
     let servedByGateway: Bool
     let direct: Bool
+    /// Whether the certificate there names the address. The machine refuses one that does not.
+    var namesAddress = true
+    /// Whether the machine has to be on the owner's Tailscale network to pair there.
+    var pairsOnTailnetOnly = false
 
     var id: String {
         gatewayUrl
     }
+}
 
-    init(gatewayUrl: String, servedByGateway: Bool, direct: Bool) {
-        self.gatewayUrl = gatewayUrl
-        self.servedByGateway = servedByGateway
-        self.direct = direct
-    }
-
+extension AgentHarnessAddress {
     init(_ entry: AccessOAuthAddresses.Resource) {
         self.init(
             gatewayUrl: agentGatewayUrl(entry.resource),
             servedByGateway: entry.servedByGateway == true,
-            direct: entry.direct == true
+            direct: entry.direct == true,
+            namesAddress: entry.namesAddress != false,
+            pairsOnTailnetOnly: entry.pairsOnTailnetOnly == true
         )
     }
 }
 
 /// Where the plain address for agents on the gateway's computer stands, when it is not the one given.
 enum AgentMachineProblem: Equatable {
-    case portInUse(String)
+    /// `needsTrust` when no public authority vouches for the address given instead.
+    case portInUse(String, needsTrust: Bool)
     case failed(String)
     case container
     case starting
@@ -178,10 +181,12 @@ struct AgentConnectGuide: Equatable {
         oauth.homeNetwork?.allowed == true
     }
 
-    /// Whether the owner picks between the addresses away from home. With the gateway's own address alone there is
-    /// one lead address and nothing to pick.
+    /// Whether the owner picks between the addresses away from home: there is more than one, and the relay or a
+    /// Tailscale address is among them.
     var awaySelectable: Bool {
-        (relay.state != .none || tailscale.state != .none) && awayAddresses.count > 1
+        let managed = relay.state != .none || tailscale.state != .none
+            || (oauth.resources ?? []).contains { $0.tailscaleHost != nil }
+        return managed && awayAddresses.count > 1
     }
 
     /// Whether the machine address is the plain one, which presents no certificate.
@@ -193,7 +198,8 @@ struct AgentConnectGuide: Equatable {
         guard !machineIsPlain else { return nil }
         let port = oauth.thisComputer?.port.map(String.init) ?? ""
         return switch oauth.thisComputer?.state {
-        case "port-in-use": .portInUse(port)
+        case "port-in-use":
+            .portInUse(port, needsTrust: machineResource.map { machineEntry($0).publiclyTrusted != true } ?? false)
         case "failed": .failed(port)
         case "container": .container
         case "starting": .starting
@@ -222,12 +228,18 @@ struct AgentConnectGuide: Equatable {
     }
 
     /// The addresses a managed integration's machine can pair against. The gateway's own listener comes first, then
-    /// any address presenting its certificate, because the machine can check that one.
+    /// any address presenting its certificate, because the machine can check that one. An address its certificate does
+    /// not name comes last, and is left out of the choice while another would do.
     func harnessAddresses(at location: AgentLocation, address: AgentAddress) -> [AgentHarnessAddress] {
         switch location {
         case .machine:
             let url = oauth.thisComputer?.gatewayUrl ?? agentGatewayUrl(address.resource)
-            return url.hasPrefix("https:") ? [.init(gatewayUrl: url, servedByGateway: true, direct: true)] : []
+            guard url.hasPrefix("https:") else { return [] }
+            let entry = machineEntry("\(url)/mcp")
+            var harness = AgentHarnessAddress(entry)
+            // This computer reaches its own Tailscale address whether or not another one could.
+            if entry.tailscaleHost != nil { harness.pairsOnTailnetOnly = false }
+            return [harness]
         case .home:
             return (oauth.homeNetwork?.resources ?? []).filter { $0.resource == address.resource }.map(AgentHarnessAddress.init)
         case .away:
@@ -239,25 +251,50 @@ struct AgentConnectGuide: Equatable {
             }
             let ranked = order.map { offered[$0] }
             let picked = ranked.filter { $0.gatewayUrl == agentGatewayUrl(address.resource) }
-            return awaySelectable && !picked.isEmpty ? picked : ranked
+            if awaySelectable, !picked.isEmpty { return picked }
+            let named = ranked.filter(\.namesAddress)
+            return named.isEmpty ? ranked : named
         }
     }
 
     /// What the chosen address presents to an agent that dials it.
     func presented(at location: AgentLocation, address: AgentAddress) -> AccessOAuthAddresses.Resource? {
         switch location {
-        case .away: return entry(address.resource)
-        case .home: return oauth.homeNetwork?.resources?.first { $0.resource == address.resource }
+        case .away: entry(address.resource)
+        case .home: oauth.homeNetwork?.resources?.first { $0.resource == address.resource }
         case .machine:
-            guard !machineIsPlain else { return nil }
-            // No public authority vouches for a loopback name.
-            return entry(address.resource)
-                ?? .init(resource: address.resource, servedByGateway: true, direct: true, publiclyTrusted: false)
+            machineIsPlain ? nil : machineEntry(address.resource)
         }
     }
 
+    /// Whether the address offers a managed integration a certificate that names it. An address the gateway says
+    /// nothing about is taken to.
+    func namesAddress(at location: AgentLocation, address: AgentAddress) -> Bool {
+        presented(at: location, address: address)?.namesAddress != false
+    }
+
+    /// Whether some address away from home would do for a machine that pairs.
+    var awayPairs: Bool {
+        awayAddresses.contains { address in
+            if case .relay(let state) = address.kind, state != .ready { return false }
+            return namesAddress(at: .away, address: address)
+        }
+    }
+
+    /// What an HTTPS address for agents on the gateway's computer presents: as the gateway lists it, else as its own
+    /// listener serves a loopback name, which no public authority vouches for.
+    private func machineEntry(_ resource: String) -> AccessOAuthAddresses.Resource {
+        entry(resource) ?? .init(
+            resource: resource,
+            servedByGateway: true,
+            direct: true,
+            publiclyTrusted: false,
+            namesAddress: oauth.thisComputer?.namesAddress
+        )
+    }
+
     private func rank(_ address: AgentHarnessAddress) -> Int {
-        (address.direct ? 2 : 0) + (address.servedByGateway ? 1 : 0)
+        (address.namesAddress ? 4 : 0) + (address.direct ? 2 : 0) + (address.servedByGateway ? 1 : 0)
     }
 
     private func entry(_ resource: String) -> AccessOAuthAddresses.Resource? {
@@ -313,7 +350,8 @@ func agentCustomPort(_ resource: String) -> Int? {
     return port
 }
 
-private func agentHost(_ resource: String) -> String? {
+/// The host an address names, without its port: a certificate names hosts only.
+func agentHost(_ resource: String) -> String? {
     guard let host = URLComponents(string: resource)?.host?.lowercased() else { return nil }
     return host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
 }

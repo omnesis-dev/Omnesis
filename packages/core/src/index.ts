@@ -787,6 +787,7 @@ export {
   type PairingAddressContext,
   type PairingAddressOption,
   type PairingAddressPlan,
+  type PairingCertificatePin,
   type PairingAddressReach,
   type PairingAddressVerdict,
   type PairingHostClass,

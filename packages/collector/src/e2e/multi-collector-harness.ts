@@ -130,6 +130,8 @@ export interface MultiCollectorHarnessOptions {
   extraGatewayEnv?: NodeJS.ProcessEnv;
   /** Optional isolated `omnesis.json` content written before gateway boot. */
   gatewayConfig?: Record<string, unknown>;
+  /** The port the gateway listens on, when a fixture has to name it before the boot. */
+  gatewayPort?: number;
   /** Experiments switched on once the gateway is up, which runs in experimental mode for them. */
   labFeatures?: readonly LabFeature[];
 }
@@ -167,7 +169,7 @@ export class MultiCollectorHarness {
 
   async start(): Promise<void> {
     this.assertAdmitting();
-    this.gatewayPort = await getFreePort();
+    this.gatewayPort = this.options.gatewayPort ?? (await getFreePort());
     this.gatewayUrl = `https://localhost:${this.gatewayPort}`;
     await this.startGateway();
     for (const feature of this.options.labFeatures ?? []) await this.setLabFeature(feature, true);

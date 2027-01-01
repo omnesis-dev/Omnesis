@@ -33,6 +33,10 @@ data class AccessOAuthAddresses(
         val certificatePending: Boolean? = null,
         /** `private` or `public` for the Tailscale address of the gateway's computer. */
         val tailscaleHost: String? = null,
+        /** False where the certificate presented there does not name the address; an older gateway does not say. */
+        val namesAddress: Boolean? = null,
+        /** Whether a machine can be paired there only from the owner's Tailscale network. */
+        val pairsOnTailnetOnly: Boolean? = null,
     )
 
     /** The gateway's own certificate: `mkcert`, `self-signed` or another kind, and the file that vouches for it. */
@@ -46,6 +50,8 @@ data class AccessOAuthAddresses(
         val resource: String? = null,
         val port: Int? = null,
         val gatewayUrl: String? = null,
+        /** False where the gateway's certificate does not name [gatewayUrl]. */
+        val namesAddress: Boolean? = null,
     )
 
     @Serializable

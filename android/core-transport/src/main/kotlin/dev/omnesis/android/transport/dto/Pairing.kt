@@ -66,8 +66,17 @@ data class PairQrResponse(
 @Serializable
 data class PairAddressesBody(val pairingCode: String)
 
+/** What a command needs to trust the gateway's own certificate, where no public authority vouches for it. */
+@Serializable
+data class PairingCertificatePin(
+    /** For `--trust-fingerprint`, exactly as the flag takes it. */
+    val fingerprint: String,
+    /** For `curl --pinnedpubkey`; absent when the gateway does not know it. */
+    val publicKey: String? = null,
+)
+
 /**
- * One address a phone could pair with, judged by the gateway for that phone
+ * One address a device could pair with, judged by the gateway for that device
  * (`PairingAddressOption` in `packages/core/src/pairing-address.ts`). Every string shown to
  * the person comes from here; the app words none of it.
  */
@@ -78,9 +87,9 @@ data class PairingAddressOption(
     val host: String = "",
     val label: String = "",
     val usable: Boolean = false,
-    /** Why the phone cannot use it; set when [usable] is false. */
+    /** Why the device cannot use it; set when [usable] is false. */
     val reason: String? = null,
-    /** Where a phone paired with it works; set when [usable] is true. */
+    /** Where a device paired with it works; set when [usable] is true. */
     val summary: String? = null,
     /** `this-computer`, `local-network`, `tailnet` or `anywhere`. */
     val reach: String? = null,
@@ -88,6 +97,8 @@ data class PairingAddressOption(
     val systemTrust: Boolean = false,
     /** `relay` on the gateway's Omnesis address, absent otherwise. */
     val kind: String? = null,
+    /** On a code redeemed by a command, where the gateway presents a certificate of its own. */
+    val certificatePin: PairingCertificatePin? = null,
 )
 
 /** What to do when no offered address reaches beyond the local network. */

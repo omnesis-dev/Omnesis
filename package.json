@@ -265,6 +265,10 @@
         "command": "node scripts/nx/run-bundle.mjs portal",
         "cache": false
       },
+      "nx-bundle-pairing-addresses": {
+        "command": "node scripts/nx/run-bundle.mjs pairing-addresses",
+        "cache": false
+      },
       "nx-bundle-ingestion-providers": {
         "command": "node scripts/nx/run-bundle.mjs ingestion-providers",
         "cache": false

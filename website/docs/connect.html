@@ -1309,7 +1309,8 @@
               <td>your computer</td>
               <td>
                 <code>http://localhost:7601/mcp</code> on the gateway's computer; elsewhere an HTTPS
-                address its computer can reach
+                address with a
+                <a href="#trust-certificate">publicly trusted certificate</a>
               </td>
               <td><a href="#antigravity">Antigravity</a></td>
             </tr>
@@ -1472,8 +1473,14 @@
             <a href="setup#certificates">mkcert certificate</a>, download it from
             <strong>Connect an agent</strong> and point Claude Code at it. Claude Code cannot trust
             the gateway's own self-signed certificate, and Codex is not offered a certificate step
-            for another computer: its setting may replace the authorities it already trusts. For
-            either, run the agent on the gateway's computer or reach the gateway from away.
+            for another computer: its setting may replace the authorities it already trusts.
+            Antigravity accepts only a publicly trusted certificate. For any of them, run the agent
+            on the gateway's computer or reach the gateway from away.
+          </li>
+          <li>
+            The certificate has to name the address too. A Tailscale certificate, or one for a
+            domain of your own, names that name alone, so no agent can use the home-network
+            addresses with it: give the agent an address away from home instead.
           </li>
           <li>
             Prefer the <code>.local</code> name where the agent's computer resolves it. An address
@@ -1725,6 +1732,7 @@
                 <th>Gateway certificate</th>
                 <th>Claude Code</th>
                 <th>Codex</th>
+                <th>Antigravity</th>
               </tr>
             </thead>
             <tbody>
@@ -1732,16 +1740,19 @@
                 <td>Tailscale, or your own domain</td>
                 <td>nothing to set</td>
                 <td>nothing to set</td>
+                <td>nothing to set</td>
               </tr>
               <tr>
                 <td>mkcert</td>
                 <td><code>NODE_EXTRA_CA_CERTS</code> = mkcert's <code>rootCA.pem</code></td>
                 <td><code>SSL_CERT_FILE</code> = mkcert's <code>rootCA.pem</code></td>
+                <td>cannot connect</td>
               </tr>
               <tr>
                 <td>Self-signed</td>
                 <td>cannot connect</td>
                 <td><code>SSL_CERT_FILE</code> = the gateway's <code>tls/cert.pem</code></td>
+                <td>cannot connect</td>
               </tr>
             </tbody>
           </table>
@@ -1775,9 +1786,10 @@
           An agent on another computer needs a copy of the file there, with the same variable set to
           the copy's path: on the home network, <strong>Connect an agent</strong> offers it as a
           download for Claude Code and writes the line for that computer. Copy only
-          <code>rootCA.pem</code>, never <code>rootCA-key.pem</code>. A Tailscale certificate covers
-          the gateway's Tailscale name, not its home-network addresses, so an agent there is in the
-          self-signed row. An agent on the gateway's own computer needs none of this at
+          <code>rootCA.pem</code>, never <code>rootCA-key.pem</code>. These settings help only at an
+          address the certificate names; the portal offers them only there. A Tailscale certificate
+          names the gateway's Tailscale name, not its home-network addresses. An agent on the
+          gateway's own computer needs none of this at
           <a href="#this-computer"><code>http://localhost:7601/mcp</code></a
           >. The portal does not offer the setting for a certificate of your own that no public
           authority issued; set the variable to the authority that issued it.
@@ -1797,7 +1809,8 @@
           needs no certificate; elsewhere give the gateway a Tailscale, domain or mkcert
           <a href="setup#certificates">certificate</a> first, or reach it through Tailscale or the
           Omnesis relay. OpenClaw and Hermes verify a Tailscale or domain certificate by name and
-          pin any other certificate's fingerprint, so they connect either way.
+          pin any other certificate's fingerprint, so they connect either way, at any address the
+          certificate names.
         </p>
         <p>
           The Claude plugin declares the HTTP connection and adds skills that teach Claude how to
@@ -2010,6 +2023,12 @@
         </p>
 
         <h3 id="antigravity">Antigravity</h3>
+        <p>
+          Antigravity accepts only a certificate issued by an authority its computer trusts. On the
+          gateway's own computer, use
+          <a href="#this-computer">the plain loopback address</a>, which needs none; elsewhere use
+          an address with a Tailscale, domain or Omnesis certificate.
+        </p>
         <p>Add the server to Antigravity CLI:</p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>

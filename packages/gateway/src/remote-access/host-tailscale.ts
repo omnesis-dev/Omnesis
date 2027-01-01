@@ -71,6 +71,8 @@ export type HostTailscale =
       servesGateway: boolean;
       /** ... and for the Internet, through Funnel. */
       publicGateway: boolean;
+      /** Every address on this name that Funnel forwards to the gateway, `url` first when it is one. */
+      publicUrls: string[];
       /** Why publishing cannot run, when `port` is null. */
       blocked?: string;
       /**
@@ -263,6 +265,11 @@ export class HostTailscaleService {
       url: addressOn(dnsName, port ?? 443),
       servesGateway,
       publicGateway: servesGateway && served.gateway.get(port) === true,
+      publicUrls: [...served.gateway]
+        .filter(([, funnel]) => funnel)
+        .map(([open]) => open)
+        .sort((a, b) => Number(b === port) - Number(a === port))
+        .map((open) => addressOn(dnsName, open)),
       ...(port === null ? { blocked: NO_FREE_PORT } : {}),
       taken: FUNNEL_PORTS.filter((held) => served.others.has(held)).map((held) => ({
         port: held,

@@ -46,6 +46,12 @@ final class PairingAddressModel {
         selected?.systemTrust == true
     }
 
+    /// The address an integration's commands use when the gateway could not say which ones it offers: the one this
+    /// phone reaches it at. Any other kind says what went wrong instead.
+    func fallbackAddress(kind: String, reachedAt gatewayURL: String?) -> String? {
+        planError != nil && kind == DevicePairingRequest.integrationKind ? gatewayURL : nil
+    }
+
     /// Asks the gateway which addresses this code can carry and opens on its recommendation.
     func load(client: any PairingAddressProviding) async {
         guard plan == nil else { return }
@@ -128,16 +134,13 @@ enum PairingAddressPresentation {
 /// Exact one-shot setup commands shown after minting an agent-integration
 /// pairing code. Agent harnesses redeem the code through `omnesis connect`;
 /// the generic device-pair endpoint is not their operator-facing setup path.
-func agentConnectCommands(gatewayURL: String?, pairingCode: String) -> [String] {
-    var gateway = gatewayURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+func agentConnectCommands(gatewayURL: String, pairingCode: String, pin: PairingCertificatePin? = nil) -> [String] {
+    var gateway = gatewayURL
     while gateway.hasSuffix("/") {
         gateway.removeLast()
     }
-    if gateway.isEmpty {
-        gateway = "<gateway-url>"
-    }
     return ["openclaw", "hermes"].map {
-        "omnesis connect \($0) --gateway-url \(gateway) --code \(pairingCode)"
+        "omnesis connect \($0) --gateway-url \(gateway) --code \(pairingCode)" + pairingTrustFlag(pin)
     }
 }
 

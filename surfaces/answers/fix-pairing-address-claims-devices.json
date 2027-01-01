@@ -1,0 +1,6 @@
+{
+  "journeys": ["devices"],
+  "owed": {
+    "desktop": "Where the library has no Omnesis address, the commands for a computer or the command line use the address this app itself connects to. Take the address, its fingerprint and the reasons for refused ones from POST /admin/devices/pair-addresses, as the portal does."
+  }
+}

@@ -81,8 +81,11 @@ final class AgentConnectGuideTests: XCTestCase {
         let claude = try setup("claude-code", guide("mkcert"), at: .home)
         XCTAssertEqual(claude.trust?.command, "export NODE_EXTRA_CA_CERTS=\"$HOME/omnesis-gateway-ca.pem\"")
         XCTAssertEqual(claude.trust?.isAuthority, true)
-        XCTAssertEqual(try setup("claude-code", guide("self-signed"), at: .home).block, .homeCertificate(.selfSigned))
-        XCTAssertEqual(try setup("codex", guide("mkcert"), at: .home).block, .homeCertificate(.replacesAuthorities))
+        XCTAssertEqual(
+            try setup("claude-code", guide("self-signed"), at: .home).block,
+            .homeCertificate(.selfSigned, machineIsPlain: false)
+        )
+        XCTAssertEqual(try setup("codex", guide("mkcert"), at: .home).block, .homeCertificate(.replacesAuthorities, machineIsPlain: false))
         let listed = guide("mkcert").setups(at: .home, address: .init(resource: home.resource, kind: .network)).map(\.id)
         XCTAssertFalse(listed.contains("chatgpt"))
     }

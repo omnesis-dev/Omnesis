@@ -91,6 +91,18 @@ enum AgentConnectCopy {
         String(localized: "\(name) connects over the Internet, so it cannot use this address.")
     }
 
+    static func tailscaleToPair(_ name: String) -> String {
+        String(localized: """
+        Connect Tailscale on the computer that runs \(name) first: this address pairs a machine only on your Tailscale network.
+        """)
+    }
+
+    static func tailscaleToConnect(_ name: String) -> String {
+        String(localized: """
+        Connect Tailscale on the computer that runs \(name) first: this address answers only on your Tailscale network.
+        """)
+    }
+
     static let publish = String(localized: "Give this gateway a public address in Settings, Connectivity.")
     static let pickAnother = String(localized: "Go back and pick another address.")
 }
@@ -134,13 +146,18 @@ extension AgentAddress {
 extension AgentMachineProblem {
     var message: String {
         switch self {
-        case .portInUse(let port):
-            String(
-                localized: """
-                The address that needs no certificate couldn't start: port \(port) is in use by another program. Set \
-                gateway.localMcp.port to a free port in the gateway's configuration, then restart the gateway.
-                """
-            )
+        case .portInUse(let port, let needsTrust):
+            [
+                String(
+                    localized: """
+                    The address that needs no certificate couldn't start: port \(port) is in use by another program. Set \
+                    gateway.localMcp.port to a free port in the gateway's configuration, then restart the gateway.
+                    """
+                ),
+                needsTrust
+                    ? String(localized: "Until then this address needs a certificate step that not every agent supports.")
+                    : nil,
+            ].compactMap(\.self).joined(separator: " ")
         case .failed(let port):
             String(
                 localized: """
@@ -237,13 +254,25 @@ extension AgentBlock {
                 remedy: String(localized: "Give the gateway a Tailscale certificate or use a domain of your own."),
                 fix: .connectivity
             )
-        case .homeCertificate(let reason):
+        case .homeCertificate(let reason, let machineIsPlain):
             .init(
                 title: String(localized: "\(name) can't connect over your home network."),
                 detail: reason.message,
-                remedy: String(
-                    localized: "Run it on the gateway's computer instead, where it needs no certificate, or reach this gateway from away."
-                )
+                remedy: machineIsPlain
+                    ? String(
+                        localized: """
+                        Run it on the gateway's computer instead, where it needs no certificate, or reach this gateway from away.
+                        """
+                    )
+                    : String(localized: "Reach this gateway from away, through an address set up in Settings, Connectivity."),
+                fix: machineIsPlain ? nil : .connectivity
+            )
+        case .unnamed(let host, let remedy):
+            .init(
+                title: String(localized: "\(name) refuses to connect to this address."),
+                detail: String(localized: "The gateway's certificate doesn't name \(host)."),
+                remedy: remedy.message,
+                fix: remedy == .certificate ? .connectivity : nil
             )
         }
     }
@@ -255,6 +284,16 @@ extension AgentBlock {
             remedy: another ? AgentConnectCopy.pickAnother : AgentConnectCopy.publish,
             fix: another ? nil : .connectivity
         )
+    }
+}
+
+extension UnnamedAddressRemedy {
+    fileprivate var message: String {
+        switch self {
+        case .pickAnother: AgentConnectCopy.pickAnother
+        case .elsewhere: String(localized: "Choose Somewhere else to use an address the certificate names.")
+        case .certificate: String(localized: "Give the gateway a certificate that names this address.")
+        }
     }
 }
 
@@ -272,7 +311,10 @@ extension HomeCertificateReason {
             String(localized: "It can't trust a self-signed certificate, which is what this gateway serves there.")
         case .unknownAuthority:
             String(
-                localized: "It trusts only a certificate from an authority it knows, and the one this gateway serves there isn't."
+                localized: """
+                It accepts only a certificate that an authority it knows issued for the address it connects to, and this gateway \
+                has none for its home addresses.
+                """
             )
         }
     }

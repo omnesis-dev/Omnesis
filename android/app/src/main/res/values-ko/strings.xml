@@ -796,6 +796,7 @@
     <string name="access_guide_arrival_finish">에이전트의 로그인 창으로 돌아가 로그인을 완료하세요.</string>
     <string name="access_guide_arrival_request">%1$s이(가) 연결을 요청합니다.</string>
     <string name="access_guide_block_home">%1$s은(는) 홈 네트워크를 통해 연결할 수 없습니다.</string>
+    <string name="access_guide_block_home_only_away">다음에서 설정한 주소로 외부에서 이 gateway에 접속하세요: %1$s.</string>
     <string name="access_guide_block_home_remedy">대신 인증서가 필요 없는 gateway 컴퓨터에서 실행하거나 외부 주소로 이 gateway에 접속하세요.</string>
     <string name="access_guide_block_not_answering">지금은 이 주소가 응답하지 않습니다.</string>
     <string name="access_guide_block_pending">이 주소는 아직 신뢰할 수 있는 인증서를 받는 중입니다.</string>
@@ -807,6 +808,8 @@
     <string name="access_guide_block_trusted_remedy">gateway에 Tailscale 인증서를 부여하거나 자체 도메인을 사용하세요.</string>
     <string name="access_guide_block_unknown_authority">%1$s은(는) 신뢰하는 기관의 인증서만 허용합니다.</string>
     <string name="access_guide_block_untrusted">이 gateway의 인증서는 공개적으로 신뢰되지 않습니다.</string>
+    <string name="access_guide_block_unnamed">%1$s이(가) 이 주소로의 연결을 거부합니다.</string>
+    <string name="access_guide_block_unnamed_detail">gateway의 인증서에 %1$s이(가) 포함되어 있지 않습니다.</string>
     <string name="access_guide_cannot_use">%1$s은(는) 인터넷을 통해 연결하므로 이 주소를 사용할 수 없습니다.</string>
     <string name="access_guide_cannot_use_short">이 주소를 사용할 수 없음</string>
     <string name="access_guide_certificate_failed">인증서를 읽을 수 없습니다.</string>
@@ -847,7 +850,7 @@
     <string name="access_guide_home_replaces_authorities">다른 인증서를 신뢰하는 설정이 이미 신뢰하는 인증 기관을 대체해 자체 서비스에 접속하지 못하게 할 수 있으므로, Omnesis는 아직 다른 컴퓨터용으로 제공하지 않습니다.</string>
     <string name="access_guide_home_self_signed">자체 서명 인증서를 신뢰할 수 없는데, gateway가 그곳에서 제공하는 것이 바로 자체 서명 인증서입니다.</string>
     <string name="access_guide_home_trust">에이전트의 컴퓨터가 이 gateway의 인증서를 신뢰해야 합니다.</string>
-    <string name="access_guide_home_unknown_authority">알고 있는 인증 기관의 인증서만 신뢰하는데, gateway가 그곳에서 제공하는 인증서는 그렇지 않습니다.</string>
+    <string name="access_guide_home_unknown_authority">연결하는 주소에 대해 알고 있는 인증 기관이 발급한 인증서만 받아들이는데, 이 gateway에는 홈 네트워크 주소용 인증서가 없습니다.</string>
     <string name="access_guide_install_plugin">플러그인 설치(권장)</string>
     <string name="access_guide_location_away">다른 곳</string>
     <string name="access_guide_location_away_detail">다른 네트워크 또는 ChatGPT 같은 호스팅 앱입니다.</string>
@@ -857,6 +860,7 @@
     <string name="access_guide_location_machine_detail">이 gateway가 실행되는 곳입니다.</string>
     <string name="access_guide_machine_container">이 gateway는 컨테이너에서 실행되므로 인증서가 필요 없는 주소를 사용할 수 없습니다.</string>
     <string name="access_guide_machine_failed">인증서가 필요 없는 주소를 포트 %1$s에서 시작할 수 없습니다. 이유는 gateway 로그에 있습니다. 구성의 gateway.localMcp.port로 포트를 바꿀 수 있습니다.</string>
+    <string name="access_guide_machine_needs_trust">그때까지 이 주소에는 인증서 단계가 필요하며, 이를 지원하지 않는 에이전트도 있습니다.</string>
     <string name="access_guide_machine_none">지금은 gateway 컴퓨터의 어떤 주소도 응답하지 않습니다.</string>
     <string name="access_guide_machine_off">인증서가 필요 없는 주소가 gateway 구성의 gateway.localMcp.enabled로 꺼져 있습니다.</string>
     <string name="access_guide_machine_only">gateway 컴퓨터의 프로그램만 이 주소를 사용할 수 있으며 인증서 설정이 필요 없습니다.</string>
@@ -883,12 +887,16 @@
     <string name="access_guide_tailnet_only">이 주소는 내 Tailscale 네트워크에서만 응답합니다.</string>
     <string name="access_guide_tailscale_refused">Tailscale이 아직 이 주소의 공개를 허용하지 않습니다.</string>
     <string name="access_guide_tailscale_starting">이 주소의 공개 접속을 아직 여는 중입니다.</string>
+    <string name="access_guide_tailscale_to_connect">먼저 %1$s을(를) 실행하는 컴퓨터에서 Tailscale을 연결하세요. 이 주소는 내 Tailscale 네트워크에서만 응답합니다.</string>
+    <string name="access_guide_tailscale_to_pair">먼저 %1$s을(를) 실행하는 컴퓨터에서 Tailscale을 연결하세요. 이 주소로는 내 Tailscale 네트워크에서만 기기를 페어링할 수 있습니다.</string>
     <string name="access_guide_trust_authority">이것은 이 gateway 컴퓨터의 mkcert 인증 기관입니다. 이를 신뢰하는 컴퓨터는 그곳에서 만든 다른 모든 인증서도 신뢰하므로, 본인 소유의 컴퓨터에서만 사용하세요.</string>
     <string name="access_guide_trust_docs">gateway 인증서 신뢰하기</string>
     <string name="access_guide_trust_first">먼저 이 gateway의 인증서를 신뢰하도록 설정</string>
     <string name="access_guide_trust_save">홈 폴더에 %1$s(으)로 저장하세요(%2$s이(가) 실행되는 컴퓨터). 그런 다음:</string>
     <string name="access_guide_trust_share">인증서 공유</string>
     <string name="access_guide_trust_variable">환경 변수 %1$s이(가) %2$s 실행 환경에 설정되어 있는지 확인하세요.</string>
+    <string name="access_guide_unnamed_elsewhere">\'%1$s\'을 선택하면 인증서에 포함된 주소를 사용할 수 있습니다.</string>
+    <string name="access_guide_unnamed_fix">이 주소를 포함하는 인증서를 gateway에 설정하기</string>
     <string name="access_guide_where">에이전트는 어디에서 실행되나요?</string>
     <string name="access_guide_setup">에이전트 설정</string>
     <string name="access_guide_no_address">에이전트가 이 gateway에 연결할 주소가 필요합니다. ‘연결’에서 설정하세요.</string>
@@ -2207,7 +2215,7 @@
     <string name="pair_step_browser">Omnesis 브라우저 확장 프로그램에서 옵션을 열고 이 gateway 주소와 페어링 코드를 입력하세요:</string>
     <string name="pair_step_browser_note">확장 프로그램이 로그인을 스스로 저장합니다. 설치하려면 소스를 열고 소스 추가를 선택하세요.</string>
     <string name="pair_step_collector_fresh">Omnesis가 없는 컴퓨터에서는 이 명령이 설치하고 수집을 시작합니다. 요청하면 코드를 입력하세요:</string>
-    <string name="pair_step_collector_fingerprint">gateway를 바로 신뢰하지 않고 확인하려면 인증서 지문과 함께 %1$s을(를) 추가하세요. 전체 줄은 gateway를 설치할 때 표시되었습니다.</string>
+    <string name="pair_step_pin_note">%1$s에는 이 gateway의 인증서 지문이 들어 있어 명령이 이 gateway에만 연결합니다.</string>
     <string name="pair_step_collector_cli">이미 Omnesis가 있는 컴퓨터에서는 대신 다음을 실행하세요:</string>
     <string name="pair_step_portal">새 기기에서 포털을 열고 로그인 페이지에 페어링 코드를 붙여넣으세요:</string>
     <string name="pair_step_portal_note">이후 브라우저는 로그인된 상태로 유지됩니다.</string>
@@ -2271,6 +2279,7 @@
     <string name="pair_address_failed">주소를 준비할 수 없습니다: %1$s</string>
     <string name="pair_no_address_qr">이 기기에서 쓸 수 있는 gateway 주소가 없어 스캔할 QR 코드가 없습니다.</string>
     <string name="pair_no_address">이 기기에서 쓸 수 있는 gateway 주소가 없습니다.</string>
+    <string name="pair_no_address_command">이 gateway의 주소 중 이 기기에서 작동하는 주소가 없으므로 실행할 명령이 없습니다.</string>
     <string name="pair_refused">이 기기에는 제공되지 않음</string>
     <string name="pair_finding">이 기기에서 쓸 수 있는 주소를 찾는 중…</string>
     <string name="pair_scan_on">%1$s의 Omnesis 앱으로 스캔하세요.</string>

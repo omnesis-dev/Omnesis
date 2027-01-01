@@ -3,8 +3,9 @@
 
 /**
  * Where Tailscale on the gateway's own computer publishes this gateway, as
- * pairing needs it: the exact origin, or null. Tailscale presents a publicly
- * trusted certificate there whatever certificate the gateway serves itself.
+ * pairing needs it: the exact origin and whether Funnel opens it to the
+ * Internet, or null. Tailscale presents a publicly trusted certificate there
+ * whatever certificate the gateway serves itself.
  *
  * Making a pairing code must not wait on a slow Tailscale. A lookup is waited
  * for only so long, counted from when it started, so a second request behind a
@@ -22,23 +23,30 @@ const LOOKUP_WAIT_MS = 3_000;
 /** How long an address stands in for a lookup that does not answer. */
 const REMEMBERED_MS = 60_000;
 
+/** An address Tailscale forwards to this gateway. */
+export interface ServedAddress {
+  origin: string;
+  /** Funnel forwards it from the Internet too, not from the tailnet alone. */
+  funnel: boolean;
+}
+
 export class ServeAddress {
-  private pending: { startedAt: number; origin: Promise<string | null> } | null = null;
-  private last: { at: number; origin: string | null } | null = null;
+  private pending: { startedAt: number; address: Promise<ServedAddress | null> } | null = null;
+  private last: { at: number; address: ServedAddress | null } | null = null;
 
   constructor(
     private readonly host: Pick<HostTailscaleService, "status">,
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** The origin Tailscale forwards to this gateway right now, or null when there is none. */
-  async current(): Promise<string | null> {
+  /** The address Tailscale forwards to this gateway right now, or null when there is none. */
+  async current(): Promise<ServedAddress | null> {
     const lookup = (this.pending ??= this.lookUp());
     const left = Math.max(0, lookup.startedAt + LOOKUP_WAIT_MS - this.now());
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        lookup.origin,
+        lookup.address,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("it did not answer in time")), left);
         }),
@@ -46,24 +54,27 @@ export class ServeAddress {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       log.warn(`Could not ask Tailscale on this computer for the gateway's address: ${reason}`);
-      return this.last && this.now() - this.last.at < REMEMBERED_MS ? this.last.origin : null;
+      return this.last && this.now() - this.last.at < REMEMBERED_MS ? this.last.address : null;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private lookUp(): { startedAt: number; origin: Promise<string | null> } {
-    const origin = (async () => {
+  private lookUp(): { startedAt: number; address: Promise<ServedAddress | null> } {
+    const address = (async () => {
       const host = await this.host.status();
-      const found = host.state === "available" && host.servesGateway ? host.url : null;
-      this.last = { at: this.now(), origin: found };
+      const found =
+        host.state === "available" && host.servesGateway
+          ? { origin: host.url, funnel: host.publicGateway }
+          : null;
+      this.last = { at: this.now(), address: found };
       return found;
     })();
-    const lookup = { startedAt: this.now(), origin };
+    const lookup = { startedAt: this.now(), address };
     const done = () => {
       this.pending = null;
     };
-    origin.then(done, done);
+    address.then(done, done);
     return lookup;
   }
 }

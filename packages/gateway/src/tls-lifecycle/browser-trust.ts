@@ -36,7 +36,7 @@
 
 import {
   assertNever,
-  isTailnetName,
+  type PairingAddressReach,
   type TlsLifecycleSnapshot,
   type TlsOwnership,
 } from "@omnesis/core";
@@ -213,6 +213,12 @@ export function browserExtensionTrust(
   }
 }
 
+/** An address whose certificate Chrome trusts, and where a computer has to be to open it. */
+export interface TrustedOrigin {
+  origin: string;
+  reach: PairingAddressReach;
+}
+
 /**
  * The verdict once the addresses Chrome trusts are known, best first
  * (`PairingQrService.browserTrustedOrigins`), for a client that reached the
@@ -221,12 +227,12 @@ export function browserExtensionTrust(
  */
 export function withTrustedOrigins(
   own: BrowserExtensionCertificate,
-  trustedOrigins: readonly string[],
+  trustedOrigins: readonly TrustedOrigin[],
   requestOrigin: string,
 ): BrowserExtensionCertificate {
-  const best = trustedOrigins[0];
-  if (best === undefined) return own;
-  if (trustedOrigins.includes(requestOrigin)) {
+  const [first] = trustedOrigins;
+  if (first === undefined) return own;
+  if (trustedOrigins.some(({ origin }) => origin === requestOrigin)) {
     return {
       ...own,
       status: "trusted",
@@ -238,14 +244,14 @@ export function withTrustedOrigins(
       gatewayUrl: requestOrigin,
     };
   }
+  const { origin: best, reach } = first;
   if (own.status === "trusted") return { ...own, gatewayUrl: best };
-  const viaTailscale = isTailnetName(new URL(best).hostname);
   return {
     ...own,
     status: "unknown",
     title: "Use this gateway address in the Chrome extension",
     message: `Enter \`${best}\` as the gateway URL in the extension. Chrome does not accept every address of this gateway, but it accepts this one.${
-      viaTailscale
+      reach === "tailnet"
         ? " It opens only on a computer that is connected to your Tailscale network."
         : ""
     }`,

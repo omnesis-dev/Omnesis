@@ -796,6 +796,7 @@
     <string name="access_guide_arrival_finish">返回其登录窗口以完成登录。</string>
     <string name="access_guide_arrival_request">%1$s 请求连接。</string>
     <string name="access_guide_block_home">%1$s 无法通过家庭网络连接。</string>
+    <string name="access_guide_block_home_only_away">请在外访问此 gateway，使用的地址需在此处设置：%1$s。</string>
     <string name="access_guide_block_home_remedy">请改为在 gateway 所在电脑上运行（无需证书），或从外部访问此 gateway。</string>
     <string name="access_guide_block_not_answering">此地址目前没有响应。</string>
     <string name="access_guide_block_pending">此地址仍在获取受信任的证书。</string>
@@ -807,6 +808,8 @@
     <string name="access_guide_block_trusted_remedy">让 gateway 使用 Tailscale 证书，或使用你自己的域名。</string>
     <string name="access_guide_block_unknown_authority">%1$s 仅接受其信任的机构颁发的证书。</string>
     <string name="access_guide_block_untrusted">此 gateway 的证书未获公开信任。</string>
+    <string name="access_guide_block_unnamed">%1$s 拒绝连接到此地址。</string>
+    <string name="access_guide_block_unnamed_detail">gateway 的证书未包含 %1$s。</string>
     <string name="access_guide_cannot_use">%1$s 通过互联网连接，因此无法使用此地址。</string>
     <string name="access_guide_cannot_use_short">无法使用此地址</string>
     <string name="access_guide_certificate_failed">无法读取证书。</string>
@@ -847,7 +850,7 @@
     <string name="access_guide_home_replaces_authorities">它用于信任其他证书的设置可能会替换原已信任的证书颁发机构，从而使它无法连接自身的服务，因此 Omnesis 暂不为其他电脑提供此方式。</string>
     <string name="access_guide_home_self_signed">它无法信任自签名证书，而 gateway 在该处提供的正是自签名证书。</string>
     <string name="access_guide_home_trust">代理所在电脑必须信任此 gateway 的证书。</string>
-    <string name="access_guide_home_unknown_authority">它只信任由其认识的颁发机构签发的证书，而 gateway 在该处提供的证书并非如此。</string>
+    <string name="access_guide_home_unknown_authority">它只接受由其认识的颁发机构为所连接地址签发的证书，而此 gateway 的家庭网络地址没有这样的证书。</string>
     <string name="access_guide_install_plugin">安装插件（推荐）</string>
     <string name="access_guide_location_away">其他位置</string>
     <string name="access_guide_location_away_detail">其他网络，或 ChatGPT 等托管应用。</string>
@@ -857,6 +860,7 @@
     <string name="access_guide_location_machine_detail">运行此 gateway 的电脑。</string>
     <string name="access_guide_machine_container">此 gateway 在容器中运行，因此无需证书的地址不可用。</string>
     <string name="access_guide_machine_failed">无需证书的地址未能在端口 %1$s 上启动。原因见 gateway 日志。可在其配置中用 gateway.localMcp.port 更换端口。</string>
+    <string name="access_guide_machine_needs_trust">在此之前，此地址需要一个证书步骤，并非所有代理都支持。</string>
     <string name="access_guide_machine_none">目前没有可响应的 gateway 所在电脑的地址。</string>
     <string name="access_guide_machine_off">无需证书的地址已被 gateway 配置中的 gateway.localMcp.enabled 关闭。</string>
     <string name="access_guide_machine_only">只有 gateway 所在电脑上的程序能使用此地址，且无需任何证书步骤。</string>
@@ -883,12 +887,16 @@
     <string name="access_guide_tailnet_only">此地址仅在你的 Tailscale 网络中响应。</string>
     <string name="access_guide_tailscale_refused">Tailscale 尚未允许公开此地址。</string>
     <string name="access_guide_tailscale_starting">此地址的公网访问仍在开启。</string>
+    <string name="access_guide_tailscale_to_connect">请先在运行 %1$s 的电脑上连接 Tailscale：此地址只在你的 Tailscale 网络中响应。</string>
+    <string name="access_guide_tailscale_to_pair">请先在运行 %1$s 的电脑上连接 Tailscale：此地址只能在你的 Tailscale 网络中配对设备。</string>
     <string name="access_guide_trust_authority">这是此 gateway 所在电脑的 mkcert 证书颁发机构：信任它的电脑也会信任在那台电脑上用它签发的所有其他证书，因此请只用于你自己的电脑。</string>
     <string name="access_guide_trust_docs">信任 gateway 的证书</string>
     <string name="access_guide_trust_first">首先信任此 gateway 的证书</string>
     <string name="access_guide_trust_save">将其以 %1$s 为文件名保存到主目录（在运行 %2$s 的电脑上），然后：</string>
     <string name="access_guide_trust_share">分享证书</string>
     <string name="access_guide_trust_variable">请确保已设置 %1$s（在运行 %2$s 的环境中）。</string>
+    <string name="access_guide_unnamed_elsewhere">选择“%1$s”可使用证书包含的地址。</string>
+    <string name="access_guide_unnamed_fix">为 gateway 配置包含此地址的证书</string>
     <string name="access_guide_where">代理运行在哪里？</string>
     <string name="access_guide_setup">设置代理</string>
     <string name="access_guide_no_address">代理需要一个可访问此 gateway 的地址。请在“连接”中设置。</string>
@@ -2207,7 +2215,7 @@
     <string name="pair_step_browser">在 Omnesis 浏览器扩展中打开“选项”，输入此 gateway 地址和配对码：</string>
     <string name="pair_step_browser_note">扩展会自行保存登录信息。要安装它，请打开“来源”并选择“添加来源”。</string>
     <string name="pair_step_collector_fresh">在未安装 Omnesis 的电脑上，此命令会安装它并开始收集。出现提示时输入配对码：</string>
-    <string name="pair_step_collector_fingerprint">若要核验 gateway 而非直接信任，请添加 %1$s 并附上其证书指纹。gateway 安装时已显示完整命令。</string>
+    <string name="pair_step_pin_note">%1$s 携带此 gateway 的证书指纹，因此命令只会连接到此 gateway。</string>
     <string name="pair_step_collector_cli">在已安装 Omnesis 的电脑上，改为运行：</string>
     <string name="pair_step_portal">在新设备上打开门户，并将配对码粘贴到登录页面：</string>
     <string name="pair_step_portal_note">之后浏览器会保持登录状态。</string>
@@ -2271,6 +2279,7 @@
     <string name="pair_address_failed">无法准备地址：%1$s</string>
     <string name="pair_no_address_qr">此设备无法使用该 gateway 的任何地址，因此没有可扫描的二维码。</string>
     <string name="pair_no_address">此设备无法使用该 gateway 的任何地址。</string>
+    <string name="pair_no_address_command">此 gateway 的地址都不适用于该设备，因此没有可运行的命令。</string>
     <string name="pair_refused">不提供给此设备</string>
     <string name="pair_finding">正在查找此设备可用的地址…</string>
     <string name="pair_scan_on">使用 %1$s 上的 Omnesis 应用扫描。</string>

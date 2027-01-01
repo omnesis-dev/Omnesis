@@ -796,6 +796,7 @@
     <string name="access_guide_arrival_finish">エージェントのサインイン画面に戻って、サインインを完了してください。</string>
     <string name="access_guide_arrival_request">%1$sが接続を求めています。</string>
     <string name="access_guide_block_home">%1$sはホームネットワーク経由で接続できません。</string>
+    <string name="access_guide_block_home_only_away">次で設定したアドレスを使って外出先から接続してください: %1$s。</string>
     <string name="access_guide_block_home_remedy">代わりに、証明書が不要なgatewayのコンピュータで実行するか、外出先用のアドレスから接続してください。</string>
     <string name="access_guide_block_not_answering">このアドレスは現在応答していません。</string>
     <string name="access_guide_block_pending">このアドレスは信頼された証明書を取得中です。</string>
@@ -807,6 +808,8 @@
     <string name="access_guide_block_trusted_remedy">gatewayにTailscaleの証明書を設定するか、独自ドメインを使ってください。</string>
     <string name="access_guide_block_unknown_authority">%1$sは信頼する認証局の証明書のみを受け入れます。</string>
     <string name="access_guide_block_untrusted">このgatewayの証明書は公的に信頼されたものではありません。</string>
+    <string name="access_guide_block_unnamed">%1$sはこのアドレスへの接続を拒否します。</string>
+    <string name="access_guide_block_unnamed_detail">gatewayの証明書に%1$sが含まれていません。</string>
     <string name="access_guide_cannot_use">%1$sはインターネット経由で接続するため、このアドレスを使えません。</string>
     <string name="access_guide_cannot_use_short">このアドレスは使えません</string>
     <string name="access_guide_certificate_failed">証明書を読み込めませんでした。</string>
@@ -847,7 +850,7 @@
     <string name="access_guide_home_replaces_authorities">別の証明書を信頼する設定は、すでに信頼している認証局を置き換えて、そのエージェント自身のサービスに接続できなくなる可能性があるため、Omnesisはまだ別のコンピュータ向けには提供していません。</string>
     <string name="access_guide_home_self_signed">自己署名証明書を信頼できませんが、このgatewayがそこで提供しているのは自己署名証明書です。</string>
     <string name="access_guide_home_trust">エージェントのコンピュータがこのgatewayの証明書を信頼する必要があります。</string>
-    <string name="access_guide_home_unknown_authority">知っている認証局の証明書しか信頼しませんが、このgatewayがそこで提供している証明書はそれに該当しません。</string>
+    <string name="access_guide_home_unknown_authority">接続先のアドレスに対して、知っている認証局が発行した証明書しか受け入れません。このgatewayにはホームネットワークのアドレス用のそうした証明書がありません。</string>
     <string name="access_guide_install_plugin">プラグインをインストール（推奨）</string>
     <string name="access_guide_location_away">別の場所</string>
     <string name="access_guide_location_away_detail">別のネットワーク、またはChatGPTなどのホスト型アプリです。</string>
@@ -857,6 +860,7 @@
     <string name="access_guide_location_machine_detail">このgatewayを実行しているコンピュータです。</string>
     <string name="access_guide_machine_container">このgatewayはコンテナで動作しているため、証明書が不要なアドレスは利用できません。</string>
     <string name="access_guide_machine_failed">証明書が不要なアドレスをポート%1$sで開始できませんでした。理由はgatewayのログにあります。設定のgateway.localMcp.portで変更できます。</string>
+    <string name="access_guide_machine_needs_trust">それまでは、このアドレスには証明書の手順が必要で、対応していないエージェントもあります。</string>
     <string name="access_guide_machine_none">gatewayのコンピュータ用のアドレスは現在どれも応答していません。</string>
     <string name="access_guide_machine_off">証明書が不要なアドレスは、gatewayの設定のgateway.localMcp.enabledでオフになっています。</string>
     <string name="access_guide_machine_only">このアドレスを使えるのはgatewayのコンピュータ上のプログラムだけで、証明書の手順は不要です。</string>
@@ -883,12 +887,16 @@
     <string name="access_guide_tailnet_only">このアドレスはTailscaleネットワーク内でのみ応答します。</string>
     <string name="access_guide_tailscale_refused">Tailscaleがこのアドレスの公開をまだ許可していません。</string>
     <string name="access_guide_tailscale_starting">このアドレスの公開アクセスはまだ準備中です。</string>
+    <string name="access_guide_tailscale_to_connect">先に%1$sを実行するコンピュータでTailscaleを接続してください。このアドレスはあなたのTailscaleネットワーク上でのみ応答します。</string>
+    <string name="access_guide_tailscale_to_pair">先に%1$sを実行するコンピュータでTailscaleを接続してください。このアドレスでマシンをペアリングできるのは、あなたのTailscaleネットワーク上だけです。</string>
     <string name="access_guide_trust_authority">これはこのgatewayのコンピュータのmkcert認証局です。これを信頼するコンピュータは、そこで発行した他のすべての証明書も信頼するため、自分が所有するコンピュータだけで使ってください。</string>
     <string name="access_guide_trust_docs">gatewayの証明書を信頼する</string>
     <string name="access_guide_trust_first">まずこのgatewayの証明書を信頼する</string>
     <string name="access_guide_trust_save">ホームフォルダに%1$sという名前で保存します（%2$sを実行するコンピュータ上）。次に:</string>
     <string name="access_guide_trust_share">証明書を共有</string>
     <string name="access_guide_trust_variable">環境変数%1$sが、%2$sを実行する環境に設定されていることを確認してください。</string>
+    <string name="access_guide_unnamed_elsewhere">「%1$s」を選ぶと、証明書に含まれるアドレスを使えます。</string>
+    <string name="access_guide_unnamed_fix">このアドレスを含む証明書をgatewayに設定する</string>
     <string name="access_guide_where">エージェントはどこで動きますか?</string>
     <string name="access_guide_setup">エージェントを設定</string>
     <string name="access_guide_no_address">エージェントにはこのgatewayに届くアドレスが必要です。「接続性」で設定してください。</string>
@@ -2207,7 +2215,7 @@
     <string name="pair_step_browser">Omnesisのブラウザ拡張機能でオプションを開き、このgatewayアドレスとペアリングコードを入力します：</string>
     <string name="pair_step_browser_note">拡張機能は自分でサインイン情報を保存します。インストールするには、「ソース」を開いて「ソースを追加」を選びます。</string>
     <string name="pair_step_collector_fresh">Omnesisのないコンピューターでは、これでインストールされ収集が始まります。求められたらコードを入力してください：</string>
-    <string name="pair_step_collector_fingerprint">gatewayをそのまま信頼せずに確認するには、証明書のフィンガープリントを付けて%1$sを追加します。行全体はgatewayのインストール時に表示されています。</string>
+    <string name="pair_step_pin_note">%1$sにはこのgatewayの証明書のフィンガープリントが入っているため、コマンドはこのgatewayにだけ接続します。</string>
     <string name="pair_step_collector_cli">すでにOmnesisがあるコンピューターでは、代わりにこれを実行します：</string>
     <string name="pair_step_portal">新しいデバイスでポータルを開き、サインインページにペアリングコードを貼り付けます：</string>
     <string name="pair_step_portal_note">その後、ブラウザはサインインしたままになります。</string>
@@ -2271,6 +2279,7 @@
     <string name="pair_address_failed">アドレスを準備できませんでした：%1$s</string>
     <string name="pair_no_address_qr">このデバイスで使えるgatewayのアドレスがないため、スキャンするQRコードはありません。</string>
     <string name="pair_no_address">このデバイスで使えるgatewayのアドレスはありません。</string>
+    <string name="pair_no_address_command">このgatewayのアドレスはどれもこのデバイスでは使えないため、実行するコマンドはありません。</string>
     <string name="pair_refused">このデバイスには提供されません</string>
     <string name="pair_finding">このデバイスで使えるアドレスを探しています…</string>
     <string name="pair_scan_on">%1$sのOmnesisアプリでスキャンしてください。</string>

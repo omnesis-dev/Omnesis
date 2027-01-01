@@ -25,6 +25,7 @@ describe("the address on this computer", () => {
       plain: true,
       state: "listening",
       port: 7601,
+      needsTrust: false,
     });
     expect(machineAddress({ thisComputer: { state: "listening", resource: PLAIN } }).port).toBeNull();
   });
@@ -35,15 +36,27 @@ describe("the address on this computer", () => {
       plain: false,
       state: "failed",
       port: 7601,
+      needsTrust: true,
     });
     expect(machineAddress({ resource: LOCAL, loopbackOnly: true })).toEqual({
       resource: LOCAL,
       plain: false,
       state: "off",
       port: null,
+      needsTrust: true,
     });
     expect(machineAddress({ resource: DOMAIN }).resource).toBeNull();
     expect(machineAddress(null).resource).toBeNull();
+  });
+
+  test("one a public authority vouches for needs no certificate step, and none is mentioned", () => {
+    const named = { resource: DOMAIN, servedByGateway: true, direct: true, publiclyTrusted: true, namesAddress: true };
+    const thisComputer = { state: "port-in-use", port: 7601, gatewayUrl: "https://omnesis.example.org" };
+    const stoodIn = machineAddress({ resource: DOMAIN, resources: [named], thisComputer });
+    expect(stoodIn).toMatchObject({ resource: DOMAIN, needsTrust: false });
+    expect(JSON.stringify(machineProblem(stoodIn))).not.toContain("certificate step");
+    const own = machineAddress({ resource: DOMAIN, resources: [{ ...named, publiclyTrusted: false }], thisComputer });
+    expect(JSON.stringify(machineProblem(own))).toContain("a certificate step that not every agent supports");
   });
 
   test("each reason the plain one is not given is its own, and listening needs none", () => {
@@ -119,5 +132,23 @@ describe("the gateway as one location's agents see it", () => {
     expect(harness(oauth, "home", HOME)).toEqual({ gatewayUrl: "https://omnesis.local:7600", servedByGateway: true, direct: true });
     expect(harness(oauth, "home", DOMAIN)).toBeNull();
     expect(harness(oauth, "away", DOMAIN)).toBeNull();
+  });
+
+  test("it is told what stands in the way of the address it pairs at", () => {
+    const at = (thisComputer: object, entries: object[] = []) =>
+      locationHarnessAddress({ ...oauth, resources: entries, thisComputer: { state: "off", ...thisComputer } }, "machine", LOCAL);
+    const own = { servedByGateway: true, direct: true };
+    // The loopback address the certificate does not name, with nothing to stand in for it.
+    expect(at({ gatewayUrl: "https://localhost:7600", namesAddress: false })).toEqual({
+      gatewayUrl: "https://localhost:7600",
+      ...own,
+      namesAddress: false,
+    });
+    // One that stands in: this computer's own Tailscale name needs nothing more here, the
+    // gateway's own Tailscale device does.
+    const TAILNET = "https://studio.example-net.ts.net:7600";
+    const entry = { resource: `${TAILNET}/mcp`, ...own, publiclyTrusted: true, namesAddress: true, pairsOnTailnetOnly: true };
+    expect(at({ gatewayUrl: TAILNET }, [{ ...entry, tailscaleHost: "private" }])).toEqual({ gatewayUrl: TAILNET, ...own });
+    expect(at({ gatewayUrl: TAILNET }, [entry])).toEqual({ gatewayUrl: TAILNET, ...own, pairsOnTailnetOnly: true });
   });
 });

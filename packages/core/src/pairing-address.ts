@@ -22,6 +22,10 @@ import type { DeviceKind } from "@omnesis/types";
  * - Android has no equivalent policy: a pinned fingerprint is accepted at
  *   any address the phone can reach.
  *
+ * A device that is paired by a command (a CLI, a collector, an agent) trusts
+ * the gateway's own certificate only when the command carries its fingerprint,
+ * and only at an address the certificate names (`PairingCertificatePin`).
+ *
  * Every client that offers a pairing address (portal, CLI) and the gateway's
  * QR encoder read this one classifier, so what is offered and what is
  * refused cannot drift apart.
@@ -54,7 +58,21 @@ export type PairingAddressVerdict =
       reason: string;
     };
 
-/** One address a phone could pair with, judged for that phone. */
+/**
+ * What a command needs to trust the gateway's own certificate at an address,
+ * which no public authority vouches for there.
+ */
+export interface PairingCertificatePin {
+  /** For `--trust-fingerprint`: `sha256:` and the certificate's fingerprint in hex. */
+  fingerprint: string;
+  /**
+   * For `curl --pinnedpubkey`: `sha256//` and the certificate's public key
+   * hash in base64. Absent when the gateway does not know it.
+   */
+  publicKey?: string;
+}
+
+/** One address a device could pair with, judged for that device. */
 export type PairingAddressOption = {
   gatewayUrl: string;
   host: string;
@@ -66,6 +84,11 @@ export type PairingAddressOption = {
    * or draws that address differently reads this rather than the host.
    */
   kind?: "relay";
+  /**
+   * On a code redeemed by a command, at an address that presents the gateway's
+   * own certificate; absent where a public authority vouches for it.
+   */
+  certificatePin?: PairingCertificatePin;
 } & PairingAddressVerdict;
 
 /**
@@ -102,6 +125,13 @@ export interface PairingAddressContext {
    * refused Tailscale address can point at it; null when there is none.
    */
   trustedTailnetHost?: string | null;
+  /** Whether `trustedTailnetHost` also answers the Internet, through Tailscale Funnel. */
+  trustedTailnetHostOnInternet?: boolean;
+  /**
+   * Whether the gateway answers the Internet at this Tailscale origin, so a
+   * device reaches it with or without Tailscale. Absent means it never does.
+   */
+  tailnetOriginOnInternet?: (origin: string) => boolean;
   /**
    * The day (already formatted for display) a pinned pairing stops working
    * because the gateway replaces its certificate, or null when pinned
@@ -138,6 +168,9 @@ export function judgePairingAddress(
   const hostClass = classifyPairingHost(host);
   const trusted = publiclyCertifiable(hostClass) && context.isSystemTrusted(url.origin, host);
   const pinnedUntil = trusted ? null : (context.pinnedUntil ?? null);
+  const instead = context.trustedTailnetHostOnInternet
+    ? "which works from anywhere"
+    : "which works at home and away while Tailscale is connected on the phone";
   const usable = (reach: PairingAddressReach, changingAddress = false): PairingAddressVerdict => {
     const repairs = [
       ...(changingAddress ? ["if the router gives the gateway a new address"] : []),
@@ -168,7 +201,7 @@ export function judgePairingAddress(
         return {
           usable: false,
           reason: context.trustedTailnetHost
-            ? `iPhones can't use the gateway's Tailscale IP address. Use its Tailscale name, ${context.trustedTailnetHost}, which works at home and away while Tailscale is connected on the phone.`
+            ? `iPhones can't use the gateway's Tailscale IP address. Use its Tailscale name, ${context.trustedTailnetHost}, ${instead}.`
             : "iPhones refuse the gateway's own certificate at a Tailscale IP address. Give the gateway a Tailscale certificate and use its Tailscale name instead.",
         };
       }
@@ -178,8 +211,16 @@ export function judgePairingAddress(
         return {
           usable: false,
           reason: context.trustedTailnetHost
-            ? `iPhones refuse the gateway's own certificate at this address. Use ${context.trustedTailnetHost} instead, which works at home and away while Tailscale is connected on the phone.`
+            ? `iPhones refuse the gateway's own certificate at this address. Use ${context.trustedTailnetHost} instead, ${instead}.`
             : "iPhones accept this Tailscale name only once the gateway has a Tailscale certificate for it.",
+        };
+      }
+      if (context.tailnetOriginOnInternet?.(url.origin)) {
+        return {
+          usable: true,
+          reach: "anywhere",
+          systemTrust: trusted,
+          summary: `Works from anywhere, with or without Tailscale on ${deviceNoun(context.platform)}.`,
         };
       }
       return usable("tailnet");
@@ -209,15 +250,21 @@ function publiclyCertifiable(hostClass: PairingHostClass): boolean {
   );
 }
 
+function deviceNoun(platform: PairingPlatform | null): string {
+  return platform === null ? "the device" : "the phone";
+}
+
 function summaryFor(
   reach: PairingAddressReach,
   host: string,
   platform: PairingPlatform | null,
 ): string {
-  const device = platform === null ? "the device" : "the phone";
+  const device = deviceNoun(platform);
   switch (reach) {
     case "this-computer":
-      return "Works only for a simulator running on the gateway computer itself.";
+      return platform === null
+        ? "Works only on the computer this gateway runs on."
+        : "Works only for a simulator running on the gateway computer itself.";
     case "local-network":
       return `Works only while ${device} is on the same network as the gateway, such as your home Wi-Fi.`;
     case "tailnet":

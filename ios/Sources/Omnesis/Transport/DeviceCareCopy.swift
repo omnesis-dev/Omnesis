@@ -332,11 +332,8 @@ enum DeviceCareCopy {
         String(localized: "On a computer without Omnesis, this installs it and starts collecting there. Enter the code when it asks:")
     }
 
-    static func pairCollectorFingerprint(_ flag: String) -> String {
-        String(localized: """
-        To check the gateway instead of trusting it on sight, add \(flag) with its certificate fingerprint. \
-        The gateway printed the whole line when it was installed.
-        """)
+    static func pairPin(_ flag: String) -> String {
+        String(localized: "\(flag) carries this gateway's certificate fingerprint, so the command connects only to this gateway.")
     }
 
     static var pairCollectorCli: String {

@@ -88,17 +88,38 @@ function ScopeChip({ scope }) {
   return html`<span class=${`devices-scope ${scopeColorClass(scope)}`}>${scope}</span>`;
 }
 
-export function agentConnectCommands(gatewayUrl, code) {
+/**
+ * The flag that makes a command check it reached this gateway, at an address
+ * where the gateway serves a certificate of its own; empty elsewhere.
+ */
+function trustFlag(pin) {
+  return pin ? ` --trust-fingerprint ${pin.fingerprint}` : "";
+}
+
+export function agentConnectCommands(gatewayUrl, code, pin = undefined) {
   return [
     {
       label: "OpenClaw",
-      command: `omnesis connect openclaw --gateway-url ${gatewayUrl} --code ${code}`,
+      command: `omnesis connect openclaw --gateway-url ${gatewayUrl} --code ${code}${trustFlag(pin)}`,
     },
     {
       label: "Hermes",
-      command: `omnesis connect hermes --gateway-url ${gatewayUrl} --code ${code}`,
+      command: `omnesis connect hermes --gateway-url ${gatewayUrl} --code ${code}${trustFlag(pin)}`,
     },
   ];
+}
+
+/**
+ * The request that redeems a code without the CLI. Where the gateway serves a
+ * certificate of its own, curl is held to its public key instead of an
+ * authority; without knowing that key there is no safe command, so null.
+ */
+function redeemByCurl(gatewayUrl, body, pin) {
+  if (pin && !pin.publicKey) return null;
+  const trust = pin ? ` --insecure --pinnedpubkey '${pin.publicKey}'` : "";
+  return `curl${trust} -X POST ${gatewayUrl}/devices/pair \\
+  -H 'Content-Type: application/json' \\
+  -d '${JSON.stringify(body)}'`;
 }
 
 /** Explain the exact authority a device revoke removes without exposing ids. */
@@ -183,29 +204,33 @@ function isLoopbackOrigin(origin) {
   return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || hostname.startsWith("127.");
 }
 
+const NO_OFFER = Object.freeze({ ready: true, usable: [], refused: [], recommendedUrl: null });
+
 /**
  * The addresses the gateway offers the device behind a code, for a code that
- * is typed or pasted rather than scanned: `{ ready, usable, recommendedUrl }`.
- * Not `ready` until the gateway answers; an answer that fails is ready with
- * no address, and the caller falls back to the portal's own.
+ * is typed or pasted rather than scanned: `{ ready, usable, refused,
+ * recommendedUrl }`. Not `ready` until the gateway answers; an answer that
+ * fails is ready with no address at all, and the caller falls back to the
+ * portal's own.
  */
 function useOfferedAddresses(pairingCode, wanted) {
-  const [offered, setOffered] = useState({ ready: !wanted, usable: [], recommendedUrl: null });
+  const [offered, setOffered] = useState({ ...NO_OFFER, ready: !wanted });
   useEffect(() => {
     if (!wanted) return undefined;
     let cancelled = false;
-    setOffered({ ready: false, usable: [], recommendedUrl: null });
+    setOffered({ ...NO_OFFER, ready: false });
     getPairAddresses({ pairingCode })
       .then((plan) => {
         if (cancelled) return;
         setOffered({
           ready: true,
           usable: plan.addresses.filter((a) => a.usable),
+          refused: plan.addresses.filter((a) => !a.usable),
           recommendedUrl: plan.recommendedUrl,
         });
       })
       .catch(() => {
-        if (!cancelled) setOffered({ ready: true, usable: [], recommendedUrl: null });
+        if (!cancelled) setOffered(NO_OFFER);
       });
     return () => {
       cancelled = true;
@@ -354,7 +379,7 @@ function PhonePairQr({ pairingCode, kind }) {
         <p class="devices-phone-error" role="alert">
           ${t("access.devices.qr.noUsableAddresses", { phone })}
         </p>
-        <${RefusedAddresses} refused=${refused} phone=${phone} />
+        <${RefusedAddresses} refused=${refused} title=${t("access.devices.qr.refusedTitle", { phone })} />
         ${plan.awayFromHome && html`<${AwayFromHomeHint} hint=${plan.awayFromHome} platform=${plan.platform} phone=${phone} />`}
       </div>
     `;
@@ -405,7 +430,7 @@ function PhonePairQr({ pairingCode, kind }) {
               `)}
             </fieldset>
           `}
-          <${RefusedAddresses} refused=${refused} phone=${phone} />
+          <${RefusedAddresses} refused=${refused} title=${t("access.devices.qr.refusedTitle", { phone })} />
         </details>
       `}
       ${payload && html`
@@ -426,12 +451,12 @@ function PhonePairQr({ pairingCode, kind }) {
   `;
 }
 
-/** The addresses the gateway will not put in this phone's QR code, with why. */
-function RefusedAddresses({ refused, phone }) {
+/** The addresses the gateway will not give this device, with why. */
+function RefusedAddresses({ refused, title }) {
   if (refused.length === 0) return null;
   return html`
     <div class="devices-phone-refused">
-      <p class="devices-phone-refused-title">${t("access.devices.qr.refusedTitle", { phone })}</p>
+      <p class="devices-phone-refused-title">${title}</p>
       <ul>
         ${refused.map((option) => html`
           <li key=${option.gatewayUrl}>
@@ -1056,12 +1081,9 @@ export function BrowserCertificateNotice({ verdict }) {
  */
 export function PairInstructions({ pairResult }) {
   const code = pairResult.pairingCode;
-  // The address the portal is open at works for other computers too, except
-  // where it names this one. An agent's host may be on another network than
-  // this browser, so its owner picks among all of them.
   const isAgent = pairResult.kind === "agent";
   const asks = !isPhoneKind(pairResult.kind) && pairResult.kind !== "browser";
-  const offered = useOfferedAddresses(code, asks && (isAgent || isLoopbackOrigin(location.origin)));
+  const offered = useOfferedAddresses(code, asks);
   const [chosenUrl, setChosenUrl] = useState(null);
   useEffect(() => setChosenUrl(null), [code]);
 
@@ -1085,24 +1107,37 @@ export function PairInstructions({ pairResult }) {
   if (!offered.ready) {
     return html`<p class="devices-muted" aria-live="polite">${t("access.remote.summary.checking")}</p>`;
   }
-  const origin = chosenUrl ?? offered.recommendedUrl ?? location.origin;
+  // The address this page is open at is known to work on its network, so it
+  // leads where the device can use it, except where it names this computer. An
+  // agent's host may be on another network, so the gateway's choice leads.
+  const here = isAgent || isLoopbackOrigin(location.origin)
+    ? undefined
+    : offered.usable.find((option) => option.gatewayUrl === location.origin);
+  const selected =
+    offered.usable.find((option) => option.gatewayUrl === chosenUrl) ??
+    here ??
+    offered.usable.find((option) => option.gatewayUrl === offered.recommendedUrl);
+  if (!selected && offered.refused.length > 0) {
+    return html`
+      <div class="devices-pair-snippet">
+        <p class="devices-phone-error" role="alert">${t("access.devices.pair.noUsableAddress")}</p>
+        <${RefusedAddresses} refused=${offered.refused} title=${t("access.devices.pair.refusedTitle")} />
+        <a href=${AWAY_FROM_HOME_DOCS_URL} target="_blank" rel="noopener noreferrer">${t("access.devices.away.docsLink")}</a>
+      </div>
+    `;
+  }
+  const origin = selected?.gatewayUrl ?? location.origin;
+  const pin = selected?.certificatePin;
+  const address = selected && html`<${CommandAddress} offered=${offered} selected=${selected} onChoose=${setChosenUrl} isAgent=${isAgent} />`;
+  const pinNote = pin && html`
+    <p class="devices-pair-ext-note">${tRich("access.devices.pair.pinNote", { flag: html`<code>--trust-fingerprint</code>` })}</p>
+  `;
   if (isAgent) {
-    const commands = agentConnectCommands(origin, code);
+    const commands = agentConnectCommands(origin, code, pin);
     return html`
       <div class="devices-pair-snippet">
         <span class="devices-pair-label">${t("access.devices.pair.agentPrompt")}</span>
-        ${offered.usable.length > 1 && html`
-          <div class="devices-host-pick">
-            <label for="devices-agent-address">${t("access.devices.pair.agentAddressLabel")}</label>
-            <select id="devices-agent-address" value=${origin} onChange=${(e) => setChosenUrl(e.target.value)}>
-              ${offered.usable.map((option) => html`
-                <option key=${option.gatewayUrl} value=${option.gatewayUrl}>
-                  ${option.label} · ${option.gatewayUrl}
-                </option>
-              `)}
-            </select>
-          </div>
-        `}
+        ${address}
         <div class="devices-agent-command-list">
           ${commands.map(({ label, command }) => html`
             <div class="devices-agent-command" key=${label}>
@@ -1112,29 +1147,35 @@ export function PairInstructions({ pairResult }) {
           `)}
         </div>
         <p class="devices-pair-ext-note">${t("access.devices.pair.agentNote")}</p>
+        ${pinNote}
       </div>
     `;
   }
   if (pairResult.kind === "collector") {
     return html`
       <div class="devices-pair-snippet">
+        ${address}
         <span class="devices-pair-label">${t("access.devices.pair.collectorFresh")}</span>
-        <${CopyBlock} text=${`curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${origin}`} title=${t("access.devices.pair.copyCommand")} />
-        <p class="devices-pair-ext-note">${tRich("access.devices.pair.collectorFingerprint", { flag: html`<code>--trust-fingerprint</code>` })}</p>
+        <${CopyBlock} text=${`curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${origin}${trustFlag(pin)}`} title=${t("access.devices.pair.copyCommand")} />
+        <p class="devices-pair-ext-note">${t("access.devices.pair.collectorAsks")}</p>
         <span class="devices-pair-label">${t("access.devices.pair.collectorCli")}</span>
-        <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin} --save ~/.config/omnesis/collector-token`} title=${t("access.devices.pair.copyCommand")} />
+        <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin} --save ~/.config/omnesis/collector-token${trustFlag(pin)}`} title=${t("access.devices.pair.copyCommand")} />
+        ${pinNote}
       </div>
     `;
   }
   if (pairResult.kind === "integration") {
+    const curl = redeemByCurl(origin, { pairingCode: code, kind: "integration" }, pin);
     return html`
       <div class="devices-pair-snippet">
+        ${address}
         <span class="devices-pair-label">${t("access.devices.pair.integrationLabel")}</span>
-        <${CopyBlock} text=${`omnesis devices redeem ${code} --gateway-url ${origin} --save ~/.config/omnesis/integration.token`} title=${t("access.devices.pair.copyCommand")} />
-        <p class="devices-pair-ext-note">${t("access.devices.pair.integrationNoCli")}</p>
-        <${CopyBlock} text=${`curl -X POST ${origin}/devices/pair \\
-  -H 'Content-Type: application/json' \\
-  -d '{"pairingCode":"${code}","kind":"integration"}'`} title=${t("access.devices.pair.copyCommand")} />
+        <${CopyBlock} text=${`omnesis devices redeem ${code} --gateway-url ${origin} --save ~/.config/omnesis/integration.token${trustFlag(pin)}`} title=${t("access.devices.pair.copyCommand")} />
+        ${pinNote}
+        ${curl && html`
+          <p class="devices-pair-ext-note">${t("access.devices.pair.integrationNoCli")}</p>
+          <${CopyBlock} text=${curl} title=${t("access.devices.pair.copyCommand")} />
+        `}
         <p class="devices-pair-ext-note">${pairResult.accessLevelName
           ? pairResult.repair
             ? t("access.devices.pair.integrationRepairLevel", { name: pairResult.accessLevelName })
@@ -1150,6 +1191,7 @@ export function PairInstructions({ pairResult }) {
     // portal login can't use.
     return html`
       <div class="devices-pair-snippet">
+        ${address}
         <span class="devices-pair-label">${t("access.devices.pair.portalPrompt")}</span>
         <ul class="devices-pair-ext-steps">
           <li>${t("access.devices.pair.portalUrlLabel")} <${CopyValue} text=${origin} title=${t("access.devices.pair.copyPortalUrl")} /></li>
@@ -1158,14 +1200,51 @@ export function PairInstructions({ pairResult }) {
       </div>
     `;
   }
+  const curl = redeemByCurl(origin, { pairingCode: code }, pin);
   return html`
     <div class="devices-pair-snippet">
+      ${address}
       <span class="devices-pair-label">${t("access.devices.pair.cliPrompt")}</span>
-      <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin}`} title=${t("access.devices.pair.copyCommand")} />
-      <p class="devices-pair-ext-note">${t("access.devices.pair.cliNoCli")}</p>
-      <${CopyBlock} text=${`curl -X POST ${origin}/devices/pair \\
-  -H 'Content-Type: application/json' \\
-  -d '{"pairingCode":"${code}"}'`} title=${t("access.devices.pair.copyCommand")} />
+      <${CopyBlock} text=${`omnesis pair ${code} --gateway-url ${origin}${trustFlag(pin)}`} title=${t("access.devices.pair.copyCommand")} />
+      ${pinNote}
+      ${curl && html`
+        <p class="devices-pair-ext-note">${t("access.devices.pair.cliNoCli")}</p>
+        <${CopyBlock} text=${curl} title=${t("access.devices.pair.copyCommand")} />
+      `}
+    </div>
+  `;
+}
+
+/**
+ * The address the instructions below it are for: a choice where the device can
+ * use more than one, where the chosen one works, and why any other address is
+ * not offered.
+ */
+function CommandAddress({ offered, selected, onChoose, isAgent }) {
+  return html`
+    <div class="devices-command-address">
+      ${offered.usable.length > 1 && html`
+        <div class="devices-host-pick">
+          <label for="devices-command-address">${t(isAgent ? "access.devices.pair.agentAddressLabel" : "access.devices.pair.addressLabel")}</label>
+          <select id="devices-command-address" value=${selected.gatewayUrl} onChange=${(e) => onChoose(e.target.value)}>
+            ${offered.usable.map((option) => html`
+              <option key=${option.gatewayUrl} value=${option.gatewayUrl}>
+                ${option.label} · ${option.gatewayUrl}
+              </option>
+            `)}
+          </select>
+        </div>
+      `}
+      <div class="devices-phone-reach" data-reach=${selected.reach}>
+        <span class="devices-phone-reach-dot" aria-hidden="true"></span>
+        <p class="devices-phone-reach-summary">${selected.summary}</p>
+      </div>
+      ${offered.refused.length > 0 && html`
+        <details class="devices-phone-alternatives">
+          <summary>${t("access.devices.qr.whyNotOffered")}</summary>
+          <${RefusedAddresses} refused=${offered.refused} title=${t("access.devices.pair.refusedTitle")} />
+        </details>
+      `}
     </div>
   `;
 }

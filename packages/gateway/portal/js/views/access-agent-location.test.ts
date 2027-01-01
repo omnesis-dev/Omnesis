@@ -298,8 +298,12 @@ describe("where the agent runs", () => {
       expect(notice.textContent).toContain("Claude Code can't connect over your home network.");
       expect(notice.textContent).not.toContain("On this computer");
       expect(notice.querySelectorAll("button")).toHaveLength(0);
-      expect(notice.textContent).toContain("give the gateway an mkcert certificate");
+      expect(notice.textContent).toContain("Give the gateway an mkcert certificate");
       expect(notice.textContent).toContain("Otherwise reach this gateway from away");
+      // With no other way to name, the one left is not an "otherwise".
+      const antigravity = (await select("antigravity")).querySelector(".access-agent-public")!;
+      expect(antigravity.textContent).toContain("Reach this gateway from away");
+      expect(antigravity.textContent).not.toContain("Otherwise");
     });
 
     test("Codex is not offered a trust step for another computer: said plainly, with what works instead", async () => {

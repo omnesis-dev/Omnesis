@@ -26,6 +26,7 @@ import { commitPrivacyPolicy } from "../../privacy/policy-history.js";
 import { AccessAuthorizationNotifier } from "../../access/authorization-notifier.js";
 import { PushBroadcaster } from "../../push/broadcast.js";
 import {
+  type PresentedCertificate,
   createServedByGatewayCheck,
   type CertificateProbe,
 } from "../../access/served-by-gateway.js";
@@ -227,6 +228,7 @@ describe("MCP OAuth access routes", () => {
         answersAt,
         settle: async () => {},
         hostReach: () => null,
+        pairsOnTailnetOnly: () => false,
         homeResource: () => false,
         homeNetwork: () => Promise.resolve(null),
       },
@@ -255,6 +257,7 @@ describe("MCP OAuth access routes", () => {
         answersAt,
         settle: async () => {},
         hostReach: () => null,
+        pairsOnTailnetOnly: () => false,
         homeResource: () => false,
         homeNetwork: () => Promise.resolve(null),
       },
@@ -271,9 +274,17 @@ describe("MCP OAuth access routes", () => {
 
   test("tells the portal which MCP resources present the gateway's own certificate", async () => {
     const fingerprint = "ab".repeat(32);
-    const presented: Record<string, { fingerprint: string; publiclyTrusted: boolean } | null> = {
-      [`${ORIGIN}/mcp`]: { fingerprint: "cd".repeat(32), publiclyTrusted: true },
-      "https://gateway.example.org:7600/mcp": { fingerprint, publiclyTrusted: false },
+    const presented: Record<string, PresentedCertificate | null> = {
+      [`${ORIGIN}/mcp`]: {
+        fingerprint: "cd".repeat(32),
+        publiclyTrusted: true,
+        namesAddress: true,
+      },
+      "https://gateway.example.org:7600/mcp": {
+        fingerprint,
+        publiclyTrusted: false,
+        namesAddress: false,
+      },
       "https://tailnet.example.net:7600/mcp": null,
     };
     const withAliases = createTestApp({
@@ -291,12 +302,19 @@ describe("MCP OAuth access routes", () => {
     expect((await overview.json()).oauth).toEqual({
       resource: RESOURCE,
       resources: [
-        { resource: RESOURCE, servedByGateway: false, direct: false, publiclyTrusted: true },
+        {
+          resource: RESOURCE,
+          servedByGateway: false,
+          direct: false,
+          publiclyTrusted: true,
+          namesAddress: true,
+        },
         {
           resource: "https://gateway.example.org:7600/mcp",
           servedByGateway: true,
           direct: true,
           publiclyTrusted: false,
+          namesAddress: false,
         },
         {
           resource: "https://tailnet.example.net:7600/mcp",
@@ -317,18 +335,25 @@ describe("MCP OAuth access routes", () => {
       mcpResourceUrls: ["https://gateway.example.org:7600/mcp"],
       tlsFingerprintSha256: () => fingerprint,
       listenPort: 7600,
-      probeCertificate: async () => ({ fingerprint, publiclyTrusted: true }),
+      probeCertificate: async () => ({ fingerprint, publiclyTrusted: true, namesAddress: true }),
     });
     const funnelOverview = await behindFunnel.request(`${ORIGIN}/admin/access`, {
       headers: { "X-Test-Portal": "yes" },
     });
     expect((await funnelOverview.json()).oauth.resources).toEqual([
-      { resource: RESOURCE, servedByGateway: true, direct: false, publiclyTrusted: true },
+      {
+        resource: RESOURCE,
+        servedByGateway: true,
+        direct: false,
+        publiclyTrusted: true,
+        namesAddress: true,
+      },
       {
         resource: "https://gateway.example.org:7600/mcp",
         servedByGateway: true,
         direct: true,
         publiclyTrusted: true,
+        namesAddress: true,
       },
     ]);
 
@@ -2662,6 +2687,7 @@ describe("agents on this computer and on the home network", () => {
     answersAt: () => true,
     settle: async () => {},
     hostReach: () => null,
+    pairsOnTailnetOnly: () => false,
     homeResource: () => allowed,
     homeNetwork: () => Promise.resolve({ allowed, origins: [HOME, "https://192.168.0.20:7600"] }),
   });
@@ -2701,7 +2727,7 @@ describe("agents on this computer and on the home network", () => {
         listenPort: 7600,
         probeCertificate: async (resource) =>
           resource.toString() === `${HOME}/mcp`
-            ? { fingerprint: "ab".repeat(32), publiclyTrusted: false }
+            ? { fingerprint: "ab".repeat(32), publiclyTrusted: false, namesAddress: true }
             : null,
       });
       const { oauth } = await (await testApp.request(`${ORIGIN}/admin/access`, portal)).json();
@@ -2709,7 +2735,13 @@ describe("agents on this computer and on the home network", () => {
         allowed,
         resources: [
           // The probe found the gateway's own self-signed certificate on its .local name.
-          { resource: `${HOME}/mcp`, servedByGateway: true, direct: true, publiclyTrusted: false },
+          {
+            resource: `${HOME}/mcp`,
+            servedByGateway: true,
+            direct: true,
+            publiclyTrusted: false,
+            namesAddress: true,
+          },
           {
             resource: "https://192.168.0.20:7600/mcp",
             servedByGateway: false,

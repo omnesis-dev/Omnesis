@@ -2,9 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, it } from "vitest";
-import { hostNetworkFromText, type HostNetwork, type NetworkIdentity } from "@omnesis/core";
+import {
+  hostNetworkFromText,
+  type HostNetwork,
+  type NetworkIdentity,
+  type PairingAddressPlan,
+} from "@omnesis/core";
 import { GatewayNetwork } from "../../remote-access/gateway-network.js";
 import { PairingQrService, type RelayPairingAddress } from "./PairingQrService.js";
+import type { ServedResource } from "../../access/served-by-gateway.js";
 import type { TailnetAddress } from "../../remote-access/gateway-addresses.js";
 import type { DeviceKind } from "@omnesis/types";
 
@@ -30,6 +36,7 @@ function qr(
     publiclyTrustedHosts?: string[];
     listenPort?: number;
     advertisedLocalName?: string | null;
+    listenAddress?: string;
     certificateRenewsAt?: Date | null;
     hostNames?: string[];
     inContainer?: boolean;
@@ -41,6 +48,10 @@ function qr(
     tailnetAddress?: () => TailnetAddress | null;
     preferRelay?: () => boolean;
     serveOrigin?: () => Promise<string | null>;
+    /** Funnel opens the served address, with the device API, to the Internet. */
+    serveOnInternet?: boolean;
+    /** What a client meets at each address; one left out did not answer. */
+    met?: Record<string, ServedResource>;
   } = {},
 ): PairingQrService {
   const { relayAddress, tailnetAddress, serveOrigin } = extra;
@@ -50,13 +61,18 @@ function qr(
         discoverIdentities: async () => extra.identities ?? IDENTITIES,
         listenPort: extra.listenPort,
         advertisedLocalName: () => extra.advertisedLocalName ?? null,
+        listenAddress: extra.listenAddress,
         hostNames: extra.hostNames ? () => extra.hostNames! : undefined,
         inContainer: extra.inContainer,
         hostNetwork: () => extra.hostNetwork ?? null,
       }),
       relay: relayAddress ?? (async () => null),
       tailnet: tailnetAddress ?? (() => null),
-      published: serveOrigin ?? (async () => null),
+      published: async () => {
+        const origin = (await serveOrigin?.()) ?? null;
+        return origin ? { origin, internet: extra.serveOnInternet ?? false } : null;
+      },
+      presented: async () => new Map(Object.entries(extra.met ?? {})),
       declared: () =>
         typeof systemTrustOrigins === "function"
           ? systemTrustOrigins()
@@ -1312,6 +1328,86 @@ describe("the gateway's own tailnet device", () => {
   });
 });
 
+describe("a gateway that listens on its own computer alone", () => {
+  const listening = { listenPort: 7600, listenAddress: "127.0.0.1" };
+  const input = { pairingCode: "ABCDEF0123", requestHost: "localhost", requestPort: "7600" };
+  const fingerprint = "a".repeat(64);
+  const local = "https://localhost:7600";
+  const usable = (plan: PairingAddressPlan) =>
+    plan.addresses.filter((a) => a.usable).map((a) => a.gatewayUrl);
+  const extra = { ...listening, advertisedLocalName: "omnesis.local", hostNames: ["192.168.1.30"] };
+
+  it.each(["ios", "android"] as const)(
+    "gives %s no code: nothing answers at its home or Tailscale addresses, and Tailscale would not help",
+    async (kind) => {
+      const plan = await qr(fingerprint, [], kind, extra).pairingAddresses(input);
+      expect(usable(plan)).toEqual([]);
+      expect(plan.recommendedUrl).toBeNull();
+      expect(plan.awayFromHome).toBeNull();
+      const hosts = plan.addresses.map((a) => a.host);
+      expect(hosts).toEqual(
+        expect.arrayContaining(["192.168.1.20", "192.168.1.30", "omnesis.local"]),
+      );
+      for (const address of plan.addresses) {
+        expect(address).toMatchObject({ reason: expect.stringContaining("OMNESIS_BIND") });
+      }
+    },
+  );
+
+  it.each(["cli", "collector", "integration", "portal", "agent"] as const)(
+    "offers a %s the gateway's own computer, the one place it can be used",
+    async (kind) => {
+      const plan = await qr(fingerprint, [], kind, extra).pairingAddresses({
+        ...input,
+        ...(kind === "agent" ? { agentOrigins: new Set([local]) } : {}),
+      });
+      expect(usable(plan)).toEqual([local]);
+      expect(plan.recommendedUrl).toBe(local);
+    },
+  );
+
+  it("offers the address its reverse proxy serves, and nothing beside it to a phone", async () => {
+    const proxied = "https://omnesis.example.com";
+    const plan = await qr(fingerprint, [proxied], "android", extra).pairingAddresses(input);
+    expect(usable(plan)).toEqual([proxied]);
+  });
+
+  it("offers what Tailscale forwards from that computer", async () => {
+    const serve = "https://studio.tail-example.ts.net";
+    const plan = await qr(fingerprint, [], "ios", {
+      ...extra,
+      serveOrigin: async () => serve,
+    }).pairingAddresses(input);
+    expect(usable(plan)).toEqual([serve]);
+  });
+
+  it("offers an undeclared proxy's address its owner has open, but not a claimed home address", async () => {
+    const at = async (requestHost: string, requestPort: string) =>
+      usable(
+        await qr(fingerprint, [], "android", extra).pairingAddresses({
+          ...input,
+          requestHost,
+          requestPort,
+        }),
+      );
+    expect(await at("proxy.example.com", "443")).toEqual(["https://proxy.example.com"]);
+    expect(await at("192.168.1.20", "7600")).toEqual([]);
+  });
+
+  it("listening on one home address, a phone is offered that one and its .local name", async () => {
+    const plan = await qr(fingerprint, [], "android", {
+      ...extra,
+      listenAddress: "192.168.1.20",
+    }).pairingAddresses(input);
+    expect(usable(plan)).toEqual(["https://192.168.1.20:7600", "https://omnesis.local:7600"]);
+    const agent = await qr(fingerprint, [], "agent", {
+      ...extra,
+      listenAddress: "192.168.1.20",
+    }).pairingAddresses(input);
+    expect(usable(agent)).not.toContain(local);
+  });
+});
+
 describe("the address Tailscale publishes from the gateway's computer", () => {
   const name = "studio.tail-example.ts.net";
   const serve = `https://${name}:8443`;
@@ -1459,23 +1555,40 @@ describe("the address Tailscale publishes from the gateway's computer", () => {
         const request = { ...input, requestHost };
         const plan = await pairing.pairingAddresses({ ...request, browser: refusing });
         const [best] = await pairing.browserTrustedOrigins(request, refusing);
-        expect(plan.recommendedUrl).toBe(best);
+        expect(plan.recommendedUrl).toBe(best?.origin);
       }
     });
 
     it("is offered the Omnesis address, which an address already in use still precedes", async () => {
       const pairing = service("browser", { relayAddress: async () => relay });
-      expect(await pairing.browserTrustedOrigins(input, refusing)).toContain(relay.origin);
+      expect(await pairing.browserTrustedOrigins(input, refusing)).toContainEqual({
+        origin: relay.origin,
+        reach: "anywhere",
+      });
       const atRelay = { requestHost: new URL(relay.origin).hostname, requestPort: "443" };
-      expect((await pairing.browserTrustedOrigins(atRelay, refusing))[0]).toBe(relay.origin);
+      expect((await pairing.browserTrustedOrigins(atRelay, refusing))[0]?.origin).toBe(
+        relay.origin,
+      );
     });
 
     it("is sent first to the trusted address its owner has open", async () => {
       const pairing = service("browser", {}, [declared]);
       const atServe = { requestHost: name, requestPort: "8443" };
       const atDeclared = { requestHost: new URL(declared).hostname, requestPort: "443" };
-      expect((await pairing.browserTrustedOrigins(atServe, refusing))[0]).toBe(serve);
-      expect((await pairing.browserTrustedOrigins(atDeclared, refusing))[0]).toBe(declared);
+      expect((await pairing.browserTrustedOrigins(atServe, refusing))[0]?.origin).toBe(serve);
+      expect((await pairing.browserTrustedOrigins(atDeclared, refusing))[0]?.origin).toBe(declared);
+    });
+
+    it("says a Tailscale address opens anywhere only while Funnel publishes it", async () => {
+      const at = async (internet: boolean) =>
+        (
+          await service("browser", { serveOnInternet: internet }).browserTrustedOrigins(
+            input,
+            refusing,
+          )
+        ).find(({ origin }) => origin === serve)?.reach;
+      expect(await at(true)).toBe("anywhere");
+      expect(await at(false)).toBe("tailnet");
     });
 
     it("is told why each other address fails: the container's own, or the certificate", async () => {
@@ -1494,9 +1607,286 @@ describe("the address Tailscale publishes from the gateway's computer", () => {
 
     it("is not sent to a declared address that presents the gateway's own certificate", async () => {
       const pairing = service("browser", { serveOrigin: async () => null }, [declared]);
-      expect(await pairing.browserTrustedOrigins(input, refusing)).toEqual([declared]);
+      expect(await pairing.browserTrustedOrigins(input, refusing)).toEqual([
+        { origin: declared, reach: "anywhere" },
+      ]);
       const met = { ownRefused: true, misdeclared: new Set([declared]) };
       expect(await pairing.browserTrustedOrigins(input, met)).toEqual([]);
+    });
+  });
+});
+
+describe("Tailscale's address opened to the Internet through Funnel", () => {
+  const name = "studio.tail-example.ts.net";
+  const serve = `https://${name}`;
+  const own = `https://${name}:7600`;
+  const input = { pairingCode: "ABCDEF0123", requestHost: "localhost", requestPort: "7600" };
+  const service = (kind: DeviceKind, serveOnInternet = true, declared: string[] = [own]) =>
+    qr("ab12cd34".repeat(8), declared, kind, {
+      listenPort: 7600,
+      serveOrigin: async () => serve,
+      serveOnInternet,
+    });
+
+  it.each([
+    ["ios", "phone"],
+    ["android", "phone"],
+    ["cli", "device"],
+  ] as const)("works for %s from anywhere, without Tailscale", async (kind, noun) => {
+    const plan = await service(kind).pairingAddresses(input);
+    expect(plan.recommendedUrl).toBe(serve);
+    expect(plan.addresses[0]).toMatchObject({
+      gatewayUrl: serve,
+      reach: "anywhere",
+      summary: `Works from anywhere, with or without Tailscale on the ${noun}.`,
+    });
+  });
+
+  it("stands in for the same name at the gateway's own port, even one declared public", async () => {
+    const { addresses } = await service("ios").pairingAddresses(input);
+    expect(addresses.filter((a) => a.host === name).map((a) => a.gatewayUrl)).toEqual([serve]);
+  });
+
+  it("is not taken for public while only the tailnet reaches it", async () => {
+    const { addresses } = await service("ios", false, []).pairingAddresses(input);
+    expect(addresses.find((a) => a.gatewayUrl === serve)).toMatchObject({ reach: "tailnet" });
+  });
+
+  it("sends an iPhone there from the Tailscale IP without asking for Tailscale", async () => {
+    const { addresses } = await service("ios").pairingAddresses(input);
+    expect(addresses.find((a) => a.host === "100.101.102.103")).toMatchObject({
+      usable: false,
+      reason: expect.stringMatching(/Use its Tailscale name, .*, which works from anywhere\.$/u),
+    });
+  });
+
+  it("marks a QR code as on the tailnet only while the tailnet alone reaches it", async () => {
+    for (const internet of [true, false]) {
+      const pairing = service("ios", internet);
+      const encoded = JSON.parse(
+        pairing.encode(
+          { pairingCode: "ABCDEF0123", gatewayUrl: serve, trustMode: "auto" },
+          await pairing.liveAddresses(),
+        ),
+      );
+      expect(encoded.tailnet).toBe(internet ? undefined : true);
+      expect(encoded.tls).toEqual({ mode: "system" });
+    }
+  });
+});
+
+describe("a code a command redeems", () => {
+  const COMMANDS = ["cli", "collector", "integration", "agent"] as const;
+  const fingerprint = "AB12CD34".repeat(8);
+  const spki = "0f".repeat(32);
+  const lan = "https://192.168.1.20:7600";
+  const local = "https://studio-northstar.local:7600";
+  const loopback = "https://localhost:7600";
+  const domain = "https://omnesis.example.com";
+  const input = { pairingCode: "ABCDEF0123", requestHost: "192.168.1.20", requestPort: "7600" };
+  const OWN = { servedByGateway: true, direct: true, publiclyTrusted: false };
+  const TRUSTED = { servedByGateway: false, direct: false, publiclyTrusted: true };
+  const PIN = {
+    fingerprint: `sha256:${fingerprint.toLowerCase()}`,
+    publicKey: `sha256//${Buffer.from(spki, "hex").toString("base64")}`,
+  };
+  const service = (
+    kind: DeviceKind,
+    met: Record<string, ServedResource>,
+    declared: string[] = [],
+    extra: Parameters<typeof qr>[3] = {},
+  ) =>
+    qr(fingerprint, declared, kind, {
+      listenPort: 7600,
+      identities: IDENTITIES.slice(0, 2),
+      advertisedLocalName: "studio-northstar.local",
+      tlsSpkiFingerprint: spki,
+      met,
+      ...extra,
+    });
+
+  it.each(COMMANDS)(
+    "%s is told what to trust where the gateway's own certificate names the address",
+    async (kind) => {
+      const { addresses } = await service(kind, {
+        [lan]: { ...OWN, namesAddress: true },
+        [local]: { ...OWN, namesAddress: true },
+      }).pairingAddresses(input);
+      for (const url of [lan, local]) {
+        const option = addresses.find((a) => a.gatewayUrl === url);
+        expect(option).toMatchObject({ usable: true, certificatePin: PIN });
+      }
+    },
+  );
+
+  it.each(COMMANDS)(
+    "%s is refused the addresses the certificate does not name, the others leading",
+    async (kind) => {
+      const plan = await service(kind, {
+        [lan]: { ...OWN, namesAddress: false },
+        [local]: { ...OWN, namesAddress: true },
+      }).pairingAddresses(input);
+      expect(plan.recommendedUrl).toBe(local);
+      expect(plan.addresses.find((a) => a.gatewayUrl === lan)).toEqual({
+        gatewayUrl: lan,
+        host: "192.168.1.20",
+        label: "Local network",
+        usable: false,
+        reason:
+          "The gateway's certificate doesn't name 192.168.1.20, so Omnesis programs refuse to connect there.",
+      });
+      const usable = plan.addresses.map((a) => a.usable);
+      expect(usable).toEqual([...usable].sort((a, b) => Number(b) - Number(a)));
+    },
+  );
+
+  it("with no address the certificate names recommends none", async () => {
+    const plan = await service("cli", {
+      [lan]: { ...OWN, namesAddress: false },
+      [local]: { ...OWN, namesAddress: false },
+    }).pairingAddresses(input);
+    expect(plan.recommendedUrl).toBeNull();
+    expect(plan.addresses.every((a) => !a.usable)).toBe(true);
+  });
+
+  it("needs nothing where a public authority vouches for the address", async () => {
+    const plan = await service("cli", { [domain]: { ...TRUSTED, namesAddress: true } }, [
+      domain,
+    ]).pairingAddresses(input);
+    expect(plan.recommendedUrl).toBe(domain);
+    expect(plan.addresses[0]).not.toHaveProperty("certificatePin");
+  });
+
+  it("is judged by what the gateway knows where nothing answered it", async () => {
+    const { addresses } = await service("cli", {}, [domain]).pairingAddresses(input);
+    expect(addresses.find((a) => a.gatewayUrl === domain)).not.toHaveProperty("certificatePin");
+    expect(addresses.find((a) => a.gatewayUrl === lan)).toMatchObject({
+      usable: true,
+      certificatePin: PIN,
+    });
+  });
+
+  it("is given no pin the gateway does not know, and no key hash that is not one", async () => {
+    const met = { [lan]: { ...OWN, namesAddress: true } };
+    const pinAt = async (pairing: PairingQrService) => {
+      const { addresses } = await pairing.pairingAddresses(input);
+      const option = addresses.find((a) => a.gatewayUrl === lan);
+      return option?.certificatePin;
+    };
+    expect(await pinAt(qr(undefined, [], "cli", { listenPort: 7600, met }))).toBeUndefined();
+    for (const tlsSpkiFingerprint of [undefined, "not a hash", () => "zz"])
+      expect(await pinAt(service("cli", met, [], { tlsSpkiFingerprint }))).toEqual({
+        fingerprint: PIN.fingerprint,
+      });
+    expect(await pinAt(service("cli", met, [], { tlsSpkiFingerprint: () => spki }))).toEqual(PIN);
+  });
+
+  it("a phone and a browser are told of no pin, whatever the certificate names", async () => {
+    for (const kind of ["ios", "android", "browser", "portal"] as const) {
+      const { addresses } = await service(kind, {
+        [lan]: { ...OWN, namesAddress: false },
+      }).pairingAddresses(input);
+      expect(addresses.find((a) => a.gatewayUrl === lan)?.usable, kind).toBe(true);
+      expect(JSON.stringify(addresses)).not.toContain("certificatePin");
+    }
+  });
+
+  it.each([...COMMANDS, "portal"] as const)(
+    "%s is offered the Omnesis address while it is ready",
+    async (kind) => {
+      const relay = { origin: "https://gw-fictional.relay.example.net", ready: true };
+      const at = async (ready: boolean) =>
+        (
+          await service(kind, {}, [], {
+            relayAddress: async () => ({ ...relay, ready }),
+          }).pairingAddresses(input)
+        ).addresses.find((a) => a.gatewayUrl === relay.origin);
+      expect(await at(true)).toMatchObject({ kind: "relay", usable: true, reach: "anywhere" });
+      expect(await at(false)).toBeUndefined();
+    },
+  );
+
+  describe("for an agent, which signs in to MCP where it pairs", () => {
+    const named = { ...OWN, namesAddress: true };
+    const met = { [lan]: named, [local]: named, [loopback]: named };
+    const agent = (agentOrigins?: string[], over = met, declared: string[] = []) =>
+      service("agent", over, declared).pairingAddresses({
+        ...input,
+        ...(agentOrigins ? { agentOrigins: new Set(agentOrigins) } : {}),
+      });
+
+    it("refuses home addresses until agents there may sign in, leaving this computer's", async () => {
+      const plan = await agent([loopback]);
+      expect(plan.recommendedUrl).toBe(loopback);
+      expect(plan.addresses[0]).toMatchObject({
+        label: "This computer",
+        reach: "this-computer",
+        summary: "Works only on the computer this gateway runs on.",
+        certificatePin: PIN,
+      });
+      for (const url of [lan, local]) {
+        expect(plan.addresses.find((a) => a.gatewayUrl === url)).toMatchObject({
+          usable: false,
+          reason:
+            "Agents on your home network can't sign in yet. Allow them in Settings, Connectivity, MCP server.",
+        });
+      }
+    });
+
+    it("offers home addresses once they may, ahead of this computer's", async () => {
+      const usable = (await agent([lan, local, loopback])).addresses
+        .filter((a) => a.usable)
+        .map((a) => a.gatewayUrl);
+      expect(usable).toHaveLength(3);
+      expect(usable.at(-1)).toBe(loopback);
+    });
+
+    it("refuses an address away from home that MCP does not answer at", async () => {
+      const plan = await agent([loopback], met, [domain]);
+      expect(plan.addresses.find((a) => a.gatewayUrl === domain)).toMatchObject({
+        usable: false,
+        reason: "Agents can't sign in to this gateway at this address.",
+      });
+    });
+
+    it("refuses the Omnesis address while MCP is not served there, and still says which it is", async () => {
+      const origin = "https://gw-fictional.relay.example.net";
+      const { addresses } = await service("agent", met, [], {
+        relayAddress: async () => ({ origin, ready: true }),
+      }).pairingAddresses({ ...input, agentOrigins: new Set([loopback]) });
+      expect(addresses.find((a) => a.gatewayUrl === origin)).toMatchObject({
+        kind: "relay",
+        usable: false,
+        reason: "Agents can't sign in to this gateway at this address.",
+      });
+    });
+
+    it("refuses this computer's address when the certificate does not name it", async () => {
+      const plan = await agent(undefined, { ...met, [loopback]: { ...OWN, namesAddress: false } });
+      expect(plan.addresses.find((a) => a.gatewayUrl === loopback)).toMatchObject({
+        usable: false,
+        reason: expect.stringContaining("doesn't name localhost"),
+      });
+    });
+
+    it("no other device is offered this computer's address, and MCP limits none of them", async () => {
+      for (const kind of ["cli", "collector", "integration"] as const) {
+        const { addresses } = await service(kind, met).pairingAddresses({
+          ...input,
+          agentOrigins: new Set(),
+        });
+        expect(addresses.some((a) => a.gatewayUrl === loopback)).toBe(false);
+        expect(addresses.find((a) => a.gatewayUrl === lan)?.usable).toBe(true);
+      }
+    });
+
+    it("a gateway in a container, whose loopback is not the computer's, does not offer it", async () => {
+      const { addresses } = await service("agent", met, [], {
+        inContainer: true,
+        hostNames: ["192.168.1.20"],
+        identities: [{ address: "172.18.0.2", label: "LAN", kind: "lan", offLan: false }],
+      }).pairingAddresses(input);
+      expect(addresses.some((a) => a.gatewayUrl === loopback)).toBe(false);
     });
   });
 });

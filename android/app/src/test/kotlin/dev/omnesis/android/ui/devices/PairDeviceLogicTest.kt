@@ -7,6 +7,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
+import dev.omnesis.android.transport.dto.PairingCertificatePin
 import dev.omnesis.android.transport.http.GatewayHttp
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -131,6 +132,54 @@ class PairDeviceLogicTest {
         )
     }
 
+    private val pin = PairingCertificatePin("sha256:AA:BB", "sha256//Zm9v")
+
+    @Test
+    fun `at the gateway's own certificate every command carries what it is trusted by`() {
+        val url = "https://192.168.1.20:7600"
+        fun steps(kind: String, pin: PairingCertificatePin?) = pairingSteps(kind, url, "FICTION-2486", pin)
+        assertEquals(
+            listOf(
+                "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url $url --trust-fingerprint sha256:AA:BB",
+                "omnesis pair FICTION-2486 --gateway-url $url --save ~/.config/omnesis/collector-token --trust-fingerprint sha256:AA:BB",
+            ),
+            steps("collector", pin).map { it.copy },
+        )
+        val (cli, curl) = steps("cli", pin).map { it.copy }
+        assertEquals("omnesis pair FICTION-2486 --gateway-url $url --trust-fingerprint sha256:AA:BB", cli)
+        assertTrue(curl, curl.startsWith("curl --insecure --pinnedpubkey 'sha256//Zm9v' -X POST $url/devices/pair \\\n"))
+        assertTrue(agentConnectCommands(url, "FICTION-2486", pin).all { it.endsWith(" --code FICTION-2486 --trust-fingerprint sha256:AA:BB") })
+        val (redeem, http) = integrationRedeemCommands(url, "FICTION-2486", pin)
+        assertTrue(redeem, redeem.endsWith("integration.token --trust-fingerprint sha256:AA:BB"))
+        assertTrue(http!!, http.startsWith("curl --insecure --pinnedpubkey 'sha256//Zm9v' "))
+
+        // What the flag is for is said once, and only where there is one.
+        listOf("cli", "collector").forEach { kind ->
+            assertEquals(listOf(pinNote(pin)), steps(kind, pin).mapNotNull { it.note })
+            assertEquals(emptyList<DeviceText>(), steps(kind, null).mapNotNull { it.note })
+        }
+        // The browser decides for itself about the page it opens.
+        assertEquals(steps("portal", null), steps("portal", pin))
+    }
+
+    @Test
+    fun `without the certificate's public key there is no request to run`() {
+        val unknown = PairingCertificatePin("sha256:AA:BB")
+        assertEquals(listOf("omnesis pair FICTION-2486 --gateway-url https://192.168.1.20:7600 --trust-fingerprint sha256:AA:BB"), pairingSteps("cli", "https://192.168.1.20:7600", "FICTION-2486", unknown).map { it.copy })
+        assertEquals(null, integrationRedeemCommands("https://192.168.1.20:7600", "FICTION-2486", unknown).second)
+    }
+
+    @Test
+    fun `an integration falls back to this phone's address only when the gateway offers no judgement`() {
+        assertTrue(integrationAddressUnknown(null, "not found"))
+        assertTrue(integrationAddressUnknown(PairingAddressPlan(), null))
+        assertFalse("Still asking", integrationAddressUnknown(null, null))
+        assertFalse(integrationAddressUnknown(PairingAddressPlan(null, listOf(lan), lan.gatewayUrl), null))
+        assertFalse("Every address was refused", integrationAddressUnknown(PairingAddressPlan(null, listOf(refused)), null))
+        listOf("cli", "collector", "agent", "integration").forEach { assertTrue(it, redeemedByCommand(it)) }
+        listOf("portal", "browser", "ios", "android", null).forEach { assertFalse("$it", redeemedByCommand(it)) }
+    }
+
     @Test
     fun `a code's time left reads as minutes and seconds until it is used up`() {
         assertEquals("8:59", pairingTimeLeft(539_900, 0))
@@ -139,10 +188,7 @@ class PairDeviceLogicTest {
     }
 
     @Test
-    fun `every kind the owner sets up by hand is told which address to use, and each is named`() {
-        listOf("collector", "cli", "portal", "ios", "android", "agent", "browser").forEach { assertTrue(it, pairingChoosesAddress(it)) }
-        assertFalse(pairingChoosesAddress("integration"))
-        assertFalse(pairingChoosesAddress(null))
+    fun `the row over the other addresses says what is under it`() {
         assertEquals(R.string.pair_alternatives, pairAlternativesTitle(plan))
         assertEquals(R.string.pair_alternatives_refused, pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan, refused), lan.gatewayUrl)))
         assertEquals(null, pairAlternativesTitle(PairingAddressPlan("ios", listOf(lan), lan.gatewayUrl)))
@@ -182,6 +228,5 @@ class PairDeviceLogicTest {
             ),
             agentConnectCommands("https://gateway.example:7600/", "FICTION-2486"),
         )
-        assertFalse(agentConnectCommands(null, "FICTION-2486").joinToString("\n").contains("devices pair"))
     }
 }

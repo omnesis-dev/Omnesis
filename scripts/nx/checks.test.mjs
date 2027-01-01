@@ -164,6 +164,26 @@ describe("Nx change selection", () => {
     );
   });
 
+  test("what decides or words a pairing address selects the suites that pair at it", () => {
+    for (const file of [
+      "packages/collector/src/e2e/pairing-addresses-home.e2e.test.ts",
+      "packages/collector/src/e2e/pairing-address-checks.ts",
+      "packages/collector/src/e2e/fictional-internet.ts",
+      "packages/gateway/src/remote-access/serve-address.ts",
+      "packages/gateway/src/tls-lifecycle/browser-trust.ts",
+      "packages/gateway/src/access/agent-addresses.ts",
+      "packages/gateway/src/http/services/PairingQrService.ts",
+      "packages/gateway/portal/js/views/devices.js",
+      "packages/gateway/portal/js/views/access/client-setup.js",
+      "packages/cli/src/commands/phone-pairing.ts",
+    ])
+      expect(behavioralBundles([file]), file).toContain("pairing-addresses");
+    expect(behavioralBundles(["packages/gateway/portal/js/app.js"])).toEqual(["portal"]);
+    expect(
+      bundleTestArgs("pairing-addresses").filter((file) => file.includes("pairing-addresses-")),
+    ).toHaveLength(4);
+  });
+
   test("approval hook changes select the signed disclosure and callback E2E suite", () => {
     const suite = "packages/collector/src/e2e/approval-hook.e2e.test.ts";
     for (const file of [

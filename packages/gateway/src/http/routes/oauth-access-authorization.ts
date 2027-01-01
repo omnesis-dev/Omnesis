@@ -116,7 +116,7 @@ export function mountOAuthAuthorizationRoutes(
      */
     mcpAddresses?: Pick<
       McpAddresses,
-      "answersAt" | "settle" | "hostReach" | "homeResource" | "homeNetwork"
+      "answersAt" | "settle" | "hostReach" | "pairsOnTailnetOnly" | "homeResource" | "homeNetwork"
     >;
     /** Where the plain-HTTP address for agents on this computer stands. */
     localMcp?: () => LocalMcpState;

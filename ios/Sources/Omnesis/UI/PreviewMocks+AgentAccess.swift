@@ -21,14 +21,15 @@ extension PreviewMocks {
         homeAllowed: Bool = true,
         arrival: Bool = false,
         allowed: Bool = false,
-        oauth: Bool = true
+        oauth: Bool = true,
+        addresses: AccessOAuthAddresses? = nil
     )
         -> AgentConnectModel {
         var overview = accessConnectedAgentsOverview
         // Before any of these agents had signed in.
         var before = accessCanonicalOverview
         if oauth {
-            overview.oauth = agentAddresses(homeAllowed: homeAllowed)
+            overview.oauth = addresses ?? agentAddresses(homeAllowed: homeAllowed)
             before.oauth = overview.oauth
         }
         let model = AgentConnectModel(service: nil)
@@ -75,6 +76,37 @@ extension PreviewMocks {
             ])
         )
     }
+
+    /// Only addresses of the gateway's computer: its Tailscale name, kept to that network, and an IP address there that
+    /// the certificate does not name. The plain address for its own computer could not start.
+    static let agentAddressesOnTailscale = AccessOAuthAddresses(
+        resource: "https://gateway.tail-fictional.ts.net:7600/mcp",
+        loopbackOnly: false,
+        resources: [
+            .init(
+                resource: "https://gateway.tail-fictional.ts.net:7600/mcp",
+                servedByGateway: true,
+                direct: true,
+                publiclyTrusted: true,
+                tailscaleHost: "private",
+                pairsOnTailnetOnly: true
+            ),
+            .init(
+                resource: "https://100.64.0.7:7600/mcp",
+                servedByGateway: true,
+                direct: true,
+                publiclyTrusted: false,
+                namesAddress: false,
+                pairsOnTailnetOnly: true
+            ),
+        ],
+        tlsFingerprintSha256: "4F:1A:2B:3C",
+        certificate: .init(kind: "tailscale", trustFile: nil),
+        thisComputer: .init(state: "port-in-use", port: 7601, gatewayUrl: "https://localhost:7600", namesAddress: false),
+        homeNetwork: .init(allowed: true, resources: [
+            .init(resource: "https://192.0.2.20:7600/mcp", servedByGateway: true, direct: true, publiclyTrusted: false),
+        ])
+    )
 
     static var agentPairing: AgentPairingState {
         var state = AgentPairingState()
@@ -161,6 +193,15 @@ extension PreviewMocks {
         model: PreviewMocks.agentConnectModel(at: .away),
         agentId: "openclaw",
         previewPairing: PreviewMocks.agentPairing
+    ) { _ in }
+        .environment(AppStore.preview())
+}
+
+@available(iOS 17.0, *)
+#Preview("Set up OpenClaw — address not on the certificate") {
+    AgentSetupView(
+        model: PreviewMocks.agentConnectModel(at: .machine, addresses: PreviewMocks.agentAddressesOnTailscale),
+        agentId: "openclaw"
     ) { _ in }
         .environment(AppStore.preview())
 }

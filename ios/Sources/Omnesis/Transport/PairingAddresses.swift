@@ -3,6 +3,19 @@
 
 import Foundation
 
+/// The certificate of its own the gateway serves at an address, for the commands that connect there.
+public struct PairingCertificatePin: Decodable, Equatable, Sendable {
+    /// `sha256:` and the certificate's fingerprint, as `--trust-fingerprint` takes it.
+    public let fingerprint: String
+    /// `sha256//` and the public key's hash, as curl's `--pinnedpubkey` takes it.
+    public let publicKey: String?
+
+    public init(fingerprint: String, publicKey: String? = nil) {
+        self.fingerprint = fingerprint
+        self.publicKey = publicKey
+    }
+}
+
 /// One address a device could pair with, judged by the gateway for that device.
 /// Mirrors `PairingAddressOption` in `@omnesis/core/pairing-address.ts`: every
 /// word shown for an address (`label`, `summary`, `reason`) is the gateway's.
@@ -26,6 +39,8 @@ public struct PairingAddressOption: Decodable, Equatable, Sendable, Identifiable
     public let systemTrust: Bool?
     /// `relay` on the gateway's Omnesis address, absent on every other one.
     public let kind: String?
+    /// Set where a command has to be told which certificate to expect.
+    public let certificatePin: PairingCertificatePin?
 
     public init(
         gatewayUrl: String,
@@ -36,7 +51,8 @@ public struct PairingAddressOption: Decodable, Equatable, Sendable, Identifiable
         summary: String? = nil,
         reach: String? = nil,
         systemTrust: Bool? = nil,
-        kind: String? = nil
+        kind: String? = nil,
+        certificatePin: PairingCertificatePin? = nil
     ) {
         self.gatewayUrl = gatewayUrl
         self.host = host
@@ -47,6 +63,7 @@ public struct PairingAddressOption: Decodable, Equatable, Sendable, Identifiable
         self.reach = reach
         self.systemTrust = systemTrust
         self.kind = kind
+        self.certificatePin = certificatePin
     }
 }
 

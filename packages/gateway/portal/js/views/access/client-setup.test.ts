@@ -23,7 +23,7 @@ import {
 
 interface OAuth {
   resource: string;
-  resources?: Array<{ resource: string; publiclyTrusted?: boolean; servedByGateway: boolean; direct: boolean }>;
+  resources?: Array<{ resource: string; publiclyTrusted?: boolean; servedByGateway: boolean; direct: boolean; namesAddress?: boolean; pairsOnTailnetOnly?: boolean }>;
   tlsFingerprintSha256?: string | null;
   certificate?: { kind: string; trustFile: string | null } | null;
 }
@@ -204,12 +204,12 @@ describe("agentSetups", () => {
       resource: RESOURCE,
       resources: [{ resource: RESOURCE, servedByGateway: true, direct: true, publiclyTrusted: false }],
     };
-    for (const id of ["claude-code", "codex"]) {
+    for (const id of ["claude-code", "codex", "antigravity"]) {
       expect(agent(id, selfSigned)).toMatchObject({ blocked: true, commands: [], note: [] });
       expect(agent(id, selfSigned).needsTrustedCertificate).toMatch(/authority it trusts/u);
     }
     // Pinning the fingerprint is how the managed integrations trust it.
-    for (const id of ["openclaw", "hermes", "antigravity"]) {
+    for (const id of ["openclaw", "hermes"]) {
       expect(agent(id, selfSigned).blocked).toBeUndefined();
     }
     const trusted = {
@@ -268,6 +268,17 @@ describe("agentSetups", () => {
       }
     });
 
+    test("offers no step, for either agent, where the certificate does not name the address", () => {
+      for (const kind of ["mkcert", "self-signed"]) {
+        const oauth = untrusted({ kind, trustFile: OWN_CERT });
+        const unnamed = { ...oauth, resources: [{ ...oauth.resources![0]!, namesAddress: false }] };
+        for (const id of ["claude-code", "codex"]) {
+          expect(agent(id, unnamed), `${id} ${kind}`).toMatchObject({ blocked: true, commands: [] });
+          expect(agent(id, unnamed).trustStep).toBeUndefined();
+        }
+      }
+    });
+
     test("offers no step where the certificate is publicly trusted", () => {
       const oauth = {
         ...untrusted({ kind: "tailscale", trustFile: null }),
@@ -307,6 +318,26 @@ describe("agentSetups", () => {
         }
       }
     });
+  });
+
+  test("blocks the integrations where the certificate does not name the address they pair at", () => {
+    const unnamed = {
+      resource: RESOURCE,
+      resources: [
+        { resource: RESOURCE, servedByGateway: true, direct: true, publiclyTrusted: false, namesAddress: false },
+      ],
+    };
+    for (const id of ["openclaw", "hermes"]) {
+      expect(agent(id, unnamed)).toMatchObject({
+        blocked: true,
+        commands: [],
+        unnamedHost: new URL(RESOURCE).hostname,
+      });
+    }
+    for (const namesAddress of [true, undefined])
+      expect(
+        agent("openclaw", { ...unnamed, resources: [{ ...unnamed.resources[0]!, namesAddress }] }).blocked,
+      ).toBeUndefined();
   });
 
   test("blocks ChatGPT on an address off port 443, which it never dials", () => {
@@ -385,10 +416,46 @@ describe("harnessAddresses", () => {
     ]);
   });
 
+  test("puts an address its certificate does not name last, and carries what matters to pairing", () => {
+    const entry = { servedByGateway: true, direct: true, publiclyTrusted: false };
+    expect(
+      harnessAddresses({
+        resource: RESOURCE,
+        resources: [
+          { ...entry, resource: "https://192.168.1.20:7600/mcp", namesAddress: false },
+          { ...entry, resource: RESOURCE, direct: false, namesAddress: true, pairsOnTailnetOnly: true },
+        ],
+      }),
+    ).toEqual([
+      { gatewayUrl: RESOURCE.replace("/mcp", ""), servedByGateway: true, direct: false, pairsOnTailnetOnly: true },
+      { gatewayUrl: "https://192.168.1.20:7600", servedByGateway: true, direct: true, namesAddress: false },
+    ]);
+  });
+
   test("falls back to the main resource when the gateway lists none", () => {
     expect(harnessAddresses({ resource: RESOURCE })).toEqual([
       { gatewayUrl: "https://gateway.example.org", servedByGateway: false, direct: false },
     ]);
+  });
+});
+
+describe("on this computer, at an address standing in for its own", () => {
+  const needsTailscale = (id: string, resource: string, pairsOnTailnetOnly: boolean) =>
+    (
+      agent(id, { resource }, {
+        location: "machine",
+        harnessAddress: { gatewayUrl: "https://study.tail-example.ts.net", servedByGateway: true, direct: true, pairsOnTailnetOnly },
+      }) as { addressNotice?: unknown }
+    ).addressNotice !== undefined;
+  const STAND_IN = "https://study.tail-example.ts.net/mcp";
+  const PLAIN = "http://localhost:7601/mcp";
+
+  test("only an agent that connects there is told to connect Tailscale", () => {
+    expect(needsTailscale("codex", STAND_IN, true)).toBe(true);
+    expect(needsTailscale("codex", PLAIN, true)).toBe(false);
+    // One that pairs dials the stand-in whichever address MCP is given at.
+    expect(needsTailscale("openclaw", PLAIN, true)).toBe(true);
+    expect(needsTailscale("openclaw", STAND_IN, false)).toBe(false);
   });
 });
 

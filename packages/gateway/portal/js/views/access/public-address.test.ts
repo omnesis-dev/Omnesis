@@ -48,7 +48,7 @@ interface Setup {
 type Oauth = {
   resource: string;
   loopbackOnly?: boolean;
-  resources?: Array<{ resource: string; tailscaleHost?: "private" | "public" }>;
+  resources?: Array<{ resource: string; tailscaleHost?: "private" | "public"; pairsOnTailnetOnly?: boolean }>;
 };
 type Agent = { needsPublicAddress: string; standardPortOnly?: string };
 
@@ -69,9 +69,11 @@ const hostedClientAddress = untypedHostedClientAddress as (
   choices?: Choices,
 ) => Notice;
 const localClientAddress = untypedLocalClientAddress as (
+  agent: { name: string; pairs?: boolean },
   resource: string,
   relay?: Relay,
   choices?: Choices,
+  pairing?: { pairsOnTailnetOnly?: boolean },
 ) => Notice | null;
 const hostedClientsHint = untypedHostedClientsHint as (relay?: Relay, tailscale?: Relay) => Part[] | null;
 const agentSetups = untypedAgentSetups as (oauth: Oauth, options?: { relay?: Relay }) => Setup[];
@@ -412,29 +414,31 @@ describe("hostedClientAddress", () => {
       for (const resource of [TAILNET, OWN, RELAY]) {
         expect(paragraphs(hosted(CLAUDE, resource, relay, TAILNET, [RELAY, OWN])).join(" ")).not.toMatch(/—/u);
       }
-      expect(paragraphs(localClientAddress(RELAY, relay) ?? { usable: true, notice: { warning: false, paragraphs: [] } }).join(" ")).not.toMatch(/—/u);
+      expect(paragraphs(localClientAddress(CODEX, RELAY, relay) ?? { usable: true, notice: { warning: false, paragraphs: [] } }).join(" ")).not.toMatch(/—/u);
       expect(text(hostedClientsHint(relay) ?? [])).not.toMatch(/—/u);
       expect(addressChoices(oauth(TAILNET), relay).options.map((option) => option.text).join(" ")).not.toMatch(/—/u);
     }
   });
 });
 
+const CODEX = { name: "Codex" };
+
 describe("localClientAddress", () => {
   test("an agent on the owner's network has nothing to be told about an address that works", () => {
     for (const resource of [TAILNET, LOCAL, OWN, RELAY]) {
-      expect(localClientAddress(resource)).toBeNull();
-      expect(localClientAddress(resource, READY, addressChoices(oauth(TAILNET, [RELAY, OWN]), READY))).toBeNull();
+      expect(localClientAddress(CODEX, resource)).toBeNull();
+      expect(localClientAddress(CODEX, resource, READY, addressChoices(oauth(TAILNET, [RELAY, OWN]), READY))).toBeNull();
     }
-    expect(localClientAddress(TAILNET, { state: "off", url: RELAY })).toBeNull();
+    expect(localClientAddress(CODEX, TAILNET, { state: "off", url: RELAY })).toBeNull();
   });
 
   test.each(UNAVAILABLE)("an Omnesis address that is %s is no use to it either", (state, _marker, headline, action) => {
     const relay = { state, url: RELAY };
-    const alone = localClientAddress(RELAY, relay, addressChoices(oauth(RELAY, []), relay))!;
+    const alone = localClientAddress(CODEX, RELAY, relay, addressChoices(oauth(RELAY, []), relay))!;
     expect(alone.usable).toBe(false);
     expect(alone.notice.warning).toBe(true);
     expect(paragraphs(alone)).toEqual([`${headline} This address does not answer right now.`, action]);
-    expect(paragraphs(localClientAddress(RELAY, relay, addressChoices(oauth(TAILNET), relay))!)).toEqual([
+    expect(paragraphs(localClientAddress(CODEX, RELAY, relay, addressChoices(oauth(TAILNET), relay))!)).toEqual([
       `${headline} This address does not answer right now.`,
       action,
       "Or pick another address from the list above.",
@@ -586,8 +590,8 @@ describe("the gateway's own Tailscale device", () => {
       "Put its MCP server on the Internet in Settings, MCP server.",
     ]);
     expect(routes(notice)).toEqual(["/portal/settings/mcp"]);
-    // An agent on the owner's own network uses it as it is.
-    expect(localClientAddress(DEVICE, NO_RELAY_FOR_TEST, choices)).toBeNull();
+    // An agent on another computer uses it as it is, once Tailscale is connected there.
+    expect(localClientAddress(CODEX, DEVICE, NO_RELAY_FOR_TEST, choices)).toMatchObject({ usable: true, notice: { warning: false } });
     // A private address beside it names the device's settings instead of publishing advice.
     const lead = hostedClientAddress(CLAUDE, LOCAL, NO_RELAY_FOR_TEST, choices);
     expect(lead.usable).toBe(false);
@@ -699,8 +703,8 @@ describe("this computer's Tailscale address", () => {
     expect(paragraphs(hostedClientAddress(CLAUDE, HOST, NO_RELAY_FOR_TEST, alone))[0]).toBe(
       "This address only answers on your Tailscale network. Claude connects from Anthropic's servers, so it cannot reach this gateway there.",
     );
-    // Agents on the owner's own network use it as it is.
-    expect(localClientAddress(HOST, NO_RELAY_FOR_TEST, choices)).toBeNull();
+    // Agents on another computer use it as it is, once Tailscale is connected there.
+    expect(localClientAddress(CODEX, HOST, NO_RELAY_FOR_TEST, choices)).toMatchObject({ usable: true, notice: { warning: false } });
   });
 
   test("on the Internet, it is public, and hosted agents are told so without advice to publish it", () => {
@@ -768,5 +772,70 @@ describe("a private address beside the device's own", () => {
     );
     expect(answer.usable).toBe(false);
     expect(paragraphs(answer).join(" ")).toContain(expected);
+  });
+});
+
+describe("this computer's Tailscale name at two ports, one of them on the Internet", () => {
+  const PUBLISHED = "https://studio.example-net.ts.net/mcp";
+  const DIRECT = "https://studio.example-net.ts.net:7600/mcp";
+  const overview = (published = PUBLISHED): Oauth & { resources: NonNullable<Oauth["resources"]> } => ({
+    resource: DIRECT,
+    resources: [
+      { resource: DIRECT, tailscaleHost: "private", pairsOnTailnetOnly: true },
+      { resource: published, tailscaleHost: "public" },
+    ],
+  });
+
+  test("the person picks between them, starting at the public one, without the relay or the device", () => {
+    expect(addressChoices(overview())).toMatchObject({ selectable: true, initial: PUBLISHED });
+    expect(addressChoices({ resource: DIRECT, resources: [{ resource: DIRECT }, { resource: OWN }] }).selectable).toBe(false);
+  });
+
+  test("the private one sends a hosted agent to the public one, not to a setting already on", () => {
+    const answer = hostedClientAddress(CLAUDE, DIRECT, undefined, addressChoices(overview()));
+    expect(answer.usable).toBe(false);
+    expect(paragraphs(answer)).toEqual([
+      `This address only answers on your Tailscale network. ${CLAUDE.needsPublicAddress}, so it cannot reach this gateway there.`,
+      "Pick another address from the list above.",
+    ]);
+  });
+
+  test("where no listed address would do, it says how to publish one", () => {
+    // ChatGPT dials port 443 only, and Tailscale publishes this gateway at 8443.
+    const choices = addressChoices(overview("https://studio.example-net.ts.net:8443/mcp"));
+    const answer = hostedClientAddress(CHATGPT, DIRECT, undefined, choices);
+    expect(paragraphs(answer)).toHaveLength(2);
+    expect(paragraphs(answer)[1]).toMatch(/^Publish the gateway with/u);
+  });
+
+  test("a private home address beside them does not offer the setting either", () => {
+    const LAN = "https://192.168.1.20:7600/mcp";
+    const choices = addressChoices({ ...overview(), resources: [...overview().resources, { resource: LAN }] });
+    expect(paragraphs(hostedClientAddress(CLAUDE, LAN, undefined, choices))[1]).toBe(
+      "Pick another address from the list above.",
+    );
+  });
+
+  test("an agent on another computer is told Tailscale is needed there, and may go on", () => {
+    const choices = addressChoices(overview());
+    const at = (resource: string) => localClientAddress(CODEX, resource, undefined, choices);
+    expect(at(PUBLISHED)).toBeNull();
+    expect(at(DIRECT)).toMatchObject({ usable: true, notice: { warning: false } });
+    expect(paragraphs(at(DIRECT)!)).toEqual([
+      "Connect Tailscale on the computer that runs Codex first: this address answers only on your Tailscale network.",
+    ]);
+  });
+
+  test("an integration is told by where it pairs, not by where MCP answers", () => {
+    const openclaw = { name: "OpenClaw", pairs: true };
+    const choices = addressChoices(overview());
+    const at = (resource: string, pairsOnTailnetOnly?: boolean) =>
+      localClientAddress(openclaw, resource, undefined, choices, { pairsOnTailnetOnly });
+    // MCP is on the Internet here, the device API is not.
+    expect(paragraphs(at(PUBLISHED, true)!)).toEqual([
+      "Connect Tailscale on the computer that runs OpenClaw first: this address pairs a machine only on your Tailscale network.",
+    ]);
+    expect(at(PUBLISHED)).toBeNull();
+    expect(localClientAddress(openclaw, DIRECT, undefined, choices)).toBeNull();
   });
 });

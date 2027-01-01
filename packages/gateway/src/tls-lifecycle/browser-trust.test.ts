@@ -171,6 +171,7 @@ describe("browserExtensionTrust", () => {
 
 describe("withTrustedOrigins", () => {
   const served = "https://gateway.example.ts.net:8443";
+  const onTailnet = { origin: served, reach: "tailnet" } as const;
   const local = "https://localhost:7600";
   const selfSigned = browserExtensionTrust(
     snapshot("self-signed", { selfSigned: true, names: ["localhost"] }),
@@ -178,7 +179,7 @@ describe("withTrustedOrigins", () => {
   );
 
   test("a client at a trusted address gets no warning, and that address to enter", () => {
-    expect(withTrustedOrigins(selfSigned, [served], served)).toMatchObject({
+    expect(withTrustedOrigins(selfSigned, [onTailnet], served)).toMatchObject({
       status: "trusted",
       reason: null,
       names: ["gateway.example.ts.net"],
@@ -192,7 +193,7 @@ describe("withTrustedOrigins", () => {
   test.each([local, "https://gateway.example.ts.net:7600", "https://gateway.example.ts.net"])(
     "a client at %s is told the trusted address to enter",
     (origin) => {
-      const verdict = withTrustedOrigins(selfSigned, [served], origin);
+      const verdict = withTrustedOrigins(selfSigned, [onTailnet], origin);
       expect(verdict).toMatchObject({
         status: "unknown",
         reason: "self-signed",
@@ -208,11 +209,22 @@ describe("withTrustedOrigins", () => {
 
   test("with several trusted addresses, only the best is named", () => {
     const relay = "https://gw-fictional.relay.example.net";
-    const verdict = withTrustedOrigins(selfSigned, [relay, served], local);
+    const verdict = withTrustedOrigins(
+      selfSigned,
+      [{ origin: relay, reach: "anywhere" }, onTailnet],
+      local,
+    );
     expect(verdict.gatewayUrl).toBe(relay);
     expect(verdict.message).toContain(relay);
     expect(verdict.message).not.toContain(served);
     // It opens anywhere, so Tailscale has no part in it.
+    expect(verdict.message).not.toContain("Tailscale");
+  });
+
+  test("a Tailscale name that Funnel opens to the Internet is not said to need Tailscale", () => {
+    const open = { origin: served, reach: "anywhere" } as const;
+    const verdict = withTrustedOrigins(selfSigned, [open], local);
+    expect(verdict.message).toContain(`\`${served}\``);
     expect(verdict.message).not.toContain("Tailscale");
   });
 
@@ -223,16 +235,16 @@ describe("withTrustedOrigins", () => {
 
   test("a publicly trusted certificate keeps its verdict and names the address it covers", () => {
     const own = browserExtensionTrust(snapshot("tailscale"), native);
-    expect(withTrustedOrigins(own, [served], local)).toEqual({ ...own, gatewayUrl: served });
+    expect(withTrustedOrigins(own, [onTailnet], local)).toEqual({ ...own, gatewayUrl: served });
   });
 
   test("an mkcert gateway is pointed at the address Chrome trusts without its root", () => {
     const mkcert = browserExtensionTrust(snapshot("mkcert"), native);
-    expect(withTrustedOrigins(mkcert, [served], local)).toMatchObject({
+    expect(withTrustedOrigins(mkcert, [onTailnet], local)).toMatchObject({
       status: "unknown",
       gatewayUrl: served,
     });
-    expect(withTrustedOrigins(mkcert, [served], served).status).toBe("trusted");
+    expect(withTrustedOrigins(mkcert, [onTailnet], served).status).toBe("trusted");
   });
 });
 

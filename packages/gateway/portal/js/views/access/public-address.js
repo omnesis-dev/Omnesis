@@ -10,9 +10,8 @@
 //
 // Every agent's notice comes from `hostedClientAddress` or
 // `localClientAddress`, so the same situation reads the same for each of them.
-// Without the relay and the Tailscale device (`state: "none"`) there is one
-// address, nothing to pick, and the wording is the one the page had before
-// either existed.
+// Without the relay, the Tailscale device (`state: "none"`) or Tailscale on the
+// gateway's computer there is nothing to pick.
 //
 // Text is a list of parts: a string, `{ strong }`, `{ href, text }` for a docs
 // link, or `{ route, text }` for a link inside the portal.
@@ -21,6 +20,7 @@ import { useEffect, useState } from "preact/hooks";
 import { ACCOUNT_PAGE, HOST_TAILSCALE_PAGE, MCP_PAGE, OWN_ADDRESS_PAGE, RELAY_PAGE, TAILSCALE_PAGE } from "../remote-access/manage.js";
 
 import { relayManagement } from "../../lib/cloud-relay-api.js";
+import { t } from "../../lib/i18n.js";
 import { getTailscale } from "../../lib/tailscale-api.js";
 
 /** The gateway does not serve the docs; these are the published pages. */
@@ -213,6 +213,9 @@ const HOST_PRIVATE = {
   action: ["Put its MCP server on the Internet in ", MCP_SETTINGS, "."],
 };
 
+/** The same computer's address at another port, while the one Tailscale publishes is on the Internet. */
+const HOST_PRIVATE_PORT = { headline: HOST_PRIVATE.headline };
+
 /**
  * What is wrong with an Omnesis address that cannot be used right now, how its
  * choice is marked, and what to do about it.
@@ -264,13 +267,14 @@ const OR_PICK_ANOTHER = ["Or pick another address from the list above."];
  * - `relay`: the Omnesis address, with `problem` when it cannot be used now.
  * - `tailscale`: the Tailscale device's address while its public address is on.
  * - `tailnet`: the Tailscale device's address, reachable only on the owner's
- *   Tailscale network for now, with `private` saying why and what to do.
+ *   Tailscale network for now, with `private` saying why and, where the owner
+ *   can change that, what to do.
  * - `public`: an address the owner published themselves, or this computer's
  *   Tailscale address while its MCP server is on the Internet (`published`).
  * - `network` and `machine`: reachable only from the gateway's networks, or
  *   only on its own machine.
  */
-function describeAddress(resource, relay, tailscale = NO_TAILSCALE, entry = null) {
+function describeAddress(resource, relay, tailscale = NO_TAILSCALE, entry = null, hostPublished = false) {
   if (relay.url !== undefined && sameAddress(resource, relay.url)) {
     const problem = RELAY_UNAVAILABLE[relay.state];
     return {
@@ -296,7 +300,12 @@ function describeAddress(resource, relay, tailscale = NO_TAILSCALE, entry = null
   }
   // This computer's Tailscale address: kept to the owner's Tailscale network, or published.
   if (entry?.tailscaleHost === "private") {
-    return { resource, kind: "tailnet", text: `Tailscale network only: ${resource}`, private: HOST_PRIVATE };
+    return {
+      resource,
+      kind: "tailnet",
+      text: `Tailscale network only: ${resource}`,
+      private: hostPublished ? HOST_PRIVATE_PORT : HOST_PRIVATE,
+    };
   }
   if (entry?.tailscaleHost === "public") {
     return { resource, kind: "public", published: true, text: `Tailscale on this computer, public: ${resource}` };
@@ -311,8 +320,7 @@ function describeAddress(resource, relay, tailscale = NO_TAILSCALE, entry = null
  * authorizes, the one it leads with first.
  *
  * - `selectable` says the person picks between them. That takes more than one
- *   address and the relay or the Tailscale device: without either the dialog
- *   shows the one address it always showed.
+ *   address, and the relay or a Tailscale address among them.
  * - `initial` is the address selected until they pick: one the owner
  *   published themselves, since that is their explicit choice and the agents
  *   they already connected use it; else a ready Omnesis address; else the
@@ -326,10 +334,19 @@ function describeAddress(resource, relay, tailscale = NO_TAILSCALE, entry = null
 export function addressChoices(oauth, relay = NO_RELAY, tailscale = NO_TAILSCALE) {
   const resources = [...new Set([oauth.resource, ...(oauth.resources ?? []).map((entry) => entry.resource)])];
   const entries = oauth.resources ?? [];
+  const hostPublished = entries.some((entry) => entry.tailscaleHost === "public");
   const options = resources.map((resource) =>
-    describeAddress(resource, relay, tailscale, entries.find((entry) => sameAddress(entry.resource, resource))),
+    describeAddress(
+      resource,
+      relay,
+      tailscale,
+      entries.find((entry) => sameAddress(entry.resource, resource)),
+      hostPublished,
+    ),
   );
-  const selectable = (relay.state !== "none" || tailscale.state !== "none") && options.length > 1;
+  const managed =
+    relay.state !== "none" || tailscale.state !== "none" || entries.some((entry) => entry.tailscaleHost);
+  const selectable = managed && options.length > 1;
   const preferred = selectable
     ? (options.find((option) => option.kind === "public") ??
       options.find((option) => option.kind === "relay" && !option.problem) ??
@@ -430,8 +447,9 @@ export function hostedClientAddress(agent, resource, relay = NO_RELAY, choices =
             { strong: selected.private.headline },
             ` ${agent.needsPublicAddress}, so it cannot reach this gateway there.`,
           ],
-          selected.private.action,
-          ...(another ? [OR_PICK_ANOTHER] : []),
+          ...(selected.private.action ? [selected.private.action] : []),
+          ...(another ? [selected.private.action ? OR_PICK_ANOTHER : PICK_ANOTHER] : []),
+          ...(another || selected.private.action ? [] : [PUBLISH_IT_YOURSELF]),
         ],
       },
     };
@@ -448,7 +466,7 @@ export function hostedClientAddress(agent, resource, relay = NO_RELAY, choices =
     };
   }
   const waiting = others.find((option) => option.problem)?.problem;
-  const tailnet = others.find((option) => option.kind === "tailnet")?.private;
+  const tailnet = others.find((option) => option.kind === "tailnet" && option.private.action)?.private;
   // The device's own address is the shortest way to a public one; with it, publishing the
   // gateway some other way goes unmentioned.
   const publish = [
@@ -479,14 +497,41 @@ export function hostedClientAddress(agent, resource, relay = NO_RELAY, choices =
   };
 }
 
+/** What an agent's own computer needs before it reaches an address on the owner's Tailscale network. */
+export function tailscaleNeeded(agent) {
+  return {
+    usable: true,
+    notice: {
+      warning: false,
+      paragraphs: [
+        [t(agent.pairs ? "access.connect.tailscaleToPair" : "access.connect.tailscaleToConnect", { name: agent.name })],
+      ],
+    },
+  };
+}
+
 /**
- * The notice for an agent on the owner's own network, which every address
- * suits except an Omnesis address that cannot be used right now. Null when
- * there is nothing to say.
+ * The notice for an agent on a computer of the owner's, which every address
+ * suits except an Omnesis address that cannot be used right now. At an
+ * address only the owner's Tailscale network reaches, that computer has to be
+ * on it; an agent that pairs its machine needs that wherever `pairing` says
+ * so, even where MCP itself is public. Null when there is nothing to say.
+ *
+ * @param {{ name: string, pairs?: boolean }} agent
+ * @param {{ pairsOnTailnetOnly?: boolean }} [pairing] the address the agent's machine pairs at
  */
-export function localClientAddress(resource, relay = NO_RELAY, choices = { options: [], selectable: false }) {
-  const { problem } = selectedAddress(resource, relay, choices);
-  if (!problem) return null;
+export function localClientAddress(
+  agent,
+  resource,
+  relay = NO_RELAY,
+  choices = { options: [], selectable: false },
+  pairing = undefined,
+) {
+  const { problem, kind } = selectedAddress(resource, relay, choices);
+  if (!problem) {
+    const onTailnet = agent.pairs ? pairing?.pairsOnTailnetOnly === true : kind === "tailnet";
+    return onTailnet ? tailscaleNeeded(agent) : null;
+  }
   return {
     usable: false,
     notice: {

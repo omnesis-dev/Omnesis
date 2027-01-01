@@ -69,8 +69,16 @@ if (realpathSync.native(process.execPath) === ${JSON.stringify(realpathSync.nati
     };
   }
 
-  /** From now on `dnsName` forwards `port` to the gateway; returns that origin. */
-  serve(dnsName: string, port: number, gatewayPort: number): string {
+  /**
+   * From now on `dnsName` forwards `port` to the gateway, on the tailnet or
+   * with Funnel for the Internet too; returns that origin.
+   */
+  serve(
+    dnsName: string,
+    port: number,
+    gatewayPort: number,
+    { funnel = false }: { funnel?: boolean } = {},
+  ): string {
     this.answer("serve", {
       TCP: { [port]: { HTTPS: true } },
       Web: {
@@ -78,9 +86,10 @@ if (realpathSync.native(process.execPath) === ${JSON.stringify(realpathSync.nati
           Handlers: { "/": { Proxy: `https+insecure://localhost:${gatewayPort}` } },
         },
       },
+      ...(funnel ? { AllowFunnel: { [`${dnsName}:${port}`]: true } } : {}),
     });
     this.answer("status", { BackendState: "Running", Self: { DNSName: `${dnsName}.` } });
-    return `https://${dnsName}:${port}`;
+    return new URL(`https://${dnsName}:${port}`).origin;
   }
 
   /** From now on the computer publishes nothing, as before {@link serve}. */

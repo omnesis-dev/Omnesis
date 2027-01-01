@@ -263,6 +263,8 @@ describe("ConnectAgentDialog", () => {
       ["codex", MKCERT, `export SSL_CERT_FILE=${MKCERT.trustFile}`],
       ["codex", { kind: "self-signed", trustFile: null }, "Codex only accepts a certificate issued by an authority it trusts"],
       ["codex", EXTERNAL, "Codex only accepts a certificate issued by an authority it trusts"],
+      ["antigravity", SELF_SIGNED, "Antigravity cannot trust a self-signed certificate"],
+      ["antigravity", MKCERT, "Antigravity only accepts a certificate issued by an authority it trusts"],
     ])("away from home, %s with certificate %j", async (agent, certificate, expected) => {
       await open(gateway({ certificate }));
       await choose(agent);
@@ -279,8 +281,8 @@ describe("ConnectAgentDialog", () => {
 
     test.each([
       ["claude-code", SELF_SIGNED, "It can't trust a self-signed certificate", "mkcert"],
-      ["claude-code", EXTERNAL, "It trusts only a certificate from an authority it knows", null],
-      ["claude-code", null, "It trusts only a certificate from an authority it knows", null],
+      ["claude-code", EXTERNAL, "It accepts only a certificate that an authority it knows issued for the address it connects to", null],
+      ["claude-code", null, "It accepts only a certificate that an authority it knows issued for the address it connects to", null],
       ["codex", SELF_SIGNED, "doesn't offer it for another computer yet", null],
       ["codex", MKCERT, "doesn't offer it for another computer yet", null],
     ])("at home, %s with certificate %j", async (agent, certificate, why, offered) => {
@@ -364,6 +366,72 @@ describe("ConnectAgentDialog", () => {
       online: true,
       capabilities: { agentIntegration: { harness: "openclaw" } },
       ...over,
+    });
+
+    describe("where the certificate does not name the address", () => {
+      const unnamed = (resource: string, over = {}) => entry(resource, { namesAddress: false, ...over });
+      const steps = () => host.querySelector(".access-agent-steps")!.textContent!.replace(/\s+/gu, " ");
+
+      test("its own list leaves that address out while another would do", async () => {
+        await open(gateway({ resources: [unnamed(DOMAIN), entry(HOME, { namesAddress: true })] }));
+        await choose("openclaw");
+        expect(host.querySelector("#access-agent-address")).toBeNull();
+        expect(commands().join("\n")).toContain("https://omnesis.local:7600");
+        expect(commands().join("\n")).not.toContain("omnesis.example.org");
+      });
+
+      test("at home it asks for no code, and sends to another address or away", async () => {
+        const byNumber = "https://192.168.0.20:7600/mcp";
+        const away = [entry(DOMAIN, { publiclyTrusted: true, namesAddress: true })];
+        for (const [entries, way] of [
+          [[unnamed(HOME), entry(byNumber, { namesAddress: true })], "Pick another address"],
+          [[unnamed(HOME), unnamed(byNumber)], "Choose Somewhere else"],
+        ] as const) {
+          await act(() => render(null, host));
+          await open(gateway({ resources: away, homeNetwork: { allowed: true, resources: entries } }));
+          await runOn("home");
+          await choose("hermes");
+          expect(steps()).toContain("Hermes refuses to connect to this address.");
+          expect(steps()).toContain("doesn't name omnesis.local");
+          expect(steps()).toContain(way);
+          expect(button("Create")).toBeUndefined();
+          expect(commands()).toEqual([]);
+        }
+        await click(button("Choose Somewhere else"));
+        expect(host.querySelector(".access-mcp-resource code")?.textContent).toBe(DOMAIN);
+      });
+
+      test("on this computer, with no address that would do, it links to the certificate docs", async () => {
+        const thisComputer = { ...LISTENING, namesAddress: false };
+        await open(atHomeOnly({ resources: [unnamed(LOCAL)], thisComputer }));
+        await choose("openclaw");
+        expect(steps()).toContain("doesn't name localhost");
+        expect(host.querySelector(".access-agent-steps .is-warning a")?.getAttribute("href")).toContain("#certificates");
+      });
+
+      test("on this computer, an address that stands in is the one it pairs at", async () => {
+        const thisComputer = { ...LISTENING, gatewayUrl: "https://omnesis.example.org" };
+        await open(gateway({ resources: [entry(DOMAIN, { publiclyTrusted: true, namesAddress: true })], thisComputer }));
+        await runOn("machine");
+        await choose("openclaw");
+        expect(commands().join("\n")).toContain("--gateway-url https://omnesis.example.org");
+        await choose("codex");
+        expect(commands()[0]).toContain(PLAIN);
+      });
+    });
+
+    test("is told to connect Tailscale where only the tailnet can pair", async () => {
+      await open(
+        gateway({
+          resources: [entry(DOMAIN, { publiclyTrusted: true, tailscaleHost: "public", pairsOnTailnetOnly: true })],
+          certificate: null,
+        }),
+      );
+      await choose("openclaw");
+      expect(text()).toContain("this address pairs a machine only on your Tailscale network");
+      expect(button("Create")).toBeTruthy();
+      await choose("codex");
+      expect(host.querySelector(".access-agent-steps .access-agent-public")).toBeNull();
     });
 
     test("pairs against the address chosen, with a code the commands carry", async () => {

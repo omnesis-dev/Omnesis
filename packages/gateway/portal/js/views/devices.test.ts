@@ -6,9 +6,17 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+/** The gateway has answered what the page asked it. */
+const answered = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve))));
+
+/** A gateway that lists no address, so the page's own is all there is. */
+const { NO_PLAN } = vi.hoisted(() => ({
+  NO_PLAN: { platform: null, addresses: [], recommendedUrl: null, awayFromHome: null },
+}));
+
 const apiMocks = vi.hoisted(() => ({
   buildPairQrPayload: vi.fn(),
-  getPairAddresses: vi.fn(),
+  getPairAddresses: vi.fn(async (): Promise<unknown> => NO_PLAN),
   fleetUpdateTarget: vi.fn(async () => ({ targetVersion: null })),
   forgetDevice: vi.fn(),
   getDeviceForgetImpact: vi.fn(async () => ({ sources: [], fingerprint: "fictional-impact" })),
@@ -582,6 +590,8 @@ describe("device pairing kinds", () => {
           "omnesis connect hermes --gateway-url https://192.0.2.42:7600 --code FICTION-2486",
       },
     ]);
+    const pinned = agentConnectCommands("https://192.0.2.42:7600", "FICTION-2486", { fingerprint: "sha256:ab" });
+    for (const { command } of pinned) expect(command).toMatch(/ --trust-fingerprint sha256:ab$/u);
   });
 });
 
@@ -679,6 +689,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     const result = host.querySelector(".devices-pair-result")?.textContent ?? "";
     expect(result.split("FICTION-2486").length - 1).toBe(1);
     expect(result).toContain("paste the pairing code above into its login screen");
@@ -744,6 +755,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     expect(apiMocks.pairDevice).toHaveBeenCalledWith({
       kind: "integration",
       name: "Kitchen display",
@@ -765,6 +777,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     expect(apiMocks.pairDevice).toHaveBeenCalledWith({ kind: "integration" });
     expect(host.textContent).toContain("Its questions are refused until you choose its access level");
     apiMocks.getAccessOverview.mockResolvedValue({ levels: [] });
@@ -811,6 +824,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     expect(apiMocks.pairDevice).toHaveBeenCalledWith({ kind: "integration", repairDeviceId: "device_kd" });
     expect(host.textContent).toContain("omnesis devices redeem ABCDEF0124");
     expect(host.textContent).toContain("It comes back on the access level “Voice answers”.");
@@ -833,6 +847,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     expect(host.querySelector(".devices-pair-page [role=alert]")?.textContent).toBe(
       "Name the integration when pairing it.",
     );
@@ -896,6 +911,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     await act(async () => {
       const done = [...page.querySelectorAll("button")].find((button) =>
         button.textContent?.trim() === "Done",
@@ -1079,6 +1095,7 @@ describe("browser extension pairing", () => {
         new window.Event("submit", { bubbles: true, cancelable: true }),
       );
     });
+    await answered();
     const result = host.querySelector(".devices-pair-result")!;
     expect(result.querySelector(".devices-pair-code")?.textContent).toBe("FICTION-2486");
     expect(result.querySelector(".devices-ext-cert[role=alert]")?.textContent).toContain(
@@ -1197,11 +1214,86 @@ describe("browser extension pairing", () => {
       }
     });
 
-    test("elsewhere a collector's command keeps the address the portal is open at, unasked", async () => {
-      expect(await show("collector", "https://gateway.example.org:7600")).toContain(
-        "https://gateway.example.org:7600",
+    const COMMANDS = ["collector", "integration", "cli"];
+
+    test.each([...COMMANDS, "portal"])("a %s gets the address the portal is open at, where it can use it", async (kind) => {
+      const text = await show(kind, lan.gatewayUrl);
+      const shown = kind === "portal" ? host.querySelector(".copy-value code")?.textContent : text;
+      expect(shown).toContain(lan.gatewayUrl);
+      expect(host.querySelector(".devices-phone-reach-summary")?.textContent).toBe(lan.summary);
+    });
+
+    test.each([...COMMANDS, "portal"])("a %s never gets an address it cannot use, and is told why", async (kind) => {
+      await show(kind, refused.gatewayUrl);
+      const given = [...host.querySelectorAll("pre, .copy-value")].map((one) => one.textContent).join("\n");
+      expect(given).toContain(tailscale.gatewayUrl);
+      expect(given).not.toContain(refused.gatewayUrl);
+      expect(host.querySelector(".devices-phone-refused")?.textContent).toContain("Refused · refused.example.orgNo.");
+    });
+
+    test.each([...COMMANDS, "agent", "portal"])("a %s with no address it can use gets the reasons, and no command", async (kind) => {
+      apiMocks.getPairAddresses.mockResolvedValue({ ...NO_PLAN, addresses: [refused] });
+      const text = await show(kind, "https://gateway.example.org:7600");
+      expect(text).toContain("None of this gateway's addresses would work for this device");
+      expect(text).toContain("No.");
+      expect(host.querySelectorAll("pre, .copy-value")).toHaveLength(0);
+      expect(host.querySelector(".devices-pair-snippet > a")?.getAttribute("href")).toBe(
+        "https://omnesis.dev/docs/setup#away-from-home",
       );
-      expect(apiMocks.getPairAddresses).not.toHaveBeenCalled();
+    });
+
+    test("picking another address rewrites every command, and says where that one works", async () => {
+      for (const kind of [...COMMANDS, "agent"]) {
+        await show(kind, "https://gateway.example.org:7600");
+        const select = host.querySelector("select") as HTMLSelectElement;
+        Object.defineProperty(select, "value", { configurable: true, value: lan.gatewayUrl });
+        await act(async () => void select.dispatchEvent(new window.Event("change", { bubbles: true })));
+        const commands = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
+        expect(commands.length, kind).toBeGreaterThan(1);
+        for (const command of commands) expect(command, kind).toContain(lan.gatewayUrl);
+        expect(host.querySelector(".devices-phone-reach")?.getAttribute("data-reach")).toBe("local-network");
+        await act(() => render(null, host));
+      }
+    });
+
+    describe("where the gateway serves a certificate of its own", () => {
+      const certificatePin = { fingerprint: `sha256:${"ab".repeat(32)}`, publicKey: "sha256//Zm9vYmFy" };
+      const offering = (pin: object) =>
+        apiMocks.getPairAddresses.mockResolvedValue({
+          ...NO_PLAN,
+          addresses: [{ ...lan, certificatePin: pin }],
+          recommendedUrl: lan.gatewayUrl,
+        });
+      const commands = () => [...host.querySelectorAll("pre")].map((pre) => pre.textContent!);
+
+      test.each([...COMMANDS, "agent"])("every %s command checks it, curl by its public key", async (kind) => {
+        offering(certificatePin);
+        const text = await show(kind, "https://localhost:7600");
+        for (const command of commands()) {
+          if (command.startsWith("curl ") && !command.includes("install.sh"))
+            expect(command).toContain(`curl --insecure --pinnedpubkey '${certificatePin.publicKey}' -X POST ${lan.gatewayUrl}/`);
+          else expect(command).toContain(` --trust-fingerprint ${certificatePin.fingerprint}`);
+        }
+        expect(text).toContain("so the command connects only to this gateway");
+      });
+
+      test("no curl is offered that could not check it", async () => {
+        offering({ fingerprint: certificatePin.fingerprint });
+        for (const kind of ["cli", "integration"]) {
+          await show(kind, "https://localhost:7600");
+          expect(commands().join("\n"), kind).not.toContain("curl");
+          expect(commands(), kind).toHaveLength(1);
+          await act(() => render(null, host));
+        }
+      });
+
+      test("elsewhere no command mentions a certificate", async () => {
+        for (const kind of [...COMMANDS, "agent"]) {
+          const text = await show(kind, "https://localhost:7600");
+          expect(text, kind).not.toMatch(/fingerprint|insecure|pinnedpubkey/u);
+          await act(() => render(null, host));
+        }
+      });
     });
 
     test("a gateway that cannot answer leaves the portal's own address", async () => {
@@ -1876,12 +1968,15 @@ describe("the collector pairing instructions", () => {
         host,
       );
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+    });
     const text = host.textContent ?? "";
     expect(text).toContain(
       "curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector " +
         "--gateway-url https://gateway.example.org:7600",
     );
-    expect(text).toContain("--trust-fingerprint");
+    expect(text).toContain("It asks for the code above.");
     expect(text).toContain(
       "omnesis pair FICTION-2486 --gateway-url https://gateway.example.org:7600 " +
         "--save ~/.config/omnesis/collector-token",

@@ -19,6 +19,7 @@ import {
   hostNameStem,
   tokenFingerprint,
   writeCollectorPairingState,
+  type PairingCertificatePin,
   DEFAULT_CONFIG_DIR,
   cloudflareAccessRefusal,
   parseDuration,
@@ -81,7 +82,12 @@ import {
   GATEWAY_REQUEST_URL,
 } from "../utils.js";
 import { forgetDeviceFromCli } from "./device-forget.js";
-import { showPhonePairing, urlForOtherMachine } from "./phone-pairing.js";
+import {
+  addressForOtherMachine,
+  commandAddressLines,
+  showPhonePairing,
+  type CommandAddress,
+} from "./phone-pairing.js";
 
 export interface DeviceCorpusCredential {
   credentialLabel?: string;
@@ -796,14 +802,15 @@ const devicesPairCommand = defineCommand({
     } else {
       // Every non-QR kind gets
       // guidance tailored to how that kind actually redeems the code.
-      for (const line of pairInstructionLines(
+      const address = await instructionAddress(kind, result);
+      const lines = pairInstructionLines(
         kind,
         result.pairingCode,
-        await instructionUrl(kind, result),
+        address.gatewayUrl,
         result.browserCertificate,
-      )) {
-        console.log(line);
-      }
+        address.pin,
+      );
+      for (const line of instructionLines(kind, address, lines)) console.log(line);
     }
     console.log();
   },
@@ -1839,6 +1846,7 @@ export function repairInstructionLines(
   code: string,
   gatewayUrl: string,
   browserCertificate?: BrowserCertificateVerdict,
+  pin?: PairingCertificatePin,
 ): string[] {
   const head = [
     "",
@@ -1850,21 +1858,21 @@ export function repairInstructionLines(
     case "integration":
       return [
         ...head,
-        ...integrationRedeemLines(code, gatewayUrl).slice(1),
+        ...integrationRedeemLines(code, gatewayUrl, pin).slice(1),
         `${c.dim}(replace ${gatewayUrl} with an address that machine can reach; save over the token file the integration already reads)${c.reset}`,
       ];
     case "collector":
       return [
         ...head,
         `${c.dim}On ${device.name}'s host, save the new token where the collector reads it:${c.reset}`,
-        `  omnesis pair ${code} --gateway-url ${gatewayUrl} --save ~/.config/omnesis/collector-token`,
+        `  omnesis pair ${code} --gateway-url ${gatewayUrl} --save ~/.config/omnesis/collector-token${trustFlag(pin)}`,
         `${c.dim}(replace ${gatewayUrl} with an address that host can reach; the token path follows OMNESIS_CONFIG_DIR when it sets one)${c.reset}`,
         `${c.dim}then start the collector again (\`omnesis service start collector\`).${c.reset}`,
         // The service unit carries the address the collector dials, and a
         // saved token does not change it: a gateway that moved host or port
         // needs the unit registered again, which the installer does.
         `${c.dim}If the gateway has moved to a new address or port, re-run the installer on that host instead, which also points its service there:${c.reset}`,
-        `  curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${gatewayUrl} --code ${code}`,
+        `  curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${gatewayUrl} --code ${code}${trustFlag(pin)}`,
       ];
     case "ios":
     case "android":
@@ -1876,7 +1884,7 @@ export function repairInstructionLines(
       return [
         ...head,
         `${c.dim}On the agent host, re-provision the integration:${c.reset}`,
-        `  omnesis connect openclaw --code ${code} --gateway-url ${gatewayUrl}`,
+        `  omnesis connect openclaw --code ${code} --gateway-url ${gatewayUrl}${trustFlag(pin)}`,
         `${c.dim}(use hermes instead of openclaw when appropriate)${c.reset}`,
       ];
     case "browser":
@@ -1893,7 +1901,7 @@ export function repairInstructionLines(
       return [
         ...head,
         `${c.dim}On ${device.name}, run:${c.reset}`,
-        `  omnesis pair ${code} --gateway-url ${gatewayUrl}`,
+        `  omnesis pair ${code} --gateway-url ${gatewayUrl}${trustFlag(pin)}`,
         `${c.dim}(replace ${gatewayUrl} with an address that device can reach)${c.reset}`,
       ];
   }
@@ -1966,27 +1974,28 @@ const devicesRepairCommand = defineCommand({
     // The device being repaired is not this machine, so the printed
     // instructions need an address it can reach. A phone gets its QR code and
     // the gateway's judgement of each address; `--gateway-url` states one for
-    // every other kind, whose instructions are a line the operator can edit.
+    // every other kind.
     const gatewayUrlFlag =
       typeof ctx.args["gateway-url"] === "string" ? ctx.args["gateway-url"] : undefined;
-    const reachableUrl =
+    const address: CommandAddress =
       dev.kind === "ios" || dev.kind === "android"
-        ? await showPhonePairing({
-            platform: dev.kind,
-            pairingCode: result.pairingCode,
-            gatewayUrlFlag,
-          })
-        : (gatewayUrlFlag ?? (await instructionUrl(dev.kind, result)));
-
-    for (const line of repairInstructionLines(
+        ? {
+            gatewayUrl: await showPhonePairing({
+              platform: dev.kind,
+              pairingCode: result.pairingCode,
+              gatewayUrlFlag,
+            }),
+          }
+        : await instructionAddress(dev.kind, result, gatewayUrlFlag?.replace(/\/$/, ""));
+    const lines = repairInstructionLines(
       dev.kind,
       dev,
       result.pairingCode,
-      reachableUrl,
+      address.gatewayUrl,
       result.browserCertificate,
-    )) {
-      console.log(line);
-    }
+      address.pin,
+    );
+    for (const line of instructionLines(dev.kind, address, lines)) console.log(line);
     console.log();
   },
 });
@@ -2284,23 +2293,69 @@ function collectSelfInfo(ctx: { args: Record<string, unknown> }): {
  *   - cli       → `omnesis pair <code>`, with a raw curl as a no-CLI fallback.
  */
 /** How an integration redeems a pairing or repair code into the token file it reads. */
-function integrationRedeemLines(code: string, gatewayUrl: string): string[] {
+function integrationRedeemLines(
+  code: string,
+  gatewayUrl: string,
+  pin?: PairingCertificatePin,
+): string[] {
+  const curl = redeemByCurl(gatewayUrl, { pairingCode: code, kind: "integration" }, pin);
   return [
     "",
     `${c.dim}On the machine the integration runs on, redeem the code into a token file it reads:${c.reset}`,
-    `  omnesis devices redeem ${code} --gateway-url ${gatewayUrl} --save ~/.config/omnesis/integration.token`,
-    `${c.dim}No Omnesis CLI there? Redeem the code directly and keep the returned token:${c.reset}`,
-    `  ${c.dim}curl -X POST ${gatewayUrl}/devices/pair -H 'Content-Type: application/json' -d '{"pairingCode":"${code}","kind":"integration"}'${c.reset}`,
+    `  omnesis devices redeem ${code} --gateway-url ${gatewayUrl} --save ~/.config/omnesis/integration.token${trustFlag(pin)}`,
+    ...(curl
+      ? [
+          `${c.dim}No Omnesis CLI there? Redeem the code directly and keep the returned token:${c.reset}`,
+          `  ${c.dim}${curl}${c.reset}`,
+        ]
+      : []),
   ];
 }
 
+/**
+ * The flag that makes a printed command check it reached this gateway, at an
+ * address where the gateway serves a certificate of its own; empty elsewhere.
+ */
+function trustFlag(pin: PairingCertificatePin | undefined): string {
+  return pin ? ` --trust-fingerprint ${pin.fingerprint}` : "";
+}
+
+/**
+ * The request that redeems a code without the CLI. Where the gateway serves a
+ * certificate of its own, curl is held to its public key instead of an
+ * authority; without knowing that key there is no safe command, so null.
+ */
+function redeemByCurl(
+  gatewayUrl: string,
+  body: Record<string, string>,
+  pin: PairingCertificatePin | undefined,
+): string | null {
+  if (pin && !pin.publicKey) return null;
+  const trust = pin ? ` --insecure --pinnedpubkey '${pin.publicKey}'` : "";
+  return `curl${trust} -X POST ${gatewayUrl}/devices/pair -H 'Content-Type: application/json' -d '${JSON.stringify(body)}'`;
+}
+
 /** The gateway address to print for a code that no phone scans. */
-async function instructionUrl(
+async function instructionAddress(
   kind: DeviceKind,
   minted: { pairingCode: string; browserCertificate?: BrowserCertificateVerdict },
-): Promise<string> {
-  if (kind === "browser") return minted.browserCertificate?.gatewayUrl ?? GATEWAY_URL;
-  return urlForOtherMachine(minted.pairingCode, GATEWAY_URL);
+  askedFor?: string,
+): Promise<CommandAddress> {
+  if (kind === "browser")
+    return { gatewayUrl: askedFor ?? minted.browserCertificate?.gatewayUrl ?? GATEWAY_URL };
+  return addressForOtherMachine(minted.pairingCode, GATEWAY_URL, askedFor);
+}
+
+/**
+ * The instructions as printed: with where their address works, or, where the
+ * device would refuse it, the reason instead of commands that would fail.
+ */
+function instructionLines(kind: DeviceKind, address: CommandAddress, lines: string[]): string[] {
+  // A portal is opened in a browser, which goes by its own judgement.
+  if (kind === "portal" || kind === "browser") return lines;
+  return address.refused
+    ? commandAddressLines(address)
+    : [...lines, ...commandAddressLines(address)];
 }
 
 export function pairInstructionLines(
@@ -2308,7 +2363,9 @@ export function pairInstructionLines(
   code: string,
   gatewayUrl: string,
   browserCertificate?: BrowserCertificateVerdict,
+  pin?: PairingCertificatePin,
 ): string[] {
+  const curl = redeemByCurl(gatewayUrl, { pairingCode: code }, pin);
   switch (kind) {
     case "portal":
       // The portal redeems the code itself: the operator pastes it into the
@@ -2324,7 +2381,7 @@ export function pairInstructionLines(
       return [
         "",
         `${c.dim}On the external-agent host, install and provision the integration:${c.reset}`,
-        `  omnesis connect openclaw --code ${code} --gateway-url ${gatewayUrl}`,
+        `  omnesis connect openclaw --code ${code} --gateway-url ${gatewayUrl}${trustFlag(pin)}`,
         `${c.dim}(use hermes instead of openclaw when appropriate)${c.reset}`,
       ];
     case "collector":
@@ -2335,7 +2392,7 @@ export function pairInstructionLines(
         "",
         `${c.dim}The collector pairs itself on first run, so you usually don't need this code.${c.reset}`,
         `${c.dim}To pair it by hand, save the token where the collector looks for it:${c.reset}`,
-        `  omnesis pair ${code} --gateway-url ${gatewayUrl} --save ~/.config/omnesis/collector-token`,
+        `  omnesis pair ${code} --gateway-url ${gatewayUrl} --save ~/.config/omnesis/collector-token${trustFlag(pin)}`,
         `${c.dim}(or export the printed token as OMNESIS_TOKEN; replace ${gatewayUrl} with an address the collector host can reach)${c.reset}`,
       ];
     case "browser":
@@ -2353,7 +2410,7 @@ export function pairInstructionLines(
       // made from a portal session. Until it is, the integration's questions
       // are refused — say so now rather than let its first question find out.
       return [
-        ...integrationRedeemLines(code, gatewayUrl),
+        ...integrationRedeemLines(code, gatewayUrl, pin),
         "",
         `${c.yellow}Its questions are refused until you choose its access level:${c.reset} ${gatewayUrl}/portal/settings/devices`,
         `${c.dim}(or pair it from the portal's Devices page, which chooses the level with the code)${c.reset}`,
@@ -2363,10 +2420,14 @@ export function pairInstructionLines(
       return [
         "",
         `${c.dim}On the new device, run:${c.reset}`,
-        `  omnesis pair ${code} --gateway-url ${gatewayUrl}`,
+        `  omnesis pair ${code} --gateway-url ${gatewayUrl}${trustFlag(pin)}`,
         `${c.dim}(replace ${gatewayUrl} with an address the new device can reach)${c.reset}`,
-        `${c.dim}No Omnesis CLI on that device? Redeem the code directly:${c.reset}`,
-        `  ${c.dim}curl -X POST ${gatewayUrl}/devices/pair -H 'Content-Type: application/json' -d '{"pairingCode":"${code}"}'${c.reset}`,
+        ...(curl
+          ? [
+              `${c.dim}No Omnesis CLI on that device? Redeem the code directly:${c.reset}`,
+              `  ${c.dim}${curl}${c.reset}`,
+            ]
+          : []),
       ];
   }
 }

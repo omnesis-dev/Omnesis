@@ -3,7 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
-import { connect } from "node:tls";
+import { checkServerIdentity, connect } from "node:tls";
 import { publicRoots } from "@omnesis/core";
 
 /** The certificate a TLS client meets at a resource. */
@@ -16,6 +16,11 @@ export interface PresentedCertificate {
    * certificate does and a self-signed one does not.
    */
   publiclyTrusted: boolean;
+  /**
+   * It names the host the client dialled, whoever issued it. A client that
+   * was given the certificate to trust still refuses it where this is false.
+   */
+  namesAddress: boolean;
 }
 
 /** What a TLS client meets at `resource`, or null when it cannot be reached in time. */
@@ -47,12 +52,13 @@ export const probeServedCertificate: CertificateProbe = (resource) =>
     socket.setTimeout(PROBE_TIMEOUT_MS, () => finish(null));
     socket.once("error", () => finish(null));
     socket.once("secureConnect", () => {
-      const raw = socket.getPeerCertificate().raw;
+      const certificate = socket.getPeerCertificate();
       finish(
-        raw
+        certificate.raw
           ? {
-              fingerprint: createHash("sha256").update(raw).digest("hex"),
+              fingerprint: createHash("sha256").update(certificate.raw).digest("hex"),
               publiclyTrusted: socket.authorized,
+              namesAddress: checkServerIdentity(host, certificate) === undefined,
             }
           : null,
       );
@@ -80,6 +86,13 @@ export interface ServedResource {
    * self-signed one, cannot connect where this is false.
    */
   publiclyTrusted: boolean;
+  /**
+   * Its certificate names this address. Trusting a certificate does not make
+   * up for one issued for other names: an agent or an Omnesis program that
+   * was given the gateway's certificate still refuses an address it does not
+   * name. Absent when the address did not answer, so nothing is known.
+   */
+  namesAddress?: boolean;
 }
 
 /** The port a resource URL is dialled on, spelled out or implied by its scheme. */
@@ -108,7 +121,7 @@ export function createServedByGatewayCheck(options: {
 }): (resources: readonly string[]) => Promise<Map<string, ServedResource>> {
   const probe = options.probe ?? probeServedCertificate;
   const now = options.now ?? Date.now;
-  type Answer = { servedByGateway: boolean; publiclyTrusted: boolean };
+  type Answer = Omit<ServedResource, "direct">;
   const cache = new Map<string, Answer & { fingerprint: string; at: number }>();
   const served = async (resource: string, own: string): Promise<Answer> => {
     const cached = cache.get(resource);
@@ -119,6 +132,7 @@ export function createServedByGatewayCheck(options: {
     const answer = {
       servedByGateway: presented?.fingerprint.toLowerCase() === own,
       publiclyTrusted: presented?.publiclyTrusted ?? false,
+      ...(presented ? { namesAddress: presented.namesAddress } : {}),
     };
     // An address that did not answer is asked again next time: it may be one
     // that is still coming up, such as a Tailscale name whose certificate is
@@ -131,13 +145,18 @@ export function createServedByGatewayCheck(options: {
     const results = new Map<string, ServedResource>();
     await Promise.all(
       resources.map(async (resource) => {
-        const { servedByGateway, publiclyTrusted } = own
+        const { servedByGateway, publiclyTrusted, namesAddress }: Answer = own
           ? await served(resource, own)
           : { servedByGateway: false, publiclyTrusted: false };
         const direct =
           servedByGateway &&
           (options.listenPort === undefined || resourcePort(resource) === options.listenPort);
-        results.set(resource, { servedByGateway, direct, publiclyTrusted });
+        results.set(resource, {
+          servedByGateway,
+          direct,
+          publiclyTrusted,
+          ...(namesAddress === undefined ? {} : { namesAddress }),
+        });
       }),
     );
     return results;

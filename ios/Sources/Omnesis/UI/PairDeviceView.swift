@@ -244,7 +244,7 @@ struct PairingResultView: View {
     let kind: String
     let client: (any PairingAddressProviding)?
     let repairDeviceName: String?
-    /// The address this phone reaches the gateway at, for an integration's commands.
+    /// The address this phone reaches the gateway at, for an integration's commands when the gateway offers none.
     let gatewayURL: String?
     /// The access level an integration answers under.
     let levelName: String?
@@ -282,10 +282,6 @@ struct PairingResultView: View {
         _manualOpen = State(initialValue: expanded)
     }
 
-    private var choosesAddress: Bool {
-        pairingChoosesAddress(kind)
-    }
-
     private var noun: String {
         PairingAddressPresentation.noun(kind: kind)
     }
@@ -302,17 +298,19 @@ struct PairingResultView: View {
                     ExpiryCountdown(expiresAt: pending.expiresAt)
                 }
             }
-            if choosesAddress { addressed } else { codeInstructions(gatewayURL: nil) }
+            addressed
         }
         .groupedPage()
         .task {
-            if choosesAddress, let client { await model.load(client: client) }
+            if let client { await model.load(client: client) }
         }
     }
 
     @ViewBuilder
     private var addressed: some View {
-        if let error = model.planError {
+        if let fallback = model.fallbackAddress(kind: kind, reachedAt: gatewayURL) {
+            codeInstructions(gatewayURL: fallback)
+        } else if let error = model.planError {
             problem(DeviceKindMeta.usesQr(kind)
                 ? String(localized: "Couldn't prepare the QR code: \(deviceGatewayMessage(error))")
                 : String(localized: "Couldn't prepare the address: \(deviceGatewayMessage(error))"))
@@ -324,15 +322,23 @@ struct PairingResultView: View {
                     awayFromHome(plan)
                     cantScan(selected)
                 } else {
-                    codeInstructions(gatewayURL: selected.gatewayUrl)
+                    codeInstructions(gatewayURL: selected.gatewayUrl, pin: selected.certificatePin)
                     address(plan, selected: selected)
                 }
             } else {
                 problem(DeviceKindMeta.usesQr(kind)
                     ? String(localized: "None of this gateway's addresses can be used by this device, so there is no QR code to scan.")
-                    : String(localized: "None of this gateway's addresses can be used by this device."))
-                Section(String(localized: "Not offered for this device")) { PairingRefusedAddresses(plan: plan) }.groupedRows()
-                awayFromHome(plan)
+                    : String(localized: """
+                    None of this gateway's addresses would work for this device, so there is no command to run.
+                    """))
+                if !plan.refused.isEmpty {
+                    Section(String(localized: "Not offered for this device")) { PairingRefusedAddresses(plan: plan) }.groupedRows()
+                }
+                if DeviceKindMeta.usesQr(kind) {
+                    awayFromHome(plan)
+                } else if let docs = PairingAddressPresentation.awayFromHomeDocs {
+                    Section { Link(String(localized: "Set up access away from home"), destination: docs) }.groupedRows()
+                }
             }
         } else {
             Section { GatewaySettingsWaitingRow(text: String(localized: "Finding the addresses this device can use…")) }.groupedRows()
@@ -345,27 +351,27 @@ struct PairingResultView: View {
 
     /// For non-app kinds there is no QR to scan. Agent integrations have their
     /// own one-shot installer commands, and the other kinds the steps for the
-    /// chosen address; without one, only the generic exchange guidance.
+    /// chosen address.
     @ViewBuilder
-    private func codeInstructions(gatewayURL: String?) -> some View {
+    private func codeInstructions(gatewayURL: String, pin: PairingCertificatePin? = nil) -> some View {
         if kind == "agent" {
-            let commands = agentConnectCommands(gatewayURL: gatewayURL, pairingCode: pending.pairingCode)
-            PairingStepGroup(words: String(localized: "Run the command for your agent on the computer it runs on. The code works once.")) {
+            let commands = agentConnectCommands(gatewayURL: gatewayURL, pairingCode: pending.pairingCode, pin: pin)
+            PairingStepGroup(
+                words: String(localized: "Run the command for your agent on the computer it runs on. The code works once."),
+                note: pairingPinNote(pin)
+            ) {
                 ForEach(commands, id: \.self) { AgentCopyBox(value: $0) }
             }
-        } else if kind == DevicePairingRequest.integrationKind, let address = self.gatewayURL {
+        } else if kind == DevicePairingRequest.integrationKind {
             IntegrationRedeemSteps(
-                gatewayURL: address,
+                gatewayURL: gatewayURL,
                 pairingCode: pending.pairingCode,
                 levelName: levelName,
-                repaired: repairDeviceName != nil
+                repaired: repairDeviceName != nil,
+                pin: pin
             )
-        } else if let gatewayURL {
-            PairingStepsView(pending: pending, kind: kind, gatewayURL: gatewayURL)
         } else {
-            PairingStepGroup(words: String(localized: "On the new device, run this and enter the code:")) {
-                AgentCopyBox(value: "omnesis devices pair")
-            }
+            PairingStepsView(pending: pending, kind: kind, gatewayURL: gatewayURL, pin: pin)
         }
     }
 
@@ -582,6 +588,16 @@ func pairingResultPreview(_ plan: PairingAddressPlan, kind: String = "ios", expa
 @available(iOS 17.0, *)
 #Preview("Pair — browser result") {
     pairingResultPreview(PreviewMocks.pairingAddressPlanAgent, kind: "browser")
+}
+
+@available(iOS 17.0, *)
+#Preview("Pair — command with a fingerprint") {
+    pairingResultPreview(PreviewMocks.pairingAddressPlanPinned, kind: "cli", expanded: true)
+}
+
+@available(iOS 17.0, *)
+#Preview("Pair — no address for a command") {
+    pairingResultPreview(PreviewMocks.pairingAddressPlanNoCommand, kind: "cli")
 }
 #endif
 #endif

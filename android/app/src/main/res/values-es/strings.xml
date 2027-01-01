@@ -808,6 +808,7 @@
     <string name="access_guide_arrival_finish">Vuelve a su ventana de inicio de sesión para terminar de iniciar sesión.</string>
     <string name="access_guide_arrival_request">%1$s solicita conectarse.</string>
     <string name="access_guide_block_home">%1$s no puede conectarse por tu red doméstica.</string>
+    <string name="access_guide_block_home_only_away">Llega a este gateway desde fuera, por una dirección configurada en %1$s.</string>
     <string name="access_guide_block_home_remedy">Ejecútalo en el equipo del gateway, donde no necesita certificado, o llega a este gateway desde fuera.</string>
     <string name="access_guide_block_not_answering">Esta dirección no responde en este momento.</string>
     <string name="access_guide_block_pending">Esta dirección aún está obteniendo su certificado de confianza.</string>
@@ -819,6 +820,8 @@
     <string name="access_guide_block_trusted_remedy">Da al gateway un certificado de Tailscale o usa un dominio propio.</string>
     <string name="access_guide_block_unknown_authority">%1$s solo acepta un certificado de una autoridad en la que confía.</string>
     <string name="access_guide_block_untrusted">El certificado de este gateway no es de confianza pública.</string>
+    <string name="access_guide_block_unnamed">%1$s se niega a conectarse a esta dirección.</string>
+    <string name="access_guide_block_unnamed_detail">El certificado del gateway no incluye %1$s.</string>
     <string name="access_guide_cannot_use">%1$s se conecta por Internet, así que no puede usar esta dirección.</string>
     <string name="access_guide_cannot_use_short">No puede usar esta dirección</string>
     <string name="access_guide_certificate_failed">No se pudo leer el certificado.</string>
@@ -859,7 +862,7 @@
     <string name="access_guide_home_replaces_authorities">Su ajuste para confiar en otro certificado puede sustituir las autoridades en las que ya confía y dejarlo sin acceso a su propio servicio, así que Omnesis aún no lo ofrece para otro equipo.</string>
     <string name="access_guide_home_self_signed">No puede confiar en un certificado autofirmado, que es el que este gateway sirve ahí.</string>
     <string name="access_guide_home_trust">El equipo del agente tiene que confiar en el certificado de este gateway.</string>
-    <string name="access_guide_home_unknown_authority">Solo confía en certificados de una autoridad que conozca, y el que este gateway sirve ahí no lo es.</string>
+    <string name="access_guide_home_unknown_authority">Solo acepta un certificado que una autoridad que conozca haya emitido para la dirección a la que se conecta, y este gateway no tiene ninguno para sus direcciones de la red doméstica.</string>
     <string name="access_guide_install_plugin">Instala el plugin (recomendado)</string>
     <string name="access_guide_location_away">En otro lugar</string>
     <string name="access_guide_location_away_detail">Otra red, o una app alojada como ChatGPT.</string>
@@ -869,6 +872,7 @@
     <string name="access_guide_location_machine_detail">Donde se ejecuta este gateway.</string>
     <string name="access_guide_machine_container">Este gateway se ejecuta en un contenedor, así que la dirección que no necesita certificado no está disponible.</string>
     <string name="access_guide_machine_failed">La dirección que no necesita certificado no pudo iniciarse en el puerto %1$s. El registro del gateway dice por qué. Se cambia con gateway.localMcp.port en su configuración.</string>
+    <string name="access_guide_machine_needs_trust">Hasta entonces, esta dirección necesita un paso de certificado que no todos los agentes admiten.</string>
     <string name="access_guide_machine_none">Ninguna dirección del equipo del gateway responde ahora mismo.</string>
     <string name="access_guide_machine_off">La dirección que no necesita certificado está desactivada por gateway.localMcp.enabled en la configuración del gateway.</string>
     <string name="access_guide_machine_only">Solo los programas del equipo del gateway pueden usar esta dirección, y no requiere ningún paso de certificado.</string>
@@ -895,12 +899,16 @@
     <string name="access_guide_tailnet_only">Esta dirección solo responde en tu red de Tailscale.</string>
     <string name="access_guide_tailscale_refused">Tailscale aún no permite que esta dirección sea pública.</string>
     <string name="access_guide_tailscale_starting">El acceso público a esta dirección aún se está abriendo.</string>
+    <string name="access_guide_tailscale_to_connect">Conecta primero Tailscale en el equipo que ejecuta %1$s: esta dirección solo responde en tu red de Tailscale.</string>
+    <string name="access_guide_tailscale_to_pair">Conecta primero Tailscale en el equipo que ejecuta %1$s: esta dirección solo vincula una máquina en tu red de Tailscale.</string>
     <string name="access_guide_trust_authority">Esta es la autoridad mkcert del equipo de este gateway: un equipo que confíe en ella confía también en todos los demás certificados creados con ella allí, así que úsala solo en equipos tuyos.</string>
     <string name="access_guide_trust_docs">Cómo confiar en el certificado del gateway</string>
     <string name="access_guide_trust_first">Primero confía en el certificado de este gateway</string>
     <string name="access_guide_trust_save">Guárdalo en tu carpeta personal como %1$s en el equipo donde se ejecuta %2$s y después:</string>
     <string name="access_guide_trust_share">Compartir el certificado</string>
     <string name="access_guide_trust_variable">Asegúrate de que %1$s esté definida donde se ejecuta %2$s.</string>
+    <string name="access_guide_unnamed_elsewhere">Elige %1$s para usar una dirección que el certificado incluya.</string>
+    <string name="access_guide_unnamed_fix">Dar al gateway un certificado que incluya esta dirección</string>
     <string name="access_guide_where">¿Dónde se ejecuta el agente?</string>
     <string name="access_guide_setup">Configurar el agente</string>
     <string name="access_guide_no_address">Los agentes necesitan una dirección en la que llegar a este gateway. Configura una en Conectividad.</string>
@@ -2244,7 +2252,7 @@
     <string name="pair_step_browser">En la extensión de navegador de Omnesis, abre Opciones e introduce esta dirección del gateway y el código de vinculación:</string>
     <string name="pair_step_browser_note">La extensión guarda su propio inicio de sesión. Para instalarla, abre Fuentes y elige Añadir fuente.</string>
     <string name="pair_step_collector_fresh">En un ordenador sin Omnesis, esto lo instala y empieza a recopilar allí. Introduce el código cuando lo pida:</string>
-    <string name="pair_step_collector_fingerprint">Para comprobar el gateway en lugar de confiar a primera vista, añade %1$s con la huella de su certificado. El gateway mostró la línea completa al instalarse.</string>
+    <string name="pair_step_pin_note">%1$s lleva la huella del certificado de este gateway, así que el comando solo se conecta a este gateway.</string>
     <string name="pair_step_collector_cli">En un ordenador que ya tiene Omnesis, ejecuta esto en su lugar:</string>
     <string name="pair_step_portal">Abre el portal en el nuevo dispositivo y pega el código de vinculación en su página de inicio de sesión:</string>
     <string name="pair_step_portal_note">El navegador mantiene la sesión iniciada.</string>
@@ -2308,6 +2316,7 @@
     <string name="pair_address_failed">No se pudo preparar la dirección: %1$s</string>
     <string name="pair_no_address_qr">Este dispositivo no puede usar ninguna dirección de este gateway, así que no hay código QR que escanear.</string>
     <string name="pair_no_address">Este dispositivo no puede usar ninguna dirección de este gateway.</string>
+    <string name="pair_no_address_command">Ninguna de las direcciones de este gateway serviría para este dispositivo, así que no hay ningún comando que ejecutar.</string>
     <string name="pair_refused">No se ofrece para este dispositivo</string>
     <string name="pair_finding">Buscando las direcciones que puede usar este dispositivo…</string>
     <string name="pair_scan_on">Escanéalo con la app Omnesis en %1$s.</string>

@@ -7,7 +7,9 @@ import type { HostTailscale } from "./host-tailscale.js";
 
 const URL_ = "https://studio.example-net.ts.net:8443";
 
-function available(servesGateway: boolean): HostTailscale {
+const SERVED = { origin: URL_, funnel: false };
+
+function available(servesGateway: boolean, funnel = false): HostTailscale {
   return {
     state: "available",
     dnsName: "studio.example-net.ts.net",
@@ -15,7 +17,8 @@ function available(servesGateway: boolean): HostTailscale {
     port: 8443,
     url: URL_,
     servesGateway,
-    publicGateway: false,
+    publicGateway: funnel,
+    publicUrls: funnel ? [URL_] : [],
     taken: [],
   };
 }
@@ -35,7 +38,12 @@ describe("ServeAddress", () => {
 
   test("gives the exact origin, port included, that forwards to this gateway", async () => {
     status.mockResolvedValue(available(true));
-    expect(await address.current()).toBe(URL_);
+    expect(await address.current()).toEqual(SERVED);
+  });
+
+  test("says when Funnel opens it to the Internet", async () => {
+    status.mockResolvedValue(available(true, true));
+    expect(await address.current()).toEqual({ origin: URL_, funnel: true });
   });
 
   test("gives nothing while Tailscale forwards that name somewhere else, or is not there", async () => {
@@ -57,15 +65,15 @@ describe("ServeAddress", () => {
 
   test("the address given moments ago stands in for a failed or slow lookup, then expires", async () => {
     status.mockResolvedValueOnce(available(true)).mockRejectedValue(new Error("tailscale failed"));
-    expect(await address.current()).toBe(URL_);
-    expect(await address.current()).toBe(URL_);
+    expect(await address.current()).toEqual(SERVED);
+    expect(await address.current()).toEqual(SERVED);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await address.current()).toBeNull();
   });
 
   test("an answer that the address is gone is believed at once", async () => {
     status.mockResolvedValueOnce(available(true)).mockResolvedValueOnce(available(false));
-    expect(await address.current()).toBe(URL_);
+    expect(await address.current()).toEqual(SERVED);
     expect(await address.current()).toBeNull();
   });
 
@@ -78,7 +86,7 @@ describe("ServeAddress", () => {
     answer(available(true));
     await vi.advanceTimersByTimeAsync(0);
     status.mockRejectedValueOnce(new Error("tailscale failed"));
-    expect(await address.current()).toBe(URL_);
+    expect(await address.current()).toEqual(SERVED);
   });
 
   test("a lookup that fails without an Error is a failure like any other", async () => {

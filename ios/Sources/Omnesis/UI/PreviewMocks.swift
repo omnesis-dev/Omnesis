@@ -1015,6 +1015,41 @@ enum PreviewMocks {
         recommendedUrl: "https://gateway.tail-fictional.ts.net:7600"
     )
 
+    /// One address with a certificate the gateway made itself, and one its commands would refuse.
+    static let pairingAddressPlanPinned = PairingAddressPlan(
+        platform: nil,
+        addresses: [
+            PairingAddressOption(
+                gatewayUrl: "https://192.0.2.42:7600",
+                host: "192.0.2.42",
+                label: "Local network",
+                summary: "Works on the gateway's own network, typically your home Wi-Fi.",
+                reach: "local-network",
+                certificatePin: PairingCertificatePin(
+                    fingerprint: "sha256:4F:1A:2B:3C:5D:6E:7F:80",
+                    publicKey: "sha256//Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE="
+                )
+            ),
+            pairingAddressRefusedForCommands,
+        ],
+        recommendedUrl: "https://192.0.2.42:7600"
+    )
+
+    /// No address a command could connect to.
+    static let pairingAddressPlanNoCommand = PairingAddressPlan(
+        platform: nil,
+        addresses: [pairingAddressRefusedForCommands],
+        recommendedUrl: nil
+    )
+
+    private static let pairingAddressRefusedForCommands = PairingAddressOption(
+        gatewayUrl: "https://198.51.100.7:7600",
+        host: "198.51.100.7",
+        label: "Tailscale IP",
+        usable: false,
+        reason: "The gateway's certificate doesn't name this address, so the command would refuse it."
+    )
+
     // MARK: - Sync statuses
 
     static let syncStatusSyncing = SourceSyncStatus(

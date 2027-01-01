@@ -83,6 +83,16 @@ class PairSheetRequestsTest {
         )
     }
 
+    @Test fun `an integration's code comes with the addresses its machine can use`() {
+        pair()
+        val vm = DevicesViewModel(graph.sessionManager(), PairingPendingRequests())
+        vm.openPair()
+        vm.pairDevice(DevicePairingRequest("integration", name = "Kitchen speaker"))
+        await { vm.pair.value?.selectedUrl != null }
+        assertEquals("https://gateway.tail1234.ts.net:7600", vm.pair.value?.selectedUrl)
+        assertTrue(qrBodies.isEmpty())
+    }
+
     private fun await(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 5_000_000_000
         while (!condition() && System.nanoTime() < deadline) {

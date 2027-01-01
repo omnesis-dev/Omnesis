@@ -112,6 +112,12 @@ export const bundles = {
     kind: "e2e",
     tests: ["portal.e2e.test.ts"],
   },
+  // Gateways set up in different ways, each offering pairing addresses the
+  // suite then really uses.
+  "pairing-addresses": {
+    kind: "e2e",
+    tests: ["pairing-addresses-*.e2e.test.ts"],
+  },
   "ingestion-providers": {
     kind: "e2e",
     tests: [
@@ -466,6 +472,26 @@ const areas = [
     bundles: ["android-e2e"],
   },
   { test: (p) => p.startsWith("extension/"), bundles: ["browser-capture"] },
+  {
+    // Which addresses are offered to a device or an agent, and what is said of each.
+    test: (p) =>
+      p.startsWith("packages/gateway/src/remote-access/") ||
+      p.startsWith("packages/gateway/src/tls-lifecycle/") ||
+      /^packages\/gateway\/src\/access\/(?:agent-addresses|served-by-gateway|oauth-urls)\./.test(
+        p,
+      ) ||
+      /^packages\/gateway\/src\/http\/(?:services\/PairingQrService|routes\/admin\/(?:devices|pairing))\./.test(
+        p,
+      ) ||
+      /^packages\/gateway\/portal\/js\/views\/(?:devices\.|access\/(?:agent-location|client-setup|connect-dialog|public-address)\.)/.test(
+        p,
+      ) ||
+      /^packages\/cli\/src\/commands\/(?:pair|devices|phone-pairing)\./.test(p) ||
+      /^packages\/collector\/src\/e2e\/(?:pairing-address-checks|fictional-internet|fake-host-tailscale)\./.test(
+        p,
+      ),
+    bundles: ["pairing-addresses"],
+  },
   {
     test: (p) =>
       p.startsWith("packages/gateway/portal/") ||

@@ -168,8 +168,35 @@ describe("HostTailscaleService", () => {
       url: `https://${NAME}`,
       servesGateway: false,
       publicGateway: false,
+      publicUrls: [],
       taken: [],
     });
+  });
+
+  test("names every port Funnel opens the gateway at, its own address first", async () => {
+    const at = async (funnel: number[]) => {
+      const { host } = service({
+        "status --json": running,
+        "serve status --json": serving(
+          {
+            443: { "/": GATEWAY },
+            8443: { "/": GATEWAY },
+            10000: { "/": "http://localhost:3000" },
+          },
+          funnel,
+        ),
+      });
+      const status = await host.status();
+      return status.state === "available" ? [status.url, status.publicUrls] : null;
+    };
+    expect(await at([])).toEqual([`https://${NAME}`, []]);
+    expect(await at([8443])).toEqual([`https://${NAME}:8443`, [`https://${NAME}:8443`]]);
+    expect(await at([443, 8443])).toEqual([
+      `https://${NAME}`,
+      [`https://${NAME}`, `https://${NAME}:8443`],
+    ]);
+    // Another app's Funnel opens nothing of the gateway's.
+    expect(await at([10000])).toEqual([`https://${NAME}`, []]);
   });
 
   test("sees a serve or funnel already forwarding to this gateway's port, and not to another", async () => {

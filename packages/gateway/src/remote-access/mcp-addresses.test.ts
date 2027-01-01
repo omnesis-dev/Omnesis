@@ -62,6 +62,7 @@ function fakeHostTailscale() {
             url: url(),
             servesGateway: state.served,
             publicGateway: state.served && state.funnel,
+            publicUrls: state.served && state.funnel ? [url()] : [],
             taken: [],
           }
         : {
@@ -773,6 +774,51 @@ describe("this computer's Tailscale address as an OAuth issuer", () => {
     host.state.funnel = true;
     await policy.list();
     expect(policy.hostReach("https://studio.example-net.ts.net:8443/mcp")).toBe("public");
+  });
+
+  test("Funnel opens its own port alone: the same name on another stays on the tailnet", async () => {
+    const { policy, host } = addresses();
+    await policy.settle();
+    host.state.funnel = true;
+    await policy.list();
+    expect(policy.hostReach(`${HOST}/mcp`)).toBe("public");
+    expect(policy.hostReach(`${HOST}:7600/mcp`)).toBe("private");
+  });
+});
+
+describe("where pairing a machine needs Tailscale on it", () => {
+  test("this computer's name does, until Funnel opens that exact address with the API", async () => {
+    const { policy, host } = addresses();
+    await policy.settle();
+    expect(policy.pairsOnTailnetOnly(`${HOST}/mcp`)).toBe(true);
+    host.state.funnel = true;
+    await policy.list();
+    expect(policy.pairsOnTailnetOnly(`${HOST}/mcp`)).toBe(false);
+    expect(policy.pairsOnTailnetOnly(`${HOST}:7600/mcp`)).toBe(true);
+  });
+
+  test("MCP alone on the Internet does not let a machine pair from there", async () => {
+    const { policy } = addresses();
+    await policy.update({ host: "public" });
+    await policy.list();
+    expect(policy.hostReach(`${HOST}/mcp`)).toBe("public");
+    expect(policy.pairsOnTailnetOnly(`${HOST}/mcp`)).toBe(true);
+  });
+
+  test("the gateway's own Tailscale device always does, even with MCP public there", async () => {
+    const { policy } = addresses();
+    await policy.update({ tailnet: "public" });
+    expect(policy.pairsOnTailnetOnly(`${TAILNET}/mcp`)).toBe(true);
+  });
+
+  test("a Tailscale IP address does; the relay, a domain and the home network do not", async () => {
+    const { policy } = addresses();
+    await policy.settle();
+    expect(policy.pairsOnTailnetOnly("https://100.101.102.103:7600/mcp")).toBe(true);
+    expect(policy.pairsOnTailnetOnly("https://[fd7a:115c:a1e0::7]:7600/mcp")).toBe(true);
+    for (const url of [RELAY, DOMAIN, "https://omnesis.local:7600", "https://192.168.1.20:7600"])
+      expect(policy.pairsOnTailnetOnly(`${url}/mcp`), url).toBe(false);
+    expect(policy.pairsOnTailnetOnly("not an address")).toBe(false);
   });
 });
 

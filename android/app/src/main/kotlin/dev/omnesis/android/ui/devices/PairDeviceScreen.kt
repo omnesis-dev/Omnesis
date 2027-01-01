@@ -45,6 +45,7 @@ import dev.omnesis.android.transport.dto.AwayFromHomeHint
 import dev.omnesis.android.transport.dto.DeviceRecord
 import dev.omnesis.android.transport.dto.PairingAddressOption
 import dev.omnesis.android.transport.dto.PairingAddressPlan
+import dev.omnesis.android.transport.dto.PairingCertificatePin
 import dev.omnesis.android.transport.dto.PendingPairing
 import dev.omnesis.android.ui.access.AgentCopyRow
 import dev.omnesis.android.ui.common.DisclosureRow
@@ -71,8 +72,8 @@ import kotlinx.coroutines.delay
  * it could put in the code (`POST /admin/devices/pair-addresses`): the screen
  * opens on its recommendation, offers the other usable addresses with where each
  * works, and names the ones that phone cannot use with the reason. The labels,
- * summaries and reasons are the gateway's. An agent's setup commands name an address
- * from the same plan.
+ * summaries and reasons are the gateway's. The commands other devices run name an address
+ * from the same plan, and carry what they need to trust the gateway's own certificate there.
  *
  * The form is the kind picker and the generate action: the gateway grants each
  * kind its canonical scopes, so nothing else is chosen here. Credentials with
@@ -97,7 +98,7 @@ fun PairDeviceContent(
     expanded: Boolean = false,
     /** Given where this phone may put an integration on an access level, which its code is made with. */
     integrationAccess: IntegrationAccess? = null,
-    /** The address this phone reaches the gateway at, for an integration's commands. */
+    /** The address this phone reaches the gateway at, for an integration the gateway offers no address for. */
     gatewayUrl: String? = null,
     /** The access level an integration answers under once it redeems the code. */
     levelName: String? = null,
@@ -186,12 +187,17 @@ private fun CodeButton(label: String, submitting: Boolean, enabled: Boolean, err
 internal fun pairKinds(ownerActions: Boolean): List<String> =
     listOf("collector", "cli", "portal", "ios", "android", "agent") + listOfNotNull(INTEGRATION_KIND.takeIf { ownerActions }) + "browser"
 
-internal fun agentConnectCommands(gatewayUrl: String?, pairingCode: String): List<String> {
-    val gateway = gatewayUrl?.trim()?.trimEnd('/')?.takeIf(String::isNotEmpty) ?: "<gateway-url>"
-    return listOf("openclaw", "hermes").map {
-        "omnesis connect $it --gateway-url $gateway --code $pairingCode"
+internal fun agentConnectCommands(gatewayUrl: String, pairingCode: String, pin: PairingCertificatePin? = null): List<String> =
+    listOf("openclaw", "hermes").map {
+        "omnesis connect $it --gateway-url ${gatewayUrl.trimEnd('/')} --code $pairingCode${trustFlag(pin)}"
     }
-}
+
+/**
+ * Whether an integration's commands fall back to the address this phone reaches the gateway at: the gateway did
+ * not say which addresses serve it. One that refused them all said so, and gets no command.
+ */
+internal fun integrationAddressUnknown(plan: PairingAddressPlan?, planError: String?): Boolean =
+    planError != null || (plan != null && plan.addresses.isEmpty())
 
 @Composable
 internal fun PairDeviceForm(
@@ -235,12 +241,12 @@ private fun PairingResultContent(
 ) = PairSheetColumn {
     val title = repairTarget?.let { stringResource(R.string.pair_repair_title, it.name) } ?: stringResource(R.string.pair_title)
     PageHeader(title) { PairingCode(pending) }
-    if (pairingChoosesAddress(kind)) {
-        PairAddressed(pending, kind, addressPlan, planError, selectedUrl, qrPayload, qrError, onSelectAddress, repairTarget, expanded)
-    } else if (kind == INTEGRATION_KIND && gatewayUrl != null) {
+    if (kind == null) {
+        PairingStepGroup(stringResource(R.string.pair_step_generic)) { AgentCopyRow("omnesis devices pair") }
+    } else if (kind == INTEGRATION_KIND && gatewayUrl != null && integrationAddressUnknown(addressPlan, planError)) {
         IntegrationRedeemSteps(gatewayUrl, pending.pairingCode, levelName, repaired = repairTarget != null)
     } else {
-        CodeInstructions(kind, gatewayUrl = null, pending)
+        PairAddressed(pending, kind, addressPlan, planError, selectedUrl, qrPayload, qrError, onSelectAddress, repairTarget, expanded, levelName)
     }
 }
 
@@ -284,13 +290,12 @@ internal fun PairingCountdown(pending: PendingPairing) {
 }
 
 /**
- * The code at the address the gateway recommends: a phone gets the QR, an agent its setup commands, and any other
- * device its steps. The address is always the gateway's own, never one built from how this app reaches the gateway.
+ * The code at the address the gateway recommends: a phone gets the QR, and any other device its commands or steps. The address is always the gateway's own, never one built from how this app reaches the gateway.
  */
 @Composable
 private fun PairAddressed(
     pending: PendingPairing,
-    kind: String?,
+    kind: String,
     plan: PairingAddressPlan?,
     planError: String?,
     selectedUrl: String?,
@@ -299,6 +304,7 @@ private fun PairAddressed(
     onSelectAddress: (String) -> Unit,
     repairTarget: DeviceRecord?,
     expanded: Boolean,
+    levelName: String?,
 ) {
     val phone = DeviceKindMeta.usesQr(kind)
     if (planError != null) {
@@ -309,10 +315,17 @@ private fun PairAddressed(
     val selected = plan.selected(selectedUrl)
     if (selected == null) {
         GroupedSection {
-            NoteRow(stringResource(if (phone) R.string.pair_no_address_qr else R.string.pair_no_address), Tone.DANGER)
+            val none = when {
+                phone -> R.string.pair_no_address_qr
+                redeemedByCommand(kind) -> R.string.pair_no_address_command
+                else -> R.string.pair_no_address
+            }
+            NoteRow(stringResource(none), Tone.DANGER)
         }
         if (plan.refused.isNotEmpty()) GroupedSection(stringResource(R.string.pair_refused)) { RefusedAddresses(plan) }
-        plan.awayFromHome?.let { AwayFromHome(it, plan.platform, pairingNoun(kind)) }
+        // The numbered steps end in scanning a code, which only a phone does.
+        if (phone) plan.awayFromHome?.let { AwayFromHome(it, plan.platform, pairingNoun(kind)) }
+        else GroupedSection { WebLink(stringResource(R.string.pair_away_docs), AWAY_FROM_HOME_DOCS_URL) }
         return
     }
     if (phone) {
@@ -321,7 +334,15 @@ private fun PairAddressed(
         plan.awayFromHome?.let { AwayFromHome(it, plan.platform, pairingNoun(kind)) }
         if (qrPayload != null) CantScan(qrPayload, selected, expanded)
     } else {
-        CodeInstructions(kind, selected.gatewayUrl, pending)
+        when (kind) {
+            "agent" -> PairingStepGroup(stringResource(R.string.pair_step_agent), pinNote(selected.certificatePin)?.show()) {
+                agentConnectCommands(selected.gatewayUrl, pending.pairingCode, selected.certificatePin).forEach { AgentCopyRow(it) }
+            }
+            INTEGRATION_KIND -> IntegrationRedeemSteps(
+                selected.gatewayUrl, pending.pairingCode, levelName, repaired = repairTarget != null, pin = selected.certificatePin,
+            )
+            else -> PairingStepsView(pending, kind, selected)
+        }
         AddressSection(plan, selected, onSelectAddress, expanded)
     }
 }
@@ -336,19 +357,6 @@ private fun QrSection(payload: String?, error: String?, selected: PairingAddress
             if (payload != null) QrCodeView(payload = payload) else Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) { OmSpinner(color = OmTheme.colors.accent) }
         }
     }
-}
-
-/**
- * For kinds that scan nothing. Agent integrations have their own one-shot installer commands;
- * other kinds get the steps for the chosen address, or without one the generic command.
- */
-@Composable
-private fun CodeInstructions(kind: String?, gatewayUrl: String?, pending: PendingPairing) = when {
-    kind == "agent" -> PairingStepGroup(stringResource(R.string.pair_step_agent)) {
-        agentConnectCommands(gatewayUrl, pending.pairingCode).forEach { AgentCopyRow(it) }
-    }
-    gatewayUrl != null -> PairingStepsView(pending, kind, gatewayUrl)
-    else -> PairingStepGroup(stringResource(R.string.pair_step_generic)) { AgentCopyRow("omnesis devices pair") }
 }
 
 /** What the pairing screen calls the row over the other addresses, or null when there is nothing under it. */

@@ -22,6 +22,11 @@ export interface GatewayNetworkOptions {
   /** The port the gateway listens on, where a phone reaches a discovered identity. */
   listenPort?: number;
   /**
+   * The interface the gateway listens on (`OMNESIS_BIND`); absent, or an
+   * unspecified address such as `0.0.0.0`, means every one.
+   */
+  listenAddress?: string;
+  /**
    * The `.local` name the gateway itself advertises with only the host's real
    * LAN addresses, or null when it advertises none. It stands in for the
    * host's own `.local` name, whose mDNS answers can include addresses a
@@ -99,6 +104,47 @@ export class GatewayNetwork {
     return this.options.listenPort;
   }
 
+  /** Whether the gateway accepts connections from its own computer alone. */
+  get loopbackOnly(): boolean {
+    const bound = this.boundTo();
+    return bound !== null && classifyPairingHost(bound) === "loopback";
+  }
+
+  /**
+   * Why nothing answers when a device dials this host at the gateway's own
+   * port, or null when the gateway listens there. A name counts as the network
+   * it resolves on: a `.local` name the home network, a MagicDNS name the
+   * tailnet. A public name's address is unknown, so only a gateway that stays
+   * on its own computer is sure not to answer there. An address something else
+   * forwards, such as Tailscale Serve or a reverse proxy, is not judged here.
+   */
+  unanswered(host: string): string | null {
+    const bound = this.boundTo();
+    if (bound === null || normalizeHost(host) === bound) return null;
+    const at = classifyPairingHost(bound);
+    const kind = classifyPairingHost(normalizeHost(host));
+    if (at === "loopback") {
+      return kind === "loopback"
+        ? null
+        : "The gateway accepts connections only from its own computer (OMNESIS_BIND), so nothing answers here. Publish it in Settings, Connectivity.";
+    }
+    // Docker forwards the host's addresses to the container's, whichever one that is.
+    if (this.options.inContainer) return null;
+    const answers =
+      kind === "public-name" ||
+      (kind === "local-name" && at === "local-address") ||
+      (kind === "tailnet-name" && at === "tailnet-address");
+    return answers
+      ? null
+      : `The gateway accepts connections only at ${bound} (OMNESIS_BIND), so nothing answers here.`;
+  }
+
+  /** The one address the gateway listens on, or null when it listens on all of them. */
+  private boundTo(): string | null {
+    const bound = normalizeHost(this.options.listenAddress ?? "");
+    return bound === "" || bound === "0.0.0.0" || bound === "::" ? null : bound;
+  }
+
   /** The host's network identities, as discovered now. */
   discover(): Promise<NetworkIdentity[]> {
     return this.options.discoverIdentities();
@@ -118,7 +164,7 @@ export class GatewayNetwork {
     if (!view.port) return [];
     const local = (host: string) => {
       const kind = classifyPairingHost(normalizeHost(host));
-      return kind === "local-address" || kind === "local-name";
+      return (kind === "local-address" || kind === "local-name") && this.unanswered(host) === null;
     };
     const hosts = [
       ...(view.advertisedLocalName ? [view.advertisedLocalName] : []),

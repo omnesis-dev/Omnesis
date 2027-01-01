@@ -42,6 +42,7 @@ import { SignInAddresses } from "./remote-access/sign-in-addresses.js";
 import { HostAccess } from "./remote-access/host-access.js";
 import { HostTailscaleService } from "./remote-access/host-tailscale.js";
 import { RemoteAccessSettingsStore } from "./remote-access/settings.js";
+import { agentSignInOrigins, type AgentSignInOptions } from "./access/agent-addresses.js";
 import { createServedByGatewayCheck } from "./access/served-by-gateway.js";
 import { GatewayAddresses } from "./remote-access/gateway-addresses.js";
 import { GatewayNetwork } from "./remote-access/gateway-network.js";
@@ -49,7 +50,7 @@ import { McpAddresses } from "./remote-access/mcp-addresses.js";
 import { homeSignInMiddleware, mcpAddressGate } from "./http/mcp-address-gate.js";
 import { mountPortalSignalRoutes } from "./http/routes/portal-signals.js";
 import { PortalSignals } from "./portal-signals/hub.js";
-import { isLoopbackIp, markRelayRequestExposure } from "./http/client-ip.js";
+import { markRelayRequestExposure } from "./http/client-ip.js";
 
 import { labFeatureEnabled } from "./lab/store.js";
 import { createVerificationAdmission } from "./mcp/events/server.js";
@@ -937,6 +938,7 @@ export function createServer(
   const network = new GatewayNetwork({
     discoverIdentities: discoverGatewayNetworkIdentities,
     listenPort: opts?.port,
+    listenAddress: process.env.OMNESIS_BIND,
     advertisedLocalName: opts?.advertisedPairingHost,
     hostNames: opts?.pairingHostNames,
     inContainer: opts?.inContainer,
@@ -957,6 +959,7 @@ export function createServer(
     ...(opts?.cloudRelayManagement ? { relay: opts.cloudRelayManagement } : {}),
     ...(opts?.tailscaleEmbed ? { tailscale: opts.tailscaleEmbed } : {}),
     ...(hostTailscale ? { hostTailscale } : {}),
+    ...(hostAccess ? { apiAnswersInternet: () => hostAccess.apiAnswersInternet() } : {}),
     declared: () => {
       const declared = opts?.systemTrustPairingOrigins;
       if (declared) return typeof declared === "function" ? declared() : declared;
@@ -969,9 +972,8 @@ export function createServer(
       ...(opts?.port !== undefined ? { listenPort: opts.port } : {}),
     }),
   });
-  const bindsLoopbackOnly = (bind: string) => bind === "localhost" || isLoopbackIp(bind);
   // None while the gateway listens on this machine alone.
-  const onHomeNetwork = opts?.port && !bindsLoopbackOnly(process.env.OMNESIS_BIND ?? "0.0.0.0");
+  const onHomeNetwork = opts?.port && !network.loopbackOnly;
   // Which addresses answer MCP, and how far; enforced wherever the owner's choices are kept.
   const mcpAddresses = remoteAccessSettings
     ? new McpAddresses({
@@ -2013,10 +2015,16 @@ export function createServer(
   // OAuth's authenticated Portal APIs must be registered before the Portal SPA's
   // `/portal/*` catch-all. Otherwise a real client reaches the HTML shell instead
   // of the JSON approval endpoints even though the route-level tests pass.
-  mountOAuthAccessRoutes(app, accessService, {
+  const agentSignIn: AgentSignInOptions = {
     publicAddress: opts?.publicAddress,
     ...(opts?.port ? { loopbackBaseUrl: `https://localhost:${opts.port}` } : {}),
     additionalOAuthIssuerUrls: oauthIssuers,
+    ...(mcpAddresses ? { mcpAddresses } : {}),
+  };
+  mountOAuthAccessRoutes(app, accessService, {
+    publicAddress: agentSignIn.publicAddress,
+    loopbackBaseUrl: agentSignIn.loopbackBaseUrl,
+    additionalOAuthIssuerUrls: agentSignIn.additionalOAuthIssuerUrls,
     authorizationNotifier: opts?.accessAuthorizationNotifier,
     // A request arrived or was decided: wake the expiry sweep and the portals.
     onAuthorizationPending: () => {
@@ -2296,6 +2304,7 @@ export function createServer(
     tlsLifecycle: opts?.tlsLifecycle,
     cloudRelayManagement: opts?.cloudRelayManagement,
     gatewayAddresses,
+    agentSignInOrigins: (requestUrl) => agentSignInOrigins(agentSignIn, requestUrl),
     ...(remoteAccessSettings
       ? { pairingPrefersRelay: () => remoteAccessSettings.get().first === "relay" }
       : {}),
