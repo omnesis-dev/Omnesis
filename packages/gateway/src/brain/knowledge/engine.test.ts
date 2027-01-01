@@ -4743,9 +4743,15 @@ describe("knowledge coordinator", () => {
       },
     );
 
-    it.each(["knowledge_save", "knowledge_edit"] as const)(
-      "keeps scheduling details out of %s results",
-      async (name) => {
+    it.each([
+      ["knowledge_save", "nested"],
+      ["knowledge_save", "flat"],
+      ["knowledge_edit", "nested"],
+      ["knowledge_edit", "flat"],
+      ["knowledge_edit", "stale revision"],
+    ] as const)(
+      "checks revisions and keeps scheduling details out of %s results (%s)",
+      async (name, form) => {
         now += hour;
         await engine.tick();
         const batch = batchFor(page);
@@ -4762,22 +4768,35 @@ describe("knowledge coordinator", () => {
         await call("knowledge_next_frontier");
         await call("knowledge_fetch", { id: page, editing: true });
         await call("knowledge_list", { kind: "wiki" });
-        const response = await call(name, {
-          node:
-            name === "knowledge_edit"
-              ? { id: page, edits: [] }
-              : {
-                  id: page,
-                  kind: "wiki",
-                  title: node().title,
-                  expectedRevision: node().revision,
-                  markdown: node().markdown,
-                },
+        const fields =
+          name === "knowledge_edit"
+            ? { id: page, edits: [] }
+            : {
+                id: page,
+                kind: "wiki",
+                title: node().title,
+                expectedRevision: node().revision,
+                markdown: node().markdown,
+              };
+        const review = {
           reviewedClaimIds: ["tools", "fact"],
           placementAssessment: {
             status: "standalone",
             reason: "Self-contained workshop reference.",
           },
+        };
+        if (form === "stale revision") {
+          // An explicitly supplied version must never silently bind to
+          // the latest editing receipt just because it sits outside node.
+          const result = await call(name, { ...review, node: fields, expectedRevision: 0 });
+          expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+          expect(node().revision).toBe(1);
+          expect(node().metadata.quietReviews).toBeUndefined();
+          return;
+        }
+        const response = await call(name, {
+          ...review,
+          ...(form === "flat" ? fields : { node: fields }),
         });
         expect(response).toMatchObject({
           kind: "structured",

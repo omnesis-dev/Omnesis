@@ -95,11 +95,11 @@ function describeAction(tool: string, args: unknown): string {
   const label = title ? `"${truncate(title, 60)}"` : (id ?? "");
   switch (tool) {
     case "knowledge_save": {
-      const node = args && typeof args === "object" ? (args as Record<string, unknown>).node : null;
+      const node = args && typeof args === "object" && "node" in args ? args.node : args;
       return `save ${argString(node, "kind") ?? "synthesis"} ${argString(node, "title") ?? argString(node, "id") ?? ""}`.trim();
     }
     case "knowledge_edit": {
-      const node = args && typeof args === "object" ? (args as Record<string, unknown>).node : null;
+      const node = args && typeof args === "object" && "node" in args ? args.node : args;
       const edits =
         node && typeof node === "object" ? (node as Record<string, unknown>).edits : null;
       const ops = Array.isArray(edits)
