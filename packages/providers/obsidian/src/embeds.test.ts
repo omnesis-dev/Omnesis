@@ -31,11 +31,10 @@ describe("extractFileEmbeds", () => {
     expect(extractFileEmbeds(content)).toEqual(links);
   });
 
+  // Time that grew with the square of the length would run past the test's timeout.
   test("a hostile line costs time in proportion to its length", () => {
-    const started = performance.now();
     for (const part of ["![[", "![", "![a](", "![a]((", "`", "![[a|"]) {
       expect(extractFileEmbeds(`![${part.repeat(100_000)}`)).toEqual([]);
     }
-    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });
