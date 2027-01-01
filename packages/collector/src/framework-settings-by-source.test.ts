@@ -48,8 +48,8 @@ const EXPECTED: Record<string, string[]> = {
   "apple-contacts": ["syncInterval"],
   // It makes its own previews of its attachments, with a setting of their own.
   "apple-imessage": [...SCHEDULED, ...PICTURES.filter((name) => name !== "attachmentPreviews")],
-  "apple-notes": SCHEDULED,
-  "apple-reminders": SCHEDULED,
+  "apple-notes": [...SCHEDULED, ...PICTURES],
+  "apple-reminders": [...SCHEDULED, ...PICTURES],
   "apple-voicemail": SCHEDULED,
   beeper: [...SCHEDULED, ...PICTURES],
   "browser-history": SCHEDULED,

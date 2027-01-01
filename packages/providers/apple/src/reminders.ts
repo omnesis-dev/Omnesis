@@ -3,19 +3,48 @@
 
 import type Database from "better-sqlite3";
 type Db = Database.Database;
-import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
-import type { DocumentInput } from "@omnesis/types";
-import { createLogger, computeContentHash } from "@omnesis/core";
+import type { SyncCursor, SyncOptions, SyncResult } from "@omnesis/source-sdk";
+import type { DocumentInput, SyncIssue } from "@omnesis/types";
+import { createLogger, computeContentHash, formatAttachmentMarkers } from "@omnesis/core";
 import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
 import type { AppleRemindersSyncCursor, RawReminder } from "./types.js";
 import { validateAppleRemindersSyncCursor } from "./types.js";
 import { coreDataToISO, isoToCoreData } from "./note-parser.js";
 import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
+import { readAppleAttachments, type AttachmentReading } from "./attachment-files.js";
+import {
+  listReminderAttachments,
+  locateReminderAttachments,
+  probeReminderAttachments,
+  reminderAttachmentInfo,
+  type ReminderAttachment,
+} from "./reminder-attachments.js";
 import { release } from "node:os";
+import { dirname, join } from "node:path";
 
 const log = createLogger("source:apple-reminders");
 
 const PAGE_SIZE = 200;
+
+/** Reads the reminders that exist; a caller adds further conditions with `AND`. */
+const SELECT_REMINDERS = `SELECT
+           r.Z_PK as pk,
+           hex(r.ZIDENTIFIER) as identifier,
+           r.ZTITLE as title,
+           r.ZNOTES as notes,
+           r.ZCOMPLETED as completed,
+           r.ZFLAGGED as flagged,
+           r.ZPRIORITY as priority,
+           r.ZCREATIONDATE as creationDate,
+           r.ZLASTMODIFIEDDATE as lastModifiedDate,
+           r.ZDUEDATE as dueDate,
+           r.ZCOMPLETIONDATE as completionDate,
+           r.ZALLDAY as allDay,
+           r.ZMARKEDFORDELETION as markedForDeletion,
+           l.ZNAME as listName
+         FROM ZREMCDREMINDER r
+         LEFT JOIN ZREMCDBASELIST l ON l.Z_PK = r.ZLIST
+         WHERE (r.ZMARKEDFORDELETION != 1 OR r.ZMARKEDFORDELETION IS NULL)`;
 
 const PRIORITY_LABELS: Record<number, string> = {
   1: "high",
@@ -63,14 +92,27 @@ export class AppleRemindersSource {
    */
   private hashtagSchema: { fkColumn: string } | null | undefined = undefined;
 
+  private readonly attachments: AttachmentReading | undefined;
+  /** Where Reminders keeps attached files: beside the folder of its stores. */
+  private readonly filesDir: string;
+
   constructor(
     private db: Db,
-    opts: { sourceId: string; providerId: string; dbPath: string; dataCutoff?: string },
+    opts: {
+      sourceId: string;
+      providerId: string;
+      dbPath: string;
+      dataCutoff?: string;
+      /** How to read attachments; absent when they are not read. */
+      attachments?: AttachmentReading;
+    },
   ) {
     this.id = SourceId(opts.sourceId);
     this.providerId = ProviderId(opts.providerId);
     this.watchPaths = [opts.dbPath, `${opts.dbPath}-wal`];
     this.dataCutoff = opts.dataCutoff;
+    this.attachments = opts.attachments;
+    this.filesDir = join(dirname(opts.dbPath), "..", "Files");
 
     const { accountId } = parseSourceId(this.id);
     this.accountPeople = accountId.includes("@")
@@ -185,7 +227,7 @@ export class AppleRemindersSource {
     }
   }
 
-  async sync(cursor: SyncCursor | null): Promise<SyncResult> {
+  async sync(cursor: SyncCursor | null, opts?: SyncOptions): Promise<SyncResult> {
     const state = validateAppleRemindersSyncCursor(cursor);
     const lastModified = state?.lastModifiedTimestamp ?? 0;
     const lastModifiedPk = state?.lastModifiedPk ?? 0;
@@ -233,25 +275,8 @@ export class AppleRemindersSource {
     queryParams.push(PAGE_SIZE + 1);
     const rows = this.db
       .prepare(
-        `SELECT
-           r.Z_PK as pk,
-           hex(r.ZIDENTIFIER) as identifier,
-           r.ZTITLE as title,
-           r.ZNOTES as notes,
-           r.ZCOMPLETED as completed,
-           r.ZFLAGGED as flagged,
-           r.ZPRIORITY as priority,
-           r.ZCREATIONDATE as creationDate,
-           r.ZLASTMODIFIEDDATE as lastModifiedDate,
-           r.ZDUEDATE as dueDate,
-           r.ZCOMPLETIONDATE as completionDate,
-           r.ZALLDAY as allDay,
-           r.ZMARKEDFORDELETION as markedForDeletion,
-           l.ZNAME as listName
-         FROM ZREMCDREMINDER r
-         LEFT JOIN ZREMCDBASELIST l ON l.Z_PK = r.ZLIST
-         WHERE (r.ZLASTMODIFIEDDATE > ? OR (r.ZLASTMODIFIEDDATE = ? AND r.Z_PK > ?))
-           AND (r.ZMARKEDFORDELETION != 1 OR r.ZMARKEDFORDELETION IS NULL)${cutoffClause}
+        `${SELECT_REMINDERS}
+         AND (r.ZLASTMODIFIEDDATE > ? OR (r.ZLASTMODIFIEDDATE = ? AND r.Z_PK > ?))${cutoffClause}
          ORDER BY r.ZLASTMODIFIEDDATE ASC, r.Z_PK ASC
          LIMIT ?`,
       )
@@ -262,14 +287,7 @@ export class AppleRemindersSource {
     }
     const pageRows = rows.length > PAGE_SIZE ? rows.slice(0, PAGE_SIZE) : rows;
 
-    // One bulk lookup per page beats N+1 per-reminder queries; map keyed by
-    // reminder Z_PK so reminderToDocument can splice tags in.
-    const hashtagsByPk = this.fetchHashtagsByReminder(pageRows.map((r) => r.pk));
-
-    for (const row of pageRows) {
-      const doc = this.reminderToDocument(row, hashtagsByPk.get(row.pk) ?? []);
-      allDocuments.push(doc);
-    }
+    allDocuments.push(...this.remindersToDocuments(pageRows));
 
     // Keyset frontier = the last emitted page row in `(ZLASTMODIFIEDDATE, Z_PK)`
     // order. The next page resumes from exactly this position, so tied rows
@@ -321,6 +339,29 @@ export class AppleRemindersSource {
       }
     }
 
+    let attachments = state?.attachments;
+    let issues: SyncIssue[] | undefined;
+    const files = hasMore ? undefined : this.listAttachments();
+    if (this.attachments && files) {
+      const pass = await readAppleAttachments(this.attachments, {
+        containerDir: this.filesDir,
+        attachments: await locateReminderAttachments(
+          this.filesDir,
+          files,
+          (created) => cutoffTimestamp === null || (created ?? 0) >= cutoffTimestamp,
+        ),
+        ledger: attachments,
+        liveParents: () => this.listLiveReminderIds(),
+        page: allDocuments,
+        loadParents: (ids) => this.loadReminders(ids),
+        signal: opts?.signal,
+      });
+      allDocuments.push(...pass.documents);
+      allDeletedIds.push(...pass.deletedExternalIds);
+      attachments = pass.ledger;
+      issues = pass.issues;
+    }
+
     const isBootstrap = lastModified === 0;
     const processed = cycleProcessedAfter(processedBefore, pageRows.length, totalReminders);
 
@@ -331,11 +372,13 @@ export class AppleRemindersSource {
     return {
       documents: allDocuments,
       deletedExternalIds: allDeletedIds,
+      ...(issues ? { issues } : {}),
       cursor: {
         lastModifiedTimestamp: maxModified,
         lastModifiedPk: maxModifiedPk,
         cycleQueueTotal: hasMore ? totalReminders : undefined,
         cycleProcessed: hasMore ? processed : undefined,
+        ...(attachments && Object.keys(attachments).length > 0 ? { attachments } : {}),
       } satisfies AppleRemindersSyncCursor,
       hasMore,
       progress:
@@ -349,7 +392,51 @@ export class AppleRemindersSource {
     };
   }
 
-  private reminderToDocument(row: RawReminder, hashtags: string[]): DocumentInput {
+  /** Every attachment in the store; undefined when attachments are not read from it. */
+  private listAttachments(reminderPks?: readonly number[]): ReminderAttachment[] | undefined {
+    if (!this.attachments) return undefined;
+    const entities = probeReminderAttachments(this.db);
+    return entities ? listReminderAttachments(this.db, entities, reminderPks) : undefined;
+  }
+
+  private listLiveReminderIds(): ReadonlySet<string> {
+    const rows = this.db
+      .prepare(
+        `SELECT hex(ZIDENTIFIER) AS identifier FROM ZREMCDREMINDER
+         WHERE ZMARKEDFORDELETION != 1 OR ZMARKEDFORDELETION IS NULL`,
+      )
+      .all() as { identifier: string }[];
+    return new Set(rows.map((row) => row.identifier));
+  }
+
+  private loadReminders(ids: string[]): DocumentInput[] {
+    const rows = this.db
+      .prepare(`${SELECT_REMINDERS} AND hex(r.ZIDENTIFIER) IN (${ids.map(() => "?").join(",")})`)
+      .all(...ids) as RawReminder[];
+    return this.remindersToDocuments(rows);
+  }
+
+  /** One bulk lookup of tags and of attachments serves all the rows. */
+  private remindersToDocuments(rows: RawReminder[]): DocumentInput[] {
+    if (rows.length === 0) return [];
+    const pks = rows.map((row) => row.pk);
+    const hashtags = this.fetchHashtagsByReminder(pks);
+    const attachments = this.listAttachments(pks) ?? [];
+    return rows.map((row) =>
+      this.reminderToDocument(
+        row,
+        hashtags.get(row.pk) ?? [],
+        attachments.filter((attachment) => attachment.reminderPk === row.pk),
+      ),
+    );
+  }
+
+  private reminderToDocument(
+    row: RawReminder,
+    hashtags: string[],
+    files: ReminderAttachment[],
+  ): DocumentInput {
+    const attachments = files.map(reminderAttachmentInfo);
     const title = row.title || "Untitled Reminder";
 
     // Normalise hashtags: lowercase, strip leading '#', dedupe.
@@ -406,7 +493,7 @@ export class AppleRemindersSource {
       lines.push("", details.join(" | "));
     }
 
-    const content = lines.join("\n");
+    const content = lines.join("\n") + formatAttachmentMarkers(attachments);
 
     // Combine list name + hashtags into the tags array; deduped, list name
     // first so the existing list-name-as-tag UX is preserved.
@@ -439,6 +526,7 @@ export class AppleRemindersSource {
             PRIORITY_LABELS[row.priority] ?? (row.priority > 0 ? String(row.priority) : undefined),
           dueDate: row.dueDate ? coreDataToISO(row.dueDate) : undefined,
           completionDate: row.completionDate ? coreDataToISO(row.completionDate) : undefined,
+          ...(attachments.length > 0 ? { attachments } : {}),
         },
       },
       sourceCreatedAt: coreDataToISO(row.creationDate),

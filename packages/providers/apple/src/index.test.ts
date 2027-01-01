@@ -56,6 +56,20 @@ describe("apple source descriptors", () => {
     }
   });
 
+  test("notes, reminders and messages read attachments", () => {
+    const reading = appleProvider.sources.filter((source) => source.readsAttachments);
+    expect(reading.map((source) => source.id)).toEqual([
+      "apple-notes",
+      "apple-reminders",
+      "apple-imessage",
+    ]);
+    for (const source of reading.slice(0, 2)) {
+      expect(source).toMatchObject({ attachmentPreviews: true, pictureCopies: true });
+      expect(source.contract?.outputRevision).toBe(2);
+      expect(source.documentEventProfile?.documentTypes).toContain("attachment");
+    }
+  });
+
   test("the reminder source projects due dates with lifecycle-aware status", () => {
     const reminders = appleProvider.sources.find((source) => source.id === "apple-reminders");
 

@@ -41,9 +41,9 @@ const MESSAGE_SERVICE_ALIASES: Record<string, string[]> = {
   RCS: ["rcs", "rich text message"],
 };
 
-/** One document per note; the folder name is the note's only tag. */
+/** One document per note and per file attached to it; the folder name is the note's only tag. */
 export const appleNotesDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["note"],
+  documentTypes: ["note", "attachment"],
   personRoles: ["author"],
   metadataFields: [
     {
@@ -65,9 +65,9 @@ export const appleNotesDocumentProfile: DocumentEventProfile = {
   ],
 };
 
-/** One document per reminder, tagged with its list and its inline hashtags. */
+/** One document per reminder, tagged with its list and its inline hashtags, and one per file attached to it. */
 export const appleRemindersDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["reminder"],
+  documentTypes: ["reminder", "attachment"],
   personRoles: ["author"],
   metadataFields: [
     {

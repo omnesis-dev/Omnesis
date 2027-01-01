@@ -807,6 +807,12 @@ export interface AttachmentChildMeta {
   sizeBytes: number | null;
   seq?: number;
   /**
+   * The file's own id, for a source whose files carry one that never changes
+   * and is the same on every device. It stands in place of the id derived from
+   * the name, type and size, so a renamed or edited file keeps its document.
+   */
+  attachmentId?: string;
+  /**
    * ISO instant this attachment was actually sent, overriding the parent's
    * timestamps. Both `sourceCreatedAt` and `sourceUpdatedAt` take it: a sent
    * file is not edited afterwards, so its two timestamps are the same
@@ -820,6 +826,14 @@ export interface AttachmentChildMeta {
    * many items links to one of them, which is not where this file is.
    */
   sourceUrl?: string;
+}
+
+/** The id an attachment's document is stored under: the file's own, else one derived from its facts. */
+function childAttachmentId(filename: string, meta: AttachmentChildMeta): string {
+  return (
+    meta.attachmentId ??
+    deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0)
+  );
 }
 
 /**
@@ -843,7 +857,8 @@ export function attachmentDocumentIds(
  * The externalId is derived from `(filename, sizeBytes, mimeType, seq)` via
  * `deriveAttachmentStableId` — see that helper for the rationale on why we
  * intentionally do **not** use Gmail/Outlook/iMessage/WhatsApp's own
- * attachment identifiers (they aren't all stable across sync runs).
+ * attachment identifiers (they aren't all stable across sync runs). A source
+ * whose files do carry a permanent id passes it as `attachmentId`.
  *
  * A text that fits one document makes exactly the child it always made. A
  * longer one is cut at paragraph, line or word boundaries into continuation
@@ -889,7 +904,7 @@ export function buildAttachmentDocuments(
   const text = overCeiling
     ? sliceWholeCharacters(extractionResult.text, ATTACHMENT_SPLIT_CEILING_CHARS)
     : extractionResult.text;
-  const stableId = deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0);
+  const stableId = childAttachmentId(filename, meta);
   const rendered = renderTextParts({
     externalId: attachmentDocumentIds(parentDoc.externalId, stableId)[0] as string,
     maxChars: ATTACHMENT_PART_CHARS,
@@ -972,7 +987,7 @@ export function buildMediaAttachmentDocument(
   meta: AttachmentChildMeta & { description: string; keepRoles?: boolean },
 ): DocumentInput {
   const { description, keepRoles, ...childMeta } = meta;
-  const stableId = deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0);
+  const stableId = childAttachmentId(filename, meta);
   return buildAttachmentChild(parentDoc, filename, childMeta, {
     externalId: attachmentDocumentIds(parentDoc.externalId, stableId)[0] as string,
     title: filename,
@@ -1117,7 +1132,10 @@ function derivePeopleForAttachment(
 /**
  * Format the attachment markers string to append to parent email content.
  */
-export function formatAttachmentMarkers(attachments: AttachmentInfo[]): string {
+export function formatAttachmentMarkers(
+  attachments: readonly (Pick<AttachmentInfo, "filename" | "mimeType" | "size"> &
+    Partial<AttachmentInfo>)[],
+): string {
   if (attachments.length === 0) return "";
 
   const parts = attachments.map((a) => {
