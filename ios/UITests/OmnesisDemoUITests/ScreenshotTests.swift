@@ -118,11 +118,12 @@ final class ScreenshotTests: XCTestCase {
             app.navigationBars["Settings"].waitForExistence(timeout: 30),
             "Settings screen did not appear"
         )
-        let privacyPolicy = app.staticTexts["Privacy Policy"]
+        // SwiftUI exposes the policy as a Link. Match its visible label on both device families.
+        let privacyPolicy = app.descendants(matching: .any).matching(identifier: "Privacy policy").firstMatch
         for _ in 0 ..< 8 where !privacyPolicy.isHittable {
             app.swipeUp()
         }
-        XCTAssertTrue(privacyPolicy.isHittable, "Privacy Policy did not become visible")
+        XCTAssertTrue(privacyPolicy.isHittable, "Privacy policy did not become visible")
         try captureStoreScreenshot(named: "04-privacy-settings")
     }
 
