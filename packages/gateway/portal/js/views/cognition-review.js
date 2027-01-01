@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { useState } from "preact/hooks";
 import { getReviewPreview } from "../api.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { kindLabel } from "./knowledge-reader.js";
 import { RefLink } from "./brain-links.js";
+import { useOriginalSources } from "./brain-originals.js";
 import { InspectionState, inspectionTime, Refresh, SnapshotTime, useInspection } from "./brain-inspection.js";
 
 const runLink = id => `/portal/debug/brain/runs/${encodeURIComponent(id)}`;
@@ -42,6 +44,9 @@ function RootReview({ root }) {
 
 function Noticing({ plan }) {
   const { candidates, todayRun } = plan;
+  const [expanded, setExpanded] = useState(false);
+  const sources = useOriginalSources(expanded && candidates && plan.groups?.length ? plan : null,
+    preview => preview.groups.flatMap(group => group.ids.map(id => "source:" + id)));
   return html`<section class="bi-plan">
     <div class="bi-tools">
       <h2>${t("brain.review.plan")}</h2>
@@ -54,12 +59,12 @@ function Noticing({ plan }) {
         [t("brain.review.changes"),formatNumber(candidates.change)],
         [t("brain.review.revisit"),formatNumber(candidates.revisit)],
       ]} />
-      ${plan.groups?.length > 0 && html`<details class="bi-details bi-sources">
+      ${plan.groups?.length > 0 && html`<details class="bi-details bi-sources" onToggle=${event => setExpanded(event.currentTarget.open)}>
         <summary>${t("brain.review.sources")}</summary>
         <p class="bi-caption">${t("brain.review.candidates")}</p>
         ${plan.groups.map(({mode,ids},i) => html`<div class="bi-links" key=${i}>
           <span>${mode === "revisit" ? t("brain.review.revisit") : mode === "change" ? t("brain.review.changes") : t("brain.review.compare")}</span>
-          ${ids.map((id,j) => html`<${RefLink} key=${id} target=${"source:"+id}>${t("brain.review.document", {number:formatNumber(j+1)})}<//>`)}
+          ${ids.map((id,j) => html`<${RefLink} key=${id} target=${"source:"+id} sources=${sources}>${t("brain.review.document", {number:formatNumber(j+1)})}<//>`)}
         </div>`)}
       </details>`}
       ${plan.disputed && html`<p class="bi-caution">${t("brain.review.disputed")}</p>`}

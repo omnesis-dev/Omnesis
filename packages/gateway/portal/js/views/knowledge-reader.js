@@ -189,7 +189,7 @@ export function KnowledgeDetail({
       )}
     </div>
     <div class="kn-reader-body">
-      ${activeTab === "checks" && page && html`<${AnswerChecks} key=${node.id+":"+node.revision} node=${node} onClaim=${onClaim} reload=${onReload} />`}
+      ${activeTab === "checks" && page && html`<${AnswerChecks} key=${node.id+":"+node.revision} node=${node} onClaim=${onClaim} reload=${onReload} onOverview=${() => onTab("overview")} />`}
       ${activeTab === "overview" &&
       html`${node.validity === "stale" &&
       html`<${KnowledgeStaleNotice} causes=${node.staleCauses} />`}${node.kind === "root" &&

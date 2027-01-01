@@ -2902,9 +2902,12 @@ owner session. Reading them does not start a model run, edit the wiki or
 change which records the Brain reviews.
 
 - **Chat context → New chat** shows the selection for an empty question in
-  the browser’s time zone. It uses the interactive reader, including its
-  time, evidence and size limits. Follow Today and This week to the originals
-  and loops, or open Current context and its related pages. A directory entry
+  the browser’s time zone. It uses chat’s evidence rules and size limits.
+  During writes the inspector allows up to two seconds per attempt to
+  get a consistent snapshot. The portal retries once after 350 ms if the
+  snapshot is unavailable. Chat keeps its 200 ms deadline. Follow Today
+  and This week to the originals and loops, or open Current context and
+  its related pages. A directory entry
   supplies a title and link. The page body costs a read. This preview leaves
   out the profile and conversation-specific material.
 - **Inspect a turn** waits for the next ordinary text submission in Ask
@@ -2953,6 +2956,11 @@ change which records the Brain reviews.
    support on wikis and the life overview. A change can suspend one claim
    while leaving its neighbor usable. Open the matching record or **View
    evidence** to investigate. Reload if the revision changes during paging.
+   If a linked record is inaccessible or the graph exceeds the inspection
+   limit, the inspector can still check up to 16 independent statements
+   against their originals. It omits shared private context, links and
+   page-wide diagnostics. If none can be checked, **Overview** shows the
+   results saved with the page.
    **Advanced** shows retained review times, scheduling decisions and the
    current revision’s unchanged-review count when available.
 5. **Background review** previews the ranked candidates for Current context

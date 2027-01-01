@@ -8,6 +8,7 @@ import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { SnapshotTime } from "./brain-inspection.js";
 import { ExactText, RefLink } from "./brain-links.js";
+import { useOriginalSources } from "./brain-originals.js";
 
 const LIFETIME_MS = 120000;
 
@@ -33,8 +34,9 @@ function sectionTitle(kind) {
   }
 }
 
-export function CapturedTurn({ result, clear }) {
+export function CapturedTurn({ result, clear, expiresAt }) {
   const { sections, originals } = result;
+  const sources = useOriginalSources(originals.mode === "none" ? null : result, turn => turn.originals.refs, expiresAt);
   return html`<section class="bi-capture">
     <div class="bi-tools"><h2>${t("brain.turn.captured")}</h2>
       <button class="kn-button" type="button" onClick=${clear}>${t("brain.turn.clear")}</button>
@@ -53,7 +55,7 @@ export function CapturedTurn({ result, clear }) {
       <p>${originals.mode === "replaced" ? t("brain.turn.replaced") : t("brain.turn.appended")}</p>
       <p>${originals.reason === "prior_citations" ? t("brain.turn.prior") : t("brain.turn.current")}</p>
       <span>${t("brain.turn.chars", {number: formatNumber(originals.characters)})}</span>
-      <div class="bi-links">${originals.refs.map((target,i) => html`<${RefLink} target=${target} key=${target}>${t("brain.context.source",{number:formatNumber(i+1)})}<//>`)}</div>
+      <div class="bi-links">${originals.refs.map((target,i) => html`<${RefLink} target=${target} key=${target} sources=${sources}>${t("brain.context.source",{number:formatNumber(i+1)})}<//>`)}</div>
     </aside>`}
   </section>`;
 }
@@ -117,7 +119,7 @@ export function InspectTurn() {
       setResult({status: error?.status === 403 ? "forbidden" : "unavailable"});
     }
   }
-  if (result?.status === "ready") return html`<${CapturedTurn} result=${result} clear=${clear} />`;
+  if (result?.status === "ready") return html`<${CapturedTurn} result=${result} clear=${clear} expiresAt=${deadline.current} />`;
   return html`<section class="bi-arm">
     <h2>${t("brain.turn.heading")}</h2>
     <p>${t("brain.turn.help")}</p>

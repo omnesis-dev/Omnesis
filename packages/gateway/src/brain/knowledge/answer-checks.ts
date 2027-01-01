@@ -15,6 +15,7 @@ import { KnowledgeProofInputs, KnowledgeReferenceReader } from "./reference-read
 import { pendingRouteReview } from "./route-pages.js";
 import { isKnowledgeDocumentReadable } from "./retrieval-fence.js";
 import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
+import { standaloneAnswerChecks } from "./standalone-answer-checks.js";
 import { knowledgeHash } from "./storage-validation.js";
 import {
   inspectionDependencies,
@@ -57,6 +58,8 @@ export interface KnowledgeAnswerChecks {
   truncated: boolean;
   nextCursor?: string;
   incomplete?: true;
+  /** Only isolated assertions were readable. No page-wide diagnostics or leads. */
+  standaloneOnly?: true;
   hasOpenQuestions: boolean | null;
   applyingReview: boolean;
 }
@@ -105,7 +108,7 @@ export function readKnowledgeAnswerChecks(
     const documentId = resolveKnowledgeDocumentAlias(db, alias);
     const evidence = prepareInspectionEvidence(db, fence);
     // Even a link to a challenge identifies the statement it challenges.
-    // Check the whole context before exposing page IDs or evidence links.
+    // Require the whole context before offering page diagnostics or evidence links.
     const visible = inspectionDependencies(
       db,
       fence,
@@ -117,13 +120,22 @@ export function readKnowledgeAnswerChecks(
     if (
       !documentId ||
       fence.excludesSource(KNOWLEDGE_SOURCE_ID) ||
-      !isKnowledgeDocumentReadable(db, documentId) ||
-      !visible(id)
+      !isKnowledgeDocumentReadable(db, documentId)
     )
       return null;
     const inputs = new KnowledgeProofInputs(db);
     const node = inputs.content(id);
     if (!node) return null;
+    const visibleLead = (sourceId: string) => {
+      const target = evidence(sourceId);
+      return (
+        !!target?.source_id && !isCognitionAuthoredDocument(target.source_id, target.document_type)
+      );
+    };
+    if (!visible(id)) {
+      if (cursor) return null;
+      return standaloneAnswerChecks(db, node, now, excludedSources, visibleLead, LIMIT);
+    }
     let after: Position | undefined;
     if (cursor) {
       if (cursor.revision !== node.revision) return "stale";
@@ -153,12 +165,6 @@ export function readKnowledgeAnswerChecks(
       });
     let incomplete = false;
     const allow = orientationSourceBudget(db, () => {}, excludedSources);
-    const visibleLead = (sourceId: string) => {
-      const target = evidence(sourceId);
-      return (
-        !!target?.source_id && !isCognitionAuthoredDocument(target.source_id, target.document_type)
-      );
-    };
     const direct = new Map<string, { reason: AnswerChallenge; sourceId: string }>();
     const rechecks = new ProofRechecks();
     const reader = new KnowledgeReferenceReader(

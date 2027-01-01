@@ -13,6 +13,10 @@ import type { OrientationPreview } from "../brain/knowledge/orientation-types.js
 export type BrainContextPreview =
   ({ status: "ready" } & OrientationPreview) | { status: "disabled" | "unavailable" | "empty" };
 
+// The owner explicitly requested a fresh snapshot. Allow a queued reader
+// to finish without extending the latency budget for an interactive turn.
+const PREVIEW_DEADLINE_MS = 2_000;
+
 /** The owner-only debug view uses chat's live admission checks without
  * constructing a session, reading the profile or opening any passages. */
 export async function previewBrainContext(
@@ -24,7 +28,7 @@ export async function previewBrainContext(
 ): Promise<BrainContextPreview> {
   const unavailable = { status: "unavailable" } as const;
   if (signal.aborted || !active()) return unavailable;
-  const { stop, expired, clear } = turnDeadline(signal);
+  const { stop, expired, clear } = turnDeadline(signal, PREVIEW_DEADLINE_MS);
   try {
     const source = reads.ownerOrientation;
     if (!source || !enabled("brain")) return { status: "disabled" };

@@ -250,6 +250,119 @@ it("hides nested claims and live challenges while their originals await removal"
   expect(inspect()).toBeNull();
 });
 
+const linked = '<claim id="plan" refs="wiki:rehearsal#claim:stage">## Venue\n\nUse hall B.</claim>';
+const standalone =
+  '<claim id="reply" refs="source:response">## Notices\n\nThe hall is unavailable.</claim>';
+
+function overview(markdown = linked + "\n\n" + standalone, claims?: KnowledgeClaimState[]) {
+  save();
+  save({
+    kind: "root",
+    id: "overview",
+    markdown,
+    claims,
+    inputVersions: {
+      "wiki:rehearsal#claim:stage": 1,
+      "source:response": readKnowledgeSourceRevision(db, "response")!,
+      ...(markdown.includes("source:programme")
+        ? { "source:programme": readKnowledgeSourceRevision(db, "programme")! }
+        : {}),
+    },
+  });
+}
+
+it("checks an independent part of a readable overview without disclosing unavailable inputs or leads", () => {
+  overview();
+  expect(inspect([], "overview")?.checks).toHaveLength(2);
+  const partial = {
+    revision: 1,
+    standaloneOnly: true,
+    incomplete: true,
+    truncated: true,
+    applyingReview: false,
+    hasOpenQuestions: null,
+    index: { state: "not_applicable", cues: null },
+    checks: [{ claimId: "reply", result: "qualified" }],
+  };
+  expect(inspect(["notes"], "overview")).toStrictEqual(partial);
+  expect(inspect(["notes", "inbox"], "overview")).toBeNull();
+  db.exec(`INSERT INTO knowledge_cascade_jobs(kind,target_kind,target_id,revision,created_at)
+    VALUES('purge','source','programme','deleted',31)`);
+  expect(inspect([], "overview")).toStrictEqual(partial);
+  recordKnowledgeDiscoveryTargets(
+    db,
+    {
+      sourceId: "programme",
+      sourceRevision: readKnowledgeSourceRevision(db, "programme")!,
+      nodeIds: ["overview"],
+      routes: [
+        {
+          nodeId: "overview",
+          kind: "root",
+          claimId: "reply",
+          revision: 1,
+          reason: "linked_evidence",
+        },
+      ],
+    },
+    40,
+  );
+  expect(inspect([], "overview", 42)).toStrictEqual({
+    ...partial,
+    checks: [{ claimId: "reply", result: "unknown" }],
+  });
+  db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='overview'");
+  expect(inspect([], "overview", 43)).toBeNull();
+});
+
+it("keeps direct checks when a linked page exceeds the inspection budget, without widening the walk", () => {
+  overview();
+  db.exec(`WITH RECURSIVE entries(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM entries WHERE n<1024)
+    INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,
+      source_created_at,source_updated_at,ingested_at,updated_at)
+    SELECT 'flyer-' || n,'fixture','notes:one','flyer-' || n,'Programme','Stage plan','v1','{}',
+        '2026-01-01','2026-01-01','2026-01-01','2026-01-01' FROM entries;
+    INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_kind,target_id,relation,input_version_json)
+    SELECT 'rehearsal','stage','source:' || id,'source',id,'context','"v1"' FROM documents
+      WHERE id LIKE 'flyer-%'`);
+  expect(inspect([], "overview")).toMatchObject({
+    standaloneOnly: true,
+    checks: [{ claimId: "reply", result: "qualified" }],
+  });
+  db.exec(
+    "UPDATE knowledge_claims SET span_end=span_end-1 WHERE node_id='overview' AND id='reply'",
+  );
+  expect(inspect([], "overview")).toBeNull();
+});
+
+it.each([
+  ["shared heading", linked + "\n\n" + standalone.replace("## Notices\n\n", "")],
+  ["nested assertion", linked.replace("</claim>", "\n\n" + standalone + "</claim>")],
+  [
+    "shared input",
+    linked +
+      "\n\n" +
+      standalone.replace("source:response", "source:response wiki:rehearsal#claim:stage"),
+  ],
+])("leaves no standalone verdict for a %s with hidden context", (_, markdown) => {
+  overview(markdown);
+  expect(inspect(["notes"], "overview")).toBeNull();
+});
+
+it.each(["wiki:rehearsal#claim:stage", "source:programme"])(
+  "withholds unavailable context or an unchosen alternative from %s",
+  (ref) => {
+    const markdown =
+      linked + "\n\n" + standalone.replace("source:response", "source:response " + ref);
+    overview(markdown, [{ id: "reply", relations: { [ref]: "context" } }]);
+    expect(inspect(["notes"], "overview")).toBeNull();
+    db.exec(`UPDATE knowledge_claims SET support_logic='any', witness_refs_json='["source:response"]'
+    WHERE node_id='overview' AND id='reply';
+    UPDATE knowledge_dependencies SET relation='supports' WHERE node_id='overview'`);
+    expect(inspect(["notes"], "overview")).toBeNull();
+  },
+);
+
 it("requires a readable, synchronized projection even if the editor has a stored verdict", () => {
   save();
   expect(inspect(["notes"])).toBeNull();
@@ -265,6 +378,26 @@ function longPage(count: number) {
   const claims = ids.map((id) => confirmed.replace('id="stage"', `id="${id}"`));
   return { ids, markdown: [...claims, question].join("\n") };
 }
+
+it("applies the heading fence beyond the batch and never continues a cursor into a limited result", async () => {
+  const direct = Array.from({ length: 18 }, (_, i) =>
+    standalone.replace('id="reply"', 'id="reply-' + i + '"').replace("## Notices", "## Board " + i),
+  );
+  // A hidden assertion beyond the first batch shares the first heading.
+  overview([...direct, linked.replace("## Venue", "## Board 0")].join("\n\n"));
+  const query = new KnowledgeQueryService(db);
+  const first = await query.answerChecks("overview", 30, []);
+  expect(first.nextCursor).toBeTruthy();
+  await expect(
+    query.answerChecks("overview", 31, ["notes"], first.nextCursor),
+  ).rejects.toMatchObject({ status: 404 });
+  const partial = await query.answerChecks("overview", 31, ["notes"]);
+  expect(partial.checks.map((row) => row.claimId)).toEqual(
+    Array.from({ length: 16 }, (_, i) => "reply-" + (i + 1)),
+  );
+  expect(partial.standaloneOnly).toBe(true);
+  expect(partial).not.toHaveProperty("nextCursor");
+});
 
 it("walks one revision in document order and checks live evidence beyond the first batch", async () => {
   const { ids, markdown } = longPage(32);

@@ -482,13 +482,10 @@ it("previews both local horizons and shows exactly the context dispatched for th
     await bench.drainUntilQuiet({ includeUpcoming: false });
     const start = bench.conversationCalls.length;
     expect((await bench.harness.gatewayFetch(path)).status).toBe(403);
-    const preview = await waitFor("stable portal preview", async () => {
-      const result = await inspect<BrainContextPreview>(
-        "GET",
-        "?timeZone=" + encodeURIComponent(timeZone),
-      );
-      return result.status === "unavailable" ? null : result;
-    });
+    const preview = await inspect<BrainContextPreview>(
+      "GET",
+      "?timeZone=" + encodeURIComponent(timeZone),
+    );
     if (preview.status !== "ready") throw new Error(preview.status);
     expect(preview).toMatchObject({ date: monday, timeZone });
     expect(preview.today).toContainEqual(

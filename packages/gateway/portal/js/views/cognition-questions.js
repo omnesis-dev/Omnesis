@@ -10,7 +10,9 @@ import { brainRecordPath } from "../lib/brain-sections.js";
 import { RecordInspection } from "./cognition-record.js";
 import { navigate } from "../lib/router.js";
 import { InspectorSections } from "./cognition-layout.js";
-import { LinkedText, RefLink } from "./brain-links.js";
+import { BrainExcerpt } from "./brain-excerpt.js";
+import { RefLink } from "./brain-links.js";
+import { useOriginalSources } from "./brain-originals.js";
 import { InspectionState, inspectionTime, Refresh, useInspection, decisionLabel, matchLabel, InspectionPager } from "./brain-inspection.js";
 import { knowledgeHistoryPath, knowledgeKinds, kindLabel, knowledgePath as library } from "./knowledge-reader.js";
 import { IndexStatus } from "./knowledge-answer-checks.js";
@@ -68,11 +70,11 @@ function reviewBasis(basis) {
   }
 }
 
-function Lead({ page, lead }) {
+function Lead({ page, lead, sources }) {
   const claim = [...page.questions,...page.assertions].find(c=>c.claimId===lead.claimId);
   return html`<li class="bi-lead">
     <div class="bi-tools">
-      <${RefLink} target=${`source:${lead.sourceId}`}>${lead.sourceTitle || t("brain.questions.untitled")}<//>
+      <${RefLink} target=${`source:${lead.sourceId}`} sources=${sources}>${lead.sourceTitle || t("brain.questions.untitled")}<//>
       <span class="bi-outcome" data-state=${lead.disposition || "waiting"}>${decisionLabel(lead.disposition)}</span>
     </div>
     <div class="bi-line">
@@ -91,6 +93,8 @@ function Lead({ page, lead }) {
 }
 
 export function IndexDetail({ page, onWord, pager }) {
+  const sources = useOriginalSources(page?.validity === "current" ? page : null,
+    item => item.leads.map(lead => "source:" + lead.sourceId));
   if (!page) return html`<p class="brain-empty">${t("brain.questions.empty")}</p>`;
   const current = page.validity === "current";
   const pending = page.assertions.filter(c=>c.followUp);
@@ -120,7 +124,7 @@ export function IndexDetail({ page, onWord, pager }) {
           </section>`}
           <section><h3>${t("brain.questions.leads")}</h3>
             ${page.leads.length ? html`<p class="bi-caption">${t("brain.questions.matchInfo")}</p>
-              <ul class="bi-rows">${page.leads.map((lead,i)=>html`<${Lead} key=${i} lead=${lead} page=${page} />`)}</ul>`
+              <ul class="bi-rows">${page.leads.map((lead,i)=>html`<${Lead} key=${i} lead=${lead} page=${page} sources=${sources} />`)}</ul>`
               : html`<p class="bi-caption">${page.leadsTruncated ? t("brain.questions.moreDetail") : t("brain.questions.noLeads")}</p>`}
             ${pager}
           </section>
@@ -157,7 +161,8 @@ function IndexRow({ page, view, onWord }) {
       <span class="bi-line"><span>${kindLabel(page.kind)}</span>${page.historical && html`<span>${t("brain.review.historical")}</span>`}<span><${IndexStatus} state=${page.state} count=${page.cueCount} /></span></span>
     </div>
     ${current ? html`
-      ${preview && html`<p>${label && html`<span class="bi-question">${label}</span> `}<${LinkedText} text=${preview.text} />${preview.truncated && "…"}</p>`}
+      ${preview && label && html`<span class="bi-question">${label}</span>`}
+      ${preview && html`<${BrainExcerpt} text=${preview.text + (preview.truncated ? "…" : "")} />`}
       <${Words} words=${words} matched=${page.matched} onWord=${onWord} />
       <div class="bi-links">
         <a href=${entry(page.id)}>${t("brain.questions.read")}</a>

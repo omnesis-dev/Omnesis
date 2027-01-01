@@ -22,6 +22,7 @@
 .bi-caution { color: var(--warning); font-size: 13px; }
 .bi-issue, .bi-index-note { padding: 12px 18px; border-inline-start: 2px solid var(--border); background: var(--bg-secondary); margin: 18px 0; }
 .bi-issue { font-size: 13px; color: var(--text-secondary); }
+.bi-issue p + button { margin-top: 8px; }
 .bi-issue .bi-links, .bi-links { margin-top: 8px; }
 .bi-rows, .bi-claims, .bi-highlights ul { list-style: none; padding: 0; margin: 0; }
 .bi-content .bi-rows > li { padding: 14px 0; }
@@ -41,6 +42,26 @@
 .bi-overview .bi-tools { margin-bottom: 12px; }
 .bi-overview > p { font-size: 15px; }
 .bi-related, .bi-observation { margin-top: 16px; }
+.bi-excerpt {
+  min-width: 0;
+  margin-block: 8px 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.bi-content .bi-excerpt :is(p, h3, h4, ul, ol, pre, blockquote) { margin: 8px 0; }
+.bi-content .bi-excerpt > :first-child { margin-top: 0; }
+.bi-content .bi-excerpt > :last-child { margin-bottom: 0; }
+.bi-content .bi-excerpt :is(h3, h4) { font-size: 15px; font-weight: 600; line-height: 1.45; }
+.bi-content .bi-excerpt > :is(h3, h4):not(:first-child) { margin-top: 16px; }
+.bi-content .bi-excerpt a { font: inherit; text-decoration: underline; }
+.bi-excerpt :is(ol, ul) { padding-inline-start: 1.5em; }
+.bi-excerpt blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--border); }
+.bi-excerpt pre { white-space: pre-wrap; }
+.bi-excerpt code { font: 13px/1.6 var(--font-mono); }
 .bi-context .bi-related h3 { font-size: 13px; color: var(--text-secondary); }
 .bi-arm { max-width: 78ch; padding-top: 12px; }
 .bi-arm p { margin: 10px 0; }
@@ -71,8 +92,8 @@
 .bi-pager { padding-top: 12px; border-top: 1px solid var(--border); }
 .bi-content .bi-pager .kn-button:disabled { cursor: default; }
 .bi-checks .bi-claims { border-top: 0; margin: 14px 0 0; }
-.bi-checks .bi-claims li { padding: 12px 0; }
-.bi-checks .bi-claims p { margin-bottom: 0; }
+.bi-checks .bi-claims > li { padding: 12px 0; }
+.bi-checks .bi-claims > li > p { margin-bottom: 0; }
 .bi-checks .bi-tools h3 { margin: 0; }
 .bi-claims .bi-tools .brain-state { color: var(--text-primary); }
 .bi-claims .bi-tools .brain-state--warning { color: var(--warning); }
@@ -98,6 +119,7 @@
   .bi-controls select { flex: 1 1 auto; }
 }
 @container (max-width: 420px) {
+  .bi-excerpt { padding: 12px; }
   .bi-search input { flex-basis: 100%; }
   .bi-search input::placeholder { text-overflow: ellipsis; }
 }
