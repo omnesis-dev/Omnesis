@@ -459,7 +459,15 @@ export function fenceExcludedDocumentArguments(
             message:
               "These arguments are too large or too deeply nested to check against the sources excluded from the Brain; split the call.",
           };
-        const { kept, added } = citations(tool.name, args);
+        // Some model transports deliver raw JSON and others parse the schema
+        // first. Inspect the same node the write will see, even for a text
+        // edit that never mentions the original it would change. Always scan
+        // the raw arguments above before parsing or looking up the page.
+        const write =
+          tool.name === "knowledge_save" || tool.name === "knowledge_edit"
+            ? tool.schema.safeParse(args)
+            : undefined;
+        const { kept, added } = citations(tool.name, write?.success ? write.data : args);
         const named = [...fence.excludedDocuments([...candidates.ids, ...added])].filter(
           (id) => !kept.has(id),
         );

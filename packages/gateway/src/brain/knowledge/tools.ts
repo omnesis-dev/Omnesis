@@ -366,6 +366,41 @@ const knowledgeEditArgs = knowledgeSaveArgs
   })
   .strict();
 
+/** A maintenance model can put the page fields beside the review fields.
+ * Move only keys in this operation's node schema. The existing strict
+ * validators still see every value, including unknowns and duplicates.
+ * Providers advertise only the canonical nested schema. */
+function groupWriteFields(fields: object) {
+  return (input: unknown) => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+    if ("node" in input) {
+      const { node } = input;
+      if (
+        !node ||
+        typeof node !== "object" ||
+        Array.isArray(node) ||
+        !("expectedRevision" in input) ||
+        !Object.hasOwn(input, "expectedRevision") ||
+        "expectedRevision" in node
+      )
+        return input;
+      // An explicitly supplied revision must never be ignored, even when
+      // the edit would otherwise bind to the last complete editing read.
+      const { expectedRevision, ...outer } = input;
+      return { ...outer, node: { ...node, expectedRevision } };
+    }
+    if (!Object.hasOwn(input, "id")) return input;
+    const outer: Record<string, unknown> = { ...input };
+    const node: Record<string, unknown> = {};
+    for (const key of Object.keys(fields)) {
+      if (!Object.hasOwn(outer, key)) continue;
+      node[key] = outer[key];
+      delete outer[key];
+    }
+    return { ...outer, node };
+  };
+}
+
 function tool<S extends z.ZodType>(
   name: string,
   description: string,
@@ -495,6 +530,8 @@ export function buildKnowledgeTools(
     curationDeferral,
     node: knowledgeSaveArgs.shape.node.extend({ kind: nodeKinds }),
   });
+  const editArgs = knowledgeEditArgs.extend({ curationDeferral });
+  const maintenance = !!context.batchId && !!context.engine;
   const personReview = new PersonEditorialReview(
     service.deps.db,
     context.personProfileReads ?? new PersonProfileReads(service.deps.db),
@@ -1325,7 +1362,7 @@ export function buildKnowledgeTools(
         `Root is the compact overview. Limit ${service.deps.getSettings().knowledge.rootMaxChars} characters including markup.`,
         claimGuidance,
       ].join(" "),
-      saveArgs,
+      maintenance ? z.preprocess(groupWriteFields(saveArgs.shape.node.shape), saveArgs) : saveArgs,
       true,
       saveAndLog,
       (input) => input.node.title,
@@ -1339,7 +1376,7 @@ export function buildKnowledgeTools(
         "Success returns revision and changed sections without the page. Fetch again with editing:true before further edits. A refusal saves nothing. Retry without fetching only if the error confirms the editing read is still current.",
         claimGuidance,
       ].join(" "),
-      knowledgeEditArgs.extend({ curationDeferral }),
+      maintenance ? z.preprocess(groupWriteFields(editArgs.shape.node.shape), editArgs) : editArgs,
       true,
       editWiki,
       (input) => nodeTitle(input.node.id),

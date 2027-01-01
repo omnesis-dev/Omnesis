@@ -118,22 +118,22 @@ const maintain = knowledgePuppet({
               [supportId]: support.evidence.revision,
             },
           }),
+          // Supply the page fields alongside the review fields. The real
+          // gateway must still check the candidate and every dependency.
           call("knowledge_save", {
             candidateId: ref("knowledge_propose_page", "id"),
             creationAssessment: {
               reason: "Cabinet labelling and tool allocation together answer where things go.",
               relatedPageIds: [],
             },
-            node: {
-              id: pageId,
-              kind: "wiki",
-              title: "Workshop cabinet guide",
-              expectedRevision: 0,
-              markdown: created(sourceId, supportId),
-              inputVersions: {
-                [`source:${sourceId}`]: item.source.contentHash,
-                [`source:${supportId}`]: support.evidence.revision,
-              },
+            id: pageId,
+            kind: "wiki",
+            title: "Workshop cabinet guide",
+            expectedRevision: 0,
+            markdown: created(sourceId, supportId),
+            inputVersions: {
+              [`source:${sourceId}`]: item.source.contentHash,
+              [`source:${supportId}`]: support.evidence.revision,
             },
           }),
         ],
@@ -217,7 +217,7 @@ function refusalArm(item: PuppetKnowledgeItem, steps: readonly ToolStep[]) {
   const edit = (edits: unknown[], extra: Record<string, unknown> = {}) => ({
     kind: "tool" as const,
     name: "knowledge_edit",
-    args: { ...base, node: { id: pageId, expectedRevision: 1, edits, ...extra } },
+    args: { ...base, id: pageId, expectedRevision: 1, edits, ...extra },
   });
   // The HTTP offer grows after a page read. A normal read exposes the edit
   // tool but confers no editing receipt. Reach the real writer refusal.
@@ -417,6 +417,9 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
   });
   expect(JSON.stringify(directory?.result)).not.toContain(OLD_LABEL);
   const edits = tools.filter((step) => step.tool === "knowledge_edit");
+  expect(edits[0]!.args).toMatchObject({ id: pageId, expectedRevision: 1 });
+  expect(edits[0]!.args).not.toHaveProperty("node");
+  expect(edits[4]!.args).toHaveProperty("node.id", pageId);
   expect(edits.map((step) => (step.result?.kind === "error" ? step.result.code : "saved"))).toEqual(
     ["revision_conflict", "edit_target_not_found", "claim_invalid", "revision_conflict", "saved"],
   );
@@ -433,11 +436,8 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
   });
   expect(edits[3]!.result).toMatchObject({
     code: "revision_conflict",
-    // Whichever reference of the edited claim has no version read in this run
-    // is named; the stale override never stands in for a read.
-    message: expect.stringMatching(
-      new RegExp(`dependency version for "source:(${sourceId}|${supportId})"`),
-    ),
+    // Missing reads alone would not prove the explicit override survived.
+    message: expect.stringContaining(`Stale dependency version for "source:${supportId}"`),
   });
   expect(edits[4]!.result).toMatchObject({
     kind: "structured",

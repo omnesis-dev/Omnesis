@@ -431,11 +431,16 @@ describe("brain.excludedSources page citations", () => {
   });
 
   /** The background run's knowledge tools, fenced as the Brain fences them. */
-  async function fencedTools(pageId = "workshop") {
+  async function fencedTools(pageId = "workshop", maintenance = false) {
     const sourceFence = createBrainSourceFence(db, () => settings.excludedSources);
     const dependencyReceipts = new KnowledgeDependencyReceipts();
     const tools = fenceExcludedDocumentArguments(
-      buildKnowledgeTools(service, { runId: "run", sourceFence, dependencyReceipts }),
+      buildKnowledgeTools(service, {
+        runId: "run",
+        sourceFence,
+        dependencyReceipts,
+        ...(maintenance ? { batchId: "batch", engine } : {}),
+      }),
       sourceFence,
       existingPageCitations(db, dependencyReceipts),
     );
@@ -472,18 +477,20 @@ describe("brain.excludedSources page citations", () => {
     expect(verified).toEqual([]);
   });
 
-  it("refuses an implicit-revision edit to a hidden claim even if the arguments name no source", async () => {
-    const call = await fencedTools();
-    const result = await call("knowledge_edit", {
-      node: {
+  it.each(["nested", "flat"])(
+    "refuses a %s edit to a hidden claim even if the arguments name no source",
+    async (shape) => {
+      const call = await fencedTools("workshop", shape === "flat");
+      const node = {
         id: "workshop",
         edits: [{ op: "replace_text", old: "north hall", new: "south hall" }],
-      },
-    });
-    expect(result).toMatchObject({ kind: "error", code: "excluded_source" });
-    expect(verified).toEqual([]);
-    expect(service.fetch("workshop", true)).toMatchObject({ revision: 1, markdown: PAGE });
-  });
+      };
+      const result = await call("knowledge_edit", shape === "flat" ? node : { node });
+      expect(result).toMatchObject({ kind: "error", code: "excluded_source" });
+      expect(verified).toEqual([]);
+      expect(service.fetch("workshop", true)).toMatchObject({ revision: 1, markdown: PAGE });
+    },
+  );
 
   it.each([undefined, 1])(
     "keeps an unchanged claim without rereading an excluded document (revision %s)",

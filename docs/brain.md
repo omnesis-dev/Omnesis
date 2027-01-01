@@ -698,6 +698,14 @@ names the gateway validates, including `ref` for a batch of references.
 Serialized definition size measures repeated input bytes. Token usage,
 cache hits and the model's choice of tools need separate measurements.
 
+The model puts page fields inside `node` and review fields beside it.
+On maintenance runs only, if a save or edit has an ID but no `node`,
+the tool groups the page fields defined for that operation. If the only
+misplaced field is `expectedRevision`, it can move inside an existing
+`node`. Unknown fields, duplicate revisions and other mixed forms fail.
+The same source, editing-read, version and evidence checks still apply.
+Only pairs offered in that node’s `reconciliation` accept reasons.
+
 When parallel maintenance requires reconciliation reads, the corresponding
 write tools appear after their lookup. Fetching a loop exposes changes to
 existing loops. Creating one requires a loop search. Observation, annotation
