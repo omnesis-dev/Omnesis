@@ -246,6 +246,53 @@ describe("normalizeChat", () => {
     expect(docs[0].content).not.toMatch(/Gone|Hidden|joined/);
   });
 
+  test.each([
+    [
+      "This image can only be replayed once. Use the Instagram app to view.",
+      "[photo that can only be viewed on Instagram]",
+    ],
+    [
+      "This photo can only be viewed once. Use the Messenger app to view.",
+      "[photo that can only be viewed on Messenger]",
+    ],
+    [
+      "This video can only be viewed once. Use the Instagram app to view.",
+      "[video that can only be viewed on Instagram]",
+    ],
+  ])("shows that something was sent to be seen once: %s", (text, line) => {
+    const [doc] = normalizeChat(
+      chat(),
+      [message({ timestamp: "2026-03-08T08:00:00.000Z", text, type: "NOTICE" })],
+      ctx,
+    );
+    expect(doc.content.split("\n")).toContain(`**08:00** Maya: ${line}`);
+    expect(doc.content).not.toContain("Use the");
+    expect(doc.metadata.extra).toMatchObject({ messageCount: 1, attachmentCount: 0 });
+    // The line is not the sender's words, so the item declares none.
+    expect(doc.items?.items).toHaveLength(1);
+    expect(doc.items?.items[0]).not.toHaveProperty("textStart");
+  });
+
+  test("a seen-once notice that was deleted is left out, and its wording typed by a person is kept", () => {
+    const text = "This image can only be viewed once. Use the Instagram app to view.";
+    const [doc, ...rest] = normalizeChat(
+      chat(),
+      [
+        message({ timestamp: "2026-03-08T08:00:00.000Z", text }),
+        message({
+          timestamp: "2026-03-08T08:01:00.000Z",
+          text,
+          type: "NOTICE",
+          isDeleted: true,
+        }),
+      ],
+      ctx,
+    );
+    expect(rest).toEqual([]);
+    expect(doc.content).toContain(`**08:00** Maya: ${text}`);
+    expect(doc.content).not.toContain("that can only be viewed on");
+  });
+
   test("converts rich-text markup and keeps plain text as it is", () => {
     const [doc] = normalizeChat(
       chat(),

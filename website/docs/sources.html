@@ -916,7 +916,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             voice notes and other files a sync, so a long history fills in over several syncs. A
             file that does not download is tried again at growing intervals for about a week, then
             left until a resync; one Beeper no longer has is left out. Only files Beeper itself
-            serves are read: Omnesis never contacts a web address found in a message.
+            serves are read: Omnesis never contacts a web address found in a message. A photo or
+            video sent to be seen once stays in the network's own app, so where Beeper reports one
+            the chat shows a line such as <em>[photo that can only be viewed on Instagram]</em>.
             <code>extractAttachments: false</code> on the source leaves documents and pictures
             unread; voice notes are still transcribed.
           </li>
