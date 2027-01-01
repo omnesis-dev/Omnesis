@@ -66,10 +66,13 @@ enable() {
   printf '%s\n' "$IMAGE" >"$IMAGE_RECORD"
 
   # The proof. --init: a container's pid 1 ignores a signal it sends itself.
-  local status=0 canary check
+  # Its core is the one that was not there before; node names its main thread
+  # MainThread, and the core is named after the crashing thread.
+  local status=0 before canary check
+  before="$(kept_cores)"
   docker run --rm --init --network none --entrypoint node "$IMAGE" \
     -e 'process.kill(process.pid, "SIGSEGV")' >/dev/null 2>&1 || status=$?
-  canary="$(kept_cores | grep '^core\.node\.' | tail -n 1)"
+  canary="$(kept_cores | grep -v -x -F -e "${before:-/}" | tail -n 1 || true)"
   check=""
   if [ -n "$canary" ]; then
     check="$(host_sh "cd /host$HOST_DIR && test -s $canary &&
