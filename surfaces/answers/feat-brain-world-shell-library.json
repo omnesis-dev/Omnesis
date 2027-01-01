@@ -1,7 +1,0 @@
-{
-  "journeys": ["shell", "library"],
-  "notNeeded": {
-    "phones": "The iPhone and Android menus and document views have no Debug destination. The portal passes the Brain setting to its document toolbar to offer a shortcut to Debug when the Brain is enabled.",
-    "desktop": "The Mac, Linux and Windows sidebars and document views leave gateway diagnostics to the portal. The Brain review shortcut opens those diagnostics for the current document."
-  }
-}
