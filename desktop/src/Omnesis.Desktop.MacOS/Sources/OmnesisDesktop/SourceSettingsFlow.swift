@@ -181,10 +181,7 @@ final class DesktopSourceSettingsFlow {
         let members = policy.members
         awaitsReconnection = requiredDeviceId.map(policy.disconnectedMembers.contains) ?? false
         if let requiredDeviceId, !policy.canRepair(requiredDeviceId) {
-            throw DesktopAPIError
-                .message(
-                    "The computer selected for access recovery is no longer connected to this source. Review its device connection before changing folders. Your existing information is kept."
-                )
+            throw DesktopAPIError.message(policy.settingsUnavailable)
         }
         let selected = selectedDeviceId
         // Publish lifecycle authority even when this member cannot supply editable metadata.
@@ -388,9 +385,12 @@ final class DesktopSourceSettingsFlow {
             if enabled {
                 let page = try await api.sourcePage()
                 let roster = try await api.devices()
-                guard let row = page.items.first(where: { $0.id == sourceId }),
-                      DesktopSourceActionPolicy(source: row, devices: roster).canResume else {
-                    throw DesktopAPIError.message("Attach or repair a computer before resuming this source.")
+                guard let row = page.items.first(where: { $0.id == sourceId }) else {
+                    throw DesktopAPIError.message("This source has been removed.")
+                }
+                let policy = DesktopSourceActionPolicy(source: row, devices: roster)
+                guard policy.canResume else {
+                    throw DesktopAPIError.message(policy.noComputer(localId: api.connection.collectorDeviceId))
                 }
                 try check(current)
             }
@@ -399,7 +399,7 @@ final class DesktopSourceSettingsFlow {
             ])
             try check(current)
             try await refresh(current)
-            message = enabled ? "The source is enabled." : "The source is paused. Indexed information stays in your library."
+            message = enabled ? "The source is enabled." : "The source is paused. What it collected stays searchable."
         } catch { if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback)
             try? await refresh(current)
         } }

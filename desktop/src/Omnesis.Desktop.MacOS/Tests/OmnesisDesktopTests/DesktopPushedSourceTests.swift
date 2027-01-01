@@ -491,7 +491,7 @@ final class DesktopPushedSourceTests: XCTestCase {
     func testAnIdleCollectorStillWaitsForItsFirstSync() throws {
         let row = try source(#""members":["local"]"#)
         let idle = try decode(DesktopSourceHealth.self, #"{"sourceId":"notes:shared","state":"idle"}"#)
-        XCTAssertEqual(DesktopSourceStatus.make(source: row, health: idle, devices: [])?.label, "Awaiting sync")
+        XCTAssertEqual(DesktopSourceStatus.make(source: row, health: idle, devices: [])?.label, "Starts soon")
     }
 
     func testPhoneSourcePageOpensWithoutACollectorDescriptionAndEveryRequestCarriesCredentials() async throws {

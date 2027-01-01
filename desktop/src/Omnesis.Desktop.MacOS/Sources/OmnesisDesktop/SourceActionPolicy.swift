@@ -50,6 +50,20 @@ struct DesktopSourceActionPolicy {
     func canRepair(_ id: String) -> Bool {
         eligibleMembers.contains(id)
     }
+
+    /// Why nothing can be collected while none of its computers can go on.
+    func noComputer(localId: String?) -> String {
+        guard let id = disconnectedMembers.first ?? members.first else { return "Choose a computer to collect it before trying again." }
+        let computer = DesktopSourceText.collectorInSentence(DesktopSourceText.computer(id, devices: devices, localId: localId))
+        return "Reconnect \(computer) before collecting from this source."
+    }
+
+    /// Why the settings of one computer can't open.
+    var settingsUnavailable: String {
+        canResume
+            ? "That computer no longer collects this source."
+            : "No computer that collects it is connected. Its own settings can change once one connects."
+    }
 }
 
 extension DesktopAPI {
@@ -78,7 +92,7 @@ extension DesktopAPIContext {
             throw DesktopAPIError.message("This computer no longer collects this source.")
         }
         guard sync ? policy.canSync : (!enabled || policy.canResume) else {
-            throw DesktopAPIError.message("Attach or repair a computer before collecting from this source.")
+            throw DesktopAPIError.message(policy.noComputer(localId: api.connection.collectorDeviceId))
         }
         try check()
         if sync { try await mutate("POST", "admin/sources/\(pathPart(sourceId))/sync") }

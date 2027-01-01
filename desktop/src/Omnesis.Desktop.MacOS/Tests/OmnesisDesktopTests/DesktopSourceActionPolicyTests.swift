@@ -49,6 +49,28 @@ final class DesktopSourceActionPolicyTests: XCTestCase {
         XCTAssertFalse(try DesktopSourceActionPolicy(source: empty, devices: roster()).canSync)
     }
 
+    func testASourceNoComputerCanCollectSaysWhatToDoNext() throws {
+        func policy(_ members: String, _ devices: [DesktopDevice]) throws -> DesktopSourceActionPolicy {
+            try DesktopSourceActionPolicy(source: decode(
+                DesktopSource.self,
+                #"{"id":"fixture-source","type":"invented","accountId":"example","enabled":true,"deviceId":"studio","members":[\#(members)]}"#
+            ), devices: devices)
+        }
+        let studio = try decode([DesktopDevice].self, #"[{"id":"studio","name":"Studio","kind":"collector","needsPairing":true}]"#)
+        let waiting = try policy(#""studio""#, studio)
+        XCTAssertEqual(waiting.noComputer(localId: "local"), "Reconnect Studio before collecting from this source.")
+        XCTAssertEqual(waiting.noComputer(localId: "studio"), "Reconnect this Mac before collecting from this source.")
+        XCTAssertEqual(
+            waiting.settingsUnavailable,
+            "No computer that collects it is connected. Its own settings can change once one connects."
+        )
+        XCTAssertEqual(
+            try policy(#""studio""#, []).noComputer(localId: "local"),
+            "Reconnect the computer that collects it before collecting from this source."
+        )
+        XCTAssertEqual(try policy("", studio).noComputer(localId: "local"), "Choose a computer to collect it before trying again.")
+    }
+
     func testRevokedAndNeedsPairingAreSeparateFromOffline() throws {
         let source = try decode(
             DesktopSource.self,

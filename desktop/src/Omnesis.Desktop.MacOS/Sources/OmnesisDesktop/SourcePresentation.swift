@@ -166,7 +166,7 @@ struct DesktopSourceStatus: Equatable {
         case "synced", "completed": return Self(kind: .ready, label: "Up to date")
         // A push source can stay idle between deliveries even after it has sent many items.
         case "idle" where source.pushBased == true: return Self(kind: .ready, label: "Automatic")
-        case "idle": return Self(kind: .working, label: "Awaiting sync")
+        case "idle": return Self(kind: .working, label: "Starts soon")
         case "rate-limited": return Self(kind: .working, label: "Retrying soon")
         case "paused": return Self(kind: .paused, label: "Paused")
         case "unavailable": return Self(kind: .off, label: "Computer offline")

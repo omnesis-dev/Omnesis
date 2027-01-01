@@ -1632,7 +1632,7 @@ final class DesktopSourceSetupTests: XCTestCase {
             focusDeviceId: "local"
         )
         await flow.load()
-        XCTAssertNotNil(flow.error)
+        XCTAssertEqual(flow.error, "That computer no longer collects this source.")
         XCTAssertEqual(flow.selectedDeviceId, "local")
         XCTAssertNil(flow.memberSnapshot)
         XCTAssertFalse(flow.awaitsReconnection, "A computer that left the source has nothing to reconnect")
