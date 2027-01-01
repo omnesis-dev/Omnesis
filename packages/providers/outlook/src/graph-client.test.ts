@@ -53,6 +53,39 @@ describe("GraphClient.getBytes", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
   });
 
+  it("ends a request at its time limit, as something to try again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    fetchMock.mockImplementation(
+      (_url, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason as Error)),
+        ),
+    );
+    try {
+      await expect(
+        new GraphClient(getToken).getBytes("/me/events/e/attachments/a/$value", 4, {
+          timeoutMs: 5,
+        }),
+      ).rejects.toMatchObject({ kind: "transient" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting to send a request again when aborted", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(async () => {
+      queueMicrotask(() => controller.abort());
+      return new Response("", { status: 503, headers: { "Retry-After": "60" } });
+    });
+    await expect(
+      new GraphClient(getToken).get("/me/events/e", undefined, undefined, {
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts absolute Graph URLs for delta pagination", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,

@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isSnapshotLedger, makeCursorValidator } from "@omnesis/source-sdk";
-import type { ReadCycle, SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
+import type { AttachmentExtractFn, AttachmentExtractionConfig } from "@omnesis/core";
+import type { ReadCycle, SnapshotLedger, SourcePictures, SyncCursor } from "@omnesis/source-sdk";
+import type { GraphRequestOptions } from "./graph-client.js";
+import type { EventFilesState } from "./outlook-calendar-files.js";
 
 /** Microsoft Graph `dateTimeTimeZone` (start/end of an event). */
 export interface GraphDateTimeTimeZone {
@@ -76,6 +79,8 @@ export interface GraphEvent {
   end?: GraphDateTimeTimeZone;
   isAllDay?: boolean;
   isCancelled?: boolean;
+  /** Whether files are attached. Their names and bytes each take a request of their own. */
+  hasAttachments?: boolean;
   /** free | tentative | busy | oof | workingElsewhere | unknown */
   showAs?: string;
   type?: "singleInstance" | "occurrence" | "exception" | "seriesMaster";
@@ -132,7 +137,7 @@ export interface CalendarDeltaResponse {
  * as `resumeLink`, because it belongs to the calendar at the head of the queue
  * rather than to a finished stream.
  */
-export interface OutlookCalendarCursor extends SyncCursor {
+export interface OutlookCalendarCursor extends SyncCursor, EventFilesState {
   /**
    * The `@odata.deltaLink` for each calendar that has finished enumerating,
    * keyed by calendar id. A calendar absent from this map has never drained,
@@ -141,7 +146,8 @@ export interface OutlookCalendarCursor extends SyncCursor {
   calendarLinks?: Record<string, string>;
   /**
    * Calendars still to visit in this cycle, oldest first. `undefined` means no
-   * cycle is in progress and the next call starts one.
+   * cycle is in progress and the next call starts one; empty, every calendar is
+   * listed and the files attached to their events are being read.
    *
    * One calendar-page per `sync()` call rather than draining everything at
    * once: a transient Graph failure on a busy account then costs one page of
@@ -252,7 +258,14 @@ export interface CalendarGraphClientLike {
     path: string,
     params?: Record<string, string>,
     headers?: Record<string, string>,
+    options?: GraphRequestOptions,
   ): Promise<T>;
+  /** The bytes behind a path, or null for more than `maxBytes`. */
+  getBytes(
+    path: string,
+    maxBytes: number,
+    options?: GraphRequestOptions,
+  ): Promise<Uint8Array | null>;
 }
 
 export interface OutlookCalendarSourceOptions {
@@ -262,6 +275,12 @@ export interface OutlookCalendarSourceOptions {
    * unchanged over canned delta pages.
    */
   graph?: CalendarGraphClientLike;
+  /** Files attached to events are read when this enables it and `extractAttachment` is given. */
+  attachmentConfig?: AttachmentExtractionConfig;
+  extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
+  now?: () => number;
 }
 
 function isStringArray(v: unknown): boolean {

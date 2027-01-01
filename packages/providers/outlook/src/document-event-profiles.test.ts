@@ -11,6 +11,7 @@
  */
 
 import { describe, test, expect, vi } from "vitest";
+import { resolveAttachmentConfig } from "@omnesis/core";
 import { validateDocumentEventProfile } from "@omnesis/source-sdk";
 import { outlookCalendarDocumentEventProfile } from "./document-event-profiles.js";
 import { OutlookCalendarSource } from "./outlook-calendar.js";
@@ -23,6 +24,14 @@ import type {
 import type { DocumentInput, PersonRole } from "@omnesis/types";
 
 const CALENDAR = { id: "cal-1", name: "Work", isDefaultCalendar: true };
+/** What is attached to every event that says it has attachments. */
+const AGENDA = {
+  "@odata.type": "#microsoft.graph.fileAttachment",
+  id: "att-1",
+  name: "Agenda.pdf",
+  contentType: "application/pdf",
+  size: 13,
+};
 const DELTA = "https://graph.microsoft.com/v1.0/me/calendarView/delta?token=d";
 
 /** A Graph transport serving one page of hand-authored events. */
@@ -34,8 +43,12 @@ function graphServing(value: GraphEvent[]): CalendarGraphClientLike {
       if (path.startsWith("/me/calendars") && !path.includes("/calendarView")) {
         return Promise.resolve({ value: [CALENDAR] });
       }
+      if (path.includes("/attachments")) return Promise.resolve({ value: [AGENDA] });
+      const asked = value.find(({ id }) => path === `/me/events/${id}`);
+      if (asked) return Promise.resolve(asked);
       return Promise.resolve({ value, "@odata.deltaLink": DELTA } as CalendarDeltaResponse);
     }) as unknown as CalendarGraphClientLike["get"],
+    getBytes: () => Promise.resolve(new TextEncoder().encode("Totals agreed")),
   };
 }
 
@@ -46,7 +59,12 @@ async function drain(graph: CalendarGraphClientLike): Promise<DocumentInput[]> {
     "outlook-calendar:user@example.com",
     "microsoft:user@example.com",
     undefined,
-    { graph },
+    {
+      graph,
+      attachmentConfig: resolveAttachmentConfig({}, { defaultEnabled: true }),
+      extractAttachment: (data) =>
+        Promise.resolve({ text: new TextDecoder().decode(data), truncated: false }),
+    },
   );
   const docs: DocumentInput[] = [];
   let cursor = null;
@@ -110,7 +128,7 @@ describe("the Outlook Calendar profile is valid and wired into the descriptor", 
 
 describe("the profile matches what the normalizer writes", () => {
   test("the declared document types are the ones emitted", async () => {
-    const docs = await drain(graphServing([richEvent()]));
+    const docs = await drain(graphServing([{ ...richEvent(), hasAttachments: true }]));
     expect([...new Set(docs.map((d) => d.metadata.documentType))]).toEqual(
       outlookCalendarDocumentEventProfile.documentTypes,
     );

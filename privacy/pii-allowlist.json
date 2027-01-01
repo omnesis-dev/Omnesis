@@ -9590,6 +9590,7 @@
         "packages/providers/imap/src/document-event-profile.test.ts",
         "packages/providers/outlook/src/document-event-profiles.test.ts",
         "packages/providers/outlook/src/onedrive.test.ts",
+        "packages/providers/outlook/src/outlook-calendar-files.test.ts",
         "packages/providers/outlook/src/outlook-calendar.test.ts",
         "packages/providers/whatsapp/src/document-event-profile.test.ts",
         "packages/providers/whatsapp/src/import/chatstorage-parser.test.ts",

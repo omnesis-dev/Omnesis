@@ -3,7 +3,7 @@
 
 import { vi } from "vitest";
 import { GmailSource, type GmailSyncCursor } from "../gmail.js";
-import { GoogleCalendarSource } from "../calendar.js";
+import { GoogleCalendarSource, type GoogleCalendarSourceOptions } from "../calendar.js";
 import { GoogleDriveSource } from "../drive.js";
 import { QuotaPacer } from "../quota-pacer.js";
 import type { gmail_v1, calendar_v3, drive_v3 } from "googleapis";
@@ -215,6 +215,7 @@ export function makeCalendarEvent(
     updated?: string;
     conferenceData?: any;
     iCalUID?: string;
+    attachments?: calendar_v3.Schema$EventAttachment[];
   } = {},
 ): calendar_v3.Schema$Event {
   return {
@@ -242,6 +243,7 @@ export function makeCalendarEvent(
     recurringEventId: overrides.recurringEventId,
     transparency: overrides.transparency,
     visibility: overrides.visibility,
+    ...(overrides.attachments ? { attachments: overrides.attachments } : {}),
   };
 }
 
@@ -257,10 +259,16 @@ export function makeCalendarListEntry(
 
 export function createCalendarSource(
   mockCalendar: any,
-  opts?: { accountId?: string; dataCutoff?: string },
+  opts?: {
+    accountId?: string;
+    dataCutoff?: string;
+    /** What reading the files attached to events needs; they are not read without it. */
+    files?: GoogleCalendarSourceOptions & { drive: any };
+  },
 ): GoogleCalendarSource {
   const accountId = opts?.accountId ?? "test@example.com";
-  const source = new GoogleCalendarSource({} as any, accountId, opts?.dataCutoff);
+  const source = new GoogleCalendarSource({} as any, accountId, opts?.dataCutoff, opts?.files);
+  if (opts?.files) Object.defineProperty(source, "driveClient", { value: () => opts.files?.drive });
   Object.defineProperty(source, "calendar", {
     value: mockCalendar,
     writable: true,
