@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "owed": {
+    "macos": "DesktopAPI sends changes (PATCH, POST, PUT, DELETE) through the same URLSession as reads, so a change written to a kept-alive connection the library is closing for idleness fails with a lost connection and is not resent. Send each change on a connection that is not reused, as packages/desktop-ui/src/library/api.ts now does, with a test that a change never goes on a kept connection."
+  }
+}

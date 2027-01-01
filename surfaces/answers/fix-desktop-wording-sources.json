@@ -1,7 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "They name a computer they do not know by its short id or as forgotten, never with a made-up name inside a sentence.",
-    "phones": "They name a computer they do not know by its short id or as forgotten, never with a made-up name inside a sentence."
-  }
-}
