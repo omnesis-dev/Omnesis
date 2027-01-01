@@ -1106,7 +1106,8 @@ function derivePeopleForAttachment(
  * Format the attachment markers string to append to parent email content.
  */
 export function formatAttachmentMarkers(
-  attachments: readonly Pick<AttachmentInfo, "filename" | "mimeType" | "size">[],
+  attachments: readonly (Pick<AttachmentInfo, "filename" | "mimeType" | "size"> &
+    Partial<AttachmentInfo>)[],
 ): string {
   if (attachments.length === 0) return "";
 
