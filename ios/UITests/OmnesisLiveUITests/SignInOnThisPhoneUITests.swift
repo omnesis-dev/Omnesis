@@ -127,7 +127,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         let via = try XCTUnwrap(openChallenge()["via"] as? String)
         XCTAssertEqual(via, "page")
         shoot("through-page")
-        tapLink("Approve")
+        // A held touch previews the link, which loads the sign-in page where
+        // nobody sees it. The tap after that must still approve (#2389).
+        tapLink("Approve", holdingFirst: true)
         waitForAccount()
     }
 
@@ -311,8 +313,19 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         app.webViews.links[name]
     }
 
-    private func tapLink(_ name: String) {
+    /// Taps a link on the provider's page until the page is gone.
+    ///
+    /// `holdingFirst` first holds a touch on the link past the long-press
+    /// delay, as a busy machine can deliver a tap. The browser then previews
+    /// the link, loading its target out of sight. A person closes the preview
+    /// and taps the link, and so does this.
+    private func tapLink(_ name: String, holdingFirst: Bool = false) {
         let link = link(name)
+        if holdingFirst {
+            XCTAssertTrue(link.waitForExistence(timeout: Self.patience), "\(name) never appeared:\n\(app.debugDescription)")
+            link.press(forDuration: 1.5)
+            closePreview()
+        }
         tap(link, name)
         // A link that acted takes its page away.
         for _ in 0 ..< 2 {
@@ -323,6 +336,20 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             link.waitForNonExistence(timeout: Self.patience),
             "the sheet did not close after \(name):\n\(app.debugDescription)"
         )
+    }
+
+    /// Waits for the preview of a held link to show the sign-in page, then
+    /// closes it by tapping beside it.
+    private func closePreview() {
+        let preview = element(containing: "Going back to Omnesis")
+        XCTAssertTrue(
+            preview.waitForExistence(timeout: Self.patience),
+            "the held link showed no preview of the sign-in page:\n\(app.debugDescription)"
+        )
+        shoot("preview")
+        retap(until: preview, has: "exists == false", or: "the preview stayed open:\n\(app.debugDescription)") {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        }
     }
 
     private func waitForAccount() {

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, test } from "vitest";
 import { signInPageStart } from "../packages/core/src/sign-in-return.ts";
 import { PROVIDERS } from "./public/providers.js";
-import { finish, start } from "./public/rules.js";
+import { finish, handOver, spend, start } from "./public/rules.js";
 
 const PAGE = "https://signin.example.com/return";
 const GATEWAY = "https://192.0.2.10:7600";
@@ -49,11 +49,16 @@ const end = (search, now = 1_000) => finish({ search, storage, now });
 describe("the sign-in page", () => {
   test("opens the provider and brings the code back to the gateway once", () => {
     expect(begin()).toBe(authorize());
-    expect(end("?code=4%2Fabc&state=s-1&scope=a+b&authuser=0")).toEqual({
+    const result = end("?code=4%2Fabc&state=s-1&scope=a+b&authuser=0");
+    expect(result).toEqual({
       kind: "gateway",
+      state: "s-1",
       url: `${GATEWAY}/oauth/callback?code=4%2Fabc&state=s-1&scope=a+b`,
     });
+    expect(storage.size).toBe(1);
+    expect(spend(storage, "s-1")).toBe(true);
     expect(storage.size).toBe(0);
+    expect(spend(storage, "s-1")).toBe(false);
     expect(end("?code=4%2Fabc&state=s-1")).toEqual({ kind: "lost" });
   });
 
@@ -65,6 +70,7 @@ describe("the sign-in page", () => {
     begin(authorize(), "app");
     expect(end("?code=abc&state=s-1")).toEqual({
       kind: "app",
+      state: "s-1",
       url: "omnesis://sign-in?code=abc&state=s-1",
     });
   });
@@ -88,6 +94,77 @@ describe("the sign-in page", () => {
         start({ hash, returnAddress: PAGE, providers: PROVIDERS, storage, now: 0 }),
       ).toBeNull();
     }
+    expect(storage.size).toBe(0);
+  });
+
+  test("hands a sign-in over only from a page that is seen, and only once (#2389)", () => {
+    begin(authorize(), "app");
+    const sent = [];
+    const shown = [];
+    const page = () => {
+      const listeners = [];
+      const view = {
+        isSeen: false,
+        seen: () => view.isSeen,
+        onChange: (listener) => listeners.push(listener),
+        change(isSeen) {
+          view.isSeen = isSeen;
+          for (const listener of listeners) listener();
+        },
+      };
+      const result = end("?code=abc&state=s-1");
+      const tap = handOver({
+        result,
+        storage,
+        view,
+        go: (url) => sent.push(url),
+        lost: () => shown.push("lost"),
+      });
+      return { view, tap };
+    };
+    // A link's preview loads the page where nobody sees it: it sends nothing
+    // and leaves the entry for the load that follows the person's tap.
+    const preview = page();
+    expect(sent).toEqual([]);
+    expect(storage.size).toBe(1);
+    const real = page();
+    real.view.change(true);
+    expect(sent).toEqual(["omnesis://sign-in?code=abc&state=s-1"]);
+    expect(storage.size).toBe(0);
+    // Once sent, nothing sends it again by itself.
+    real.view.change(false);
+    real.view.change(true);
+    expect(sent).toHaveLength(1);
+    // A tap on the page's own link tries the app again, as a phone may open
+    // it only from a tap.
+    real.tap();
+    expect(sent).toHaveLength(2);
+    // The preview, opened afterwards, finds the sign-in already handed over.
+    preview.view.change(true);
+    expect(sent).toHaveLength(2);
+    expect(shown).toEqual(["lost"]);
+  });
+
+  test("a page seen from the start, or tapped, hands the sign-in over at once", () => {
+    const sent = [];
+    const run = (isSeen) => {
+      const result = end("?code=abc&state=s-1");
+      return handOver({
+        result,
+        storage,
+        view: { seen: () => isSeen, onChange: () => {} },
+        go: (url) => sent.push(url),
+        lost: () => sent.push("lost"),
+      });
+    };
+    begin();
+    run(true);
+    expect(sent).toEqual([`${GATEWAY}/oauth/callback?code=abc&state=s-1`]);
+    begin();
+    const tap = run(false);
+    expect(sent).toHaveLength(1);
+    tap();
+    expect(sent).toHaveLength(2);
     expect(storage.size).toBe(0);
   });
 
