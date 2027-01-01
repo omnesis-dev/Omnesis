@@ -620,6 +620,25 @@ export class BrainBench {
         }
         continue;
       }
+      // Under a frozen virtual clock a run deferred a few seconds ahead (a
+      // preflight that found its inputs changing, a retry backoff) never
+      // becomes due. When nothing else is left, move the clock to the time
+      // the run is waiting for, as wall time would.
+      if (
+        this.virtualClock &&
+        includeUpcoming &&
+        debounced > 0 &&
+        maintenance === 0 &&
+        pulse.counts.queuedRuns === 0 &&
+        pulse.counts.bufferedWakes === 0 &&
+        pulse.runningRuns.length === 0
+      ) {
+        const due = await this.nextImminentRunAt();
+        if (due !== null) {
+          await this.clock.set(due);
+          continue;
+        }
+      }
       const now = Date.now();
       if (now > hardDeadline || now - lastProgressAt > stallMs) {
         const runs = await this.obs.runs({ limit: 20 });
@@ -703,6 +722,20 @@ export class BrainBench {
       )
       .get(now + horizonMs);
     return row?.n ?? 0;
+  }
+
+  /**
+   * The earliest retry time of a pending run that is not yet due but falls
+   * inside the debounce horizon, in cognition-clock ms; null when none.
+   */
+  private async nextImminentRunAt(horizonMs = 15_000): Promise<number | null> {
+    const { now } = await this.clock.now();
+    const row = this.sql
+      .prepare<[number, number], { at: number | null }>(
+        "SELECT MIN(next_attempt_at) AS at FROM cognition_runs WHERE status = 'pending' AND next_attempt_at > ? AND next_attempt_at <= ?",
+      )
+      .get(now, now + horizonMs);
+    return row?.at ?? null;
   }
 
   /**

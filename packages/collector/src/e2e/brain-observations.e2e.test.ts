@@ -20,6 +20,7 @@
  */
 
 import "./synth-env.js";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   BrainBench,
@@ -602,4 +603,22 @@ describe("brain bench: observations", () => {
     ]);
     expect((await bench.obs.wouldPush()).items).toHaveLength(1);
   }, 240_000);
+
+  test("a run deferred a few seconds ahead runs at its retry time under the frozen clock", async () => {
+    // A morning preflight whose calendar read overlaps an erasure (such as
+    // the retention pass above) defers its run by 15 s of cognition time. The
+    // virtual clock never moves by itself, so the drain sets it to that time.
+    const { now } = await bench.clock.now();
+    const runId = bench.seedRun({
+      id: `run_${randomUUID()}`,
+      kind: "daily",
+      // This morning's brief is already sent, so the run completes in preflight.
+      payload: { digest: true, date: MORNING_DAY },
+      dedupeKey: "daily:digest:deferred-probe",
+      nextAttemptAt: now + 5_000,
+    });
+    await bench.drainUntilQuiet();
+    expect(bench.runRow(runId)?.status).toBe("completed");
+    expect((await bench.clock.now()).now).toBeGreaterThanOrEqual(now + 5_000);
+  }, 120_000);
 });
