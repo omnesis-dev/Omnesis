@@ -343,6 +343,8 @@ export class DiscordSource {
     const docs: DocumentInput[] = [];
     const deleted: string[] = [];
     if (!cur.queue) {
+      // Unknown after a restart, and needed for the days named to be read.
+      if (media && cur.files?.next && !this.channels) await this.enumerate(signal);
       if (media) await this.filesStep(cur, media, docs, deleted, opts);
       return this.page(cur, docs, deleted, media, deadline);
     }
@@ -412,6 +414,8 @@ export class DiscordSource {
       report = this.report(cur.cycle?.unreadNames ?? [], media);
       delete cur.cycle;
       delete cur.files;
+    } else if (cur.files && media && !cur.queue && !cur.files.walk?.length) {
+      cur.files.next = this.nextDue(media);
     }
     return syncPage(applyDataCutoff(docs, this.cutoffDayStart, log, "conversations"), cur, {
       hasMore,
@@ -478,7 +482,8 @@ export class DiscordSource {
       if (files.walk!.length === 0) delete files.walk;
       return;
     }
-    const due = this.nextDue(media);
+    const due = files.next ?? this.nextDue(media);
+    delete files.next;
     if (!due || !this.channels) return;
     const budget = chatFileBudget(this.filesPerCall, opts?.run?.deadline);
     try {

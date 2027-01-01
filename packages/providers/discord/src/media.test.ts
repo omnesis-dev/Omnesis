@@ -350,7 +350,32 @@ describe("the order files are read in", () => {
     expect(fake.requests.filter((r) => r.path.includes("/messages"))).toHaveLength(1);
   });
 
-  test("a restart part-way through the files ends the cycle and the next one goes on", async () => {
+  test.each([
+    ["the same run", false],
+    ["a restarted one", true],
+  ])("a page of files that never arrived is sent again by %s", async (_, restart) => {
+    const fake = server();
+    for (const day of ["03", "04"]) {
+      post(fake, [fake.attach(`${day}.png`, `page ${day}`)], {
+        at: `2026-03-${day}T09:00:00.000Z`,
+      });
+    }
+    const { make } = setup(fake, { filesPerCall: 1, disk: disk() });
+    let src = make();
+    let cursor: DiscordCursor | null = null;
+    for (;;) {
+      const page = await src.sync(cursor);
+      // Read, and lost on its way to the gateway.
+      if (page.documents.some((doc) => doc.metadata.documentType === "attachment")) break;
+      cursor = page.cursor;
+    }
+    if (restart) src = make();
+    const { docs } = await cycle(src, cursor);
+    expect(filesOf(docs)).toHaveLength(2);
+    expect(fake.downloads).toHaveLength(2);
+  });
+
+  test("a restart part-way through the files goes on with them", async () => {
     const fake = server();
     for (let day = 1; day <= 3; day++) {
       post(fake, [fake.attach(`${day}.png`, `page ${day}`)], {
@@ -362,7 +387,7 @@ describe("the order files are read in", () => {
     expect(opening.hasMore).toBe(true);
     const restarted = make();
     const rest = await cycle(restarted, opening.cursor);
-    expect(filesOf((await cycle(restarted, rest.cursor)).docs)).not.toEqual([]);
+    await cycle(restarted, rest.cursor);
     expect(fake.downloads).toHaveLength(3);
   });
 });

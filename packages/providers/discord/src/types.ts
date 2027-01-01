@@ -178,6 +178,11 @@ export interface FilesPass {
   read: number;
   /** Channels indexed without their files, still to be gone over for them. */
   walk?: ChannelRef[];
+  /**
+   * The days whose files the next page reads. Named before they are read, so
+   * a page that never reached the gateway is rendered again.
+   */
+  next?: { chatId: string; days: string[] };
 }
 
 /** What one cycle has seen so far, carried in the cursor so it spans calls. */
@@ -229,6 +234,11 @@ export function isDiscordCursor(v: unknown): v is DiscordCursor {
     if (files.walk !== undefined) {
       if (!Array.isArray(files.walk)) return false;
       if (!files.walk.every((r) => typeof (r as ChannelRef | null)?.id === "string")) return false;
+    }
+    if (files.next !== undefined) {
+      const next = files.next as Partial<NonNullable<FilesPass["next"]>> | null;
+      if (typeof next?.chatId !== "string" || !Array.isArray(next.days)) return false;
+      if (!next.days.every((day) => typeof day === "string")) return false;
     }
   }
   if (c.queue !== undefined) {
