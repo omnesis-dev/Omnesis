@@ -52,7 +52,8 @@ export interface EnableBankingContext {
  * - `bootstrap` — per account (by `accountIndex`): drain the raw pages the
  *   auth flow prefetched into the bootstrap cache (full history, captured
  *   inside Revolut's 5-minute post-SCA window); when no complete cache
- *   exists, fall back to fetching the last 90 days from the network.
+ *   exists, fall back to fetching the last 90 days, or as much of them as
+ *   the bank serves, from the network.
  * - `balances` — one initial balance snapshot for every account, then flip
  *   to `incremental` and end the tick.
  * - `incremental` — every tick: per-account transactions with a 7-day
@@ -80,6 +81,12 @@ export interface EnableBankingCursor extends SyncCursor {
   bootstrapSessionId?: string;
   /** In-progress transactions continuation key (bootstrap network fallback / incremental). */
   continuationKey?: string;
+  /**
+   * Strategy the current account window is being fetched with, when it is not
+   * the one the window would start with. Kept until the window ends because
+   * every continuation request must repeat the parameters of the first.
+   */
+  windowStrategy?: "longest";
   /** Max booking_date seen in the current account window; promoted at window end. */
   windowMaxBookingDate?: string;
   /**
@@ -88,7 +95,7 @@ export interface EnableBankingCursor extends SyncCursor {
    * entry_reference/transaction_id — normally empty).
    */
   windowHashCounts?: Record<string, number>;
-  /** Per-account (by account_key) latest fully-ingested booking_date. */
+  /** Per-account (by account_key) latest booking_date a completed window reached. */
   lastBookingDates?: Record<string, string>;
   /**
    * Per-account (by account_key) how far back this account's history reached

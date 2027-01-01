@@ -71,17 +71,19 @@ describe("EnableBankingClient", () => {
     });
   });
 
-  test("getTransactions forwards date_from, transaction_status, continuation_key", async () => {
+  test("getTransactions forwards date_from, strategy, transaction_status, continuation_key", async () => {
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL) => jsonResponse({ transactions: [] }));
     const client = makeClient(fetchImpl as unknown as typeof fetch);
     await client.getTransactions("uid-1", {
       dateFrom: "2026-03-03",
+      strategy: "longest",
       transactionStatus: "BOOK",
       continuationKey: "ck-2",
     });
     const url = String(fetchImpl.mock.calls[0][0]);
     expect(url).toContain("/accounts/uid-1/transactions?");
     expect(url).toContain("date_from=2026-03-03");
+    expect(url).toContain("strategy=longest");
     expect(url).toContain("transaction_status=BOOK");
     expect(url).toContain("continuation_key=ck-2");
   });

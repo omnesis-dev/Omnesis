@@ -352,7 +352,11 @@ export interface ProcessTransactionsOptions {
 export interface ProcessTransactionsResult {
   records: Record<string, unknown>[];
   documents: DocumentInput[];
-  /** Max booking_date among ingested transactions, if any. */
+  /**
+   * Max booking_date among the page's valid booked transactions, if any.
+   * Includes those `dataCutoff` skipped: the window did cover them, and the
+   * watermark built from this must advance even when none was kept.
+   */
   maxBookingDate?: string;
   /** entry_reference presence tally (logged at debug by the caller). */
   entryRefPresent: number;
@@ -365,6 +369,13 @@ export interface ProcessTransactionsResult {
   nonBooked: number;
   /** Per-record reasons for anything dropped — the caller logs them loudly. */
   skipped: string[];
+}
+
+/** The later of two YYYY-MM-DD dates, either of which may be absent. */
+export function laterDate(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return a >= b ? a : b;
 }
 
 /**
@@ -395,7 +406,10 @@ export function processTransactionsPage(
     if (txn.entry_reference) entryRefPresent++;
     try {
       const bookingDate = transactionBookingDate(txn);
-      if (cutoffDate && bookingDate < cutoffDate) continue;
+      if (cutoffDate && bookingDate < cutoffDate) {
+        maxBookingDate = laterDate(maxBookingDate, bookingDate);
+        continue;
+      }
       const signedAmount = signedTransactionAmount(txn);
       const transactionKey = computeTransactionKey(
         txn,
@@ -419,7 +433,7 @@ export function processTransactionsPage(
           accountName: opts.account.name,
         }),
       );
-      if (!maxBookingDate || bookingDate > maxBookingDate) maxBookingDate = bookingDate;
+      maxBookingDate = laterDate(maxBookingDate, bookingDate);
     } catch (err) {
       skipped.push(
         `transaction on ${txn.booking_date ?? "<no date>"} (${txn.entry_reference ?? txn.transaction_id ?? "no id"}): ${(err as Error).message}`,
