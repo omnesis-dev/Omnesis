@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { convertHistoryToOpenAI } from "./http-backend.js";
 import { convertHistoryToResponsesInput } from "./openai-responses-backend.js";
-import { serializeToolResultForModel } from "./tool-result-text.js";
+import { fitKnowledgeContext, serializeToolResultForModel } from "./tool-result-text.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import type { ChatMessage } from "./backend.js";
 import type { ToolResult } from "@omnesis/core";
@@ -53,6 +53,65 @@ const enriched: Extract<ToolResult, { kind: "search.results" }> = {
 };
 
 describe("model tool-result presentation", () => {
+  it.each(["Pacific/Auckland", "Europe/Paris", "invalid", undefined])(
+    "matches a complete focused delivery to the character in %s",
+    (timeZone) => {
+      const instant = "2026-12-31T23:59:50Z";
+      const item = {
+        kind: "document" as const,
+        ref: { documentId: "leaf", sourceType: "sample", sourceId: "shelf", snippet: instant },
+        document: {
+          id: "leaf",
+          content: 'A line\n"citron" 🍋 ' + instant,
+          knowledgeContext: { original: true },
+        },
+        neighborsTruncated: false,
+      };
+      const cases = [
+        { verifiedSupport: [{ text: instant }], at: Date.parse(instant) },
+        { title: "", path: "\\", fields: ["🌔", null] },
+        {},
+      ];
+      for (const context of cases) {
+        const candidate = { ...item, document: { ...item.document, knowledgeContext: context } };
+        const actual = serializeToolResultForModel(
+          { kind: "document.batch", items: [candidate] },
+          { timeZone },
+        ).length;
+        expect(fitKnowledgeContext(item, actual, timeZone)?.(context)).toBe(true);
+        expect(fitKnowledgeContext(item, actual - 1, timeZone)?.(context)).toBeFalsy();
+      }
+      expect(fitKnowledgeContext(item, 20, timeZone)).toBeUndefined();
+    },
+  );
+  it("bounds unopened hits again after local-time labels, without relabelling them as reads", () => {
+    const stamp = "2026-06-05T17:28:00Z";
+    const result: ToolResult = {
+      kind: "document.batch",
+      items: [
+        {
+          kind: "document",
+          ref: { documentId: "open", sourceType: "sample", sourceId: "sample" },
+          document: { id: "open", content: "Read." },
+        },
+      ],
+      unopened: Array.from({ length: 8 }, (_, i) => ({
+        documentId: "lead-" + i,
+        sourceType: "sample",
+        sourceId: "sample",
+        snippet: (stamp + " ").repeat(9),
+      })),
+    };
+    const raw = JSON.stringify(result);
+    expect(serializeToolResultForModel(result)).toBe(raw);
+    const shown = JSON.parse(serializeToolResultForModel(result, { timeZone: "Europe/London" }));
+    expect(shown.items).toEqual(result.items);
+    expect(shown.unopened.length).toBeLessThan(8);
+    expect(shown.unopened[0].snippet).toContain("Europe/London");
+    expect(JSON.stringify(shown.unopened).length).toBeLessThanOrEqual(4000);
+    expect(JSON.stringify(result)).toBe(raw);
+  });
+
   it("provides one prose representation with actionable references and preserves canonical results", () => {
     const original = JSON.stringify(enriched);
     const output = JSON.parse(serializeToolResultForModel(enriched));
@@ -226,4 +285,14 @@ describe("model tool-result presentation", () => {
       expect(render()).toContain(annotated);
     });
   });
+});
+
+it("leaves knowledge edit ranges and serialized continuations byte-exact in a local time zone", () => {
+  const markdown = "The bell rang at 2026-02-07T08:14:00Z.";
+  for (const data of [{ markdown, readOnly: {} }, { jsonPart: JSON.stringify({ markdown }) }]) {
+    const result = { kind: "structured" as const, resultType: "knowledge_fetch", data };
+    expect(serializeToolResultForModel(result, { timeZone: "Asia/Tokyo" })).toBe(
+      JSON.stringify(result),
+    );
+  }
 });

@@ -753,6 +753,7 @@ import {
   setObservationUserAction,
   pruneClosedObservations,
   replaceMorningBriefItems,
+  prepareMorningDelivery,
   markMorningBriefSent,
   writeCognitionNotes,
   appendCognitionNotes,
@@ -2144,8 +2145,9 @@ export interface WriteGate extends KnowledgeWriteGate {
   /**
    * Belief revision, atomically: create the successor prior AND retire the
    * annotation it supersedes (invalidated_at + superseded_by) in one writer
-   * op, so a crash can never leave both claims standing. `superseded` is
-   * false when the old row was already dead/unknown by write time.
+   * op, so a crash can never leave both claims standing. A checked write
+   * conflicts if the target changed. Only unchecked calls can create with
+   * `superseded` false when the old row was already dead or unknown.
    */
   createDocAnnotationSuperseding(
     input: CreateDocAnnotationInput,
@@ -2571,15 +2573,14 @@ export interface WriteGate extends KnowledgeWriteGate {
     runId: string,
     observationIds: readonly string[],
   ): Promise<boolean>;
+  /** Persist the original selection before appending the message. */
+  prepareMorningDelivery(
+    input: Parameters<typeof prepareMorningDelivery>[1],
+    now: number,
+  ): Promise<boolean>;
   /** Record a sent morning brief and ship its listed observations, at most once a day. */
   markMorningBriefSent(
-    input: {
-      day: string;
-      runId: string;
-      conversationId: string;
-      messageId: string;
-      referenceDocumentIds?: readonly string[];
-    },
+    input: Parameters<typeof markMorningBriefSent>[1],
     now: number,
   ): Promise<MarkMorningBriefSentResult>;
   /** Replace the agent-notes blob (size-capped); returns the stored content. */
@@ -3551,6 +3552,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("cognition.observationPrune", [olderThan, now]),
     replaceMorningBriefItems: (day, runId, observationIds) =>
       call("cognition.morningBriefItems", [day, runId, observationIds]),
+    prepareMorningDelivery: (input, now) => call("cognition.morningDelivery", [input, now]),
     markMorningBriefSent: (input, now) => call("cognition.morningBriefSent", [input, now]),
     writeCognitionNotes: (content, opts) => call("cognition.notesWrite", [content, opts]),
     appendCognitionNotes: (text, opts) => call("cognition.notesAppend", [text, opts]),
@@ -4387,7 +4389,7 @@ export function directWriteGate(db: Db): WriteGate {
       relinkTemporalAnnotationProjections(db, moves),
     createObservation: async (input, dependencies, now) =>
       mutateWithConsumptionDependencies(db, dependencies, "observation", input.id, now, () =>
-        createObservation(db, input, now),
+        createObservation(db, input, now, dependencies.temporalPair),
       ),
     transitionObservation: async (id, transition, now) =>
       transitionObservation(db, id, transition, now),
@@ -4429,6 +4431,7 @@ export function directWriteGate(db: Db): WriteGate {
     pruneClosedObservations: async (olderThan, now) => pruneClosedObservations(db, olderThan, now),
     replaceMorningBriefItems: async (day, runId, observationIds) =>
       replaceMorningBriefItems(db, day, runId, observationIds),
+    prepareMorningDelivery: async (input, now) => prepareMorningDelivery(db, input, now),
     markMorningBriefSent: async (input, now) => markMorningBriefSent(db, input, now),
     writeCognitionNotes: async (content, opts) => writeCognitionNotes(db, content, opts),
     appendCognitionNotes: async (text, opts) => appendCognitionNotes(db, text, opts),

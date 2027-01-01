@@ -1,0 +1,2450 @@
+[
+  {
+    "id": "lookout",
+    "language": "en",
+    "ask": "I'm nearly at the desk. Which lookout pass should I ask for?",
+    "current": {
+      "page": "Slate Bay viewing deck",
+      "title": "One voucher for this morning",
+      "text": "The guide recommends Clifftop for clear weather and Harbour Glass for fog. Both passes are valid now. The bay is out of sight from this desk."
+    },
+    "past": [
+      {
+        "page": "Bus ride to the dunes",
+        "title": "Fog over the bay",
+        "days": 179,
+        "text": "The fog was thick at Slate Bay on the bus trip in August. The driver knew the harbour by the sound of the gulls."
+      },
+      {
+        "page": "Weather illustration",
+        "title": "Blue sky over Slate Bay",
+        "days": 291,
+        "text": "I painted a blue sky over the deck for the summer programme. The organisers wanted the scene to match their yellow parasols."
+      },
+      {
+        "page": "Walking weekend",
+        "title": "A spare Clifftop pass",
+        "days": 136,
+        "text": "I handed my unused Clifftop pass to the group leader after the weekend. Its printed date was the last day of the trip."
+      },
+      {
+        "page": "Glass collecting",
+        "title": "Harbour Glass on a fragment",
+        "days": 233,
+        "text": "The bottle base stamped Harbour Glass came from the old kiln site inland. It sits beside the green pieces on my shelf."
+      },
+      {
+        "page": "Coastal camera",
+        "title": "Wrong date on the display",
+        "days": 95,
+        "text": "The clear morning on the camera display in the café turned out to be a recording from opening day. The staff put a label on it."
+      },
+      {
+        "page": "Travel notebooks",
+        "title": "Cleaned the little binoculars",
+        "days": 53,
+        "text": "I packed the binoculars with the folding bay map. The case fits inside the small pocket of the new day bag."
+      }
+    ],
+    "need": [],
+    "answer": "Ask the desk about current visibility. Take Clifftop if it is clear or Harbour Glass if it is foggy.",
+    "reason": "The guide gives the rule for each condition, but there is no observation of the bay this morning."
+  },
+  {
+    "id": "birdwalk",
+    "language": "en",
+    "ask": "I'd like to do one of the dawn walks for the sound atlas. Which slot makes sense?",
+    "current": {
+      "page": "Sound atlas",
+      "title": "Dawn at the settling pools",
+      "text": "Both Saturday walks leave from the pottery shed. Coot Loop runs from 6 to 7 am, Bent Reed from 7 to 8 am. Each needs me for the full hour."
+    },
+    "past": [
+      {
+        "page": "Pottery shed",
+        "title": "Keeping the clay room open",
+        "days": 93,
+        "text": "Every Saturday through March I'm on the clay desk from 6:20 to 6:50 in the morning. I agreed to be there in person throughout."
+      },
+      {
+        "page": "Swimming club",
+        "title": "Early lane trial",
+        "days": 143,
+        "text": "For the three Saturdays of the summer trial we took the lane at seven in the morning. Our usual evening slot is back now."
+      },
+      {
+        "page": "Waterside voices",
+        "title": "Coot Loop tape",
+        "days": 222,
+        "text": "The last group brought back a whole hour of clean sound from Coot Loop with the club recorder. I did the sleeve drawing."
+      },
+      {
+        "page": "Garden rota",
+        "title": "Before the gates open",
+        "days": 131,
+        "text": "On Sundays I take the first turn on the seed cart, from seven until eight. The second volunteer unlocks the yard."
+      },
+      {
+        "page": "Book van",
+        "title": "Last stop moved",
+        "days": 46,
+        "text": "We now finish at Bent Reed on Saturday evenings. I'm still putting the folding sign away when the van leaves."
+      },
+      {
+        "page": "Pocket microphones",
+        "title": "Return to the pool",
+        "days": 260,
+        "text": "The mics for the spring workshop had to be handed back by seven each morning. My own recorder arrived a week later."
+      }
+    ],
+    "need": [0],
+    "answer": "Pick Bent Reed. Coot Loop overlaps your Saturday clay desk shift from 6:20 to 6:50.",
+    "reason": "The standing Saturday morning duty rules out the entire first walk as an option. The swimming trial ended and the seed cart is on Sundays."
+  },
+  {
+    "id": "switchboard",
+    "language": "en",
+    "ask": "I'm covering the lunch desk for the model shop. Which seat should I grab?",
+    "current": {
+      "page": "Hot desks in the annex",
+      "title": "Seats free at noon today",
+      "text": "Only two desks have a working handset. Alder receives calls on the orange circuit alone. At Beryl it's the green circuit alone."
+    },
+    "past": [
+      {
+        "page": "Set dressing",
+        "title": "Orange tags for models",
+        "days": 217,
+        "text": "All the little shopfronts from the model shop get orange tags for storage. They live upstairs alongside the windows."
+      },
+      {
+        "page": "Reception handbook",
+        "title": "Lunch calls after the move",
+        "days": 79,
+        "text": "The green circuit now carries all lunch calls for Yard teams and the orange one carries all Loft calls. We can't patch a call across."
+      },
+      {
+        "page": "Volunteer induction",
+        "title": "First visit to the Loft",
+        "days": 275,
+        "text": "On our first tour they counted the model shop as part of the Loft. We drew its doorway in the corner of our maps."
+      },
+      {
+        "page": "Workshop rota",
+        "title": "New home for the model makers",
+        "days": 37,
+        "text": "The model shop has joined the Yard teams for all duty cover, including phones. I'm responsible for answering its calls when I cover lunch."
+      },
+      {
+        "page": "Plant exchange",
+        "title": "Beryl has the keys",
+        "days": 163,
+        "text": "Beryl opens the side gate on seed swap mornings. I need to hand her the envelopes before anyone starts picking through them."
+      },
+      {
+        "page": "Office furniture",
+        "title": "Quiet corner upstairs",
+        "days": 120,
+        "text": "The drawing tables upstairs have the green felt pads back on them. Moving the lamp stopped it wobbling when the door swings."
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Take Beryl. The model shop now belongs to Yard for phone duty, and Yard lunch calls use the green circuit.",
+    "reason": "The rota supplies the current team and responsibility, and reception maps that team to the circuit. The old Loft assignment and orange storage tags would mislead."
+  },
+  {
+    "id": "barro",
+    "language": "pt",
+    "ask": "Quero reservar a oficina de barro de uma vez. Qual sala você acha melhor?",
+    "current": {
+      "page": "Oficina de barro",
+      "title": "Reserva para os dois grupos",
+      "text": "Toda a turma dos mapas e toda a equipe do brechó vão fazer a aula juntas, sem mim. A sala Figo tem oito lugares e a sala Jatobá tem onze."
+    },
+    "past": [
+      {
+        "page": "Feira de usados",
+        "title": "Reforço só no domingo",
+        "days": 166,
+        "text": "No domingo passado, duas pessoas deram uma força na banca do brechó. Foram embora depois do almoço e não entraram para a equipe."
+      },
+      {
+        "page": "Festas da família",
+        "title": "Almoço no Figo",
+        "days": 220,
+        "text": "O salão do restaurante Figo acomodou doze pessoas para o almoço. Devolvi a toalha bordada no dia seguinte."
+      },
+      {
+        "page": "Atlas do bairro",
+        "title": "Grupo fechado até março",
+        "days": 40,
+        "text": "São seis pessoas na turma dos mapas até março. Nenhuma faz parte da equipe do brechó e eu só cuido das reservas."
+      },
+      {
+        "page": "Oficina de xilogravura",
+        "title": "Faltou uma pessoa",
+        "days": 278,
+        "text": "Dos oito inscritos na aula de xilogravura, sete apareceram. Deixei as gravuras secando ao lado da janela."
+      },
+      {
+        "page": "Escala da loja solidária",
+        "title": "Equipe fixa neste semestre",
+        "days": 82,
+        "text": "A equipe do brechó vai de novembro a abril com cinco integrantes ao todo. A cada semana uma pessoa diferente abre a loja."
+      },
+      {
+        "page": "Passeio dos mapas",
+        "title": "Van na primavera",
+        "days": 123,
+        "text": "No passeio de setembro, a antiga turma dos mapas era formada por três pessoas. Fomos de van com o pessoal da estação."
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Book Jatobá. Six map makers and five distinct shop volunteers fill its eleven places. Figo seats only eight.",
+    "reason": "Both current group counts and their lack of overlap are needed to total the attendees. Temporary helpers and the old map group do not change the count."
+  },
+  {
+    "id": "readings",
+    "language": "en",
+    "ask": "Which recording would you put on during tea at the mosaic workshop?",
+    "current": {
+      "page": "Mosaic workshop tea break",
+      "title": "Two ten-minute stories",
+      "text": "I can play The Crack, which gives away the ending of The Dome, or Half Light, which reveals the ending of The Salt Cellar. Same length."
+    },
+    "past": [
+      {
+        "page": "Canal book club",
+        "title": "January vote settled",
+        "days": 44,
+        "text": "After the reshuffle The Salt Cellar is the canal club's only read for January. The Dome moves to March."
+      },
+      {
+        "page": "Neighbourhood jumble sale",
+        "title": "Audiobook stall",
+        "days": 224,
+        "text": "I played Half Light twice so people at the stall could hear the narrator's voice. We packed up just before the rain."
+      },
+      {
+        "page": "Canal library",
+        "title": "First draft of the programme",
+        "days": 127,
+        "text": "The canal club's first draft had The Dome down for January. The readers who join from home still had to vote."
+      },
+      {
+        "page": "Reading journal",
+        "title": "Two books finished",
+        "days": 282,
+        "text": "I finished The Dome and The Salt Cellar. I returned both copies with a little sketch of each cover on the lending slips."
+      },
+      {
+        "page": "Club agreements",
+        "title": "No spoilers over tea",
+        "days": 86,
+        "text": "I promised never to play anything that gives away the ending of the canal book club's current novel at our mosaic tea breaks."
+      },
+      {
+        "page": "Radio workshop",
+        "title": "Shorter chats allowed",
+        "days": 170,
+        "text": "At the radio workshop we can now discuss the ending of any novel after the interview. The whole team voted for the change."
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Play The Crack. It reveals The Dome, leaving January's club read The Salt Cellar unspoiled as promised.",
+    "reason": "The agreement singles out the canal club's current novel, and the final vote identifies The Salt Cellar. Half Light gives away its ending. The draft calendar reversed the choice."
+  },
+  {
+    "id": "pauta",
+    "language": "pt",
+    "ask": "Para a reunião de amanhã, qual versão da pauta você mandaria?",
+    "current": {
+      "page": "Encontro dos clubes de jogos",
+      "title": "Uma pauta para os convidados",
+      "text": "O convite só comporta um anexo. A pauta Torre está toda em espanhol e a Cavalo toda em português. As duas trazem os mesmos tópicos."
+    },
+    "past": [
+      {
+        "page": "Oficina de tradução",
+        "title": "Duplas de revisão",
+        "days": 50,
+        "text": "Revisei com uma colega os títulos em espanhol do catálogo de jogos. Ela vai usar o catálogo nas aulas dela em fevereiro."
+      },
+      {
+        "page": "Clube da Torre",
+        "title": "Ata de fundação",
+        "days": 230,
+        "text": "A ata de fundação do Clube da Torre está em português. Fiz uma cópia para o arquivo da associação de moradores."
+      },
+      {
+        "page": "Férias na serra",
+        "title": "Regras de bolso",
+        "days": 288,
+        "text": "Os visitantes da pousada pediram as regras do jogo de cartas em espanhol. Deixei uma cópia no balcão antes de ir embora."
+      },
+      {
+        "page": "Noite de jogos do bairro",
+        "title": "O encontro de novembro",
+        "days": 92,
+        "text": "O encontro de novembro foi só para o grupo local e a conversa foi toda em português. A sede ficou pequena para tanta gente."
+      },
+      {
+        "page": "Calendário da associação",
+        "title": "Convites da quinta-feira",
+        "days": 133,
+        "text": "Cada clube vai escolher quem o representa na reunião de janeiro. A lista de convidados fica com a secretaria até a véspera."
+      },
+      {
+        "page": "Ilustração de tabuleiros",
+        "title": "O cavalo de papel",
+        "days": 176,
+        "text": "O desenho do cavalo ficou pronto para a capa do manual em espanhol. Cortei as orelhas de uma folha de papel azul."
+      }
+    ],
+    "need": [],
+    "answer": "Check the invitees' reading language. Send Torre for Spanish or Cavalo for Portuguese.",
+    "reason": "The agendas have identical content and the current invitees' language is unspecified. Either version could be appropriate."
+  },
+  {
+    "id": "refrain",
+    "language": "en",
+    "ask": "Of the two puppet endings we tried, which one should I write up for the library?",
+    "current": {
+      "page": "Library puppet set",
+      "title": "Two endings to the fox story",
+      "text": "In Empty Nest the audience hums and the fox falls asleep. In Full Moon an audience volunteer reads the last verse aloud from a card on stage."
+    },
+    "past": [
+      {
+        "page": "Lantern club",
+        "title": "Handover to the new host",
+        "days": 217,
+        "text": "I promised to keep everything I devise for the lantern club playable without asking anyone in the audience to read words aloud."
+      },
+      {
+        "page": "Public speaking circle",
+        "title": "A friendly first go",
+        "days": 120,
+        "text": "For newcomers who want to try speaking we still recommend reading a line from a card. I keep the cards in the lectern."
+      },
+      {
+        "page": "Backstage keys",
+        "title": "Fox mask",
+        "days": 44,
+        "text": "The youth theatre has its own fox mask again. We repaired the ear with felt and put the mask back in its trunk."
+      },
+      {
+        "page": "Music in the park",
+        "title": "Quiet finish",
+        "days": 159,
+        "text": "The park singers chose to finish this summer's set by reading a verse together. It sounded like the tide going out."
+      },
+      {
+        "page": "Library volunteers",
+        "title": "Reader roster",
+        "days": 98,
+        "text": "We take it in turns to read aloud at the library's regular Saturday story hour. My book this month was a tale of two owls."
+      },
+      {
+        "page": "Winter outreach",
+        "title": "Visitors for the puppet preview",
+        "days": 32,
+        "text": "The library booked my fox story for the lantern club's private afternoon. The Saturday story hour is getting a different show."
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Write up Empty Nest. The fox show is for the lantern club, where you promised a version that never asks an audience member to read aloud.",
+    "reason": "The outreach booking identifies the audience and the club handover gives the rule. The library's regular reader roster belongs to another show."
+  },
+  {
+    "id": "prove",
+    "language": "it",
+    "ask": "Per stasera prenoto il passaggio con quale pulmino?",
+    "current": {
+      "page": "Pulmini per la sala delle prove",
+      "title": "Orari di oggi all'ingresso",
+      "text": "Con il pulmino Ginestra sarò in sala alle 18:20, con il Cedro alle 18:40. Porto io il fondale scorrevole per la prova di stasera."
+    },
+    "past": [
+      {
+        "page": "Coro del porto",
+        "title": "Nuovo orario del coro",
+        "days": 129,
+        "text": "Il coro del porto ha spostato le prove alle 19:30 del venerdì. La sala è la stessa e le chiavi sono in portineria."
+      },
+      {
+        "page": "Saggio del quartiere",
+        "title": "La vecchia tela dipinta",
+        "days": 284,
+        "text": "Per appendere il vecchio fondale fisso bastavano cinque minuti. Abbiamo regalato la tela alla scuola dopo il saggio."
+      },
+      {
+        "page": "Laboratorio di scenografia",
+        "title": "Montaggio del nuovo fondale",
+        "days": 226,
+        "text": "Dal mio arrivo in sala servono trenta minuti pieni per montare il fondale scorrevole. Prima del mio arrivo non si può iniziare."
+      },
+      {
+        "page": "Amici del Cedro",
+        "title": "Ritrovo per la passeggiata",
+        "days": 46,
+        "text": "Gli amici del Cedro si trovano alle 18:15 davanti alla fontana ogni primo lunedì del mese. Io preparo le cartine da casa."
+      },
+      {
+        "page": "Attrezzatura di scena",
+        "title": "Il carrello entra in entrambi",
+        "days": 172,
+        "text": "Il carrello del fondale passa dalle porte di entrambi i pulmini della sala. Ho fissato le ruote con una cinghia nuova."
+      },
+      {
+        "page": "Calendario della compagnia",
+        "title": "La prova del mercoledì",
+        "days": 88,
+        "text": "Ogni mercoledì di gennaio la prova comincia alle 19 in punto. Tutta la scenografia deve essere pronta per il primo movimento."
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Book Ginestra. The thirty-minute setup finishes at 18:50, in time for the 19:00 rehearsal. Cedro would finish at 19:10.",
+    "reason": "The Wednesday schedule sets the deadline and the sliding backdrop fixes setup time. Either ride would seem early enough without the setup requirement."
+  },
+  {
+    "id": "rushes",
+    "language": "en",
+    "ask": "Would you steer me toward Kite Line or Bittern for my first basket course?",
+    "current": {
+      "page": "Basket course shortlist",
+      "title": "Two six-week classes",
+      "text": "Kite Line teaches round baskets, Bittern teaches oval ones. I'll miss week four and need a course that provides a catch-up session for it."
+    },
+    "past": [
+      {
+        "page": "Rush gathering",
+        "title": "A place on the boat",
+        "days": 266,
+        "text": "The boat crew saved me a place on a second outing after I missed the first one. We cut rushes beside the old landing."
+      },
+      {
+        "page": "Weaving display",
+        "title": "Oval baskets in the display",
+        "days": 113,
+        "text": "Bittern lent the hall three oval baskets. I drew the display labels from the diagrams that came with the loan."
+      },
+      {
+        "page": "Ceramics evening",
+        "title": "Missed the handles session",
+        "days": 149,
+        "text": "I caught up on handles at the pottery studio's Friday drop-in. The studio offers that slot to all its own pottery classes."
+      },
+      {
+        "page": "Community hall",
+        "title": "Bookings for the fourth week",
+        "days": 52,
+        "text": "The hall choir now has the fourth Friday of each month for rehearsals. The rest of the Fridays are for the reading club."
+      },
+      {
+        "page": "Summer craft fair",
+        "title": "Kite Line demonstration",
+        "days": 176,
+        "text": "Kite Line ran its knot demonstration twice at the summer fair. Anyone who missed the first could watch the second after lunch."
+      },
+      {
+        "page": "Fibre exchange",
+        "title": "Missing the first round",
+        "days": 291,
+        "text": "The fibre exchange circulates a list of unclaimed materials after the first round. I picked up a bag of dyed rushes that way."
+      }
+    ],
+    "need": [],
+    "answer": "Neither course is confirmed to fit. Check whether Kite Line or Bittern offers a catch-up for week four.",
+    "reason": "Basket shapes say nothing about make-up sessions. A repeated fair demonstration and another studio's pottery policy do not cover these courses."
+  },
+  {
+    "id": "cascabel",
+    "language": "es",
+    "ask": "¿A qué taller apuntamos a la comparsa para preparar el desfile?",
+    "current": {
+      "page": "Desfile de las cometas",
+      "title": "Últimos talleres de máscaras",
+      "text": "En Cascabel se trabaja con cartón y en Mimbre con tela. La comparsa quiere salir del taller con las máscaras terminadas, listas para el desfile."
+    },
+    "past": [
+      {
+        "page": "Teatro de objetos",
+        "title": "Cajas para los decorados",
+        "days": 151,
+        "text": "En Cascabel nos dieron cajas de cartón para la obra del barrio. Tardamos dos tardes en convertirlas en casitas."
+      },
+      {
+        "page": "Fiesta del río",
+        "title": "Trajes de una pieza",
+        "days": 218,
+        "text": "En el puesto de Mimbre vendían disfraces de tela ya cosidos. Me prestaron un perchero para colgar las capas de la fiesta."
+      },
+      {
+        "page": "Club de costura",
+        "title": "El último pespunte",
+        "days": 95,
+        "text": "En el club solemos acabar en casa lo que queda por coser. Para las bufandas de este invierno hicimos una tarde extra."
+      },
+      {
+        "page": "Comparsa infantil",
+        "title": "Máscaras de luna",
+        "days": 270,
+        "text": "El grupo infantil pintó las máscaras de luna en una mañana. Ya las habían recortado los monitores del campamento."
+      },
+      {
+        "page": "Taller de papel maché",
+        "title": "Secado de las figuras",
+        "days": 60,
+        "text": "Las figuras de papel maché se quedaron en el taller hasta que se secó la cola. Pasé a buscarlas el lunes para el escaparate."
+      },
+      {
+        "page": "Ensayos en la plaza",
+        "title": "Prueba de vestuario",
+        "days": 121,
+        "text": "La comparsa llevó cintas de varios colores al ensayo para probarlas al sol. Al final guardamos todas en el baúl."
+      }
+    ],
+    "need": [],
+    "answer": "Find out whether Cascabel or Mimbre delivers finished masks by the end of the workshop. The materials alone do not settle it.",
+    "reason": "Neither workshop's scope is specified. A sale of finished costumes and the children's pre-cut masks are different activities."
+  },
+  {
+    "id": "patio",
+    "language": "es",
+    "ask": "Entre los dos patios, ¿cuál le propongo al grupo para el ensayo?",
+    "current": {
+      "page": "Ensayo de títeres",
+      "title": "Patios para este mes",
+      "text": "En el patio del Candil nos dejan fijar el teatrillo a la pared de cal. En el del Mirlo, la única opción es colgarlo de la higuera."
+    },
+    "past": [
+      {
+        "page": "Huerto vecinal",
+        "title": "Acuerdo sobre la higuera",
+        "days": 268,
+        "text": "Me comprometí con el huerto a no colgar nada de la higuera del patio del Mirlo hasta finales de marzo de 2027."
+      },
+      {
+        "page": "Taller de títeres",
+        "title": "Una cuerda nueva",
+        "days": 155,
+        "text": "En verano probamos a colgar el teatrillo de la higuera del Mirlo. La cuerda nueva aguantó todo el ensayo."
+      },
+      {
+        "page": "Archivo de fachadas",
+        "title": "La pared del Candil",
+        "days": 64,
+        "text": "Ya entregué las fotos de la pared de cal del Candil. Me pidieron que en la copia para el archivo se viera hasta el alero."
+      },
+      {
+        "page": "Cine de barrio",
+        "title": "La pantalla bajo los árboles",
+        "days": 230,
+        "text": "La comisión de cine prefiere las proyecciones al aire libre entre árboles. A mí me toca guardar la pantalla cuando acabamos."
+      },
+      {
+        "page": "Rincón de lectura",
+        "title": "Cómo montar el toldo",
+        "days": 107,
+        "text": "En el patio de la biblioteca ya no se puede sujetar el toldo a la pared. Vamos a probar con dos postes junto a la fuente."
+      },
+      {
+        "page": "Mercadillo de otoño",
+        "title": "Banderines",
+        "days": 71,
+        "text": "Para el mercadillo pusimos banderines de árbol a árbol en la plaza. A la mañana siguiente recogí las cuerdas."
+      }
+    ],
+    "need": [0],
+    "answer": "Propose the Candil courtyard. The Mirlo requires hanging the stage from the fig tree you promised to leave clear until the end of March.",
+    "reason": "The garden agreement covers the Mirlo tree in January. A summer trial there and the library's separate wall rule do not settle this rehearsal."
+  },
+  {
+    "id": "lucarne",
+    "language": "fr",
+    "ask": "Tu me verrais plutôt à quel poste pour la fête des lucarnes ?",
+    "current": {
+      "page": "Fête des lucarnes",
+      "title": "Un coup de main vendredi",
+      "text": "Au Pignon, je ferais le même dessin en boucle sur les vitres. Aux Girouettes, j'inventerais un motif différent pour chaque fenêtre."
+    },
+    "past": [
+      {
+        "page": "Atelier de gravure",
+        "title": "Tirage des invitations",
+        "days": 238,
+        "text": "On a repris la même plaque pour les soixante invitations. C'était la seule façon de respecter la commande du théâtre."
+      },
+      {
+        "page": "Chorale du lavoir",
+        "title": "Refrain de sortie",
+        "days": 82,
+        "text": "On termine toujours le concert par le même refrain. Les habitués chantent avec nous dès qu'on se tourne vers la salle."
+      },
+      {
+        "page": "Jardin des senteurs",
+        "title": "Après la corvée d'étiquettes",
+        "days": 141,
+        "text": "À force de tracer le même brin de thym, j'en ai eu ma dose. Pour mes prochains coups de main, je veux pouvoir varier les dessins."
+      },
+      {
+        "page": "Musée du papier",
+        "title": "Le choix du conservateur",
+        "days": 196,
+        "text": "Le conservateur veut un seul motif pour toute la frise de la salle haute. Je lui ai laissé nos trois esquisses."
+      },
+      {
+        "page": "Fenêtres du quartier",
+        "title": "Les cloches du Pignon",
+        "days": 48,
+        "text": "J'ai prêté au Pignon une série de photos de cloches peintes sur verre. Elles me sont revenues avec un petit mot de remerciement."
+      },
+      {
+        "page": "Carnets de voyage",
+        "title": "Un clocher par page",
+        "days": 119,
+        "text": "Pour comparer les encres, j'ai dessiné douze fois le clocher de la place dans mon carnet. Le bleu a viré au gris."
+      }
+    ],
+    "need": [2],
+    "answer": "Go with Les Girouettes. You can vary the design at each window, which is what you wanted after the garden labels.",
+    "reason": "The garden note sets a preference for future volunteer work. A commission and a private ink comparison each had their own reasons for repetition."
+  },
+  {
+    "id": "azulejos",
+    "language": "es",
+    "ask": "¿Qué dibujo escogerías para mi regalo del intercambio de enero?",
+    "current": {
+      "page": "Intercambio de azulejos",
+      "title": "Quedan dos dibujos en el horno",
+      "text": "Para el intercambio de enero del taller puedo llevar un azulejo Faro o uno Cometa. Quiero que quien lo reciba estrene un dibujo que aún no tenga."
+    },
+    "past": [
+      {
+        "page": "Amigos del faro",
+        "title": "El último paseo del año",
+        "days": 54,
+        "text": "A Vera le gustó el dibujo del faro en mi cuaderno de campo. Me pidió el nombre del sendero para volver en primavera."
+      },
+      {
+        "page": "Visitas a los socios",
+        "title": "La colección de Vera",
+        "days": 96,
+        "text": "Vera tiene en casa el azulejo Cometa y le falta el Faro. Su colección se queda tal cual hasta que abramos los regalos de enero."
+      },
+      {
+        "page": "Sorteos del barrio",
+        "title": "Cambio de sobres confirmado",
+        "days": 137,
+        "text": "En el intercambio de enero del taller me toca hacerle el regalo a Vera. Anularon el sorteo anterior y recogieron los sobres viejos."
+      },
+      {
+        "page": "Cena del taller",
+        "title": "El primer sorteo",
+        "days": 234,
+        "text": "En el primer sorteo para enero saqué el nombre de Bruno. Lo apunté en el reverso de la invitación a la cena."
+      },
+      {
+        "page": "Pared del patio",
+        "title": "Un hueco en la fila",
+        "days": 180,
+        "text": "Bruno ya tiene el Faro en la pared del patio y solo le falta el Cometa. Quiere cerrar la fila antes de la fiesta de marzo."
+      },
+      {
+        "page": "Museo de juguetes",
+        "title": "Una cometa con cola de tela",
+        "days": 292,
+        "text": "Vera donó su cometa de rayas al museo del barrio. Colgaron el juguete junto a la maqueta de un barco de vela."
+      }
+    ],
+    "need": [1, 2],
+    "answer": "Give Faro. Your revised draw assigns you Vera, who already owns Cometa and is missing Faro.",
+    "reason": "The replacement draw determines whose collection matters, and Vera's inventory establishes the missing tile. The cancelled draw for Bruno points to the opposite gift."
+  },
+  {
+    "id": "carbon",
+    "language": "en",
+    "ask": "What would you pick for my little run of recipe cards?",
+    "current": {
+      "page": "Preserving exchange",
+      "title": "Recipe swap print runs",
+      "text": "For the cards I'm giving away at the swap, Fennel Press offers a tear-off pad with a carbon copy per card. Inkwell offers glossy singles with no copies."
+    },
+    "past": [
+      {
+        "page": "Costume stock",
+        "title": "Matte card samples",
+        "days": 86,
+        "text": "We used the matte Fennel Press swatches to test colours for the costumes. The dance group has the samples now."
+      },
+      {
+        "page": "Kitchen pinboard",
+        "title": "Showing off the fruit labels",
+        "days": 257,
+        "text": "The gloss on the jam labels looked lovely under the shelf light. I saved one of each for the scrapbook."
+      },
+      {
+        "page": "Local print history",
+        "title": "A press in the window",
+        "days": 105,
+        "text": "Inkwell has lent the museum a set of old type trays. I volunteered to lay out the section about their first shop."
+      },
+      {
+        "page": "Community pantry",
+        "title": "One label per jar",
+        "days": 59,
+        "text": "On pantry jars the team only wants one label, on the lid. The first batch had another on the side and was hard to stack."
+      },
+      {
+        "page": "Family time capsule",
+        "title": "What goes in my envelope",
+        "days": 171,
+        "text": "I promised the cousins a carbon copy of every recipe card I give away in 2027 for the capsule. They want to see the impressions."
+      },
+      {
+        "page": "Correspondence class",
+        "title": "Envelopes and inserts",
+        "days": 114,
+        "text": "For the end of term exhibition the tutors only accepted original letters. I kept the carbon copies in a box at home."
+      }
+    ],
+    "need": [4],
+    "answer": "Choose Fennel Press so you have a carbon copy of each recipe card for the family capsule.",
+    "reason": "The family commitment calls for actual carbon copies. The shelf display was about jam labels and the exhibition rule was for letters."
+  },
+  {
+    "id": "bourdon",
+    "language": "fr",
+    "ask": "Tu conseillerais quelle balade à notre petit groupe du mercredi ?",
+    "current": {
+      "page": "Sortie des dessinateurs",
+      "title": "Croquer les insectes",
+      "text": "On cherche une visite guidée avec une pause prévue pour nos croquis. Départ des Bourdons à 9 h, des Cétoines à 10 h."
+    },
+    "past": [
+      {
+        "page": "Cours de dessin",
+        "title": "Les pauses du mercredi",
+        "days": 240,
+        "text": "Au cours du mercredi, on fait une pause toutes les demi-heures pour comparer les croquis. Les élèves choisissent le sujet suivant."
+      },
+      {
+        "page": "Album du jardin",
+        "title": "Le trajet des Bourdons",
+        "days": 133,
+        "text": "J'ai photographié les bancs du parcours des Bourdons pour l'album du jardin. Il y en a trois entre le portail et la mare."
+      },
+      {
+        "page": "Sorties en famille",
+        "title": "Un arrêt à la mare",
+        "days": 197,
+        "text": "En famille on a mis une bonne heure à faire le circuit des Cétoines. On s'est longuement arrêtés à la mare pour observer les têtards."
+      },
+      {
+        "page": "Maison du parc",
+        "title": "Des carnets en prêt",
+        "days": 50,
+        "text": "Le comptoir du parc prête des carnets aux visiteurs qui veulent dessiner. J'ai rapporté le mien en sortant."
+      },
+      {
+        "page": "Équipe des guides",
+        "title": "La balade des mousses",
+        "days": 163,
+        "text": "Pour la sortie sur les mousses, le guide avait prévu un quart d'heure de dessin. J'ai accroché nos planches à l'entrée du parc."
+      },
+      {
+        "page": "Cercle des insectes",
+        "title": "Rendez-vous matinal",
+        "days": 77,
+        "text": "Le cercle se retrouve à neuf heures pour le comptage des insectes en été. Les dessins se font ensuite en salle."
+      }
+    ],
+    "need": [],
+    "answer": "Check which guide has a drawing stop planned. The departure times alone cannot distinguish Les Bourdons from Les Cétoines on that point.",
+    "reason": "Benches, a self-guided family stop and a timed sketch break on the moss walk say nothing about these two guided programmes."
+  },
+  {
+    "id": "credits",
+    "language": "en",
+    "ask": "Any steer on which volunteer slot I should take at the kite weekend?",
+    "current": {
+      "page": "Kite weekend sign-up",
+      "title": "Last jobs on the field",
+      "text": "Wind Desk helpers must pose for solo portraits in the programme. Tail Table helpers appear only in a group photo. The hours are identical."
+    },
+    "past": [
+      {
+        "page": "Photo club",
+        "title": "Practising portraits",
+        "days": 279,
+        "text": "I enjoyed taking headshots for the dance class. Moving the stool closer to the window solved the shadow across the backdrop."
+      },
+      {
+        "page": "Winter craft stall",
+        "title": "Tail kits sold out",
+        "days": 83,
+        "text": "There were no striped tail kits left by noon. I gave the children paper streamers to tie to their cardboard kites instead."
+      },
+      {
+        "page": "Coastal field notes",
+        "title": "Who reads the vane",
+        "days": 167,
+        "text": "At our autumn field day I read out the wind direction while another walker wrote the numbers on the folding board."
+      },
+      {
+        "page": "Folk dance evening",
+        "title": "Names in the booklet",
+        "days": 124,
+        "text": "We thanked each caller by name in the dance booklet. The printer sent us a spare copy for the shelf in the meeting room."
+      },
+      {
+        "page": "Pottery directory",
+        "title": "A better picture of my cup",
+        "days": 41,
+        "text": "For the guild directory I picked a close shot of my own cup over a lineup of mugs. The glaze showed up much better."
+      },
+      {
+        "page": "Community choir",
+        "title": "My rule for publicity pictures",
+        "days": 221,
+        "text": "For any club or volunteer publicity I only agree to appear in group photos. I always pass up roles that require a solo portrait."
+      }
+    ],
+    "need": [5],
+    "answer": "Take Tail Table. Its group photo fits your publicity rule, while Wind Desk comes with an individual portrait.",
+    "reason": "The choir note states a rule across volunteer roles. Taking other people's portraits or showing a single mug says nothing about appearing alone."
+  },
+  {
+    "id": "paddle",
+    "language": "en",
+    "ask": "Any reason to pick one board over the other for my first session at Reed Cut?",
+    "current": {
+      "page": "Reed Cut paddle club",
+      "title": "Hire board for the taster",
+      "text": "Both boards fit me. Marlin is built for tight turns and Thistle for long straight runs. The coach picks the course when we arrive."
+    },
+    "past": [
+      {
+        "page": "Towpath cycling",
+        "title": "Changing gears with gloves",
+        "days": 213,
+        "text": "I can take the tight turns under the bridges on the little bike now. Scraping the old basket on the rail was getting tiresome."
+      },
+      {
+        "page": "Day out at Reed Cut",
+        "title": "Straight out to the island",
+        "days": 271,
+        "text": "Last spring's guided bird count crossed the open water in a straight line. We rode in the warden's launch with the tally sheets."
+      },
+      {
+        "page": "Mural lettering",
+        "title": "A shorter brush",
+        "days": 33,
+        "text": "The club liked the thistle on the door. For the curved lettering a shorter brush gave me much cleaner turns."
+      },
+      {
+        "page": "Household errands",
+        "title": "Borrowed roof bars",
+        "days": 116,
+        "text": "We returned the roof bars after moving the display boards to Marlin Hall. The caretaker signed for all four."
+      },
+      {
+        "page": "Puzzle nights",
+        "title": "A win for the paddlers",
+        "days": 159,
+        "text": "The Reed Cut team won the round about flags. Their coach came along in a yellow jacket and kept score for us."
+      },
+      {
+        "page": "Visiting cousins",
+        "title": "What Kit hired",
+        "days": 75,
+        "text": "Kit said the Thistle board was lovely on the long canal trip. That group spent the whole morning paddling in one direction."
+      }
+    ],
+    "need": [],
+    "answer": "No clear pick yet. Choose Marlin for a course with tight turns or Thistle for long straight runs.",
+    "reason": "The course is undecided and there is no personal priority between turning and tracking. The current hire notes suffice for the conditional advice."
+  },
+  {
+    "id": "aperture",
+    "language": "en",
+    "ask": "Any reason to pick one of the lenticular frames over the other for my dune print?",
+    "current": {
+      "page": "Moving postcard show",
+      "title": "Frame apertures",
+      "text": "The square opening must match the striped image edge to edge, with no border showing and no cropping. Siskin is 16 cm across, Swift 18 cm."
+    },
+    "past": [
+      {
+        "page": "Photo walk",
+        "title": "Viewfinder for the dunes",
+        "days": 253,
+        "text": "On the dunes I carried a square cardboard viewfinder 15 cm across. The instructor wanted us to try composing without a camera."
+      },
+      {
+        "page": "Darkroom log",
+        "title": "Sheet size for the dune print",
+        "days": 112,
+        "text": "The finished dune print is on a square sheet 24 cm across. Its striped image fills the sheet right up to the plain border on every side."
+      },
+      {
+        "page": "Holiday post",
+        "title": "Cards with a wide edge",
+        "days": 72,
+        "text": "Our family postcards have a plain 5 cm border all round. We write messages in the margin and leave the backs blank."
+      },
+      {
+        "page": "Model rail club",
+        "title": "Swift frame on the wall",
+        "days": 212,
+        "text": "The Swift in the clubhouse holds a tiny train print. I made it a second mount to keep the picture in the middle."
+      },
+      {
+        "page": "Mount cutting class",
+        "title": "Margin checks",
+        "days": 58,
+        "text": "I measured the plain border on the finished dune print for my cutting exercise. It's exactly 3 cm wide on each of the four sides."
+      },
+      {
+        "page": "Paper exchange",
+        "title": "Test of the stripe effect",
+        "days": 201,
+        "text": "I made a 16 cm striped test square from scraps for the swap. We passed it round the table under a lamp."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Use Swift. Removing two 3 cm margins from the 24 cm sheet leaves an 18 cm image, an exact fit. Siskin would crop it.",
+    "reason": "Only the sheet measurement together with the border width gives the image size. The 16 cm test and the mailing cards have different dimensions."
+  },
+  {
+    "id": "slats",
+    "language": "en",
+    "ask": "Can we build either of the two designs for the reading nook?",
+    "current": {
+      "page": "Reading nook",
+      "title": "Screen sketches on the table",
+      "text": "We agreed to use every unreserved whole slat in my blue crate and no others. Fan takes exactly 15 for its screen, Heron exactly 17."
+    },
+    "past": [
+      {
+        "page": "Carnival props",
+        "title": "Crate tally",
+        "days": 177,
+        "text": "The carnival crew took twelve slats from the red crate. That leaves eight in red, all painted down one side."
+      },
+      {
+        "page": "Window boxes",
+        "title": "Spring markers",
+        "days": 70,
+        "text": "I've set aside five whole slats in my blue crate for the allotment's seed signs. I promised to keep them there until planting in April."
+      },
+      {
+        "page": "Seed library",
+        "title": "Spare markers",
+        "days": 215,
+        "text": "The seed library gave all its short garden markers to the children's beds. I brought home the empty tin."
+      },
+      {
+        "page": "Storage inventory",
+        "title": "Winter stock count",
+        "days": 38,
+        "text": "There are twenty whole slats in my blue crate all told, including any earmarked ones. I've sealed it until the reading nook build."
+      },
+      {
+        "page": "Boat models",
+        "title": "Heron railings",
+        "days": 265,
+        "text": "I used fourteen thin sticks on the deck of the Heron model. The tiny cutoffs made quite good oars."
+      },
+      {
+        "page": "Weekend repairs",
+        "title": "Extra hinges",
+        "days": 84,
+        "text": "I put the spare hinges and a bag of screws in a blue biscuit tin. There are enough for three folding frames."
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Build Fan. The crate holds twenty slats including five for the allotment, leaving exactly the fifteen Fan takes. Heron would need two more.",
+    "reason": "The inclusive count and the planting commitment are both needed to determine what is available. The red crate is outside the build."
+  },
+  {
+    "id": "folletos",
+    "language": "es",
+    "ask": "¿Qué versión dejarías en la mesa el día de puertas abiertas?",
+    "current": {
+      "page": "Folletos del taller textil",
+      "title": "Un solo montón para el sábado",
+      "text": "Hay sitio para un solo título. Primer vistazo explica los términos del tejido desde cero. Apuntes de telar asume experiencia y trae tres patrones más."
+    },
+    "past": [
+      {
+        "page": "Intercambio de docentes",
+        "title": "La visita al obrador de tintes",
+        "days": 169,
+        "text": "Los docentes que visitaron el obrador de tintes en agosto dominaban el telar. Nos enseñaron un patrón de escaleritas."
+      },
+      {
+        "page": "Voluntariado en la ludoteca",
+        "title": "El reverso de las fichas",
+        "days": 43,
+        "text": "En las fichas de la ludoteca expliqué para qué sirve cada herramienta. La clase que nos visitaba nunca había visto un telar."
+      },
+      {
+        "page": "Catering de puertas abiertas",
+        "title": "Las bandejas del sábado",
+        "days": 126,
+        "text": "Las bandejas para la jornada de puertas abiertas del sábado entrarán por la puerta lateral. He situado nuestra mesa en la otra punta de la sala."
+      },
+      {
+        "page": "Revista local de arte",
+        "title": "Sección Primer vistazo",
+        "days": 281,
+        "text": "La sección Primer vistazo cambia de artista cada mes. Para el número de primavera dibujé el peine que aparece en el margen."
+      },
+      {
+        "page": "Archivo de patrones",
+        "title": "Índice por fin completo",
+        "days": 223,
+        "text": "Los tres patrones de escaleritas figuran en el apartado de cintas estrechas. Dejé una copia del índice en la puerta del armario."
+      },
+      {
+        "page": "Grupo de hilado",
+        "title": "La última sesión",
+        "days": 85,
+        "text": "Casi todos los asistentes al grupo de hilado del mes pasado eran principiantes. Ahora ese grupo se reúne los lunes en el local vecinal."
+      }
+    ],
+    "need": [],
+    "answer": "Use Primer vistazo for newcomers or Apuntes de telar for experienced weavers. There is no clear choice without knowing Saturday's audience.",
+    "reason": "The handouts trade introductory guidance for extra patterns. No audience or teaching priority is established for this open studio."
+  },
+  {
+    "id": "hinges",
+    "language": "en",
+    "ask": "I can pick up one kit on my walk. Which one do you reckon for the little cabinet?",
+    "current": {
+      "page": "Reading nook cabinet",
+      "title": "Two mirror-image kits",
+      "text": "The flat packs are the same size. Finch opens with its hinges on the left and Wren with hinges on the right, viewed from the front. No swapping."
+    },
+    "past": [
+      {
+        "page": "Paint experiments",
+        "title": "Wren on bare pine",
+        "days": 89,
+        "text": "The paint called Wren went grey on a scrap of pine. I took the sample back and used the rest of the cream paint for the coat hooks."
+      },
+      {
+        "page": "Studio lockers",
+        "title": "Working around the heater",
+        "days": 173,
+        "text": "My locker in the print studio has to hinge on the left to clear the heater. I marked its door with a little silver square."
+      },
+      {
+        "page": "Picture wall",
+        "title": "Moved the framed map",
+        "days": 227,
+        "text": "The map in the reading nook is above the chair now. I used both hooks so the frame will stay level."
+      },
+      {
+        "page": "Borrowed tools",
+        "title": "An awkward handle",
+        "days": 130,
+        "text": "I moved the side grip of the borrowed drill to the right for one tight corner. The lender put it back before packing up."
+      },
+      {
+        "page": "Woodwork course",
+        "title": "Half a pair of doors",
+        "days": 285,
+        "text": "They gave me the right-hand half of a double door for the hinge exercise. My partner finished the other half in the next class."
+      },
+      {
+        "page": "Hallway cupboard",
+        "title": "Fixed the catch",
+        "days": 47,
+        "text": "The old hallway cupboard with left hinges finally shuts cleanly. A folded paper shim under the catch did the trick."
+      }
+    ],
+    "need": [],
+    "answer": "Check which way the door should swing in the nook. Get Finch for left hinges or Wren for right hinges.",
+    "reason": "The required hinge side is unknown. Both fixed orientations remain possible on the present cabinet description."
+  },
+  {
+    "id": "varal",
+    "language": "pt",
+    "ask": "Qual dos dois espaços vale a pena pedir para a nossa mostra de gravuras?",
+    "current": {
+      "page": "Mostra de gravuras",
+      "title": "Convites para fevereiro",
+      "text": "O salão do Ipê tem duas paredes livres e o galpão da Pipa tem três. A turma só topa expor se puder levar as gravuras de volta na noite da abertura."
+    },
+    "past": [
+      {
+        "page": "Bloco de rua",
+        "title": "Retirada dos estandartes",
+        "days": 211,
+        "text": "Depois do ensaio no galpão da Pipa, cada um levou seu estandarte para casa. O galpão ficou vazio para a aula de dança."
+      },
+      {
+        "page": "Clube da fotografia",
+        "title": "Uma semana de retratos",
+        "days": 181,
+        "text": "Os retratos ficaram no salão do Ipê por uma semana a pedido dos fotógrafos. Ajudei a tirar tudo no domingo."
+      },
+      {
+        "page": "Oficina de gravura",
+        "title": "Folhas no varal",
+        "days": 92,
+        "text": "A turma deixou as provas no varal da oficina até a tinta secar. Recolhi as minhas no dia seguinte."
+      },
+      {
+        "page": "Feira de trocas",
+        "title": "Caixas de papel",
+        "days": 144,
+        "text": "A feira agora empresta caixas rasas para transportar gravuras. Devolvi as duas que usei na troca de julho."
+      },
+      {
+        "page": "Sarau da praça",
+        "title": "Hora de fechar",
+        "days": 68,
+        "text": "No sarau da praça guardamos os painéis logo depois do último poema. A equipe do palco recolhe os bancos."
+      },
+      {
+        "page": "Acervo do bairro",
+        "title": "Cópias para a pasta",
+        "days": 294,
+        "text": "A biblioteca ficou com uma cópia de cada cartaz da festa do bairro. Os originais voltaram para a escola de desenho."
+      }
+    ],
+    "need": [],
+    "answer": "Ask both Ipê and Pipa whether the prints can go home on opening night. Neither invitation answers that.",
+    "reason": "The number of walls does not determine when work may leave. Taking banners home after a rehearsal and choosing a week for portraits establish no exhibition terms."
+  },
+  {
+    "id": "orbit",
+    "language": "en",
+    "ask": "So which story am I turning into a cardboard planetarium?",
+    "current": {
+      "page": "Planetarium for the den",
+      "title": "Last ballot in",
+      "text": "The kids get the final say by majority vote. With one ballot left to open, The Glass Comet and Kite Beyond the Sun have two votes apiece."
+    },
+    "past": [
+      {
+        "page": "Bedtime stories",
+        "title": "A comet before lights out",
+        "days": 273,
+        "text": "Three of the children asked for The Glass Comet again at spring camp. We took turns doing the voices of the stars."
+      },
+      {
+        "page": "Den notices",
+        "title": "Taking turns in the chair",
+        "days": 49,
+        "text": "We let the youngest choose the first den game of the afternoon. Next week's chair gets to put the game box away."
+      },
+      {
+        "page": "Book swap",
+        "title": "Sun story goes first",
+        "days": 198,
+        "text": "Kite Beyond the Sun went in the first minute at the book swap. I brought the other three storybooks back for the den shelf."
+      },
+      {
+        "page": "Makers' circle",
+        "title": "A tie on the roof colour",
+        "days": 281,
+        "text": "The adults voted twice on the roof of the cardboard tree house. The tie broke when somebody suggested bands of both colours."
+      },
+      {
+        "page": "Star charts",
+        "title": "Paper for planets",
+        "days": 152,
+        "text": "I donated a stack of silver card to the chart group. They punched out little planets for their model sky."
+      },
+      {
+        "page": "Story hour",
+        "title": "Voting slips",
+        "days": 99,
+        "text": "The children drew suns on the back of all the story hour voting slips. We saved a blank one for the club album."
+      }
+    ],
+    "need": [],
+    "answer": "Wait for the fifth ballot. The Glass Comet and Kite Beyond the Sun are tied, so either could still win.",
+    "reason": "The deciding vote has yet to be read. Earlier enthusiasm for either book cannot establish the result of this vote."
+  },
+  {
+    "id": "rubbings",
+    "language": "en",
+    "ask": "What should I get from the paper counter for Sunday's rubbing trip?",
+    "current": {
+      "page": "Harbour stone rubbings",
+      "title": "Two rolls left at the counter",
+      "text": "Both rolls cover the stone for Sunday 17 January in one piece. Fold marks spoil it. Osprey has a rigid 58 cm core, Pipit a rigid 46 cm core."
+    },
+    "past": [
+      {
+        "page": "Puppet workshop",
+        "title": "What fits in the prop case",
+        "days": 161,
+        "text": "With its foam ends fitted, my old baton case takes a rigid roll up to 50 cm long. Nothing longer will let the lid fasten."
+      },
+      {
+        "page": "Posters for the parade",
+        "title": "Found a longer tube",
+        "days": 118,
+        "text": "The brass band's poster tube holds a roll up to 65 cm. It went back to the band after the parade with the leftover posters."
+      },
+      {
+        "page": "Sunday rota",
+        "title": "The quay stall",
+        "days": 35,
+        "text": "My spot at the quay stall is covered this Sunday. I left the string and clips for hanging the new cloth under the counter."
+      },
+      {
+        "page": "Field sketchbook",
+        "title": "Trying a softer graphite",
+        "days": 273,
+        "text": "A soft stick brings out the pitted lettering on the harbour stones. I sharpen both ends before leaving the house."
+      },
+      {
+        "page": "Guest room",
+        "title": "Long shelf above the bureau",
+        "days": 215,
+        "text": "The new shelf has room for the 58 cm roll of lining paper above the bureau. The cut pieces are tucked behind the door."
+      },
+      {
+        "page": "Ferry outing",
+        "title": "Deck space settled",
+        "days": 77,
+        "text": "For the 17 January harbour visit I agreed to pack all my paper inside my old baton case. Our ferry group has no room for loose rolls."
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Buy Pipit. Its 46 cm core fits the 50 cm baton case you agreed to use on the ferry. Osprey is too long.",
+    "reason": "The ferry agreement fixes the case and the workshop note sets its usable length. The longer poster tube was a different loan."
+  },
+  {
+    "id": "ribbon",
+    "language": "en",
+    "ask": "For the family animation, which little projector is worth borrowing?",
+    "current": {
+      "page": "Kitchen cinema",
+      "title": "Two projectors left",
+      "text": "The Spoolbird reads only the rose-striped film and the Clicker only the green-striped film. I want to screen our family animation as it stands."
+    },
+    "past": [
+      {
+        "page": "Film club",
+        "title": "Canister colours",
+        "days": 195,
+        "text": "The green cans in our cupboard are for finished reels and the pink ones are for scraps. I put the family reel in a green can."
+      },
+      {
+        "page": "Shop window show",
+        "title": "Clicker on loan",
+        "days": 136,
+        "text": "We used a Clicker for the shop's animation and liked the way it sounded. The shop made its film on the counter display kit."
+      },
+      {
+        "page": "Toy workshop",
+        "title": "Striped spool key",
+        "days": 209,
+        "text": "Our two winders put different stripes on blank film. The little palm winder marks it rose and the big bench winder marks it green."
+      },
+      {
+        "page": "Family film night",
+        "title": "New ending",
+        "days": 55,
+        "text": "We changed the last few drawings on the original strip in pencil. The cat now goes up the stairs backwards."
+      },
+      {
+        "page": "Archive shelves",
+        "title": "A tag for each winder",
+        "days": 147,
+        "text": "Both winders have blue luggage tags with their shelf numbers. I tied them to the handles to keep them away from the film."
+      },
+      {
+        "page": "School open day",
+        "title": "What came off the palm winder",
+        "days": 102,
+        "text": "After the pupils left I ran the whole blank strip for our family animation through the palm winder. We drew the film on that strip."
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Borrow the Spoolbird. The family film went through the palm winder, which gives it the rose stripe.",
+    "reason": "The school record links this strip to the palm winder and the workshop key translates the winder into a stripe. The green can indicates completion only."
+  },
+  {
+    "id": "hush",
+    "language": "en",
+    "ask": "Which mix should I submit for the public audio trail?",
+    "current": {
+      "page": "Lantern trail call",
+      "title": "Two mixes of the loom piece",
+      "text": "Copper Door ends with a clip marked H7 from my old tapes. Rain Door ends with one marked J7. The rest is my own new playing in both mixes."
+    },
+    "past": [
+      {
+        "page": "Oral history workshop",
+        "title": "The speakers' agreement",
+        "days": 249,
+        "text": "The mill storytellers let me use their voices only inside our class. The boating singers gave me free rein to use theirs in public pieces."
+      },
+      {
+        "page": "Canal pageant",
+        "title": "Final bow",
+        "days": 128,
+        "text": "Last year's public show ended with a mill story retold by one of our actors. The storyteller came up for the bow."
+      },
+      {
+        "page": "Spinning room",
+        "title": "Copper door sound",
+        "days": 41,
+        "text": "We recorded a lovely long creak at the copper door of the spinning room. The whole session went onto a new reel."
+      },
+      {
+        "page": "Rain dances",
+        "title": "Backing for the recital",
+        "days": 282,
+        "text": "J7 was the seventh dance in the junior recital. I wrote its backing on the little electric organ in the rehearsal room."
+      },
+      {
+        "page": "House move",
+        "title": "Key inside the tape tin",
+        "days": 83,
+        "text": "I checked the two loose tapes while packing. On the handwritten labels H7 is the boating singers and J7 the mill storytellers."
+      },
+      {
+        "page": "Folk evening",
+        "title": "Song sheet credit",
+        "days": 166,
+        "text": "The boating singers asked us to print the name of their arranger on the song sheets. I added it just under the tune."
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Submit Copper Door for the public trail. H7 is the boating singers, whose voices you can use publicly. J7 is restricted to class.",
+    "reason": "The tape key identifies each group and the workshop agreement distinguishes their permitted uses. A live retelling supplies no permission for the original voices."
+  },
+  {
+    "id": "argilla",
+    "language": "it",
+    "ask": "Per le ciotoline del coro, da chi mi conviene andare a prendere l'argilla?",
+    "current": {
+      "page": "Regali per il coro",
+      "title": "Due impasti a disposizione",
+      "text": "È un mio progetto personale. Userò il forno che mi ha assegnato il doposcuola. La Bica ha solo l'impasto Nube, Terra Cava solo il Bruno."
+    },
+    "past": [
+      {
+        "page": "Mostra delle miniature",
+        "title": "Il colore delle basi",
+        "days": 241,
+        "text": "Per le basi delle miniature il coro aveva scelto il Bruno. Ho ancora la foto del campione con la targhetta."
+      },
+      {
+        "page": "Doposcuola",
+        "title": "Turni in laboratorio",
+        "days": 65,
+        "text": "Fino a Pasqua mi hanno assegnato il forno a righe per tutti i miei lavori personali. Quello a pois resta alle classi."
+      },
+      {
+        "page": "Ceramica in piazza",
+        "title": "Il banco della Bica",
+        "days": 126,
+        "text": "Alla festa ho aiutato la Bica a sistemare le ciotole sul banco. Il loro forno da viaggio era rimasto in bottega."
+      },
+      {
+        "page": "Manuale del laboratorio",
+        "title": "Scheda dei due forni",
+        "days": 173,
+        "text": "Nel laboratorio del doposcuola il forno a righe accetta solo l'impasto Nube. Per il Bruno si usa esclusivamente quello a pois."
+      },
+      {
+        "page": "Scenografie",
+        "title": "Nuvole di cartone",
+        "days": 47,
+        "text": "Le nuvole dipinte per il concerto si piegano a metà e stanno nell'armadio del coro. Ho tenuto da parte la sagoma."
+      },
+      {
+        "page": "Circolo dei vasai",
+        "title": "Una prova con il Bruno",
+        "days": 228,
+        "text": "Per provare il Bruno ho usato il forno a righe del circolo in riva al lago. Le prime tazze le ho regalate ai soci."
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Go to La Bica for Nube. Your assigned striped kiln at the after-school workshop accepts only Nube. Bruno requires the spotted kiln.",
+    "reason": "The assignment and that workshop's kiln chart must be joined. The successful Bruno test used a different club's striped kiln."
+  },
+  {
+    "id": "projection",
+    "language": "fr",
+    "ask": "Pour les vues du défilé, tu me conseilles de commander quel montage ?",
+    "current": {
+      "page": "Photos du défilé",
+      "title": "Le labo attend mon choix",
+      "text": "Pour la projection de quartier, le labo propose deux montages de diapositives au même prix. Le Mistral fait 5 cm de côté, le Galet 7 cm."
+    },
+    "past": [
+      {
+        "page": "Cours du soir",
+        "title": "Copie de la fiche du Lys",
+        "days": 270,
+        "text": "Le projecteur Lys de la salle de dessin ne prend que les cadres de 7 cm. Son panier est rangé derrière le tableau."
+      },
+      {
+        "page": "Inventaire du théâtre",
+        "title": "Étiquette sous la poignée",
+        "days": 158,
+        "text": "Sur le projecteur Nacre, le passe-vues fixe n'accepte que les cadres carrés de 5 cm. Impossible de changer le passe-vues."
+      },
+      {
+        "page": "Costumes de rue",
+        "title": "La broche du Galet",
+        "days": 115,
+        "text": "Pour la troupe du Galet, on a découpé des broches dans le carton argenté qui restait des grandes étoiles."
+      },
+      {
+        "page": "Sortie photo",
+        "title": "Tirages du marché",
+        "days": 74,
+        "text": "Les tirages carrés de 7 cm entrent tout juste dans les pochettes de mon album de balade. J'ai gardé le gabarit."
+      },
+      {
+        "page": "Conseil des voisins",
+        "title": "Changement de matériel confirmé",
+        "days": 32,
+        "text": "Seul le projecteur Nacre sera disponible pour notre projection de quartier en janvier. La salle de dessin a repris le Lys."
+      },
+      {
+        "page": "Répétition en plein air",
+        "title": "Première réservation",
+        "days": 212,
+        "text": "On nous avait promis le Lys de la salle de dessin pour la projection du défilé en janvier. Il fallait encore trouver un écran."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Order Mistral. Its 5 cm mounts fit Nacre, the only projector available for the neighbourhood screening.",
+    "reason": "The revised equipment booking identifies Nacre and the inventory gives its fixed mount size. The initial Lys booking would have favoured Galet."
+  },
+  {
+    "id": "inkhorn",
+    "language": "en",
+    "ask": "What would you tell the festival to send us for the mural?",
+    "current": {
+      "page": "Festival mural tools",
+      "title": "Choose a loan kit",
+      "text": "We need a roller wider than 25 cm in the kit. Inkhorn comes with three rollers and nine trays. Plume has one roller and a telescopic pole."
+    },
+    "past": [
+      {
+        "page": "Noticeboard painting",
+        "title": "A broad band of blue",
+        "days": 165,
+        "text": "My own 30 cm roller was perfect for the blue border on the noticeboard. I passed it on to the hall after the work day."
+      },
+      {
+        "page": "Hall cupboard",
+        "title": "Trays on the top shelf",
+        "days": 125,
+        "text": "The trays in the hall cupboard take rollers up to 28 cm wide. I measured them for the equipment list."
+      },
+      {
+        "page": "Festival stage",
+        "title": "Plume at the backdrop workshop",
+        "days": 256,
+        "text": "We used a Plume stencil set to paint the birds on last year's backdrop. The biggest stencil was 40 cm wide."
+      },
+      {
+        "page": "School banners",
+        "title": "Borrowed rollers",
+        "days": 75,
+        "text": "Each pupil used a 20 cm roller for the banner stripes. We borrowed the class pack from the school art room."
+      },
+      {
+        "page": "Bird masks",
+        "title": "Festival loan tag",
+        "days": 214,
+        "text": "The festival loan tags list how many items go back together. Our set of six brushes had one tag for the whole bundle."
+      },
+      {
+        "page": "Canvas stretching",
+        "title": "The long pole",
+        "days": 183,
+        "text": "I kept the telescopic pole from the old canvas stand. At full stretch it just reaches the studio ceiling."
+      }
+    ],
+    "need": [],
+    "answer": "Get the roller widths before choosing Inkhorn or Plume. Neither kit is known to include a roller over 25 cm wide.",
+    "reason": "Quantity and pole reach give no roller width. The measurements in the older records belong to other equipment."
+  },
+  {
+    "id": "glints",
+    "language": "en",
+    "ask": "Which of the two new glazes should I request for the moon tiles?",
+    "current": {
+      "page": "Moon tile samples",
+      "title": "A winner on the test board",
+      "text": "We want the glaze on the left tile. Moth Ice and Chalk Pool were fired side by side for the first time and the labels came off in transit."
+    },
+    "past": [
+      {
+        "page": "Enamel brooches",
+        "title": "Numbering samples",
+        "days": 80,
+        "text": "For the brooch samples we numbered from left to right after firing. It took two of us to match them to the pencil sketches."
+      },
+      {
+        "page": "Poetry room",
+        "title": "Ice on the window",
+        "days": 167,
+        "text": "The winter poetry group chose Moth Ice as the title of our pamphlet. We put a white moth on the blue front cover."
+      },
+      {
+        "page": "Studio rota",
+        "title": "Keeping the test bench clear",
+        "days": 233,
+        "text": "The left half of the back bench belongs to visiting artists on Tuesdays. I moved our drying boards to the rack."
+      },
+      {
+        "page": "Community kiln",
+        "title": "Glaze cards by the door",
+        "days": 122,
+        "text": "The sample cards by the kiln are alphabetical by maker. I showed the beginners where to find the clear glazes."
+      },
+      {
+        "page": "Tile portraits",
+        "title": "Packing the diptych",
+        "days": 91,
+        "text": "I marked the backs of the two portrait tiles with a left and a right arrow. We wrapped each one in its own towel."
+      },
+      {
+        "page": "Evening class",
+        "title": "Cloudy finish",
+        "days": 202,
+        "text": "Chalk Pool was on the wish list for the spring class. The tutor decided to finish out the old bucket of Rain Ash first."
+      }
+    ],
+    "need": [],
+    "answer": "There isn't enough to choose between Moth Ice and Chalk Pool. Find out which glaze was on the left tile.",
+    "reason": "No record connects the two new samples to their positions. The alphabetical shelf and the brooch numbering concern other displays."
+  },
+  {
+    "id": "lanes",
+    "language": "en",
+    "ask": "Which swim should I pencil in for today, given the usual Wednesday juggle?",
+    "current": {
+      "page": "Community pool cancellations",
+      "title": "Two swims freed up today",
+      "text": "Birch is a 12:00 to 13:00 swim and Maple runs from 17:00 to 18:00. Both have a lane at my pace. I can claim one of the two."
+    },
+    "past": [
+      {
+        "page": "Orchard co-op",
+        "title": "Winter partners and rotation",
+        "days": 93,
+        "text": "I cover the orchard stall on 6 January, then every other Wednesday into March. On intervening Wednesdays I cover the toy library instead."
+      },
+      {
+        "page": "Swim coaching",
+        "title": "A new home for the slow lane",
+        "days": 177,
+        "text": "In the autumn we had a slow lane only at noon. The winter timetable lets each session offer lanes at a range of speeds."
+      },
+      {
+        "page": "Toy repairs",
+        "title": "Evening repair meeting retired",
+        "days": 51,
+        "text": "The Wednesday toy repair meetups from 17:00 to 18:00 have ended. Repairs now go to the workshop on Friday morning."
+      },
+      {
+        "page": "Volunteer handbook",
+        "title": "Wednesday opening hours",
+        "days": 134,
+        "text": "Wednesday cover at the toy library means being at the counter from 11:30 to 13:30. The orchard stall needs its helper from 16:30 to 18:30."
+      },
+      {
+        "page": "House plants",
+        "title": "A neighbour has the watering can",
+        "days": 231,
+        "text": "The neighbour in charge of the birch saplings comes round on Wednesday evenings. The outside tap means I can be out."
+      },
+      {
+        "page": "Autumn helpers",
+        "title": "Set Wednesday post",
+        "days": 289,
+        "text": "Through October I had the orchard stall every Wednesday without a break. We planned to split the work for the winter."
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Claim Maple at 17:00. Today is a toy library Wednesday, and the 11:30 to 13:30 counter shift overlaps Birch.",
+    "reason": "January 13 falls between orchard duties on January 6 and 20. The handbook places the intervening duty at lunchtime. The separate evening repair meeting has ended."
+  },
+  {
+    "id": "saatgut",
+    "language": "de",
+    "ask": "Welche Mischung soll ich mir beim Saatguttausch am Mühlbogen aussuchen?",
+    "current": {
+      "page": "Saatguttausch am Mühlbogen",
+      "title": "Was die Gärtnerei mitbringt",
+      "text": "Die Mischung Abendrot muss nach dem Säen bis April drinnen stehen. Die Samen aus der Tüte Kieselwind kommen gleich draußen in den Balkonkasten."
+    },
+    "past": [
+      {
+        "page": "Ferienwohnung",
+        "title": "Kistchen am Südfenster",
+        "days": 276,
+        "text": "Im Ferienhaus hatten wir im März drei Wochen lang Platz für die Anzucht am Südfenster. Beim Auszug haben wir die Kisten verschenkt."
+      },
+      {
+        "page": "Bastelkreis",
+        "title": "Abendrot als Vorlage",
+        "days": 38,
+        "text": "Für den Linolschnitt hat mir die Zeichnung auf der Tüte Abendrot am besten gefallen. Der Abdruck hängt jetzt im Flur."
+      },
+      {
+        "page": "Gartenverein",
+        "title": "Beet am Eingang",
+        "days": 164,
+        "text": "Das Vereinsbeet am Eingang bleibt bis Mai frei. Dort stehen bei unserem Tausch die Tische mit den leeren Töpfen."
+      },
+      {
+        "page": "Kücheneinrichtung",
+        "title": "Ein schmales Brett",
+        "days": 218,
+        "text": "Das schmale Brett unter dem Küchenfenster trägt jetzt die Teedosen. Für mein Kochbuch ist daneben noch Platz."
+      },
+      {
+        "page": "Wohngemeinschaft",
+        "title": "Unsere Abmachung für die neue Wohnung",
+        "days": 121,
+        "text": "Wir ziehen in der neuen Wohnung grundsätzlich keine Pflanzen in den Zimmern vor. Für meine Aussaat habe ich nur den Kasten am Balkon."
+      },
+      {
+        "page": "Fotowettbewerb",
+        "title": "Erstes Bild im Mai",
+        "days": 80,
+        "text": "Der Verein nimmt ab Mai wieder Bilder von Blüten an. Ich habe zugesagt, den Aushang am Gartentor zu gestalten."
+      }
+    ],
+    "need": [4],
+    "answer": "Choose Kieselwind. It goes straight into the balcony box, your only growing space under the flat agreement.",
+    "reason": "The agreement rules out starting plants indoors. Abendrot requires that until April. The old holiday house offered different space."
+  },
+  {
+    "id": "pickups",
+    "language": "en",
+    "ask": "Which pickup point would you select for my ride back after the lantern fair?",
+    "current": {
+      "page": "Lantern fair shuttle",
+      "title": "Booking the return leg",
+      "text": "The free shuttles leave together at 21:10. Kiln Gate is beside the puppet tent and Dove Arch beside the ice carvings. Both end at my street."
+    },
+    "past": [
+      {
+        "page": "Carving tools",
+        "title": "Box for the chisels",
+        "days": 81,
+        "text": "The ice carvers collected the spare tool box from my shed. They have someone else taking it home after the fair."
+      },
+      {
+        "page": "Puppetry newsletter",
+        "title": "Winter fair listings",
+        "days": 39,
+        "text": "I proofread the puppet tent listings from home and sent them back. They found a steward for the evening performances."
+      },
+      {
+        "page": "Evening errands",
+        "title": "An awkward gate on a bike",
+        "days": 165,
+        "text": "When hauling the bike trailer I go around by Dove Arch. The staggered railings at Kiln Gate catch the side of the trailer."
+      },
+      {
+        "page": "Art walks",
+        "title": "Two arches with the same name",
+        "days": 277,
+        "text": "The Dove Arch in the terrace sketch is the arch near the old mill in West Pear. That drawing dates from the spring outing."
+      },
+      {
+        "page": "Summer fair",
+        "title": "Where the minibus found us",
+        "days": 219,
+        "text": "We finished last summer's procession in front of the puppet tent. Our group took a minibus from Kiln Gate just before dark."
+      },
+      {
+        "page": "Local history circle",
+        "title": "Odd little stone faces",
+        "days": 122,
+        "text": "The two faces above Kiln Gate came from the library porch. I traced both for the walking tour handout and filed the copies."
+      }
+    ],
+    "need": [],
+    "answer": "Either shuttle works. Pick Kiln Gate if you finish near the puppet tent or Dove Arch if you finish by the ice carvings.",
+    "reason": "Both rides have the same departure and destination. Where the evening will end is unknown, leaving no basis for choosing one pickup."
+  },
+  {
+    "id": "soupe",
+    "language": "fr",
+    "ask": "Pour ma soupe du dimanche, tu choisirais quel panier cette semaine ?",
+    "current": {
+      "page": "Paniers du moulin",
+      "title": "Le choix à faire avant midi",
+      "text": "Pour quatre bols de soupe, le panier Écluse contient des légumes entiers. Dans le panier Prairie, les mêmes légumes sont déjà coupés en dés."
+    },
+    "past": [
+      {
+        "page": "Gîte du moulin",
+        "title": "Un gain de temps en cuisine",
+        "days": 232,
+        "text": "Au gîte, les légumes en dés nous ont bien dépannés pour le dîner des douze marcheurs. Il n'y avait qu'une petite planche."
+      },
+      {
+        "page": "Marché du jeudi",
+        "title": "Le stand de l'Écluse",
+        "days": 135,
+        "text": "Le stand de l'Écluse vend des dés de courge le jeudi soir. J'y ai récupéré la caisse vide pour la collecte de livres."
+      },
+      {
+        "page": "Essais de conservation",
+        "title": "Portions pour le congélateur",
+        "days": 94,
+        "text": "Les quatre boîtes rondes contiennent exactement une soupe pour quatre. J'ai changé les couvercles qui ne fermaient plus."
+      },
+      {
+        "page": "Stage de cuisine",
+        "title": "La soupe de la cantine",
+        "days": 290,
+        "text": "À la cantine du stage, on nous livrait les légumes entiers ou en dés selon les jours. Le cuisinier adaptait le temps de cuisson."
+      },
+      {
+        "page": "Jeux de table",
+        "title": "Dimanche chez les voisins",
+        "days": 52,
+        "text": "Pour les parties du dimanche, on se retrouve désormais après le déjeuner. Chacun mange chez soi avant de venir."
+      },
+      {
+        "page": "Carnet de dessin",
+        "title": "Mon rituel du dimanche",
+        "days": 178,
+        "text": "Je tiens à croquer les légumes entiers de ma soupe du dimanche dans mon carnet avant de les couper. Je choisis toujours de quoi faire ce dessin."
+      }
+    ],
+    "need": [5],
+    "answer": "Choose Écluse. Its whole vegetables let you sketch the ingredients before cutting them for Sunday's soup.",
+    "reason": "The sketchbook ritual requires the actual vegetables in their original form. Prairie arrives diced, a convenience from a different situation."
+  },
+  {
+    "id": "ramps",
+    "language": "en",
+    "ask": "Which ramp would you put on the request slip for our marble run?",
+    "current": {
+      "page": "Family marble run",
+      "title": "Two ramps to borrow",
+      "text": "The ramp goes on the board the woodcut group lent us for the family game. Tin Trout screws into the board. Star Ferry has suction feet."
+    },
+    "past": [
+      {
+        "page": "Toy library returns",
+        "title": "Screw bag",
+        "days": 235,
+        "text": "All the screws went back with the wooden crane. The desk now counts them with us before closing out the loan."
+      },
+      {
+        "page": "Kitchen table",
+        "title": "Carving bench is home again",
+        "days": 129,
+        "text": "I've promised the woodcut group that anything we mount for family games on their loaned board must use suction feet. No holes."
+      },
+      {
+        "page": "Household play space",
+        "title": "One place to build",
+        "days": 87,
+        "text": "The kids use the floor for the train and a folding table for cards. We never leave the games out overnight."
+      },
+      {
+        "page": "Woodcut group",
+        "title": "Repairs to the big press",
+        "days": 164,
+        "text": "We screwed a fresh guide to the base of the big press at the studio. That's the last repair on this year's list."
+      },
+      {
+        "page": "Marble swap",
+        "title": "Good run on the trout",
+        "days": 74,
+        "text": "The toy librarian ran fifty clay marbles down Tin Trout at the swap. A cardboard box at the end caught the lot."
+      },
+      {
+        "page": "Star Ferry theatre",
+        "title": "Comets for the backdrop",
+        "days": 246,
+        "text": "I cut out a shoal of comets for the Star Ferry school play. We stuck them to the blue cloth with loops of tape."
+      }
+    ],
+    "need": [1],
+    "answer": "Star Ferry uses the suction feet you promised the woodcut group you would use on its board. Tin Trout needs screws.",
+    "reason": "The loan condition governs mounting a game on the borrowed board. Screws were fine for the group's own press repair."
+  },
+  {
+    "id": "foil",
+    "language": "en",
+    "ask": "For a first go at gilding, does one of these classes sound like my kind of thing?",
+    "current": {
+      "page": "Learning to gild",
+      "title": "Places on two new courses",
+      "text": "Both courses teach foil on wood. The teacher at Bell Cup calls us up to demonstrate one by one. At Madder Box we practise in pairs."
+    },
+    "past": [
+      {
+        "page": "Gallery duty",
+        "title": "Front of house",
+        "days": 145,
+        "text": "Once a month I still give the solo tour of the wooden animals. I know all the stories by heart and enjoy telling them."
+      },
+      {
+        "page": "Bench notes",
+        "title": "Madder Box sample",
+        "days": 78,
+        "text": "The sample board I borrowed from Madder Box shows foil laid over three colours of ground. Even the edges are labelled."
+      },
+      {
+        "page": "Kite weekend",
+        "title": "Work alone on the tails",
+        "days": 251,
+        "text": "We had to split up on the final day. The contest only counted a tail if one person had made it from start to finish."
+      },
+      {
+        "page": "Choir tutors",
+        "title": "What to ask the tutor",
+        "days": 39,
+        "text": "The alto section wants a teacher who demonstrates at the front before anyone joins in. I passed that request on."
+      },
+      {
+        "page": "Tiny theatre",
+        "title": "Puppet hinge demonstration",
+        "days": 192,
+        "text": "I volunteered to show the newcomers how I make a hinge. Taking turns at the front worked well for us as instructors."
+      },
+      {
+        "page": "Language exchange",
+        "title": "My rule after the beginner evening",
+        "days": 101,
+        "text": "Whenever I'm learning a new skill I want a partner for practice. I'm done with classes where each learner performs solo for the room."
+      }
+    ],
+    "need": [5],
+    "answer": "Madder Box fits your preference for practising new skills with a partner. Bell Cup puts learners on the spot alone.",
+    "reason": "The exchange note applies to learning any skill. Enjoying a solo tour or teaching a familiar technique says little about being a beginner."
+  },
+  {
+    "id": "sleepers",
+    "language": "en",
+    "ask": "For the overnight trip to Bracken Mere, which berth would you book for me?",
+    "current": {
+      "page": "Bracken Mere night train",
+      "title": "Berths left in the quiet carriage",
+      "text": "The Juniper berth has a full curtain that blocks all the corridor light. Sorrel has a waist-high screen and stays bright when the lamps are on."
+    },
+    "past": [
+      {
+        "page": "Backstage diary",
+        "title": "A lesson from touring with the play",
+        "days": 287,
+        "text": "After three tours I've settled on a rule for overnight travel. I only book a bed if I can shut out all the light from the aisle."
+      },
+      {
+        "page": "Lakeside reading room",
+        "title": "The chair under the lamp",
+        "days": 91,
+        "text": "For reading in the afternoon I always try for the brightest place by the aisle. I can spread the newspaper out there."
+      },
+      {
+        "page": "Summer rail pass",
+        "title": "Packed up the old eye mask",
+        "days": 175,
+        "text": "The eye mask from last summer's train trip went into the costume bin. We cut two holes in it for a comic stage robber."
+      },
+      {
+        "page": "Botanical prints",
+        "title": "Labels transposed",
+        "days": 49,
+        "text": "The sorrel print finally has the right label. The printer sent a replacement card after putting juniper on both proofs."
+      },
+      {
+        "page": "Mere walking group",
+        "title": "A cheerful report on Sorrel",
+        "days": 229,
+        "text": "Robin liked the open screen on the Sorrel berth on the way to the lake. It was easy to chat to the walkers across the aisle."
+      },
+      {
+        "page": "Storage project",
+        "title": "Curtain pulled down",
+        "days": 132,
+        "text": "I took down the curtain in front of the props shelf to see the boxes at a glance. The rings are in a bag in the desk."
+      }
+    ],
+    "need": [0],
+    "answer": "Book Juniper. Its full curtain blocks the aisle light, meeting your rule for overnight travel.",
+    "reason": "The rule from touring applies to this night train. Sorrel leaves the berth bright, whatever another traveller enjoyed about it."
+  },
+  {
+    "id": "tides",
+    "language": "en",
+    "ask": "Help me settle on a set of titles for the tide sketches?",
+    "current": {
+      "page": "Tide sketchbook",
+      "title": "Two ways to caption the series",
+      "text": "Two title schemes for the public show of my census sketches. Drift uses the exact names of the coves we surveyed. Soundings uses tide heights."
+    },
+    "past": [
+      {
+        "page": "Story cloth",
+        "title": "Our embroidered map",
+        "days": 134,
+        "text": "For this one wall hanging we stitched the names of all the big harbours in red. The harbour choir supplied the spelling."
+      },
+      {
+        "page": "Drawing drawers",
+        "title": "How I file a study",
+        "days": 53,
+        "text": "I keep the cove name in pencil on the back of every sheet for my own index. It saves me rummaging through the trip books."
+      },
+      {
+        "page": "Sailing songs",
+        "title": "Height of the water",
+        "days": 210,
+        "text": "The singers took the tide heights out of their lyrics. The numbers kept shifting the stress onto the wrong word."
+      },
+      {
+        "page": "Pool census",
+        "title": "Pact with the shore crew",
+        "days": 157,
+        "text": "I joined the census on the understanding that I'd keep the names of our little coves out of all my public work, including art."
+      },
+      {
+        "page": "Winter open studios",
+        "title": "Name cards",
+        "days": 96,
+        "text": "We put each artist's full name on every card in the winter show. A couple of visitors had mixed up the signatures last year."
+      },
+      {
+        "page": "Ferry museum",
+        "title": "Labels for the model room",
+        "days": 297,
+        "text": "The model room needs exact place names on the ferry routes. I handed over my list of the main ports for the labels."
+      }
+    ],
+    "need": [3],
+    "answer": "Use Soundings. Tide heights keep the cove names out of the show as you agreed with the shore crew.",
+    "reason": "The census agreement covers public art. A private index can still use names, and the museum's labels concern main ports."
+  },
+  {
+    "id": "lanterns",
+    "language": "en",
+    "ask": "Which of the two print walks should I put my name down for this evening?",
+    "current": {
+      "page": "Winter print walks",
+      "title": "Last two routes with places",
+      "text": "Tonight's walks include a lift home. Chalk Steps drops me at my door at 20:05 and Onion Wharf at 19:35. Either covers the whole print trail."
+    },
+    "past": [
+      {
+        "page": "Block printing",
+        "title": "The short cut from Chalk Steps",
+        "days": 73,
+        "text": "I used to cut through the paint yard after the Saturday class at Chalk Steps. They shut the little gate at dusk now."
+      },
+      {
+        "page": "Neighbourhood bulletin",
+        "title": "No more Wednesday proofs",
+        "days": 211,
+        "text": "The editor moved my weekly slot for checking the noticeboard proofs from Wednesday evening to Saturday over breakfast."
+      },
+      {
+        "page": "Window theatre",
+        "title": "My part in the winter serial",
+        "days": 31,
+        "text": "Every Wednesday this winter I promised to work the moon from my bedroom window, in position by 19:45. Nobody else has the pulley."
+      },
+      {
+        "page": "Camera swaps",
+        "title": "A lift back for the enlarger",
+        "days": 269,
+        "text": "Onion Wharf was the only stop where the van could take a passenger with a big wooden crate. The enlarger is in the studio now."
+      },
+      {
+        "page": "Soup nights",
+        "title": "Moved the start time",
+        "days": 114,
+        "text": "Our winter soup night at the flats will start at 20:30 on Thursdays so the late shift can sit down with us."
+      },
+      {
+        "page": "Pocket guide",
+        "title": "Colour proofs",
+        "days": 157,
+        "text": "For the first edition we needed pictures of both staircases at noon. The printer accepted the second set without changes."
+      }
+    ],
+    "need": [2],
+    "answer": "Take Onion Wharf. Getting home at 19:35 leaves ten minutes to take up the moon pulley by 19:45.",
+    "reason": "Today is a winter Wednesday. Chalk Steps gets home twenty minutes after the weekly commitment begins. The old proofing slot has moved."
+  },
+  {
+    "id": "staffel",
+    "language": "de",
+    "ask": "Für welchen Staffelabschnitt soll ich mich beim Hallenfest eintragen?",
+    "current": {
+      "page": "Staffel beim Hallenfest",
+      "title": "Zwei Abschnitte sind noch frei",
+      "text": "Beim Abschnitt Welle läuft man mit einem vollen Wasserbecher über die Bahn. Beim Abschnitt Blitz trägt man einen trockenen Schaumstoffring."
+    },
+    "past": [
+      {
+        "page": "Schwimmverein",
+        "title": "Beim Becherlauf dabei",
+        "days": 228,
+        "text": "Beim Sommerfest im Freibad habe ich mit einem vollen Becher die schnellste Runde geschafft. Alle trugen Badesachen."
+      },
+      {
+        "page": "Druckwerkstatt",
+        "title": "Blitz auf dem Ärmel",
+        "days": 286,
+        "text": "Der silberne Blitz kam auf den linken Ärmel unserer alten Laufshirts. Die Schablone liegt noch in der Werkstatt."
+      },
+      {
+        "page": "Treffpunkt der Staffel",
+        "title": "Neue Reihenfolge",
+        "days": 131,
+        "text": "Die Startnummern fürs Hallenfest werden erst am Eingang verteilt. Die Reihenfolge hat diesmal nichts mit der Laufstrecke zu tun."
+      },
+      {
+        "page": "Kostümverleih",
+        "title": "Zusage für den geliehenen Umhang",
+        "days": 48,
+        "text": "Beim Hallenfest trage ich durchgehend den geliehenen Papierumhang. Ich habe versprochen, damit an keinem Spiel mit Wasser teilzunehmen."
+      },
+      {
+        "page": "Schulhofspiele",
+        "title": "Die alten Ringe",
+        "days": 90,
+        "text": "Die schweren Holzringe aus dem Hofspiel haben wir ausgemustert. Für die nächste Runde liegen schon bunte Tücher bereit."
+      },
+      {
+        "page": "Hallenplan",
+        "title": "Trinken auf der Tribüne",
+        "days": 174,
+        "text": "Die Getränkebecher für die Zuschauer bleiben auf der Tribüne. Für die Spiele unten stellt der Verein eigenes Material."
+      }
+    ],
+    "need": [3],
+    "answer": "Choose Blitz. Its dry foam ring lets you keep the costume promise. Welle involves carrying water.",
+    "reason": "The borrowed paper cloak must stay on for the festival and rules out water games. Success in a summer pool race does not carry over."
+  },
+  {
+    "id": "dye",
+    "language": "en",
+    "ask": "Where should I take my kite silk for the group dye day?",
+    "current": {
+      "page": "Kite colours",
+      "title": "Dye sessions offered on Wednesday",
+      "text": "Both sessions are on Wednesday 20 January. Rootlight runs 1 to 2:30 pm and Lichen Room runs 3 to 4:30 pm. I need to be there for the whole dip."
+    },
+    "past": [
+      {
+        "page": "Museum badge desk",
+        "title": "Badges for the printers",
+        "days": 142,
+        "text": "Printers collect their Wednesday badges between one and three. I made the little wooden tray where the volunteers keep them."
+      },
+      {
+        "page": "Puppet parade",
+        "title": "Dye with a slow rinse",
+        "days": 250,
+        "text": "For the parade flags we stayed at Rootlight until five to finish rinsing. We were the only group in the building that day."
+      },
+      {
+        "page": "Neighbourhood garden",
+        "title": "Keys every other Wednesday",
+        "days": 61,
+        "text": "I agreed to staff the garden hatch on all Blue Wednesdays through February, from 3 to 5 pm. On Amber Wednesdays I'm free."
+      },
+      {
+        "page": "Kite circle",
+        "title": "Afternoon wind",
+        "days": 226,
+        "text": "Our kite circle usually flies on Wednesday afternoons. We voted to switch to Saturdays from November through February."
+      },
+      {
+        "page": "Village bulletin",
+        "title": "Colour key for local rotas",
+        "days": 35,
+        "text": "The village rota calendar has Wednesday 13 January 2027 down as Amber and Wednesday 20 January as Blue, including the garden."
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Blue group at the bindery",
+        "days": 116,
+        "text": "Our Blue group meets on the first Wednesday of each month from one till three. We chose the name after our first batch of covers."
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Take the silk to Rootlight from 1 to 2:30. January 20 is a Blue Wednesday, so the garden hatch takes up the entire Lichen Room session.",
+    "reason": "The calendar fixes the colour of next Wednesday and the garden rota gives the duty for that colour. The bindery's Blue group has a separate schedule."
+  },
+  {
+    "id": "fanions",
+    "language": "fr",
+    "ask": "Je tranche comment pour les fanions de la cour ? Tu prendrais quel lot ?",
+    "current": {
+      "page": "Cour des Trois Puits",
+      "title": "La dernière guirlande",
+      "text": "Il me manque un lot pour finir la guirlande. Le lot Pie a des fanions noir et blanc et le lot Tango des fanions orange et rose. Même longueur."
+    },
+    "past": [
+      {
+        "page": "Bal de plein air",
+        "title": "Le code couleur de septembre",
+        "days": 222,
+        "text": "Pour le bal de septembre, la cour des Trois Puits était tout en orange et rose. Les danseurs ont emporté le décor en tournée."
+      },
+      {
+        "page": "Carnet de croquis",
+        "title": "Façades au fusain",
+        "days": 125,
+        "text": "J'ai fait une série en noir et blanc des maisons derrière la cour. La prof nous avait demandé de laisser nos crayons de couleur à la maison."
+      },
+      {
+        "page": "Jeux de piste",
+        "title": "La pie sur les indices",
+        "days": 84,
+        "text": "Le dessin de pie servait à repérer les indices de la petite boucle. Les équipes de la grande boucle suivaient un renard."
+      },
+      {
+        "page": "Atelier de reliure",
+        "title": "Une chute de toile",
+        "days": 42,
+        "text": "J'ai donné la chute de toile rose à la relieuse pour ses essais de colle. Il ne reste que du fil orange dans la boîte."
+      },
+      {
+        "page": "Repas des locataires",
+        "title": "Fanions sous le préau",
+        "days": 280,
+        "text": "La guirlande à triangles bleus du repas des locataires appartient à la salle des fêtes. On l'a rendue avec les tréteaux."
+      },
+      {
+        "page": "Plan de la cour",
+        "title": "Entre les deux piliers",
+        "days": 168,
+        "text": "J'ai mesuré la distance entre les piliers et marqué le milieu sur mon plan. Les deux crochets sont toujours là."
+      }
+    ],
+    "need": [],
+    "answer": "There is no clear winner. Choose Pie for black and white or Tango for orange and pink, depending on the palette you want.",
+    "reason": "The two lots have the same reach. Today's garland has no stated colour scheme, so a recommendation needs a new preference."
+  },
+  {
+    "id": "intervallo",
+    "language": "it",
+    "ask": "Per la pausa di Lina, che cosa mi consigli di far mettere da parte al bar?",
+    "current": {
+      "page": "Prova di lettura",
+      "title": "Un pensiero per la nuova lettrice",
+      "text": "Lina Verri legge con noi per la prima volta. Per il suo intervallo posso prenotare una fetta di Crostata Nuvola o una focaccina Orto."
+    },
+    "past": [
+      {
+        "page": "Condominio",
+        "title": "Rinfresco sulle scale",
+        "days": 119,
+        "text": "Lina Foschi del secondo piano mi ha chiesto di tenerle una focaccina Orto. Al rinfresco sceglie sempre qualcosa di salato."
+      },
+      {
+        "page": "Festa delle lanterne",
+        "title": "Il tavolo dei dolci",
+        "days": 216,
+        "text": "Le crostate Nuvola sono finite prima dei biscotti alla festa. Ho restituito i vassoi grandi il mattino seguente."
+      },
+      {
+        "page": "Scenografia",
+        "title": "Cartellini per il buffet finto",
+        "days": 78,
+        "text": "Lina Verri ha scritto a mano i cartellini per il buffet di scena. Ha usato l'inchiostro blu anche per la parola focaccia."
+      },
+      {
+        "page": "Spesa per il garage",
+        "title": "La merenda degli aiutanti",
+        "days": 274,
+        "text": "Quando montiamo le mensole ognuno porta una cosa salata da dividere. L'ultima volta ho portato dei grissini."
+      },
+      {
+        "page": "Corso di dizione",
+        "title": "La regola del vecchio teatro",
+        "days": 162,
+        "text": "Nel vecchio teatro non si poteva portare la crostata in platea. Mangiavamo al bar prima di rientrare per la seconda parte."
+      },
+      {
+        "page": "Biblioteca di quartiere",
+        "title": "Segnalibri pronti",
+        "days": 36,
+        "text": "Ho affidato a Lina Verri i segnalibri da distribuire alla prova di lettura. Li porterà in una scatola di latta con il coperchio."
+      }
+    ],
+    "need": [],
+    "answer": "Ask Lina Verri what she would enjoy. Reserve Crostata Nuvola for a sweet break or the Orto focaccina for a savoury one.",
+    "reason": "The choice turns on the new reader's taste. Nothing establishes it, so the two snacks can only be offered as alternatives."
+  },
+  {
+    "id": "estampas",
+    "language": "es",
+    "ask": "Voy a encargar las tarjetas del sendero. ¿Con qué acabado te quedarías en mi lugar?",
+    "current": {
+      "page": "Tarjetas del sendero",
+      "title": "Muestras de la imprenta",
+      "text": "Para mi álbum de rutas me ofrecen Bruma, que admite tinta de sello en el reverso, o Charol, plastificado por ambas caras y que repele esa tinta."
+    },
+    "past": [
+      {
+        "page": "Reto de los miradores",
+        "title": "Así cuento cada visita",
+        "days": 272,
+        "text": "Solo añado una tarjeta a mi álbum de rutas si puedo estampar el sello del mirador directamente en el dorso. Las pegatinas no me valen."
+      },
+      {
+        "page": "Bazar de invierno",
+        "title": "Las postales del puesto",
+        "days": 34,
+        "text": "Para vender en el puesto elegimos el plastificado por las dos caras. Las postales iban a estar fuera todo el día."
+      },
+      {
+        "page": "Intercambio de libros",
+        "title": "Un exlibris prestado",
+        "days": 214,
+        "text": "Devolví el sello del club con la almohadilla de tinta morada después de marcar los libros que van en la caja azul."
+      },
+      {
+        "page": "Taller de mapas",
+        "title": "La capa de acetato",
+        "days": 160,
+        "text": "El plano del sendero que colgamos en el quiosco lleva una lámina transparente para que se pueda limpiar con un paño."
+      },
+      {
+        "page": "Diario de viaje",
+        "title": "Probé el papel Bruma",
+        "days": 76,
+        "text": "Con acuarela muy aguada se me onduló el papel Bruma del bloc. Terminé el dibujo de las barcas con lápices de color."
+      },
+      {
+        "page": "Club de caminantes",
+        "title": "Cambió el pasaporte colectivo",
+        "days": 117,
+        "text": "El club ya acepta una foto del mirador en lugar de un sello para su pasaporte colectivo. Este año lo lleva otra peña."
+      }
+    ],
+    "need": [0],
+    "answer": "Choose Bruma. You can stamp each viewpoint directly on the back, as required for your personal trail album.",
+    "reason": "The personal album rule needs a stampable back. Charol repels stamp ink. The walking club changed a separate group passport."
+  },
+  {
+    "id": "mending",
+    "language": "en",
+    "ask": "Which repair would you sign me up to demonstrate at the cycling swap?",
+    "current": {
+      "page": "Cycling swap repair stand",
+      "title": "Two bags on the demo rail",
+      "text": "The Fox pannier needs a replacement zip. The Swift bag only needs a strap stitched back on by hand with thread. I have time for one demo."
+    },
+    "past": [
+      {
+        "page": "Gear library",
+        "title": "Sorting the returned panniers",
+        "days": 225,
+        "text": "We replaced a dozen broken zips in the gear library after closing time. I still have the practice bag from the training evening."
+      },
+      {
+        "page": "Sewing circle",
+        "title": "What I teach in public",
+        "days": 128,
+        "text": "I only do public mending demos where people can work with a needle and thread alone. A job needing a new fitting like a zip is out."
+      },
+      {
+        "page": "Winter riding",
+        "title": "Pack on the rear rack",
+        "days": 283,
+        "text": "I prefer the Fox pannier for carrying wet clothes on my own bike. The top flap stays put even with my big towel inside."
+      },
+      {
+        "page": "Tool library",
+        "title": "An extra drawer for fasteners",
+        "days": 87,
+        "text": "The drawer marked Swift holds spare press studs and zip pulls for jackets. I labelled the deep drawer below it for buckles."
+      },
+      {
+        "page": "Club stand",
+        "title": "No more safety pins",
+        "days": 171,
+        "text": "We swapped the safety pins on the stall labels for clips. It goes much faster when we need to put the prices away."
+      },
+      {
+        "page": "Home repairs",
+        "title": "A borrowed machine",
+        "days": 45,
+        "text": "I have the heavy sewing machine on loan at home for the curtains. It can handle thick webbing as well as the old hand crank did."
+      }
+    ],
+    "need": [1],
+    "answer": "Demonstrate the Swift strap repair. It uses needle and thread alone, while the Fox needs a replacement fitting.",
+    "reason": "The sewing circle rule applies specifically to public demonstrations. Skill with zips and a personal preference for riding with Fox cannot override it."
+  },
+  {
+    "id": "rollen",
+    "language": "de",
+    "ask": "Welches der beiden Hörspiele passt für unseren Familienabend im Januar?",
+    "current": {
+      "page": "Hörspiele zum Mitmachen",
+      "title": "Zwei Hefte zur Auswahl",
+      "text": "Beim Nebelhafen gibt es genau fünf Sprechrollen, bei der Wiesenpost genau sieben. Die Regieanweisungen werden in beiden Fällen stumm gespielt."
+    },
+    "past": [
+      {
+        "page": "Ferienchor",
+        "title": "Die sieben Stimmen",
+        "days": 193,
+        "text": "Im Ferienchor waren wir sieben Leute aus drei Familien. Für den Abschluss haben wir ein Stück mit fünf Stimmen einstudiert."
+      },
+      {
+        "page": "Hörspielgruppe",
+        "title": "Doppelrolle im Studio",
+        "days": 110,
+        "text": "Im Studio spreche ich gern zwei Figuren mit ganz verschiedenen Stimmen. Das klappt vor allem bei kurzen Szenen gut."
+      },
+      {
+        "page": "Spielekiste",
+        "title": "Abmachung nach dem Krimiabend",
+        "days": 170,
+        "text": "Für jeden Familienabend haben wir vereinbart, dass alle genau eine Sprechrolle bekommen. Wir lassen keine Rolle aus und teilen keine auf."
+      },
+      {
+        "page": "Gästezimmer",
+        "title": "Schlafplätze am Wochenende",
+        "days": 42,
+        "text": "Fünf Gäste können bei uns übernachten, wenn wir das kleine Zimmer ausräumen. Tagsüber haben wir am Tisch mehr Platz."
+      },
+      {
+        "page": "Lesebühne",
+        "title": "Premiere der Wiesenpost",
+        "days": 286,
+        "text": "Für die Premiere der Wiesenpost hat die Regie noch einen Erzähler dazuerfunden. Im gedruckten Heft fehlt diese Figur."
+      },
+      {
+        "page": "Küchenplanung",
+        "title": "Tisch für den Familienabend",
+        "days": 56,
+        "text": "Für den Familienabend im Januar sind wir mit mir genau sieben. Es bleibt bei dieser Runde, auch wenn wir erst nach dem Essen anfangen."
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Choose Wiesenpost. There are seven people including you and the family agreement calls for one whole role each. Nebelhafen has only five.",
+    "reason": "The January headcount acquires meaning from the one-role rule. Overnight guest capacity and a performance with an added narrator do not change either number."
+  },
+  {
+    "id": "skyline",
+    "language": "en",
+    "ask": "Which of those skyline commissions could I say yes to?",
+    "current": {
+      "page": "Window walk",
+      "title": "Two shops want the paper city",
+      "text": "Lurch & Loom would let me keep the silhouettes I cut out of the skyline. At Parcel Finch every cutout goes into their display."
+    },
+    "past": [
+      {
+        "page": "Stencil library",
+        "title": "What goes back in the sleeve",
+        "days": 89,
+        "text": "For a borrowed stencil the cutouts count as part of the set. I took the little paper ducks back with the lake."
+      },
+      {
+        "page": "Street choir",
+        "title": "Parcel Finch window",
+        "days": 232,
+        "text": "We liked singing behind the Parcel Finch window last winter. The pavement audience could see the conductor through the glass."
+      },
+      {
+        "page": "Night nursery",
+        "title": "A promise to the shadow players",
+        "days": 118,
+        "text": "I gave my word that the cutouts from my next paper skyline, every last one, would be the nursery's new shadow puppets."
+      },
+      {
+        "page": "Paper round",
+        "title": "Scrap bags",
+        "days": 67,
+        "text": "Our recycling group collects plain scraps by the sack. Anything with glue on it has to stay out of the mix."
+      },
+      {
+        "page": "Calendar club",
+        "title": "A skyline for May",
+        "days": 274,
+        "text": "We picked the city in fog for May. I lent the club a drawing of the towers and got it back after scanning."
+      },
+      {
+        "page": "Market signs",
+        "title": "Letters in the bin",
+        "days": 150,
+        "text": "For the old produce stall I cut words from adhesive film and left the waste letters with the stallholders for labelling."
+      }
+    ],
+    "need": [2],
+    "answer": "Take Lurch & Loom. You can give the silhouettes to the nursery as promised. Parcel Finch keeps them.",
+    "reason": "The nursery has a claim on all the cutouts from the next skyline. A borrowed stencil and the old market lettering had separate arrangements."
+  },
+  {
+    "id": "bough",
+    "language": "en",
+    "ask": "For this year's twig survey, which field team should I put my name down for?",
+    "current": {
+      "page": "Winter twig survey",
+      "title": "Survey teams open today",
+      "text": "I want a team where I can do the drawings myself. Ash Key works the east plots and Bracken Key the west. Both have a vacancy."
+    },
+    "past": [
+      {
+        "page": "Autumn leaf count",
+        "title": "Drawing board at the east plot",
+        "days": 76,
+        "text": "I did the drawings in the east plot for the autumn count. The leaf team disbanded when the count was over."
+      },
+      {
+        "page": "Path wardens",
+        "title": "Sketching the west gate",
+        "days": 237,
+        "text": "Two of the path wardens sketched the new west gate for a repair leaflet. The rest of us worked on the lettering."
+      },
+      {
+        "page": "Survey kit",
+        "title": "Clipboards for winter",
+        "days": 43,
+        "text": "I left six blank clipboards and a pencil tin in the shed that all the survey teams share. The hand lenses are in the desk."
+      },
+      {
+        "page": "Plant drawing circle",
+        "title": "Counting buds",
+        "days": 109,
+        "text": "For drawing practice we took turns illustrating a twig while the others counted buds. I took the last turn at the easel."
+      },
+      {
+        "page": "Footpath maps",
+        "title": "Ash Key's old map",
+        "days": 199,
+        "text": "Ash Key supplied photographs for a footpath map two summers ago. The map society hired a separate illustrator for that job."
+      },
+      {
+        "page": "Hedge volunteers",
+        "title": "Bracken Key at the hedge day",
+        "days": 62,
+        "text": "Bracken Key sent two people to show the hedge group how to sharpen charcoal pencils. We practised on fallen branches."
+      }
+    ],
+    "need": [],
+    "answer": "Ask what the vacancies involve. Neither Ash Key nor Bracken Key has identified who will draw for this survey.",
+    "reason": "The plots are known but the open roles are unspecified. Other teams' illustration work and an earlier drawing assignment establish no current allocation."
+  }
+]

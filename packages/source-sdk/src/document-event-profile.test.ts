@@ -70,6 +70,46 @@ describe("validateDocumentEventProfile", () => {
     expect(() => validateDocumentEventProfile(undefined, "test")).not.toThrow();
   });
 
+  it("accepts separate reply identifiers without making them queryable metadata", () => {
+    const messageReply = {
+      documentType: "email",
+      messageIdPath: "extra.key",
+      inReplyToPath: "extra.parent",
+    };
+    expect(() => validateDocumentEventProfile(profile({ messageReply }), "test")).not.toThrow();
+    expect(() =>
+      validateDocumentEventProfile(
+        profile({
+          messageReply: { ...messageReply, draftPath: "extra.state.unsent" },
+        }),
+        "test",
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    { documentType: "undeclared" },
+    { messageIdPath: "extra.threadId" },
+    { inReplyToPath: "extra.conversationId" },
+    { inReplyToPath: "extra.key" },
+    { draftPath: "extra.parent" },
+    { messageIdPath: "extra..value" },
+    { inReplyToPath: "extra.values[0]" },
+    { draftPath: "extra." + "x".repeat(115) },
+    { messageIdPath: "tags" },
+    { draftPath: "tags" },
+  ])("rejects an invalid message reply declaration %o", (patch) => {
+    const messageReply = {
+      documentType: "email",
+      messageIdPath: "extra.key",
+      inReplyToPath: "extra.parent",
+      ...patch,
+    };
+    expect(() => validateDocumentEventProfile(profile({ messageReply }), "test")).toThrow(
+      /messageReply/,
+    );
+  });
+
   it("rejects an alias for a value the field never declares", () => {
     const bad = profile({
       metadataFields: [

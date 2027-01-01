@@ -474,6 +474,110 @@ describe("socket-backed canonical turns", () => {
     await f.session.dispose();
   });
 
+  it("does not send a response after cancellation during a context refresh", async () => {
+    const f = fixture();
+    const controller = new AbortController();
+    const turn = f.session.send("inventory", {
+      backend: f.backend,
+      signal: controller.signal,
+      prepareContext: async () => ({
+        refresh: async () => {
+          controller.abort();
+        },
+        systemPromptSection: "private overview",
+      }),
+    });
+    expect((await turn.completion).stopReason).toBe("canceled");
+    expect(f.sent).toHaveLength(0);
+    await f.session.dispose();
+  });
+
+  it("removes revoked instructions and hints on a delayed retry without losing the spoken input", async () => {
+    const f = fixture();
+    const requests = () => f.sent.filter((e) => e.type === "response.create");
+    let enabled = true;
+    let current = false;
+    f.backend.useInputItem("spoken");
+    f.backend.configuration(f.session.modelContextSnapshot("opening context"));
+    const turn = f.session.send("inventory", {
+      backend: f.backend,
+      prepareContext: async () => ({
+        refresh: async () => {
+          await Promise.resolve();
+          current = enabled;
+        },
+        get systemPromptSection() {
+          return current ? "private overview" : "";
+        },
+        get modelNote() {
+          return enabled ? "private hint" : "";
+        },
+      }),
+    });
+    await vi.waitFor(() => expect(requests()).toHaveLength(1));
+    expect(JSON.stringify(requests()[0])).toContain("private hint");
+    expect(JSON.stringify(requests()[0])).toContain("private overview");
+    vi.useFakeTimers();
+    try {
+      response(f, "limited");
+      f.backend.receive({
+        type: "response.done",
+        response: {
+          id: "limited",
+          status: "failed",
+          status_details: { error: { code: "rate_limit_exceeded", type: "tokens" } },
+          output: [],
+        },
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      enabled = false;
+      await vi.advanceTimersByTimeAsync(25000);
+      expect(requests()).toHaveLength(2);
+      expect(JSON.stringify(requests()[1])).not.toMatch(/private|opening context/);
+      expect(requests()[1]?.response).toMatchObject({
+        instructions: expect.stringContaining("Core prompt"),
+        input: [{ type: "item_reference", id: "spoken" }],
+      });
+      response(f, "answer");
+      done(f, "answer");
+      await turn.completion;
+    } finally {
+      vi.useRealTimers();
+      await f.session.dispose();
+    }
+  });
+
+  it("uses fresh owner context only in the current response instructions, including removal", async () => {
+    const f = fixture();
+    const opening = f.backend.configuration(f.session.modelContextSnapshot("Standing context"));
+    const requests = () => f.sent.filter((event) => event.type === "response.create");
+    for (const [index, section] of ["Fresh context", "", "Standing context"].entries()) {
+      const id = `turn-${index}`;
+      f.backend.useInputItem(id);
+      const turn = f.session.send("Explain the fictional workshop guide", {
+        backend: f.backend,
+        prepareContext: async () => ({ systemPromptSection: section, modelNote: "Page hint" }),
+      });
+      await vi.waitFor(() => expect(requests()).toHaveLength(index + 1));
+      const request = requests()[index]!.response as { instructions?: string; input: unknown[] };
+      response(f, id);
+      done(f, id);
+      await turn.completion;
+      if (section === "Standing context") expect(request).not.toHaveProperty("instructions");
+      else
+        expect(request.instructions).toBe(
+          opening.instructions.replace("\n\nStanding context", section ? `\n\n${section}` : ""),
+        );
+      expect(JSON.stringify(request.input)).not.toMatch(/Fresh context|Standing context/);
+      expect(JSON.stringify(request.input)).toContain("Page hint");
+    }
+    expect(JSON.stringify(f.session.historySnapshot())).not.toMatch(
+      /Fresh context|Standing context/,
+    );
+    expect(JSON.stringify(f.events)).not.toMatch(/Fresh context|Standing context/);
+    await f.session.dispose();
+  });
+
   it("preserves provider commentary references in order with canonical tool calls and outputs", async () => {
     const invoke = vi.fn(async () => ({
       kind: "structured" as const,

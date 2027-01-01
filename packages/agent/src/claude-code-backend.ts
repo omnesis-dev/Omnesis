@@ -49,15 +49,20 @@ import {
 
 import {
   childEventHooks,
+  dispatchContext,
+  notifyDispatch,
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   summarizeToolArgs,
+  toolStartEvent,
+  type ToolPublication,
   wrapEvent,
   type ChatBackend,
   type ToolHandle,
   type TurnInput,
 } from "./backend.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
+import { PendingDocumentReads } from "./pending-document-reads.js";
 import { fitToolResultForModel, type BudgetedToolResult } from "./tool-result-budget.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
@@ -521,6 +526,9 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
       yield* failedTurn(input, model, err);
       return;
     }
+    const context = input[dispatchContext];
+    // The lane and workspace are ready. A CLI cannot rebind a prompt once initialized.
+    if (context?.refresh && !signal?.aborted) await context.refresh();
     if (signal?.aborted) {
       yield wrapEvent("agent.message.end", {
         sessionId,
@@ -568,23 +576,32 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
     try {
       session.start();
       try {
+        // Resolve only after lane admission. Once the user message is
+        // accepted the CLI owns any further model requests in this turn.
+        const allowed = context?.guardStart?.();
+        const prompt = context?.read() ?? input;
         const initialized = await session.request({
           subtype: "initialize",
           ...(input.tools.length > 0 ? { sdkMcpServers: [CLAUDE_CODE_TOOL_SERVER] } : {}),
           systemPrompt: [
             input.tools.length > 0
-              ? `${input.systemPrompt}\n\n${claudeCodeToolNamingNote(input.tools)}`
-              : input.systemPrompt,
+              ? `${prompt.systemPrompt}\n\n${claudeCodeToolNamingNote(input.tools)}`
+              : prompt.systemPrompt,
           ],
         });
         // Nothing of the conversation leaves Omnesis until the CLI has shown
         // it built a session without agents or commands of its own.
-        if (turn.acceptInitialize(asRecord(initialized))) {
+        if (allowed?.() === false) turn.cancel();
+        else if (turn.acceptInitialize(asRecord(initialized))) {
           session.send({
             type: "user",
-            message: { role: "user", content: claudeCodeUserContent(input) },
+            message: {
+              role: "user",
+              content: claudeCodeUserContent({ ...input, userMessage: prompt.userMessage }),
+            },
             parent_tool_use_id: null,
           });
+          notifyDispatch(allowed);
         }
       } catch (err) {
         turn.fail(claudeCodeErrorCode(conciseError(err)), friendlyClaudeCodeError(err));
@@ -645,6 +662,77 @@ export class ClaudeCodeBackend implements ChatBackend {
 
 type Usage = { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number };
 
+/**
+ * Claude Code runs the model loop. An MCP reply can precede another tool in
+ * the same model response, even when the CLI has already echoed the reply.
+ * Match each intact echo to the declared tool and wait for a new API message
+ * id. Several assistant frames can belong to one API message.
+ */
+class ClaudeCodeReadDeliveries {
+  private request: string | undefined;
+  private readonly calls = new Map<string, string>();
+  private readonly deliveries = new Map<
+    string,
+    { tool: string; commits: readonly (() => void)[]; echo: string | true }
+  >();
+
+  discard(): void {
+    this.request = undefined;
+    this.calls.clear();
+    this.deliveries.clear();
+  }
+
+  assistant(
+    request: string,
+    content: readonly (Record<string, unknown> | null)[],
+    toolsInFlight: number,
+  ): void {
+    if (this.request && this.request !== request) {
+      // Apply in model order, independently of MCP completion order. An
+      // overlapping request could still expose a read to an in-flight sibling.
+      for (const [id, tool] of this.calls) {
+        const delivery = this.deliveries.get(id);
+        if (!toolsInFlight && delivery?.tool === tool && delivery.echo === true) {
+          for (const commit of delivery.commits) commit();
+        }
+        this.deliveries.delete(id);
+      }
+      this.calls.clear();
+    }
+    this.request = request;
+    for (const block of content) {
+      const id = stringField(block, "id");
+      const name = stringField(block, "name");
+      if (block?.type === "tool_use" && id && name?.startsWith(TOOL_PREFIX)) {
+        this.calls.set(id, name.slice(TOOL_PREFIX.length));
+      }
+    }
+  }
+
+  stage(id: string, tool: string, text: string, commits: readonly (() => void)[]): void {
+    this.deliveries.set(id, { tool, commits, echo: text });
+  }
+
+  acknowledge(id: string, block: Record<string, unknown>): void {
+    const delivery = this.deliveries.get(id);
+    if (!delivery) return;
+    const content = block.content;
+    const single = Array.isArray(content) && content.length === 1 ? asRecord(content[0]) : null;
+    const text = single?.type === "text" ? single.text : content;
+    if (
+      this.calls.get(id) !== delivery.tool ||
+      block.is_error ||
+      typeof text !== "string" ||
+      delivery.echo !== text
+    ) {
+      this.deliveries.delete(id);
+      return;
+    }
+    // Release the text as soon as the CLI has acknowledged it.
+    delivery.echo = true;
+  }
+}
+
 /** Translates one CLI session's stream into Omnesis agent events. */
 class ClaudeCodeTurn {
   private readonly queue = new EventQueue<AgentEvent>();
@@ -676,6 +764,7 @@ class ClaudeCodeTurn {
    * once the CLI has answered it with its refusal.
    */
   private readonly refusedToolUses = new Map<string, boolean>();
+  private readonly readDeliveries = new ClaudeCodeReadDeliveries();
   private toolsInFlight = 0;
 
   constructor(
@@ -739,6 +828,8 @@ class ClaudeCodeTurn {
         if (subtype === "init") {
           clearTimeout(this.startupTimer);
           this.verifySession(message);
+        } else if (subtype === "compact_boundary") {
+          this.readDeliveries.discard();
         } else if (subtype.startsWith("hook_") || subtype.startsWith("task_")) {
           // Hooks and background tasks run commands outside any tool call.
           this.violation(`Claude Code ran work Omnesis did not ask for (${subtype}).`);
@@ -864,12 +955,37 @@ class ClaudeCodeTurn {
   private onAssistant(message: Record<string, unknown>): void {
     this.apiError = stringField(message, "error") ?? undefined;
     const body = asRecord(message.message);
-    const content = Array.isArray(body?.content) ? body.content : [];
-    for (const block of content.map(asRecord)) {
+    const content = Array.isArray(body?.content) ? body.content.map(asRecord) : [];
+    for (const block of content) {
       if (!this.checkToolUse(block)) return;
     }
+    const requestId = stringField(body, "id");
+    const model = stringField(body, "model");
+    if (
+      requestId &&
+      body?.role === "assistant" &&
+      model &&
+      model !== "<synthetic>" &&
+      content.length &&
+      !message.parent_tool_use_id &&
+      !this.apiError &&
+      !this.canceled &&
+      !this.opts.signal?.aborted
+    ) {
+      // Receipts settle in the stdout listener, outside the MCP call's
+      // error boundary. A host failure cannot escape the listener or expose
+      // the contents of the read to diagnostics.
+      try {
+        this.readDeliveries.assistant(requestId, content, this.toolsInFlight);
+      } catch {
+        this.fail("claude_code_runtime_error", "Could not confirm tool result delivery.");
+        return;
+      }
+    } else {
+      this.readDeliveries.discard();
+    }
     const usage = asRecord(body?.usage);
-    if (usage && stringField(body, "model") !== "<synthetic>") {
+    if (usage && model !== "<synthetic>") {
       const context =
         (numberField(usage, "input_tokens") ?? 0) +
         (numberField(usage, "cache_read_input_tokens") ?? 0) +
@@ -880,7 +996,6 @@ class ClaudeCodeTurn {
       }
       // One API request can surface as several assistant messages sharing an
       // id and its usage, so live progress sums distinct requests.
-      const requestId = stringField(body, "id");
       if (requestId && context > 0) {
         this.requestUsage.set(requestId, parseClaudeCodeUsage(usage));
         const live: Usage = {};
@@ -983,12 +1098,18 @@ class ClaudeCodeTurn {
    * the CLI's one error refusing a call to a name the session does not offer.
    */
   private checkToolResults(message: Record<string, unknown>): void {
-    const content = asRecord(message.message)?.content;
+    const body = asRecord(message.message);
+    const content = body?.content;
     if (!Array.isArray(content)) return;
     for (const block of content.map(asRecord)) {
       if (stringField(block, "type") !== "tool_result") continue;
       const id = stringField(block, "tool_use_id");
-      if (id && this.omnesisToolUseIds.has(id)) continue;
+      if (id && block && this.omnesisToolUseIds.has(id)) {
+        if (body?.role === "user" && !message.parent_tool_use_id) {
+          this.readDeliveries.acknowledge(id, block);
+        }
+        continue;
+      }
       if (id && this.refusedToolUses.get(id) === false && block?.is_error === true) {
         this.refusedToolUses.set(id, true);
         continue;
@@ -1074,7 +1195,8 @@ class ClaudeCodeTurn {
   private async callTool(params: Record<string, unknown> | null): Promise<Record<string, unknown>> {
     const tool = stringField(params, "name") ?? "";
     const meta = asRecord(params?._meta);
-    const callId = stringField(meta, "claudecode/toolUseId") ?? `claude_code_${randomUUID()}`;
+    const toolUseId = stringField(meta, "claudecode/toolUseId");
+    const callId = toolUseId ?? `claude_code_${randomUUID()}`;
     // Validated as the tool will receive them: without the local-time
     // annotations the model may have copied from tool output.
     const rawArgs = stripLocalTimeAnnotationsDeep(params?.arguments ?? {});
@@ -1098,7 +1220,7 @@ class ClaudeCodeTurn {
     const base = { ...this.ids, toolCallId: callId };
     this.queue.push(wrapEvent("agent.tool.input_start", { ...base, tool }));
     this.queue.push(
-      wrapEvent("agent.tool.start", {
+      toolStartEvent(this.opts.input.caller, handle, {
         ...base,
         tool,
         args: invalidArgs ? {} : args,
@@ -1107,6 +1229,9 @@ class ClaudeCodeTurn {
     );
 
     const start = Date.now();
+    const reads = new PendingDocumentReads();
+    const structured: { data: object; commit: () => void }[] = [];
+    let abortSignal: AbortSignal | undefined;
     let result: ToolResult;
     if (this.toolCalls > this.opts.maxToolIterations) {
       result = {
@@ -1129,13 +1254,22 @@ class ClaudeCodeTurn {
       this.toolsInFlight += 1;
       clearTimeout(this.idleTimer);
       try {
+        abortSignal = this.opts.signal ? AbortSignal.any([this.opts.signal, timeout]) : timeout;
+        const citationPublication: ToolPublication = {};
         result = await handle.invoke(args, {
           ...this.ids,
-          abortSignal: this.opts.signal ? AbortSignal.any([this.opts.signal, timeout]) : timeout,
+          abortSignal,
+          citationPublication,
+          deliverDocumentRead: reads.stage(0),
+          structuredReadDelivery: {
+            maxCharacters: CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
+            stage: (data, commit) => structured.push({ data, commit }),
+          },
           timeZone: this.opts.input.timeZone,
           caller: this.opts.input.caller,
           ...childEventHooks(base, (event) => this.queue.push(event)),
         });
+        result = citationPublication.check?.() ?? result;
       } catch (err) {
         result = {
           kind: "error",
@@ -1147,7 +1281,30 @@ class ClaudeCodeTurn {
         this.armIdleTimer();
       }
     }
-    const delivered = deliverToolResult(result, this.opts.input.timeZone);
+    const delivered = deliverToolResult(result, this.opts.input.timeZone, tool);
+    // A text cut retains the full structured result for the timeline. Its
+    // contents are not proof of what the model saw. For whole-item omissions
+    // the delivered batch is position-preserving, including error entries.
+    if (
+      toolUseId &&
+      !delivered.shrink?.cut &&
+      !abortSignal?.aborted &&
+      !this.completed &&
+      !this.canceled
+    ) {
+      const commits: Array<() => void> = [];
+      if (delivered.result.kind === "document.batch" || delivered.result.kind === "document") {
+        reads.select([delivered]);
+        commits.push(() => reads.confirm(true));
+      } else if (!delivered.shrink && delivered.result.kind === "structured") {
+        // A structured packet can carry several receipts. Keep only callbacks
+        // for the returned object, without retaining the tool's data here.
+        for (const { data, commit } of structured) {
+          if (data === delivered.result.data) commits.push(commit);
+        }
+      }
+      if (commits.length) this.readDeliveries.stage(toolUseId, tool, delivered.text, commits);
+    }
     if (delivered.shrink) {
       const { originalCharacters, deliveredCharacters, omittedItems, cut } = delivered.shrink;
       log.warn(
@@ -1179,6 +1336,7 @@ class ClaudeCodeTurn {
   cancel(): void {
     if (this.completed || this.canceled) return;
     this.canceled = true;
+    this.readDeliveries.discard();
     this.session?.interrupt();
   }
 
@@ -1215,6 +1373,7 @@ class ClaudeCodeTurn {
   ): void {
     if (this.completed) return;
     this.completed = true;
+    this.readDeliveries.discard();
     clearTimeout(this.startupTimer);
     clearTimeout(this.idleTimer);
     this.queue.push(
@@ -1669,8 +1828,15 @@ export function claudeCodeUserContent(input: TurnInput): Array<Record<string, un
 }
 
 /** The text a tool result reaches the model as, within the CLI's tool-output limits. */
-function deliverToolResult(result: ToolResult, timeZone?: string): BudgetedToolResult {
-  return fitToolResultForModel(result, CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS, { timeZone });
+function deliverToolResult(
+  result: ToolResult,
+  timeZone?: string,
+  toolName?: string,
+): BudgetedToolResult {
+  return fitToolResultForModel(result, CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS, {
+    timeZone,
+    toolName,
+  });
 }
 
 /**

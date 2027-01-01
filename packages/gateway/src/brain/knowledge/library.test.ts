@@ -271,7 +271,7 @@ it("retains person identity for invalidated and superseded historical notes", ()
   );
 });
 
-function documentNote() {
+function documentNote(nodeId = "doc-note") {
   createAnnotationStorageTables(db);
   db.exec(
     "ALTER TABLE documents ADD COLUMN title TEXT; ALTER TABLE documents ADD COLUMN source_id TEXT;",
@@ -282,10 +282,11 @@ function documentNote() {
   db.prepare(
     "INSERT INTO doc_annotations(id,doc_id,claim_type,claim_text,evidence_doc_id,evidence_quote,confidence,created_by_run,created_at) VALUES('doc-owner','note-source','summary','Useful context','note-source','A long document',0.9,'fixture',1)",
   ).run();
-  wiki("doc-note", "doc_annotation");
-  db.prepare(
-    "UPDATE knowledge_nodes SET owner_id='doc-owner',fields_json=? WHERE id='doc-note'",
-  ).run(JSON.stringify({ subjectId: "wrong-document" }));
+  wiki(nodeId, "doc_annotation");
+  db.prepare("UPDATE knowledge_nodes SET owner_id='doc-owner',fields_json=? WHERE id=?").run(
+    JSON.stringify({ subjectId: "wrong-document" }),
+    nodeId,
+  );
 }
 it("identifies the canonical document subject on cards and historical note details", () => {
   documentNote();
@@ -403,14 +404,24 @@ it.each([
 ])(
   "does not treat an arbitrary missing owner's fields as an intentional withdrawal: %j",
   (fields) => {
-    documentNote();
+    documentNote("doc-owner");
     db.prepare("DELETE FROM doc_annotations WHERE id='doc-owner'").run();
-    db.prepare("UPDATE knowledge_nodes SET id='doc-owner',fields_json=? WHERE id='doc-note'").run(
+    db.prepare("UPDATE knowledge_nodes SET fields_json=? WHERE id='doc-owner'").run(
       JSON.stringify(fields),
     );
     expect(new KnowledgeQueryService(db).fetch("doc-owner").subjectRef).toBeNull();
   },
 );
+
+it("keeps an unchanged library cursor across updates to owner routes and unrelated collections", () => {
+  wiki("one");
+  wiki("two");
+  const first = readKnowledgeLibrary(db, { limit: 1 });
+  db.exec(`UPDATE knowledge_reconciliation_revisions SET revision=revision+1 WHERE collection='owner_routes';
+           INSERT INTO knowledge_reconciliation_revisions(collection) VALUES('another_consumer')`);
+  const next = readKnowledgeLibrary(db, { limit: 1, cursor: first.pageInfo.nextCursor! });
+  expect(next.items.map((row) => row.id)).toEqual(["one"]);
+});
 
 it("continues opt-in live paging while unrelated brain writes invalidate default strict cursors", () => {
   for (let i = 0; i < 6; i++) wiki(`page-${i}`);

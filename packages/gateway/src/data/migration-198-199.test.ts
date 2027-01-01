@@ -89,6 +89,8 @@ function undoNoteAgent(db: Database.Database): void {
 }
 
 function undoTaskFields(db: Database.Database): void {
+  db.exec("DROP INDEX IF EXISTS knowledge_active_deadlines");
+  db.exec("DROP INDEX IF EXISTS knowledge_active_plans");
   for (const index of TASK_INDEXES) db.exec(`DROP INDEX IF EXISTS ${index}`);
   for (const column of TASK_COLUMNS) db.exec(`ALTER TABLE open_loops DROP COLUMN ${column}`);
   db.exec("ALTER TABLE open_loop_ledger DROP COLUMN event_json");

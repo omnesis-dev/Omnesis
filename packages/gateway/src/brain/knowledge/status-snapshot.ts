@@ -7,10 +7,23 @@ import { readParkedKnowledgeWorkSummary } from "./pending-work-query.js";
 import { readOrganizationCohortSummary } from "./organization-cohorts.js";
 import type Database from "better-sqlite3";
 
+/** A busy queue can hold the whole library during a rebuild. Poll only a
+ * prefix and report saturation explicitly, even on the read worker. */
+function readCueQueue(db: Database.Database) {
+  const limit = 100;
+  const { pending } = db
+    .prepare<[number], { pending: number }>(
+      "SELECT COUNT(*) AS pending FROM (SELECT 1 FROM knowledge_cue_pending LIMIT ?)",
+    )
+    .get(limit + 1)!;
+  return { pending: Math.min(pending, limit), truncated: pending > limit };
+}
+
 /** Portal counters only need live groups. The pending-group index covers
  * these fields, including the next due date, without touching settled work. */
 export function readKnowledgeMaintenanceStatus(db: Database.Database) {
   return db.transaction(() => ({
+    cueQueue: readCueQueue(db),
     work: db
       .prepare(
         `SELECT status,tier,reason,last_error AS readiness,COUNT(*) AS count,MIN(due_at) AS nextDueAt

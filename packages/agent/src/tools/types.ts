@@ -32,7 +32,7 @@ import type {
   TemporalQueryResult,
 } from "@omnesis/core";
 
-import type { ToolCaller } from "../backend.js";
+import type { ToolCaller, ToolContext } from "../backend.js";
 
 // ─── search_documents ─────────────────────────────────────────────────────
 
@@ -44,6 +44,9 @@ export interface SearchPortInput {
    * filter syntax. No tool argument exposes it to the model.
    */
   literal?: boolean;
+  /** Internal retrieval over original records only. Omit graph and memory
+   * overlays on candidates that will be read through the document port. */
+  originalsOnly?: boolean;
   filters?: SearchPortFilters;
   limit?: number;
   /**
@@ -98,7 +101,53 @@ export class UnsupportedSearchFilterError extends Error {
   }
 }
 
+/** Private read policy of a gateway projection. Never serialized to the model. */
+interface ProjectionScope {
+  tasks: boolean;
+  allowVerifiedAnswers: boolean;
+  maxStoredDocumentBytes?: number;
+}
+
+/** Host receipt only. An ordinary read can satisfy a previous turn's
+ * citation check without making the document a candidate for automatic recall. */
+export interface CitationSourceRead {
+  documentId: string;
+  sourceId: string;
+  revision?: string;
+  /** A visible picture description can remove a device line without a source edit. */
+  captionVisible?: boolean;
+  explicitFollowUp?: true;
+  projection?: ProjectionScope & {
+    version: string;
+    focusedAuthorities?: ReadonlyMap<string, string>;
+  };
+}
+
 export interface SearchPort {
+  /** Internal owner recall only. Null invalidates the entire pending batch. */
+  originalSnapshot?(ids: readonly string[]): string | null;
+  /** Internal owner recall only. Recheck the page and its proposed original before automatic reading. */
+  recallPageCurrent?(seed: string, nodeId: string, revision: number, candidate: string): boolean;
+  /** Internal owner recall only. Allow a pending two-record association
+   * only when the local index agrees with both original IDs. */
+  indexedReferencePairs?(
+    first: readonly [key: string, from: string, to: string],
+    second: readonly [key: string, from: string, to: string],
+  ): boolean;
+  /** Cheap comparison for an original already delivered in this turn. */
+  originalRevision?(documentId: string): string | null;
+  /** Check visibility, revisions and focused proofs together in one live snapshot
+   * just before publishing the owner citation batch. */
+  originalsCurrent?(reads: readonly CitationSourceRead[]): boolean;
+  /** Rehydrate a survey shortlist in one authorized snapshot, in request
+   * order. For selected originals without a search passage, include a
+   * bounded opening when available. Null withdraws the batch. */
+  originalPreviews?(
+    hits: readonly DocRef[],
+    includeOpening?: ReadonlySet<string>,
+    /** Local ranking only. Search terms do not supply any preview text. */
+    terms?: ReadonlySet<string>,
+  ): readonly DocRef[] | null;
   /**
    * Throws {@link UnsupportedSearchFilterError} when the query carries a
    * filter the implementation refuses for this caller, so the refusal names
@@ -110,12 +159,23 @@ export interface SearchPort {
 // ─── fetch_document ───────────────────────────────────────────────────────
 
 export interface DocumentPortResult {
+  /** Host-only alternatives for a single focused maintained page. These
+   * preserve the body. A partial selection must give up every focused proof. */
+  smallerKnowledgeViews?: () => Iterable<{ context: object; keepFocusedProof: boolean }>;
   /** Internal authorized snapshot identity; never a claim-support guarantee. */
   readSnapshot?: {
     documentId: string;
     version: string;
+    /** Optional source version for avoiding a repeated read. Never grants a citation. */
+    sourceRevision?: string;
+    /** Effective picture-description visibility, even if the tool omits the description. */
+    captionVisible?: boolean;
+    /** Host-only visibility and proof settings used for a maintained document. */
+    projectionScope?: ProjectionScope;
     /** Server-bound qualified page authority, usable only after a complete page read. */
     fullPageAuthorityVersion?: string;
+    /** Host-only digests of current statements explicitly qualified in a focused read. */
+    focusedAuthorities?: ReadonlyMap<string, string>;
   };
   ref: DocRef;
   /** Opaque full document. Renderer reads what it understands. */
@@ -143,7 +203,14 @@ export interface DocumentPort {
   knowledgePageRef?(documentId: string): string | null;
   fetch(
     documentId: string,
-    opts?: { includeNeighbors?: boolean },
+    opts?: {
+      includeNeighbors?: boolean;
+      knowledgeFocus?: ToolContext["knowledgeFocus"];
+      /** Revalidate the prior selection inside an authorized citation read,
+       * after resolving aliases to the canonical document id. */
+      focusedReferences?: (documentId: string) => readonly string[] | undefined;
+      /** Owner recall strips derived annotations and repeat snippets. */ originalsOnly?: boolean;
+    },
   ): Promise<DocumentPortResult | null>;
 }
 

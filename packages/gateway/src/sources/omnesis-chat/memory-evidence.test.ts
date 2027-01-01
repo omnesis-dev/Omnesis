@@ -11,6 +11,7 @@ import {
   CONVERSATION_EVIDENCE_MAX_CHARACTERS,
   CONVERSATION_EVIDENCE_MAX_MESSAGES,
   ensureConversationMemoryEvidence,
+  refreshAfterRedaction,
   validateConversationAnnotationEvidence,
 } from "./memory-evidence.js";
 import type { buildDocumentInput } from "./upsert.js";
@@ -172,6 +173,29 @@ describe("conversation memory evidence", () => {
     delete record.origin;
     record.originUnrecognized = true;
     expect(conversationUserMessages(record)).toEqual([]);
+  });
+
+  test("a withdrawal flushes an existing copy, verifies its text and never starts a fresh document", async () => {
+    const deps = fixture();
+    const record = makeRecord();
+    record.messages = [{ role: "assistant", parts: [{ kind: "text", text: "Removed." }] }];
+    await refreshAfterRedaction(deps, record);
+    expect(deps.writeGate.upsertConversationDocument).not.toHaveBeenCalled();
+    // The last old copy is already enqueued when the transcript changes.
+    deps.upserter.enqueue(record.id, async () => makeRecord());
+    deps.setRecord(record);
+    await refreshAfterRedaction(deps, record);
+    const indexed = () => deps.readDb.prepare("SELECT content FROM documents").pluck().get();
+    expect(indexed()).toContain("Removed.");
+    expect(indexed()).not.toContain(assistantClaim);
+    deps.readDb.prepare("UPDATE documents SET content=?").run(assistantClaim);
+    deps.writeGate.upsertConversationDocument.mockRejectedValueOnce(
+      new Error("fixture write failed"),
+    );
+    await expect(refreshAfterRedaction(deps, record)).rejects.toThrow();
+    expect(indexed()).toBe(assistantClaim);
+    await refreshAfterRedaction(deps, record);
+    expect(indexed()).toContain("Removed.");
   });
 
   test("a failed upsert cannot make a stale document ground the current turn", async () => {

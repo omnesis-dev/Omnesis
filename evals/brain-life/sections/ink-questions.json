@@ -1,0 +1,528 @@
+[
+  {
+    "title": "Gull in the gutter",
+    "asks": [
+      {
+        "q": "Where did we move the picture with the ferry rope in Gull in the gutter?",
+        "ids": [1],
+        "answer": "We moved it to the centre of the second gathering.",
+        "quotes": [
+          "In the sewn dummy for Gull in the gutter the bird looks as if it's swallowing the ferry rope. We've moved that whole picture to the centre of the second gathering."
+        ]
+      },
+      {
+        "q": "Where did we hide the sewing knot on the finished copies of Gull in the gutter?",
+        "ids": [2],
+        "answer": "It went outside the gathering under the spine lining.",
+        "quotes": [
+          "The edition went out sewn in fine smoke grey linen, with the knot outside the gathering under the spine lining."
+        ]
+      },
+      {
+        "q": "I’m trying to remember what looked odd across the open pages of Gull in the gutter. What did the bird seem to be swallowing, and what did the trial cord look like?",
+        "ids": [1, 2],
+        "answer": "The bird seemed to be swallowing the ferry rope, and the cord looked like a great white sausage across a grey sky.",
+        "quotes": [
+          "In the sewn dummy for Gull in the gutter the bird looks as if it's swallowing the ferry rope.",
+          "Kept a bit of the cord we tried on the gull book. Gorgeous stuff, but a great white sausage across a grey sky when the book lies open."
+        ]
+      },
+      {
+        "q": "For another batch of Gull in the gutter, what thread should I order for the sewing and how much narrower than the text should I cut the fish keys?",
+        "ids": [2, 3],
+        "answer": "Use fine smoke grey linen and cut the keys a finger narrower than the text.",
+        "quotes": [
+          "The edition went out sewn in fine smoke grey linen",
+          "Twelve extra loose fish keys to the ferry school for the long table. Cut a finger narrower than the text"
+        ]
+      },
+      {
+        "q": "How long was the slit in the back endpaper of Gull in the gutter, in centimetres?",
+        "ids": [],
+        "answer": "The note says the keys were cut a finger narrower than the text to fit the slit but gives no length for the slit.",
+        "quotes": []
+      },
+      {
+        "q": "How many extra loose fish keys did we send to the ferry school for the long table?",
+        "ids": [3],
+        "answer": "We sent twelve.",
+        "quotes": ["Twelve extra loose fish keys to the ferry school for the long table."]
+      }
+    ]
+  },
+  {
+    "title": "Fox on the fold",
+    "asks": [
+      {
+        "q": "How many fences stand up at once when I spread Fox on the fold out on the floor?",
+        "ids": [1],
+        "answer": "All six fences stand up together.",
+        "quotes": ["Open on the floor, all six fences stand up at once"]
+      },
+      {
+        "q": "Which edge of each fence panel did we trim on Fox on the fold to get the crease in the right place?",
+        "ids": [2],
+        "answer": "We took a sliver off the left edge.",
+        "quotes": [
+          "We took a sliver off the left edge of every fence panel to bring the valley fold down the white flash on the fox's chest."
+        ]
+      },
+      {
+        "q": "For my notes on the layout of Fox on the fold, what did the sewn version hide, and where on the animal does the valley fold run now?",
+        "ids": [1, 2],
+        "answer": "The sewn version hid both ends of the chase, and the valley fold now runs down the white flash on the fox’s chest.",
+        "quotes": [
+          "We tried the gull book trick of putting the animal in the middle of a sewn section, but that buried the two ends of the chase.",
+          "to bring the valley fold down the white flash on the fox's chest."
+        ]
+      },
+      {
+        "q": "I’m making another copy of Fox on the fold with its case. What kind of binding did we settle on, and how did we fit the pull tab?",
+        "ids": [1, 3],
+        "answer": "We made a concertina and stitched a broad cotton tab through the inner tray of the case.",
+        "quotes": [
+          "Fox on the fold is a proper concertina now.",
+          "All the cases got the broad cotton tab stitched through the inner tray."
+        ]
+      },
+      {
+        "q": "What stitch pattern did we use to secure the broad cotton pull to the inner tray of each Fox on the fold case?",
+        "ids": [],
+        "answer": "The note says the tab was stitched through the tray but doesn’t name the stitch pattern.",
+        "quotes": []
+      },
+      {
+        "q": "When Doro put the thing she called the little brush through its paces, what was she wearing on her hands and how many pulls did she manage without dropping the book?",
+        "ids": [3],
+        "answer": "She managed a dozen pulls with her mittens on.",
+        "quotes": [
+          "My aunt Doro calls the orange tab on the fox case the little brush. She pulled it a dozen times with her mittens on and never once dropped the book."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Valise des marées",
+    "asks": [
+      {
+        "q": "Combien de carrés de toile a-t-on pris à la place des sachets pour la Valise des marées ?",
+        "ids": [3],
+        "answer": "On a pris six carrés de toile bleue.",
+        "quotes": ["Six carrés de toile bleue ont remplacé les sachets"]
+      },
+      {
+        "q": "Quel frottage a finalement eu la première place dans l’album de la Valise des marées ?",
+        "ids": [4],
+        "answer": "C’est l’ancre à l’envers de Pim qui ouvre l’album.",
+        "quotes": [
+          "Mon neveu Pim a eu gain de cause sur un détail. C’est son ancre à l’envers qui ouvre l’album."
+        ]
+      },
+      {
+        "q": "Je prépare le mot pour les familles qui viennent avec la Valise des marées. Quel circuit a-t-on retenu et où se retrouve-t-on au retour, très précisément ?",
+        "ids": [1, 2],
+        "answer": "On fait le tour du bassin des tuiles par la rampe des filets et on se retrouve au vieux rouleau de pierre au pied de cette rampe.",
+        "quotes": [
+          "Pour notre Valise des marées on a retenu le tour du bassin des tuiles par la rampe des filets.",
+          "Chez nous, le phare couché, c’est le vieux rouleau de pierre au pied de la rampe des filets. On en a fait le point de ralliement du retour."
+        ]
+      },
+      {
+        "q": "Je voudrais ajouter une page à l’album de la Valise des marées. Comment prend-on l’empreinte d’une plaque du quai et comment fixe-t-on la toile dans l’album ?",
+        "ids": [3, 4],
+        "answer": "On pose la toile sur la plaque, on y frotte de la cire blanche à plat puis on fixe la toile par quatre points de fil dans les coins.",
+        "quotes": [
+          "On pose la toile sur une plaque du quai, un peu de cire blanche frottée à plat",
+          "chaque toile tient par quatre points de fil dans les coins."
+        ]
+      },
+      {
+        "q": "Pour la Valise des marées, de quelle couleur est le fil qui retient la toile avec l’ancre à l’envers de Pim ?",
+        "ids": [],
+        "answer": "On sait que chaque toile tient par quatre points dans les coins, mais la couleur du fil n’est pas indiquée.",
+        "quotes": []
+      },
+      {
+        "q": "Comment ça se fait qu’on se soit retrouvés avec les gobelets vides le jour du rendez-vous au « phare couché » ?",
+        "ids": [2],
+        "answer": "Deux cousins avaient attendu sous le vrai phare avec tout le goûter.",
+        "quotes": [
+          "La première fois deux cousins ont attendu sous le vrai phare avec tout le goûter et nous avec les gobelets vides."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Panier du coteau",
+    "asks": [
+      {
+        "q": "Pourquoi Lio nous a-t-il fait éviter la route pour le Panier du coteau alors qu’on serait arrivés plus vite ?",
+        "ids": [1],
+        "answer": "Les mûres du talus nous faisaient des taches avant même la pause.",
+        "quotes": [
+          "Par la route on arrive vite, mais les mûres du talus nous font de belles taches avant même la pause."
+        ]
+      },
+      {
+        "q": "Pour le Panier du coteau, qu’est-ce qui nous a fait renoncer aux boîtes à œufs pour le retour ?",
+        "ids": [4],
+        "answer": "Elles laissaient un quadrillage sur toutes les galettes.",
+        "quotes": [
+          "Les boîtes à œufs ont laissé un joli quadrillage sur toutes nos galettes du coteau"
+        ]
+      },
+      {
+        "q": "Pour le Panier du coteau, je laisse un mot aux retardataires. Par où doivent-ils monter et où leur donne-t-on rendez-vous ?",
+        "ids": [1, 2],
+        "answer": "Il faut monter par l’escalier des vignes et se retrouver à la grande dalle du pressoir.",
+        "quotes": [
+          "on monte avec deux paniers plats par l’escalier des vignes.",
+          "On a enfin un point de ralliement qui ne bouge pas. C’est la grande dalle du pressoir"
+        ]
+      },
+      {
+        "q": "Pour le jeu du Panier du coteau, que fait-on de l’objet après avoir pris son empreinte et comment range-t-on les galettes pour les rapporter sans les marquer ?",
+        "ids": [3, 4],
+        "answer": "On remet l’objet à sa place, puis on pose les galettes sur des soucoupes en liège qu’on empile par trois sous une sangle.",
+        "quotes": [
+          "Chacun imprime dans une galette de terre crue une seule chose ramassée sous les vignes, puis remet l’objet à sa place.",
+          "Les boîtes à œufs ont laissé un joli quadrillage sur toutes nos galettes du coteau, y compris la patte de bois de Pim. J’ai donc gardé les soucoupes en liège du premier essai. Elles s’empilent par trois sous une sangle récupérée sur la vieille valise bleue de tante Doro."
+        ]
+      },
+      {
+        "q": "Pour le Panier du coteau, combien de galettes en tout a-t-on rapportées le jour où les boîtes à œufs les ont toutes quadrillées ?",
+        "ids": [],
+        "answer": "Le bilan signale que toutes les galettes ont été marquées, sans en préciser le nombre.",
+        "quotes": []
+      },
+      {
+        "q": "Qu’est-ce que les enfants appellent la « nappe sans pieds » et pourquoi ne se fie-t-on plus au vieux banc pour se retrouver ?",
+        "ids": [2],
+        "answer": "C’est la grande dalle du pressoir, et les chèvres ont encore déplacé le banc.",
+        "quotes": [
+          "C’est la grande dalle du pressoir, celle que les enfants appellent la nappe sans pieds. Les chèvres ont encore déplacé le vieux banc."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Schatten am Wehr",
+    "asks": [
+      {
+        "q": "Wodurch wurde bei Schatten am Wehr das Bettlaken aus dem Gasthaus ersetzt?",
+        "ids": [1],
+        "answer": "Im Tor zum Bootsschuppen hängt jetzt das alte Großsegel.",
+        "quotes": [
+          "Bei uns hängt für Schatten am Wehr nun das alte Großsegel quer im Tor zum Bootsschuppen."
+        ]
+      },
+      {
+        "q": "Wie viele Rippen brauchte das Tier aus dem Buchleinenrest bei Schatten am Wehr, damit der Bauch nicht mehr durchhing, und woraus waren sie?",
+        "ids": [3],
+        "answer": "Es brauchte sieben Rippen aus gespaltenem Rohr.",
+        "quotes": [
+          "Das schönste Tier bei Schatten am Wehr ist ausgerechnet der lange Streifen aus Buchleinen, der bei der Fuchsschachtel übrig blieb. Er hat jetzt sieben Rippen aus gespaltenem Rohr. Mit sechs hing der Bauch durch wie ein nasser Ärmel."
+        ]
+      },
+      {
+        "q": "Bei Schatten am Wehr soll Sif den Aal vom äußeren Platz aus mitbekommen. Wie müssen dafür die langen Bänke stehen und welches Geräusch kündigt den Aal an?",
+        "ids": [2, 4],
+        "answer": "Die Bänke stehen schräg zum Tor mit den kurzen Enden am Wehr, und Tilo klopft zweimal mit dem Löffel unter die Tischplatte.",
+        "quotes": [
+          "Jetzt stehen die beiden langen Bänke schräg zum Tor, mit den kurzen Enden am Wehr. Von meinem Platz außen sehe ich endlich auch den dünnen Aal.",
+          "Wir haben den Einsatz für den Aal festgelegt. Sobald die Spitze vom Kahn die Segelnaht berührt, klopft Tilo, mein Bruder, zweimal mit dem Löffel unter die Tischplatte."
+        ]
+      },
+      {
+        "q": "Ich hänge für Schatten am Wehr das Segel auf. Woran richte ich die Naht aus und wo am Segel finde ich den kleinen Messingmond?",
+        "ids": [1, 5],
+        "answer": "Die Naht kommt genau auf die gemalte Wasserlinie und der Mond steckt in einer eigenen Tasche am Segelsaum.",
+        "quotes": [
+          "Mit seiner Naht genau auf der gemalten Wasserlinie sitzt es wie angegossen.",
+          "Der kleine Mond aus Messing gehört fest zu Schatten am Wehr. Bisher haben am Schluss alle nach ihm gerufen. Er steckt jetzt in einer eigenen Tasche am Saum des Segels"
+        ]
+      },
+      {
+        "q": "Auf welcher Seite des Segels haben wir bei Schatten am Wehr die Tasche für den Messingmond angebracht, vom Publikum aus gesehen?",
+        "ids": [],
+        "answer": "Die Tasche sitzt am Saum mit Abstand zum eingerollten Aal, aber die Seite ist nicht angegeben.",
+        "quotes": []
+      },
+      {
+        "q": "Bei der Probe hat doch immer der Hund vom Ufer auf den Pfiff geantwortet. Woran erkennt Tilo jetzt den richtigen Moment zum Klopfen?",
+        "ids": [4],
+        "answer": "Tilo klopft, sobald die Spitze vom Kahn die Segelnaht berührt.",
+        "quotes": [
+          "Sobald die Spitze vom Kahn die Segelnaht berührt, klopft Tilo, mein Bruder, zweimal mit dem Löffel unter die Tischplatte. Auf den Pfiff aus der Probe hat jedes Mal ein Hund vom Ufer geantwortet, also ist er gestrichen."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Stimmen im Hof",
+    "asks": [
+      {
+        "q": "Wie herum sitzen die Leute bei Stimmen im Hof auf den Hockern am Birnbaum?",
+        "ids": [1],
+        "answer": "Sie sitzen im Kreis mit dem Rücken zum Stamm.",
+        "quotes": [
+          "Alle sitzen auf kleinen Hockern im Kreis um den Birnbaum, mit dem Rücken zum Stamm."
+        ]
+      },
+      {
+        "q": "Warum erzählen wir bei Stimmen im Hof die Geschichte von der verlorenen Schürze ausgerechnet bei der blauen Tür?",
+        "ids": [2],
+        "answer": "Dort wirft die Kachelwand selbst die leiseste Stimme zurück.",
+        "quotes": [
+          "Wir erzählen die Geschichte von der verlorenen Schürze weiterhin bei der blauen Hoftür. Dort fällt auch die leiseste Stimme von der Kachelwand zurück."
+        ]
+      },
+      {
+        "q": "Ich will den Kindern die Abstimmung bei Stimmen im Hof erklären. Was entscheidet über die Zugabe und wie deutlich hat die dicke Suppe gegen den singenden Schuster gewonnen?",
+        "ids": [3, 4],
+        "answer": "Das Gewicht der Holzknöpfe in den drei Schalen entscheidet, und bei der dicken Suppe lag doppelt so viel Gewicht wie beim singenden Schuster.",
+        "quotes": [
+          "Am großen Tor bekommt jeder Gast einen Holzknopf aus der alten Nähstube, auch wer nichts in die Kanne wirft. Über die Zugabe entscheidet das Gewicht der Knöpfe in den drei Schalen.",
+          "Die dicke Suppe hat gewonnen, Neri. In ihrer Schale lag doppelt so viel Gewicht wie beim singenden Schuster."
+        ]
+      },
+      {
+        "q": "Was geben wir bei Stimmen im Hof am Tor auch den Gästen, die nichts in die Kanne werfen, und wie signalisieren wir ihnen nach der Zugabe, dass der Abend vorbei ist?",
+        "ids": [3, 5],
+        "answer": "Auch sie bekommen einen Holzknopf aus der alten Nähstube, und zum Aufbruch klappern wir mit den drei leeren Schalen.",
+        "quotes": [
+          "Am großen Tor bekommt jeder Gast einen Holzknopf aus der alten Nähstube, auch wer nichts in die Kanne wirft.",
+          "Wir klappern bei Stimmen im Hof jetzt zum Aufbruch mit den drei leeren Schalen."
+        ]
+      },
+      {
+        "q": "Wie viele Gramm wogen die Knöpfe in der Schale der dicken Suppe bei Stimmen im Hof insgesamt?",
+        "ids": [],
+        "answer": "Überliefert ist nur das doppelte Gewicht gegenüber dem singenden Schuster, keine Grammzahl.",
+        "quotes": []
+      },
+      {
+        "q": "Wer hat beim zweiten Erzählen der dicken Suppe den Topf vertont und wie hat er das gemacht?",
+        "ids": [4],
+        "answer": "Onkel Bo hat für den Topf tief gebrummt.",
+        "quotes": [
+          "Die dicke Suppe hat gewonnen, Neri. In ihrer Schale lag doppelt so viel Gewicht wie beim singenden Schuster. Ich hab die Geschichte gleich noch einmal erzählt, diesmal mit dem tiefen Brummen von Bo für den Topf. So schön hat dein Onkel gebrummt, dass er das jetzt bei jeder Zugabe macht."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Tin moon club",
+    "asks": [
+      {
+        "q": "What happened with the biscuit tin lid that gave Tin moon club its name?",
+        "ids": [1],
+        "answer": "The lid rolled out of my bag and half the yard applauded as it rose over the wall.",
+        "quotes": [
+          "The name Tin moon club stuck after the lid of the biscuit tin rolled out of my bag and half the yard applauded its rise over the wall."
+        ]
+      },
+      {
+        "q": "What did I line the arms of the binocular rest with for Tin moon club after the wool peeled off?",
+        "ids": [4],
+        "answer": "I used the soft side of a split leather scrap.",
+        "quotes": [
+          "I lined both arms of the forked binocular rest with the soft side of a split leather scrap. The wool lining came off in one long curl when we adjusted the angle."
+        ]
+      },
+      {
+        "q": "I’m putting out the drawings for Tin moon club. How do we decide the order of the circles, and what goes over the pencil when we pack them away?",
+        "ids": [5, 6],
+        "answer": "We order the circles by the length of the lit edge and cover the pencil with a sheet of tissue.",
+        "quotes": [
+          "We each draw the boundary between light and dark on the same size paper circle, then lay the circles out in order of the length of the lit edge.",
+          "Each drawing from Tin moon club gets a turn on the lid before it goes into the tin with a sheet of tissue over the pencil."
+        ]
+      },
+      {
+        "q": "I’m helping with the kit at Tin moon club. Where exactly are the hooks we can use, and which piece of kit won’t fit on them?",
+        "ids": [2, 3],
+        "answer": "The two hooks are inside the little side gate, and the forked binocular rest won’t fit on them.",
+        "quotes": [
+          "A note from the dyers gives our moon watchers the use of the yard and the little side gate, including the two hooks inside it.",
+          "Our book of loans now lists the goose under its proper name, the forked binocular rest. It lives with Sif, who carries it to Tin moon club on her shoulder like a splendidly bad umbrella. It's the only piece of our kit that won't fit on the hooks."
+        ]
+      },
+      {
+        "q": "Where did Pim’s crooked circle come in the line-up when we sorted the Tin moon club drawings by the length of the lit edge?",
+        "ids": [],
+        "answer": "The account describes Pim’s drawing and the sorting rule but gives no position for his circle.",
+        "quotes": []
+      },
+      {
+        "q": "Who brings the contraption we call the goose to our sittings, and how does she carry it?",
+        "ids": [3],
+        "answer": "Sif carries it on her shoulder.",
+        "quotes": [
+          "Our book of loans now lists the goose under its proper name, the forked binocular rest. It lives with Sif, who carries it to Tin moon club on her shoulder like a splendidly bad umbrella."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Moths after tea",
+    "asks": [
+      {
+        "q": "Where did we move Moths after tea so the lamp wouldn’t bother the moon watchers?",
+        "ids": [1],
+        "answer": "We moved to the far end of the pear court.",
+        "quotes": [
+          "Moths after tea has a home at the far end of the pear court. We gave up the dye yard after the moon watchers spent a whole sitting shielding their eyes from our lamp with a map."
+        ]
+      },
+      {
+        "q": "What did Uma set aside for the bench at Moths after tea when she decided the urn had to stay in the kitchen?",
+        "ids": [3],
+        "answer": "She set aside the small brown pot and six heavy cups.",
+        "quotes": [
+          "Neri, the urn stays in the kitchen for Moths after tea. That steam hid half the sheet. Yours for the bench, the small brown pot and the six heavy cups. Love, Uma"
+        ]
+      },
+      {
+        "q": "I’m setting up Moths after tea on a breezy evening. How should I hang the sheet to give the moths shelter, and where are we meant to sketch each one?",
+        "ids": [2, 4],
+        "answer": "Hang the sheet in a shallow V over two drying lines and draw each moth exactly where it settles.",
+        "quotes": [
+          "It's now our moth screen, hung in a shallow V over two drying lines so there’s a sheltered face whichever way the breeze comes up the passage.",
+          "Our rule now is to draw each visitor exactly where it settles and leave it free to go."
+        ]
+      },
+      {
+        "q": "For Moths after tea, how do I recognise the laundress by its wing markings and how many marks do I put in the book if it comes back twice in one sitting?",
+        "ids": [5, 6],
+        "answer": "Look for two little black pegs on each pale wing and enter just one mark for the sitting.",
+        "quotes": [
+          "My nephew has given the pale moth with two little black pegs on each wing a house name, the laundress.",
+          "The laundress came to the charcoal mark three times in one sitting. We entered it once in the margin of the court book. That's our settled counting rule for visitors with a house name, one mark per kind per sitting however often they come back."
+        ]
+      },
+      {
+        "q": "How many prints went into the first bundle we traded to the jam sellers for pear butter at Moths after tea?",
+        "ids": [],
+        "answer": "The exchange is recorded as one bundle for a crock of pear butter, with no count of the prints.",
+        "quotes": []
+      },
+      {
+        "q": "What did the jam sellers give us for the first bundle of prints I made from the soft ends of old pear crates?",
+        "ids": [7],
+        "answer": "They gave us a whole crock of pear butter.",
+        "quotes": [
+          "The jam sellers took the first bundle of prints from Moths after tea in exchange for a whole crock of pear butter. We kept the original court book in the kitchen drawer. Those small prints are rubbings from cuts I made in the soft ends of old pear crates."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Atlas of apron pockets",
+    "asks": [
+      {
+        "q": "Which drawer did we settle on for Atlas of apron pockets, and what do I need to move to open it?",
+        "ids": [1],
+        "answer": "It’s in the broad drawer of aunt Doro’s cutting table, and you have to move the end chair.",
+        "quotes": [
+          "It lives in the broad drawer of aunt Doro's cutting table, the one you have to move the end chair to open."
+        ]
+      },
+      {
+        "q": "What rule did Uma and I agree on for including aprons still in use in Atlas of apron pockets?",
+        "ids": [2],
+        "answer": "Working aprons get paper patterns, and only aprons already in the rag bag give up their actual pockets.",
+        "quotes": [
+          "We agreed on paper patterns for every working apron and actual pockets only from ones already in the rag bag."
+        ]
+      },
+      {
+        "q": "I keep mixing up the reddish half moons in Atlas of apron pockets. What left the mark on Tilo’s oilskin and what left the one on Bo’s flour sack apron?",
+        "ids": [3, 4],
+        "answer": "Tilo’s came from a tin of red chalk for marking sails, and Bo’s was baked plum juice.",
+        "quotes": [
+          "The long oilskin pocket is mine. The reddish half circle on it came from a tin of red chalk I carried for marking sails.",
+          "There's a second half moon in Atlas of apron pockets, tucked in the fold of uncle Bo's flour sack apron. His is baked plum juice."
+        ]
+      },
+      {
+        "q": "If I make another volume like Atlas of apron pockets, what should I add at the spine to allow for the bulge and what fastening will spare the paper pockets a buckle dent?",
+        "ids": [6, 7],
+        "answer": "Add two strips of folded linen at the binding edge of each leaf and fasten the book with two loops and a wooden toggle.",
+        "quotes": [
+          "I put two strips of folded linen at the binding edge of each leaf to make up for the bulge at the other end.",
+          "Doro and I settled on a pair of loops and a wooden toggle for the atlas after the buckle left a square dent in a paper pocket."
+        ]
+      },
+      {
+        "q": "Which story from the blind draw for Atlas of apron pockets gave us the word ‘thunder’ on a paper pear?",
+        "ids": [],
+        "answer": "The first three words include ‘thunder’, but no story is linked to it.",
+        "quotes": []
+      },
+      {
+        "q": "In our blind draw with the names hidden under flaps, what does a correct guess earn you and what does Pim save from each story?",
+        "ids": [9, 10],
+        "answer": "You get to tell a story about the pocket’s owner, and Pim stamps one word from each story on a paper pear.",
+        "quotes": [
+          "No peeking under the flaps with the owners' names. Whoever guesses a pocket by touch gets to tell a story about the owner",
+          "Pim has his own job in the blind draw now. He collects one word from each story in Atlas of apron pockets and stamps it on a paper pear."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The lane in a drum",
+    "asks": [
+      {
+        "q": "What sign did I paste over the swinging fish in The lane in a drum, and how can the old regulars still see the fish?",
+        "ids": [10],
+        "answer": "I pasted on a pair of crossed spoons with a flap at the top that lifts to reveal the fish.",
+        "quotes": [
+          "The innkeeper spotted that we'd given her the old swinging fish again. I pasted a print of the new sign, a pair of crossed spoons, over the fish with a flap at the top so the old regulars can still sneak a look."
+        ]
+      },
+      {
+        "q": "Which two thread colours did we twist together for the blue door to the pear court in The lane in a drum?",
+        "ids": [9],
+        "answer": "We twisted sea green together with the colour of slate.",
+        "quotes": [
+          "The blue door to the pear court took two strands twisted together, one sea green and one the colour of slate."
+        ]
+      },
+      {
+        "q": "I’m showing the children how to run The lane in a drum. What appears in the window to warn them they’re at the end, and how do they wind the lane back home?",
+        "ids": [5, 7],
+        "answer": "Black and white checks appear, and they move the loose crank across the top to the other spindle to wind back.",
+        "quotes": [
+          "Neri, the loose crank is a keeper. I filed a square socket in the end that fits either spindle, so a child can wind the lane home by shifting the crank across the top.",
+          "Both ends of the lane now finish in a strip of black and white checks with a whole turn of blank cloth still wound on the pin when the first check shows in the window."
+        ]
+      },
+      {
+        "q": "I’m taking The lane in a drum out on its rounds. Which way does the window face in the cart and in what order do I visit the three stops?",
+        "ids": [12, 13],
+        "answer": "Face the window towards the person pulling the cart and visit the washhouse, the inn and the pear court kitchen in that order.",
+        "quotes": [
+          "We signed the loan book for The lane in a drum at the washhouse. It gets first turn on every trip, then the inn, then the pear court kitchen.",
+          "It travels upright with the picture window facing the person pulling the cart."
+        ]
+      },
+      {
+        "q": "How long does the washhouse get to keep The lane in a drum each time before it goes on to the inn?",
+        "ids": [],
+        "answer": "The loan note puts the washhouse first and the inn second but gives no loan period.",
+        "quotes": []
+      },
+      {
+        "q": "On the picture roll where the bakery cat kept growing a second chin, what stopped the sagging and what quieted the squeaky bearings?",
+        "ids": [4, 6],
+        "answer": "A little felt brake under each spindle shoulder stopped the sagging, and candle wax on each wooden bearing quieted the squeak.",
+        "quotes": [
+          "A sliver of candle wax on each wooden bearing did more for the squeak than all that fuss with the plane.",
+          "The cat in the bakery door used to grow a second chin every time the roll sagged. My fix for The lane in a drum was a little felt brake under each spindle shoulder."
+        ]
+      }
+    ]
+  }
+]

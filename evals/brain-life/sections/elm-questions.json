@@ -1,0 +1,534 @@
+[
+  {
+    "title": "The relief map at Reedglass",
+    "asks": [
+      {
+        "q": "Which benches was I about to erase on “The relief map at Reedglass” by fixing what I took for bubbles?",
+        "answer": "I mistook the dents for trapped air in the plaster. Each thumbprint stood for a bench with a back.",
+        "ids": [2],
+        "quotes": [
+          "Nearly plastered over all the resting places along the climb on the Reedglass model. I took the dents for air bubbles. Vina caught me just in time. One thumbprint for each bench with a back, she says."
+        ]
+      },
+      {
+        "q": "For “The relief map at Reedglass”, where did we end up putting the model for the school group, and what got the grander spot instead?",
+        "answer": "The model went on the low stand in the coat room. The bird book kept the high stand in the gallery.",
+        "ids": [3],
+        "quotes": [
+          "We put my Reedglass relief on the low stand in the coat room for the school visit. From a chair the far bank was just within reach. The handsome high stand in the gallery can keep the bird book for now."
+        ]
+      },
+      {
+        "q": "I’m making a touch key for “The relief map at Reedglass”. How do I pick out the water where it hugs the trail and find a rest stop with back support?",
+        "answer": "The stream and the trail felt alike where they ran side by side. The little flat beads mark the water. Each thumbprint on the climb marks a bench with a back.",
+        "ids": [1, 2],
+        "quotes": [
+          "The cord for the stream feels exactly like the walking loop where they run together. I could follow the loop all the way round once we put the little flat beads along the water.",
+          "Nearly plastered over all the resting places along the climb on the Reedglass model. I took the dents for air bubbles. Vina caught me just in time. One thumbprint for each bench with a back, she says."
+        ]
+      },
+      {
+        "q": "I’m checking what we tried on “The relief map at Reedglass”. How far could Olin get by touch, and what was barely in reach sitting down?",
+        "answer": "With eyes shut, Olin could trace the whole walking loop once the stream had beads. On the low stand, someone seated could just reach the far bank.",
+        "ids": [1, 3],
+        "quotes": [
+          "Nela, I had another go at the Reedglass map with my eyes shut. The cord for the stream feels exactly like the walking loop where they run together. I could follow the loop all the way round once we put the little flat beads along the water. Olin",
+          "We put my Reedglass relief on the low stand in the coat room for the school visit. From a chair the far bank was just within reach."
+        ]
+      },
+      {
+        "q": "How many beads did we end up using for the water on “The relief map at Reedglass”?",
+        "answer": "I know the markers helped Olin follow the loop, but there’s no count of the beads we put along the stream.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "I owe someone bits of wood after that school display where the bird book got the fancy stand. Who do I need to find and what should I take?",
+        "answer": "I owe the porter his wooden wedges.",
+        "ids": [3],
+        "quotes": [
+          "We put my Reedglass relief on the low stand in the coat room for the school visit. From a chair the far bank was just within reach. The handsome high stand in the gallery can keep the bird book for now. I still owe the porter his wooden wedges."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Le biais de mon tablier",
+    "asks": [
+      {
+        "q": "Je reprends « Le biais de mon tablier ». On pliait quoi avant de passer aux ciseaux chez Sova ?",
+        "answer": "On s’exerçait à plier du papier en diagonale avant de tailler le biais.",
+        "ids": [1],
+        "quotes": [
+          "Sova avait étalé tous ses coupons sur la table du salon. On a passé le premier cours à plier du papier en diagonale, puis à tailler le biais de mon tablier dans le dos de la vieille chemise de Piro."
+        ]
+      },
+      {
+        "q": "En relisant « Le biais de mon tablier », je revois ces deux pointes au bas de la poche. Comment j’ai fait pour me débarrasser des plis à cet endroit ?",
+        "answer": "Chez Sova, on a tracé des arrondis au crayon avec une soucoupe. Le biais a pu épouser les coins d’un seul morceau et j’ai défait les plis.",
+        "ids": [2],
+        "quotes": [
+          "Ma première poche de tablier avait des oreilles aux deux coins du bas. Chez Sova on les a arrondis au crayon autour d’une soucoupe. Là, le biais a suivi la courbe d’un seul tenant et j’ai pu défaire mes affreux petits plis."
+        ]
+      },
+      {
+        "q": "J’aimerais montrer « Le biais de mon tablier » à Piro. Qu’est-ce que j’ai laissé intact de son vêtement, et quelle partie du mien a pris du bleu au trempage ?",
+        "answer": "Il reste les deux manches entières de la chemise de Piro. Sur mon tablier, le lacet blanc en coton du tour de cou a viré au bleu pâle. La toile écrue a gardé sa couleur.",
+        "ids": [1, 3],
+        "quotes": [
+          "On a passé le premier cours à plier du papier en diagonale, puis à tailler le biais de mon tablier dans le dos de la vieille chemise de Piro. Il reste deux manches entières.",
+          "Le biais rayé de mon tablier a dégorgé au premier trempage à froid. Le corps en toile écrue a gardé sa couleur, ouf. C’est le petit lacet de coton blanc du tour de cou qui est ressorti bleu pâle."
+        ]
+      },
+      {
+        "q": "Pour « Le biais de mon tablier », j’hésite à réutiliser la même bordure. Qu’est-ce qui a facilité la pose sur la poche et quel risque je cours pour le coton blanc ?",
+        "answer": "Arrondir les coins du bas avec une soucoupe a permis de poser le biais en continu, sans plis. Le biais rayé a déteint même à froid et coloré le lien blanc du cou en bleu pâle.",
+        "ids": [2, 3],
+        "quotes": [
+          "Ma première poche de tablier avait des oreilles aux deux coins du bas. Chez Sova on les a arrondis au crayon autour d’une soucoupe. Là, le biais a suivi la courbe d’un seul tenant et j’ai pu défaire mes affreux petits plis.",
+          "Le biais rayé de mon tablier a dégorgé au premier trempage à froid. Le corps en toile écrue a gardé sa couleur, ouf. C’est le petit lacet de coton blanc du tour de cou qui est ressorti bleu pâle."
+        ]
+      },
+      {
+        "q": "Pour « Le biais de mon tablier », ma soucoupe faisait quel diamètre déjà ?",
+        "answer": "Je sais comment on s’est servi de la soucoupe, mais son diamètre n’est indiqué nulle part.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "Je voudrais refaire la poche avec la même astuce de vaisselle. Quelle partie de la chemise de Piro avait servi pour le ruban et comment j’avais dessiné les coins ?",
+        "answer": "Le biais venait du dos de la vieille chemise de Piro. Pour arrondir les deux coins du bas de la poche, on avait suivi le bord d’une soucoupe au crayon.",
+        "ids": [1, 2],
+        "quotes": [
+          "On a passé le premier cours à plier du papier en diagonale, puis à tailler le biais de mon tablier dans le dos de la vieille chemise de Piro.",
+          "Ma première poche de tablier avait des oreilles aux deux coins du bas. Chez Sova on les a arrondis au crayon autour d’une soucoupe."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Ruels Bett unterm Dach",
+    "asks": [
+      {
+        "q": "Ich hab Piros Pappmodell zu „Ruels Bett unterm Dach“ noch vor Augen. Wo blieb es genau hängen?",
+        "answer": "Die obere Ecke von Piros Pappschablone für Papas altes Kopfteil blieb schon in der ersten Kehre am Geländer hängen.",
+        "ids": [1],
+        "quotes": [
+          "Piro hat einen Karton auf das Maß von Papas altem Kopfteil zugeschnitten. Schon an der ersten Kehre zum Dachzimmer blieb die obere Ecke am Geländer hängen."
+        ]
+      },
+      {
+        "q": "Das Mondmotiv bei „Ruels Bett unterm Dach“ fehlt mir. Wo ist es geblieben und wie sollte sein Ersatz oben zusammenhalten?",
+        "answer": "Das alte Kopfteil mit dem geschnitzten Mond bleibt in Piros Werkstatt. Er und Papa haben zwei schmale Platten gemacht, die sie oben mit einer Leiste verbinden wollten.",
+        "ids": [2],
+        "quotes": [
+          "Nela, das alte Kopfteil mit dem geschnitzten Mond bleibt bei mir in der Werkstatt. Papa und ich haben für sein Bett oben zwei schmale Platten gemacht, die wir erst im Dachzimmer mit einer Leiste verbinden. Damit kommen wir locker um die Kurve. Piro"
+        ]
+      },
+      {
+        "q": "Wie kam es bei „Ruels Bett unterm Dach“, dass wir wegen Papas Ohren plötzlich einen anderen Platz für die kleine Lampe brauchten?",
+        "answer": "Vom Fensterspalt zog es Papa über die Ohren. Wir drehten das Bett mit dem Kopfteil zur Flurwand. Dadurch war die Steckdose verdeckt und das Lämpchen mit dem kurzen Kabel kam auf die Kommode am Fenster.",
+        "ids": [3, 4],
+        "quotes": [
+          "Papa hat nach der ersten Nacht im Dachzimmer sein Kissen ans Fußende gelegt. Durch den Spalt am kleinen Fenster zieht es genau über seine Ohren. Jetzt steht das ganze Bett andersherum, mit dem neuen Kopfteil an der Wand zum Flur.",
+          "Als wir Ruels Bett gedreht haben, saß die Steckdose hinter dem Kopfteil. Tavi hat an der Flurseite ein Brettchen für den alten Wecker mit der Feder angebracht. Das Lämpchen mit dem kurzen Kabel steht jetzt auf der Kommode beim Fenster."
+        ]
+      },
+      {
+        "q": "Für „Ruels Bett unterm Dach“ wollte ich den Trick beim Transport erklären. Was verriet uns die Pappe über das alte Kopfteil und wie löste Piro das Problem?",
+        "answer": "Die Schablone in Originalgröße blieb schon an der ersten Kehre am Geländer hängen. Piro ließ das Kopfteil in der Werkstatt. Zwei schmale Platten passten um die Kurve und sollten erst oben mit einer Leiste verbunden werden.",
+        "ids": [1, 2],
+        "quotes": [
+          "Piro hat einen Karton auf das Maß von Papas altem Kopfteil zugeschnitten. Schon an der ersten Kehre zum Dachzimmer blieb die obere Ecke am Geländer hängen.",
+          "Nela, das alte Kopfteil mit dem geschnitzten Mond bleibt bei mir in der Werkstatt. Papa und ich haben für sein Bett oben zwei schmale Platten gemacht, die wir erst im Dachzimmer mit einer Leiste verbinden. Damit kommen wir locker um die Kurve. Piro"
+        ]
+      },
+      {
+        "q": "Ich möchte die Lösung aus „Ruels Bett unterm Dach“ nachbauen. Wie breit haben Papa und Piro die beiden Platten jeweils zugeschnitten?",
+        "answer": "Die beiden Platten werden nur als schmal beschrieben. Für keine der beiden ist eine Breite angegeben.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "Warum hat Papa sein Kissen ans andere Ende geschleppt, und wo finde ich seit dem Umräumen den Wecker zum Aufziehen?",
+        "answer": "Durch den Spalt am kleinen Fenster zog es Papa über die Ohren. Nach dem Drehen des Bettes hat Tavi auf der Flurseite ein Brettchen für den Wecker angebracht.",
+        "ids": [3, 4],
+        "quotes": [
+          "Papa hat nach der ersten Nacht im Dachzimmer sein Kissen ans Fußende gelegt. Durch den Spalt am kleinen Fenster zieht es genau über seine Ohren. Jetzt steht das ganze Bett andersherum, mit dem neuen Kopfteil an der Wand zum Flur.",
+          "Als wir Ruels Bett gedreht haben, saß die Steckdose hinter dem Kopfteil. Tavi hat an der Flurseite ein Brettchen für den alten Wecker mit der Feder angebracht."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Crossing to Brindlequay",
+    "asks": [
+      {
+        "q": "Why did we get a better bike booking coming home in “Crossing to Brindlequay” even though the tandem folded?",
+        "answer": "The morning boat booked it as two bikes even folded. The evening boat had a deck rack, so we paid for one long bike coming home.",
+        "ids": [1],
+        "quotes": [
+          "The crossing clerk at Wickfern rang back while I was out for bread. She’s put our tandem down as two bikes on the morning boat to Brindlequay, even with the frame folded. We paid for one long bike on the evening boat home because that one has a rack on deck."
+        ]
+      },
+      {
+        "q": "I wince at the bit in “Crossing to Brindlequay” where I kept someone waiting. Why was it so easy to try the wrong door, and what should I have looked for?",
+        "answer": "Both sheds had a green gate with the same chipped latch. Our room was above the shed next to the pressing shed, the one with a round vent.",
+        "ids": [3],
+        "quotes": [
+          "We followed a lovely smell of pears uphill from the Brindlequay ferry and got to the pressing shed just as the shutters went up. I stood there trying the key in a green gate while a woman with a wheelbarrow waited very politely behind me. Our room was over the shed next door, the one with the round vent. Same green gate, same chipped latch."
+        ]
+      },
+      {
+        "q": "For “Crossing to Brindlequay”, what did the tandem count as going out, and how did we keep the bags dry on that boat without paying more?",
+        "answer": "The folded tandem counted as two bikes. Tavi took the panniers off before it went below, so they travelled free in the cabin’s bread cage and escaped the water that reached the bottom spokes.",
+        "ids": [1, 2],
+        "quotes": [
+          "The crossing clerk at Wickfern rang back while I was out for bread. She’s put our tandem down as two bikes on the morning boat to Brindlequay, even with the frame folded.",
+          "Tavi had the good sense to take the panniers off before our tandem went down the hatch at Wickfern. They rode in the bread cage in the passenger cabin, free of charge. The little pool under the bikes at Brindlequay came right up to the bottom spokes."
+        ]
+      },
+      {
+        "q": "On “Crossing to Brindlequay”, how could I spot the right shed for our packed breakfast, and which bit on the landing wasn’t meant for us?",
+        "answer": "Look for the shed with the round vent next to the pressing shed. Vela left bread and cheese on our landing. The jar beside them was for the milk round.",
+        "ids": [3, 4],
+        "quotes": [
+          "We followed a lovely smell of pears uphill from the Brindlequay ferry and got to the pressing shed just as the shutters went up. I stood there trying the key in a green gate while a woman with a wheelbarrow waited very politely behind me. Our room was over the shed next door, the one with the round vent. Same green gate, same chipped latch.",
+          "Nela and Tavi, you’ll miss breakfast here above the sheds if you set off for the salt pools at first light. I’ve wrapped a loaf and two slices of hard cheese in a tea towel on your landing. The jar beside it is for the milk round. Sleep well, Vela"
+        ]
+      },
+      {
+        "q": "I’m adding up “Crossing to Brindlequay”. How much did we pay for the bike coming home?",
+        "answer": "The return booking was for one long bike. The price charged for that bike isn’t recorded.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "I remember water around the spokes after we took the tandem on a boat. Who unhooked the bags and where did they travel instead?",
+        "answer": "Tavi took the panniers off before the bike went down the hatch. They travelled in the bread cage in the passenger cabin.",
+        "ids": [2],
+        "quotes": [
+          "Tavi had the good sense to take the panniers off before our tandem went down the hatch at Wickfern. They rode in the bread cage in the passenger cabin, free of charge. The little pool under the bikes at Brindlequay came right up to the bottom spokes."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "La lucarne de la cuisine",
+    "asks": [
+      {
+        "q": "Dans « La lucarne de la cuisine », qu’est-ce qui m’a fait innocenter le thym ?",
+        "answer": "Sa soucoupe était sèche alors que j’avais senti un filet d’eau sous le cadre, dans le coin côté cour.",
+        "ids": [1],
+        "quotes": [
+          "Après l’averse de mardi j’ai retrouvé la farine mouillée sous la lucarne de la cuisine. J’avais beau accuser le pot de thym, sa soucoupe était sèche. En passant le doigt sous le cadre, j’ai senti un filet d’eau au coin qui donne sur la cour."
+        ]
+      },
+      {
+        "q": "Je crois que le menuisier m’a fait une fleur pour « La lucarne de la cuisine ». De quel outil improbable s’est-il servi et qu’est-ce qu’il a mis sur la facture ?",
+        "answer": "Il s’est servi d’une épingle à chapeau pour retirer le mastic. Il a facturé uniquement la porte du palier.",
+        "ids": [3],
+        "quotes": [
+          "Le menuisier de passage pour la porte du palier a jeté un œil à notre lucarne de cuisine. Il a sorti de la rigole un petit boudin de mastic tout dur avec une épingle à chapeau. Il nous a compté la porte seule sur sa note."
+        ]
+      },
+      {
+        "q": "Pour « La lucarne de la cuisine », qu’est-ce que notre fausse pluie a permis d’écarter et qu’a délogé le menuisier à l’endroit suspect ?",
+        "answer": "Arroser la vitre ne faisait rien. En versant de l’eau dans la rigole du bas, Tavi a trempé le torchon placé sous le cadre. C’est de cette rigole que le menuisier a sorti un morceau de mastic durci.",
+        "ids": [2, 3],
+        "quotes": [
+          "On a refait la pluie sur la lucarne de la cuisine avec la cruche à lait. Pas une goutte dedans quand Tavi arrosait le carreau. Dès qu’il a versé un peu d’eau dans la rigole du bas, le torchon coincé sous le cadre a bu la tasse.",
+          "Le menuisier de passage pour la porte du palier a jeté un œil à notre lucarne de cuisine. Il a sorti de la rigole un petit boudin de mastic tout dur avec une épingle à chapeau."
+        ]
+      },
+      {
+        "q": "Pour « La lucarne de la cuisine », de quel côté du cadre ai-je senti l’eau mardi, et pourquoi Tavi veut-il encore attendre avant de remettre la farine malgré le test au papier ?",
+        "answer": "J’ai senti un filet d’eau au coin du cadre côté cour. Le papier de soie est resté plat malgré deux averses nocturnes après le débouchage, mais Tavi veut encore voir ce qui se passe quand la pluie s’accompagne de vent.",
+        "ids": [1, 4],
+        "quotes": [
+          "Après l’averse de mardi j’ai retrouvé la farine mouillée sous la lucarne de la cuisine. J’avais beau accuser le pot de thym, sa soucoupe était sèche. En passant le doigt sous le cadre, j’ai senti un filet d’eau au coin qui donne sur la cour.",
+          "Après le débouchage de la rigole, j’avais laissé deux feuilles de papier de soie sous la lucarne de la cuisine. Elles n’ont pas gondolé malgré les deux averses de la nuit. Tavi attend encore une vraie pluie avec du vent avant d’y remettre les sacs de farine."
+        ]
+      },
+      {
+        "q": "J’ai égaré la note pour « La lucarne de la cuisine ». Combien nous a coûté la porte ce jour-là ?",
+        "answer": "On sait que seule la porte du palier figurait sur la note. Le montant facturé pour cette porte manque.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "Je voudrais aérer au-dessus du coin où je range la farine sans avoir à grimper. Quelle longueur de tige me permet d’attraper la poignée et où l’ai-je suspendue ?",
+        "answer": "La tige à crochet de quatre pieds atteint la poignée depuis le sol. Elle est sur la patère du tablier derrière la porte.",
+        "ids": [5],
+        "quotes": [
+          "Pour la lucarne de la cuisine on s’est enfin offert une tige avec un crochet. La courte ne touchait la poignée que depuis le marchepied. Celle de quatre pieds va bien du sol, même pour moi. Elle pend à la patère du tablier derrière la porte."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Las tortitas de ciruela de Sova",
+    "asks": [
+      {
+        "q": "Para «Las tortitas de ciruela de Sova», ¿a cuántos mililitros equivale la medida de harina de mi tía?",
+        "answer": "Mi tía y su hermana usaban la taza del pez, que ahora está sin asa. Llena hasta el borde tiene una capacidad de 180 mililitros.",
+        "ids": [1],
+        "quotes": [
+          "Nela, cuando mi hermana y yo hacíamos las tortitas de ciruela medíamos la harina con la taza del pez, la que ya no tiene asa. Ayer la llené de agua y la vacié en la jarra de medir. Son ciento ochenta mililitros hasta el borde. Un beso de tu tía Sova."
+        ]
+      },
+      {
+        "q": "Si quiero repetir «Las tortitas de ciruela de Sova» como le gustan a Emi, ¿qué sartén elijo y cómo debería quedar la fruta?",
+        "answer": "Emi prefirió la de la sartén de barro. Estaba blandita y la piel de la ciruela casi se había deshecho, aunque las dos llevaban la misma masa.",
+        "ids": [4],
+        "quotes": [
+          "Me llevé una tortita de ciruela de cada sartén a la mesa de la cocina. Tavi eligió la de hierro por el bordecito tostado. A Emi le gustó más la de la sartén de barro, blanda y con la piel de la fruta casi deshecha. Las dos llevaban la misma masa."
+        ]
+      },
+      {
+        "q": "A mí «Las tortitas de ciruela de Sova» me quedan aguadas. Entre los huevos y el jugo de la fruta, ¿qué dos cambios me ayudarían a que se haga bien el centro?",
+        "answer": "Hay que usar un huevo entero y solo la yema del segundo. Para que las ciruelas no suelten tanto jugo, me funcionó cortarlas en el último momento y echar el azúcar ya en el plato.",
+        "ids": [2, 3],
+        "quotes": [
+          "Por fin vi a mi tía Sova batir los dos huevos de sus tortitas de ciruela. Uno va entero y del segundo solo cae la yema en el cuenco. La otra clara se la guarda para pintar los panecillos. Así se explica que mi masa fuera casi líquida.",
+          "Partí las ciruelas de las tortitas en gajos y las dejé con azúcar mientras buscaba la sartén. En diez minutos habían soltado un río. Para la segunda tanda las corté al final y puse el azúcar ya en el plato. Esta vez la masa cuajó hasta el centro."
+        ]
+      },
+      {
+        "q": "Quiero llevarle a Tavi «Las tortitas de ciruela de Sova» con el borde que le gustó y sin que se peguen de camino. ¿Cómo las cocino y cómo las coloco para el viaje?",
+        "answer": "Usa la sartén de hierro para que el borde quede tostado como le gustó a Tavi. Ponlas de canto en la lata de galletas. Así las seis llegaron enteras, mientras que en el plato se pegaron tres.",
+        "ids": [4, 5],
+        "quotes": [
+          "Me llevé una tortita de ciruela de cada sartén a la mesa de la cocina. Tavi eligió la de hierro por el bordecito tostado.",
+          "Para la fiesta de Ruel salimos de casa con doce tortitas de ciruela. Las seis que puse de canto en la lata de galletas llegaron enteras. De las que apilé en el plato se pegaron tres por la fruta."
+        ]
+      },
+      {
+        "q": "Para pesar la harina de «Las tortitas de ciruela de Sova», ¿cuántos gramos de harina le cabían a mi tía en la taza del pez llena hasta arriba?",
+        "answer": "La prueba con agua da el volumen de la taza. Falta el peso en gramos de la harina que contenía al llenarla hasta el borde.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "De las que llevé a la fiesta de Ruel, ¿cuántas se habían pegado por la fruta y cómo se las ingenió Sova para servirlas?",
+        "answer": "Se pegaron tres de las que había apilado en el plato. Sova las sirvió en una copa con nata.",
+        "ids": [5],
+        "quotes": [
+          "Para la fiesta de Ruel salimos de casa con doce tortitas de ciruela. Las seis que puse de canto en la lata de galletas llegaron enteras. De las que apilé en el plato se pegaron tres por la fruta. Sova las sirvió en una copa con nata y nadie dijo ni pío."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Wind music at the ropeyard",
+    "asks": [
+      {
+        "q": "Which way did I need the yarn to be pointing to hear the high pair in “Wind music at the ropeyard”?",
+        "answer": "Both scraps on the short poles by the gate had to point straight at the weighing shed. Wind off the canal moved the wool for twenty minutes without a whistle.",
+        "ids": [2],
+        "quotes": [
+          "For my ropeyard sound diary I tied scraps of wool to the two short poles by the gate. Their high double whistle only came out when both scraps pointed straight at the weighing shed. A breeze off the canal gave me twenty minutes of wool dancing in silence."
+        ]
+      },
+      {
+        "q": "Listening back to “Wind music at the ropeyard”, did I ever pin down that regular knock? How did I get a clean take with traffic still going past?",
+        "answer": "My coat toggle kept hitting the recorder stand. Olin lent me his knit jacket, and the next take was clean even with a cart passing on the far side.",
+        "ids": [3],
+        "quotes": [
+          "That clunk every few seconds on my first ropeyard take turns out to be my own coat toggle knocking the recorder stand. Olin lent me his knit jacket and the next take is clean, even though a cart went along the far side of the yard halfway through."
+        ]
+      },
+      {
+        "q": "I’d like to recreate the bass sound in “Wind music at the ropeyard”. What did we do to the poles to get it, and how did Vina get it to reach me at the very back?",
+        "answer": "We covered every hole in the hollow drying poles with a glove except the widest. In the hall the low note disappeared beyond row two until Vina put a small speaker on the old ticket desk.",
+        "ids": [1, 6],
+        "quotes": [
+          "It’s the wind in the hollow ends of the drying poles. We got a beautiful low note by laying a glove over every hole but the widest.",
+          "We tried the ropeyard piece from the back of the puppet hall. The low pole note was lovely up front and absent beyond the second row. Vina put a little box speaker on the old ticket desk for the second run and I heard it from the last bench."
+        ]
+      },
+      {
+        "q": "I’m checking the credits for “Wind music at the ropeyard”. How did I wear the mics at dusk, and whose footsteps did I splice in near the gate?",
+        "answer": "I wore one tiny microphone on each ear at dusk. The steps are my own, taken from the walk before supper when the gravel was dry. The join is under the long gull cry.",
+        "ids": [4, 5],
+        "quotes": [
+          "Vina got me a pair of tiny microphones for a week from the puppet hall. I wore one on each ear for a slow circuit of the ropeyard at dusk.",
+          "I cut the ropeyard walk down to the length of the puppet hall interval. There’s one join, under the long gull cry. The feet you hear coming back from the gate are still mine, just from the walk before supper when the gravel was dry."
+        ]
+      },
+      {
+        "q": "What wind speed did I record for the double whistle in “Wind music at the ropeyard”?",
+        "answer": "I recorded which way the wool pointed when the whistle sounded, but there’s no wind speed for that moment.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "I can hear something like a muddy boot being pulled free on that walk I recorded with gear from the puppet hall. What was I actually hearing, and who got me the gear?",
+        "answer": "It was the sound of my own swallow. Vina got me the two tiny microphones on loan from the puppet hall.",
+        "ids": [4],
+        "quotes": [
+          "Vina got me a pair of tiny microphones for a week from the puppet hall. I wore one on each ear for a slow circuit of the ropeyard at dusk. My usual single microphone stayed on the flour bin to catch the same wind from one spot. I can hear myself swallow on the walk, a sound like a boot coming out of mud."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Saatgut vom Dach am Fadenhof",
+    "asks": [
+      {
+        "q": "Wie viele helle Kerne hab ich pro Tüte für „Saatgut vom Dach am Fadenhof“ abgegeben?",
+        "answer": "In jede Papiertüte kamen fünf helle Bohnen.",
+        "ids": [5],
+        "quotes": [
+          "Beim Tauschnachmittag am Fadenhof gingen die hellen Bohnen in kleinen Papiertüten zu je fünf Stück weg."
+        ]
+      },
+      {
+        "q": "Für die letzte Tüte helle Bohnen bei „Saatgut vom Dach am Fadenhof“ gab’s was Grünes. Was hab ich bekommen und warum musste das rein?",
+        "answer": "Die Nachbarin mit dem Lastenrad gab mir einen Topf krause Petersilie. Auf dem Dach war es für die zarten Stiele zu windig, deshalb steht der Topf jetzt neben dem Thymian in der Küche.",
+        "ids": [7],
+        "quotes": [
+          "Für die letzte Tüte heller Bohnen vom Fadenhof bekam ich von der Nachbarin mit dem Lastenrad einen Topf krause Petersilie. Auf dem Dach war der Wind zu stark für die zarten Stiele. Jetzt steht der Topf in unserer Küche neben dem Thymian unter der Dachluke."
+        ]
+      },
+      {
+        "q": "Ich sortiere „Saatgut vom Dach am Fadenhof“. Wo auf dem Dach wuchsen die Bohnen aus der Dose mit dem blauen Deckel, und wohin hat Piro sie umgefüllt?",
+        "answer": "Die hellen Kerne aus der Dose mit dem blauen Deckel stammten aus den kurzen Hülsen am Schornstein. Weil die Dose auf einer Seite nicht mehr schloss, füllte Piro die Bohnen in ein Schraubglas um. Es stand unten bei der leeren Waage.",
+        "ids": [1, 2],
+        "quotes": [
+          "Ich habe die Bohnen vom Dach am Fadenhof endlich ausgepult. In der Dose mit dem blauen Deckel liegen die hellen Kerne aus den kurzen Hülsen am Schornstein.",
+          "Nela, die Dose mit dem blauen Deckel aus eurer Dachernte schließt an einer Seite nicht mehr. Ich habe die hellen Bohnen deshalb in ein Schraubglas umgefüllt und den Deckel daruntergelegt. Das Glas steht unten bei der leeren Waage. Piro"
+        ]
+      },
+      {
+        "q": "Ich rechne bei „Saatgut vom Dach am Fadenhof“ die Keimquoten nach. Wie hoch waren sie je Sorte am siebten und am zehnten Tag, vor und nach dem Umzug?",
+        "answer": "Von je zehn Bohnen keimten in der ersten Woche acht helle und drei gesprenkelte. Nach dem Umzug ins warme Bad lagen die hellen an Tag zehn weiter bei 80 Prozent, die gesprenkelten nun bei 60 statt 30 Prozent.",
+        "ids": [3, 4],
+        "quotes": [
+          "Für die Tauschbörse am Fadenhof habe ich zehn helle und zehn gesprenkelte Bohnen auf feuchtes Löschpapier gelegt. Nach einer Woche schauten bei acht hellen und erst bei dreien von den gesprenkelten weiße Spitzen heraus. Das Fensterbrett war nachts sehr kalt.",
+          "Das Löschpapier mit den Bohnen vom Fadenhof ist nach der ersten Woche ins warme Bad umgezogen. Heute am zehnten Tag hatte ich sechs gesprenkelte Kerne mit Wurzeln, doppelt so viele wie vor dem Umzug. Bei den hellen blieb es bei acht, die letzten beiden rochen inzwischen sauer."
+        ]
+      },
+      {
+        "q": "Wie viel Grad hatte ich nachts am Fensterbrett beim Versuch für „Saatgut vom Dach am Fadenhof“?",
+        "answer": "Es war nachts sehr kalt auf dem Fensterbrett. Eine gemessene Temperatur in Grad ist nicht angegeben.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "Ich weiß noch, dass wir die Tüten mit den roten Klammern nach dem Versuch im Bad extra erklärt haben. Was war da drin, und wie viele sind wohin gegangen?",
+        "answer": "Es waren gesprenkelte Bohnen vom Dach. Zwei Tüten gingen an den Kinderhof und eine nahmen wir wieder mit heim.",
+        "ids": [6],
+        "quotes": [
+          "Emi wollte die gesprenkelten Bohnen vom Dach auch auf den Tauschtisch stellen. Wir haben die Tüten mit ihren roten Wäscheklammern zugemacht und allen vom zweiten Anlauf im warmen Bad erzählt. Zwei Tüten gingen an den Kinderhof, eine ging wieder mit nach Hause."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Le petit théâtre des grèves",
+    "asks": [
+      {
+        "q": "Je prépare le générique de « Le petit théâtre des grèves ». D’après Papa, à qui dois-je les mots et à qui le dessin de la mer ?",
+        "answer": "Le texte était du voisin du dessous, celui qui faisait sécher ses chaussettes sur le poêle. C’est tante Sova, la sœur de Papa, qui avait dessiné les vagues.",
+        "ids": [2],
+        "quotes": [
+          "Nela, pour ton histoire du Petit théâtre des grèves, c’est ma sœur Sova qui avait dessiné les vagues. Le texte venait de notre voisin du dessous, celui qui faisait sécher ses chaussettes sur le poêle. J’avais le droit de faire le vent avec un vieux soufflet. Papa"
+        ]
+      },
+      {
+        "q": "Je remonte « Le petit théâtre des grèves ». Comment je fais monter la marée, et qu’est-ce qu’Emi actionnait à la place ?",
+        "answer": "Il faut tirer le fil de lin derrière le cadre pour que la mer recouvre le sable. Le cordon bleu sur le côté ne soulève que les deux mouettes.",
+        "ids": [4],
+        "quotes": [
+          "J’ai fini par comprendre le truc de la plage du Petit théâtre des grèves. On tire un fil de lin derrière le cadre et la mer recouvre le sable. Le joli cordon bleu sur le côté soulève juste les deux mouettes. Emi avait tiré dessus de toutes ses forces pour faire monter l’eau."
+        ]
+      },
+      {
+        "q": "Je croyais qu’on avait coupé la chanson pour raccourcir « Le petit théâtre des grèves ». Qu’est-ce qu’on a enlevé, et pourquoi le chien n’a pas chanté le soir venu ?",
+        "answer": "Au filage, Emi a supprimé le deuxième passage du crabe et gagné presque deux minutes en gardant la chanson. Le soir même du spectacle, Emi a éclaté de rire quand le chien a ouvert la gueule. Toute la chanson a sauté et Papa a improvisé du vent au soufflet.",
+        "ids": [7, 9],
+        "quotes": [
+          "Au premier filage du Petit théâtre des grèves dans la salle à manger, le naufrage durait à lui seul six minutes. Emi a coupé la deuxième traversée du crabe. On a gagné presque deux minutes sans toucher au petit air que chante le chien.",
+          "Au moment du naufrage du théâtre des grèves ce soir, le chien a ouvert la gueule et Emi a eu un tel fou rire que la chanson entière est passée à la trappe. Mon père a improvisé un coup de vent au soufflet. Sova a applaudi debout depuis le bout de la table."
+        ]
+      },
+      {
+        "q": "Je cherche une image du nuage dans « Le petit théâtre des grèves ». Quel défaut restait visible à contre-jour après la réparation, et qu’a surtout capté Tavi au salut ?",
+        "answer": "Le trou brun restait visible avec la lampe juste derrière, malgré la rondelle de papier au dos. La seule photo, prise par Tavi au salut, montre surtout les mains de Piro qui retiennent le nuage.",
+        "ids": [5, 10],
+        "quotes": [
+          "Piro a remplacé le fil de fer rouillé qui tenait le grand nuage du théâtre des grèves par une boucle faite avec une chute de laiton. J’ai collé au dos une rondelle de papier mince. On voit toujours le trou brun quand la lampe est juste derrière.",
+          "Il n’existe de la soirée en famille qu’une photo prise par Tavi au salut. On y voit surtout les mains de Piro qui retiennent le nuage."
+        ]
+      },
+      {
+        "q": "Je complète le générique de « Le petit théâtre des grèves ». Quel était le nom de famille du voisin qui avait écrit le texte ?",
+        "answer": "Papa décrit le voisin du dessous qui faisait sécher ses chaussettes sur le poêle, sans donner son nom de famille.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "À travers la silhouette du chien, je distinguais une autre queue. Quel animal Sova avait-elle caché et quel rapport avec les bottes ?",
+        "answer": "Sova avait recouvert un renard. Elle trouvait qu’un renard en bottes ferait rire au moment du naufrage.",
+        "ids": [3],
+        "quotes": [
+          "En posant les silhouettes du Petit théâtre des grèves contre la vitre, on voit très bien la queue d’un renard sous la peinture du chien. Sova se rappelle avoir fait la retouche à cause des bottes. Elle trouvait qu’un renard en bottes allait faire rire pendant le naufrage."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The toy cart on Millwheel Row",
+    "asks": [
+      {
+        "q": "On “The toy cart on Millwheel Row”, can I lend two siblings a toy each and still let them have books on one card?",
+        "answer": "Each child can take one toy, so two between them. The family can still borrow two books on that card.",
+        "ids": [6],
+        "quotes": [
+          "We settled it at the desk. One Millwheel toy per child, even for siblings sharing a library card. A first name in pencil beside each loan will do. The family can still take two books on the same card."
+        ]
+      },
+      {
+        "q": "In “The toy cart on Millwheel Row”, why did that family drop the fishing game off a day early, and where was I meant to look for the missing piece?",
+        "answer": "They had a train to catch. The porter found a small green fish in an umbrella and said it would be put in the till.",
+        "ids": [11],
+        "quotes": [
+          "Nela, I took one of the Millwheel fishing games through the side door here at the branch on Friday, a day before it was due. That family had a train to catch. A small green fish fell out of my umbrella on the way home after you came by for the game on Saturday. I’ll pop it in the till. Your friendly porter"
+        ]
+      },
+      {
+        "q": "I’m piecing together the boat’s story in “The toy cart on Millwheel Row”. What did we take instead the first time and how did I check Vina’s repair before lending it?",
+        "answer": "We took the painted harbour houses because the boat’s keel was split. Vina replaced it with pear wood. On the third Saturday I floated the boat in the washhouse trough and it stayed upright with the sail up.",
+        "ids": [5, 13],
+        "quotes": [
+          "Vina found a split down the wooden keel of the sailing boat while we were packing for the first Millwheel toy round. The sail was fine. We left the hull and sail together in the branch mending cupboard and took the box of painted harbour houses in its place.",
+          "On our third Millwheel Saturday the sailing boat was back from the mending cupboard and I finally got to float it in the washhouse trough. Vina had replaced the split keel with a strip of pear wood. It stayed upright with the sail up and by lunchtime it was out on loan along with the fishing game."
+        ]
+      },
+      {
+        "q": "I remember my niece drawing seven puffs for “The toy cart on Millwheel Row”. Where had the stray piece turned up, and how did her dad keep the set together next time?",
+        "answer": "The seventh chimney was caught in a fold of the awning. Piro sewed a bag for the loose chimneys into the harbour box lid. Emi drew seven plumes on it so we could count the pieces back in.",
+        "ids": [9, 10],
+        "quotes": [
+          "The painted houses came back to the Millwheel barrow before we’d even packed up on the first Saturday. The chimneys lift out, which came as a shock to all of us. I counted six in the child’s palm and found the seventh caught in the fold of the awning.",
+          "For the second trip down Millwheel Row my brother Piro sewed a cotton bag for the seven loose chimneys. His daughter Emi drew a house with seven plumes of smoke on the front to help us count them back in. Her dad stitched the bag right into the lid of the harbour box."
+        ]
+      },
+      {
+        "q": "I’m trying to remember that early return in “The toy cart on Millwheel Row”. Where was the family with the fishing game going by train?",
+        "answer": "The early return was because they had a train to catch. The destination of their trip isn’t recorded.",
+        "ids": [],
+        "quotes": []
+      },
+      {
+        "q": "After our three trial Saturdays with the library toys, how often could I count on help through autumn, and why couldn’t we keep borrowing the barrow?",
+        "answer": "The washhouse circle could help on the first Saturday of each month through autumn. Olin needed the laundry barrow every Saturday, so the library was pricing wide wheels for its own cart.",
+        "ids": [14],
+        "quotes": [
+          "The washhouse circle met after the third Millwheel round. We can lend a pair of hands on the first Saturday of each month through autumn. Olin needs the laundry barrow every Saturday from now on, so the library is pricing a set of wide wheels for its own cart."
+        ]
+      }
+    ]
+  }
+]

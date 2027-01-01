@@ -70,6 +70,34 @@ export function boundedConversationUserMessages(userMessages: readonly string[])
   return { userMessages: excerpts.reverse(), truncated };
 }
 
+function indexedConversation(deps: EvidenceDeps, sessionId: string) {
+  return deps.readDb
+    .prepare<[string, string, string], { id: string; content: string | null }>(
+      "SELECT id, content FROM documents WHERE provider_id = ? AND source_id = ? AND external_id = ?",
+    )
+    .get(OMNESIS_CHAT_PROVIDER_ID, OMNESIS_CHAT_SOURCE_ID, sessionId);
+}
+
+/** Drain a previous edit before deciding that there is nothing to update.
+ * Never create a copy for an unindexed thread just to remove text from it.
+ * The debouncer catches errors, so await the write and verify the content. */
+export async function refreshAfterRedaction(
+  deps: EvidenceDeps & { upserter: ConversationUpserter },
+  record: ConversationRecord,
+): Promise<void> {
+  const { id } = record;
+  await deps.upserter.flush(id);
+  const prior = indexedConversation(deps, id);
+  if (!prior) return;
+  const expected = buildDocumentInput(record).content;
+  if (prior.content === expected) return;
+  deps.upserter.enqueue(id, () => deps.loadConversation(id));
+  await deps.upserter.flush(id);
+  const updated = indexedConversation(deps, id);
+  if (updated && updated.content !== expected)
+    throw new Error("The conversation index has not applied this edit");
+}
+
 /** Caller must first persist the live session. A missing/stale/suppressed
  * document refuses memory preparation instead of inventing an evidence id. */
 export async function ensureConversationMemoryEvidence(
@@ -80,11 +108,7 @@ export async function ensureConversationMemoryEvidence(
   await deps.upserter.flush(sessionId);
   const record = await deps.loadConversation(sessionId);
   if (!record) return null;
-  const row = deps.readDb
-    .prepare<[string, string, string], { id: string; content: string | null }>(
-      "SELECT id, content FROM documents WHERE provider_id = ? AND source_id = ? AND external_id = ?",
-    )
-    .get(OMNESIS_CHAT_PROVIDER_ID, OMNESIS_CHAT_SOURCE_ID, sessionId);
+  const row = indexedConversation(deps, sessionId);
   // The debouncer logs failures; never mistake an old document for a successful
   // synchronous flush. Quote checks still run again when an annotation writes.
   if (!row || row.content !== buildDocumentInput(record).content) return null;

@@ -3,6 +3,13 @@
 
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import {
+  convertToolsToCodexDynamicTools,
+  convertToolsToResponses,
+  toolInputJsonSchema,
+} from "@omnesis/agent";
+import { convertToolsToMcp } from "@omnesis/agent/src/claude-code-backend.js";
+import { convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { createLogger } from "@omnesis/core";
 import { outcomeProposal, prepareOutcomeRecordContext } from "../record-check/outcome-context.js";
 import { captureOutcomeWriteFence } from "../storage/outcome-write-fence.js";
@@ -16,12 +23,17 @@ import { createOpenLoop, getOpenLoop } from "../storage/open-loops.js";
 import { createDecisionPayloadTables } from "../decision-payload.js";
 import { resolveBrainSettings } from "../config.js";
 import { withGrantedMutationsOnly } from "../runtime/runtime.js";
+import { createLabTable } from "../../lab/store.js";
 import { makeOutcomeAssessment, persistOutcomeAssessment } from "./outcome-assessment.js";
 import { checkKnowledgeOutcome } from "./outcome-check.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
 import { buildKnowledgeTools } from "./tools.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { withKnowledgeSourceReadReceipts } from "./source-read-receipts.js";
 import { WIKI_AUTHORING_GUIDANCE } from "./wiki-authoring.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
 import { KnowledgeEngine } from "./engine.js";
+import { SOURCE_READ_PROGRESS_CHARS } from "./engine-frontier.js";
 import { KnowledgeService } from "./service.js";
 import { createKnowledgeTables, getKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
@@ -136,6 +148,46 @@ it("describes canonical operations and fresh reads before a terminal maintenance
   );
   expect(save.description).toContain("Every nonblank synthesis text span must be covered by tags");
 });
+
+it.each(["knowledge_save", "knowledge_edit"])(
+  "keeps %s compact and explains its own revisions even when offered alone",
+  (name) => {
+    const handle = buildKnowledgeTools(service, { runId: "run" }).find((t) => t.name === name)!;
+    const schema = toolInputJsonSchema(handle.schema);
+    const definition = convertToolsToOpenAI([handle])[0]!;
+    // A default definition is sent on every turn that offers the operation.
+    expect(Buffer.byteLength(JSON.stringify(definition))).toBeLessThanOrEqual(12 * 1024);
+    expect(definition.function.parameters).toEqual(schema);
+    expect(convertToolsToCodexDynamicTools([handle])[0]!.inputSchema).toEqual(schema);
+    expect(convertToolsToMcp([handle])[0]!.inputSchema).toEqual(schema);
+    expect(convertToolsToResponses([handle])[0]!.parameters).toEqual(schema);
+    const node = schema.properties!.node!;
+    const fields = node.properties!;
+    expect(node.additionalProperties).toBe(false);
+    expect(fields.inputVersions?.description).toContain("knowledge_reference({ref:[");
+    expect(fields.inputVersions?.description).toContain("fetch_many grants no dependency receipt");
+    expect(schema.properties!.inputFingerprint?.description).toContain("editing:true");
+    expect(fields.expectedRevision).toMatchObject({ type: "integer", minimum: 0 });
+    if (name === "knowledge_save") {
+      expect(node.required).toEqual(["id", "kind", "title", "markdown", "expectedRevision"]);
+      expect(fields.expectedRevision?.description).toContain("0 for creation");
+      return;
+    }
+    expect(node.required).toEqual(["id", "edits"]);
+    expect(fields.expectedRevision?.description).toContain("latest complete editing read");
+    expect(fields.expectedRevision?.description).not.toContain("creation");
+    const edits = fields.edits!;
+    expect(edits.description).toContain("heading, after and before");
+    expect(edits.maxItems).toBe(64);
+    expect(edits.items!.anyOf!.map((op) => [op.properties!.op!.enum![0], op.required])).toEqual([
+      ["replace_claim", ["op", "claimId", "markdown"]],
+      ["replace_section", ["op", "heading", "markdown"]],
+      ["insert_section", ["op", "markdown"]],
+      ["delete_section", ["op", "heading"]],
+      ["replace_text", ["op", "old", "new"]],
+    ]);
+  },
+);
 
 it("exposes only owner-specific saves within narrowed artifact grants, without wiki/root mutation", () => {
   const scoped = buildKnowledgeTools(service, { runId: "run", scopedOwnersOnly: true });
@@ -264,9 +316,14 @@ it("rejects missing and blank maintenance fingerprints before consulting the eng
   expect(saveNode).not.toHaveBeenCalled();
 });
 
-it.each([false, true])(
-  "requires observed creation context and permits independent repairs (parallel=%s)",
-  async (parallel) => {
+it.each([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+])(
+  "requires observed creation context and permits independent repairs (parallel=%s, inventory=%s)",
+  async (parallel, inventory) => {
     createKnowledgeWorkTables(db);
     db.exec(
       "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','run','fingerprint','routine','running',1,1)",
@@ -323,8 +380,9 @@ it.each([false, true])(
     });
     await maintenanceTools
       .find((t) => t.name === "knowledge_list")!
-      .invoke({ kind: "wiki" }, context);
-    await maintenanceTools.find((t) => t.name === "knowledge_candidates")!.invoke({}, context);
+      .invoke({ kind: "wiki", mode: inventory ? "inventory" : "directory" }, context);
+    if (!inventory)
+      await maintenanceTools.find((t) => t.name === "knowledge_candidates")!.invoke({}, context);
     expect(await maintenanceSave.invoke(args, context)).toMatchObject({
       kind: "structured",
     });
@@ -411,6 +469,79 @@ it("returns terminal frontier for abandoned maintenance while refusing page muta
   });
 });
 
+it("logs only a source judgement and count without changing discovery authority", async () => {
+  createKnowledgeWorkTables(db);
+  db.exec(
+    "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','run','fingerprint','routine','running',1,1)",
+  );
+  const log = createLogger("knowledge-source-review-test");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  const info = vi.spyOn(log, "info").mockImplementation(() => {});
+  vi.spyOn(service.deps.log, "child").mockReturnValue(log);
+  const complete = buildKnowledgeTools(service, { runId: "run", batchId: "batch", engine }).find(
+    (tool) => tool.name === "knowledge_discovery_complete",
+  )!;
+  const args = {
+    id: "source:evidence",
+    inputFingerprint: "private-token",
+    targets: ["private-page"],
+  };
+  expect(await complete.invoke({ ...args, review: "private-note" }, context)).toMatchObject({
+    kind: "error",
+    code: "invalid_arguments",
+  });
+  // A label cannot complete a source the engine never offered.
+  expect(await complete.invoke({ ...args, review: "use" }, context)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+  expect(info).not.toHaveBeenCalled();
+  const settle = vi.spyOn(engine, "completeSource").mockResolvedValue(undefined);
+  for (const review of ["use", "unchanged", "wait", "unrelated", undefined]) {
+    const response = await complete.invoke(review ? { ...args, review } : args, context);
+    expect(response).toEqual({
+      kind: "structured",
+      resultType: "knowledge_discovery_complete",
+      data: {
+        id: args.id,
+        settled: true,
+        reviewedPhases: ["interpretation", "organization"],
+        targetsRequested: 1,
+      },
+    });
+    expect(settle).toHaveBeenLastCalledWith(
+      "batch",
+      "run",
+      args.id,
+      args.inputFingerprint,
+      false,
+      undefined,
+      args.targets,
+      undefined,
+    );
+    expect(info).toHaveBeenLastCalledWith(`Source review label=${review ?? "omitted"} targets=1`);
+  }
+  expect(settle).toHaveBeenCalledTimes(5);
+  expect(info).toHaveBeenCalledTimes(5);
+  settle.mockResolvedValueOnce("reroute");
+  expect(await complete.invoke(args, context)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+  expect(info).toHaveBeenCalledTimes(5);
+  expect(await complete.invoke({ ...args, phases: [] }, context)).toMatchObject({
+    data: { settled: true, reviewedPhases: [] },
+  });
+});
+
 it("bounds decorated frontier responses without acknowledging omitted temporal casualties", async () => {
   createKnowledgeWorkTables(db);
   createTemporalAnnotationTables(db);
@@ -422,6 +553,9 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   ).run("Fictional workshop context. ".repeat(400));
   db.exec(
     "INSERT INTO temporal_annotation_documents(annotation_id,document_id) VALUES('casualty','evidence')",
+  );
+  db.exec(
+    "INSERT INTO documents VALUES('followup','Friday remains confirmed. Reference BK-074.','v1')",
   );
   const settings = resolveBrainSettings();
   settings.knowledge.maxFrontierChars = 3000;
@@ -439,24 +573,23 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   vi.spyOn(engine, "next").mockResolvedValue({
     batchId: "batch",
     done: false,
-    items: [
-      {
-        id: "source:evidence",
-        pendingClaimIds: [],
-        depth: 0,
-        inputFingerprint: "fingerprint",
-        inputVersions: { "source:evidence": "v1" },
-        source: {
-          id: "evidence",
-          title: "Workshop",
-          content: "Workshop Friday.",
-          contentHash: "v1",
-          sourceRevision: "v1",
-          sourceCreatedAt: null,
-          sourceUpdatedAt: null,
-        },
+    items: ["evidence", "followup"].map((id) => ({
+      review: id === "followup",
+      id: "source:" + id,
+      pendingClaimIds: [],
+      depth: 0,
+      inputFingerprint: "fingerprint",
+      inputVersions: { ["source:" + id]: "v1" },
+      source: {
+        id,
+        title: "Workshop",
+        content: "Workshop Friday. Reference BK-074.",
+        contentHash: "v1",
+        sourceRevision: "v1",
+        sourceCreatedAt: null,
+        sourceUpdatedAt: null,
       },
-    ],
+    })),
   });
   const mark = vi.fn(async (ids: readonly string[], runId: string) =>
     markTemporalAnnotationsRefilePresented(db, ids, runId),
@@ -470,11 +603,38 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   const response = await tools
     .find((entry) => entry.name === "knowledge_next_frontier")!
     .invoke({}, context);
+  expect(response.kind, JSON.stringify(response)).toBe("structured");
   expect(JSON.stringify(response).length).toBeLessThanOrEqual(settings.knowledge.maxFrontierChars);
   expect(response).toMatchObject({
     kind: "structured",
-    data: { items: [{ temporal: { contextOmitted: true, hasMoreInvalidated: true } }] },
+    data: {
+      compareSources: [["evidence", "followup"]],
+      items: [
+        { temporal: { contextOmitted: true, hasMoreInvalidated: true } },
+        { source: { id: "followup" } },
+      ],
+    },
   });
+  const next = tools.find((entry) => entry.name === "knowledge_next_frontier")!;
+  expect(response).toHaveProperty("data.nextAction");
+  expect(JSON.stringify(response)).not.toContain('"review":false');
+  expect(response).toHaveProperty("data.items.1.review", true);
+  const reserve = 2 * SOURCE_READ_PROGRESS_CHARS;
+  settings.knowledge.maxFrontierChars = JSON.stringify(response).length + reserve - 1;
+  const justEvidence = await next.invoke({}, context);
+  expect(justEvidence).not.toHaveProperty("data.nextAction");
+  expect(justEvidence).toHaveProperty("data.compareSources");
+  settings.knowledge.maxFrontierChars = JSON.stringify(justEvidence).length + reserve - 1;
+  const noRoom = await next.invoke({}, context);
+  expect(noRoom).toMatchObject({
+    data: { items: [{ source: { id: "evidence" } }, { source: { id: "followup" } }] },
+  });
+  expect(noRoom).not.toHaveProperty("data.compareSources");
+  settings.knowledge.maxFrontierChars = JSON.stringify(noRoom).length + reserve - 50;
+  const dropped = await next.invoke({}, context);
+  expect(dropped).toMatchObject({ data: { items: [{ source: { id: "evidence" } }] } });
+  expect(JSON.stringify(dropped)).not.toContain("followup");
+  settings.knowledge.maxFrontierChars = 3000;
   expect(mark).not.toHaveBeenCalled();
   expect(
     db
@@ -485,6 +645,155 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
     .find((entry) => entry.name === "knowledge_temporal_context")!
     .invoke({ documentId: "evidence" }, context);
   expect(mark).toHaveBeenCalledWith(["casualty"], "run");
+});
+
+it("fits long frontier sources to the host envelope and preserves a usable paged retry", async () => {
+  createKnowledgeWorkTables(db);
+  createTemporalAnnotationTables(db);
+  // Escaping doubles the serialized size, even within the 24k excerpt cap.
+  const content = '"'.repeat(24_000);
+  db.prepare("UPDATE documents SET content=? WHERE id='evidence'").run(content);
+  const log = createLogger("knowledge-frontier-test");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  vi.spyOn(engine, "next").mockResolvedValue({
+    batchId: "batch",
+    done: false,
+    items: [
+      {
+        id: "source:evidence",
+        pendingClaimIds: [],
+        depth: 0,
+        inputFingerprint: "fingerprint",
+        inputVersions: { "source:evidence": "v1" },
+        source: {
+          id: "evidence",
+          title: "Workshop",
+          content,
+          contentHash: "v1",
+          sourceRevision: "v1",
+          sourceCreatedAt: null,
+          sourceUpdatedAt: null,
+        },
+      },
+    ],
+  });
+  const next = withKnowledgeSourceReadReceipts(
+    db,
+    buildKnowledgeTools(service, { runId: "run", batchId: "batch", engine }),
+  ).find((entry) => entry.name === "knowledge_next_frontier")!;
+  const response = await next.invoke(
+    {},
+    {
+      ...context,
+      structuredReadDelivery: { maxCharacters: 45_000, stage: () => {} },
+    },
+  );
+  expect(JSON.stringify(response).length).toBeLessThanOrEqual(45_000);
+  expect(response).toMatchObject({
+    data: {
+      items: [
+        {
+          id: "source:evidence",
+          inputFingerprint: "fingerprint",
+          source: { contentTruncated: true },
+          fetchRequired: { id: "evidence", kind: "source" },
+          sourceRead: { status: "required", nextOffset: 0 },
+        },
+      ],
+    },
+  });
+  createLabTable(db);
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT; ALTER TABLE documents ADD COLUMN external_id TEXT",
+  );
+  const enabled = vi.spyOn(service, "tasksEnabled").mockReturnValue(false);
+  const withoutTasks = buildKnowledgeTools(service, {
+    runId: "run",
+    batchId: "batch",
+    engine,
+  }).find((entry) => entry.name === "knowledge_next_frontier")!;
+  expect(JSON.stringify(await next.invoke({}, context))).not.toContain("open_loop_create");
+  enabled.mockReturnValue(true);
+  expect(JSON.stringify(await withoutTasks.invoke({}, context))).not.toContain("open_loop_create");
+  const uncut = await next.invoke({}, context);
+  expect(JSON.stringify(uncut)).toContain("open_loop_create");
+  expect(JSON.stringify(uncut).length).toBeGreaterThan(45_000);
+  expect(uncut).toMatchObject({ data: { items: [{ sourceRead: { status: "complete" } }] } });
+  const settings = resolveBrainSettings();
+  settings.knowledge.maxFrontierChars = JSON.stringify(uncut).length - 1;
+  service.deps.getSettings = () => settings;
+  for (const delivery of [undefined, { maxCharacters: 80_000, stage: () => {} }]) {
+    const fitted = await next.invoke({}, { ...context, structuredReadDelivery: delivery });
+    expect(fitted).toMatchObject({ data: { items: [{ sourceRead: { status: "complete" } }] } });
+    expect(JSON.stringify(fitted).length).toBeLessThanOrEqual(settings.knowledge.maxFrontierChars);
+  }
+});
+
+it.each([{ ref: "source:evidence" }, { ref: ["source:evidence"] }, { refs: ["source:evidence"] }])(
+  "stages exact reference versions through final delivery (%j)",
+  async (input) => {
+    const dependencyReceipts = new KnowledgeDependencyReceipts();
+    const ref = "source:evidence";
+    const reference = withKnowledgeSourceReadReceipts(
+      db,
+      buildKnowledgeTools(service, { runId: "run", dependencyReceipts }),
+    ).find((entry) => entry.name === "knowledge_reference")!;
+    const staged: Array<{ data: object; commit: () => void }> = [];
+    const response = await reference.invoke(input, {
+      ...context,
+      structuredReadDelivery: {
+        maxCharacters: 45_000,
+        stage: (data, commit) => staged.push({ data, commit }),
+      },
+    });
+    if (response.kind !== "structured") throw new Error("Expected a structured reference");
+    expect(dependencyReceipts.hasRead(ref)).toBe(false);
+    expect(staged).toHaveLength(2);
+    for (const { data, commit } of staged) {
+      expect(data).toBe(response.data);
+      commit();
+    }
+    expect(dependencyReceipts.readRevision(ref)).toBe("v1");
+  },
+);
+
+it("withholds a frontier if a source is excluded while the reader is preparing it", async () => {
+  createKnowledgeWorkTables(db);
+  const settings = resolveBrainSettings();
+  service.deps.getSettings = () => settings;
+  const log = createLogger("knowledge-frontier-test");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => settings,
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  vi.spyOn(engine, "next").mockImplementationOnce(async () => {
+    settings.excludedSources = ["records:restricted"];
+    return {
+      batchId: "batch",
+      done: false,
+      items: [],
+      candidateDecisions: [{ id: "hidden-candidate", revision: 2 }],
+    };
+  });
+  const tool = buildKnowledgeTools(service, { runId: "run", batchId: "batch", engine }).find(
+    (entry) => entry.name === "knowledge_next_frontier",
+  )!;
+  const result = await tool.invoke({}, context);
+  expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+  expect(JSON.stringify(result)).not.toContain("hidden-candidate");
 });
 
 it("returns actionable reference syntax errors without leaking existence and accepts a corrected source ref", async () => {
@@ -881,6 +1190,42 @@ it("direct service saves reject stale dependency evidence before loading a verif
   expect(verifier).not.toHaveBeenCalled();
 });
 
+it("advertises one required reference field for both single and batch reads on every backend", () => {
+  const reference = buildKnowledgeTools(service, { runId: "run" }).find(
+    (entry) => entry.name === "knowledge_reference",
+  )!;
+  const value = { type: "string", minLength: 1, maxLength: 1024 };
+  for (const schema of [
+    convertToolsToMcp([reference])[0]!.inputSchema,
+    convertToolsToCodexDynamicTools([reference])[0]!.inputSchema,
+    convertToolsToOpenAI([reference])[0]!.function.parameters,
+    convertToolsToResponses([reference])[0]!.parameters,
+  ]) {
+    expect(schema).toEqual({
+      type: "object",
+      required: ["ref"],
+      additionalProperties: false,
+      properties: {
+        ref: { anyOf: [value, { type: "array", items: value, minItems: 1, maxItems: 16 }] },
+      },
+    });
+  }
+  expect(reference.description).toContain('{"ref":[');
+  expect(reference.description).not.toMatch(/\brefs\b/);
+  // Claude and Codex parse before invoking the handle, which parses again.
+  const batch = { ref: ["source:evidence"] };
+  expect(reference.schema.parse({ refs: batch.ref })).toEqual(batch);
+  expect(reference.schema.parse(batch)).toEqual(batch);
+  // Include the array's brackets, quotes and commas in the byte limit.
+  const full = Array.from({ length: 16 }, () => "x".repeat(1021));
+  full[0] = "x".repeat(1020);
+  expect(Buffer.byteLength(JSON.stringify(full))).toBe(16 * 1024);
+  expect(reference.schema.safeParse({ ref: full }).success).toBe(true);
+  full[0] += "x";
+  expect(reference.schema.safeParse({ ref: full }).success).toBe(false);
+  expect(reference.schema.safeParse({ refs: full }).success).toBe(false);
+});
+
 it("batch reference reads preserve singular compatibility and reject mixed or oversized argument lists", async () => {
   const tool = buildKnowledgeTools(service, { runId: "run" }).find(
     (item) => item.name === "knowledge_reference",
@@ -889,9 +1234,10 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
     kind: "structured",
     data: { ref: "source:evidence", revision: "v1" },
   });
-  expect(
-    await tool.invoke({ refs: ["source:evidence", "source:missing", "source:evidence"] }, context),
-  ).toMatchObject({
+  const refs = ["source:evidence", "source:missing", "source:evidence"];
+  const batch = await tool.invoke({ ref: refs }, context);
+  expect(await tool.invoke({ refs }, context)).toEqual(batch);
+  expect(batch).toMatchObject({
     kind: "structured",
     data: {
       items: [
@@ -901,17 +1247,80 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
       deferredRefs: [],
     },
   });
+  const read = vi.spyOn(service, "reference");
   for (const input of [
-    { refs: [] },
-    { ref: "source:evidence", refs: ["source:evidence"] },
-    { refs: Array(17).fill("source:evidence") },
-    { refs: Array.from({ length: 16 }, (_, i) => `source:${i}${"界".repeat(1000)}`) },
-    { refs: Array.from({ length: 16 }, (_, i) => `source:${i}${"\u0001".repeat(1000)}`) },
-  ])
+    {},
+    { refs: "source:evidence" },
+    { ref: "" },
+    { ref: "x".repeat(1025) },
+    { ref: "source:evidence", refs },
+    { ref: refs, refs: [] },
+    { ref: null, refs },
+    { ref: refs, extra: "unexpected" },
+    { refs, extra: "unexpected" },
+    ...[
+      [],
+      [""],
+      ["x".repeat(1025)],
+      Array(17).fill("source:evidence"),
+      Array.from({ length: 16 }, (_, i) => `source:${i}${"界".repeat(1000)}`),
+      Array.from({ length: 16 }, (_, i) => `source:${i}${"\u0001".repeat(1000)}`),
+    ].flatMap((values) => [{ ref: values }, { refs: values }]),
+  ]) {
+    expect(tool.schema.safeParse(input).success).toBe(false);
     expect(await tool.invoke(input, context)).toMatchObject({
       kind: "error",
       code: "invalid_arguments",
+      message: expect.stringContaining('Use only the field "ref"'),
     });
+  }
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("repairs a mixed-source root with direct claim relations and each reference's own receipt", async () => {
+  db.exec("INSERT INTO documents VALUES ('materials','Bring greyboard.','v2')");
+  const tools = buildKnowledgeTools(service, { runId: "run" });
+  const read = tools.find((t) => t.name === "knowledge_reference")!;
+  const save = tools.find((t) => t.name === "knowledge_save")!;
+  expect(
+    await read.invoke({ refs: ["source:evidence", "source:materials"] }, context),
+  ).toMatchObject({
+    data: {
+      items: [
+        { ok: true, value: { revision: "v1" } },
+        { ok: true, value: { revision: "v2" } },
+      ],
+    },
+  });
+  const child = '<claim id="supplies" refs="source:materials">Bring greyboard.</claim>';
+  const base = { id: "root-workshop", kind: "root", title: "Workshop", expectedRevision: 0 };
+  const parent = {
+    id: "schedule",
+    relations: { "source:evidence": "supports", "source:materials": "supports" },
+  };
+  const nested = {
+    ...base,
+    markdown: '<claim id="schedule" refs="source:evidence">Workshop Friday. ' + child + "</claim>",
+    claims: [parent],
+  };
+  expect(await save.invoke({ node: nested }, context)).toMatchObject({
+    kind: "error",
+    code: "claim_invalid",
+    message: expect.stringContaining("sibling claims"),
+  });
+  const split = {
+    ...base,
+    markdown: '<claim id="schedule" refs="source:evidence">Workshop Friday.</claim> ' + child,
+  };
+  const inputVersions = { "source:evidence": "v1", "source:materials": "v1" };
+  expect(await save.invoke({ node: { ...split, inputVersions } }, context)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("source:materials"),
+  });
+  expect(getKnowledgeNode(db, base.id)).toBeNull();
+  expect(await save.invoke({ node: split }, context)).toMatchObject({ kind: "structured" });
+  expect(getKnowledgeNode(db, base.id)?.revision).toBe(1);
 });
 
 it("uses only the exact registered quote receipt and preserves explicit stale overrides", async () => {
@@ -1009,5 +1418,64 @@ it.each([false, true])(
     expect(
       db.prepare("SELECT revision,title FROM knowledge_nodes WHERE id='orientation'").get(),
     ).toEqual({ revision: 1, title: "Current orientation" });
+  },
+);
+
+it.each([true, false])(
+  "keeps the frontier and spends one optional read across simultaneous calls (outage %s)",
+  async (outage) => {
+    createKnowledgeWorkTables(db);
+    createTemporalAnnotationTables(db);
+    db.exec(
+      "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES ('batch','run','x','routine' ,'running',1,1)",
+    );
+    const settings = resolveBrainSettings();
+    service.deps.getSettings = () => settings;
+    const log = createLogger("knowledge-frontier-test");
+    const selectionReads = directKnowledgeSelectionReads(db);
+    const find = vi.spyOn(selectionReads, "knowledgeLaterEvidence").mockResolvedValue(null);
+    if (outage) find.mockRejectedValue(new Error("Reader not available"));
+    const engine = new KnowledgeEngine({
+      db,
+      service,
+      selectionReads,
+      log,
+      getSettings: () => settings,
+      writeGate: directKnowledgeGate(db),
+      clock: () => 10,
+      decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+    });
+    vi.spyOn(engine, "next").mockResolvedValue({
+      batchId: "batch",
+      done: false,
+      items: [
+        {
+          id: "source:evidence",
+          pendingClaimIds: [],
+          depth: 0,
+          inputFingerprint: "fingerprint",
+          inputVersions: { "source:evidence": "v1" },
+          source: {
+            id: "evidence",
+            title: "Candle making BK-0741",
+            content: "Workshop Friday",
+            contentHash: "v1",
+            sourceRevision: "v1",
+            sourceCreatedAt: null,
+            sourceUpdatedAt: null,
+          },
+        },
+      ],
+    });
+    const next = buildKnowledgeTools(service, {
+      runId: "run",
+      batchId: "batch",
+      engine,
+      markTemporalPresented: async () => {},
+    }).find((t) => t.name === "knowledge_next_frontier")!;
+    const replies = await Promise.all([next.invoke({}, context), next.invoke({}, context)]);
+    for (const result of [...replies, await next.invoke({}, context)])
+      expect(result.kind).toBe("structured");
+    expect(find).toHaveBeenCalledTimes(1);
   },
 );

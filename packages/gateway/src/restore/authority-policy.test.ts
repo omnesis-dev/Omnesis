@@ -120,6 +120,13 @@ test("no copied pending work can deliver private content or delete restored reco
     "snapshot_absence_cascade_outbox",
     "knowledge_work",
     "knowledge_cascade_jobs",
+    "knowledge_owner_changes",
+    "knowledge_owner_retire_guard",
+    "knowledge_owner_withdraw_guard",
+    "knowledge_owner_write_guard",
+    "knowledge_cue_pending",
+    "knowledge_root_changes",
+    "knowledge_routing_hints",
     "note_agent_handoffs",
     "membership_inventory_stages",
     "watch_compile_estimates",
@@ -150,6 +157,8 @@ test("source identities and personal history have separate review and data polic
   expect(desktopRestoreTablePolicy("near_dup_signatures")).toBe("rebuild-derived");
   for (const name of [
     "conversation_evidence_projections",
+    "knowledge_cue_owners",
+    "knowledge_cues",
     "knowledge_temporal_document_epochs",
     "knowledge_temporal_epoch_reset",
   ])

@@ -1,0 +1,3476 @@
+[
+  {
+    "id": "d4yf97n",
+    "language": "de",
+    "reason": "The two repairs involve different shades of blue and different recipients. The missing coat is explicitly someone else’s, and the other order has a different suffix.",
+    "records": [
+      {
+        "id": "dtvqxwu",
+        "via": "tasks",
+        "hours": 180,
+        "title": "Besorgung",
+        "body": "Für das Sommerfest der Schule zwei Schachteln Kreide auf dem Heimweg besorgen."
+      },
+      {
+        "id": "fdb8yg8",
+        "via": "mail",
+        "hours": 20,
+        "title": "Änderung fertig",
+        "body": "Mantel hellblau, Auftrag KL-182-C. Der Knopf ist wieder dran, wir haben ihn an Herrn Aron Kamm verschickt."
+      },
+      {
+        "id": "hfae7q2",
+        "via": "notes",
+        "hours": 125,
+        "title": "Nähen",
+        "body": "Reste vom Leinenstoff für Stoffbeutel aufheben, aber erst mal waschen."
+      },
+      {
+        "id": "ddh64mv",
+        "via": "chat",
+        "hours": 16,
+        "title": "Chorgruppe",
+        "body": "Vermisst wird ein blauer Kindermantel aus der Umkleide. Im Futter steht der Name der Vorschule."
+      },
+      {
+        "id": "zffavqy",
+        "via": "calendar",
+        "hours": 271,
+        "title": "Stoffmarkt",
+        "body": "Samstag hinter dem alten Zollhaus, auch bei Regen."
+      },
+      {
+        "id": "nehxxzf",
+        "via": "mail",
+        "hours": 181,
+        "title": "Änderung fertig",
+        "body": "Mantel dunkelblau, Auftrag KL-182-G. Die Ärmel sind gekürzt, Sie können ihn abholen. Kundin Lina Knopf."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "2hssk59",
+    "language": "ko",
+    "reason": "The ticket specifies which specific bus the user booked. The announcement changes the stop for that number and leaves other services alone.",
+    "records": [
+      {
+        "id": "pchkffs",
+        "via": "mail",
+        "hours": 6,
+        "title": "임시 승차장 안내",
+        "body": "토요일 물안개길 셔틀 3호차만 도서관 뒤에서 출발합니다. 공사 때문에 정문에는 서지 않습니다."
+      },
+      {
+        "id": "teyy244",
+        "via": "mail",
+        "hours": 89,
+        "title": "임시 승차장 안내",
+        "body": "일요일 강변 셔틀 3호차는 체육관 맞은편에서 기다려 주세요."
+      },
+      {
+        "id": "mnfmrav",
+        "via": "chat",
+        "hours": 296,
+        "title": "즉석사진",
+        "body": "걷기 대회 때 사진을 인화해 놨어요. 서랍 두 번째 칸에 넣어 뒀습니다."
+      },
+      {
+        "id": "6stv2g9",
+        "via": "chat",
+        "hours": 37,
+        "title": "산책 모임",
+        "body": "등산로 입구에서 단체 사진을 찍고 바로 올라가요."
+      },
+      {
+        "id": "v3jbfc8",
+        "via": "notes",
+        "hours": 175,
+        "title": "도시락",
+        "body": "김밥 두 줄에 과일 조금, 물은 현장에서 받기로 했다."
+      },
+      {
+        "id": "pq88pzn",
+        "via": "files",
+        "hours": 132,
+        "title": "주말 예약 내역",
+        "body": "내 표는 토요일 물안개길 셔틀 3호차, 오전 8시 정문 출발로 되어 있다. 좌석은 창가다."
+      }
+    ],
+    "pairs": [["pchkffs", "pq88pzn"]]
+  },
+  {
+    "id": "w96rnd7",
+    "language": "ar",
+    "reason": "The borrowed sound system must be back before the originally agreed collection time. The amended closing time only matters in conjunction with that commitment.",
+    "records": [
+      {
+        "id": "rhcgpb3",
+        "via": "mail",
+        "hours": 5,
+        "title": "إغلاق مبكر",
+        "body": "سيغلق مركز الحي غدًا في الخامسة عصرًا. يجب تسليم كل المعدات المستعارة قبل الإغلاق ولا يوجد صندوق للإرجاع."
+      },
+      {
+        "id": "394rdj8",
+        "via": "notes",
+        "hours": 273,
+        "title": "ملاحظات العرض",
+        "body": "صوت الناي أوضح في آخر القاعة. نترك الصف الأول للأطفال."
+      },
+      {
+        "id": "jwtp95c",
+        "via": "calendar",
+        "hours": 153,
+        "title": "جلسة تطريز",
+        "body": "يوم الجمعة في الحديقة العامة، نحضر الخيوط والإبر من البيت."
+      },
+      {
+        "id": "d4t5252",
+        "via": "mail",
+        "hours": 87,
+        "title": "تم الاستلام",
+        "body": "وصلنا جهاز التسجيل الصغير من الفرقة المدرسية. لا توجد رسوم إضافية."
+      },
+      {
+        "id": "5dcmdgx",
+        "via": "chat",
+        "hours": 14,
+        "title": "موعدنا غدًا",
+        "body": "سأعطيك مكبر الصوت المستعار غدًا عند السادسة مساءً أمام المخبز، حتى تعيده إلى مركز الحي قبل أن يغلق."
+      }
+    ],
+    "pairs": [["rhcgpb3", "5dcmdgx"]]
+  },
+  {
+    "id": "njyn8su",
+    "language": "nl",
+    "reason": "The volunteer’s withdrawal leaves an uncovered hour on the user’s roster. The bike trailer key arrangement separately conflicts with the newly locked cupboard.",
+    "records": [
+      {
+        "id": "rb7mzga",
+        "via": "mail",
+        "hours": 18,
+        "title": "Werkzaamheden clubhuis",
+        "body": "Het kastje in de gang blijft ten minste tot maandag op slot. Zaterdag en zondag is er ook niemand om spullen aan te nemen."
+      },
+      {
+        "id": "xedz6b2",
+        "via": "chat",
+        "hours": 19,
+        "title": "Wie kan invallen?",
+        "body": "Kan iemand mijn uur op zaterdag overnemen? Ik moet dan naar de diploma-uitreiking, groetjes Melle."
+      },
+      {
+        "id": "vkpkf6n",
+        "via": "notes",
+        "hours": 93,
+        "title": "Terugbrengen na de tocht",
+        "body": "De sleutel van de fietskar zondag in het kastje in de gang van het clubhuis leggen. Daar haalt de volgende huurder hem zelf op."
+      },
+      {
+        "id": "ba7bnka",
+        "via": "chat",
+        "hours": 114,
+        "title": "Zaterdag, marktplein",
+        "body": "Kraamdienst van 14 tot 15 uur alleen Melle. Ik neem om drie uur over. Daarvoor staat er een duo."
+      }
+    ],
+    "pairs": [
+      ["vkpkf6n", "rb7mzga"],
+      ["xedz6b2", "ba7bnka"]
+    ]
+  },
+  {
+    "id": "sbna59h",
+    "language": "en",
+    "reason": "The deposit was returned on the adjoining allotment. The user’s fee and a different shed key belong to separate plots. No pair changes the user’s position.",
+    "records": [
+      {
+        "id": "rxqjueq",
+        "via": "chat",
+        "hours": 221,
+        "title": "Birch beds • tool shed",
+        "body": "Tool shed key for plot 81A turned up in a watering can. I dropped it at the desk, nothing else to do."
+      },
+      {
+        "id": "hmuj78u",
+        "via": "journal",
+        "hours": 50,
+        "title": "First afternoon",
+        "body": "I put mint in an old bucket instead of planting it in the ground. It seems quite happy there."
+      },
+      {
+        "id": "8gajjcr",
+        "via": "mail",
+        "hours": 15,
+        "title": "Plot deposit returned",
+        "body": "Birch beds, plot 81B. This is a copy for the association secretary. We sent the deposit back to the departing holder."
+      },
+      {
+        "id": "b27j59p",
+        "via": "mail",
+        "hours": 102,
+        "title": "Plot deposit received",
+        "body": "Your first season at Birch beds is paid up on plot 18B. Your deposit remains with the association until you leave."
+      },
+      {
+        "id": "2vxq8vy",
+        "via": "files",
+        "hours": 302,
+        "title": "Beds above the cutting",
+        "body": "The minutes from the water meeting went out with an old map attached. The former numbering system is on the back of that map, for reference only."
+      },
+      {
+        "id": "qvhyn4e",
+        "via": "calendar",
+        "hours": 328,
+        "title": "Seed swap",
+        "body": "The patio tables are booked at the corner library. Bring packets for the school garden, no live plants."
+      },
+      {
+        "id": "23qu52q",
+        "via": "chat",
+        "hours": 232,
+        "title": "About the return",
+        "body": "Potting club treasury paid me back for the new plastic trays first thing. We’re square now."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "hgj6b6w",
+    "language": "fr",
+    "reason": "These are different editions of a bicycle event and unrelated initials. The old corrected PDF explicitly remains in the archive.",
+    "records": [
+      {
+        "id": "47bgcb3",
+        "via": "calendar",
+        "hours": 96,
+        "title": "Atelier freins",
+        "body": "Séance libre pour les débutants, vélos de démonstration sur place."
+      },
+      {
+        "id": "pr6vhkc",
+        "via": "chat",
+        "hours": 13,
+        "title": "Groupe balade",
+        "body": "C’est bien moi, J. P., qui ai remis la pompe rouge au chalet ce matin. — Jo Perrin"
+      },
+      {
+        "id": "vasdyr5",
+        "via": "calendar",
+        "hours": 289,
+        "title": "Sur la piste",
+        "body": "Dernière séance de piste avant les grandes vacances. Les familles pourront regarder depuis le virage."
+      },
+      {
+        "id": "uve396q",
+        "via": "notes",
+        "hours": 278,
+        "title": "Troc vélo",
+        "body": "J. P. du marché, Jules Prune, cherche encore une vieille sonnette en laiton."
+      },
+      {
+        "id": "wgdcwy8",
+        "via": "files",
+        "hours": 19,
+        "title": "La boucle des fougères",
+        "body": "Archives, édition d’automne de l’année dernière. Parcours corrigé pour travaux. Numéro 272 parti par le village."
+      },
+      {
+        "id": "ae8kf2g",
+        "via": "mail",
+        "hours": 192,
+        "title": "La boucle des fougères",
+        "body": "Numéro de cadre 272, édition de printemps. Départ par la voie verte. Le dossard est compris dans le tarif."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "vm5csnq",
+    "language": "ja",
+    "reason": "The station announcement applies to a platform in another town. The dog in the park and the owner’s former dog have a common name but distinct appearances.",
+    "records": [
+      {
+        "id": "t5mu36p",
+        "via": "journal",
+        "hours": 74,
+        "title": "昔の写真",
+        "body": "子どもの頃に飼っていた大きな白い犬のポチ。亡くなってもう十年もたつ。"
+      },
+      {
+        "id": "ejjk266",
+        "via": "chat",
+        "hours": 10,
+        "title": "ポチを探しています",
+        "body": "東公園で茶色の小型犬が迷子になりました。名前はポチ、赤い首輪をしています。"
+      },
+      {
+        "id": "bue5w8e",
+        "via": "calendar",
+        "hours": 155,
+        "title": "集合は南口",
+        "body": "花里駅の南口に土曜９時。改札前に集まってから美術館へ。"
+      },
+      {
+        "id": "jjt2unb",
+        "via": "photos",
+        "hours": 70,
+        "title": "夏の日の思い出",
+        "body": "小さな橋の向こうに写っているのは今はもうない喫茶店です。"
+      },
+      {
+        "id": "cswep4a",
+        "via": "notes",
+        "hours": 257,
+        "title": "土産物",
+        "body": "焼き物の小皿は箱入りのまま包むとよい。"
+      },
+      {
+        "id": "bwp6v3u",
+        "via": "mail",
+        "hours": 9,
+        "title": "南口は工事中です",
+        "body": "花里中央駅の南口は今週末使えません。隣の花里駅では工事を行いません。"
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "6dedq9k",
+    "language": "en",
+    "reason": "The copied form number identifies a reusable template, not the applicant. Nothing on either individual application needs revisiting.",
+    "records": [
+      {
+        "id": "stxjzts",
+        "via": "notes",
+        "hours": 304,
+        "title": "Kiln shelf",
+        "body": "Find a better mesh for the glaze tests on shelf three."
+      },
+      {
+        "id": "4pghwe8",
+        "via": "chat",
+        "hours": 35,
+        "title": "New timetable",
+        "body": "Sunday turners meet at 10 in the wood shop. Nothing else moved."
+      },
+      {
+        "id": "k3pytyz",
+        "via": "mail",
+        "hours": 75,
+        "title": "Your receipt",
+        "body": "Annual membership paid. Please retain this message for your records."
+      },
+      {
+        "id": "cad349a",
+        "via": "chat",
+        "hours": 256,
+        "title": "Voting",
+        "body": "I’ll be standing as treasurer again for another year. Give me a wave if you’re coming to the members’ lunch."
+      },
+      {
+        "id": "d5v5bbn",
+        "via": "mail",
+        "hours": 10,
+        "title": "Approved: GX-4408",
+        "body": "Ceramics club. Applicant Torin Fern has been granted winter kiln access. GX-4408 is our standard access form."
+      },
+      {
+        "id": "8hge26j",
+        "via": "files",
+        "hours": 113,
+        "title": "Form GX-4408",
+        "body": "Ceramics club. Application for spring kiln access, applicant Nila Pace. Submitted, awaiting vote."
+      },
+      {
+        "id": "vcfecj5",
+        "via": "files",
+        "hours": 302,
+        "title": "Spring fire sale",
+        "body": "Odd bowls and old pottery tools. Cash remains with the club and none of this counts as an individual credit."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "afkzzvz",
+    "language": "de",
+    "reason": "The custody schedule assigns the joint dog walk to the user. Only the other household’s note says when and where the handoff has moved.",
+    "records": [
+      {
+        "id": "zy384s8",
+        "via": "notes",
+        "hours": 159,
+        "title": "Runde im Wald",
+        "body": "Das alte Denkmal ist wieder zu sehen. Vom Parkplatz aus rechts halten."
+      },
+      {
+        "id": "sqs3t28",
+        "via": "chat",
+        "hours": 112,
+        "title": "Familie",
+        "body": "Kann jemand die leeren Marmeladengläser im Keller brauchen?"
+      },
+      {
+        "id": "u3a237g",
+        "via": "mail",
+        "hours": 147,
+        "title": "Meine Woche",
+        "body": "Donnerstag übernehme ich die Vormittagsrunde mit Fluse. Wir tauschen jede Woche, damit niemand immer früh rausmuss."
+      },
+      {
+        "id": "zq4yhcy",
+        "via": "chat",
+        "hours": 10,
+        "title": "Gassigruppe abends",
+        "body": "Dackel Toni ist wieder fit und läuft heute Abend mit den großen Hunden."
+      },
+      {
+        "id": "xq4mzgw",
+        "via": "mail",
+        "hours": 14,
+        "title": "Übergabe für die Vormittagsrunde",
+        "body": "Bei der Übergabe von Fluse am Donnerstag treffen wir uns schon um acht am Brunnen und nicht wie sonst vor dem Laden. Den Schlüssel bringen wir mit."
+      }
+    ],
+    "pairs": [["xq4mzgw", "u3a237g"]]
+  },
+  {
+    "id": "byy58dc",
+    "language": "fr",
+    "reason": "The departure point is identified by the key on a forwarded ticket. The diversion only affects passengers holding that key.",
+    "records": [
+      {
+        "id": "mpa2hqh",
+        "via": "mail",
+        "hours": 26,
+        "title": "Tableau d’embarquement mis à jour",
+        "body": "BR-0791 partira de la cale du moulin suite à l’ensablement du port. Les pass de la série familiale restent au ponton principal."
+      },
+      {
+        "id": "exwrw4k",
+        "via": "calendar",
+        "hours": 102,
+        "title": "Train du retour",
+        "body": "Trajet direct avant le dîner. Pas de voiture-bar, prendre des sandwichs."
+      },
+      {
+        "id": "fgy9tse",
+        "via": "mail",
+        "hours": 151,
+        "title": "Marée basse",
+        "body": "Boucle découverte, pass BR 0791 pour deux. L’équipage décidera du quai la veille, gardez bien ce numéro."
+      },
+      {
+        "id": "wg6utn5",
+        "via": "notes",
+        "hours": 124,
+        "title": "Carte postale",
+        "body": "Envoyer celle avec la barque rayée à mon neveu."
+      },
+      {
+        "id": "5ve26zn",
+        "via": "chat",
+        "hours": 62,
+        "title": "En direct de la digue",
+        "body": "Le sentier piéton est gadoueux mais on voit déjà les hérons."
+      },
+      {
+        "id": "nvzx8cj",
+        "via": "mail",
+        "hours": 126,
+        "title": "Marée basse",
+        "body": "Pass BR 0719, embarquement près du restaurant de la tour. Ceci remplace la feuille rose."
+      }
+    ],
+    "pairs": [["mpa2hqh", "fgy9tse"]]
+  },
+  {
+    "id": "yjxnn6a",
+    "language": "en",
+    "reason": "The music-room box list assigns a numbered crate to the user. Only the carrier’s exception identifies that crate as needing collection elsewhere.",
+    "records": [
+      {
+        "id": "3xb3udn",
+        "via": "mail",
+        "hours": 218,
+        "title": "Clearing the music room",
+        "body": "RQ-0562 is my box of borrowed stands. The other four crates are for the school caretaker."
+      },
+      {
+        "id": "tnb9hzx",
+        "via": "mail",
+        "hours": 47,
+        "title": "Consignment exception",
+        "body": "Crate RQ-0526 has a torn label but the driver has checked it in. No changes to delivery."
+      },
+      {
+        "id": "9qnj3kx",
+        "via": "notes",
+        "hours": 173,
+        "title": "Night set",
+        "body": "Stop the slow movement just before the bell. Give the flute time to change over."
+      },
+      {
+        "id": "bz2s5fw",
+        "via": "mail",
+        "hours": 88,
+        "title": "Consignment exception",
+        "body": "Collection only at the north depot for RQ0562. We couldn’t put it on the delivery van. After Monday it goes back to sender."
+      },
+      {
+        "id": "23wvuhe",
+        "via": "mail",
+        "hours": 221,
+        "title": "Library reserve",
+        "body": "New essays on stagecraft are at the collections desk. Bring a borrower card."
+      },
+      {
+        "id": "2knaqh6",
+        "via": "chat",
+        "hours": 154,
+        "title": "Hall crew",
+        "body": "Chair legs are leaving marks in the side aisle again, could someone cut felt pads?"
+      },
+      {
+        "id": "rwak8cq",
+        "via": "calendar",
+        "hours": 11,
+        "title": "Monthly rehearsal",
+        "body": "Friday night at the hilltop school. The choir is using the main room."
+      }
+    ],
+    "pairs": [["bz2s5fw", "3xb3udn"]]
+  },
+  {
+    "id": "bhsh8b6",
+    "language": "es",
+    "reason": "The same colored object and common first name refer to two explicitly different people. The moved sale is for another neighbourhood.",
+    "records": [
+      {
+        "id": "c49vyha",
+        "via": "notes",
+        "hours": 136,
+        "title": "Cosas prestadas",
+        "body": "Todavía tengo la caja roja de herramientas de Alex, mi vecino del cuarto. Es otro Alex, no el del club. Dejarla en su puerta."
+      },
+      {
+        "id": "k37hpdr",
+        "via": "mail",
+        "hours": 218,
+        "title": "Se aplaza el mercadillo",
+        "body": "Solo se aplaza el mercadillo del barrio del Horno. No hay cambios en los demás barrios."
+      },
+      {
+        "id": "32p6r25",
+        "via": "chat",
+        "hours": 99,
+        "title": "Grupo de remo",
+        "body": "Alex, el del club de remo, ya recogió su caja roja de herramientas en el embarcadero."
+      },
+      {
+        "id": "jdsejfh",
+        "via": "notes",
+        "hours": 163,
+        "title": "Para cambiar",
+        "body": "Libros de aves repetidos y las dos macetas que quedaron en casa de la tía."
+      },
+      {
+        "id": "8vxehyf",
+        "via": "calendar",
+        "hours": 162,
+        "title": "Mercadillo",
+        "body": "Sábado en la plaza del barrio del Olivo. Llevar monedas."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "ee6kmzj",
+    "language": "en",
+    "reason": "The old comparison explains that a shorter cable cannot span the ceiling run. The corrected shipment is exactly that shorter size.",
+    "records": [
+      {
+        "id": "a53agrq",
+        "via": "mail",
+        "hours": 85,
+        "title": "RT-3216 replacement",
+        "body": "The 7 m patch cable in the surplus order has a new reel and a black jacket. This order is for the annex."
+      },
+      {
+        "id": "pmn4sd7",
+        "via": "mail",
+        "hours": 13,
+        "title": "Change to RT-3126",
+        "body": "We had to substitute a 5 m cable for the one in RT-3126. Everything else still ships on Monday. Tell us by noon tomorrow to amend."
+      },
+      {
+        "id": "3e8xqv7",
+        "via": "notes",
+        "hours": 282,
+        "title": "Ceiling test",
+        "body": "Evening test with the lamps on white. The dimmer hum goes away on the second socket."
+      },
+      {
+        "id": "g3bkn7a",
+        "via": "journal",
+        "hours": 199,
+        "title": "Annex work day",
+        "body": "Moved the flight cases on to a pallet. Couldn’t find the chalk line."
+      },
+      {
+        "id": "ptnpdm3",
+        "via": "mail",
+        "hours": 89,
+        "title": "Overhead run",
+        "body": "For RT3126 the run to the ceiling projector measures 5.6 m before any slack. Six metres is the bare minimum. The installation team sent this by post too."
+      }
+    ],
+    "pairs": [["ptnpdm3", "pmn4sd7"]]
+  },
+  {
+    "id": "59u8pkq",
+    "language": "es",
+    "reason": "The planned payment is for the appliance whose repair has just been approved at no charge. The user can avoid sending a duplicate advance.",
+    "records": [
+      {
+        "id": "dwcp26z",
+        "via": "chat",
+        "hours": 161,
+        "title": "Agua caliente",
+        "body": "Me sobra una jarra térmica de las de cristal, por si la quieres para el despacho."
+      },
+      {
+        "id": "jwmr8eb",
+        "via": "mail",
+        "hours": 13,
+        "title": "Resolución del taller",
+        "body": "Servicio AB-4201 de la cafetera. Hemos aceptado la garantía. La reparación del cabezal será gratuita y no hace falta adelantar dinero."
+      },
+      {
+        "id": "sd8b2kr",
+        "via": "tasks",
+        "hours": 83,
+        "title": "Banco, a primera hora",
+        "body": "Transferir el anticipo de 45 por el cabezal de la cafetera, referencia AB4201, antes del viernes."
+      },
+      {
+        "id": "ew7csey",
+        "via": "calendar",
+        "hours": 143,
+        "title": "Visita al local nuevo",
+        "body": "Ver las tomas de agua y medir la distancia al almacén."
+      },
+      {
+        "id": "hk4bnap",
+        "via": "mail",
+        "hours": 332,
+        "title": "Equipo listo",
+        "body": "Servicio AB-4210 concluido, el ventilador ya se puede retirar. Llevar comprobante."
+      }
+    ],
+    "pairs": [["jwmr8eb", "sd8b2kr"]]
+  },
+  {
+    "id": "b2u7tyq",
+    "language": "en",
+    "reason": "A host’s parent, a musician’s parent and the user’s parent are separate roles here. The reference to a pet and the shared street number do not connect these people or days.",
+    "records": [
+      {
+        "id": "jffqcna",
+        "via": "chat",
+        "hours": 86,
+        "title": "Orchestra group",
+        "body": "My mum’s playing at the Saturday breakfast gig, says the new piano stool is perfect. — Mira, first violin"
+      },
+      {
+        "id": "f5bcb4e",
+        "via": "mail",
+        "hours": 210,
+        "title": "Venue confirmation",
+        "body": "The Old Loom dance is on the ground floor. Secure cycle parking is in the next street."
+      },
+      {
+        "id": "jrsubf6",
+        "via": "chat",
+        "hours": 121,
+        "title": "Guest house host",
+        "body": "Mum can show you round number 36 on Tuesday, she’s there with our terrier until about 4."
+      },
+      {
+        "id": "a62rvwf",
+        "via": "chat",
+        "hours": 206,
+        "title": "Host family",
+        "body": "My aunt in town will be the one cooking for the house on the first day of your stay. I haven’t sent out the menu yet."
+      },
+      {
+        "id": "hayr8nq",
+        "via": "journal",
+        "hours": 20,
+        "title": "Walk with Mum",
+        "body": "We’ve finished weeding her garden at 36, Narrow Court. She’s thinking of getting a terrier one day."
+      },
+      {
+        "id": "tfebm2n",
+        "via": "notes",
+        "hours": 319,
+        "title": "Clay pigeons",
+        "body": "Ask about the small model birds with the pink beaks. Mum has taken a fancy to the pair by the studio window."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "pq6tu79",
+    "language": "en",
+    "reason": "The tickets share a number stem but the last two digits designate different performances. The queue and seating messages concern unrelated venues.",
+    "records": [
+      {
+        "id": "5pa6jcj",
+        "via": "chat",
+        "hours": 121,
+        "title": "Glass plates",
+        "body": "The blue ones from the dining room are back at the market stall. Owner is asking what she paid for them, no less."
+      },
+      {
+        "id": "xxbcwn2",
+        "via": "calendar",
+        "hours": 109,
+        "title": "Glass River, evening show",
+        "body": "Ticket PA-343-41, doors 18:30. Balcony rail, one seat."
+      },
+      {
+        "id": "d3kw9mu",
+        "via": "notes",
+        "hours": 27,
+        "title": "Rehearsal snack",
+        "body": "Buy the little packs of pretzels again, they didn’t leave any crumbs on the carpet."
+      },
+      {
+        "id": "66su8mz",
+        "via": "mail",
+        "hours": 42,
+        "title": "Door time updated",
+        "body": "Marsh Gate puppet tent has an early admission line for schools. We open that line at 9 as usual."
+      },
+      {
+        "id": "ynkaygh",
+        "via": "files",
+        "hours": 76,
+        "title": "Balcony notes",
+        "body": "My notes for a talk on sight lines. Seats numbered 14 and 41 are mirror images in the scale model, not in the actual theatre."
+      },
+      {
+        "id": "5hv8hq7",
+        "via": "chat",
+        "hours": 89,
+        "title": "Rail seats",
+        "body": "For the market hall concert the seats at the rail are on benches, if that makes any difference."
+      },
+      {
+        "id": "jeq3x37",
+        "via": "mail",
+        "hours": 318,
+        "title": "Door time updated",
+        "body": "Glass River matinee, ticket PA-343-14, doors from 13:30. Stay after the last act for a talk."
+      },
+      {
+        "id": "gx9mc8h",
+        "via": "tasks",
+        "hours": 6,
+        "title": "Order programmes",
+        "body": "Remember to ask the drum troupe if they want their biographies in the autumn season booklet."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "xzb9mjz",
+    "language": "sv",
+    "reason": "The studios reuse the same class name, but one session is for adults and the other for preschoolers. The message about the apron is a completed return.",
+    "records": [
+      {
+        "id": "a2wngs8",
+        "via": "chat",
+        "hours": 221,
+        "title": "Hittat förkläde",
+        "body": "Det rutiga förklädet är redan tillbaka hos sin ägare. Tack alla som letade!"
+      },
+      {
+        "id": "9tbdvpq",
+        "via": "mail",
+        "hours": 175,
+        "title": "Kvitto",
+        "body": "Två handdukar och en träram, betalt med kort i butiken."
+      },
+      {
+        "id": "ewstchz",
+        "via": "notes",
+        "hours": 75,
+        "title": "Blå skål",
+        "body": "Glasyren rann ner på ena sidan men färgen blev precis som jag ville."
+      },
+      {
+        "id": "k7wvht7",
+        "via": "mail",
+        "hours": 33,
+        "title": "Lera på torsdag",
+        "body": "Barngruppen i hamnen börjar en timme senare den här veckan. Alla vårdnadshavare har fått besked."
+      },
+      {
+        "id": "k4exch3",
+        "via": "calendar",
+        "hours": 108,
+        "title": "Lera på torsdag",
+        "body": "Vuxenkursen vid torget, kl 18. Ta med en liten svamp."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "mbw6uve",
+    "language": "ar",
+    "reason": "The old note supplies the receipt number for the user’s book. A bare number in the newer message identifies the exact pickup location.",
+    "records": [
+      {
+        "id": "xfk92mx",
+        "via": "notes",
+        "hours": 244,
+        "title": "فكرة للهدية",
+        "body": "أرسم شجرة صغيرة بالألوان المائية على الغلاف من الداخل."
+      },
+      {
+        "id": "34pyzhc",
+        "via": "photos",
+        "hours": 209,
+        "title": "ورقة المكتبة",
+        "body": "رقم طلبي للكتاب المصور هو ٣٨٥٤. ضاعت النسخة الورقية وبقيت هذه الصورة."
+      },
+      {
+        "id": "t97cuzn",
+        "via": "mail",
+        "hours": 53,
+        "title": "عند المدخل",
+        "body": "الطلب رقم ٣٥٨٤ جاهز على الطاولة قرب الباب الرئيسي. هذه الرسالة خاصة بطلبات القرطاسية."
+      },
+      {
+        "id": "d995v7u",
+        "via": "calendar",
+        "hours": 93,
+        "title": "حفل الربيع",
+        "body": "الوقوف خلف المسرح قبل البداية بربع ساعة لاستقبال المتطوعين."
+      },
+      {
+        "id": "2mq5nwk",
+        "via": "chat",
+        "hours": 2,
+        "title": "عند المدخل",
+        "body": "الطلب رقم ٣٨٥٤ في خزانة الاستقبال في الطابق الثاني. إذا لم يأخذه صاحبه اليوم سنعيده إلى المخزن."
+      }
+    ],
+    "pairs": [["34pyzhc", "2mq5nwk"]]
+  },
+  {
+    "id": "degzx5j",
+    "language": "en",
+    "reason": "Morning and evening drops are different sessions and the quoted postponement was explicitly reversed. A test transmission is not another schedule change.",
+    "records": [
+      {
+        "id": "vbcbmmk",
+        "via": "mail",
+        "hours": 76,
+        "title": "Beacon drop",
+        "body": "Saturday’s postponement notice was withdrawn before the gates opened. Saturday went ahead and all the gear is back."
+      },
+      {
+        "id": "ruye2qc",
+        "via": "notes",
+        "hours": 240,
+        "title": "Teams for the cleanup",
+        "body": "I put the people who asked for litter pickers in a group of their own."
+      },
+      {
+        "id": "tvmrwum",
+        "via": "mail",
+        "hours": 46,
+        "title": "Beacon drop",
+        "body": "Evening run to the nature reserve. The 18:15 is going to leave at 18:45 on Monday from the cycling track."
+      },
+      {
+        "id": "27tf53g",
+        "via": "chat",
+        "hours": 35,
+        "title": "Test channel",
+        "body": "“Beacon drop cancelled” is the sample string on the new display. That’s only in the test room."
+      },
+      {
+        "id": "brpsbuq",
+        "via": "calendar",
+        "hours": 159,
+        "title": "Beacon drop",
+        "body": "Morning run to the nature reserve. Monday at 07:45, old car park."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "nkq97ea",
+    "language": "en",
+    "reason": "The user’s promised ride home requires a vehicle that will be at the garage for the entire trip.",
+    "records": [
+      {
+        "id": "u6v7t6w",
+        "via": "mail",
+        "hours": 62,
+        "title": "Ride after the final",
+        "body": "Monday night’s on me. I’ll bring the stretch van next week, it’s the only one I can drive with enough seats for the whole team."
+      },
+      {
+        "id": "t3kjwgh",
+        "via": "calendar",
+        "hours": 205,
+        "title": "Bodywork class",
+        "body": "Sunday morning demonstration in the workshop hall, bring an old cotton shirt."
+      },
+      {
+        "id": "sgvdeme",
+        "via": "mail",
+        "hours": 4,
+        "title": "Stretch van / new collection date",
+        "body": "We need to keep your stretch van until Tuesday evening for a final check. You can leave the folding ramp inside."
+      },
+      {
+        "id": "25du6tq",
+        "via": "tasks",
+        "hours": 84,
+        "title": "Quote",
+        "body": "Get a price for having the little pickup wrapped in green."
+      }
+    ],
+    "pairs": [["sgvdeme", "u6v7t6w"]]
+  },
+  {
+    "id": "snum4ht",
+    "language": "ja",
+    "reason": "The photograph pins a child’s part to the second scene. Only that scene was moved to the very beginning of the performance.",
+    "records": [
+      {
+        "id": "5tej85f",
+        "via": "notes",
+        "hours": 174,
+        "title": "衣装の残り布",
+        "body": "余ったフェルトで小さな袋を作れそう。紺と黄色は捨てないでおく。"
+      },
+      {
+        "id": "jk3v8ju",
+        "via": "mail",
+        "hours": 162,
+        "title": "衣装について",
+        "body": "大人の合唱団の衣装は黒いシャツと白いズボンでお願いします。靴は何色でもかまいません。"
+      },
+      {
+        "id": "sq9q5dq",
+        "via": "mail",
+        "hours": 7,
+        "title": "会場のお願い",
+        "body": "上履きは不要です。雨の日は傘を入り口の袋に入れてお持ちください。"
+      },
+      {
+        "id": "rfvaydr",
+        "via": "photos",
+        "hours": 110,
+        "title": "森の発表会、配役表",
+        "body": "うちの子は第二場の小鳥役。例年なら休憩のあとに出るところ。"
+      },
+      {
+        "id": "npum954",
+        "via": "calendar",
+        "hours": 215,
+        "title": "人形劇の下見",
+        "body": "市民会館の小ホール。大人の劇団の舞台だけ見て帰る。"
+      },
+      {
+        "id": "5w6ess6",
+        "via": "chat",
+        "hours": 8,
+        "title": "森の発表会の順番",
+        "body": "あしたは第二場の小鳥の歌を最初にやります。出番のある子は開演前に舞台袖に集合してください。"
+      }
+    ],
+    "pairs": [["5w6ess6", "rfvaydr"]]
+  },
+  {
+    "id": "jwb5ybb",
+    "language": "fr",
+    "reason": "The press invitation provides a new entrance. The personal map is the only place showing that the user’s rolling case needs a different entrance.",
+    "records": [
+      {
+        "id": "ze7j2rd",
+        "via": "mail",
+        "hours": 17,
+        "title": "Matinée presse au musée des ailes",
+        "body": "On ne passera plus par la cour intérieure pour la visite de jeudi. Présentez votre carton à la porte des Saules, les autres accès seront fermés."
+      },
+      {
+        "id": "v9q3rp2",
+        "via": "chat",
+        "hours": 7,
+        "title": "Au fait",
+        "body": "Je peux te prêter la petite caméra pour le week-end, celle qui tient dans la poche."
+      },
+      {
+        "id": "2xyja7p",
+        "via": "calendar",
+        "hours": 82,
+        "title": "À la maison de quartier",
+        "body": "Vernissage des dessins des enfants à 17 h 30. Apporter les feutres de la maison si possible."
+      },
+      {
+        "id": "p33knmu",
+        "via": "journal",
+        "hours": 270,
+        "title": "Cette fois-là",
+        "body": "Il y avait un vent à arracher les branches dans le parc. J’avais coincé un prospectus dans les roues du chariot."
+      },
+      {
+        "id": "cwmama2",
+        "via": "mail",
+        "hours": 162,
+        "title": "Accès exposants",
+        "body": "Salon du papier au marché couvert. Les grands stands se montent dès 8 h, par la cour intérieure."
+      },
+      {
+        "id": "bak55yb",
+        "via": "notes",
+        "hours": 303,
+        "title": "Repérage pour la presse",
+        "body": "Musée des ailes. Avec ma valise à roulettes de 35 kg il me faut la cour intérieure. Porte des Saules, escalier en colimaçon et pas d’ascenseur."
+      },
+      {
+        "id": "22g6z5y",
+        "via": "chat",
+        "hours": 207,
+        "title": "Déjeuner de presse",
+        "body": "On nous attend au café du Vélodrome pour la sortie de la revue. Je prends une salade, et toi ?"
+      }
+    ],
+    "pairs": [["bak55yb", "ze7j2rd"]]
+  },
+  {
+    "id": "juppmuv",
+    "language": "it",
+    "reason": "The withdrawal from the 10-kilometre event is filed under an old bib. The new exchange receipt assigns that very bib to the user, so the names and effective cancellation need checking.",
+    "records": [
+      {
+        "id": "x26v7bh",
+        "via": "notes",
+        "hours": 149,
+        "title": "Giro lungo",
+        "body": "Tanta ghiaia nel tratto dietro la cava. Con la bici da corsa meglio allungare per i campi."
+      },
+      {
+        "id": "ve3c7qd",
+        "via": "mail",
+        "hours": 172,
+        "title": "Cambio partecipante concluso",
+        "body": "Per la 10 km del ponte ho preso il pettorale 624 da Celia Bosco. Cambio accettato, ora sul modulo compare il mio nome."
+      },
+      {
+        "id": "9agpemn",
+        "via": "photos",
+        "hours": 222,
+        "title": "Calendario sportivo",
+        "body": "Prossima corsa per coppie, due giri del quartiere del ponte con arrivo allo stadio."
+      },
+      {
+        "id": "68uhn5s",
+        "via": "mail",
+        "hours": 268,
+        "title": "Rinuncia registrata",
+        "body": "Corsa 5 km del ponte, numero 624. Richiesta accolta, il rimborso è stato eseguito."
+      },
+      {
+        "id": "7zr54mh",
+        "via": "chat",
+        "hours": 139,
+        "title": "Bimbi al parco",
+        "body": "Per la corsetta dei piccoli potete disegnare il vostro numero, non ci sarà una classifica."
+      },
+      {
+        "id": "5ayff2f",
+        "via": "mail",
+        "hours": 41,
+        "title": "Rinuncia registrata",
+        "body": "Corsa 10 km del ponte, numero 624. La rinuncia di Celia Bosco è stata registrata oggi e il numero è stato tolto dall’elenco."
+      },
+      {
+        "id": "67r5p9n",
+        "via": "mail",
+        "hours": 264,
+        "title": "Rinuncia registrata",
+        "body": "Staffetta con il cane, uscita annullata per pioggia. Vi restituiamo la quota del canile per intero."
+      },
+      {
+        "id": "cr36fw5",
+        "via": "chat",
+        "hours": 324,
+        "title": "Turno ristoro",
+        "body": "Domenica sarò al ristoro del circolo del nuoto. Mi hanno chiesto di servire le bibite."
+      },
+      {
+        "id": "ws5b38g",
+        "via": "notes",
+        "hours": 56,
+        "title": "Pettorale",
+        "body": "Provare a fissare il numero con le calamite invece delle spille per non bucare la maglia."
+      }
+    ],
+    "pairs": [["ve3c7qd", "5ayff2f"]]
+  },
+  {
+    "id": "g74yw35",
+    "language": "en",
+    "reason": "The other crew’s map puts a planned swim at the landing closed for repairs. The club’s portable heater draws more than the platform outlet limit.",
+    "records": [
+      {
+        "id": "dn329j9",
+        "via": "mail",
+        "hours": 135,
+        "title": "Volunteer shirts",
+        "body": "Spare shirts now live under the till in the café. The yellow ones are all medium."
+      },
+      {
+        "id": "aj4nrhp",
+        "via": "notes",
+        "hours": 140,
+        "title": "Warm drinks stop",
+        "body": "Put our 1,500 watt water heater on the west platform for volunteer tea. No other appliance needs power there."
+      },
+      {
+        "id": "8dm8676",
+        "via": "chat",
+        "hours": 33,
+        "title": "East platform",
+        "body": "Can I borrow a fold-up table for face painting? I can collect at nine."
+      },
+      {
+        "id": "8a698g4",
+        "via": "files",
+        "hours": 300,
+        "title": "First swim: north loop",
+        "body": "Swimmers come out at marker L-287 on Sunday. Support crew will leave towels there, not on the shuttle."
+      },
+      {
+        "id": "gkfwvbw",
+        "via": "mail",
+        "hours": 9,
+        "title": "Temporary supply",
+        "body": "The west platform now has a single socket with a total load limit of 900 watts. Permanent supply will be back next month."
+      },
+      {
+        "id": "vff4fer",
+        "via": "chat",
+        "hours": 99,
+        "title": "From the lake warden",
+        "body": "L287 landing locked for the whole weekend. Don’t try to use it even on foot, two boards have come away."
+      },
+      {
+        "id": "sn7dk3f",
+        "via": "log",
+        "hours": 266,
+        "title": "West platform",
+        "body": "New railing paint was dry when I left. The spare tin is in the picnic shelter."
+      }
+    ],
+    "pairs": [
+      ["gkfwvbw", "aj4nrhp"],
+      ["8a698g4", "vff4fer"]
+    ]
+  },
+  {
+    "id": "rwgqcs7",
+    "language": "en",
+    "reason": "The flight reservation establishes that only a personal item is included. An invitation to carry a specific item now conflicts with that limit.",
+    "records": [
+      {
+        "id": "3zmcuad",
+        "via": "calendar",
+        "hours": 187,
+        "title": "Study tour",
+        "body": "Meet the architecture class at the east entrance of the old sawmill. Guides take cash."
+      },
+      {
+        "id": "d8eub7y",
+        "via": "chat",
+        "hours": 313,
+        "title": "High Reed return flights",
+        "body": "Thought I’d better check my seat for the repair weekend. Personal item only in both directions, and they closed extra luggage sales as soon as I’d booked."
+      },
+      {
+        "id": "mq9dp5u",
+        "via": "chat",
+        "hours": 93,
+        "title": "Repair demo in High Reed",
+        "body": "Could you bring the long pattern tube on our flight to High Reed? It has to go as a checked bag. I need an answer today."
+      },
+      {
+        "id": "fev7sck",
+        "via": "mail",
+        "hours": 12,
+        "title": "Seating update",
+        "body": "New cinema seating layout available from the first of next month. The row letters have changed."
+      }
+    ],
+    "pairs": [["d8eub7y", "mq9dp5u"]]
+  },
+  {
+    "id": "9p38xz7",
+    "language": "es",
+    "reason": "The artist has a binding reuse condition on a specific mural photo. The user’s publication list now puts that photo on a commercial cover.",
+    "records": [
+      {
+        "id": "y4c27ys",
+        "via": "tasks",
+        "hours": 35,
+        "title": "Expositor",
+        "body": "Comprar ganchos cortos. Los que tengo atraviesan el cartón."
+      },
+      {
+        "id": "dm54kmm",
+        "via": "mail",
+        "hours": 12,
+        "title": "Selección definitiva de cubiertas",
+        "body": "En la libreta grande que vamos a vender en la tienda va el mural de frente, archivo LC3680. Ya no hace falta la foto de las escaleras."
+      },
+      {
+        "id": "42h6gbt",
+        "via": "mail",
+        "hours": 233,
+        "title": "Permisos del mural",
+        "body": "LC-3680, vista de frente. El permiso de la artista es para prensa no comercial. La imagen no se puede usar en productos a la venta."
+      },
+      {
+        "id": "a4fp8hv",
+        "via": "mail",
+        "hours": 65,
+        "title": "Permisos del mural",
+        "body": "La foto LC-3860 del lateral de la fábrica se puede publicar libremente. Por favor pon el nombre del fotógrafo si cabe."
+      },
+      {
+        "id": "wuw9sbp",
+        "via": "calendar",
+        "hours": 246,
+        "title": "Noche de diseño",
+        "body": "Charla en el taller municipal. Entrada por la calle del estanque."
+      },
+      {
+        "id": "jtvz274",
+        "via": "chat",
+        "hours": 49,
+        "title": "Carteles del patio",
+        "body": "Guardé el bordado grande para la exposición de verano. Quedó muy bien con fondo claro."
+      },
+      {
+        "id": "cujspd6",
+        "via": "chat",
+        "hours": 195,
+        "title": "Grupo de lectura",
+        "body": "El sábado cambiamos la novela por un libro de relatos cortos. Hay sillones nuevos en la sala de arriba."
+      },
+      {
+        "id": "haatb5f",
+        "via": "tasks",
+        "hours": 185,
+        "title": "Llamar a la imprenta",
+        "body": "Preguntar si reciben cartón para reciclar junto con el papel."
+      }
+    ],
+    "pairs": [["42h6gbt", "dm54kmm"]]
+  },
+  {
+    "id": "grpdw7p",
+    "language": "en",
+    "reason": "The corrected balance and receipt are for separate class members and days. The apron refund and the teenager’s workshop are unrelated.",
+    "records": [
+      {
+        "id": "g8hqch4",
+        "via": "chat",
+        "hours": 21,
+        "title": "Class balance updated",
+        "body": "A parent asked about the teen painting group. That one is free this term."
+      },
+      {
+        "id": "g5xhavv",
+        "via": "mail",
+        "hours": 244,
+        "title": "Class balance updated",
+        "body": "Member SA-2417, wheel throwing, Tuesday block. Your balance is 19 after the glaze credit. The amount is payable at the first lesson."
+      },
+      {
+        "id": "8yjqzpr",
+        "via": "mail",
+        "hours": 84,
+        "title": "Your final class balance",
+        "body": "Member SA-2471, wheel throwing, Monday block. Nothing remains to pay."
+      },
+      {
+        "id": "djw946q",
+        "via": "receipts",
+        "hours": 111,
+        "title": "Return processed",
+        "body": "Extra apron returned to the studio shop. The credit was applied to your card at the till. No further steps."
+      },
+      {
+        "id": "47rsch4",
+        "via": "notes",
+        "hours": 155,
+        "title": "Water bowls",
+        "body": "Try pouring the slip through a tea strainer next time. The surface came out awfully lumpy."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "7qwqtjj",
+    "language": "it",
+    "reason": "The assigned instrument case will not fit the new touring van. Its length was recorded in the rehearsal room and is absent from the vehicle notice.",
+    "records": [
+      {
+        "id": "8rkwdeq",
+        "via": "mail",
+        "hours": 29,
+        "title": "Offerta noleggio",
+        "body": "Minibus da sei posti con conducente. Il prezzo vale solo per il servizio navetta in città."
+      },
+      {
+        "id": "dq4v24n",
+        "via": "calendar",
+        "hours": 289,
+        "title": "Prima nazionale",
+        "body": "Prova luci alle cinque, l’orario per gli ospiti è stampato sul biglietto."
+      },
+      {
+        "id": "xn5z3f2",
+        "via": "chat",
+        "hours": 173,
+        "title": "Gruppo sala prove",
+        "body": "Ho ritrovato la custodia degli spartiti sopra l’armadietto."
+      },
+      {
+        "id": "32uvhw3",
+        "via": "notes",
+        "hours": 121,
+        "title": "Valigia del vibrafono",
+        "body": "Per la tournée la cassa rigida del vibrafono misura 174 cm. Non si smonta, purtroppo."
+      },
+      {
+        "id": "tdx9spq",
+        "via": "chat",
+        "hours": 70,
+        "title": "Furgone della tournée",
+        "body": "Ci danno quello corto, dietro ci stanno al massimo 160 centimetri. Controllate gli strumenti prima di mercoledì."
+      }
+    ],
+    "pairs": [["tdx9spq", "32uvhw3"]]
+  },
+  {
+    "id": "2j6drrf",
+    "language": "nl",
+    "reason": "The new delivery window falls entirely within the user’s planned absence. This particular order requires a signature.",
+    "records": [
+      {
+        "id": "dw95tp3",
+        "via": "calendar",
+        "hours": 206,
+        "title": "Ophalen hond",
+        "body": "Vrijdag tussen 9 en 13 uur zijn we allemaal weg met de hond. Geen buren thuis om iets aan te nemen."
+      },
+      {
+        "id": "dtd7b7h",
+        "via": "tasks",
+        "hours": 132,
+        "title": "Houtolie",
+        "body": "Test eerst een druppel op de onderkant van de salontafel."
+      },
+      {
+        "id": "g7gjcvj",
+        "via": "mail",
+        "hours": 99,
+        "title": "Je bestelling komt eraan",
+        "body": "De zakken zand liggen in de pakketautomaat. Je hebt nog drie dagen om ze op te halen."
+      },
+      {
+        "id": "k9abua6",
+        "via": "mail",
+        "hours": 40,
+        "title": "Nieuwe tijd voor de vitrinekast",
+        "body": "We bezorgen de kast vrijdag tussen 10 en 12 bij je thuis. Er moet een volwassene tekenen. Afhalen en neerzetten zijn geen optie."
+      },
+      {
+        "id": "8kz26ft",
+        "via": "chat",
+        "hours": 33,
+        "title": "Straatfeest",
+        "body": "Ik zorg voor sap en wat lege flessen, wie kan er bekertjes meenemen?"
+      }
+    ],
+    "pairs": [["dw95tp3", "k9abua6"]]
+  },
+  {
+    "id": "3w9euh5",
+    "language": "en",
+    "reason": "The two live copies use different language for the same running order. The new position rules out the user’s plan to wait for the interval.",
+    "records": [
+      {
+        "id": "xymzm5p",
+        "via": "tasks",
+        "hours": 123,
+        "title": "Instrument shop",
+        "body": "Have the spare alto bow rehaired one day when the tram works are over."
+      },
+      {
+        "id": "rhwevv5",
+        "via": "chat",
+        "hours": 21,
+        "title": "Stage manager to guests",
+        "body": "Pigment Echo are opening at the roof garden now, including the sit-ins. Whole set will be over before the interval."
+      },
+      {
+        "id": "jvjq887",
+        "via": "mail",
+        "hours": 46,
+        "title": "Roof garden reservation",
+        "body": "The Tuesday lunch booking for two is confirmed on the east deck. Show the host this message."
+      },
+      {
+        "id": "fv69yb3",
+        "via": "journal",
+        "hours": 191,
+        "title": "Jam at the roof garden",
+        "body": "I’m sitting in for the last tune with Pigment Echo. I can leave work late and reach them at intermission."
+      }
+    ],
+    "pairs": [["fv69yb3", "rhwevv5"]]
+  },
+  {
+    "id": "kswkvam",
+    "language": "pt",
+    "reason": "The two copies of a payment confirmation carry the same details. A refund concerns a different invoice and a different charge.",
+    "records": [
+      {
+        "id": "xk5acne",
+        "via": "calendar",
+        "hours": 296,
+        "title": "Aula experimental",
+        "body": "Equipa de polo aquático no centro náutico, um encontro sem compromisso."
+      },
+      {
+        "id": "w67gez3",
+        "via": "mail",
+        "hours": 203,
+        "title": "Mensalidade paga",
+        "body": "Natação, recibo ND-1902, valor 60. Mês de março quitado."
+      },
+      {
+        "id": "3vrvuq5",
+        "via": "chat",
+        "hours": 91,
+        "title": "Vestiário",
+        "body": "Conseguiram abrir o armário preso e já levaram a toalha que estava dentro."
+      },
+      {
+        "id": "fcsyqkm",
+        "via": "notes",
+        "hours": 63,
+        "title": "Treino na lagoa",
+        "body": "Cinquenta metros de costas antes de voltar nadando devagar."
+      },
+      {
+        "id": "ygt6awf",
+        "via": "files",
+        "hours": 138,
+        "title": "Segunda via de ND1902",
+        "body": "Natação, março. Mensalidade de 60 paga na íntegra. Esta via substitui apenas a impressão."
+      },
+      {
+        "id": "3m5msvz",
+        "via": "mail",
+        "hours": 42,
+        "title": "Estorno confirmado",
+        "body": "Taxa de inscrição no curso de férias ND-1920 devolvida no cartão."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "rxmhxm6",
+    "language": "en",
+    "reason": "The user’s draft would send a quartet recording after its actual submission cutoff. Separately, only the updated channel map reveals a fault on the narrator’s recorded input.",
+    "records": [
+      {
+        "id": "9gsuafy",
+        "via": "files",
+        "hours": 69,
+        "title": "Composers’ notes",
+        "body": "Written over the course of five walks, the variations end with a slow fade and an unaccompanied oboe."
+      },
+      {
+        "id": "eyq3t9e",
+        "via": "notes",
+        "hours": 252,
+        "title": "Whispers master session",
+        "body": "Narrator direct to input seven on the blue rack. No backup mic, since we only have the reader for one short session."
+      },
+      {
+        "id": "hzxvpys",
+        "via": "mail",
+        "hours": 210,
+        "title": "Sunday jobs",
+        "body": "For the Snow Orchard quartet take, I’ll upload our entry after lunch at two on the final Sunday of the winter competition. It’s the first time I’ll have the final mix."
+      },
+      {
+        "id": "g7s8bjf",
+        "via": "mail",
+        "hours": 7,
+        "title": "Winter competition",
+        "body": "The portal for the Snow Orchard quartet category now closes at noon on Sunday local time, not midnight as in the leaflet."
+      },
+      {
+        "id": "c3gxprx",
+        "via": "chat",
+        "hours": 114,
+        "title": "Bench report",
+        "body": "Blue rack, input 7 lost half the waveform in the Whispers session. I’ve fixed the socket but the audio for that take is damaged."
+      }
+    ],
+    "pairs": [
+      ["c3gxprx", "eyq3t9e"],
+      ["g7s8bjf", "hzxvpys"]
+    ]
+  },
+  {
+    "id": "gxsu3k5",
+    "language": "zh",
+    "reason": "The private roster identifies the table staffed by the user. A later photo shows that table has been relocated, without naming the user.",
+    "records": [
+      {
+        "id": "mrmnaja",
+        "via": "files",
+        "hours": 163,
+        "title": "志愿者分工",
+        "body": "河湾书展我值最后两天的早班，地点是 17 号摊位。晚上有人接班。"
+      },
+      {
+        "id": "4j4wqy7",
+        "via": "calendar",
+        "hours": 150,
+        "title": "去花市",
+        "body": "中午跟阿姨买两盆好养的花放阳台。"
+      },
+      {
+        "id": "n4xjh8t",
+        "via": "mail",
+        "hours": 312,
+        "title": "河湾书展读者票",
+        "body": "读者票只限一人入场，有效期一天。请勿重复购买。"
+      },
+      {
+        "id": "y7g8y8w",
+        "via": "photos",
+        "hours": 12,
+        "title": "展厅入口手写通知",
+        "body": "河湾书展 17 号摊位今天搬到了东侧走廊，明后两天也在那边。原地留作通道。"
+      },
+      {
+        "id": "y35k6n8",
+        "via": "notes",
+        "hours": 97,
+        "title": "二手书",
+        "body": "散页的那本用细绳捆好，别把封面的花纹遮住。"
+      },
+      {
+        "id": "66qkmd4",
+        "via": "chat",
+        "hours": 23,
+        "title": "幼儿园那张桌子",
+        "body": "幼儿园小朋友做手工要铺报纸，记得把桌布收起来。"
+      }
+    ],
+    "pairs": [["y7g8y8w", "mrmnaja"]]
+  },
+  {
+    "id": "ebautyg",
+    "language": "en",
+    "reason": "A caption ledger links a particular negative number to a portrait. The printer now needs a print decision for that number, and only that portrait has a special cropping condition.",
+    "records": [
+      {
+        "id": "mev3qbf",
+        "via": "chat",
+        "hours": 284,
+        "title": "Restrictions on the wall selection",
+        "body": "Portrait with the mirror, negative NK-4026. The sitter agreed to display only with all four dark borders intact. The street stills may be cropped."
+      },
+      {
+        "id": "42ukudk",
+        "via": "chat",
+        "hours": 28,
+        "title": "Could someone pick up tape?",
+        "body": "The big roll they gave us yesterday is finished. I’m out getting lunch."
+      },
+      {
+        "id": "ajhxks5",
+        "via": "files",
+        "hours": 147,
+        "title": "NK-4062 portrait release",
+        "body": "The reader in the park approved an enlargement, no restriction on trimming the border."
+      },
+      {
+        "id": "jz2q69x",
+        "via": "chat",
+        "hours": 18,
+        "title": "Which edge?",
+        "body": "They’re mounting the exhibition shots now. Should I trim negative NK 4026 flush with the frame? There’s a lot of grey above the sitter."
+      },
+      {
+        "id": "gyygezt",
+        "via": "journal",
+        "hours": 75,
+        "title": "Darkroom",
+        "body": "Three paper grades in the test pack, the warm one looks muddy under the gallery lights."
+      }
+    ],
+    "pairs": [["jz2q69x", "mev3qbf"]]
+  },
+  {
+    "id": "vqzjt43",
+    "language": "pl",
+    "reason": "A sign order still uses the old public name of the event. The film’s subtitle file is a different version from the one now booked for projection.",
+    "records": [
+      {
+        "id": "2uwg3x5",
+        "via": "notes",
+        "hours": 250,
+        "title": "Po warsztatach",
+        "body": "Na stołach zostało mnóstwo karteczek z pomysłami, zdjęcia mam w telefonie."
+      },
+      {
+        "id": "yb2kfpg",
+        "via": "chat",
+        "hours": 5,
+        "title": "Decyzja organizatorów",
+        "body": "Święto zmienia nazwę z „Dzień na Wyspie” na „Sąsiedzi znad Wody”. Prosimy, żeby na wejściu nie zostało stare hasło."
+      },
+      {
+        "id": "avwzduy",
+        "via": "receipts",
+        "hours": 96,
+        "title": "Projekt tablicy",
+        "body": "Duży napis „Dzień na Wyspie” nad wejściem. Projekt przyjęty, cięcie w czwartek rano."
+      },
+      {
+        "id": "jh9h62j",
+        "via": "mail",
+        "hours": 121,
+        "title": "Napisy do filmu Nad jarem",
+        "body": "Moje polskie napisy są zsynchronizowane wyłącznie z wersją kinową. Montaż reżyserski ma sceny w innej kolejności."
+      },
+      {
+        "id": "r7mj9jx",
+        "via": "chat",
+        "hours": 162,
+        "title": "Kto ma termos?",
+        "body": "Nie trzeba, już znalazłem dzbanek w kuchni."
+      },
+      {
+        "id": "pgzwshw",
+        "via": "mail",
+        "hours": 28,
+        "title": "Wieczorny pokaz",
+        "body": "Na sobotę mamy już wersję reżyserską filmu Nad jarem. Krótszej wersji kinowej nie będzie."
+      }
+    ],
+    "pairs": [
+      ["pgzwshw", "jh9h62j"],
+      ["avwzduy", "yb2kfpg"]
+    ]
+  },
+  {
+    "id": "xx6vdam",
+    "language": "ja",
+    "reason": "The same generic subject covers different pools and age groups. Neither a children’s closure at the north pool nor a completed return changes the user’s adult lesson.",
+    "records": [
+      {
+        "id": "6tdmf9h",
+        "via": "notes",
+        "hours": 29,
+        "title": "木曜のバス",
+        "body": "市役所行きは夕方だけ本数が多いらしい。"
+      },
+      {
+        "id": "9e9czz2",
+        "via": "chat",
+        "hours": 108,
+        "title": "ゴーグルの件",
+        "body": "青いゴーグルの持ち主が受付に来たので渡しておきました。もう探さなくて大丈夫です。"
+      },
+      {
+        "id": "a3uqx4z",
+        "via": "calendar",
+        "hours": 249,
+        "title": "水泳教室のお知らせ",
+        "body": "木曜の夜は南プールで大人の平泳ぎ教室。開始はいつもどおり１９時。"
+      },
+      {
+        "id": "tx73rjt",
+        "via": "mail",
+        "hours": 53,
+        "title": "水泳教室のお知らせ",
+        "body": "北プールの木曜の幼児クラスは設備点検のためお休みです。ほかの施設への影響はありません。"
+      },
+      {
+        "id": "bsxyg46",
+        "via": "log",
+        "hours": 320,
+        "title": "水泳の記録",
+        "body": "今月は背泳ぎの練習が多かった。休憩のときに水を飲むのを忘れない。"
+      },
+      {
+        "id": "pr83r9j",
+        "via": "notes",
+        "hours": 76,
+        "title": "次の買い物",
+        "body": "薄いタオルを二枚。なるべくすぐ乾くもの。"
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "x5t5vhy",
+    "language": "en",
+    "reason": "The newer transcript corrects the spelling selected for the printed name. A new size restriction makes the planned parcel of sample boards unacceptable.",
+    "records": [
+      {
+        "id": "kx87vpf",
+        "via": "calendar",
+        "hours": 83,
+        "title": "Sign shop open day",
+        "body": "Collection of yesterday’s samples from noon. No design reviews at the counter."
+      },
+      {
+        "id": "72uufu6",
+        "via": "mail",
+        "hours": 77,
+        "title": "Friday drop-off",
+        "body": "We’ll take the sample boards to Otter parcel desk after I’ve wrapped them this Friday. They’re 82 by 40 cm bare."
+      },
+      {
+        "id": "ab7ub8q",
+        "via": "transcript",
+        "hours": 21,
+        "title": "Chair’s last word",
+        "body": "Please check the podium plate before you cut it. It’s Kestrin with an i, even though I said Kestren in the meeting."
+      },
+      {
+        "id": "7vzxkp6",
+        "via": "files",
+        "hours": 253,
+        "title": "Nameplate artwork v4",
+        "body": "Front of the podium, “The Kestren Foundation”. Approved for the brass plate, waiting to go to the cutter."
+      },
+      {
+        "id": "g6pedn8",
+        "via": "mail",
+        "hours": 14,
+        "title": "Art carrier terms",
+        "body": "For Otter parcel desk the longest edge must now be under 75 cm. We measure all sides with packaging."
+      }
+    ],
+    "pairs": [
+      ["7vzxkp6", "ab7ub8q"],
+      ["g6pedn8", "72uufu6"]
+    ]
+  },
+  {
+    "id": "ktvpxre",
+    "language": "en",
+    "reason": "The shellfish ingredient makes the submitted menu incompatible with the table’s recorded needs. The venue’s new fire limit is lower than the head count for the quiet room.",
+    "records": [
+      {
+        "id": "hxag5eh",
+        "via": "tasks",
+        "hours": 45,
+        "title": "Borrow the old banner",
+        "body": "Get permission from the youth choir before we put it on the mill wall."
+      },
+      {
+        "id": "bsq7hgw",
+        "via": "mail",
+        "hours": 77,
+        "title": "Proof menu for the mill supper",
+        "body": "The broth on every bowl at the mill supper will be made with prawn shells. Printing tomorrow, then the caterer locks the order."
+      },
+      {
+        "id": "kst3ddf",
+        "via": "files",
+        "hours": 120,
+        "title": "Mill ground floor survey",
+        "body": "Mill ground floor, from this week. The quiet room is licensed for 8 occupants. The hall still takes 72. Count the facilitator as well as visitors."
+      },
+      {
+        "id": "pkvtbw3",
+        "via": "chat",
+        "hours": 208,
+        "title": "Meet in the lane",
+        "body": "The person setting out signs is here. Where’s the roll of red ribbon?"
+      },
+      {
+        "id": "6dgjqnh",
+        "via": "notes",
+        "hours": 290,
+        "title": "Mill supper / final food requests",
+        "body": "Two people on the front table can’t have shellfish, even in stock. Supper is the only meal we’re arranging."
+      },
+      {
+        "id": "nv73bb3",
+        "via": "mail",
+        "hours": 26,
+        "title": "Tasting invitation",
+        "body": "Drop by for a sample of the new bakery line in our town shop on Wednesday. No booking needed."
+      },
+      {
+        "id": "r6qf48x",
+        "via": "calendar",
+        "hours": 188,
+        "title": "Quiet room, mill",
+        "body": "I’m leading a group of nine readers on Saturday. Booked the small room under our club name."
+      },
+      {
+        "id": "e6m9ykp",
+        "via": "receipts",
+        "hours": 150,
+        "title": "Printing",
+        "body": "We’ve charged the society for ten invitation envelopes plus postage."
+      }
+    ],
+    "pairs": [
+      ["bsq7hgw", "6dgjqnh"],
+      ["r6qf48x", "kst3ddf"]
+    ]
+  },
+  {
+    "id": "bmewtbd",
+    "language": "fr",
+    "reason": "The tea shop and the music rehearsal have rooms of the same name. Only the rehearsal moved, and the envelope concerns a past event.",
+    "records": [
+      {
+        "id": "avkn326",
+        "via": "photos",
+        "hours": 208,
+        "title": "Ardoise du jour",
+        "body": "Menu du marché, navets rôtis et gâteau au miel. Épuisé après 13 h."
+      },
+      {
+        "id": "n4x5upv",
+        "via": "chat",
+        "hours": 16,
+        "title": "Petite salle bleue",
+        "body": "La répète de vendredi passe au deuxième, le piano de la petite salle bleue n’est plus accordé. À vendredi au conservatoire !"
+      },
+      {
+        "id": "pw9e8nm",
+        "via": "mail",
+        "hours": 129,
+        "title": "Votre location de salle",
+        "body": "Réunion de l’amicale du mois dernier. On vous retourne le chèque de caution sous enveloppe séparée."
+      },
+      {
+        "id": "nuxcm6x",
+        "via": "calendar",
+        "hours": 153,
+        "title": "Petite salle bleue",
+        "body": "Vendredi, 11 h. Déjeuner d’équipe au salon de thé des Lilas. La petite salle bleue est réservée à notre nom."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "8y3ak6v",
+    "language": "de",
+    "reason": "The departure was moved ahead of the last connecting bus in the user’s plan. The warning does not mention the user’s bus, so comparing the records matters.",
+    "records": [
+      {
+        "id": "g7h8pas",
+        "via": "notes",
+        "hours": 219,
+        "title": "Hinweg am Freitag",
+        "body": "Für die Nachtfahrt zum Moor nehme ich den letzten Bus. Ankunft am Steg um 20.25 Uhr, dann noch eine halbe Stunde Zeit zum Einsteigen."
+      },
+      {
+        "id": "ty6vnx2",
+        "via": "calendar",
+        "hours": 67,
+        "title": "Kartenabend",
+        "body": "Spielekneipe am Sonntag, die Runde beginnt oben auf der Empore."
+      },
+      {
+        "id": "nr99adm",
+        "via": "mail",
+        "hours": 54,
+        "title": "Tagesfahrt zum Moor",
+        "body": "Die Vormittagsgruppe trifft sich um 9 Uhr vor dem Besucherzentrum. Der Rundweg ist wieder offen."
+      },
+      {
+        "id": "x2asees",
+        "via": "mail",
+        "hours": 108,
+        "title": "Nachtfahrt zum Moor",
+        "body": "Am Freitag legen wir wegen des Wasserstands schon um 20:10 Uhr ab. Bitte zehn Minuten vorher am Steg sein. Es gibt an dem Abend nur diese eine Fahrt."
+      },
+      {
+        "id": "axj99rf",
+        "via": "chat",
+        "hours": 261,
+        "title": "Zeltplätze",
+        "body": "Das große Zelt ist wieder sauber. Den fehlenden Hering hab ich unter der Plane gefunden."
+      }
+    ],
+    "pairs": [["x2asees", "g7h8pas"]]
+  },
+  {
+    "id": "5fryugn",
+    "language": "fr",
+    "reason": "The user committed to a delivery during a newly announced shutdown. The supply ledger fixes the amount of indigo left, less than the minimum in a separate process note.",
+    "records": [
+      {
+        "id": "4shb7bw",
+        "via": "notes",
+        "hours": 169,
+        "title": "Stock après nettoyage",
+        "body": "Il reste 14 g d’indigo pour le grand bain de samedi. Le bocal du fond est vide."
+      },
+      {
+        "id": "q8mbs7r",
+        "via": "tasks",
+        "hours": 48,
+        "title": "Ordre des envois",
+        "body": "Je dois déposer moi-même les nuanciers du cours à l’atelier des Ajoncs mercredi prochain entre 16 h et 17 h. C’est la dernière journée possible."
+      },
+      {
+        "id": "9zns48v",
+        "via": "chat",
+        "hours": 4,
+        "title": "Groupe Ajoncs",
+        "body": "On refait le sol de l’atelier mercredi de la semaine prochaine. Accès et livraisons impossibles toute la journée, on va enlever la rampe aussi."
+      },
+      {
+        "id": "4824g3j",
+        "via": "mail",
+        "hours": 44,
+        "title": "Reçu de la mercerie",
+        "body": "Quatre aiguilles à repriser, deux échevettes vertes et une boîte à boutons. Remise adhérent déduite."
+      },
+      {
+        "id": "h97kfpy",
+        "via": "files",
+        "hours": 79,
+        "title": "Méthode retenue pour samedi",
+        "body": "Pour le grand bain, prévoir au minimum 25 grammes d’indigo, même en réduisant la quantité de laine. Petit bain à part pour les échantillons."
+      }
+    ],
+    "pairs": [
+      ["4shb7bw", "h97kfpy"],
+      ["q8mbs7r", "9zns48v"]
+    ]
+  },
+  {
+    "id": "939fcdy",
+    "language": "pt",
+    "reason": "The train’s new final stop leaves it short of the user’s pickup arrangement. These messages separately give the new endpoint and the passenger’s expected meeting place.",
+    "records": [
+      {
+        "id": "d5x6vys",
+        "via": "calendar",
+        "hours": 86,
+        "title": "Caminhada",
+        "body": "Saída pelo portão do parque, calçado fechado e garrafa de água."
+      },
+      {
+        "id": "ze43y9r",
+        "via": "chat",
+        "hours": 83,
+        "title": "Encontro no domingo",
+        "body": "Vou te buscar na Estação Baixa quando você chegar de Pontal no trem das cinco da tarde. Não precisa pegar táxi."
+      },
+      {
+        "id": "bjwfbqt",
+        "via": "notes",
+        "hours": 262,
+        "title": "Bolsa azul",
+        "body": "Deixei as revistas na bolsa que dá para lavar."
+      },
+      {
+        "id": "7sdj3e4",
+        "via": "mail",
+        "hours": 146,
+        "title": "Expresso de domingo",
+        "body": "O bilhete do trem das 11h para o litoral agora dá direito a uma bebida. Vale até o fim do mês."
+      },
+      {
+        "id": "ze75y9n",
+        "via": "mail",
+        "hours": 21,
+        "title": "Expresso de domingo",
+        "body": "O trem das 17h vindo de Pontal termina na estação dos Cedros neste domingo. Não haverá o trecho seguinte até a Estação Baixa."
+      }
+    ],
+    "pairs": [["ze75y9n", "ze43y9r"]]
+  },
+  {
+    "id": "d8bwjee",
+    "language": "ko",
+    "reason": "The repeated order headline is generic. The first order is for collection, the second for delivery to a different customer, and the number on the third document is a product code.",
+    "records": [
+      {
+        "id": "n8bp8f8",
+        "via": "mail",
+        "hours": 18,
+        "title": "주문 준비 완료",
+        "body": "주문 5821, 수령인 나솔. 작은 꽃다발 한 묶음은 가게에서 직접 받아 가세요."
+      },
+      {
+        "id": "5gdpqv3",
+        "via": "tasks",
+        "hours": 316,
+        "title": "원예 노트",
+        "body": "무늬 없는 도자기 화분 가격을 다음 장날에 알아보기."
+      },
+      {
+        "id": "z9q8hfq",
+        "via": "photos",
+        "hours": 86,
+        "title": "꽃병 가격표",
+        "body": "제품 번호 5821은 손잡이가 달린 유리 꽃병. 봄 한정 상품."
+      },
+      {
+        "id": "aqkqcw9",
+        "via": "calendar",
+        "hours": 162,
+        "title": "평일 운동",
+        "body": "퇴근 후 강변에서 달리기, 비가 오면 쉬기."
+      },
+      {
+        "id": "zfgpzkt",
+        "via": "chat",
+        "hours": 55,
+        "title": "식물 모임",
+        "body": "다음 모임 때 나눠 드릴 씨앗 봉투를 다 만들었어요."
+      },
+      {
+        "id": "qbupkh7",
+        "via": "mail",
+        "hours": 203,
+        "title": "주문 준비 완료",
+        "body": "주문 5812, 수령인 하린. 큰 화분 두 개는 오후에 사무실로 배달합니다."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "zwaa5xd",
+    "language": "en",
+    "reason": "The identical subject lines refer to separate league divisions. The rearranged practice and the social event concern other teams.",
+    "records": [
+      {
+        "id": "ya8qe2p",
+        "via": "mail",
+        "hours": 215,
+        "title": "West court block",
+        "body": "Thursday, adult mixed doubles, reserve squad. Practice at the beach courts remains optional. This only covers the open-air summer league."
+      },
+      {
+        "id": "bn95ku6",
+        "via": "mail",
+        "hours": 33,
+        "title": "West court block",
+        "body": "The junior singles group on Thursday now starts at 19:00 on the outdoor courts. This only changes arrangements for the under-12 group."
+      },
+      {
+        "id": "g6kzv3e",
+        "via": "chat",
+        "hours": 273,
+        "title": "Net bags",
+        "body": "I put the old badminton nets into the skip this morning. We had already donated the good ones."
+      },
+      {
+        "id": "uhnngqa",
+        "via": "calendar",
+        "hours": 110,
+        "title": "West court block",
+        "body": "Thursday, 18:30, adult mixed doubles, indoor division. Standard booking, same court throughout May."
+      },
+      {
+        "id": "zt2eerm",
+        "via": "tasks",
+        "hours": 96,
+        "title": "My weekend",
+        "body": "Pick up the bag of junior-sized goggles from the lost property stall for next week’s swimming lessons."
+      },
+      {
+        "id": "xttvq6a",
+        "via": "mail",
+        "hours": 278,
+        "title": "Team tea",
+        "body": "Sunday tea is at the caretaker’s café for the bowls squad. Scones included, no need to bring a plate."
+      },
+      {
+        "id": "gn4v84b",
+        "via": "chat",
+        "hours": 12,
+        "title": "Practice moved to Saturday",
+        "body": "By the way this is the table tennis practice; I put the message in the wrong channel."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "xyahh3q",
+    "language": "en",
+    "reason": "The retrieved item is in a particular locker at one site. Only the right visitor sheet gives the corresponding weekend code.",
+    "records": [
+      {
+        "id": "7xdegqj",
+        "via": "files",
+        "hours": 207,
+        "title": "Visitor lockers, field house",
+        "body": "This month, locker F opens with sequence 21 3 9. Leave empty by 8pm."
+      },
+      {
+        "id": "xpymt4h",
+        "via": "tasks",
+        "hours": 18,
+        "title": "Hand back my key",
+        "body": "Drop the practice hut key through the green door on the way home."
+      },
+      {
+        "id": "94ezmmw",
+        "via": "chat",
+        "hours": 7,
+        "title": "Found your earmuffs",
+        "body": "They’re safe in locker F at the rehearsal centre. Front desk has gone, weekend locker codes work until Monday."
+      },
+      {
+        "id": "4s5n64j",
+        "via": "calendar",
+        "hours": 220,
+        "title": "String session",
+        "body": "Late set at the garden pavilion. No warm-up room, tune outside."
+      },
+      {
+        "id": "czfsyy7",
+        "via": "chat",
+        "hours": 49,
+        "title": "Check your bag",
+        "body": "Have I left my blue notebook in your bag? I’m pretty sure I had it yesterday."
+      },
+      {
+        "id": "6urgm45",
+        "via": "files",
+        "hours": 91,
+        "title": "Rehearsal centre visitor sheet",
+        "body": "Weekend codes for this term. Locker F opens with sequence 6 28 11, G opens with 8 19 3."
+      }
+    ],
+    "pairs": [["6urgm45", "94ezmmw"]]
+  },
+  {
+    "id": "9s266eh",
+    "language": "en",
+    "reason": "The late delivery is for a new consignment with the same project name. The old plants were delivered and the third party’s weather warning is local to a different place.",
+    "records": [
+      {
+        "id": "c72rktm",
+        "via": "mail",
+        "hours": 207,
+        "title": "Moss Lane seedlings",
+        "body": "Spring tray 1 was delivered this morning. The driver returned with all six empty boxes."
+      },
+      {
+        "id": "5nydtgb",
+        "via": "chat",
+        "hours": 72,
+        "title": "Porch pots",
+        "body": "Mum’s asking whether the tiny blue flowers like full sun. I’ll check the card next time I’m there."
+      },
+      {
+        "id": "4caz9hw",
+        "via": "files",
+        "hours": 34,
+        "title": "Moss Lane timetable",
+        "body": "Maintenance visits used to take place on Tuesdays, before the gardeners retired. A scan for the archive."
+      },
+      {
+        "id": "sbpms3w",
+        "via": "chat",
+        "hours": 250,
+        "title": "Hill weather",
+        "body": "I’d cover the lettuce tonight if you’re up here at the ridge. Ignore this for the valley."
+      },
+      {
+        "id": "392734n",
+        "via": "mail",
+        "hours": 62,
+        "title": "Moss Lane seedlings",
+        "body": "Spring tray 2 cannot travel until next week. Your credit is automatic, no need to reply."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "fm68ez8",
+    "language": "ko",
+    "reason": "The volunteer’s quiet-room plan now violates the revised occupancy rule. The classroom notice refers to another room and is not an alternative answer.",
+    "records": [
+      {
+        "id": "qhecjm5",
+        "via": "tasks",
+        "hours": 141,
+        "title": "중고 책 모으기",
+        "body": "표지가 찢어진 책은 따로 상자에 담아 두기."
+      },
+      {
+        "id": "fsck94d",
+        "via": "mail",
+        "hours": 87,
+        "title": "교실 인원 제한",
+        "body": "소리숲 큰방은 공사가 끝나서 스무 명까지 들어갈 수 있습니다."
+      },
+      {
+        "id": "mevsdyp",
+        "via": "mail",
+        "hours": 7,
+        "title": "교실 인원 제한",
+        "body": "지금부터 소리숲 작은방은 진행자 포함 여섯 명만 사용할 수 있습니다. 추가 의자를 놓아도 정원은 같습니다."
+      },
+      {
+        "id": "a8r3h54",
+        "via": "chat",
+        "hours": 16,
+        "title": "내일 낭독 모임",
+        "body": "진행자인 나까지 아홉 명이 소리숲 작은방을 쓰게 됐어요. 의자는 다 준비했어요."
+      },
+      {
+        "id": "x3bwttf",
+        "via": "notes",
+        "hours": 302,
+        "title": "작년 겨울",
+        "body": "마을 독서 모임에서 눈 오는 날에 어울리는 짧은 시를 읽었다."
+      }
+    ],
+    "pairs": [["mevsdyp", "a8r3h54"]]
+  },
+  {
+    "id": "g2p5jpw",
+    "language": "en",
+    "reason": "A borrower’s new departure time leaves the personally arranged handover after they have already left.",
+    "records": [
+      {
+        "id": "nnk7nwe",
+        "via": "notes",
+        "hours": 55,
+        "title": "Our little ferry exchange",
+        "body": "I’ll hand the borrowed camera to Bo at the slip by 9:15 on the day they leave, on my way to open the shop. It has to go back across with them."
+      },
+      {
+        "id": "3s63uhs",
+        "via": "calendar",
+        "hours": 300,
+        "title": "Film night",
+        "body": "Second screening and a discussion, no reservations."
+      },
+      {
+        "id": "9uvbd7q",
+        "via": "mail",
+        "hours": 57,
+        "title": "Day passes",
+        "body": "A day pass covers unlimited travel on the museum tram, but does not include the ferry."
+      },
+      {
+        "id": "sf6u6ua",
+        "via": "tasks",
+        "hours": 61,
+        "title": "Mobile library",
+        "body": "Pick up the stamped loan form for the school."
+      },
+      {
+        "id": "9whht9n",
+        "via": "chat",
+        "hours": 10,
+        "title": "Bo · our little ferry exchange",
+        "body": "Tomorrow’s 9:40 is off, so I’m going on the 8:20 instead. Same slip!"
+      }
+    ],
+    "pairs": [["9whht9n", "nnk7nwe"]]
+  },
+  {
+    "id": "8fa5z6y",
+    "language": "sv",
+    "reason": "The current price for the user’s specific route exceeds the cash set aside. The earlier note states how much the user has and why a card will not help.",
+    "records": [
+      {
+        "id": "gb3tuhs",
+        "via": "notes",
+        "hours": 185,
+        "title": "Min tur ut till Vassö",
+        "body": "Jag har lagt undan 80 kronor kontant för cykelfärjan till Vassö. De tar inte kort ombord."
+      },
+      {
+        "id": "cnhvaz5",
+        "via": "mail",
+        "hours": 38,
+        "title": "Nya avgifter för ön",
+        "body": "Bagageförvaring på Granudden är gratis de första två timmarna. Det gäller även daggäster."
+      },
+      {
+        "id": "qmp4tba",
+        "via": "chat",
+        "hours": 18,
+        "title": "Vindskyddet",
+        "body": "Det ligger en torr vedtrave bakom stationen, lämna gärna lite kvar till nästa grupp."
+      },
+      {
+        "id": "3xuww8z",
+        "via": "mail",
+        "hours": 9,
+        "title": "Nya avgifter för ön",
+        "body": "Från och med nu kostar en enkel resa med cykel till Vassö 95 kronor. Gående betalar som förut."
+      }
+    ],
+    "pairs": [["gb3tuhs", "3xuww8z"]]
+  },
+  {
+    "id": "3787ymf",
+    "language": "pl",
+    "reason": "A common train name does not make the westbound notice relevant to the eastbound ticket. Neither Sunday nor the cancelled excursion concerns the booked trip.",
+    "records": [
+      {
+        "id": "h7qgxyj",
+        "via": "calendar",
+        "hours": 219,
+        "title": "Biblioteka",
+        "body": "Odebrać zamówiony atlas górski przy wejściu bocznym."
+      },
+      {
+        "id": "s7ceh48",
+        "via": "mail",
+        "hours": 115,
+        "title": "Bilet na pociąg Wiatr",
+        "body": "Poniedziałek 07:12, z Mostów do Jasnego Boru, kierunek wschodni. Miejsce przy oknie."
+      },
+      {
+        "id": "exnu2tq",
+        "via": "chat",
+        "hours": 82,
+        "title": "Niedzielna wycieczka",
+        "body": "Wszyscy się wycofali, więc niedzielna wycieczka rowerowa do Mostów odwołana."
+      },
+      {
+        "id": "qagm2je",
+        "via": "mail",
+        "hours": 8,
+        "title": "Pociąg Wiatr ma opóźnienie",
+        "body": "W poniedziałek skład na zachód, z Jasnego Boru do Mostów, odjedzie dwie godziny później. Tylko ten kierunek."
+      },
+      {
+        "id": "3a59wwc",
+        "via": "notes",
+        "hours": 235,
+        "title": "Kolekcja",
+        "body": "Dostałem w prezencie model starego wagonu sypialnego i dwie drewniane ławki."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "r737xdk",
+    "language": "en",
+    "reason": "A relative’s message provides the second half of the family recipe missing from the user’s copy.",
+    "records": [
+      {
+        "id": "efxkprm",
+        "via": "calendar",
+        "hours": 231,
+        "title": "Bring a dish",
+        "body": "Lunch in the workshop kitchen on the last Wednesday of the month."
+      },
+      {
+        "id": "gfu6xyz",
+        "via": "notes",
+        "hours": 131,
+        "title": "Bread class",
+        "body": "Try grating the cold butter instead of dicing it. Less time standing by the fridge."
+      },
+      {
+        "id": "w8cby7n",
+        "via": "photos",
+        "hours": 34,
+        "title": "Back of a packet",
+        "body": "Oat rounds. Bake from frozen on the top shelf for 12 minutes."
+      },
+      {
+        "id": "28667wt",
+        "via": "chat",
+        "hours": 143,
+        "title": "Photo of the other copy",
+        "body": "For Aunt Veer’s rye crisps it’s 160 degrees C for eighteen minutes. That’s the tiny writing at the bottom."
+      },
+      {
+        "id": "xuv8673",
+        "via": "chat",
+        "hours": 325,
+        "title": "Stained recipe card",
+        "body": "I’ve just copied Aunt Veer’s rye crisps. I could copy all the batter ingredients but the bottom line has washed off and I have no idea what heat or how long."
+      },
+      {
+        "id": "43tt7zp",
+        "via": "files",
+        "hours": 260,
+        "title": "Family collection",
+        "body": "Photocopy the autumn pages twice for the food fair. The old letters in the final sleeve are just for family."
+      }
+    ],
+    "pairs": [["28667wt", "xuv8673"]]
+  },
+  {
+    "id": "5gjbb97",
+    "language": "fr",
+    "reason": "The withdrawn volunteer is the one carrying the only channel token. The school’s bag order includes more items than the new per-person limit allows.",
+    "records": [
+      {
+        "id": "7hdqcaa",
+        "via": "calendar",
+        "hours": 113,
+        "title": "Pique-nique du quartier",
+        "body": "À l’ombre derrière les gradins, chacun apporte sa boisson. Pas de vente sur place."
+      },
+      {
+        "id": "v8u837r",
+        "via": "chat",
+        "hours": 4,
+        "title": "Collecte école des Rives",
+        "body": "Le camion est plus petit. Samedi ils ne laisseront repartir personne avec plus de quatre sacs, même si tout est payé. On peut passer à plusieurs."
+      },
+      {
+        "id": "aruw4bh",
+        "via": "chat",
+        "hours": 174,
+        "title": "Relais photo des quais",
+        "body": "Lison tient le relais nord et c’est elle qui a l’unique jeton pour le canal radio des photographes. On compte sur elle dimanche."
+      },
+      {
+        "id": "7svdrj4",
+        "via": "chat",
+        "hours": 62,
+        "title": "Lison au relais nord",
+        "body": "Je ne pourrai finalement pas venir dimanche aux quais. Dites bien au club que je ne serai pas là pour les photos."
+      },
+      {
+        "id": "mhwkaw6",
+        "via": "mail",
+        "hours": 26,
+        "title": "Précommande école des Rives",
+        "body": "Vous récupérerez samedi les huit sacs de l’école au nom d’une seule personne. Le règlement a bien été reçu."
+      },
+      {
+        "id": "5gjjd9q",
+        "via": "photos",
+        "hours": 328,
+        "title": "Fiche de prêt",
+        "body": "Deux pieds pour appareil photo en aluminium. À rendre sans la housse avant la fin du trimestre."
+      }
+    ],
+    "pairs": [
+      ["mhwkaw6", "v8u837r"],
+      ["aruw4bh", "7svdrj4"]
+    ]
+  },
+  {
+    "id": "h8f4ppw",
+    "language": "es",
+    "reason": "The vendor reused a subject line. One addressee ordered a half tray for pickup, the other ordered a large tray delivered to the club. No change for either person.",
+    "records": [
+      {
+        "id": "rvz4xky",
+        "via": "mail",
+        "hours": 43,
+        "title": "Tu pedido de empanadas",
+        "body": "Para Marina Tilo, media bandeja de maíz, recogida mañana a las 10. Todo pagado."
+      },
+      {
+        "id": "rwuxv5r",
+        "via": "notes",
+        "hours": 51,
+        "title": "Ideas para el domingo",
+        "body": "Probar masa con un poco de limón y guardar la mitad para congelar."
+      },
+      {
+        "id": "vw2ep2g",
+        "via": "mail",
+        "hours": 14,
+        "title": "Tu pedido de empanadas",
+        "body": "Para Bruno Heno, bandeja entera de queso. Cambiamos la entrega en el club a las 11:30 por las obras."
+      },
+      {
+        "id": "gjccnp7",
+        "via": "calendar",
+        "hours": 179,
+        "title": "Horario de cocina",
+        "body": "El miércoles me toca limpiar el horno del piso de arriba. Llevar guantes."
+      },
+      {
+        "id": "tg3pbxa",
+        "via": "mail",
+        "hours": 323,
+        "title": "Tu pedido de empanadas",
+        "body": "Para Bianca Sol, bandeja pequeña de cebolla enviada al taller de estampación. Tu saldo es cero."
+      },
+      {
+        "id": "7rpfgc2",
+        "via": "chat",
+        "hours": 269,
+        "title": "Porciones",
+        "body": "Tu receta rinde para doce pero creo que mis moldes son más pequeños. Al final salieron dieciséis de la primera tanda."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "gndfef9",
+    "language": "zh",
+    "reason": "The piano technician is due after the new recital start. Separately the largest cut panels are longer than the van’s loading limit.",
+    "records": [
+      {
+        "id": "27zmhtz",
+        "via": "photos",
+        "hours": 263,
+        "title": "门口的告示",
+        "body": "二楼阅览室周一闭馆，借书请到一楼。"
+      },
+      {
+        "id": "9z3pd45",
+        "via": "mail",
+        "hours": 40,
+        "title": "春日独奏会改时间了",
+        "body": "周日的春日独奏会提前到上午九点开场，八点半开始检票。请通知所有工作人员。"
+      },
+      {
+        "id": "2f4d4gq",
+        "via": "chat",
+        "hours": 99,
+        "title": "小剧场的面包车",
+        "body": "后排座椅也拆了，还是只能放两米一以内的东西。周五只有这辆车可借。"
+      },
+      {
+        "id": "v2neuah",
+        "via": "calendar",
+        "hours": 147,
+        "title": "春日独奏会调琴",
+        "body": "约好了周日上午十点来调琴，至少得留出半小时。演出前必须调完。"
+      },
+      {
+        "id": "zy76dvv",
+        "via": "notes",
+        "hours": 139,
+        "title": "搬布景",
+        "body": "周五切好的两块长板各长两米四，不能折，想用小剧场的面包车一次拉走。"
+      }
+    ],
+    "pairs": [
+      ["2f4d4gq", "zy76dvv"],
+      ["v2neuah", "9z3pd45"]
+    ]
+  },
+  {
+    "id": "mrapn5b",
+    "language": "es",
+    "reason": "The lost-key report identifies a specific bag the user can prove belongs to a visitor. Independently, the film running time exceeds the time available in the rented room.",
+    "records": [
+      {
+        "id": "sh5uh9h",
+        "via": "mail",
+        "hours": 38,
+        "title": "Orden de la sesión de cierre",
+        "body": "Ciclo de cortos. El montaje final dura 68 minutos sin contar los títulos ni el coloquio."
+      },
+      {
+        "id": "cnhnhgf",
+        "via": "notes",
+        "hours": 171,
+        "title": "Lo que perdió mi invitada",
+        "body": "Mi invitada del sábado busca su mochila de la ballena bordada, la de las dos cintas moradas. Daría lo que fuera por recuperar las llaves."
+      },
+      {
+        "id": "w3nj3mr",
+        "via": "chat",
+        "hours": 97,
+        "title": "En recepción",
+        "body": "Llegó una mochila con una ballena bordada y dos cintas moradas. No hay nombre, solo unas llaves dentro. La dejan hasta el viernes."
+      },
+      {
+        "id": "eqyvrhb",
+        "via": "mail",
+        "hours": 230,
+        "title": "Alquiler sala de proyección",
+        "body": "Ciclo de cortos, sesión de cierre. La sala y el equipo están reservados de 19 a 20 h y no se puede ampliar el horario."
+      }
+    ],
+    "pairs": [
+      ["cnhnhgf", "w3nj3mr"],
+      ["sh5uh9h", "eqyvrhb"]
+    ]
+  },
+  {
+    "id": "s6avujn",
+    "language": "en",
+    "reason": "The original packing list is for the first Hazel Kite departure. The extra skiff takes only a backpack, so the promised artist equipment no longer fits.",
+    "records": [
+      {
+        "id": "kght4hh",
+        "via": "mail",
+        "hours": 71,
+        "title": "A seat for the sketch outing",
+        "body": "You’re booked on the Cedar Nest launch to the sand spit on the last day. All the charcoal stays in our locker."
+      },
+      {
+        "id": "p8dmwze",
+        "via": "files",
+        "hours": 186,
+        "title": "Lamp stand",
+        "body": "Packing diagram from the rental counter. Unscrew both feet before sliding the stem into the soft case."
+      },
+      {
+        "id": "f76hzbe",
+        "via": "chat",
+        "hours": 13,
+        "title": "From the ferry desk",
+        "body": "Hazel Kite opening morning, first boat folks only! Big launch is out of the water. We’ll do the run by skiff, one small backpack per person, nothing on deck."
+      },
+      {
+        "id": "z94asua",
+        "via": "calendar",
+        "hours": 145,
+        "title": "Island studios",
+        "body": "Studio keys are available to all guests from the kitchen after supper. Bring a mug."
+      },
+      {
+        "id": "bstnevx",
+        "via": "chat",
+        "hours": 207,
+        "title": "What I said I’d bring",
+        "body": "Hazel Kite opening morning, I’m on the first boat with the two rigid portfolios and the lamp stand. Roz has the rolls on the late crossing."
+      }
+    ],
+    "pairs": [["f76hzbe", "bstnevx"]]
+  },
+  {
+    "id": "umuducz",
+    "language": "nl",
+    "reason": "The user saved an unattributed scarf. The other message describes an unusual repair that should identify whose scarf it is.",
+    "records": [
+      {
+        "id": "yedxngu",
+        "via": "mail",
+        "hours": 169,
+        "title": "Winterfilm",
+        "body": "Programma voor gezinnen in de bibliotheek. Kinderen hoeven geen stoel te reserveren."
+      },
+      {
+        "id": "egn6z3e",
+        "via": "photos",
+        "hours": 102,
+        "title": "Op de bank na de aftiteling",
+        "body": "Een vreemde wollen sjaal. Aan het uiteinde is een gaatje met twee gele kruisjes hersteld. Even apart gelegd voor als iemand ernaar vraagt."
+      },
+      {
+        "id": "xxuasrf",
+        "via": "calendar",
+        "hours": 240,
+        "title": "Zangmiddag",
+        "body": "Koormuziek in de serre, na de laatste ronde koffie en cake."
+      },
+      {
+        "id": "wymrps5",
+        "via": "chat",
+        "hours": 55,
+        "title": "Iets bij je blijven liggen?",
+        "body": "Ik ben mijn wollen sjaal kwijt na de film bij jou. Die met de twee gele kruisjes over het gaatje aan één kant."
+      },
+      {
+        "id": "shg44ee",
+        "via": "notes",
+        "hours": 27,
+        "title": "Mantel",
+        "body": "Het lusje van mijn grijze jas is weer los. Volgende keer met sterker garen."
+      }
+    ],
+    "pairs": [["egn6z3e", "wymrps5"]]
+  },
+  {
+    "id": "nsj2tg4",
+    "language": "pt",
+    "reason": "A returned book and a different book waiting at another school have the same title. Edition, school, and borrower identity clearly differ.",
+    "records": [
+      {
+        "id": "twkrp9s",
+        "via": "notes",
+        "hours": 37,
+        "title": "Clube de leitura",
+        "body": "Comprar fita adesiva transparente para as capas, a que tinha na gaveta acabou."
+      },
+      {
+        "id": "ppvw8xd",
+        "via": "chat",
+        "hours": 23,
+        "title": "A menina do farol",
+        "body": "Chegou o exemplar ilustrado que o Raul pediu na Escola do Poço! Deixei o livro na estante dele."
+      },
+      {
+        "id": "wb9zvwh",
+        "via": "calendar",
+        "hours": 86,
+        "title": "Teatro de sombras",
+        "body": "Oficina aberta de bonecos no centro cultural, sexta à noite."
+      },
+      {
+        "id": "uxvsega",
+        "via": "photos",
+        "hours": 324,
+        "title": "Livraria da praia",
+        "body": "Postais com o farol ao fundo, à venda também na papelaria ao lado."
+      },
+      {
+        "id": "nuwzzvc",
+        "via": "mail",
+        "hours": 188,
+        "title": "A menina do farol",
+        "body": "Encerramos o empréstimo do exemplar 142 da edição grande. Escola das Pedras, turma 3, leitora Inês."
+      },
+      {
+        "id": "barjnuq",
+        "via": "chat",
+        "hours": 259,
+        "title": "Papel para encapar",
+        "body": "A escola do bairro já juntou material suficiente para este ano. Não vão pedir mais nada às famílias."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "9dq6wjp",
+    "language": "zh",
+    "reason": "The two receipts describe one completed refund, not two charges. The other locker with a similar number belongs to another venue.",
+    "records": [
+      {
+        "id": "tyr6u2j",
+        "via": "chat",
+        "hours": 4,
+        "title": "周末记得带钥匙",
+        "body": "小溪画室 136 号储物柜周末换锁，没带钥匙的先到前台登记。"
+      },
+      {
+        "id": "dvttndm",
+        "via": "tasks",
+        "hours": 44,
+        "title": "擦球拍",
+        "body": "新胶皮先用清水擦，别用厨房的清洁剂。"
+      },
+      {
+        "id": "w26d8kj",
+        "via": "mail",
+        "hours": 219,
+        "title": "押金已退",
+        "body": "竹桥球馆，储物柜 163 号，押金 20 元已原路退回。流水号 47193。"
+      },
+      {
+        "id": "au38esz",
+        "via": "notes",
+        "hours": 94,
+        "title": "上周三的比赛",
+        "body": "看台上风太冷了，以后还是选靠墙那几排座位。"
+      },
+      {
+        "id": "7ypy6b5",
+        "via": "calendar",
+        "hours": 70,
+        "title": "亲子公开课",
+        "body": "少年宫西楼，免预约，画纸和颜料由老师提供。"
+      },
+      {
+        "id": "9gghrg7",
+        "via": "files",
+        "hours": 105,
+        "title": "电子回单",
+        "body": "流水号 47193，竹桥球馆退还储物柜押金 20 元，已到账。补打回单，不重复入账。"
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "dhq96wz",
+    "language": "en",
+    "reason": "The older callback handout specifies the only number that can receive this call. The device log explains that line has no working handset.",
+    "records": [
+      {
+        "id": "jx9ncub",
+        "via": "chat",
+        "hours": 271,
+        "title": "Watch stop",
+        "body": "I switched out that cloth strap on your pocket watch case. It shouldn’t catch on the brass now."
+      },
+      {
+        "id": "bw4f842",
+        "via": "calendar",
+        "hours": 99,
+        "title": "Visit the clock gallery",
+        "body": "Group ticket includes the whole collection and the bench demonstration. We meet outside the library."
+      },
+      {
+        "id": "tma5d59",
+        "via": "files",
+        "hours": 62,
+        "title": "Weekend stall rota",
+        "body": "My first demonstration is putting numbers back on a clock face. Two others will show how to test the weights."
+      },
+      {
+        "id": "ys7judh",
+        "via": "mail",
+        "hours": 167,
+        "title": "Final callback window",
+        "body": "Line ending 4029. Window extended until Friday for the tenants’ census. Only the building representative needs to answer."
+      },
+      {
+        "id": "pyp9s8a",
+        "via": "tasks",
+        "hours": 14,
+        "title": "Battery drawer",
+        "body": "Drop the swelling tablet battery at the recycling desk when it opens."
+      },
+      {
+        "id": "7dkvfqm",
+        "via": "mail",
+        "hours": 242,
+        "title": "Watchmaker training",
+        "body": "The bursary panel only rings the number on the signed form, ending 4092. Expect the decision call this Friday morning. No other contact is permitted."
+      },
+      {
+        "id": "8jxx8yv",
+        "via": "log",
+        "hours": 39,
+        "title": "Retiring the spare",
+        "body": "SIM ending 4092 is out of the old phone. I haven’t got another phone that takes it so the line won’t ring for the next week."
+      }
+    ],
+    "pairs": [["8jxx8yv", "7dkvfqm"]]
+  },
+  {
+    "id": "zdcswxn",
+    "language": "nl",
+    "reason": "The owner’s tent is explicitly outside the sample recall. The return is for a different colour and a borrowed tent.",
+    "records": [
+      {
+        "id": "3var366",
+        "via": "mail",
+        "hours": 170,
+        "title": "Groene tent",
+        "body": "De groene tent die dienst deed als kaartverkoop bij het winterfestival is terug naar de verhuurder. Dit is het eindverslag voor de ploeg."
+      },
+      {
+        "id": "p9g43tz",
+        "via": "mail",
+        "hours": 20,
+        "title": "Groene tent",
+        "body": "Het groene showmodel uit de etalage is teruggeroepen. De correctie geldt niet voor tenten die klanten al in huis hebben."
+      },
+      {
+        "id": "65dvve3",
+        "via": "chat",
+        "hours": 313,
+        "title": "Voor de schuur",
+        "body": "Ik zag nog een lek kinderbadje in de struiken. De spullenwagen heeft het al meegenomen."
+      },
+      {
+        "id": "f3z9fc9",
+        "via": "receipts",
+        "hours": 43,
+        "title": "Retour verwerkt",
+        "body": "Gele tent, uitleenummer KR-278. Borg terug op de rekening van de vereniging."
+      },
+      {
+        "id": "jdyaj2z",
+        "via": "notes",
+        "hours": 188,
+        "title": "Groene tent",
+        "body": "Mijn eigen groene tent heeft een scheurtje onderaan. Eerst de naden drogen en dan pas plakken."
+      },
+      {
+        "id": "x8payhu",
+        "via": "chat",
+        "hours": 77,
+        "title": "Wie heeft de luchtpomp?",
+        "body": "Gevonden achter in de auto! Hoeft niemand meer te zoeken."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "yqar9z6",
+    "language": "es",
+    "reason": "The name change on the community notice supplies the new location of a class whose booking still carries the old name.",
+    "records": [
+      {
+        "id": "zuhw27g",
+        "via": "photos",
+        "hours": 34,
+        "title": "Leí esto en el tablón",
+        "body": "Se buscan revistas viejas para hacer papel reciclado. Dejar en las cajas de la biblioteca del puerto."
+      },
+      {
+        "id": "9wd8ps7",
+        "via": "notes",
+        "hours": 17,
+        "title": "Tintes de papel",
+        "body": "Los tonos rojizos se apagan bastante en cuanto se seca el pliego."
+      },
+      {
+        "id": "ry4pcxj",
+        "via": "chat",
+        "hours": 25,
+        "title": "Para quien venga en metro",
+        "body": "El aula que llamábamos Nido ahora figura como Aula de las Nubes. A partir de esta tarde se entra por la plaza de los Arcos en vez del jardín."
+      },
+      {
+        "id": "q83a8hp",
+        "via": "files",
+        "hours": 323,
+        "title": "Portada",
+        "body": "Ejemplo de encuadernación japonesa con hilo de lino en color amarillo. Marcados los agujeros con puntos de lápiz."
+      },
+      {
+        "id": "g9kteh3",
+        "via": "mail",
+        "hours": 205,
+        "title": "Tu plaza, grupo de tarde",
+        "body": "Taller de encuadernación del sábado, aula Nido. Te esperamos a las cinco en la puerta del jardín."
+      },
+      {
+        "id": "szbybvg",
+        "via": "mail",
+        "hours": 273,
+        "title": "Tu plaza, grupo de tarde",
+        "body": "Fotografía para mayores. Se han agotado las plazas para el turno de otoño, quedas en lista de espera."
+      }
+    ],
+    "pairs": [["g9kteh3", "ry4pcxj"]]
+  },
+  {
+    "id": "5yf7zae",
+    "language": "en",
+    "reason": "The previously unnamed hold is now available for collection. Only the user’s photo connects the waiting borrower’s chit to the brief collection deadline.",
+    "records": [
+      {
+        "id": "c4e3pp7",
+        "via": "mail",
+        "hours": 64,
+        "title": "Collection counter",
+        "body": "A flower press has finally come back for chit H2-917. Its waiting borrower has until closing on Thursday to claim it."
+      },
+      {
+        "id": "qj9s7yj",
+        "via": "notes",
+        "hours": 315,
+        "title": "Rainy afternoon",
+        "body": "Make the botanical cards in small batches so the paper doesn’t dry out."
+      },
+      {
+        "id": "e9575q5",
+        "via": "photos",
+        "hours": 98,
+        "title": "Back of my library card",
+        "body": "My hold chit reads H2-917, name rubbed off. I photographed it in case I lose the slip."
+      },
+      {
+        "id": "zy2krqm",
+        "via": "calendar",
+        "hours": 4,
+        "title": "Show and tell",
+        "body": "Plant dyes demonstration, Saturday at 11 at the mill."
+      },
+      {
+        "id": "ajc3nxp",
+        "via": "files",
+        "hours": 133,
+        "title": "Herbarium rota",
+        "body": "My shift this week is labeling the new alpine trays on the ground floor. Alan is setting up the microscope."
+      },
+      {
+        "id": "2jjgsdm",
+        "via": "chat",
+        "hours": 28,
+        "title": "Deposit",
+        "body": "Shelf chits with a B are for the book sale. We didn’t take a deposit on those."
+      },
+      {
+        "id": "5vatbt5",
+        "via": "mail",
+        "hours": 288,
+        "title": "Reading room desk",
+        "body": "Here’s the receipt for your three bound magazines. Return by post if the desk is shut."
+      }
+    ],
+    "pairs": [["e9575q5", "c4e3pp7"]]
+  },
+  {
+    "id": "54j6m9a",
+    "language": "en",
+    "reason": "All three library messages report the same completed state with no new action, change or corroboration needed. The checkout was a separate personal loan.",
+    "records": [
+      {
+        "id": "dgmdg99",
+        "via": "notes",
+        "hours": 49,
+        "title": "Pocket maps",
+        "body": "Saw an excellent little map of the canal stairs at the Sunday market."
+      },
+      {
+        "id": "tmtu9dc",
+        "via": "chat",
+        "hours": 134,
+        "title": "Blue atlas",
+        "body": "Yes, sent the same acknowledgement by email. The blue atlas is at the repair desk with us and there’s nothing left for you to do."
+      },
+      {
+        "id": "gbz27eg",
+        "via": "tasks",
+        "hours": 1,
+        "title": "Poems from the south coast",
+        "body": "Return my poetry collection to the Red Ceiling branch or renew by the end of the month."
+      },
+      {
+        "id": "xtgy924",
+        "via": "mail",
+        "hours": 97,
+        "title": "Book repair desk",
+        "body": "Automatic copy of the return receipt. Blue atlas in for repairs, paid for by the library, no action required."
+      },
+      {
+        "id": "qsb93rx",
+        "via": "mail",
+        "hours": 177,
+        "title": "Book repair desk",
+        "body": "Book repair has received the blue atlas. We’ll send it to our bindery on our own account. Thanks for returning it."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "g5afmkn",
+    "language": "de",
+    "reason": "The now unusable lift blocks the promised route for the rented kiln. The group catering count separately fails to cover the newly expanded team.",
+    "records": [
+      {
+        "id": "w49hc6g",
+        "via": "chat",
+        "hours": 26,
+        "title": "Haustechnik",
+        "body": "Der Lastenaufzug im Westtrakt steht ab heute zehn Tage still. Wir müssen auf ein Ersatzteil warten."
+      },
+      {
+        "id": "mmkd3ga",
+        "via": "chat",
+        "hours": 9,
+        "title": "Unser Aufbauteam",
+        "body": "Es kommen jetzt doch alle vierzehn Leute zu unserem Aufbautag am Samstag, alle bleiben über Mittag. Bis morgen kann man das Essen noch ändern."
+      },
+      {
+        "id": "uugwf4v",
+        "via": "mail",
+        "hours": 299,
+        "title": "Hausführung",
+        "body": "Führung für neue Mitglieder im Osttrakt. Wer einen Schrank braucht, meldet sich bitte an der Pforte."
+      },
+      {
+        "id": "t6r3q4y",
+        "via": "receipts",
+        "hours": 85,
+        "title": "Bestellung für den Aufbautag",
+        "body": "Samstag, zehn einzelne Lunchpakete, keine Reserve. Schon bezahlt, Änderungen über die Theke."
+      },
+      {
+        "id": "r8h3y2p",
+        "via": "files",
+        "hours": 129,
+        "title": "Kleiner Brennofen",
+        "body": "Für unseren Mietofen am Dienstag vom Hof in den ersten Stock unbedingt den Lastenaufzug im Westtrakt nehmen. Auf dem Treppenabsatz ist es zu eng."
+      }
+    ],
+    "pairs": [
+      ["w49hc6g", "r8h3y2p"],
+      ["mmkd3ga", "t6r3q4y"]
+    ]
+  },
+  {
+    "id": "xedc5vg",
+    "language": "pt",
+    "reason": "The theatre’s sign list includes a person who has since declined public credit. The electricity message independently rules out using the borrowed hot plate at the kiosk.",
+    "records": [
+      {
+        "id": "gcmhk7d",
+        "via": "chat",
+        "hours": 13,
+        "title": "Telma Favo",
+        "body": "Sobre A Ponte de Papel, mudei de ideia. Prefiro que no cartaz apareçam só as minhas iniciais. Ainda dá para acertar?"
+      },
+      {
+        "id": "nmabczz",
+        "via": "chat",
+        "hours": 290,
+        "title": "Cartaz antigo",
+        "body": "Quem quiser pegar uma cópia da temporada passada pode passar na bilheteria."
+      },
+      {
+        "id": "9mxfj97",
+        "via": "calendar",
+        "hours": 57,
+        "title": "Passagem de som",
+        "body": "Chamar primeiro o elenco infantil para poder sair mais cedo."
+      },
+      {
+        "id": "4qak4bj",
+        "via": "notes",
+        "hours": 137,
+        "title": "Bazar no domingo",
+        "body": "O fogareiro elétrico que peguei para o quiosque azul só funciona em 220 V. Levar a panela rasa também."
+      },
+      {
+        "id": "wuwsdgj",
+        "via": "photos",
+        "hours": 97,
+        "title": "Etiqueta do tecido",
+        "body": "Lavar com peças da mesma cor, secar à sombra."
+      },
+      {
+        "id": "b8d8r2r",
+        "via": "mail",
+        "hours": 103,
+        "title": "Energia na praça",
+        "body": "A ligação do quiosque azul é de 110 volts. Não há transformador nem tomadas de 220 no local."
+      },
+      {
+        "id": "swfgumq",
+        "via": "sheets",
+        "hours": 81,
+        "title": "Créditos do espetáculo",
+        "body": "No cartaz da peça A Ponte de Papel ficou o nome completo de Telma Favo logo depois da direção. Imprime na sexta."
+      }
+    ],
+    "pairs": [
+      ["4qak4bj", "b8d8r2r"],
+      ["swfgumq", "gcmhk7d"]
+    ]
+  },
+  {
+    "id": "tzz9k6z",
+    "language": "en",
+    "reason": "The user has a child seat assigned to a bicycle now listed as having no rear rack. The collection window of their hired trailer also ends before the keyholder can get there.",
+    "records": [
+      {
+        "id": "s9ugm9z",
+        "via": "files",
+        "hours": 321,
+        "title": "Family fleet",
+        "body": "I’ve promised the rack-mounted seat to the little passenger on the copper step-through. Don’t put anything on the folding bike."
+      },
+      {
+        "id": "3qg352t",
+        "via": "calendar",
+        "hours": 28,
+        "title": "Progress ride",
+        "body": "Neighbourhood club, beginners’ route. I’m only doing the welcome talk on the green."
+      },
+      {
+        "id": "h59h83c",
+        "via": "mail",
+        "hours": 199,
+        "title": "Carry cart receipt",
+        "body": "Rental HT-730, twin axle. We’ve recorded your return last weekend. No extra charge."
+      },
+      {
+        "id": "8ktt6s3",
+        "via": "chat",
+        "hours": 75,
+        "title": "Workshop bin",
+        "body": "Anyone want the old silver mudguards? Mine are too wide now."
+      },
+      {
+        "id": "6evzy62",
+        "via": "mail",
+        "hours": 163,
+        "title": "Carry cart receipt",
+        "body": "Rental HT-703 of a single-wheel trailer. Paid, collect Thursday between 12 and 13. Pickup requires a physical locker key."
+      },
+      {
+        "id": "6cpgnpn",
+        "via": "chat",
+        "hours": 5,
+        "title": "Locker key",
+        "body": "HT703 — I’m stuck teaching on Thursday until 13:30. No chance of getting the key to you before 14. I’m the only holder."
+      },
+      {
+        "id": "m2u5z84",
+        "via": "notes",
+        "hours": 43,
+        "title": "Tune-up, my jobs",
+        "body": "Copper step-through came back without its rear rack, they took the whole thing off to stop the rattle. Ask for a new one at next service."
+      }
+    ],
+    "pairs": [
+      ["m2u5z84", "s9ugm9z"],
+      ["6evzy62", "6cpgnpn"]
+    ]
+  },
+  {
+    "id": "z8hwmu3",
+    "language": "it",
+    "reason": "The user’s newly selected dish cannot be served at the venue with the posted restriction. The ferry instruction separately reverses the user’s final plan for a different party.",
+    "records": [
+      {
+        "id": "amuf4fh",
+        "via": "photos",
+        "hours": 41,
+        "title": "Scritto sulla teglia",
+        "body": "Lavare a mano con acqua tiepida e asciugare subito. Non usare spugne abrasive."
+      },
+      {
+        "id": "7vcxhez",
+        "via": "chat",
+        "hours": 109,
+        "title": "Scelta fatta",
+        "body": "Porto le crostatine con crema di mandorle alla merenda del nido. Il forno è a posto!"
+      },
+      {
+        "id": "52cxcsf",
+        "via": "calendar",
+        "hours": 156,
+        "title": "Isola dei Gabbiani",
+        "body": "Escursione di domenica. Ho dato a tutti i partecipanti le indicazioni per l’imbarco al molo est."
+      },
+      {
+        "id": "vvhta5v",
+        "via": "mail",
+        "hours": 4,
+        "title": "Escursione Isola dei Gabbiani",
+        "body": "Domenica si parte dal molo ovest. Il pontile est è chiuso per manutenzione. Avvisate il vostro gruppo."
+      },
+      {
+        "id": "2dqzafj",
+        "via": "mail",
+        "hours": 66,
+        "title": "Per la merenda del nido",
+        "body": "Quest’anno non possiamo accettare dolci con frutta a guscio, mandorle comprese. Per favore ditelo anche a chi cucina a casa."
+      }
+    ],
+    "pairs": [
+      ["vvhta5v", "52cxcsf"],
+      ["2dqzafj", "7vcxhez"]
+    ]
+  },
+  {
+    "id": "rf2czkn",
+    "language": "de",
+    "reason": "The erratum names the corrected row in the allotment. A drawing separately links the user’s marked beds to the affected row.",
+    "records": [
+      {
+        "id": "w6tgycq",
+        "via": "photos",
+        "hours": 299,
+        "title": "Mein Beetplan",
+        "body": "Mit dem Kreis markiert sind meine drei Beete in Reihe M am Kompostplatz. Die neben der Pumpe verwaltet die Schule."
+      },
+      {
+        "id": "zvh7yk6",
+        "via": "chat",
+        "hours": 6,
+        "title": "Korrektur zum Gießplan",
+        "body": "Wir hatten die Buchstaben vertauscht. Ab morgen bekommt Reihe M am Kompostplatz kein Wasser mehr aus der Leitung. Bitte eigene Kannen mitbringen."
+      },
+      {
+        "id": "zht94cg",
+        "via": "files",
+        "hours": 102,
+        "title": "Korrektur zum Gießplan",
+        "body": "Kleingärten im Nordfeld, Feldreihe N bei der Grillstelle. Die Uhr schaltet jetzt stets zur vollen Stunde ein."
+      },
+      {
+        "id": "d35q7ud",
+        "via": "mail",
+        "hours": 310,
+        "title": "Kleiner Kurs",
+        "body": "Das nächste Wochenende steht ganz im Zeichen der Wildbienen. Der Vortrag kostet für Mitglieder nichts."
+      },
+      {
+        "id": "3cuxswd",
+        "via": "notes",
+        "hours": 154,
+        "title": "Zu Hause",
+        "body": "Kürbiskerne über Nacht einweichen und danach mit grobem Salz rösten."
+      },
+      {
+        "id": "g57unxh",
+        "via": "mail",
+        "hours": 85,
+        "title": "Erntedank",
+        "body": "Wer noch Apfelkuchen für das Fest backen möchte, kann sich direkt bei der Küche eintragen."
+      }
+    ],
+    "pairs": [["w6tgycq", "zvh7yk6"]]
+  },
+  {
+    "id": "jrm29wf",
+    "language": "ja",
+    "reason": "Only the code on the rental form connects the user’s lens to the notice requiring an early return.",
+    "records": [
+      {
+        "id": "vcmuxxy",
+        "via": "mail",
+        "hours": 23,
+        "title": "返却日の変更",
+        "body": "管理番号「光２７１」の三脚は週明けまで使えることになりました。"
+      },
+      {
+        "id": "6u9jk22",
+        "via": "tasks",
+        "hours": 241,
+        "title": "手入れ",
+        "body": "小さいかばんの底にたまった砂を出す。"
+      },
+      {
+        "id": "sgwkkbr",
+        "via": "mail",
+        "hours": 8,
+        "title": "返却日の変更",
+        "body": "管理番号「光２１７」の機材は来週の点検のため、金曜ではなく木曜の正午までにお戻しください。"
+      },
+      {
+        "id": "3q4s35g",
+        "via": "chat",
+        "hours": 102,
+        "title": "展望台から",
+        "body": "今日は霧で海がまったく見えません。売店の甘いパンが焼きたてでした。"
+      },
+      {
+        "id": "czueuys",
+        "via": "mail",
+        "hours": 123,
+        "title": "撮影会の貸出票",
+        "body": "私が借りた望遠レンズの管理番号は光２１７。金曜の夕方に受付で返す予定。"
+      }
+    ],
+    "pairs": [["sgwkkbr", "czueuys"]]
+  },
+  {
+    "id": "3cn4das",
+    "language": "it",
+    "reason": "Two family tables at different weddings have the same number. The notice explicitly mentions which wedding it affects.",
+    "records": [
+      {
+        "id": "hennmmu",
+        "via": "chat",
+        "hours": 283,
+        "title": "Lago",
+        "body": "Per l’anniversario dei nonni ci hanno messo al tavolo 10, quello sulla terrazza. È stata una bella serata."
+      },
+      {
+        "id": "z38awez",
+        "via": "calendar",
+        "hours": 21,
+        "title": "Sarto",
+        "body": "Passare dal sarto a ritirare i jeans, orario continuato."
+      },
+      {
+        "id": "ugrd2v8",
+        "via": "photos",
+        "hours": 212,
+        "title": "Tavolo 8",
+        "body": "Matrimonio di Paola e Ivo, sabato sul lago. Ho fotografato il cartellino con il mio nome per farlo vedere a mia sorella."
+      },
+      {
+        "id": "wqn9gdq",
+        "via": "chat",
+        "hours": 77,
+        "title": "Tavolo 8",
+        "body": "Solo per le nozze di Lidia e Berto in collina! Il tavolo 8 è diventato il 10, abbiamo aggiunto i cugini."
+      },
+      {
+        "id": "t3wmx9j",
+        "via": "notes",
+        "hours": 93,
+        "title": "Vestito buono",
+        "body": "Meglio piegare la giacca al rovescio e tirarla fuori appena arrivo."
+      },
+      {
+        "id": "u7yu4pr",
+        "via": "mail",
+        "hours": 55,
+        "title": "Il tuo ordine di confetti",
+        "body": "Ordine ritirato martedì in laboratorio. Grazie, non devi saldare altro."
+      },
+      {
+        "id": "6hsy9yf",
+        "via": "chat",
+        "hours": 139,
+        "title": "Quaderno",
+        "body": "Ho ritrovato il libretto delle letture che avevo perso. Non serve stamparlo di nuovo."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "ua6ewfh",
+    "language": "fr",
+    "reason": "The musicians were promised a specific instrument. The workshop can no longer supply it on the promised day.",
+    "records": [
+      {
+        "id": "vg4emda",
+        "via": "journal",
+        "hours": 241,
+        "title": "Concert du marché",
+        "body": "Tout le monde a apprécié les galettes de sarrasin. La prochaine fois prendre des serviettes."
+      },
+      {
+        "id": "jf866zp",
+        "via": "mail",
+        "hours": 221,
+        "title": "Instrument de prêt disponible",
+        "body": "La viole à sept cordes est au comptoir du lycée. Réservée à la classe d’initiation."
+      },
+      {
+        "id": "x43y9cx",
+        "via": "chat",
+        "hours": 64,
+        "title": "Un souci sur la basse",
+        "body": "La viole à six cordes a le manche fendu. Je la garde à l’atelier jusqu’à la fin du mois, pas de prêt d’ici là."
+      },
+      {
+        "id": "fqpvnwp",
+        "via": "chat",
+        "hours": 112,
+        "title": "Duo dimanche",
+        "body": "On est d’accord, je vous amène la viole à six cordes de l’atelier ce dimanche pour votre duo. Vous pouvez laisser la vôtre au chalet."
+      }
+    ],
+    "pairs": [["fqpvnwp", "x43y9cx"]]
+  }
+]

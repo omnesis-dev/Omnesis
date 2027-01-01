@@ -126,3 +126,60 @@ it("never shows the judge a reference of a source excluded from the Brain", asyn
   });
   expect(JSON.stringify(check.mock.calls)).not.toContain("gate shuts");
 });
+
+it("drops a generated reference and its prior memoized decision when its backing document is excluded", async () => {
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT NOT NULL DEFAULT 'office:public'; UPDATE documents SET source_id='notes:private' WHERE id='hours'",
+  );
+  await service.save({
+    ...proposal(),
+    id: "key",
+    claims: [{ id: "access", attribution: "Shift planner", modality: "proposal", validUntil: 480 }],
+    markdown: '<claim id="access" refs="source:hours">The amber key is kept in the vault.</claim>',
+    inputVersions: { "source:hours": "h1" },
+  });
+  let exclusions: string[] = [];
+  const check = vi.fn<CheckRecord>(async () => ({
+    save: true as const,
+    assessment: { policy: "enforced", decisionId: "checked" },
+  }));
+  const gate = new WikiValueCheck(
+    service,
+    check,
+    createBrainSourceFence(db, () => exclusions),
+  );
+  const draft = {
+    ...proposal(),
+    markdown: proposal().markdown.replace("source:hours", "wiki:key#claim:access"),
+    inputVersions: { "source:route": "r1", "wiki:key#claim:access": 1 },
+  };
+  await gate.assess(draft);
+  await gate.assess(draft);
+  expect(check).toHaveBeenCalledOnce();
+  expect(JSON.stringify(check.mock.calls)).toContain("amber key");
+  const reference = check.mock.calls[0]?.[0].wikiContext?.references.find(
+    ({ ref }) => ref === "wiki:key#claim:access",
+  );
+  expect(JSON.parse(reference!.text).selectedSemantics).toMatchObject({
+    attribution: "Shift planner",
+    modality: "proposal",
+    untilExclusiveUtc: "1970-01-01T00:00:00.480Z",
+  });
+  check.mockClear();
+  exclusions = ["notes"];
+  await gate.assess(draft);
+  expect(check).toHaveBeenCalledOnce();
+  expect(check.mock.calls[0]?.[0].wikiContext).toMatchObject({
+    references: [{ ref: "source:route", text: "Use the eastern path." }],
+    referencesOmitted: 1,
+  });
+  expect(JSON.stringify(check.mock.calls)).not.toContain("amber key");
+  expect(JSON.stringify(check.mock.calls)).not.toContain("Shift planner");
+  await expect(
+    gate.assess({
+      ...draft,
+      inputVersions: { ...draft.inputVersions, "wiki:key#claim:access": 2 },
+    }),
+  ).rejects.toThrow("Stale dependency version");
+  expect(check).toHaveBeenCalledOnce();
+});

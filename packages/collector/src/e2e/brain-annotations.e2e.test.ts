@@ -873,7 +873,9 @@ const DOC_ENTAIL_REJECT = email({
 const REJECT_QUOTE = "The catering order has not been scheduled yet.";
 const REJECT_CLAIM = "The catering order is scheduled and paid in full.";
 
+const SECONDARY_SOURCE = "synthetic:bookings@example.org";
 const DOC_ENTAIL_ACCEPT = email({
+  sourceId: SECONDARY_SOURCE,
   externalId: "brain-anno-entail-accept",
   title: "Studio Northstar rehearsal confirmation",
   content: [
@@ -903,6 +905,12 @@ const MULTI_CLAIM = "Alex holds a standing monthly rehearsal slot at Studio Nort
 
 /** Set by the accept test; the multi-evidence plan grounds a second atom in it. */
 let entailAcceptDocId = "";
+let jointDocument = "";
+const reviewNote = note({
+  externalId: "review-reservation",
+  title: "Check monthly booking",
+  content: "Review my usual rehearsal slot.",
+});
 
 describe("the entailment gate decides whether a grounded claim may persist", () => {
   let bench: BrainBench;
@@ -986,6 +994,19 @@ describe("the entailment gate decides whether a grounded claim may persist", () 
                     evidenceQuote: ACCEPT_QUOTE,
                     confidence: 0.9,
                     claimBasis: "quoted",
+                  }),
+                ],
+              }),
+            },
+            {
+              docTitle: reviewNote.title,
+              expectedRefusals: [{ tool: "annotation_revise", code: "excluded_source" }],
+              plan: () => ({
+                calls: [
+                  call("annotation_search", { docId: jointDocument }),
+                  call("annotation_revise", {
+                    id: ref("annotation_search", "annotations.0.id"),
+                    confidence: 0.4,
                   }),
                 ],
               }),
@@ -1101,6 +1122,8 @@ describe("the entailment gate decides whether a grounded claim may persist", () 
       sources: [
         {
           authority: "selected_quote",
+          title: DOC_ENTAIL_ACCEPT.title,
+          titleTruncated: false,
           selectedQuotes: [ACCEPT_QUOTE],
           text: DOC_ENTAIL_ACCEPT.content,
           truncated: false,
@@ -1123,21 +1146,36 @@ describe("the entailment gate decides whether a grounded claim may persist", () 
     const consulted = bench.entailmentCalls.slice(before);
     expect(consulted).toHaveLength(1);
     expect(consulted[0]!.claim).toBe(MULTI_CLAIM);
+    expect(JSON.parse(consulted[0]!.context!)).toMatchObject({
+      enclosingContext: { claimType: "standing-booking", claimBasis: "synthesized" },
+    });
     // Both selected quotes and their interpretation context reach one judgment.
-    expect(JSON.parse(consulted[0]!.evidence!)).toMatchObject({
-      sources: [
+    const packet = JSON.parse(consulted[0]!.evidence!) as { evidenceParts: string[] };
+    expect(packet.evidenceParts.map((part) => JSON.parse(part).sources)).toMatchObject([
+      [
         {
           authority: "selected_quote",
+          title: DOC_ENTAIL_MULTI.title,
+          sourceCreatedAt: expect.any(String),
+          sourceUpdatedAt: expect.any(String),
           selectedQuotes: [MULTI_QUOTE],
           text: DOC_ENTAIL_MULTI.content,
         },
+      ],
+      [
         {
           authority: "selected_quote",
+          title: DOC_ENTAIL_ACCEPT.title,
+          titleTruncated: false,
           selectedQuotes: [ACCEPT_QUOTE],
           text: DOC_ENTAIL_ACCEPT.content,
         },
       ],
-    });
+    ]);
+    expect(JSON.parse(consulted[0]!.answer).assertions[0].evidenceQuotes).toEqual([
+      MULTI_QUOTE,
+      ACCEPT_QUOTE,
+    ]);
 
     const { annotations } = await bench.obs.docAnnotations(docId!);
     expect(annotations).toHaveLength(1);
@@ -1155,5 +1193,25 @@ describe("the entailment gate decides whether a grounded claim may persist", () 
       { position: 0, evidence_doc_id: docId },
       { position: 1, evidence_doc_id: entailAcceptDocId },
     ]);
+    // The revision supplies just an annotation ID. The exclusion concerns
+    // its second citation, stored while the source was still enabled.
+    jointDocument = docId!;
+    const beforeReview = bench.entailmentCalls.length;
+    await bench.patchConfig({ brain: { excludedSources: [SECONDARY_SOURCE] } });
+    const [probe] = await bench.pushAndSettle([reviewNote]);
+    const run = await runIdFor(bench, probe!);
+    expect(resultsOf(await bench.obs.executedTools(run), "annotation_revise")).toMatchObject([
+      { kind: "error", code: "excluded_source" },
+    ]);
+    expect(
+      bench.entailmentCalls.slice(beforeReview).filter((row) => row.claim === MULTI_CLAIM),
+    ).toHaveLength(0);
+    expect(
+      bench.sql
+        .prepare<[string], { confidence: number }>(
+          "SELECT confidence FROM doc_annotations WHERE id=?",
+        )
+        .get(annotations[0]!.id)!.confidence,
+    ).toBeCloseTo(0.55, 6);
   }, 120_000);
 });

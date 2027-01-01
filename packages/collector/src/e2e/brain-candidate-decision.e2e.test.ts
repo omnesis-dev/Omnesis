@@ -236,11 +236,10 @@ test.each([1, 8])(
           .prepare(
             `SELECT COUNT(DISTINCT w.batch_id) AS count
       FROM knowledge_candidate_decision_work cw JOIN knowledge_work w ON w.id=cw.work_id
-      WHERE cw.candidate_id=? AND cw.generation=1`,
+      WHERE cw.candidate_id=? GROUP BY cw.generation`,
           )
-          .get(candidateId),
-      ).toEqual({ count: maxSeeds === 1 ? 2 : 1 });
-      expect(admissions()).toBe(1);
+          .all(candidateId),
+      ).toEqual([{ count: maxSeeds === 1 ? 2 : 1 }]);
       await bench.clock.advance(10_000);
       await bench.drainUntilQuiet({ includeUpcoming: false });
       expect(admissions()).toBe(1);

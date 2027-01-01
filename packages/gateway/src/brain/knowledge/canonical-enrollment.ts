@@ -7,8 +7,7 @@ import { readKnowledgeOwner, type KnowledgeOwnerKind } from "./owner-adapters.js
 import { reconcileKnowledgeOwner } from "./owner-sync.js";
 import { isKnowledgeOwnerReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
-import { getKnowledgeNode } from "./storage-read.js";
-import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
+import { prepareDiscoveryTarget, recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { enqueueKnowledgeWork, reserveKnowledgeRegion } from "./work.js";
 import { KnowledgeStorageError } from "./types.js";
 import type { KnowledgeCanonicalFence } from "./canonical-fence.js";
@@ -94,7 +93,7 @@ export function enrollCanonicalMutation(
     return;
   }
   reconcileKnowledgeOwner(db, owner.kind, owner.id, now);
-  const node = getKnowledgeNode(db, owner.id);
+  const node = prepareDiscoveryTarget(db)(owner.id);
   if (!node || node.canonicalFields.withdrawn === true) return;
   // The run that persists an owner keeps it for the rest of its turn. Without
   // this reservation the planner could start a maintenance batch on the fresh

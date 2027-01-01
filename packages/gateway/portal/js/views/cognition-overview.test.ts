@@ -47,6 +47,9 @@ describe("Brain snapshot run links", () => {
   it("links the model explanations to actual filters and inspectors", () => {
     render(h(BrainIndex, {}), host);
     const index = host.querySelector(".brain-index")!;
+    expect(index.querySelector('a[href$="/context"]')?.textContent).toContain("Chat context");
+    expect(index.querySelector('a[href$="/questions"]')?.textContent).toContain("Question index");
+    expect(index.querySelector('a[href$="/review"]')?.textContent).toContain("Background review");
     expect(index.querySelector('a[href$="knowledge?kind=wiki"]')?.textContent).toContain("Wiki pages");
     expect(index.querySelector('a[href$="knowledge?kind=loop"]')?.textContent).toContain("Loops");
     expect(index.querySelector('a[href$="/maintenance"]')?.textContent).toContain("several runs");

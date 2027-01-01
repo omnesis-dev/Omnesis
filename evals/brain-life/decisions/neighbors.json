@@ -1,0 +1,3674 @@
+[
+  {
+    "id": "wa-83-b",
+    "language": "es",
+    "ask": "¿De qué madera compro los tiradores para las puertas de la alacena?",
+    "current": {
+      "page": "Arreglos de cocina",
+      "title": "Dos modelos en el mercadillo",
+      "text": "Para la alacena me ofrecen tiradores de olmo con 76 mm entre centros y de haya con 96 mm. Quiero usar los agujeros que ya tienen las puertas."
+    },
+    "past": [
+      {
+        "page": "Arreglos de cocina",
+        "title": "Cajones de la alacena",
+        "text": "Volví a poner los tiradores de los dos cajones de abajo. Entre los centros de sus tornillos hay 96 mm y las arandelas quedan bien escondidas.",
+        "days": 206
+      },
+      {
+        "page": "Cuaderno de medidas",
+        "title": "Plantilla de las puertas",
+        "text": "Calqué los agujeros de las dos puertas de la alacena en un cartón. En ambas hay 76 mm de centro a centro para el tirador.",
+        "days": 98
+      },
+      {
+        "page": "Arreglos de cocina",
+        "title": "Bisagra que rozaba",
+        "text": "Ajusté la bisagra de arriba en la puerta izquierda de la alacena. La hoja ya cierra sin que tenga que empujar el marco con la mano.",
+        "days": 52
+      },
+      {
+        "page": "Banco de trabajo",
+        "title": "Restos de haya",
+        "text": "Con un recorte de haya del mercadillo hice tres pomos para la caja de herramientas. Me queda madera para otro si lo necesito.",
+        "days": 278
+      },
+      {
+        "page": "Cuaderno de medidas",
+        "title": "Puertas de la alacenita",
+        "text": "La alacenita del cuarto de costura lleva tiradores con 76 mm entre centros. Guardé su plantilla en la bolsa de las cremalleras.",
+        "days": 115
+      },
+      {
+        "page": "Cocina",
+        "title": "Cristales de la alacena",
+        "text": "Probé una lámina con dibujos en los cristales de las puertas de la alacena. De día disimula bastante bien las cajas que hay dentro.",
+        "days": 41
+      }
+    ],
+    "need": [1],
+    "answer": "Los de olmo",
+    "reason": "Los agujeros de las puertas están a 76 mm entre centros, justo la medida de los tiradores de olmo."
+  },
+  {
+    "id": "wa-83-n",
+    "language": "es",
+    "ask": "¿De qué madera compro los tiradores para las puertas de la alacena?",
+    "current": {
+      "page": "Arreglos de cocina",
+      "title": "Dos modelos en el mercadillo",
+      "text": "Para la alacena me ofrecen tiradores de olmo con 76 mm entre centros y de haya con 96 mm. Quiero usar los agujeros que ya tienen las puertas."
+    },
+    "past": [
+      {
+        "page": "Arreglos de cocina",
+        "title": "Cajones de la alacena",
+        "text": "Volví a poner los tiradores de los dos cajones de abajo. Entre los centros de sus tornillos hay 96 mm y las arandelas quedan bien escondidas.",
+        "days": 206
+      },
+      {
+        "page": "Cuaderno de medidas",
+        "title": "Plantilla de las puertas",
+        "text": "Calqué los agujeros de las dos puertas de la alacena en un cartón. En ambas hay 96 mm de centro a centro para el tirador.",
+        "days": 98
+      },
+      {
+        "page": "Arreglos de cocina",
+        "title": "Bisagra que rozaba",
+        "text": "Ajusté la bisagra de arriba en la puerta izquierda de la alacena. La hoja ya cierra sin que tenga que empujar el marco con la mano.",
+        "days": 52
+      },
+      {
+        "page": "Banco de trabajo",
+        "title": "Restos de haya",
+        "text": "Con un recorte de haya del mercadillo hice tres pomos para la caja de herramientas. Me queda madera para otro si lo necesito.",
+        "days": 278
+      },
+      {
+        "page": "Cuaderno de medidas",
+        "title": "Puertas de la alacenita",
+        "text": "La alacenita del cuarto de costura lleva tiradores con 76 mm entre centros. Guardé su plantilla en la bolsa de las cremalleras.",
+        "days": 115
+      },
+      {
+        "page": "Cocina",
+        "title": "Cristales de la alacena",
+        "text": "Probé una lámina con dibujos en los cristales de las puertas de la alacena. De día disimula bastante bien las cajas que hay dentro.",
+        "days": 41
+      }
+    ],
+    "need": [1],
+    "answer": "Los de haya",
+    "reason": "Las dos puertas tienen los agujeros a 96 mm entre centros. Esa separación corresponde al modelo de haya."
+  },
+  {
+    "id": "wa-52-p",
+    "language": "en",
+    "ask": "Which weekend can I set aside for the big quilting frame?",
+    "current": {
+      "page": "Tool library",
+      "title": "January loans just opened",
+      "text": "The big quilting frame is free on 23–24 or 30–31 January 2027. I need both days at home, so I have to work around my stocktake shift."
+    },
+    "past": [
+      {
+        "page": "Tool library",
+        "title": "Small quilting frame",
+        "text": "I booked the small quilting frame for 23–24 January for the exhibition table. The display crew will collect and return it themselves.",
+        "days": 62
+      },
+      {
+        "page": "Winter quilt",
+        "title": "Joining the panels",
+        "text": "I tried the big frame on the dining table with a folded blanket under each end. There was still room to walk all the way round it.",
+        "days": 124
+      },
+      {
+        "page": "Store volunteers",
+        "title": "Stocktake last winter",
+        "text": "We finished the January 2026 stocktake in one morning. My shift that year fell on the last Saturday and I counted all the tins of buttons.",
+        "days": 237
+      },
+      {
+        "page": "Library rota",
+        "title": "Desk cover in January",
+        "text": "The library has cover for the last two weekends in January. I left the spare counter keys with the desk team before the break.",
+        "days": 35
+      },
+      {
+        "page": "Winter quilt",
+        "title": "A bag for the rails",
+        "text": "The ends of the big quilting frame stick out of my long canvas bag. I made a little drawstring sleeve to stop them catching on things.",
+        "days": 189
+      },
+      {
+        "page": "Store volunteers",
+        "title": "Winter shifts confirmed",
+        "text": "I took the stocktake shift on Saturday 23 January 2027. That is my only weekend commitment in January, so the rest can stay free for sewing.",
+        "days": 73
+      }
+    ],
+    "need": [5],
+    "answer": "30–31 January 2027",
+    "reason": "Stocktake takes up 23 January. Only the later loan gives me both days at home."
+  },
+  {
+    "id": "wa-52-f",
+    "language": "en",
+    "ask": "Which weekend can I set aside for the big quilting frame?",
+    "current": {
+      "page": "Tool library",
+      "title": "January loans just opened",
+      "text": "The big quilting frame is free on 23–24 or 30–31 January 2027. I need both days at home, so I have to work around my stocktake shift."
+    },
+    "past": [
+      {
+        "page": "Tool library",
+        "title": "Small quilting frame",
+        "text": "I booked the small quilting frame for 23–24 January for the exhibition table. The display crew will collect and return it themselves.",
+        "days": 62
+      },
+      {
+        "page": "Winter quilt",
+        "title": "Joining the panels",
+        "text": "I tried the big frame on the dining table with a folded blanket under each end. There was still room to walk all the way round it.",
+        "days": 124
+      },
+      {
+        "page": "Store volunteers",
+        "title": "Stocktake last winter",
+        "text": "We finished the January 2026 stocktake in one morning. My shift that year fell on the last Saturday and I counted all the tins of buttons.",
+        "days": 237
+      },
+      {
+        "page": "Library rota",
+        "title": "Desk cover in January",
+        "text": "The library has cover for the last two weekends in January. I left the spare counter keys with the desk team before the break.",
+        "days": 35
+      },
+      {
+        "page": "Winter quilt",
+        "title": "A bag for the rails",
+        "text": "The ends of the big quilting frame stick out of my long canvas bag. I made a little drawstring sleeve to stop them catching on things.",
+        "days": 189
+      },
+      {
+        "page": "Store volunteers",
+        "title": "Winter shifts confirmed",
+        "text": "I took the stocktake shift on Saturday 30 January 2027. That is my only weekend commitment in January, so the rest can stay free for sewing.",
+        "days": 73
+      }
+    ],
+    "need": [5],
+    "answer": "23–24 January 2027",
+    "reason": "My shift on 30 January rules out the second loan. The earlier weekend is clear."
+  },
+  {
+    "id": "wc-hoshi-1",
+    "language": "ja",
+    "ask": "工作展の星空投影機、星を中央に戻すには横位置のつまみをいくつに合わせればいい？",
+    "current": {
+      "page": "工作展の星空投影機",
+      "title": "幕を張り直して確認",
+      "text": "いつもの場所から映したら、基準の星が幕の中央から右に６マスずれていた。横位置のつまみは前回の試写を終えたときのまま。上下のずれはない。"
+    },
+    "past": [
+      {
+        "page": "工作展の星空投影機",
+        "title": "縦位置の調整",
+        "text": "縦位置のつまみの数字を一つ大きくすると星は上に１マス動く。試しに上端まで動かしても像がぼやけることはなかった。",
+        "days": 63
+      },
+      {
+        "page": "星空すごろく",
+        "title": "流れ星のマス",
+        "text": "すごろくの流れ星に止まったら右に６マス進むことにした。ゴールの直前にある大きな星はハルが銀色の紙で作ってくれた。",
+        "days": 246
+      },
+      {
+        "page": "工作展の星空投影機",
+        "title": "前回の試写メモ",
+        "text": "前回の試写を終えてから投影機の正面を撮っておいた。縦位置のつまみは読めるけれど、横位置のつまみまでは写真に写っていなかった。",
+        "days": 35
+      },
+      {
+        "page": "工作展の星空投影機",
+        "title": "持ち運び用の箱",
+        "text": "投影機を箱にしまうときにつまみが回らないよう、ハルと二人で厚紙の仕切りを作った。持ち手の部分には余った布を巻いた。",
+        "days": 173
+      },
+      {
+        "page": "工作展の星空投影機",
+        "title": "横送りの調整記録",
+        "text": "今の幕と投影距離だと、横位置のつまみの数字を一つ下げるごとに星が左へ２マス動く。数字は０から１０までで、逆に回すと右に動く。",
+        "days": 95
+      },
+      {
+        "page": "工作展の写真班",
+        "title": "星空の背景紙",
+        "text": "記念写真用の星空の背景紙を壁に貼ってみた。中央に大きな月があるので、小さい子が前に立っても顔と重ならずに済みそう。",
+        "days": 135
+      }
+    ],
+    "need": [],
+    "answer": "前回の試写を終えたときの横位置のつまみの数字が分からないよ。",
+    "reason": "左にどれだけ動かせばいいかは分かるけれど、今の目盛りが分からないので、つまみを合わせる数字までは決められない。"
+  },
+  {
+    "id": "wc-hoshi-2",
+    "language": "ja",
+    "ask": "工作展の星空投影機、星を中央に戻すには横位置のつまみをいくつに合わせればいい？",
+    "current": {
+      "page": "工作展の星空投影機",
+      "title": "幕を張り直して確認",
+      "text": "いつもの場所から映したら、基準の星が幕の中央から右に６マスずれていた。横位置のつまみは前回の試写を終えたときのまま。上下のずれはない。"
+    },
+    "past": [
+      {
+        "page": "工作展の星空投影機",
+        "title": "縦位置の調整",
+        "text": "縦位置のつまみの数字を一つ大きくすると星は上に１マス動く。試しに上端まで動かしても像がぼやけることはなかった。",
+        "days": 63
+      },
+      {
+        "page": "星空すごろく",
+        "title": "流れ星のマス",
+        "text": "すごろくの流れ星に止まったら右に６マス進むことにした。ゴールの直前にある大きな星はハルが銀色の紙で作ってくれた。",
+        "days": 246
+      },
+      {
+        "page": "工作展の星空投影機",
+        "title": "前回の試写メモ",
+        "text": "前回の試写を終えてから投影機の正面を撮っておいた。写真を拡大すると横位置のつまみは７で、縦位置のつまみは５になっている。",
+        "days": 35
+      },
+      {
+        "page": "工作展の星空投影機",
+        "title": "持ち運び用の箱",
+        "text": "投影機を箱にしまうときにつまみが回らないよう、ハルと二人で厚紙の仕切りを作った。持ち手の部分には余った布を巻いた。",
+        "days": 173
+      },
+      {
+        "page": "工作展の星空投影機",
+        "title": "横送りの調整記録",
+        "text": "今の幕と投影距離だと、横位置のつまみの数字を一つ下げるごとに星が左へ２マス動く。数字は０から１０までで、逆に回すと右に動く。",
+        "days": 95
+      },
+      {
+        "page": "工作展の写真班",
+        "title": "星空の背景紙",
+        "text": "記念写真用の星空の背景紙を壁に貼ってみた。中央に大きな月があるので、小さい子が前に立っても顔と重ならずに済みそう。",
+        "days": 135
+      }
+    ],
+    "need": [2, 4],
+    "answer": "横位置のつまみは４に合わせて。",
+    "reason": "前回の７から数字を一つ下げるごとに左へ２マス動く。右に６マスのずれを戻すには三つ下げて４。"
+  },
+  {
+    "id": "wa-67-c",
+    "language": "es",
+    "ask": "¿Con qué ruta mando los cojines al rincón de lectura?",
+    "current": {
+      "page": "Rincón de lectura",
+      "title": "Huecos en los repartos",
+      "text": "Para la semana del 18 de enero de 2027, Noria puede llevar mis cojines el martes y Cauce el jueves. Tengo que elegir un día en que haya recepción."
+    },
+    "past": [
+      {
+        "page": "Rincón de lectura",
+        "title": "Fundas de recambio",
+        "text": "Dejé las fundas de rayas en el armario bajo la ventana. Para los cojines grandes tengo que coser otras dos con la tela que sobró.",
+        "days": 61
+      },
+      {
+        "page": "Sala de lectura",
+        "title": "Entrega de revistas",
+        "text": "La sala de lectura de arriba recibe paquetes los martes. A veces los repartidores la confunden con el rincón de lectura de la planta baja.",
+        "days": 174
+      },
+      {
+        "page": "Turnos del centro",
+        "title": "Programa de invierno",
+        "text": "La semana del 18 de enero de 2027 le toca música al rincón de lectura. Me encargo de preparar los carteles para el primer día.",
+        "days": 88
+      },
+      {
+        "page": "Repartos vecinales",
+        "title": "El carro de Cauce",
+        "text": "El carro de la ruta Cauce volvió del taller con una rueda nueva. Probamos a subir la cuesta con dos sacos de retales y rodó bien.",
+        "days": 221
+      },
+      {
+        "page": "Rincón de lectura",
+        "title": "Acuerdo con conserjería",
+        "text": "Este curso solo reciben bultos en el rincón de lectura los jueves en semanas de teatro y los martes en semanas de música. Lo apunté en la puerta.",
+        "days": 129
+      },
+      {
+        "page": "Turnos del centro",
+        "title": "Ensayos del coro",
+        "text": "El coro ensaya los jueves de enero en el salón de actos. Para la semana del 18 ya tienen pianista y solo me han pedido los atriles.",
+        "days": 42
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Noria",
+    "reason": "Es una semana de música y el rincón recibe el martes. Noria tiene sitio ese día."
+  },
+  {
+    "id": "wa-67-w",
+    "language": "es",
+    "ask": "¿Con qué ruta mando los cojines al rincón de lectura?",
+    "current": {
+      "page": "Rincón de lectura",
+      "title": "Huecos en los repartos",
+      "text": "Para la semana del 18 de enero de 2027, Noria puede llevar mis cojines el martes y Cauce el jueves. Tengo que elegir un día en que haya recepción."
+    },
+    "past": [
+      {
+        "page": "Rincón de lectura",
+        "title": "Fundas de recambio",
+        "text": "Dejé las fundas de rayas en el armario bajo la ventana. Para los cojines grandes tengo que coser otras dos con la tela que sobró.",
+        "days": 61
+      },
+      {
+        "page": "Sala de lectura",
+        "title": "Entrega de revistas",
+        "text": "La sala de lectura de arriba recibe paquetes los martes. A veces los repartidores la confunden con el rincón de lectura de la planta baja.",
+        "days": 174
+      },
+      {
+        "page": "Turnos del centro",
+        "title": "Programa de invierno",
+        "text": "La semana del 18 de enero de 2027 le toca teatro al rincón de lectura. Me encargo de preparar los carteles para el primer día.",
+        "days": 88
+      },
+      {
+        "page": "Repartos vecinales",
+        "title": "El carro de Cauce",
+        "text": "El carro de la ruta Cauce volvió del taller con una rueda nueva. Probamos a subir la cuesta con dos sacos de retales y rodó bien.",
+        "days": 221
+      },
+      {
+        "page": "Rincón de lectura",
+        "title": "Acuerdo con conserjería",
+        "text": "Este curso solo reciben bultos en el rincón de lectura los jueves en semanas de teatro y los martes en semanas de música. Lo apunté en la puerta.",
+        "days": 129
+      },
+      {
+        "page": "Turnos del centro",
+        "title": "Ensayos del coro",
+        "text": "El coro ensaya los jueves de enero en el salón de actos. Para la semana del 18 ya tienen pianista y solo me han pedido los atriles.",
+        "days": 42
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Cauce",
+    "reason": "Esa semana hay teatro en el rincón y solo reciben el jueves. Ese día pasa Cauce."
+  },
+  {
+    "id": "wa-57-x",
+    "language": "en",
+    "ask": "Which blind will keep the pull clear of the shelves in my bedroom?",
+    "current": {
+      "page": "Bedroom window",
+      "title": "Making up the blind",
+      "text": "The pull on the plain blind comes on the left and the pull on the piped one on the right, as seen from inside. I want it opposite the bedroom shelves."
+    },
+    "past": [
+      {
+        "page": "Spare bedroom",
+        "title": "Putting up shelves",
+        "text": "From inside the spare bedroom the shelves are just to the right of the window. I moved the chair under them to make a reading corner.",
+        "days": 181
+      },
+      {
+        "page": "Bedroom window",
+        "title": "Paint on the sill",
+        "text": "I touched up the left corner of the bedroom sill after taking down the old blind. The paint tin is back with the brushes in the shed.",
+        "days": 64
+      },
+      {
+        "page": "Flat layout",
+        "title": "After moving the tall unit",
+        "text": "When I face the window from inside the workroom, the shelves now come right up to its left edge. I put the tall unit by the door.",
+        "days": 105
+      },
+      {
+        "page": "Fabric box",
+        "title": "Piped cushion",
+        "text": "The piped cushion I made from the bedroom curtain offcuts has a crooked seam. I can hide it by putting the zip along the bottom edge.",
+        "days": 269
+      },
+      {
+        "page": "Bedroom window",
+        "title": "Trying the samples",
+        "text": "Both blind samples block the street light well enough. I pinned them side by side on the bedroom window and checked again after dark.",
+        "days": 39
+      },
+      {
+        "page": "Kitchen window",
+        "title": "Replacing the cord",
+        "text": "I moved the kitchen blind pull to the right so it clears the draining rack. The old cord still has a clean stretch I can use for tying parcels.",
+        "days": 144
+      }
+    ],
+    "need": [],
+    "answer": "I need to know which side of my bedroom window the shelves are on.",
+    "reason": "The shelf positions describe the workroom and spare bedroom. Neither locates the shelves in my bedroom."
+  },
+  {
+    "id": "wa-57-a",
+    "language": "en",
+    "ask": "Which blind will keep the pull clear of the shelves in my bedroom?",
+    "current": {
+      "page": "Bedroom window",
+      "title": "Making up the blind",
+      "text": "The pull on the plain blind comes on the left and the pull on the piped one on the right, as seen from inside. I want it opposite the bedroom shelves."
+    },
+    "past": [
+      {
+        "page": "Spare bedroom",
+        "title": "Putting up shelves",
+        "text": "From inside the spare bedroom the shelves are just to the right of the window. I moved the chair under them to make a reading corner.",
+        "days": 181
+      },
+      {
+        "page": "Bedroom window",
+        "title": "Paint on the sill",
+        "text": "I touched up the left corner of the bedroom sill after taking down the old blind. The paint tin is back with the brushes in the shed.",
+        "days": 64
+      },
+      {
+        "page": "Flat layout",
+        "title": "After moving the tall unit",
+        "text": "When I face the window from inside my bedroom, the shelves now come right up to its left edge. I put the tall unit by the door.",
+        "days": 105
+      },
+      {
+        "page": "Fabric box",
+        "title": "Piped cushion",
+        "text": "The piped cushion I made from the bedroom curtain offcuts has a crooked seam. I can hide it by putting the zip along the bottom edge.",
+        "days": 269
+      },
+      {
+        "page": "Bedroom window",
+        "title": "Trying the samples",
+        "text": "Both blind samples block the street light well enough. I pinned them side by side on the bedroom window and checked again after dark.",
+        "days": 39
+      },
+      {
+        "page": "Kitchen window",
+        "title": "Replacing the cord",
+        "text": "I moved the kitchen blind pull to the right so it clears the draining rack. The old cord still has a clean stretch I can use for tying parcels.",
+        "days": 144
+      }
+    ],
+    "need": [2],
+    "answer": "The piped blind",
+    "reason": "The shelves meet the left side of my bedroom window. The piped blind has its pull on the opposite side, the right."
+  },
+  {
+    "id": "wb-gesso-a",
+    "language": "it",
+    "ask": "Metto in borsa la lavagnetta per la sfida a bocce con la mia vicina?",
+    "current": {
+      "page": "Giochi al parco",
+      "title": "Sorteggio per la rivincita",
+      "text": "Abbiamo tirato a sorte per la rivincita a bocce tra me e la mia vicina. Il primo tiro della partita spetta a lei, il secondo a me."
+    },
+    "past": [
+      {
+        "page": "Torneo del circolo",
+        "title": "I segnapunti",
+        "text": "Nel torneo a squadre di bocce del circolo chi fa il primo tiro porta la lavagnetta. Io aiuto solo a preparare il campo.",
+        "days": 138
+      },
+      {
+        "page": "Passatempi",
+        "title": "Panni per il gesso",
+        "text": "Ho ritagliato due pezzi di flanella per cancellare il gesso dalle lavagnette. Uno resta con i giochi in scatola, l’altro va in garage.",
+        "days": 59
+      },
+      {
+        "page": "Cose in prestito",
+        "title": "Le bocce piccole",
+        "text": "La mia vicina mi ha restituito il sacchetto di bocce di legno. Le aveva prese per farle provare ai nipoti durante le vacanze.",
+        "days": 221
+      },
+      {
+        "page": "Condòmini",
+        "title": "La lavagnetta del cortile",
+        "text": "Per la festa in cortile toccherà alla mia vicina portare la lavagnetta con il menù. Io porto le mollette per le tovaglie.",
+        "days": 86
+      },
+      {
+        "page": "Giochi al parco",
+        "title": "Campi all’ombra",
+        "text": "Per giocare a bocce con gli amici preferisco il campo accanto al pergolato. Ci sono due panchine e spazio per le borse.",
+        "days": 181
+      },
+      {
+        "page": "Patti tra vicine",
+        "title": "Cosa portare al parco",
+        "text": "Per la nostra rivincita a bocce io e la mia vicina abbiamo deciso che solo chi tira per seconda porta la lavagnetta per i punti.",
+        "days": 43
+      }
+    ],
+    "need": [5],
+    "answer": "Sì, tocca a me portarla.",
+    "reason": "Per la rivincita porta la lavagnetta chi tira per seconda. Al sorteggio il secondo tiro è toccato a me."
+  },
+  {
+    "id": "wb-gesso-b",
+    "language": "it",
+    "ask": "Metto in borsa la lavagnetta per la sfida a bocce con la mia vicina?",
+    "current": {
+      "page": "Giochi al parco",
+      "title": "Sorteggio per la rivincita",
+      "text": "Abbiamo tirato a sorte per la rivincita a bocce tra me e la mia vicina. Il primo tiro della partita spetta a lei, il secondo a me."
+    },
+    "past": [
+      {
+        "page": "Torneo del circolo",
+        "title": "I segnapunti",
+        "text": "Nel torneo a squadre di bocce del circolo chi fa il primo tiro porta la lavagnetta. Io aiuto solo a preparare il campo.",
+        "days": 138
+      },
+      {
+        "page": "Passatempi",
+        "title": "Panni per il gesso",
+        "text": "Ho ritagliato due pezzi di flanella per cancellare il gesso dalle lavagnette. Uno resta con i giochi in scatola, l’altro va in garage.",
+        "days": 59
+      },
+      {
+        "page": "Cose in prestito",
+        "title": "Le bocce piccole",
+        "text": "La mia vicina mi ha restituito il sacchetto di bocce di legno. Le aveva prese per farle provare ai nipoti durante le vacanze.",
+        "days": 221
+      },
+      {
+        "page": "Condòmini",
+        "title": "La lavagnetta del cortile",
+        "text": "Per la festa in cortile toccherà alla mia vicina portare la lavagnetta con il menù. Io porto le mollette per le tovaglie.",
+        "days": 86
+      },
+      {
+        "page": "Giochi al parco",
+        "title": "Campi all’ombra",
+        "text": "Per giocare a bocce con gli amici preferisco il campo accanto al pergolato. Ci sono due panchine e spazio per le borse.",
+        "days": 181
+      },
+      {
+        "page": "Patti tra vicine",
+        "title": "Cosa portare al parco",
+        "text": "Per la nostra rivincita a bocce io e la mia vicina abbiamo deciso che solo chi tira per prima porta la lavagnetta per i punti.",
+        "days": 43
+      }
+    ],
+    "need": [5],
+    "answer": "No, la porta la mia vicina.",
+    "reason": "La lavagnetta spetta a chi tira per prima. Il sorteggio ha assegnato alla mia vicina il primo tiro."
+  },
+  {
+    "id": "wa-14-s",
+    "language": "en",
+    "ask": "Who should I give the poppy quilt to for the ride back?",
+    "current": {
+      "page": "Textile lending room",
+      "title": "Bikes leaving after lunch",
+      "text": "My poppy quilt sample goes back today. Leni Vell is cycling returns to the Loft shelves and Lena Venn is taking the load for the Arcade shelves."
+    },
+    "past": [
+      {
+        "page": "Textile lending room",
+        "title": "Where to put the samples",
+        "text": "We keep the Thursday circle’s sample quilts on the Arcade shelves and the Saturday circle’s on the Loft shelves, regardless of who borrows them.",
+        "days": 172
+      },
+      {
+        "page": "Show errands",
+        "title": "The ride out",
+        "text": "Leni Vell took a mixed load from both shelves out to the show. I packed the poppy quilt and two table runners in her panniers.",
+        "days": 53
+      },
+      {
+        "page": "Sewing circle",
+        "title": "Poppy squares",
+        "text": "I used the spare poppy squares to make a cushion for the Thursday circle raffle. It went home with someone before the tea break.",
+        "days": 252
+      },
+      {
+        "page": "Textile lending room",
+        "title": "Samples for the window",
+        "text": "I stitched a label on the poppy quilt for the window display. It’s a sample made by the Saturday circle and has a narrow rust border.",
+        "days": 115
+      },
+      {
+        "page": "Show errands",
+        "title": "Arcade banner",
+        "text": "Lena Venn left the old Arcade banner in the lending room for repair. I can reuse the letters once I have mended the backing cloth.",
+        "days": 64
+      },
+      {
+        "page": "Sewing circle",
+        "title": "After the show",
+        "text": "The poppy quilt came off the display rail without a mark. I aired it by the open window and found a clean bag for its trip back.",
+        "days": 38
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Leni Vell",
+    "reason": "The poppy quilt is a Saturday circle sample, so it goes to the Loft. Leni Vell is taking that load."
+  },
+  {
+    "id": "wa-14-g",
+    "language": "en",
+    "ask": "Who should I give the poppy quilt to for the ride back?",
+    "current": {
+      "page": "Textile lending room",
+      "title": "Bikes leaving after lunch",
+      "text": "My poppy quilt sample goes back today. Leni Vell is cycling returns to the Loft shelves and Lena Venn is taking the load for the Arcade shelves."
+    },
+    "past": [
+      {
+        "page": "Textile lending room",
+        "title": "Where to put the samples",
+        "text": "We keep the Thursday circle’s sample quilts on the Arcade shelves and the Saturday circle’s on the Loft shelves, regardless of who borrows them.",
+        "days": 172
+      },
+      {
+        "page": "Show errands",
+        "title": "The ride out",
+        "text": "Leni Vell took a mixed load from both shelves out to the show. I packed the poppy quilt and two table runners in her panniers.",
+        "days": 53
+      },
+      {
+        "page": "Sewing circle",
+        "title": "Poppy squares",
+        "text": "I used the spare poppy squares to make a cushion for the Thursday circle raffle. It went home with someone before the tea break.",
+        "days": 252
+      },
+      {
+        "page": "Textile lending room",
+        "title": "Samples for the window",
+        "text": "I stitched a label on the poppy apron for the window display. It’s a sample made by the Saturday circle and has a narrow rust border.",
+        "days": 115
+      },
+      {
+        "page": "Show errands",
+        "title": "Arcade banner",
+        "text": "Lena Venn left the old Arcade banner in the lending room for repair. I can reuse the letters once I have mended the backing cloth.",
+        "days": 64
+      },
+      {
+        "page": "Sewing circle",
+        "title": "After the show",
+        "text": "The poppy quilt came off the display rail without a mark. I aired it by the open window and found a clean bag for its trip back.",
+        "days": 38
+      }
+    ],
+    "need": [],
+    "answer": "I need to know which circle made the poppy quilt.",
+    "reason": "The Saturday circle made the apron. The quilt’s own circle is missing, and the ride out included work from both shelves."
+  },
+  {
+    "id": "wc-weer-1",
+    "language": "nl",
+    "ask": "Welke meting van ons weerkastje laat ik de kinderen morgen overslaan op de speurtocht?",
+    "current": {
+      "page": "Weerploeg",
+      "title": "Laatste controle buiten",
+      "text": "Bij het kastje op het schoolplein valt ingang 3 steeds uit. De andere ingangen doen het prima. Morgen slaan we de meting op de haperende ingang over."
+    },
+    "past": [
+      {
+        "page": "Weerploeg",
+        "title": "Snoeren aan de opnemers",
+        "text": "Op het schoolplein zit het grijze snoer aan de regenmeter, het gele aan de thermometer en het groene aan de windmeter. De labels zitten onderaan.",
+        "days": 188
+      },
+      {
+        "page": "Weerploeg",
+        "title": "Kastje in het lokaal",
+        "text": "Binnen in het leslokaal zit de windmeter op ingang 3. Dat is het kleine proefkastje waarmee we de wijzers op het bord laten bewegen.",
+        "days": 49
+      },
+      {
+        "page": "Pleinfeest",
+        "title": "Ingang 3",
+        "text": "De groep met de gele petjes komt via ingang 3 het plein op. Fos hangt de pijlen aan de kant van het fietsenrek.",
+        "days": 264
+      },
+      {
+        "page": "Speurtocht",
+        "title": "Nieuwe werkbladen",
+        "text": "De kinderen schrijven bij elke stop de waarde met de hand op. Op de achterkant van het blad staat ruimte voor een tekening van de wolken.",
+        "days": 119
+      },
+      {
+        "page": "Weerploeg",
+        "title": "Na het verplaatsen",
+        "text": "Aansluitingen op het schoolplein na het verplaatsen van de kast: groen op 1, grijs op 2 en geel op 3. Ik heb het deksel weer dichtgemaakt.",
+        "days": 77
+      },
+      {
+        "page": "Weerploeg",
+        "title": "Uitlezen op afstand",
+        "text": "De oude tablet van de tekenclub doet het nog. We gebruiken die om de grafieken van vorige week te laten zien aan de ouders.",
+        "days": 203
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Laat ze de temperatuurmeting overslaan.",
+    "reason": "Buiten valt ingang 3 uit. Daar zit het gele snoer in, en dat is van de thermometer."
+  },
+  {
+    "id": "wc-weer-2",
+    "language": "nl",
+    "ask": "Welke meting van ons weerkastje laat ik de kinderen morgen overslaan op de speurtocht?",
+    "current": {
+      "page": "Weerploeg",
+      "title": "Laatste controle buiten",
+      "text": "Bij het kastje op het schoolplein valt ingang 3 steeds uit. De andere ingangen doen het prima. Morgen slaan we de meting op de haperende ingang over."
+    },
+    "past": [
+      {
+        "page": "Weerploeg",
+        "title": "Snoeren aan de opnemers",
+        "text": "Op het schoolplein zit het gele snoer aan de regenmeter, het grijze aan de thermometer en het groene aan de windmeter. De labels zitten onderaan.",
+        "days": 188
+      },
+      {
+        "page": "Weerploeg",
+        "title": "Kastje in het lokaal",
+        "text": "Binnen in het leslokaal zit de windmeter op ingang 3. Dat is het kleine proefkastje waarmee we de wijzers op het bord laten bewegen.",
+        "days": 49
+      },
+      {
+        "page": "Pleinfeest",
+        "title": "Ingang 3",
+        "text": "De groep met de gele petjes komt via ingang 3 het plein op. Fos hangt de pijlen aan de kant van het fietsenrek.",
+        "days": 264
+      },
+      {
+        "page": "Speurtocht",
+        "title": "Nieuwe werkbladen",
+        "text": "De kinderen schrijven bij elke stop de waarde met de hand op. Op de achterkant van het blad staat ruimte voor een tekening van de wolken.",
+        "days": 119
+      },
+      {
+        "page": "Weerploeg",
+        "title": "Na het verplaatsen",
+        "text": "Aansluitingen op het schoolplein na het verplaatsen van de kast: groen op 1, grijs op 2 en geel op 3. Ik heb het deksel weer dichtgemaakt.",
+        "days": 77
+      },
+      {
+        "page": "Weerploeg",
+        "title": "Uitlezen op afstand",
+        "text": "De oude tablet van de tekenclub doet het nog. We gebruiken die om de grafieken van vorige week te laten zien aan de ouders.",
+        "days": 203
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Laat ze de neerslagmeting overslaan.",
+    "reason": "Op het plein valt ingang 3 uit. Daar zit het gele snoer van de regenmeter op aangesloten."
+  },
+  {
+    "id": "wb-thimble-a",
+    "language": "en",
+    "ask": "I’m at the sound library. Which sleeve should I borrow for our next listening night?",
+    "current": {
+      "page": "Records to borrow",
+      "title": "Two cuts of Thimble Moon",
+      "text": "The sound library has two complete tellings of Thimble Moon for our listening night. The rust sleeve runs 46 minutes, the blue one 37. I get one."
+    },
+    "past": [
+      {
+        "page": "Listening circle",
+        "title": "How we pick a recording",
+        "text": "We settled on the longest complete telling that fits. Each listening night lasts 55 minutes, including a welcome at the start.",
+        "days": 168
+      },
+      {
+        "page": "Mending bag",
+        "title": "A sleeve for the player",
+        "text": "A strip off the blue apron will cover the tear in the player's sleeve. I picked up rust thread to make the stitching stand out.",
+        "days": 67
+      },
+      {
+        "page": "Radio rota",
+        "title": "Timing the school broadcast",
+        "text": "My sister has 40 minutes for the school radio slot. She's using a short extract from Thimble Moon after the weather report.",
+        "days": 192
+      },
+      {
+        "page": "Kitchen shelf",
+        "title": "Mugs for the circle",
+        "text": "The listening circle left six mugs by the sink. I'll take them along when I return the little folding speaker stand.",
+        "days": 83
+      },
+      {
+        "page": "Evening hosts",
+        "title": "Notes from the new host",
+        "text": "Our host has timed the welcome for the next listening night at seven minutes. Everything after that is for the recording.",
+        "days": 39
+      },
+      {
+        "page": "Things to listen to",
+        "title": "Another moon story",
+        "text": "The Paper Moon has a cracking opening with a clock running backwards. I'd like to hear the rest on a long train ride.",
+        "days": 242
+      }
+    ],
+    "need": [0, 4],
+    "answer": "The rust sleeve.",
+    "reason": "After the seven-minute welcome, 48 minutes remain. Both tellings fit, so the circle takes the longer one at 46 minutes."
+  },
+  {
+    "id": "wb-thimble-b",
+    "language": "en",
+    "ask": "I’m at the sound library. Which sleeve should I borrow for our next listening night?",
+    "current": {
+      "page": "Records to borrow",
+      "title": "Two cuts of Thimble Moon",
+      "text": "The sound library has two complete tellings of Thimble Moon for our listening night. The rust sleeve runs 46 minutes, the blue one 37. I get one."
+    },
+    "past": [
+      {
+        "page": "Listening circle",
+        "title": "How we pick a recording",
+        "text": "We settled on the longest complete telling that fits. Each listening night lasts 55 minutes, including a welcome at the start.",
+        "days": 168
+      },
+      {
+        "page": "Mending bag",
+        "title": "A sleeve for the player",
+        "text": "A strip off the blue apron will cover the tear in the player's sleeve. I picked up rust thread to make the stitching stand out.",
+        "days": 67
+      },
+      {
+        "page": "Radio rota",
+        "title": "Timing the school broadcast",
+        "text": "My sister has 40 minutes for the school radio slot. She's using a short extract from Thimble Moon after the weather report.",
+        "days": 192
+      },
+      {
+        "page": "Kitchen shelf",
+        "title": "Mugs for the circle",
+        "text": "The listening circle left six mugs by the sink. I'll take them along when I return the little folding speaker stand.",
+        "days": 83
+      },
+      {
+        "page": "Evening hosts",
+        "title": "Notes from the new host",
+        "text": "Our host has timed the welcome for the next listening night at fourteen minutes. Everything after that is for the recording.",
+        "days": 39
+      },
+      {
+        "page": "Things to listen to",
+        "title": "Another moon story",
+        "text": "The Paper Moon has a cracking opening with a clock running backwards. I'd like to hear the rest on a long train ride.",
+        "days": 242
+      }
+    ],
+    "need": [0, 4],
+    "answer": "The blue sleeve.",
+    "reason": "The welcome leaves 41 of the 55 minutes. Only the 37-minute telling fits in full."
+  },
+  {
+    "id": "wb-loop-b",
+    "language": "en",
+    "ask": "Does my ramble booking still work for meeting my cousin at the start?",
+    "current": {
+      "page": "Outings",
+      "title": "Direction of the towpath walk",
+      "text": "The ramblers sent the route cards. My booked walk starts at the old mill and ends at the pump house. The other group walks the same path in reverse."
+    },
+    "past": [
+      {
+        "page": "Family plans",
+        "title": "Cousin's photo walk",
+        "text": "My cousin's doing a solo photo walk along the towpath in spring. He wants to catch the pump house lights reflected in the water.",
+        "days": 122
+      },
+      {
+        "page": "Sunday lifts",
+        "title": "Where we join the ramblers",
+        "text": "My cousin can only get a lift to the old mill for our towpath ramble. We agreed to set off together from where he's dropped off.",
+        "days": 49
+      },
+      {
+        "page": "Mill volunteers",
+        "title": "Spare lanyards",
+        "text": "The old mill guides have a fresh box of green lanyards. I put a few by the maps for the next batch of volunteers.",
+        "days": 214
+      },
+      {
+        "page": "Lunch tin",
+        "title": "Picnic for two",
+        "text": "For our ramble I'll bring two rolls and a jar of pickles. My cousin's going to pack the little folding cups this time.",
+        "days": 91
+      },
+      {
+        "page": "Walking group",
+        "title": "Wet weather cards",
+        "text": "Our ramblers' route cards go soft around the edges in the rain. A spare freezer bag fits one neatly, even folded with the map.",
+        "days": 264
+      },
+      {
+        "page": "Meetups",
+        "title": "A lift to the start",
+        "text": "My neighbour's lift for the towpath ramble will leave her at the old mill. She's hoping to meet the other sketchers there.",
+        "days": 37
+      }
+    ],
+    "need": [1],
+    "answer": "Yes, I can keep it.",
+    "reason": "My cousin's lift goes to the old mill. That's where the booked group sets off."
+  },
+  {
+    "id": "wb-loop-a",
+    "language": "en",
+    "ask": "Does my ramble booking still work for meeting my cousin at the start?",
+    "current": {
+      "page": "Outings",
+      "title": "Direction of the towpath walk",
+      "text": "The ramblers sent the route cards. My booked walk starts at the old mill and ends at the pump house. The other group walks the same path in reverse."
+    },
+    "past": [
+      {
+        "page": "Family plans",
+        "title": "Cousin's photo walk",
+        "text": "My cousin's doing a solo photo walk along the towpath in spring. He wants to catch the pump house lights reflected in the water.",
+        "days": 122
+      },
+      {
+        "page": "Sunday lifts",
+        "title": "Where we join the ramblers",
+        "text": "My cousin can only get a lift to the pump house for our towpath ramble. We agreed to set off together from where he's dropped off.",
+        "days": 49
+      },
+      {
+        "page": "Mill volunteers",
+        "title": "Spare lanyards",
+        "text": "The old mill guides have a fresh box of green lanyards. I put a few by the maps for the next batch of volunteers.",
+        "days": 214
+      },
+      {
+        "page": "Lunch tin",
+        "title": "Picnic for two",
+        "text": "For our ramble I'll bring two rolls and a jar of pickles. My cousin's going to pack the little folding cups this time.",
+        "days": 91
+      },
+      {
+        "page": "Walking group",
+        "title": "Wet weather cards",
+        "text": "Our ramblers' route cards go soft around the edges in the rain. A spare freezer bag fits one neatly, even folded with the map.",
+        "days": 264
+      },
+      {
+        "page": "Meetups",
+        "title": "A lift to the start",
+        "text": "My neighbour's lift for the towpath ramble will leave her at the old mill. She's hoping to meet the other sketchers there.",
+        "days": 37
+      }
+    ],
+    "need": [1],
+    "answer": "No, I need the reverse walk.",
+    "reason": "The booking starts at the mill. My cousin can only join at the pump house, where we agreed to start together."
+  },
+  {
+    "id": "wb-rideau-b",
+    "language": "fr",
+    "ask": "Tu te rappelles quelle pièce on peut lire à notre table pour la veillée, avec un rôle chacun ?",
+    "current": {
+      "page": "Théâtre de poche",
+      "title": "Les textes de la veillée d’hiver",
+      "text": "À la veillée d’hiver, chaque table distribue tous les rôles d’une pièce au choix. Il y en a trois dans Le Nuage cousu et cinq dans La Serre de velours."
+    },
+    "past": [
+      {
+        "page": "Café théâtre",
+        "title": "Extrait en plein air",
+        "text": "Au printemps, on a joué un extrait de La Serre de velours à trois dans la cour. On avait coupé les scènes avec les jardiniers.",
+        "days": 283
+      },
+      {
+        "page": "Amis du livre",
+        "title": "D’une soirée à l’autre",
+        "text": "À la veillée d’hiver, notre table réunira toute mon équipe du loto des livres de novembre et personne d’autre. On lira tous.",
+        "days": 47
+      },
+      {
+        "page": "Loto des livres",
+        "title": "Une grande tablée",
+        "text": "Ma voisine a monté son équipe de cinq pour le loto des livres de novembre. Elle me garde la table d’à côté pour mon équipe.",
+        "days": 79
+      },
+      {
+        "page": "Costumes",
+        "title": "Chutes de velours",
+        "text": "Le fond du panier contient du velours vert et de la feutrine. Ça fera de jolis nuages à accrocher au plafond du foyer.",
+        "days": 148
+      },
+      {
+        "page": "Petites victoires",
+        "title": "Retour du loto de novembre",
+        "text": "Mon équipe a gagné un recueil de devinettes au dernier tirage du loto des livres de novembre. On le fera circuler après les fêtes.",
+        "days": 55
+      },
+      {
+        "page": "Prêts du club",
+        "title": "Lecture dans le jardin",
+        "text": "Le groupe du jardin voudrait emprunter Le Nuage cousu pour sa lecture de juin. J’ai repéré un exemplaire à la bibliothèque.",
+        "days": 101
+      }
+    ],
+    "need": [],
+    "answer": "Impossible de choisir pour l’instant.",
+    "reason": "On reprend mon équipe du loto, mais il manque son effectif pour choisir entre trois et cinq rôles."
+  },
+  {
+    "id": "wb-rideau-a",
+    "language": "fr",
+    "ask": "Tu te rappelles quelle pièce on peut lire à notre table pour la veillée, avec un rôle chacun ?",
+    "current": {
+      "page": "Théâtre de poche",
+      "title": "Les textes de la veillée d’hiver",
+      "text": "À la veillée d’hiver, chaque table distribue tous les rôles d’une pièce au choix. Il y en a trois dans Le Nuage cousu et cinq dans La Serre de velours."
+    },
+    "past": [
+      {
+        "page": "Café théâtre",
+        "title": "Extrait en plein air",
+        "text": "Au printemps, on a joué un extrait de La Serre de velours à trois dans la cour. On avait coupé les scènes avec les jardiniers.",
+        "days": 283
+      },
+      {
+        "page": "Amis du livre",
+        "title": "D’une soirée à l’autre",
+        "text": "À la veillée d’hiver, notre table réunira toute mon équipe du loto des livres de novembre et personne d’autre. On lira tous.",
+        "days": 47
+      },
+      {
+        "page": "Loto des livres",
+        "title": "Une grande tablée",
+        "text": "Ma voisine a monté son équipe de cinq pour le loto des livres de novembre. Elle me garde la table d’à côté pour mon équipe.",
+        "days": 79
+      },
+      {
+        "page": "Costumes",
+        "title": "Chutes de velours",
+        "text": "Le fond du panier contient du velours vert et de la feutrine. Ça fera de jolis nuages à accrocher au plafond du foyer.",
+        "days": 148
+      },
+      {
+        "page": "Petites victoires",
+        "title": "Retour du loto de novembre",
+        "text": "On était trois dans mon équipe au loto des livres de novembre, moi comprise. On a gagné un recueil de devinettes au dernier tirage.",
+        "days": 55
+      },
+      {
+        "page": "Prêts du club",
+        "title": "Lecture dans le jardin",
+        "text": "Le groupe du jardin voudrait emprunter Le Nuage cousu pour sa lecture de juin. J’ai repéré un exemplaire à la bibliothèque.",
+        "days": 101
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Le Nuage cousu.",
+    "reason": "On était trois dans mon équipe au loto de novembre et on sera les mêmes à la veillée. Il nous faut donc la pièce à trois rôles."
+  },
+  {
+    "id": "wa-48-m",
+    "language": "en",
+    "ask": "Which paper pack do I put in the Wren notebook kits?",
+    "current": {
+      "page": "Bookbinding club",
+      "title": "Paper counter, last two lines",
+      "text": "For Wren I can get Dew packs of 40 leaves or Haze packs of 32. Each kit gets one unopened pack with the exact leaf count for its pattern."
+    },
+    "past": [
+      {
+        "page": "Bird prints",
+        "title": "A second use for the wren",
+        "text": "I shrank the wren drawing for a set of gift tags. The little wings look sharper in brown than they did in my first black proofs.",
+        "days": 93
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Our two notebook patterns",
+        "text": "The club patterns specify 32 leaves for Ferry and 40 for Jetty. The covers are the same size, so I wrote the counts inside the templates.",
+        "days": 216
+      },
+      {
+        "page": "Paper swaps",
+        "title": "Dew wrappers",
+        "text": "I saved the translucent wrappers from my last box of Dew. They make good pockets for spare thread in the sewing kits.",
+        "days": 57
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Wrench on the front",
+        "text": "Wrench, the small notebook with the crossed tools on the cover, is my Jetty sample. I left it at the front of the club shelf.",
+        "days": 144
+      },
+      {
+        "page": "Winter making list",
+        "title": "Bird cover signed off",
+        "text": "We settled on Jetty for the Wren notebooks. I can start folding the printed covers as soon as I get the creasing board back.",
+        "days": 39
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Thread for the Wren kits",
+        "text": "The Wren stitching trial worked with a single arm span of waxed thread. Cut the kit lengths at home to save time at the table.",
+        "days": 270
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Dew",
+    "reason": "Wren uses the Jetty pattern, which takes 40 leaves. Dew has exactly that many in a pack."
+  },
+  {
+    "id": "wa-48-k",
+    "language": "en",
+    "ask": "Which paper pack do I put in the Wren notebook kits?",
+    "current": {
+      "page": "Bookbinding club",
+      "title": "Paper counter, last two lines",
+      "text": "For Wren I can get Dew packs of 40 leaves or Haze packs of 32. Each kit gets one unopened pack with the exact leaf count for its pattern."
+    },
+    "past": [
+      {
+        "page": "Bird prints",
+        "title": "A second use for the wren",
+        "text": "I shrank the wren drawing for a set of gift tags. The little wings look sharper in brown than they did in my first black proofs.",
+        "days": 93
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Our two notebook patterns",
+        "text": "The club patterns specify 32 leaves for Ferry and 40 for Jetty. The covers are the same size, so I wrote the counts inside the templates.",
+        "days": 216
+      },
+      {
+        "page": "Paper swaps",
+        "title": "Dew wrappers",
+        "text": "I saved the translucent wrappers from my last box of Dew. They make good pockets for spare thread in the sewing kits.",
+        "days": 57
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Wrench on the front",
+        "text": "Wrench, the small notebook with the crossed tools on the cover, is my Jetty sample. I left it at the front of the club shelf.",
+        "days": 144
+      },
+      {
+        "page": "Winter making list",
+        "title": "Bird cover signed off",
+        "text": "We settled on Ferry for the Wren notebooks. I can start folding the printed covers as soon as I get the creasing board back.",
+        "days": 39
+      },
+      {
+        "page": "Bookbinding club",
+        "title": "Thread for the Wren kits",
+        "text": "The Wren stitching trial worked with a single arm span of waxed thread. Cut the kit lengths at home to save time at the table.",
+        "days": 270
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Haze",
+    "reason": "Wren uses the Ferry pattern, which takes 32 leaves. Haze is the sealed pack with that count."
+  },
+  {
+    "id": "wc-kaze-2",
+    "language": "ja",
+    "ask": "今度の科学あそびで進行をするのは私とキリさんのどっち？",
+    "current": {
+      "page": "土曜の科学あそび",
+      "title": "風車の回の案内",
+      "text": "雨で流れた回は数えずに、次の風車作りを今年度の第４回として案内を出した。今回はいつもの当番表どおりにやろうと二人で話した。"
+    },
+    "past": [
+      {
+        "page": "お話の時間",
+        "title": "図書室の当番",
+        "text": "図書室の読み聞かせは第４回まで私が進行して、そのあとはキリさんが引き継ぐ予定。毎回、終わったら借りた本を一緒に戻す。",
+        "days": 67
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "風車の試作",
+        "text": "キリさんが持ってきた折り紙で風車を試作した。羽の先に小さな丸いシールを貼っておくと、回る様子が遠くからでもよく分かる。",
+        "days": 132
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "夏の特別企画",
+        "text": "夏休みの特別企画だけは通常の当番を外れて、私が進行も片付けも担当した。年度ごとの通し番号には入れない単発の催しだった。",
+        "days": 46
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "会場の鍵",
+        "text": "科学あそびの会場の鍵は、先に着いた人が受付で借りることにした。返すときは机を元の並びに戻したかどうか聞かれるそうだ。",
+        "days": 202
+      },
+      {
+        "page": "風車だより",
+        "title": "表紙の文字",
+        "text": "手作り新聞「風車だより」の題字をキリさんに描いてもらった。今月は子どもたちの短い詩を見開きいっぱいに載せるつもり。",
+        "days": 90
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "今年度の当番表",
+        "text": "今年度の土曜の科学あそびは、奇数回の進行がキリさんで、偶数回の進行が私。進行をしないほうが材料を配って机の間を回る。",
+        "days": 251
+      }
+    ],
+    "need": [5],
+    "answer": "今度はあなたが進行する番だよ。",
+    "reason": "次は第４回。偶数回の進行はあなたの担当になっている。"
+  },
+  {
+    "id": "wc-kaze-1",
+    "language": "ja",
+    "ask": "今度の科学あそびで進行をするのは私とキリさんのどっち？",
+    "current": {
+      "page": "土曜の科学あそび",
+      "title": "風車の回の案内",
+      "text": "雨で流れた回は数えずに、次の風車作りを今年度の第４回として案内を出した。今回はいつもの当番表どおりにやろうと二人で話した。"
+    },
+    "past": [
+      {
+        "page": "お話の時間",
+        "title": "図書室の当番",
+        "text": "図書室の読み聞かせは第４回まで私が進行して、そのあとはキリさんが引き継ぐ予定。毎回、終わったら借りた本を一緒に戻す。",
+        "days": 67
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "風車の試作",
+        "text": "キリさんが持ってきた折り紙で風車を試作した。羽の先に小さな丸いシールを貼っておくと、回る様子が遠くからでもよく分かる。",
+        "days": 132
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "夏の特別企画",
+        "text": "夏休みの特別企画だけは通常の当番を外れて、私が進行も片付けも担当した。年度ごとの通し番号には入れない単発の催しだった。",
+        "days": 46
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "会場の鍵",
+        "text": "科学あそびの会場の鍵は、先に着いた人が受付で借りることにした。返すときは机を元の並びに戻したかどうか聞かれるそうだ。",
+        "days": 202
+      },
+      {
+        "page": "風車だより",
+        "title": "表紙の文字",
+        "text": "手作り新聞「風車だより」の題字をキリさんに描いてもらった。今月は子どもたちの短い詩を見開きいっぱいに載せるつもり。",
+        "days": 90
+      },
+      {
+        "page": "土曜の科学あそび",
+        "title": "今年度の当番表",
+        "text": "今年度の土曜の科学あそびは、奇数回の進行が私で、偶数回の進行がキリさん。進行をしないほうが材料を配って机の間を回る。",
+        "days": 251
+      }
+    ],
+    "need": [5],
+    "answer": "今度の進行はキリさんだよ。",
+    "reason": "風車作りは第４回で、当番表では偶数回の進行はキリさん。"
+  },
+  {
+    "id": "wc-zin-1",
+    "language": "pl",
+    "ask": "Który rysunek mam w końcu wstawić na okładkę naszego zina?",
+    "current": {
+      "page": "Zin z podwórka",
+      "title": "Po przeliczeniu kartek",
+      "text": "W głosowaniu na okładkę remis. „Balon” i „Lis na dachu” mają po 19 głosów. Pozostałe rysunki są daleko w tyle. Sięgamy po ustaloną dogrywkę."
+    },
+    "past": [
+      {
+        "page": "Zin z podwórka",
+        "title": "Wybór wyklejki",
+        "text": "Przy remisie na wyklejkę wybraliśmy rysunek, który przysłano wcześniej. Tym sposobem do środka trafiły dwa wróble na płocie.",
+        "days": 57
+      },
+      {
+        "page": "Teatrzyk cieni",
+        "title": "Lis na dachu",
+        "text": "Do przedstawienia „Lis na dachu” potrzebujemy większego ekranu. Kreska obiecała poszukać kawałka białego płótna na strychu.",
+        "days": 156
+      },
+      {
+        "page": "Zin z podwórka",
+        "title": "Zasady wyboru okładki",
+        "text": "Gdy kilka prac zajmie pierwsze miejsce w głosowaniu na okładkę, wygrywa ta z nich, którą dzieci umieściły najwyżej w swoim rankingu z warsztatów.",
+        "days": 201
+      },
+      {
+        "page": "Zin z podwórka",
+        "title": "Notatki po warsztatach",
+        "text": "Ranking dzieci od pierwszego miejsca to „Wiatrak”, „Balon”, „Lis na dachu” i „Sowa”. U dorosłych kolejno „Sowa”, „Lis na dachu”, „Balon” i „Wiatrak”.",
+        "days": 99
+      },
+      {
+        "page": "Zin z podwórka",
+        "title": "Litery na grzbiecie",
+        "text": "Kreska sprawdziła wydruk na cieńszym papierze. Grzbiet jest za wąski na pełny tytuł, więc damy tam tylko numer zeszytu.",
+        "days": 32
+      },
+      {
+        "page": "Pracownia rysunku",
+        "title": "Balon",
+        "text": "Na sobotnie ćwiczenia z perspektywy przyniosę czerwony balon i sznurek. Spróbujemy narysować ten sam przedmiot z trzech różnych miejsc.",
+        "days": 244
+      }
+    ],
+    "need": [2, 3],
+    "answer": "Na okładkę wstaw „Balon”.",
+    "reason": "Remis rozstrzyga ranking dzieci. Spośród dwóch prac z 19 głosami dzieci wyżej umieściły „Balon”."
+  },
+  {
+    "id": "wc-zin-2",
+    "language": "pl",
+    "ask": "Który rysunek mam w końcu wstawić na okładkę naszego zina?",
+    "current": {
+      "page": "Zin z podwórka",
+      "title": "Po przeliczeniu kartek",
+      "text": "W głosowaniu na okładkę remis. „Balon” i „Lis na dachu” mają po 19 głosów. Pozostałe rysunki są daleko w tyle. Sięgamy po ustaloną dogrywkę."
+    },
+    "past": [
+      {
+        "page": "Zin z podwórka",
+        "title": "Wybór wyklejki",
+        "text": "Przy remisie na wyklejkę wybraliśmy rysunek, który przysłano wcześniej. Tym sposobem do środka trafiły dwa wróble na płocie.",
+        "days": 57
+      },
+      {
+        "page": "Teatrzyk cieni",
+        "title": "Lis na dachu",
+        "text": "Do przedstawienia „Lis na dachu” potrzebujemy większego ekranu. Kreska obiecała poszukać kawałka białego płótna na strychu.",
+        "days": 156
+      },
+      {
+        "page": "Zin z podwórka",
+        "title": "Zasady wyboru okładki",
+        "text": "Gdy kilka prac zajmie pierwsze miejsce w głosowaniu na okładkę, wygrywa ta z nich, którą dorośli umieścili najwyżej w swoim rankingu z warsztatów.",
+        "days": 201
+      },
+      {
+        "page": "Zin z podwórka",
+        "title": "Notatki po warsztatach",
+        "text": "Ranking dzieci od pierwszego miejsca to „Wiatrak”, „Balon”, „Lis na dachu” i „Sowa”. U dorosłych kolejno „Sowa”, „Lis na dachu”, „Balon” i „Wiatrak”.",
+        "days": 99
+      },
+      {
+        "page": "Zin z podwórka",
+        "title": "Litery na grzbiecie",
+        "text": "Kreska sprawdziła wydruk na cieńszym papierze. Grzbiet jest za wąski na pełny tytuł, więc damy tam tylko numer zeszytu.",
+        "days": 32
+      },
+      {
+        "page": "Pracownia rysunku",
+        "title": "Balon",
+        "text": "Na sobotnie ćwiczenia z perspektywy przyniosę czerwony balon i sznurek. Spróbujemy narysować ten sam przedmiot z trzech różnych miejsc.",
+        "days": 244
+      }
+    ],
+    "need": [2, 3],
+    "answer": "Na okładkę wstaw rysunek „Lis na dachu”.",
+    "reason": "Wśród dwóch rysunków z równą liczbą głosów decyduje kolejność u dorosłych. Wyżej jest „Lis na dachu”."
+  },
+  {
+    "id": "wa-92-r",
+    "language": "es",
+    "ask": "¿Qué tarro me llevo para retocar la bandeja de hojas?",
+    "current": {
+      "page": "Pintura en madera",
+      "title": "Últimos tarros del taller",
+      "text": "Para igualar el fondo de mi bandeja de hojas puedo llevarme Nube, una parte de azul por tres de blanco, o Bruma, una de azul por cuatro de blanco."
+    },
+    "past": [
+      {
+        "page": "Recetario de color",
+        "title": "Mis dos azules claros",
+        "text": "Anoté las proporciones de mis fondos azules. Para Lago mezclo una parte de azul con cuatro de blanco y para Río una de azul con tres de blanco.",
+        "days": 151
+      },
+      {
+        "page": "Pintura en madera",
+        "title": "Ensayo de las hojas",
+        "text": "En un cartón de color Río ensayé el dibujo de la bandeja de hojas. Aún no había elegido el color del fondo de la bandeja.",
+        "days": 286
+      },
+      {
+        "page": "Mesa de trabajo",
+        "title": "Una esquina gastada",
+        "text": "Se ha levantado un poco la pintura del fondo de la bandeja de hojas. La guardé envuelta en un paño para que no se roce más.",
+        "days": 75
+      },
+      {
+        "page": "Pintura en madera",
+        "title": "Bandeja de olas",
+        "text": "Terminé la bandeja de olas con el fondo Lago y una línea de espuma blanca. La dejé en el estante de las piezas para el rastrillo.",
+        "days": 97
+      },
+      {
+        "page": "Recetario de color",
+        "title": "Nube en el cuaderno",
+        "text": "La nube del dibujo de la portada quedó mejor con el centro sin pintar. Voy a usar el mismo truco en las tarjetas del taller.",
+        "days": 206
+      },
+      {
+        "page": "Taller de los sábados",
+        "title": "Piezas ya barnizadas",
+        "text": "Apunté en la ficha de la bandeja de hojas que pinté el fondo con Lago. Los tallos los hice con el pincel fino antes de barnizar.",
+        "days": 127
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Bruma",
+    "reason": "Pinté el fondo de la bandeja de hojas con Lago. Su proporción de una parte de azul por cuatro de blanco coincide con Bruma."
+  },
+  {
+    "id": "wa-92-v",
+    "language": "es",
+    "ask": "¿Qué tarro me llevo para retocar la bandeja de hojas?",
+    "current": {
+      "page": "Pintura en madera",
+      "title": "Últimos tarros del taller",
+      "text": "Para igualar el fondo de mi bandeja de hojas puedo llevarme Nube, una parte de azul por tres de blanco, o Bruma, una de azul por cuatro de blanco."
+    },
+    "past": [
+      {
+        "page": "Recetario de color",
+        "title": "Mis dos azules claros",
+        "text": "Anoté las proporciones de mis fondos azules. Para Lago mezclo una parte de azul con cuatro de blanco y para Río una de azul con tres de blanco.",
+        "days": 151
+      },
+      {
+        "page": "Pintura en madera",
+        "title": "Ensayo de las hojas",
+        "text": "En un cartón de color Río ensayé el dibujo de la bandeja de hojas. Aún no había elegido el color del fondo de la bandeja.",
+        "days": 286
+      },
+      {
+        "page": "Mesa de trabajo",
+        "title": "Una esquina gastada",
+        "text": "Se ha levantado un poco la pintura del fondo de la bandeja de hojas. La guardé envuelta en un paño para que no se roce más.",
+        "days": 75
+      },
+      {
+        "page": "Pintura en madera",
+        "title": "Bandeja de olas",
+        "text": "Terminé la bandeja de olas con el fondo Lago y una línea de espuma blanca. La dejé en el estante de las piezas para el rastrillo.",
+        "days": 97
+      },
+      {
+        "page": "Recetario de color",
+        "title": "Nube en el cuaderno",
+        "text": "La nube del dibujo de la portada quedó mejor con el centro sin pintar. Voy a usar el mismo truco en las tarjetas del taller.",
+        "days": 206
+      },
+      {
+        "page": "Taller de los sábados",
+        "title": "Piezas ya barnizadas",
+        "text": "Apunté en la ficha de la caja de hojas que pinté el fondo con Lago. Los tallos los hice con el pincel fino antes de barnizar.",
+        "days": 127
+      }
+    ],
+    "need": [],
+    "answer": "Falta saber qué color usé para el fondo de la bandeja de hojas.",
+    "reason": "Lago figura en la ficha de la caja y Río en una prueba sobre cartón. Ninguno identifica el fondo de la bandeja de hojas."
+  },
+  {
+    "id": "wa-76-e",
+    "language": "en",
+    "ask": "Which roll should I use to mend the hem on the striped awning?",
+    "current": {
+      "page": "Courtyard sewing",
+      "title": "Binding in the repair basket",
+      "text": "I want the original binding width on the striped awning again. The roll on the wooden reel is 22 mm wide and the one on cardboard is 30 mm."
+    },
+    "past": [
+      {
+        "page": "Courtyard sewing",
+        "title": "The striped valance",
+        "text": "I finished the separate striped valance with the narrow 22 mm binding. It hangs from hooks just below the awning and comes down for washing.",
+        "days": 217
+      },
+      {
+        "page": "Repair notebook",
+        "title": "Reading the stitch marks",
+        "text": "My thread colours vary from project to project. On the awnings, a gold loop marks 22 mm binding and a blue loop marks 30 mm.",
+        "days": 94
+      },
+      {
+        "page": "Repair basket",
+        "title": "Empty reels",
+        "text": "I wound the last of the cord onto a wooden reel to stop it tangling. The cardboard reels from the old ribbons fit in the same tin.",
+        "days": 275
+      },
+      {
+        "page": "Courtyard sewing",
+        "title": "Awning seam",
+        "text": "I spotted a split by the corner of the striped awning. There is enough sound cloth left under the fold to redo the hem without a patch.",
+        "days": 32
+      },
+      {
+        "page": "Repair notebook",
+        "title": "Awning inspection",
+        "text": "Before washing the awnings I noted the thread colours at the hems. The striped awning has a gold loop and the plain one a blue loop.",
+        "days": 147
+      },
+      {
+        "page": "Courtyard sewing",
+        "title": "New ties for the stripes",
+        "text": "The striped awning has new cotton ties at both ends. I cut them from a 30 mm strip and folded them twice to fit the rings.",
+        "days": 76
+      }
+    ],
+    "need": [1, 4],
+    "answer": "The wooden reel",
+    "reason": "The striped awning has the gold loop, which marks 22 mm binding on awnings. That width is on the wooden reel."
+  },
+  {
+    "id": "wa-76-u",
+    "language": "en",
+    "ask": "Which roll should I use to mend the hem on the striped awning?",
+    "current": {
+      "page": "Courtyard sewing",
+      "title": "Binding in the repair basket",
+      "text": "I want the original binding width on the striped awning again. The roll on the wooden reel is 22 mm wide and the one on cardboard is 30 mm."
+    },
+    "past": [
+      {
+        "page": "Courtyard sewing",
+        "title": "The striped valance",
+        "text": "I finished the separate striped valance with the narrow 22 mm binding. It hangs from hooks just below the awning and comes down for washing.",
+        "days": 217
+      },
+      {
+        "page": "Repair notebook",
+        "title": "Reading the stitch marks",
+        "text": "My thread colours vary from project to project. On the deckchair covers, a gold loop marks 22 mm binding and a blue loop marks 30 mm.",
+        "days": 94
+      },
+      {
+        "page": "Repair basket",
+        "title": "Empty reels",
+        "text": "I wound the last of the cord onto a wooden reel to stop it tangling. The cardboard reels from the old ribbons fit in the same tin.",
+        "days": 275
+      },
+      {
+        "page": "Courtyard sewing",
+        "title": "Awning seam",
+        "text": "I spotted a split by the corner of the striped awning. There is enough sound cloth left under the fold to redo the hem without a patch.",
+        "days": 32
+      },
+      {
+        "page": "Repair notebook",
+        "title": "Awning inspection",
+        "text": "Before washing the awnings I noted the thread colours at the hems. The striped awning has a gold loop and the plain one a blue loop.",
+        "days": 147
+      },
+      {
+        "page": "Courtyard sewing",
+        "title": "New ties for the stripes",
+        "text": "The striped awning has new cotton ties at both ends. I cut them from a 30 mm strip and folded them twice to fit the rings.",
+        "days": 76
+      }
+    ],
+    "need": [],
+    "answer": "I need the original binding width for the striped awning.",
+    "reason": "The colour key is for deckchair covers. A gold loop on an awning has no recorded width."
+  },
+  {
+    "id": "wc-scena-2",
+    "language": "pl",
+    "ask": "Czy w naszej makiecie łódka zdąży dopłynąć do drugiego brzegu przed zgaszeniem światła?",
+    "current": {
+      "page": "Scena w pudełku",
+      "title": "Nowy czas na przeprawę",
+      "text": "Na próbie ustaliliśmy, że łódka ruszy z lewego brzegu razem z pierwszym błyskiem. Dokładnie 26 sekund później zgaśnie światło nad rzeką."
+    },
+    "past": [
+      {
+        "page": "Scena w pudełku",
+        "title": "Napęd chmur",
+        "text": "Chmury mają osobny napęd. Wałek robi pełny obrót w trzy sekundy. Iskierka pomalowała obie chmury na szaro, żeby lepiej odcinały się od tła.",
+        "days": 128
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Próba na całej szerokości",
+        "text": "Żeby łódka dopłynęła z lewego brzegu do prawego, bęben z linką musi wykonać dokładnie siedem obrotów. Oba końce trasy zaznaczyliśmy ołówkiem.",
+        "days": 192
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Pomiar przy pomoście",
+        "text": "Na bębnie, na który nawija się linka ciągnąca łódkę, zrobiliśmy białą kreskę. Przy każdym obrocie widać ją z pomostu, nawet po ciemku.",
+        "days": 48
+      },
+      {
+        "page": "Warsztaty origami",
+        "title": "Drugi brzeg",
+        "text": "Na zajęciach „Drugi brzeg” każdy złoży z papieru własną łódkę. Z dwóch arkuszy niebieskiego papieru zrobimy na stole długą rzekę.",
+        "days": 265
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Światło nad lasem",
+        "text": "Lampka nad lasem pozostaje włączona przez pół minuty po wyjściu ostatniej postaci. Będzie ją wyłączać osoba, która przesuwa drzewa.",
+        "days": 71
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Flaga",
+        "text": "Iskierka doszyła do masztu małą flagę. Podczas ruchu łódki widać na niej herb wymyślonego miasta, a po zatrzymaniu flaga swobodnie opada.",
+        "days": 113
+      }
+    ],
+    "need": [],
+    "answer": "Nie wiemy, ile trwa jeden pełny obrót bębna napędzającego łódkę.",
+    "reason": "Na przeprawę mamy 26 sekund. Bez czasu jednego obrotu bębna nie wiadomo, czy zdąży on wykonać siedem obrotów. Trzy sekundy dotyczą napędu chmur."
+  },
+  {
+    "id": "wc-scena-1",
+    "language": "pl",
+    "ask": "Czy w naszej makiecie łódka zdąży dopłynąć do drugiego brzegu przed zgaszeniem światła?",
+    "current": {
+      "page": "Scena w pudełku",
+      "title": "Nowy czas na przeprawę",
+      "text": "Na próbie ustaliliśmy, że łódka ruszy z lewego brzegu razem z pierwszym błyskiem. Dokładnie 26 sekund później zgaśnie światło nad rzeką."
+    },
+    "past": [
+      {
+        "page": "Scena w pudełku",
+        "title": "Napęd chmur",
+        "text": "Chmury mają osobny napęd. Wałek robi pełny obrót w trzy sekundy. Iskierka pomalowała obie chmury na szaro, żeby lepiej odcinały się od tła.",
+        "days": 128
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Próba na całej szerokości",
+        "text": "Żeby łódka dopłynęła z lewego brzegu do prawego, bęben z linką musi wykonać dokładnie siedem obrotów. Oba końce trasy zaznaczyliśmy ołówkiem.",
+        "days": 192
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Pomiar przy pomoście",
+        "text": "Przy stałej prędkości napędu łódki jeden pełny obrót bębna z linką trwa cztery sekundy. Liczyliśmy od chwili ruszenia, bez żadnej przerwy.",
+        "days": 48
+      },
+      {
+        "page": "Warsztaty origami",
+        "title": "Drugi brzeg",
+        "text": "Na zajęciach „Drugi brzeg” każdy złoży z papieru własną łódkę. Z dwóch arkuszy niebieskiego papieru zrobimy na stole długą rzekę.",
+        "days": 265
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Światło nad lasem",
+        "text": "Lampka nad lasem pozostaje włączona przez pół minuty po wyjściu ostatniej postaci. Będzie ją wyłączać osoba, która przesuwa drzewa.",
+        "days": 71
+      },
+      {
+        "page": "Scena w pudełku",
+        "title": "Flaga",
+        "text": "Iskierka doszyła do masztu małą flagę. Podczas ruchu łódki widać na niej herb wymyślonego miasta, a po zatrzymaniu flaga swobodnie opada.",
+        "days": 113
+      }
+    ],
+    "need": [1, 2],
+    "answer": "Nie. Dopłynie dwie sekundy po zgaszeniu światła.",
+    "reason": "Siedem obrotów bębna po cztery sekundy daje 28 sekund na przeprawę. Światło zgaśnie po 26 sekundach."
+  },
+  {
+    "id": "wb-estante-a",
+    "language": "pt",
+    "ask": "Posso levar o meu exemplar de Telhados de Pano Cru para a troca de janeiro do clube?",
+    "current": {
+      "page": "Clube do livro",
+      "title": "Uma regra para a banca de trocas",
+      "text": "Na troca de janeiro do clube só entram exemplares impressos antes de 2001. Vale o ano em que se imprimiu cada volume, mesmo nas reimpressões."
+    },
+    "past": [
+      {
+        "page": "Estante",
+        "title": "Telhados de Pano Cru",
+        "text": "A ficha do meu exemplar de Telhados de Pano Cru diz que a primeira edição saiu em 1987. Atrás da ficha há um desenho a carvão.",
+        "days": 117
+      },
+      {
+        "page": "Livros emprestados",
+        "title": "O livro da minha prima",
+        "text": "Já devolvi à minha prima o exemplar dela de Telhados de Pano Cru. É uma reimpressão de 2006 com uma capa de tecido azul.",
+        "days": 68
+      },
+      {
+        "page": "Banca do clube",
+        "title": "Caixas para janeiro",
+        "text": "Guardei três caixas de fruta para a troca de janeiro do clube. Vou forrar o fundo com papel pardo e tirar as etiquetas velhas.",
+        "days": 39
+      },
+      {
+        "page": "Costura",
+        "title": "Uma bolsa de pano cru",
+        "text": "Fiz uma bolsa de pano cru para os livros que levo na mochila. Na parte da frente bordei três telhados com linha verde.",
+        "days": 212
+      },
+      {
+        "page": "Clube do livro",
+        "title": "A troca de verão",
+        "text": "Na troca de verão do clube aceitámos qualquer impressão desde que a obra tivesse saído até 1990. A banca de poesia esgotou cedo.",
+        "days": 165
+      },
+      {
+        "page": "Feira de usados",
+        "title": "Outro livro da coleção",
+        "text": "Comprei Janelas de Pano Cru na feira de usados. A impressão é de 2003 e o desenho da capa é igual ao do primeiro livro da coleção.",
+        "days": 250
+      }
+    ],
+    "need": [],
+    "answer": "Não sei se o meu exemplar é aceite.",
+    "reason": "A primeira edição é de 1987, mas falta o ano em que o meu exemplar foi impresso. É esse ano que conta para a troca."
+  },
+  {
+    "id": "wb-estante-b",
+    "language": "pt",
+    "ask": "Posso levar o meu exemplar de Telhados de Pano Cru para a troca de janeiro do clube?",
+    "current": {
+      "page": "Clube do livro",
+      "title": "Uma regra para a banca de trocas",
+      "text": "Na troca de janeiro do clube só entram exemplares impressos antes de 2001. Vale o ano em que se imprimiu cada volume, mesmo nas reimpressões."
+    },
+    "past": [
+      {
+        "page": "Estante",
+        "title": "Telhados de Pano Cru",
+        "text": "A ficha do meu exemplar de Telhados de Pano Cru indica a primeira edição em 1987 e a impressão do meu volume em 1998.",
+        "days": 117
+      },
+      {
+        "page": "Livros emprestados",
+        "title": "O livro da minha prima",
+        "text": "Já devolvi à minha prima o exemplar dela de Telhados de Pano Cru. É uma reimpressão de 2006 com uma capa de tecido azul.",
+        "days": 68
+      },
+      {
+        "page": "Banca do clube",
+        "title": "Caixas para janeiro",
+        "text": "Guardei três caixas de fruta para a troca de janeiro do clube. Vou forrar o fundo com papel pardo e tirar as etiquetas velhas.",
+        "days": 39
+      },
+      {
+        "page": "Costura",
+        "title": "Uma bolsa de pano cru",
+        "text": "Fiz uma bolsa de pano cru para os livros que levo na mochila. Na parte da frente bordei três telhados com linha verde.",
+        "days": 212
+      },
+      {
+        "page": "Clube do livro",
+        "title": "A troca de verão",
+        "text": "Na troca de verão do clube aceitámos qualquer impressão desde que a obra tivesse saído até 1990. A banca de poesia esgotou cedo.",
+        "days": 165
+      },
+      {
+        "page": "Feira de usados",
+        "title": "Outro livro da coleção",
+        "text": "Comprei Janelas de Pano Cru na feira de usados. A impressão é de 2003 e o desenho da capa é igual ao do primeiro livro da coleção.",
+        "days": 250
+      }
+    ],
+    "need": [0],
+    "answer": "Sim, posso levá-lo.",
+    "reason": "O meu volume foi impresso em 1998, antes do limite de 2001 que o clube fixou para a troca de janeiro."
+  },
+  {
+    "id": "wb-boards-b",
+    "language": "en",
+    "ask": "Which pickup tag should I give the bindery to get my loose cover fixed first?",
+    "current": {
+      "page": "Book repairs",
+      "title": "A space at the bindery",
+      "text": "The bindery wants one pickup tag for this week's slot. They've marked my green books with K for the willow cookbook and J for the oak walking guide."
+    },
+    "past": [
+      {
+        "page": "Book swap",
+        "title": "Green covers at the swap",
+        "text": "My sister's green copy of the oak walking guide has a loose cover. She put a ribbon around it for the ride home from the swap.",
+        "days": 80
+      },
+      {
+        "page": "Reading group",
+        "title": "Recipes for the little stove",
+        "text": "We tried the pears from the willow cookbook at the reading group's supper. Next time I want to try the version with ginger.",
+        "days": 177
+      },
+      {
+        "page": "Home catalogue",
+        "title": "Pencil marks on the flyleaves",
+        "text": "I copied the numbers from my two green books. The willow cookbook is catalogue number 53 and the oak walking guide is number 38.",
+        "days": 133
+      },
+      {
+        "page": "Travel shelf",
+        "title": "A pair of folding maps",
+        "text": "The oak walking guide came with a map of both ridges. Its green paper slipcase also holds the smaller map from the station.",
+        "days": 217
+      },
+      {
+        "page": "Bindery class",
+        "title": "Practice pieces",
+        "text": "We took the covers off a pile of discarded notebooks to practise gluing. I brought the offcuts home for my scrap box.",
+        "days": 56
+      },
+      {
+        "page": "Condition notes",
+        "title": "Two green volumes",
+        "text": "Checked both of my green books. Only catalogue number 38 has a loose cover. Number 53 has scuffed corners and a firm binding.",
+        "days": 34
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Tag J.",
+    "reason": "The loose cover is on number 38, which my catalogue identifies as the oak walking guide. The bindery gave it tag J."
+  },
+  {
+    "id": "wb-boards-a",
+    "language": "en",
+    "ask": "Which pickup tag should I give the bindery to get my loose cover fixed first?",
+    "current": {
+      "page": "Book repairs",
+      "title": "A space at the bindery",
+      "text": "The bindery wants one pickup tag for this week's slot. They've marked my green books with K for the willow cookbook and J for the oak walking guide."
+    },
+    "past": [
+      {
+        "page": "Book swap",
+        "title": "Green covers at the swap",
+        "text": "My sister's green copy of the oak walking guide has a loose cover. She put a ribbon around it for the ride home from the swap.",
+        "days": 80
+      },
+      {
+        "page": "Reading group",
+        "title": "Recipes for the little stove",
+        "text": "We tried the pears from the willow cookbook at the reading group's supper. Next time I want to try the version with ginger.",
+        "days": 177
+      },
+      {
+        "page": "Home catalogue",
+        "title": "Pencil marks on the flyleaves",
+        "text": "I put a soft pencil by the box of my two green books. I'll copy their old catalogue numbers into my list when I unpack.",
+        "days": 133
+      },
+      {
+        "page": "Travel shelf",
+        "title": "A pair of folding maps",
+        "text": "The oak walking guide came with a map of both ridges. Its green paper slipcase also holds the smaller map from the station.",
+        "days": 217
+      },
+      {
+        "page": "Bindery class",
+        "title": "Practice pieces",
+        "text": "We took the covers off a pile of discarded notebooks to practise gluing. I brought the offcuts home for my scrap box.",
+        "days": 56
+      },
+      {
+        "page": "Condition notes",
+        "title": "Two green volumes",
+        "text": "Checked both of my green books. Only catalogue number 38 has a loose cover. Number 53 has scuffed corners and a firm binding.",
+        "days": 34
+      }
+    ],
+    "need": [],
+    "answer": "I can't tell which tag to send.",
+    "reason": "The loose cover belongs to number 38, but there's no record of which of my two titles has that number."
+  },
+  {
+    "id": "wb-indigo-a",
+    "language": "fr",
+    "ask": "Mon carnet suffit pour participer au cyanotype de janvier sans payer de supplément ?",
+    "current": {
+      "page": "Atelier photo",
+      "title": "Tarif des tirages au soleil",
+      "text": "Pour le cyanotype de janvier, il faut trois cases libres sur le carnet violet. Chaque case manquante se règle en espèces le jour même."
+    },
+    "past": [
+      {
+        "page": "Club de gravure",
+        "title": "Prix de l’encre",
+        "text": "Au club de gravure, le carnet orange vaut dix passages. Il me reste quatre cases pour les séances de linogravure du printemps.",
+        "days": 98
+      },
+      {
+        "page": "Balcon",
+        "title": "Feuilles sous presse",
+        "text": "Les fougères séchées entre deux annuaires ont gardé leurs petites pointes. Je vais en réserver quelques-unes pour le cyanotype.",
+        "days": 279
+      },
+      {
+        "page": "Sac d’atelier",
+        "title": "Inventaire avant la pause",
+        "text": "J’ai rangé mon carnet violet dans la pochette du matériel photo. Je le ressortirai à la reprise des ateliers en janvier.",
+        "days": 32
+      },
+      {
+        "page": "Sorties entre amis",
+        "title": "Le carnet de ma sœur",
+        "text": "Ma sœur a encore trois cases sur son carnet violet. Elle aimerait les utiliser au cyanotype de janvier si elle a son samedi.",
+        "days": 62
+      },
+      {
+        "page": "Boîte à dessins",
+        "title": "Le petit carnet violet",
+        "text": "Dans mon carnet de croquis à spirale, celui à couverture violette, j’ai retrouvé des dessins de bateaux. J’en ai encadré deux pour le couloir.",
+        "days": 164
+      },
+      {
+        "page": "Lectures en cours",
+        "title": "Les ombres du jardin",
+        "text": "Je garde le livre sur les débuts du cyanotype jusqu’au retour du cercle de lecture. La page sur les algues me plaît beaucoup.",
+        "days": 203
+      }
+    ],
+    "need": [],
+    "answer": "Je ne sais pas si mon carnet suffira.",
+    "reason": "Il faut trois cases pour la séance. Rien ne précise combien de cases libres il me reste sur mon carnet violet."
+  },
+  {
+    "id": "wb-indigo-b",
+    "language": "fr",
+    "ask": "Mon carnet suffit pour participer au cyanotype de janvier sans payer de supplément ?",
+    "current": {
+      "page": "Atelier photo",
+      "title": "Tarif des tirages au soleil",
+      "text": "Pour le cyanotype de janvier, il faut trois cases libres sur le carnet violet. Chaque case manquante se règle en espèces le jour même."
+    },
+    "past": [
+      {
+        "page": "Club de gravure",
+        "title": "Prix de l’encre",
+        "text": "Au club de gravure, le carnet orange vaut dix passages. Il me reste quatre cases pour les séances de linogravure du printemps.",
+        "days": 98
+      },
+      {
+        "page": "Balcon",
+        "title": "Feuilles sous presse",
+        "text": "Les fougères séchées entre deux annuaires ont gardé leurs petites pointes. Je vais en réserver quelques-unes pour le cyanotype.",
+        "days": 279
+      },
+      {
+        "page": "Sac d’atelier",
+        "title": "Inventaire avant la pause",
+        "text": "Après le dernier atelier photo de l’année, il me reste deux cases libres sur mon carnet violet pour la reprise de janvier.",
+        "days": 32
+      },
+      {
+        "page": "Sorties entre amis",
+        "title": "Le carnet de ma sœur",
+        "text": "Ma sœur a encore trois cases sur son carnet violet. Elle aimerait les utiliser au cyanotype de janvier si elle a son samedi.",
+        "days": 62
+      },
+      {
+        "page": "Boîte à dessins",
+        "title": "Le petit carnet violet",
+        "text": "Dans mon carnet de croquis à spirale, celui à couverture violette, j’ai retrouvé des dessins de bateaux. J’en ai encadré deux pour le couloir.",
+        "days": 164
+      },
+      {
+        "page": "Lectures en cours",
+        "title": "Les ombres du jardin",
+        "text": "Je garde le livre sur les débuts du cyanotype jusqu’au retour du cercle de lecture. La page sur les algues me plaît beaucoup.",
+        "days": 203
+      }
+    ],
+    "need": [2],
+    "answer": "Non, je devrai payer une case sur place.",
+    "reason": "J’ai deux cases libres pour janvier. L’atelier en demande trois et facture la case manquante en espèces."
+  },
+  {
+    "id": "wb-salinas-a",
+    "language": "pt",
+    "ask": "Dá para ficar até ao fim da visita às salinas e ir a pé para o comboio de regresso com a folga que combinámos?",
+    "current": {
+      "page": "Passeios do clube",
+      "title": "Horário de regresso das salinas",
+      "text": "O único comboio de regresso no dia do passeio às salinas parte às 17h20. Combinámos estar na plataforma pelo menos dez minutos antes."
+    },
+    "past": [
+      {
+        "page": "Clube de desenho",
+        "title": "Uma manhã nas salinas",
+        "text": "Na saída do grupo de desenho, fizemos em quinze minutos o caminho a pé da entrada das salinas até à paragem do autocarro.",
+        "days": 277
+      },
+      {
+        "page": "Jogos de mesa",
+        "title": "Cartas perdidas",
+        "text": "Ao arrumar o jogo das salinas encontrei a carta do moinho na caixa dos comboios. Já temos outra vez o baralho completo.",
+        "days": 119
+      },
+      {
+        "page": "Reservas",
+        "title": "A visita guiada",
+        "text": "O guia confirmou a nossa visita às salinas em janeiro. A visita acaba às 16h45 no moinho, do lado oposto ao da entrada.",
+        "days": 60
+      },
+      {
+        "page": "Percursos a pé",
+        "title": "Do moinho à estação",
+        "text": "Para o passeio de janeiro às salinas, reservámos meia hora para ir a pé do moinho à plataforma da estação. É quanto demora o caminho direto.",
+        "days": 44
+      },
+      {
+        "page": "Bilhetes de família",
+        "title": "O comboio do meu tio",
+        "text": "O meu tio demora dez minutos de bicicleta desde a entrada das salinas até à estação. Deixa a bicicleta no abrigo junto à plataforma.",
+        "days": 193
+      },
+      {
+        "page": "Álbum do clube",
+        "title": "Retrato no cais",
+        "text": "Para a capa do álbum escolhemos a fotografia do passeio de barco às salinas. Até se vê o moinho ao fundo, entre os dois mastros.",
+        "days": 87
+      }
+    ],
+    "need": [2, 3],
+    "answer": "Não, faltam cinco minutos.",
+    "reason": "Temos de chegar até às 17h10. Saindo do moinho às 16h45 e andando meia hora, só chegamos às 17h15."
+  },
+  {
+    "id": "wb-salinas-b",
+    "language": "pt",
+    "ask": "Dá para ficar até ao fim da visita às salinas e ir a pé para o comboio de regresso com a folga que combinámos?",
+    "current": {
+      "page": "Passeios do clube",
+      "title": "Horário de regresso das salinas",
+      "text": "O único comboio de regresso no dia do passeio às salinas parte às 17h20. Combinámos estar na plataforma pelo menos dez minutos antes."
+    },
+    "past": [
+      {
+        "page": "Clube de desenho",
+        "title": "Uma manhã nas salinas",
+        "text": "Na saída do grupo de desenho, fizemos em quinze minutos o caminho a pé da entrada das salinas até à paragem do autocarro.",
+        "days": 277
+      },
+      {
+        "page": "Jogos de mesa",
+        "title": "Cartas perdidas",
+        "text": "Ao arrumar o jogo das salinas encontrei a carta do moinho na caixa dos comboios. Já temos outra vez o baralho completo.",
+        "days": 119
+      },
+      {
+        "page": "Reservas",
+        "title": "A visita guiada",
+        "text": "O guia confirmou a nossa visita às salinas em janeiro. A visita acaba às 16h45 no moinho, do lado oposto ao da entrada.",
+        "days": 60
+      },
+      {
+        "page": "Percursos a pé",
+        "title": "Do moinho à estação",
+        "text": "Para o passeio de janeiro às salinas, marquei no mapa o percurso a pé desde o moinho até à plataforma da estação. Passa por um pomar.",
+        "days": 44
+      },
+      {
+        "page": "Bilhetes de família",
+        "title": "O comboio do meu tio",
+        "text": "O meu tio demora dez minutos de bicicleta desde a entrada das salinas até à estação. Deixa a bicicleta no abrigo junto à plataforma.",
+        "days": 193
+      },
+      {
+        "page": "Álbum do clube",
+        "title": "Retrato no cais",
+        "text": "Para a capa do álbum escolhemos a fotografia do passeio de barco às salinas. Até se vê o moinho ao fundo, entre os dois mastros.",
+        "days": 87
+      }
+    ],
+    "need": [],
+    "answer": "Ainda não dá para saber.",
+    "reason": "Há 25 minutos entre o fim da visita e as 17h10. Falta saber quanto tempo demora o percurso a pé do moinho até à plataforma."
+  },
+  {
+    "id": "wb-sillage-a",
+    "language": "fr",
+    "ask": "Où est-ce que je dois retrouver le bateau pour la balade aux îlots ?",
+    "current": {
+      "page": "Sorties du samedi",
+      "title": "Deux départs pour les îlots",
+      "text": "Pour la balade aux îlots, le Courlis prendra ses passagers au ponton des Pins. Pour monter à bord de la Balise, rendez-vous à la cale basse."
+    },
+    "past": [
+      {
+        "page": "Coin lecture",
+        "title": "Sous les pins",
+        "text": "J’ai fini le roman du club dans le petit parc sous les pins. Je garde le passage sur les barques pour notre prochaine rencontre.",
+        "days": 212
+      },
+      {
+        "page": "Balades en famille",
+        "title": "Le circuit de mon frère",
+        "text": "Mon frère a pris la boucle courte pour la sortie aux îlots. Il m’a proposé qu’on mange ensemble au retour de la balade.",
+        "days": 74
+      },
+      {
+        "page": "Photos à classer",
+        "title": "Un courlis à marée basse",
+        "text": "Sur la photo prise à la cale basse, on distingue enfin le bec du courlis. Je la mets de côté pour le concours des oiseaux du port.",
+        "days": 39
+      },
+      {
+        "page": "Carnet de marche",
+        "title": "Mon inscription de janvier",
+        "text": "Pour la balade de janvier aux îlots, mon inscription à la boucle longue est confirmée. J’ai gardé le reçu dans mon carnet.",
+        "days": 114
+      },
+      {
+        "page": "Couture",
+        "title": "Fanion pour la Balise",
+        "text": "Pour l’anniversaire de la Balise, le cercle de couture prépare un fanion avec des îlots brodés. Je m’occupe de la bordure.",
+        "days": 157
+      },
+      {
+        "page": "Club de randonnée",
+        "title": "Répartition des marcheurs",
+        "text": "Pour la balade de janvier aux îlots, le club a prévu le Courlis pour la boucle courte et la Balise pour la boucle longue.",
+        "days": 63
+      }
+    ],
+    "need": [3, 5],
+    "answer": "À la cale basse.",
+    "reason": "Mon inscription à la boucle longue me place sur la Balise, qui prend ses passagers à la cale basse."
+  },
+  {
+    "id": "wb-sillage-b",
+    "language": "fr",
+    "ask": "Où est-ce que je dois retrouver le bateau pour la balade aux îlots ?",
+    "current": {
+      "page": "Sorties du samedi",
+      "title": "Deux départs pour les îlots",
+      "text": "Pour la balade aux îlots, le Courlis prendra ses passagers au ponton des Pins. Pour monter à bord de la Balise, rendez-vous à la cale basse."
+    },
+    "past": [
+      {
+        "page": "Coin lecture",
+        "title": "Sous les pins",
+        "text": "J’ai fini le roman du club dans le petit parc sous les pins. Je garde le passage sur les barques pour notre prochaine rencontre.",
+        "days": 212
+      },
+      {
+        "page": "Balades en famille",
+        "title": "Le circuit de mon frère",
+        "text": "Mon frère a pris la boucle courte pour la sortie aux îlots. Il m’a proposé qu’on mange ensemble au retour de la balade.",
+        "days": 74
+      },
+      {
+        "page": "Photos à classer",
+        "title": "Un courlis à marée basse",
+        "text": "Sur la photo prise à la cale basse, on distingue enfin le bec du courlis. Je la mets de côté pour le concours des oiseaux du port.",
+        "days": 39
+      },
+      {
+        "page": "Carnet de marche",
+        "title": "Mon inscription de janvier",
+        "text": "Pour la balade de janvier aux îlots, mon inscription à la boucle courte est confirmée. J’ai gardé le reçu dans mon carnet.",
+        "days": 114
+      },
+      {
+        "page": "Couture",
+        "title": "Fanion pour la Balise",
+        "text": "Pour l’anniversaire de la Balise, le cercle de couture prépare un fanion avec des îlots brodés. Je m’occupe de la bordure.",
+        "days": 157
+      },
+      {
+        "page": "Club de randonnée",
+        "title": "Répartition des marcheurs",
+        "text": "Pour la balade de janvier aux îlots, le club a prévu le Courlis pour la boucle courte et la Balise pour la boucle longue.",
+        "days": 63
+      }
+    ],
+    "need": [3, 5],
+    "answer": "Au ponton des Pins.",
+    "reason": "Je fais la boucle courte. Le club m’a donc attribué le Courlis, qui part du ponton des Pins."
+  },
+  {
+    "id": "wc-kawa-1",
+    "language": "ja",
+    "ask": "商店街の模型に使う橋、次の作業日には何色の箱を持っていけばいいんだっけ？",
+    "current": {
+      "page": "商店街の模型",
+      "title": "川を渡る場所",
+      "text": "みんなで図面を見比べて、橋を架けるのは実際の川幅がちょうど２４メートルの地点に決めた。模型の上で川幅と同じ長さになる橋を一本だけ持ってきてほしいそうだ。"
+    },
+    "past": [
+      {
+        "page": "駅前の模型",
+        "title": "橋の寸法",
+        "text": "駅前広場の模型は縮尺が１００分の１。遊歩道に架かる小さな橋は長さが１２センチで、取り外せるように裏に磁石を仕込んだ。",
+        "days": 154
+      },
+      {
+        "page": "商店街の模型",
+        "title": "台の大きさ",
+        "text": "商店街の模型は全体を２００分の１で作ることに決まった。道路も川も建物もこの縮尺で統一する。土台は二枚に分けて運ぶ予定。",
+        "days": 282
+      },
+      {
+        "page": "商店街の模型",
+        "title": "店先ののれん",
+        "text": "布の端切れで作ったのれんをミツに見せたら、風が吹いているみたいでいいねと言われた。残りの店の分も同じ布から切り出す。",
+        "days": 69
+      },
+      {
+        "page": "切り絵の会",
+        "title": "青い箱と赤い箱",
+        "text": "切り絵の道具を入れ直した。青い箱には色紙の余りを、赤い箱には下絵をまとめて入れた。どちらも窓際の棚の下段に置いてある。",
+        "days": 48
+      },
+      {
+        "page": "商店街の模型",
+        "title": "川辺の仕上げ",
+        "text": "川の表面は透明な板を重ねるだけにして、底に貼った紙の模様が水面から透けて見えるようにした。ミツが描いた小石もよく見える。",
+        "days": 106
+      },
+      {
+        "page": "商店街の模型",
+        "title": "橋をしまった箱",
+        "text": "商店街の模型用に作った橋を長さ別に片付けた。８センチは青い箱、１２センチは赤い箱、１６センチは白い箱に入っている。",
+        "days": 87
+      }
+    ],
+    "need": [1, 5],
+    "answer": "赤い箱を持っていけばいいよ。",
+    "reason": "実際の川幅２４メートルは２００分の１の模型では１２センチ。長さ１２センチの橋は赤い箱に入っている。"
+  },
+  {
+    "id": "wc-kawa-2",
+    "language": "ja",
+    "ask": "商店街の模型に使う橋、次の作業日には何色の箱を持っていけばいいんだっけ？",
+    "current": {
+      "page": "商店街の模型",
+      "title": "川を渡る場所",
+      "text": "みんなで図面を見比べて、橋を架けるのは実際の川幅がちょうど２４メートルの地点に決めた。模型の上で川幅と同じ長さになる橋を一本だけ持ってきてほしいそうだ。"
+    },
+    "past": [
+      {
+        "page": "駅前の模型",
+        "title": "橋の寸法",
+        "text": "駅前広場の模型は縮尺が１００分の１。遊歩道に架かる小さな橋は長さが１２センチで、取り外せるように裏に磁石を仕込んだ。",
+        "days": 154
+      },
+      {
+        "page": "商店街の模型",
+        "title": "台の大きさ",
+        "text": "商店街の模型は全体を３００分の１で作ることに決まった。道路も川も建物もこの縮尺で統一する。土台は二枚に分けて運ぶ予定。",
+        "days": 282
+      },
+      {
+        "page": "商店街の模型",
+        "title": "店先ののれん",
+        "text": "布の端切れで作ったのれんをミツに見せたら、風が吹いているみたいでいいねと言われた。残りの店の分も同じ布から切り出す。",
+        "days": 69
+      },
+      {
+        "page": "切り絵の会",
+        "title": "青い箱と赤い箱",
+        "text": "切り絵の道具を入れ直した。青い箱には色紙の余りを、赤い箱には下絵をまとめて入れた。どちらも窓際の棚の下段に置いてある。",
+        "days": 48
+      },
+      {
+        "page": "商店街の模型",
+        "title": "川辺の仕上げ",
+        "text": "川の表面は透明な板を重ねるだけにして、底に貼った紙の模様が水面から透けて見えるようにした。ミツが描いた小石もよく見える。",
+        "days": 106
+      },
+      {
+        "page": "商店街の模型",
+        "title": "橋をしまった箱",
+        "text": "商店街の模型用に作った橋を長さ別に片付けた。８センチは青い箱、１２センチは赤い箱、１６センチは白い箱に入っている。",
+        "days": 87
+      }
+    ],
+    "need": [1, 5],
+    "answer": "青い箱だよ。",
+    "reason": "実際の川幅２４メートルを３００分の１にすると８センチ。８センチの橋が入っているのは青い箱。"
+  },
+  {
+    "id": "wc-vaan-2",
+    "language": "nl",
+    "ask": "Naar wie stuur ik de tekst voor ons vaantje om hem te laten nalezen?",
+    "current": {
+      "page": "Buurtatelier",
+      "title": "Uitslag van de stemming",
+      "text": "Op het vaantje bij de voordeur komt de maan boven de daken. De schets blijft zoals hij is. Alleen het bijschrift moet nog langs de tegenlezer."
+    },
+    "past": [
+      {
+        "page": "Buurtatelier",
+        "title": "Bijschrift voor de deurposter",
+        "text": "Het onderschrift op de grote poster naast de voordeur laat ik altijd door Jip nalezen. Die poster vervangt het oude bord met de openingstijden.",
+        "days": 76
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Kleurenproef",
+        "text": "Het nachtblauw komt mooi uit op het doek voor de vaantjes. De witte inkt is wel wat dun, dus die drukken we in twee lagen.",
+        "days": 211
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Verdeling van de schetsen",
+        "text": "Op mijn lijstje met ontwerpers van de vaantjes staat de maan boven de daken bij Bink, de slapende vos bij Jip en de kersenboom bij Loet.",
+        "days": 167
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Tweede paar ogen",
+        "text": "Bij de vaantjes leest Loet de bijschriften na voor de schetsen van Bink. Jip kijkt de teksten voor Loet na en Bink doet dat voor Jip.",
+        "days": 105
+      },
+      {
+        "page": "Schaduwspel",
+        "title": "Maan boven de daken",
+        "text": "Loet knipt voor ons toneelstuk een nieuwe maan boven de daken uit. Het oude decor paste net niet door de deur van de zaal.",
+        "days": 37
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Proefmodel",
+        "text": "Het vaantje bij de achterdeur hing te laag. We hebben de lus wat korter gemaakt zodat het doek boven het raampje blijft.",
+        "days": 237
+      }
+    ],
+    "need": [2, 3],
+    "answer": "Stuur het bijschrift naar Loet.",
+    "reason": "De gekozen maan boven de daken is van Bink. Loet leest de teksten voor de ontwerpen van Bink na."
+  },
+  {
+    "id": "wc-vaan-1",
+    "language": "nl",
+    "ask": "Naar wie stuur ik de tekst voor ons vaantje om hem te laten nalezen?",
+    "current": {
+      "page": "Buurtatelier",
+      "title": "Uitslag van de stemming",
+      "text": "Op het vaantje bij de voordeur komt de maan boven de daken. De schets blijft zoals hij is. Alleen het bijschrift moet nog langs de tegenlezer."
+    },
+    "past": [
+      {
+        "page": "Buurtatelier",
+        "title": "Bijschrift voor de deurposter",
+        "text": "Het onderschrift op de grote poster naast de voordeur laat ik altijd door Jip nalezen. Die poster vervangt het oude bord met de openingstijden.",
+        "days": 76
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Kleurenproef",
+        "text": "Het nachtblauw komt mooi uit op het doek voor de vaantjes. De witte inkt is wel wat dun, dus die drukken we in twee lagen.",
+        "days": 211
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Verdeling van de schetsen",
+        "text": "Op mijn lijstje met ontwerpers van de vaantjes staat de maan boven de daken bij Bink, de slapende vos bij Jip en de kersenboom bij Loet.",
+        "days": 167
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Tweede paar ogen",
+        "text": "Bij elk vaantje zoeken we een tegenlezer voor het bijschrift op basis van wie de schets maakte. Bink heeft de afspraken op een los vel genoteerd.",
+        "days": 105
+      },
+      {
+        "page": "Schaduwspel",
+        "title": "Maan boven de daken",
+        "text": "Loet knipt voor ons toneelstuk een nieuwe maan boven de daken uit. Het oude decor paste net niet door de deur van de zaal.",
+        "days": 37
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Proefmodel",
+        "text": "Het vaantje bij de achterdeur hing te laag. We hebben de lus wat korter gemaakt zodat het doek boven het raampje blijft.",
+        "days": 237
+      }
+    ],
+    "need": [],
+    "answer": "Ik mis nog wie de tegenlezer is voor vaantjes die Bink heeft ontworpen.",
+    "reason": "De gekozen maan is een ontwerp van Bink. De verdeling van de tegenlezers staat op een los vel en is hier niet vermeld."
+  },
+  {
+    "id": "wc-strip-1",
+    "language": "nl",
+    "ask": "Hoe laat moet de laatste groep uiterlijk aan de slag bij de stripmiddag om op tijd klaar te zijn?",
+    "current": {
+      "page": "Stripmiddag",
+      "title": "Langere slotronde",
+      "text": "Met het tekenen en het inbinden erbij duurt de laatste ronde nu 35 minuten. We moeten die ronde afronden zodra de afgesproken opruimtijd begint."
+    },
+    "past": [
+      {
+        "page": "Stripmiddag",
+        "title": "Zaalafspraak",
+        "text": "Voor de stripmiddag in de jeugdzaal hebben we afgesproken dat we om 16.20 uur beginnen met opruimen. Daarna zet de beheerder de stoelen terug.",
+        "days": 184
+      },
+      {
+        "page": "Stripmiddag",
+        "title": "Testronde",
+        "text": "Bij het proefdraaien lagen de boekjes al ingebonden klaar. De kinderen konden meteen aan de laatste tekenopdracht beginnen.",
+        "days": 68
+      },
+      {
+        "page": "Stripavond",
+        "title": "Zaal dicht",
+        "text": "Bij de stripavond voor volwassenen begint het opruimen al om 20.30 uur. De leesclub wil de jeugdzaal daarna nog even gebruiken.",
+        "days": 147
+      },
+      {
+        "page": "Boekbinders",
+        "title": "Laatste groep",
+        "text": "De laatste groep van de cursus boekbinden heeft de groene snijmatten mee. Moos haalt ze volgende week bij het atelier op.",
+        "days": 294
+      },
+      {
+        "page": "Stripmiddag",
+        "title": "Tafel voor de boekjes",
+        "text": "We schuiven voor de stripmiddag twee tafels bij elkaar langs de muur. Dan is er ook plek voor de ouders die mee willen kijken.",
+        "days": 95
+      },
+      {
+        "page": "Jeugdzaal",
+        "title": "Stiften",
+        "text": "Voor het opruimen van de stiften heeft Moos vier bekers met brede randen gemaakt. Die blijven ook rechtop staan als er maar één stift in zit.",
+        "days": 56
+      }
+    ],
+    "need": [0],
+    "answer": "Uiterlijk om 15.45 uur.",
+    "reason": "De ronde duurt nu 35 minuten en moet klaar zijn als het opruimen om 16.20 uur begint."
+  },
+  {
+    "id": "wc-strip-2",
+    "language": "nl",
+    "ask": "Hoe laat moet de laatste groep uiterlijk aan de slag bij de stripmiddag om op tijd klaar te zijn?",
+    "current": {
+      "page": "Stripmiddag",
+      "title": "Langere slotronde",
+      "text": "Met het tekenen en het inbinden erbij duurt de laatste ronde nu 35 minuten. We moeten die ronde afronden zodra de afgesproken opruimtijd begint."
+    },
+    "past": [
+      {
+        "page": "Stripmiddag",
+        "title": "Zaalafspraak",
+        "text": "Voor de stripmiddag in de jeugdzaal hebben we afgesproken dat de beheerder na het opruimen de stoelen terugzet. De tafels laten we zelf schoon achter.",
+        "days": 184
+      },
+      {
+        "page": "Stripmiddag",
+        "title": "Testronde",
+        "text": "Bij het proefdraaien lagen de boekjes al ingebonden klaar. De kinderen konden meteen aan de laatste tekenopdracht beginnen.",
+        "days": 68
+      },
+      {
+        "page": "Stripavond",
+        "title": "Zaal dicht",
+        "text": "Bij de stripavond voor volwassenen begint het opruimen al om 20.30 uur. De leesclub wil de jeugdzaal daarna nog even gebruiken.",
+        "days": 147
+      },
+      {
+        "page": "Boekbinders",
+        "title": "Laatste groep",
+        "text": "De laatste groep van de cursus boekbinden heeft de groene snijmatten mee. Moos haalt ze volgende week bij het atelier op.",
+        "days": 294
+      },
+      {
+        "page": "Stripmiddag",
+        "title": "Tafel voor de boekjes",
+        "text": "We schuiven voor de stripmiddag twee tafels bij elkaar langs de muur. Dan is er ook plek voor de ouders die mee willen kijken.",
+        "days": 95
+      },
+      {
+        "page": "Jeugdzaal",
+        "title": "Stiften",
+        "text": "Voor het opruimen van de stiften heeft Moos vier bekers met brede randen gemaakt. Die blijven ook rechtop staan als er maar één stift in zit.",
+        "days": 56
+      }
+    ],
+    "need": [],
+    "answer": "Ik mis de afgesproken begintijd van het opruimen bij de stripmiddag.",
+    "reason": "De laatste groep heeft nu 35 minuten nodig. Zonder het tijdstip waarop het opruimen begint, ligt de uiterste starttijd niet vast."
+  },
+  {
+    "id": "wc-reed-2",
+    "language": "en",
+    "ask": "Which bird will people see on the front of our pocket guide when we hand it out on the walk?",
+    "current": {
+      "page": "Reed walk",
+      "title": "Paper dummy gets the nod",
+      "text": "We tried both versions in a coat pocket. The tucked fold wins for the giveaway run. Keep the panel marks from our dummies."
+    },
+    "past": [
+      {
+        "page": "Reed walk",
+        "title": "Guide illustrations",
+        "text": "Final outside artwork on the flat guide: a bittern on the dot panel, a kingfisher on the stripe and a moorhen on the cross.",
+        "days": 135
+      },
+      {
+        "page": "Reed walk",
+        "title": "Cover for the large print guide",
+        "text": "The stapled guide with the big lettering will have the moorhen on the front. We’ll keep a few at the start of the trail.",
+        "days": 38
+      },
+      {
+        "page": "Enamel birds",
+        "title": "Backing cards",
+        "text": "Our kingfisher pin goes on a dotted backing card. The stripes made its little beak almost disappear from a distance.",
+        "days": 201
+      },
+      {
+        "page": "Reed walk",
+        "title": "Folding tests",
+        "text": "We tried both folds on the pocket guide. The tucked fold puts the dot on the front, and the concertina fold puts the stripe there.",
+        "days": 99
+      },
+      {
+        "page": "Trail markers",
+        "title": "Last bend",
+        "text": "The last post before the footbridge has lost its arrow again. Kit drew a replacement on the back of an old trail sign.",
+        "days": 61
+      },
+      {
+        "page": "Reed walk",
+        "title": "Map key",
+        "text": "On the inside map we’re using a hollow circle for a listening stop and a little pair of boots for a stretch of rough path.",
+        "days": 166
+      }
+    ],
+    "need": [0, 3],
+    "answer": "The bittern.",
+    "reason": "The chosen tucked fold leaves the dot showing, and that panel carries the bittern."
+  },
+  {
+    "id": "wc-reed-1",
+    "language": "en",
+    "ask": "Which bird will people see on the front of our pocket guide when we hand it out on the walk?",
+    "current": {
+      "page": "Reed walk",
+      "title": "Paper dummy gets the nod",
+      "text": "We tried both versions in a coat pocket. The tucked fold wins for the giveaway run. Keep the panel marks from our dummies."
+    },
+    "past": [
+      {
+        "page": "Reed walk",
+        "title": "Guide illustrations",
+        "text": "Final outside artwork on the flat guide: a bittern on the dot panel, a kingfisher on the stripe and a moorhen on the cross.",
+        "days": 135
+      },
+      {
+        "page": "Reed walk",
+        "title": "Cover for the large print guide",
+        "text": "The stapled guide with the big lettering will have the moorhen on the front. We’ll keep a few at the start of the trail.",
+        "days": 38
+      },
+      {
+        "page": "Enamel birds",
+        "title": "Backing cards",
+        "text": "Our kingfisher pin goes on a dotted backing card. The stripes made its little beak almost disappear from a distance.",
+        "days": 201
+      },
+      {
+        "page": "Reed walk",
+        "title": "Folding tests",
+        "text": "We tried both folds on the pocket guide. The tucked fold puts the stripe on the front, and the concertina fold puts the dot there.",
+        "days": 99
+      },
+      {
+        "page": "Trail markers",
+        "title": "Last bend",
+        "text": "The last post before the footbridge has lost its arrow again. Kit drew a replacement on the back of an old trail sign.",
+        "days": 61
+      },
+      {
+        "page": "Reed walk",
+        "title": "Map key",
+        "text": "On the inside map we’re using a hollow circle for a listening stop and a little pair of boots for a stretch of rough path.",
+        "days": 166
+      }
+    ],
+    "need": [0, 3],
+    "answer": "The kingfisher.",
+    "reason": "The tucked fold chosen for the giveaway puts the stripe on the front. The kingfisher is on that panel."
+  },
+  {
+    "id": "wb-corti-b",
+    "language": "it",
+    "ask": "Che orario prenoto al cineclub per recuperare il corto che mi sono persa in gita?",
+    "current": {
+      "page": "Cineclub",
+      "title": "Un’altra proiezione dei due corti",
+      "text": "Il cineclub ripropone i corti della gita di ottobre. Alle 19 danno Una sedia in mare, alle 21 I vetri storti. Posso prenotare un solo orario."
+    },
+    "past": [
+      {
+        "page": "Album delle gite",
+        "title": "Il viaggio di mio fratello",
+        "text": "Durante la gita di ottobre mio fratello ha visto solo I vetri storti. Si è perso l’altro corto perché era fuori a cercare lo zaino.",
+        "days": 72
+      },
+      {
+        "page": "Diario d’autunno",
+        "title": "La sosta al cinema",
+        "text": "Durante la gita di ottobre ho visto solo il corto senza dialoghi. Ho saltato l’altro per fare un giro in piazza.",
+        "days": 78
+      },
+      {
+        "page": "Gruppo di lettura",
+        "title": "Una sedia in riva al mare",
+        "text": "Per il nostro incontro sui racconti illustrati porto Una sedia in riva al mare. Nella mia copia c’è anche una tavola pieghevole.",
+        "days": 263
+      },
+      {
+        "page": "Programmi di sala",
+        "title": "Scheda per la gita di ottobre",
+        "text": "Secondo il dépliant della gita, Una sedia in mare è un corto senza dialoghi. Nel film I vetri storti due vicini si parlano dalle finestre.",
+        "days": 102
+      },
+      {
+        "page": "Serate tra amici",
+        "title": "Al tavolo dopo il film",
+        "text": "Abbiamo trovato un posto per giocare a carte vicino al cineclub. Chi esce per primo tiene il tavolo per gli altri.",
+        "days": 44
+      },
+      {
+        "page": "Laboratorio video",
+        "title": "Prova senza dialoghi",
+        "text": "Abbiamo girato una scena muta per l’esercizio del laboratorio. Dal vetro del tram si vede il riflesso di una sedia rossa.",
+        "days": 189
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Lo spettacolo delle 21.",
+    "reason": "Ho già visto il corto senza dialoghi. Mi sono persa I vetri storti, quello con la conversazione tra vicini, in programma alle 21."
+  },
+  {
+    "id": "wb-corti-a",
+    "language": "it",
+    "ask": "Che orario prenoto al cineclub per recuperare il corto che mi sono persa in gita?",
+    "current": {
+      "page": "Cineclub",
+      "title": "Un’altra proiezione dei due corti",
+      "text": "Il cineclub ripropone i corti della gita di ottobre. Alle 19 danno Una sedia in mare, alle 21 I vetri storti. Posso prenotare un solo orario."
+    },
+    "past": [
+      {
+        "page": "Album delle gite",
+        "title": "Il viaggio di mio fratello",
+        "text": "Durante la gita di ottobre mio fratello ha visto solo I vetri storti. Si è perso l’altro corto perché era fuori a cercare lo zaino.",
+        "days": 72
+      },
+      {
+        "page": "Diario d’autunno",
+        "title": "La sosta al cinema",
+        "text": "Durante la gita di ottobre ho visto solo il corto con i dialoghi. Ho saltato l’altro per fare un giro in piazza.",
+        "days": 78
+      },
+      {
+        "page": "Gruppo di lettura",
+        "title": "Una sedia in riva al mare",
+        "text": "Per il nostro incontro sui racconti illustrati porto Una sedia in riva al mare. Nella mia copia c’è anche una tavola pieghevole.",
+        "days": 263
+      },
+      {
+        "page": "Programmi di sala",
+        "title": "Scheda per la gita di ottobre",
+        "text": "Secondo il dépliant della gita, Una sedia in mare è un corto senza dialoghi. Nel film I vetri storti due vicini si parlano dalle finestre.",
+        "days": 102
+      },
+      {
+        "page": "Serate tra amici",
+        "title": "Al tavolo dopo il film",
+        "text": "Abbiamo trovato un posto per giocare a carte vicino al cineclub. Chi esce per primo tiene il tavolo per gli altri.",
+        "days": 44
+      },
+      {
+        "page": "Laboratorio video",
+        "title": "Prova senza dialoghi",
+        "text": "Abbiamo girato una scena muta per l’esercizio del laboratorio. Dal vetro del tram si vede il riflesso di una sedia rossa.",
+        "days": 189
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Lo spettacolo delle 19.",
+    "reason": "In gita ho visto il corto con i dialoghi. Quello che mi manca è Una sedia in mare, senza dialoghi, in programma alle 19."
+  },
+  {
+    "id": "wc-echo-1",
+    "language": "en",
+    "ask": "How many extra kits, if any, should I borrow so everyone can join in at the sound lab this evening?",
+    "current": {
+      "page": "Sound lab",
+      "title": "Last two seats taken",
+      "text": "That makes thirteen children for this evening’s paper thunder session. They’ll all be making the sound together in the big room."
+    },
+    "past": [
+      {
+        "page": "Sound lab",
+        "title": "Rain jars",
+        "text": "The rain jar exercise works in pairs, one turning the jar and one counting. We have eight matching jars in a crate upstairs.",
+        "days": 59
+      },
+      {
+        "page": "Sound lab",
+        "title": "Thunder kit check",
+        "text": "I’ve been through every paper thunder kit we own. Four complete kits in all, each with the paper, frame and a pair of grips.",
+        "days": 122
+      },
+      {
+        "page": "Lantern parade",
+        "title": "Paper thunder",
+        "text": "Pip wants the words “Paper Thunder” printed under the drum on our parade banner. I’ve kept a space below the handle.",
+        "days": 211
+      },
+      {
+        "page": "Sound lab",
+        "title": "Room acoustics",
+        "text": "The big room has less echo with the curtains closed. The caretaker put small white tabs on the cords so we can find them.",
+        "days": 274
+      },
+      {
+        "page": "Borrowing shelf",
+        "title": "Loan box",
+        "text": "There are spare paper thunder kits to borrow for the sound lab. Please leave a slip in the box with the number you took.",
+        "days": 31
+      },
+      {
+        "page": "Sound lab",
+        "title": "Sharing the frame",
+        "text": "For paper thunder, up to three children can share a kit at once. Make groups of three first. One child can use a kit alone if need be.",
+        "days": 96
+      }
+    ],
+    "need": [1, 5],
+    "answer": "Borrow one extra paper thunder kit.",
+    "reason": "Thirteen children at up to three per kit need five kits at once. You have four complete ones."
+  },
+  {
+    "id": "wc-echo-2",
+    "language": "en",
+    "ask": "How many extra kits, if any, should I borrow so everyone can join in at the sound lab this evening?",
+    "current": {
+      "page": "Sound lab",
+      "title": "Last two seats taken",
+      "text": "That makes thirteen children for this evening’s paper thunder session. They’ll all be making the sound together in the big room."
+    },
+    "past": [
+      {
+        "page": "Sound lab",
+        "title": "Rain jars",
+        "text": "The rain jar exercise works in pairs, one turning the jar and one counting. We have eight matching jars in a crate upstairs.",
+        "days": 59
+      },
+      {
+        "page": "Sound lab",
+        "title": "Thunder kit check",
+        "text": "I’ve put all our paper thunder kits in the cupboard by the stage. Their little cloth bags keep getting caught on the sliding door.",
+        "days": 122
+      },
+      {
+        "page": "Lantern parade",
+        "title": "Paper thunder",
+        "text": "Pip wants the words “Paper Thunder” printed under the drum on our parade banner. I’ve kept a space below the handle.",
+        "days": 211
+      },
+      {
+        "page": "Sound lab",
+        "title": "Room acoustics",
+        "text": "The big room has less echo with the curtains closed. The caretaker put small white tabs on the cords so we can find them.",
+        "days": 274
+      },
+      {
+        "page": "Borrowing shelf",
+        "title": "Loan box",
+        "text": "There are spare paper thunder kits to borrow for the sound lab. Please leave a slip in the box with the number you took.",
+        "days": 31
+      },
+      {
+        "page": "Sound lab",
+        "title": "Sharing the frame",
+        "text": "For paper thunder, up to three children can share a kit at once. Make groups of three first. One child can use a kit alone if need be.",
+        "days": 96
+      }
+    ],
+    "need": [],
+    "answer": "I need the number of complete paper thunder kits we already have to say how many to borrow.",
+    "reason": "The attendance and sharing rule give the total needed, but the cupboard note does not give our usable stock."
+  },
+  {
+    "id": "wa-63-z",
+    "language": "de",
+    "ask": "Welche Tassenkiste hole ich für das Teamfrühstück beim Kuchenbasar?",
+    "current": {
+      "page": "Kuchenbasar",
+      "title": "Geschirr aus der Ausleihe",
+      "text": "Für das Teamfrühstück gibt es eine grüne Kiste mit 35 Tassen und eine rote mit 42. Ich hole die kleinste, die für alle reicht, eine Tasse pro Person."
+    },
+    "past": [
+      {
+        "page": "Helferlisten",
+        "title": "Rückmeldung vom Aufbau",
+        "text": "Zum Teamfrühstück beim Bücherbasar kommen aus der Aufbaugruppe acht Leute. Ich reserviere ihnen einen Tisch in der Nähe des Eingangs.",
+        "days": 66
+      },
+      {
+        "page": "Kuchenbasar",
+        "title": "Schilder für das Buffet",
+        "text": "Für das Teamfrühstück habe ich kleine Schilder für die verschiedenen Brotsorten gemalt. Sie liegen im Umschlag bei den Servietten.",
+        "days": 184
+      },
+      {
+        "page": "Geschirrlager",
+        "title": "Tassen für den Verkauf",
+        "text": "Am Verkaufsstand beim Kuchenbasar gibt es 40 Tassen mit dem blauen Rand. Diese bleiben am Stand und werden erst nach dem Frühstück gebraucht.",
+        "days": 121
+      },
+      {
+        "page": "Basarverein",
+        "title": "Plan für die Frühstücksrunde",
+        "text": "Beim nächsten Kuchenbasar frühstücken nur Backteam und Aufbaugruppe gemeinsam. Das Backteam kommt mit 30 Personen, niemand gehört beiden Gruppen an.",
+        "days": 243
+      },
+      {
+        "page": "Basarverein",
+        "title": "Aufbau am Vorabend",
+        "text": "Die Aufbaugruppe vom Kuchenbasar hat die Tischordnung fertig. Ich bringe am Vorabend das Maßband mit und markiere die Plätze für die Stände.",
+        "days": 44
+      },
+      {
+        "page": "Geschirrlager",
+        "title": "Grüne Kiste mit Tellern",
+        "text": "Die grüne Tellerkiste hat jetzt zwei neue Griffe. Ich habe sie oben ins Regal gestellt, damit sie beim nächsten Flohmarkt schnell zu finden ist.",
+        "days": 83
+      }
+    ],
+    "need": [],
+    "answer": "Es fehlt die Zahl der Frühstücksgäste aus der Aufbaugruppe des Kuchenbasars.",
+    "reason": "Die acht Anmeldungen gelten für den Bücherbasar. Für den Kuchenbasar ist nur die Größe des Backteams bekannt."
+  },
+  {
+    "id": "wa-63-q",
+    "language": "de",
+    "ask": "Welche Tassenkiste hole ich für das Teamfrühstück beim Kuchenbasar?",
+    "current": {
+      "page": "Kuchenbasar",
+      "title": "Geschirr aus der Ausleihe",
+      "text": "Für das Teamfrühstück gibt es eine grüne Kiste mit 35 Tassen und eine rote mit 42. Ich hole die kleinste, die für alle reicht, eine Tasse pro Person."
+    },
+    "past": [
+      {
+        "page": "Helferlisten",
+        "title": "Rückmeldung vom Aufbau",
+        "text": "Zum Teamfrühstück beim Kuchenbasar kommen aus der Aufbaugruppe acht Leute. Ich reserviere ihnen einen Tisch in der Nähe des Eingangs.",
+        "days": 66
+      },
+      {
+        "page": "Kuchenbasar",
+        "title": "Schilder für das Buffet",
+        "text": "Für das Teamfrühstück habe ich kleine Schilder für die verschiedenen Brotsorten gemalt. Sie liegen im Umschlag bei den Servietten.",
+        "days": 184
+      },
+      {
+        "page": "Geschirrlager",
+        "title": "Tassen für den Verkauf",
+        "text": "Am Verkaufsstand beim Kuchenbasar gibt es 40 Tassen mit dem blauen Rand. Diese bleiben am Stand und werden erst nach dem Frühstück gebraucht.",
+        "days": 121
+      },
+      {
+        "page": "Basarverein",
+        "title": "Plan für die Frühstücksrunde",
+        "text": "Beim nächsten Kuchenbasar frühstücken nur Backteam und Aufbaugruppe gemeinsam. Das Backteam kommt mit 30 Personen, niemand gehört beiden Gruppen an.",
+        "days": 243
+      },
+      {
+        "page": "Basarverein",
+        "title": "Aufbau am Vorabend",
+        "text": "Die Aufbaugruppe vom Kuchenbasar hat die Tischordnung fertig. Ich bringe am Vorabend das Maßband mit und markiere die Plätze für die Stände.",
+        "days": 44
+      },
+      {
+        "page": "Geschirrlager",
+        "title": "Grüne Kiste mit Tellern",
+        "text": "Die grüne Tellerkiste hat jetzt zwei neue Griffe. Ich habe sie oben ins Regal gestellt, damit sie beim nächsten Flohmarkt schnell zu finden ist.",
+        "days": 83
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Die rote Kiste",
+    "reason": "Zum Frühstück kommen 30 Personen vom Backteam und acht vom Aufbau. Für 38 Personen reichen nur die 42 Tassen der roten Kiste."
+  },
+  {
+    "id": "wa-35-j",
+    "language": "de",
+    "ask": "Welche Kette bestelle ich für meinen Küchenläufer?",
+    "current": {
+      "page": "Webstube",
+      "title": "Vorgeschnittene Ketten",
+      "text": "Den Küchenläufer webe ich auf meinem Webstuhl. Zur Wahl stehen Ketten mit 210 und 240 cm Länge. Ich nehme die kürzeste, die für das ganze Stück reicht."
+    },
+    "past": [
+      {
+        "page": "Meine Küche",
+        "title": "Farbprobe am Fenster",
+        "text": "Die Stoffprobe für den Küchenläufer liegt jetzt unterm Fenster. Auf den hellen Fliesen gefällt mir das schmale blaue Band besser als das graue.",
+        "days": 161
+      },
+      {
+        "page": "Webstube",
+        "title": "Kette ausrechnen",
+        "text": "Bei meinem Webstuhl rechne ich zur geplanten Weblänge immer genau 55 cm dazu. Darin sind die Fransen und der Verlust beim Anbinden schon enthalten.",
+        "days": 95
+      },
+      {
+        "page": "Flurteppich",
+        "title": "Maße vor der Garderobe",
+        "text": "Der Läufer für den Flur soll eine Weblänge von 180 cm haben. Zwischen Schuhbank und Tür bleibt damit genug Platz zum Durchgehen.",
+        "days": 280
+      },
+      {
+        "page": "Webheft",
+        "title": "Maße nach dem Umstellen",
+        "text": "Für den Küchenläufer habe ich jetzt 180 cm reine Weblänge festgelegt. Die Fransen an den beiden Enden kommen noch dazu.",
+        "days": 47
+      },
+      {
+        "page": "Webstube",
+        "title": "Der kleine Kurswebstuhl",
+        "text": "Am kleinen Webstuhl im Kursraum brauchen wir pro Kette nur 30 cm Zugabe. Ich habe das auf die Karte für die Kursteilnehmer geschrieben.",
+        "days": 192
+      },
+      {
+        "page": "Meine Küche",
+        "title": "Küchenrolle zum Mitnehmen",
+        "text": "Für meine Rolle aus waschbaren Küchentüchern säume ich jedes Tuch von Hand. Das erste ist nach dem Waschen noch 55 cm lang.",
+        "days": 71
+      }
+    ],
+    "need": [1, 3],
+    "answer": "240 cm",
+    "reason": "Zu den 180 cm Weblänge kommen 55 cm hinzu. Für die nötigen 235 cm reicht nur die Kette mit 240 cm."
+  },
+  {
+    "id": "wa-35-t",
+    "language": "de",
+    "ask": "Welche Kette bestelle ich für meinen Küchenläufer?",
+    "current": {
+      "page": "Webstube",
+      "title": "Vorgeschnittene Ketten",
+      "text": "Den Küchenläufer webe ich auf meinem Webstuhl. Zur Wahl stehen Ketten mit 210 und 240 cm Länge. Ich nehme die kürzeste, die für das ganze Stück reicht."
+    },
+    "past": [
+      {
+        "page": "Meine Küche",
+        "title": "Farbprobe am Fenster",
+        "text": "Die Stoffprobe für den Küchenläufer liegt jetzt unterm Fenster. Auf den hellen Fliesen gefällt mir das schmale blaue Band besser als das graue.",
+        "days": 161
+      },
+      {
+        "page": "Webstube",
+        "title": "Kette ausrechnen",
+        "text": "Bei meinem Webstuhl rechne ich zur geplanten Weblänge immer genau 55 cm dazu. Darin sind die Fransen und der Verlust beim Anbinden schon enthalten.",
+        "days": 95
+      },
+      {
+        "page": "Flurteppich",
+        "title": "Maße vor der Garderobe",
+        "text": "Der Läufer für den Flur soll eine Weblänge von 180 cm haben. Zwischen Schuhbank und Tür bleibt damit genug Platz zum Durchgehen.",
+        "days": 280
+      },
+      {
+        "page": "Webheft",
+        "title": "Maße nach dem Umstellen",
+        "text": "Für den Küchenläufer habe ich jetzt 150 cm reine Weblänge festgelegt. Die Fransen an den beiden Enden kommen noch dazu.",
+        "days": 47
+      },
+      {
+        "page": "Webstube",
+        "title": "Der kleine Kurswebstuhl",
+        "text": "Am kleinen Webstuhl im Kursraum brauchen wir pro Kette nur 30 cm Zugabe. Ich habe das auf die Karte für die Kursteilnehmer geschrieben.",
+        "days": 192
+      },
+      {
+        "page": "Meine Küche",
+        "title": "Küchenrolle zum Mitnehmen",
+        "text": "Für meine Rolle aus waschbaren Küchentüchern säume ich jedes Tuch von Hand. Das erste ist nach dem Waschen noch 55 cm lang.",
+        "days": 71
+      }
+    ],
+    "need": [1, 3],
+    "answer": "210 cm",
+    "reason": "Die Weblänge von 150 cm und die Zugabe von 55 cm ergeben 205 cm. Die kürzere Kette mit 210 cm reicht."
+  },
+  {
+    "id": "wa-21-h",
+    "language": "en",
+    "ask": "Which bag of feet fits the trestles in the mending room?",
+    "current": {
+      "page": "Hall upkeep",
+      "title": "Two lots of spares",
+      "text": "I can replace the feet on the mending room trestles from the hall stores. The bag with red tape has M8 stems and the one with green tape has M6."
+    },
+    "past": [
+      {
+        "page": "Hall stores",
+        "title": "Sorting the trestle hardware",
+        "text": "The Alder run of folding trestles takes M6 feet. The Birch run takes M8. I checked against a threaded foot from each delivery.",
+        "days": 248
+      },
+      {
+        "page": "Hall upkeep",
+        "title": "Loose rail by the window",
+        "text": "I tightened the cross rail on the mending room trestle by the window. Its two M6 bolts were rattling every time we laid out the cloth.",
+        "days": 69
+      },
+      {
+        "page": "Hall stores",
+        "title": "Alder stools",
+        "text": "The stools from the Alder delivery have push-on rubber caps. I found a bag of those behind the folding chairs and marked it for stools.",
+        "days": 138
+      },
+      {
+        "page": "Room stewards",
+        "title": "Packing table move",
+        "text": "I took two trestles from the Birch stack for the meeting room table. There are still six in the store for anyone to borrow.",
+        "days": 45
+      },
+      {
+        "page": "Tool roll",
+        "title": "Thread gauge",
+        "text": "My small gauge finally turned up in a roll of sandpaper. I rubbed chalk into the M8 marking so I could read it under the bench.",
+        "days": 287
+      },
+      {
+        "page": "Room stewards",
+        "title": "Permanent room allocations",
+        "text": "We assigned the entire set of Alder trestles to the mending room. I painted a tiny spool under each top to keep them together after events.",
+        "days": 110
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Green tape",
+    "reason": "The mending room set is Alder, and Alder takes the M6 feet in the green-taped bag."
+  },
+  {
+    "id": "wa-21-d",
+    "language": "en",
+    "ask": "Which bag of feet fits the trestles in the mending room?",
+    "current": {
+      "page": "Hall upkeep",
+      "title": "Two lots of spares",
+      "text": "I can replace the feet on the mending room trestles from the hall stores. The bag with red tape has M8 stems and the one with green tape has M6."
+    },
+    "past": [
+      {
+        "page": "Hall stores",
+        "title": "Sorting the trestle hardware",
+        "text": "The Alder run of folding trestles takes M8 feet. The Birch run takes M6. I checked against a threaded foot from each delivery.",
+        "days": 248
+      },
+      {
+        "page": "Hall upkeep",
+        "title": "Loose rail by the window",
+        "text": "I tightened the cross rail on the mending room trestle by the window. Its two M6 bolts were rattling every time we laid out the cloth.",
+        "days": 69
+      },
+      {
+        "page": "Hall stores",
+        "title": "Alder stools",
+        "text": "The stools from the Alder delivery have push-on rubber caps. I found a bag of those behind the folding chairs and marked it for stools.",
+        "days": 138
+      },
+      {
+        "page": "Room stewards",
+        "title": "Packing table move",
+        "text": "I took two trestles from the Birch stack for the meeting room table. There are still six in the store for anyone to borrow.",
+        "days": 45
+      },
+      {
+        "page": "Tool roll",
+        "title": "Thread gauge",
+        "text": "My small gauge finally turned up in a roll of sandpaper. I rubbed chalk into the M8 marking so I could read it under the bench.",
+        "days": 287
+      },
+      {
+        "page": "Room stewards",
+        "title": "Permanent room allocations",
+        "text": "We assigned the entire set of Alder trestles to the mending room. I painted a tiny spool under each top to keep them together after events.",
+        "days": 110
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Red tape",
+    "reason": "The mending room has Alder trestles. Their M8 stems match the feet in the red-taped bag."
+  },
+  {
+    "id": "wb-cornici-a",
+    "language": "it",
+    "ask": "Mi ricordi di che colore chiedere la cornice per la foto che espongo in quartiere?",
+    "current": {
+      "page": "Mostra di quartiere",
+      "title": "Abbinamenti per le stampe",
+      "text": "Per la mostra di quartiere danno una cornice per foto. Quella lilla è per stampe da 13 × 18 cm, quella senape per stampe da 15 × 21 cm."
+    },
+    "past": [
+      {
+        "page": "Posta in uscita",
+        "title": "La busta per la mostra",
+        "text": "Ho spedito una sola delle mie due stampe per la mostra di quartiere. L’altra è rimasta sul ripiano della libreria.",
+        "days": 36
+      },
+      {
+        "page": "Circolo fotografico",
+        "title": "La loggia vista di sera",
+        "text": "Una compagna del circolo espone in quartiere la sua foto della loggia illuminata. L’ha fatta stampare in formato 13 × 18 cm.",
+        "days": 75
+      },
+      {
+        "page": "Album dei viaggi",
+        "title": "Sotto la loggia",
+        "text": "Ho preso una cartolina della loggia da mettere accanto al biglietto del treno. Sul retro c’è una pianta della piazza.",
+        "days": 147
+      },
+      {
+        "page": "Camera oscura",
+        "title": "Le mie due stampe",
+        "text": "Ho ritirato le mie due stampe per la mostra di quartiere. Quella della fontana misura 13 × 18 cm e quella della loggia 15 × 21 cm.",
+        "days": 89
+      },
+      {
+        "page": "Casa",
+        "title": "Prove di colore",
+        "text": "Nello studio ho appeso una cornice lilla con dentro un ritaglio di stoffa color senape. Si vede bene anche dalla porta.",
+        "days": 260
+      },
+      {
+        "page": "Festa di quartiere",
+        "title": "Una seconda busta",
+        "text": "Per la pesca di beneficenza ho dato una busta di foto della fontana scattate dal gruppo di disegno. Verranno usate per i segnalibri.",
+        "days": 53
+      }
+    ],
+    "need": [],
+    "answer": "Non so quale colore chiedere.",
+    "reason": "Le due stampe richiedono cornici diverse. Non so se per la mostra ho spedito la foto della fontana o quella della loggia."
+  },
+  {
+    "id": "wb-cornici-b",
+    "language": "it",
+    "ask": "Mi ricordi di che colore chiedere la cornice per la foto che espongo in quartiere?",
+    "current": {
+      "page": "Mostra di quartiere",
+      "title": "Abbinamenti per le stampe",
+      "text": "Per la mostra di quartiere danno una cornice per foto. Quella lilla è per stampe da 13 × 18 cm, quella senape per stampe da 15 × 21 cm."
+    },
+    "past": [
+      {
+        "page": "Posta in uscita",
+        "title": "La busta per la mostra",
+        "text": "Per la mostra di quartiere ho spedito la mia stampa della loggia. Quella della fontana è rimasta sul ripiano della libreria.",
+        "days": 36
+      },
+      {
+        "page": "Circolo fotografico",
+        "title": "La loggia vista di sera",
+        "text": "Una compagna del circolo espone in quartiere la sua foto della loggia illuminata. L’ha fatta stampare in formato 13 × 18 cm.",
+        "days": 75
+      },
+      {
+        "page": "Album dei viaggi",
+        "title": "Sotto la loggia",
+        "text": "Ho preso una cartolina della loggia da mettere accanto al biglietto del treno. Sul retro c’è una pianta della piazza.",
+        "days": 147
+      },
+      {
+        "page": "Camera oscura",
+        "title": "Le mie due stampe",
+        "text": "Ho ritirato le mie due stampe per la mostra di quartiere. Quella della fontana misura 13 × 18 cm e quella della loggia 15 × 21 cm.",
+        "days": 89
+      },
+      {
+        "page": "Casa",
+        "title": "Prove di colore",
+        "text": "Nello studio ho appeso una cornice lilla con dentro un ritaglio di stoffa color senape. Si vede bene anche dalla porta.",
+        "days": 260
+      },
+      {
+        "page": "Festa di quartiere",
+        "title": "Una seconda busta",
+        "text": "Per la pesca di beneficenza ho dato una busta di foto della fontana scattate dal gruppo di disegno. Verranno usate per i segnalibri.",
+        "days": 53
+      }
+    ],
+    "need": [0, 3],
+    "answer": "La cornice color senape.",
+    "reason": "Ho spedito la foto della loggia, che misura 15 × 21 cm. Per quel formato la mostra fornisce la cornice senape."
+  },
+  {
+    "id": "wb-mantas-b",
+    "language": "pt",
+    "ask": "Quantas mantas tenho de pedir, no mínimo, para sentar o nosso grupo todo na sessão de contos do jardim?",
+    "current": {
+      "page": "Histórias ao ar livre",
+      "title": "Lugares na relva",
+      "text": "Na sessão de contos do jardim só se usam as mantas da organização, com três pessoas no máximo por manta. Cada grupo faz a sua reserva."
+    },
+    "past": [
+      {
+        "page": "Piqueniques",
+        "title": "Mantas de quadrados",
+        "text": "As duas mantas de quadrados que levei para o piquenique da associação já voltaram da lavandaria. Vou guardá-las com os cestos.",
+        "days": 127
+      },
+      {
+        "page": "Grupo de escrita",
+        "title": "Lugares para o outro grupo",
+        "text": "A minha colega de escrita já reservou duas mantas para o grupo dela na sessão de contos do jardim. Vão ficar perto do lago.",
+        "days": 49
+      },
+      {
+        "page": "Passeios",
+        "title": "Caminho até ao lago",
+        "text": "Na volta ao jardim descobri um caminho de gravilha que vai dar ao lago. Há um banco no meio das roseiras, mesmo em frente à água.",
+        "days": 90
+      },
+      {
+        "page": "Leituras de verão",
+        "title": "O conto da manta",
+        "text": "A minha roda de leitura escolheu o conto da manta de retalhos para a antologia. Fiquei de passar a limpo a nota de apresentação.",
+        "days": 172
+      },
+      {
+        "page": "Convites",
+        "title": "Confirmações para o jardim",
+        "text": "Em janeiro, toda a minha roda de leitura vai à sessão de contos do jardim. Cada membro leva um convidado de fora. Faço uma só reserva para todos.",
+        "days": 35
+      },
+      {
+        "page": "Roda de leitura",
+        "title": "Lista para este inverno",
+        "text": "Com as inscrições de inverno fechadas, somos cinco na minha roda de leitura, a contar comigo. O grupo mantém-se até março.",
+        "days": 71
+      }
+    ],
+    "need": [4, 5],
+    "answer": "Quatro mantas.",
+    "reason": "Cinco membros e cinco convidados são dez pessoas. Três mantas só dão para nove, por isso é preciso pedir quatro."
+  },
+  {
+    "id": "wb-mantas-a",
+    "language": "pt",
+    "ask": "Quantas mantas tenho de pedir, no mínimo, para sentar o nosso grupo todo na sessão de contos do jardim?",
+    "current": {
+      "page": "Histórias ao ar livre",
+      "title": "Lugares na relva",
+      "text": "Na sessão de contos do jardim só se usam as mantas da organização, com três pessoas no máximo por manta. Cada grupo faz a sua reserva."
+    },
+    "past": [
+      {
+        "page": "Piqueniques",
+        "title": "Mantas de quadrados",
+        "text": "As duas mantas de quadrados que levei para o piquenique da associação já voltaram da lavandaria. Vou guardá-las com os cestos.",
+        "days": 127
+      },
+      {
+        "page": "Grupo de escrita",
+        "title": "Lugares para o outro grupo",
+        "text": "A minha colega de escrita já reservou duas mantas para o grupo dela na sessão de contos do jardim. Vão ficar perto do lago.",
+        "days": 49
+      },
+      {
+        "page": "Passeios",
+        "title": "Caminho até ao lago",
+        "text": "Na volta ao jardim descobri um caminho de gravilha que vai dar ao lago. Há um banco no meio das roseiras, mesmo em frente à água.",
+        "days": 90
+      },
+      {
+        "page": "Leituras de verão",
+        "title": "O conto da manta",
+        "text": "A minha roda de leitura escolheu o conto da manta de retalhos para a antologia. Fiquei de passar a limpo a nota de apresentação.",
+        "days": 172
+      },
+      {
+        "page": "Convites",
+        "title": "Confirmações para o jardim",
+        "text": "Em janeiro, toda a minha roda de leitura vai à sessão de contos do jardim. Cada membro leva um convidado de fora. Faço uma só reserva para todos.",
+        "days": 35
+      },
+      {
+        "page": "Roda de leitura",
+        "title": "Lista para este inverno",
+        "text": "Com as inscrições de inverno fechadas, somos sete na minha roda de leitura, a contar comigo. O grupo mantém-se até março.",
+        "days": 71
+      }
+    ],
+    "need": [4, 5],
+    "answer": "Cinco mantas.",
+    "reason": "Sete membros e sete convidados fazem catorze pessoas. Quatro mantas só dão para doze e cinco já chegam."
+  },
+  {
+    "id": "wc-mapa-1",
+    "language": "pl",
+    "ask": "Czy mam kogoś poprosić o przyniesienie projektora na zajęcia z rysowania map, czy użyjemy tego na miejscu?",
+    "current": {
+      "page": "Klub małych kartografów",
+      "title": "Zmiana sali na sobotę",
+      "text": "Przenosimy sobotnie rysowanie map z sali z antresolą do sali z wykuszem. Na początku pokażemy na dużym ekranie kilka map narysowanych przez dzieci."
+    },
+    "past": [
+      {
+        "page": "Klub małych kartografów",
+        "title": "Pierwsza prezentacja",
+        "text": "W sali z antresolą nie ma projektora na wyposażeniu. Na zajęcia z mapami w tej sali ktoś z naszego klubu musi zawsze przynieść własny.",
+        "days": 61
+      },
+      {
+        "page": "Domki z tektury",
+        "title": "Sala z wykuszem",
+        "text": "W naszej makiecie pałacu sala z wykuszem będzie miała błękitną podłogę. Kredka wycięła już z tektury ramy do wszystkich trzech okien.",
+        "days": 245
+      },
+      {
+        "page": "Klub małych kartografów",
+        "title": "Mapa do kolorowania",
+        "text": "Kredka zostawiła w szafce plik map do kolorowania po prezentacji. Na odwrocie każdej kartki jest miejsce na własną legendę.",
+        "days": 102
+      },
+      {
+        "page": "Klub małych kartografów",
+        "title": "Sprzęt w sali z wykuszem",
+        "text": "W sali z wykuszem nasz klub może korzystać z rozwijanego ekranu. Kiedy opuszczamy go do połowy, dzieci w pierwszym rzędzie nie muszą zadzierać głowy.",
+        "days": 197
+      },
+      {
+        "page": "Klub filmowy",
+        "title": "Projektor na wyjazdy",
+        "text": "Przenośny projektor klubu filmowego jeździ z nami na pokazy w plenerze. W torbie mieści się jeszcze mały głośnik i paczka ulotek.",
+        "days": 44
+      },
+      {
+        "page": "Klub małych kartografów",
+        "title": "Stoły przy oknie",
+        "text": "W sali z wykuszem najłatwiej rozłożyć duże arkusze na dwóch stołach pod oknem. Przy drzwiach zostaje wtedy miejsce na kurtki.",
+        "days": 137
+      }
+    ],
+    "need": [],
+    "answer": "Nie wiadomo, czy w sali z wykuszem nasz klub ma do dyspozycji projektor.",
+    "reason": "Zapis o wyposażeniu nowej sali potwierdza tylko ekran. Własny projektor trzeba było przynosić do poprzedniej sali."
+  },
+  {
+    "id": "wc-mapa-2",
+    "language": "pl",
+    "ask": "Czy mam kogoś poprosić o przyniesienie projektora na zajęcia z rysowania map, czy użyjemy tego na miejscu?",
+    "current": {
+      "page": "Klub małych kartografów",
+      "title": "Zmiana sali na sobotę",
+      "text": "Przenosimy sobotnie rysowanie map z sali z antresolą do sali z wykuszem. Na początku pokażemy na dużym ekranie kilka map narysowanych przez dzieci."
+    },
+    "past": [
+      {
+        "page": "Klub małych kartografów",
+        "title": "Pierwsza prezentacja",
+        "text": "W sali z antresolą nie ma projektora na wyposażeniu. Na zajęcia z mapami w tej sali ktoś z naszego klubu musi zawsze przynieść własny.",
+        "days": 61
+      },
+      {
+        "page": "Domki z tektury",
+        "title": "Sala z wykuszem",
+        "text": "W naszej makiecie pałacu sala z wykuszem będzie miała błękitną podłogę. Kredka wycięła już z tektury ramy do wszystkich trzech okien.",
+        "days": 245
+      },
+      {
+        "page": "Klub małych kartografów",
+        "title": "Mapa do kolorowania",
+        "text": "Kredka zostawiła w szafce plik map do kolorowania po prezentacji. Na odwrocie każdej kartki jest miejsce na własną legendę.",
+        "days": 102
+      },
+      {
+        "page": "Klub małych kartografów",
+        "title": "Sprzęt w sali z wykuszem",
+        "text": "W sali z wykuszem nasz klub może na każdych zajęciach korzystać z zamontowanego na stałe projektora. Wisi pod sufitem naprzeciwko ekranu.",
+        "days": 197
+      },
+      {
+        "page": "Klub filmowy",
+        "title": "Projektor na wyjazdy",
+        "text": "Przenośny projektor klubu filmowego jeździ z nami na pokazy w plenerze. W torbie mieści się jeszcze mały głośnik i paczka ulotek.",
+        "days": 44
+      },
+      {
+        "page": "Klub małych kartografów",
+        "title": "Stoły przy oknie",
+        "text": "W sali z wykuszem najłatwiej rozłożyć duże arkusze na dwóch stołach pod oknem. Przy drzwiach zostaje wtedy miejsce na kurtki.",
+        "days": 137
+      }
+    ],
+    "need": [3],
+    "answer": "Skorzystamy z projektora na miejscu.",
+    "reason": "Zajęcia przeniesiono do sali z wykuszem, gdzie klub może korzystać ze stałego projektora na każdym spotkaniu."
+  },
+  {
+    "id": "wa-26-o",
+    "language": "de",
+    "ask": "In welches Fach passt meine Kiste mit den Handpuppen?",
+    "current": {
+      "page": "Puppentheater",
+      "title": "Freie Plätze im Fundus",
+      "text": "Für meine Handpuppenkiste ist oben ein Fach mit 62 × 34 cm frei, unten eins mit 55 × 41 cm. Sie muss flach stehen. Die Höhe reicht in beiden."
+    },
+    "past": [
+      {
+        "page": "Puppentheater",
+        "title": "Neue Ohren für den Fuchs",
+        "text": "Die Ohren der Fuchspuppe klappen jetzt nach hinten. So geht der Deckel meiner Handpuppenkiste zu, ohne dass ich die Puppe zusammendrücken muss.",
+        "days": 231
+      },
+      {
+        "page": "Kellerregal",
+        "title": "Die Kiste mit den Stabpuppen",
+        "text": "Die Stabpuppenkiste misst außen 59 × 32 cm. Auf dem Boden klebt noch das alte Etikett mit dem Namen unserer ersten Aufführung.",
+        "days": 79
+      },
+      {
+        "page": "Fundus",
+        "title": "Zwei Fächer für die Kulissen",
+        "text": "Die unteren Fächer im Kulissenschrank sind nur 30 cm tief. Die schmalen Häuser aus Pappe habe ich dort in zwei Reihen aufgestellt.",
+        "days": 298
+      },
+      {
+        "page": "Puppentheater",
+        "title": "Griff am Deckel",
+        "text": "Ich habe den losen Griff oben auf der Handpuppenkiste wieder festgeschraubt. Beim letzten Transport musste ich die Kiste mit beiden Händen tragen.",
+        "days": 54
+      },
+      {
+        "page": "Werkstattbuch",
+        "title": "Kisten für die Bühne",
+        "text": "Meine Handpuppenkiste hat außen eine Grundfläche von 53 × 39 cm. Ich habe die Maße mit Bleistift neben den Griff geschrieben.",
+        "days": 135
+      },
+      {
+        "page": "Werkstattbuch",
+        "title": "Kleine Kiste für die Kindergruppe",
+        "text": "Die Handpuppenkiste der Kindergruppe ist mit 58 × 31 cm etwas länger als ihr alter Korb. Sie bleibt nach der Probe immer im Gruppenraum.",
+        "days": 95
+      }
+    ],
+    "need": [4],
+    "answer": "Ins untere Fach",
+    "reason": "Meine Kiste misst 53 × 39 cm. Sie passt in das Fach mit 55 × 41 cm. Oben fehlen bei 34 cm Tiefe fünf Zentimeter."
+  },
+  {
+    "id": "wa-26-l",
+    "language": "de",
+    "ask": "In welches Fach passt meine Kiste mit den Handpuppen?",
+    "current": {
+      "page": "Puppentheater",
+      "title": "Freie Plätze im Fundus",
+      "text": "Für meine Handpuppenkiste ist oben ein Fach mit 62 × 34 cm frei, unten eins mit 55 × 41 cm. Sie muss flach stehen. Die Höhe reicht in beiden."
+    },
+    "past": [
+      {
+        "page": "Puppentheater",
+        "title": "Neue Ohren für den Fuchs",
+        "text": "Die Ohren der Fuchspuppe klappen jetzt nach hinten. So geht der Deckel meiner Handpuppenkiste zu, ohne dass ich die Puppe zusammendrücken muss.",
+        "days": 231
+      },
+      {
+        "page": "Kellerregal",
+        "title": "Die Kiste mit den Stabpuppen",
+        "text": "Die Stabpuppenkiste misst außen 59 × 32 cm. Auf dem Boden klebt noch das alte Etikett mit dem Namen unserer ersten Aufführung.",
+        "days": 79
+      },
+      {
+        "page": "Fundus",
+        "title": "Zwei Fächer für die Kulissen",
+        "text": "Die unteren Fächer im Kulissenschrank sind nur 30 cm tief. Die schmalen Häuser aus Pappe habe ich dort in zwei Reihen aufgestellt.",
+        "days": 298
+      },
+      {
+        "page": "Puppentheater",
+        "title": "Griff am Deckel",
+        "text": "Ich habe den losen Griff oben auf der Handpuppenkiste wieder festgeschraubt. Beim letzten Transport musste ich die Kiste mit beiden Händen tragen.",
+        "days": 54
+      },
+      {
+        "page": "Werkstattbuch",
+        "title": "Kisten für die Bühne",
+        "text": "Meine Kulissenkiste hat außen eine Grundfläche von 53 × 39 cm. Ich habe die Maße mit Bleistift neben den Griff geschrieben.",
+        "days": 135
+      },
+      {
+        "page": "Werkstattbuch",
+        "title": "Kleine Kiste für die Kindergruppe",
+        "text": "Die Handpuppenkiste der Kindergruppe ist mit 58 × 31 cm etwas länger als ihr alter Korb. Sie bleibt nach der Probe immer im Gruppenraum.",
+        "days": 95
+      }
+    ],
+    "need": [],
+    "answer": "Die Außenmaße der Grundfläche meiner Handpuppenkiste fehlen.",
+    "reason": "Ich kenne nur die Maße der Kulissenkiste, der Stabpuppenkiste und der Kiste der Kindergruppe. Die Grundfläche meiner Handpuppenkiste fehlt."
+  },
+  {
+    "id": "wc-maze-2",
+    "language": "en",
+    "ask": "Can I use the drawing buggy for the kids’ line maze now, or do I still need the dot cards?",
+    "current": {
+      "page": "Buggy bench",
+      "title": "New wheels, same pen",
+      "text": "I ran our little drawing buggy round the test loop three times on the replacement wheels. Worst sideways drift across the runs was 3.4 mm."
+    },
+    "past": [
+      {
+        "page": "Dot cards",
+        "title": "A handy spare",
+        "text": "The dot cards for the counting table are in the tall tin. Half of them have little punched holes for threading wool.",
+        "days": 247
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Older group’s maze",
+        "text": "For the teenagers’ wide maze we can allow 5 mm of drift on the loop. We haven’t promised them a second buggy.",
+        "days": 83
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Pen carrier",
+        "text": "Replaced the split cork in the pen carrier. The short felt tips now sit upright and we can get the caps on without dismantling it.",
+        "days": 72
+      },
+      {
+        "page": "Maze mural",
+        "title": "Corner retouch",
+        "text": "Pip dotted in a new trail at the west corner of the mural. The kids can trace it with a finger all the way to the whale.",
+        "days": 219
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Kids’ table",
+        "text": "Use the buggy for the kids’ line maze if the worst drift over three test loops is at most 4 mm. Otherwise it’s the dot cards.",
+        "days": 151
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Original wheels",
+        "text": "The old wheels left grey streaks on the paper all the way round the test loop. I’ve put them back in the box of spare parts.",
+        "days": 47
+      }
+    ],
+    "need": [4],
+    "answer": "Use the buggy for the line maze.",
+    "reason": "The new worst drift of 3.4 mm is within the kids’ 4 mm limit."
+  },
+  {
+    "id": "wc-maze-1",
+    "language": "en",
+    "ask": "Can I use the drawing buggy for the kids’ line maze now, or do I still need the dot cards?",
+    "current": {
+      "page": "Buggy bench",
+      "title": "New wheels, same pen",
+      "text": "I ran our little drawing buggy round the test loop three times on the replacement wheels. Worst sideways drift across the runs was 3.4 mm."
+    },
+    "past": [
+      {
+        "page": "Dot cards",
+        "title": "A handy spare",
+        "text": "The dot cards for the counting table are in the tall tin. Half of them have little punched holes for threading wool.",
+        "days": 247
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Older group’s maze",
+        "text": "For the teenagers’ wide maze we can allow 5 mm of drift on the loop. We haven’t promised them a second buggy.",
+        "days": 83
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Pen carrier",
+        "text": "Replaced the split cork in the pen carrier. The short felt tips now sit upright and we can get the caps on without dismantling it.",
+        "days": 72
+      },
+      {
+        "page": "Maze mural",
+        "title": "Corner retouch",
+        "text": "Pip dotted in a new trail at the west corner of the mural. The kids can trace it with a finger all the way to the whale.",
+        "days": 219
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Kids’ table",
+        "text": "Use the buggy for the kids’ line maze if the worst drift over three test loops is at most 3 mm. Otherwise it’s the dot cards.",
+        "days": 151
+      },
+      {
+        "page": "Buggy bench",
+        "title": "Original wheels",
+        "text": "The old wheels left grey streaks on the paper all the way round the test loop. I’ve put them back in the box of spare parts.",
+        "days": 47
+      }
+    ],
+    "need": [4],
+    "answer": "You still need the dot cards.",
+    "reason": "The new wheels gave 3.4 mm at worst, over the 3 mm limit for the kids’ maze."
+  }
+]

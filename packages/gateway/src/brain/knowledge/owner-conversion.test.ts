@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resolveBrainSettings } from "../config.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { createAnnotationStorageTables } from "../storage/annotations.js";
+import { createPersonAnnotationStorageTables } from "../storage/person-annotations.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import { createObservation } from "../storage/observations.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
@@ -13,6 +14,8 @@ import { createKnowledgeTables } from "./schema.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { getKnowledgeDependencies, getKnowledgeNode } from "./storage.js";
 import { directKnowledgeGate } from "./writer.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
+import { installKnowledgeReconciliationTriggers } from "./reconciliation.js";
 import { KnowledgeUpkeep } from "./engine-upkeep.js";
 import {
   attemptLegacyOwnerConversion,
@@ -191,6 +194,87 @@ it("changes the input fingerprint when a cited source becomes readable again", (
   expect(legacyOwnerConversionFingerprint(db, "doc_annotation", "orphan-claim")).not.toBe(before);
 });
 
+function sweep(bootstrapBatchSize = 64, clock = () => 1000) {
+  const gate = directKnowledgeGate(db);
+  const checkpoint = vi.spyOn(gate, "knowledge.checkpoint");
+  const reads = directKnowledgeSelectionReads(db);
+  const settings = resolveBrainSettings({ knowledge: { bootstrapBatchSize } });
+  const upkeep = new KnowledgeUpkeep(
+    {
+      db,
+      writeGate: gate,
+      selectionReads: reads,
+      getSettings: () => settings,
+      clock,
+      log: { info: vi.fn(), warn: vi.fn() },
+    } as unknown as KnowledgeEngineDeps,
+    (prefix) => prefix,
+  );
+  return { upkeep, checkpoint, reads };
+}
+
+it("records all four cursors once and wakes only the owner collection that changed", async () => {
+  createPersonAnnotationStorageTables(db);
+  installKnowledgeReconciliationTriggers(db);
+  const { upkeep, checkpoint, reads } = sweep();
+  const pages = vi.spyOn(reads, "knowledgeLegacyOwnerPage");
+  await upkeep.convert();
+  expect(checkpoint).toHaveBeenCalledTimes(4);
+  pages.mockClear();
+  const before = db.prepare("SELECT total_changes()").pluck().get();
+  await upkeep.convert();
+  expect(db.prepare("SELECT total_changes()").pluck().get()).toBe(before);
+  expect(pages).not.toHaveBeenCalled();
+  addDocument("memo");
+  addDocAnnotation("early", "memo");
+  await upkeep.convert();
+  expect(pages.mock.calls.map(([kind]) => kind)).toEqual(["doc_annotation"]);
+  expect(getKnowledgeNode(db, "early")?.kind).toBe("doc_annotation");
+  expect(checkpoint).toHaveBeenCalledTimes(5);
+});
+
+it("does not miss an insert between an empty read and its checkpoint", async () => {
+  addDocument("memo");
+  const { upkeep, reads } = sweep();
+  const read = reads.knowledgeLegacyOwnerPage;
+  vi.spyOn(reads, "knowledgeLegacyOwnerPage").mockImplementation(async (...args) => {
+    const page = await read(...args);
+    if (args[0] === "doc_annotation" && page.empty) addDocAnnotation("racing", "memo");
+    return page;
+  });
+  await upkeep.convert();
+  expect(getKnowledgeNode(db, "racing")).toBeNull();
+  await upkeep.convert();
+  expect(getKnowledgeNode(db, "racing")?.kind).toBe("doc_annotation");
+});
+
+it("checks empty collections again at the routine interval without advancing the cursor", async () => {
+  let now = 1000;
+  const { upkeep, checkpoint, reads } = sweep(4, () => now);
+  await upkeep.convert();
+  checkpoint.mockClear();
+  const pages = vi.spyOn(reads, "knowledgeLegacyOwnerPage");
+  now += resolveBrainSettings().knowledge.routineDelayMs;
+  await upkeep.convert();
+  expect(pages).toHaveBeenCalledTimes(3);
+  expect(checkpoint).not.toHaveBeenCalled();
+});
+
+it("resumes a full page after restart and wraps before resting on a lower id", async () => {
+  addDocument("memo");
+  for (const id of ["b", "c"]) addDocAnnotation(id, "memo");
+  await sweep(4).upkeep.convert();
+  expect(getKnowledgeNode(db, "b")?.kind).toBe("doc_annotation");
+  addDocAnnotation("a", "memo");
+  const { upkeep } = sweep(4);
+  await upkeep.convert();
+  expect(getKnowledgeNode(db, "c")?.kind).toBe("doc_annotation");
+  expect(getKnowledgeNode(db, "a")).toBeNull();
+  await upkeep.convert();
+  await upkeep.convert();
+  expect(getKnowledgeNode(db, "a")?.kind).toBe("doc_annotation");
+});
+
 it("the sweep converts a valid owner once and leaves a broken one alone until its inputs change", async () => {
   addDocument("budget-memo");
   createOpenLoop(
@@ -211,6 +295,7 @@ it("the sweep converts a valid owner once and leaves a broken one alone until it
   let now = 1_000;
   const gate = directKnowledgeGate(db);
   const convertOwner = vi.fn(gate["knowledge.convertOwner"]);
+  const checkpoint = vi.spyOn(gate, "knowledge.checkpoint");
   const log = { warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() };
   const settings = resolveBrainSettings({ bootstrap: { enabled: false } });
   const upkeep = new KnowledgeUpkeep(
@@ -239,10 +324,12 @@ it("the sweep converts a valid owner once and leaves a broken one alone until it
   ]);
 
   // Every later pass wraps over the same set-aside owner without a writer attempt or a log line.
+  checkpoint.mockClear();
   for (let pass = 0; pass < 5; pass++) {
     now += 60_000;
     await upkeep.convert();
   }
+  expect(checkpoint).not.toHaveBeenCalled();
   expect(convertOwner).toHaveBeenCalledTimes(2);
   expect(log.warn).toHaveBeenCalledTimes(1);
 

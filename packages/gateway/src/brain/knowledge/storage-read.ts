@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup } from "./read-lookups.js";
 import {
   isKnowledgeNodeReadable,
   knowledgeNodeFence,
@@ -32,7 +33,23 @@ export interface KnowledgeNodeRow {
   updated_at: number;
 }
 export function readKnowledgeNodeRow(db: Db, id: string): KnowledgeNodeRow | undefined {
-  return db.prepare<[string], KnowledgeNodeRow>("SELECT * FROM knowledge_nodes WHERE id=?").get(id);
+  return knowledgeLookup<[string], KnowledgeNodeRow>(
+    db,
+    "SELECT * FROM knowledge_nodes WHERE id=?",
+  ).get(id);
+}
+// Reading a selector or route needs the stored header, never the body.
+// Like readKnowledgeNodeRow this is internal. Check readability at the
+// appropriate scope before using it.
+type KnowledgeHeader = Pick<
+  KnowledgeNodeRow,
+  "id" | "kind" | "title" | "meaning_revision" | "validity" | "fields_json"
+>;
+export function readKnowledgeHeaderRow(db: Db, id: string) {
+  return knowledgeLookup<[string], KnowledgeHeader>(
+    db,
+    "SELECT id,kind,title,meaning_revision,validity,fields_json FROM knowledge_nodes WHERE id=?",
+  ).get(id);
 }
 function nodeFromRow(row: KnowledgeNodeRow): KnowledgeNode {
   return {
@@ -51,12 +68,29 @@ function nodeFromRow(row: KnowledgeNodeRow): KnowledgeNode {
     updatedAt: row.updated_at,
   };
 }
-export function getKnowledgeNode(db: Db, id: string): KnowledgeNode | null {
-  const row = readKnowledgeNodeRow(db, id);
+function visibleRow<T extends Pick<KnowledgeNodeRow, "id" | "validity">>(
+  db: Db,
+  row: T | undefined,
+): T | null {
   if (!row) return null;
-  const fence = knowledgeNodeFence(db, id);
+  const fence = knowledgeNodeFence(db, row.id);
   if (fence.hidden) return null;
-  return nodeFromRow(fence.stale ? { ...row, validity: "stale" } : row);
+  return fence.stale ? { ...row, validity: "stale" } : row;
+}
+export function getKnowledgeNode(db: Db, id: string): KnowledgeNode | null {
+  const row = visibleRow(db, readKnowledgeNodeRow(db, id));
+  return row ? nodeFromRow(row) : null;
+}
+export function getKnowledgePageRoute(db: Db, id: string) {
+  const row = visibleRow(db, readKnowledgeHeaderRow(db, id));
+  if (
+    !row ||
+    row.kind !== "wiki" ||
+    row.validity !== "current" ||
+    JSON.parse(row.fields_json).withdrawn
+  )
+    return null;
+  return { ref: "wiki:" + row.id, title: row.title };
 }
 /**
  * A readable node without its effective validity, for callers that read its
@@ -72,23 +106,40 @@ export function getKnowledgeNodeContent(
   const { validity: _stored, ...content } = nodeFromRow(row);
   return content;
 }
-export function listKnowledgeNodes(
+interface KnowledgeListOptions {
+  kind?: KnowledgeNode["kind"];
+  afterId?: string;
+  limit?: number;
+  excludeLoops?: boolean;
+}
+type KnowledgeDirectoryEntry = Pick<
+  KnowledgeNode,
+  "id" | "kind" | "title" | "revision" | "validity" | "ownerId" | "meaningRevision"
+>;
+
+export function listKnowledgeDirectory(db: Db, options: KnowledgeListOptions = {}) {
+  return listVisibleRows<KnowledgeDirectoryEntry>(
+    db,
+    options,
+    "id,kind,title,revision,validity,owner_id AS ownerId,meaning_revision AS meaningRevision",
+  );
+}
+export function listKnowledgeNodes(db: Db, options: KnowledgeListOptions = {}): KnowledgeNode[] {
+  return listVisibleRows<KnowledgeNodeRow>(db, options, "*").map(nodeFromRow);
+}
+function listVisibleRows<T extends Pick<KnowledgeNodeRow, "id" | "validity">>(
   db: Db,
-  options: {
-    kind?: KnowledgeNode["kind"];
-    afterId?: string;
-    limit?: number;
-    excludeLoops?: boolean;
-  } = {},
-): KnowledgeNode[] {
+  options: KnowledgeListOptions,
+  columns: string,
+): T[] {
   const limit = Math.max(1, Math.min(500, options.limit ?? 100));
-  const result: KnowledgeNode[] = [];
+  const result: T[] = [];
   let after = options.afterId ?? "";
   // Named outright when given, so SQLite reads that kind through its index
   // instead of every node in the graph.
   const kind = options.kind ? "kind=? AND " : "";
-  const statement = db.prepare<unknown[], KnowledgeNodeRow>(
-    `SELECT * FROM knowledge_nodes WHERE ${kind}(?=0 OR kind!='loop') AND id>? ORDER BY id LIMIT ?`,
+  const statement = db.prepare<unknown[], T>(
+    `SELECT ${columns} FROM knowledge_nodes WHERE ${kind}(?=0 OR kind!='loop') AND id>? ORDER BY id LIMIT ?`,
   );
   while (result.length < limit) {
     const rows = statement.all(
@@ -102,8 +153,7 @@ export function listKnowledgeNodes(
     for (const [index, row] of rows.entries()) {
       after = row.id;
       const fence = fences[index]!;
-      if (!fence.hidden)
-        result.push(nodeFromRow(fence.stale ? { ...row, validity: "stale" } : row));
+      if (!fence.hidden) result.push(fence.stale ? { ...row, validity: "stale" } : row);
     }
   }
   return result;
@@ -134,30 +184,28 @@ export function readStoredKnowledgeClaims(
     if (known) known.push(ref);
     else refs.set(claimId, [ref]);
   }
-  const rows = db
-    .prepare<
-      [string],
-      {
-        id: string;
-        node_id: string;
-        text: string;
-        parent_id: string | null;
-        span_start: number;
-        span_end: number;
-        support_logic: KnowledgeClaim["supportLogic"];
-        attribution: string | null;
-        modality: KnowledgeClaim["modality"];
-        epistemic_status: KnowledgeClaim["epistemicStatus"];
-        verification: KnowledgeClaim["verification"];
-        verifier: string | null;
-        fingerprint: string;
-        witness_refs_json: string;
-        meaning_revision: number;
-        valid_from: number | null;
-        valid_until: number | null;
-      }
-    >("SELECT * FROM knowledge_claims WHERE node_id=? ORDER BY span_start")
-    .all(nodeId);
+  const rows = knowledgeLookup<
+    [string],
+    {
+      id: string;
+      node_id: string;
+      text: string;
+      parent_id: string | null;
+      span_start: number;
+      span_end: number;
+      support_logic: KnowledgeClaim["supportLogic"];
+      attribution: string | null;
+      modality: KnowledgeClaim["modality"];
+      epistemic_status: KnowledgeClaim["epistemicStatus"];
+      verification: KnowledgeClaim["verification"];
+      verifier: string | null;
+      fingerprint: string;
+      witness_refs_json: string;
+      meaning_revision: number;
+      valid_from: number | null;
+      valid_until: number | null;
+    }
+  >(db, "SELECT * FROM knowledge_claims WHERE node_id=? ORDER BY span_start").all(nodeId);
   return rows.map((r) => ({
     id: r.id,
     meaningRevision: r.meaning_revision,
@@ -180,19 +228,18 @@ export function readStoredKnowledgeClaims(
   }));
 }
 export function getKnowledgeDependencies(db: Db, nodeId: string): KnowledgeDependency[] {
-  return db
-    .prepare<
-      [string],
-      {
-        node_id: string;
-        claim_id: string;
-        ref: string;
-        target_id: string;
-        target_kind: "source" | "node";
-        relation: KnowledgeDependency["relation"];
-        input_version_json: string;
-      }
-    >("SELECT * FROM knowledge_dependencies WHERE node_id=? ORDER BY claim_id,ref")
+  return knowledgeLookup<
+    [string],
+    {
+      node_id: string;
+      claim_id: string;
+      ref: string;
+      target_id: string;
+      target_kind: "source" | "node";
+      relation: KnowledgeDependency["relation"];
+      input_version_json: string;
+    }
+  >(db, "SELECT * FROM knowledge_dependencies WHERE node_id=? ORDER BY claim_id,ref")
     .all(nodeId)
     .map((r) => ({
       nodeId: r.node_id,

@@ -421,7 +421,7 @@ function escapeLike(token: string): string {
 export function searchOpenLoopsLexical(
   db: Db,
   query: string,
-  options: { limit?: number } = {},
+  options: { limit?: number; activeOnly?: boolean } = {},
 ): OpenLoopRow[] {
   const tokens = query
     .toLowerCase()
@@ -443,9 +443,10 @@ export function searchOpenLoopsLexical(
   params.push(options.limit ?? 8);
   const rows = db
     .prepare<(string | number)[], OpenLoopDbRow>(
-      `SELECT * FROM (SELECT *, (${tokenCase}) AS matched_tokens FROM open_loops) candidates
+      `SELECT * FROM (SELECT *, (${tokenCase}) AS matched_tokens FROM open_loops
+         ${options.activeOnly ? "WHERE state IN ('open','snoozed')" : ""}) candidates
         WHERE matched_tokens > 0 AND ${knowledgeOwnerReadPredicate(db, "candidates.id")}
-        ORDER BY matched_tokens DESC, last_update DESC LIMIT ?`,
+        ORDER BY matched_tokens DESC, last_update DESC, id LIMIT ?`,
     )
     .all(...params);
   return rows.map((r) => rowToOpenLoop(r, loopDocs(db, r.id)));

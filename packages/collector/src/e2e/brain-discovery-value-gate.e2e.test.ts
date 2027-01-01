@@ -162,4 +162,15 @@ it("gates before backend startup, preserves uncertain and oversized inputs, and 
     )
     .toEqual({ status: "considered" });
   expect(hasBackendRunForSource(lowId!)).toBe(true);
+  // The puppet completes exactly the phases the gateway asked it to review.
+  expect(
+    bench.sql
+      .prepare(
+        "SELECT phase,status FROM knowledge_discovery_coverage WHERE subject_id=? ORDER BY phase",
+      )
+      .all(lowId!),
+  ).toEqual([
+    { phase: "interpretation", status: "considered" },
+    { phase: "organization", status: "considered" },
+  ]);
 }, 180_000);

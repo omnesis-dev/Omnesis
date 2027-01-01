@@ -3,9 +3,9 @@
 
 import { outcomeWriteConflict } from "../storage/outcome-write-fence.js";
 import { assertCurationDeferral, recordCurationDeferral } from "./curation-deferral.js";
-import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import { persistOutcomeAssessment } from "./outcome-assessment.js";
-import { knowledgeClaimContexts } from "./claim-context.js";
+import { placementOnlySql } from "./nested-claims.js";
+import { knowledgeClaimContexts, placementOnlyClaims } from "./claim-context.js";
 import { assertPersonReviewFence } from "./person-review.js";
 import { knowledgeOrganizationVersion } from "./organization-context.js";
 
@@ -13,6 +13,7 @@ import { knowledgeOrganizationVersion } from "./organization-context.js";
 import { assertKnowledgeClaimPreservation } from "./claim-preservation.js";
 import { assertKnowledgeNavigation } from "./navigation.js";
 import { claimDependencySignatures, recordAcceptedClaimMaintenance } from "./claim-maintenance.js";
+import { assertRouteReviewComplete, type RouteVersions } from "./route-pages.js";
 import { recordKnowledgePlacement } from "./placement-assessment.js";
 import { readKnowledgeCollectionRevision } from "./reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
@@ -20,8 +21,8 @@ import { parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeMarkdown } from "./markdown-authoring.js";
 import { snapshotKnowledgeRevision } from "./storage-history.js";
 import { invalidateKnowledgeDependents } from "./storage-invalidation.js";
-import { assertKnowledgeSaveIdentity } from "./save-preflight.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { assertRootBudget, assertKnowledgeSaveIdentity } from "./save-preflight.js";
+import { prepareKnowledgeEvidenceRevision } from "./storage-source-fence.js";
 import { isClaimIdentifier } from "./references.js";
 import {
   KnowledgeStorageError,
@@ -85,14 +86,11 @@ export function saveKnowledgeNode(
     input.title.length > 1000
   )
     throw new KnowledgeStorageError("claim_invalid", "Invalid node identity, revision or title");
-  if (input.kind === "root" && input.markdown.length > Math.min(input.rootMaxChars ?? 8000, 32000))
-    throw new KnowledgeStorageError(
-      "claim_invalid",
-      `Root wiki uses ${input.markdown.length} characters; allowed budget is ${Math.min(input.rootMaxChars ?? 8000, 32000)} characters including claim markup. Compact until it fits.`,
-    );
+  assertRootBudget(input);
   const parsed = parseClaimMarkup(input.markdown);
   assertKnowledgeMarkdown(input.kind, parsed.text);
   const contexts = knowledgeClaimContexts(input, parsed);
+  const placement = placementOnlyClaims(contexts, input.claims ?? []);
   return db.transaction(() => {
     assertPersonReviewFence(db, input);
     if (input.outcomeFence) {
@@ -107,6 +105,8 @@ export function saveKnowledgeNode(
     }
     assertKnowledgeRunFence(db, input.runFence);
     assertKnowledgeRunFence(db, input.maintenance);
+    if (input.expectedRevision) assertRouteReviewComplete(db, input.id);
+    let offeredVersions: RouteVersions | undefined;
     if (input.maintenance) {
       const offered = db
         .prepare<[string, string, string], { input_versions_json: string }>(
@@ -123,9 +123,8 @@ export function saveKnowledgeNode(
       // These are trusted offered inputs, not the model's chosen citations.
       // Recheck uncited discovery context after any asynchronous verification.
       const versions = JSON.parse(offered.input_versions_json) as Record<string, string | number>;
-      const sourceRevision = db.prepare<[string], { content_hash: string }>(
-        `SELECT ${knowledgeSourceRevisionSql()} AS content_hash FROM documents d WHERE id=?`,
-      );
+      offeredVersions = versions;
+      const sourceRevision = prepareKnowledgeEvidenceRevision(db);
       for (const [ref, expected] of Object.entries(versions)) {
         if (
           ref === `organization:${input.id}` &&
@@ -137,9 +136,7 @@ export function saveKnowledgeNode(
           );
         if (!ref.startsWith("source:") || ref.includes("#")) continue;
         const sourceId = ref.slice(7);
-        const current = sourceRevision.get(sourceId);
-        const readable = current && isKnowledgeEvidenceReadable(db, sourceId);
-        if ((readable ? current.content_hash : "missing") !== expected)
+        if ((sourceRevision(sourceId) ?? "missing") !== expected)
           throw new KnowledgeStorageError(
             "revision_conflict",
             "Maintenance source inputs changed; request the next frontier again",
@@ -161,8 +158,11 @@ export function saveKnowledgeNode(
     const dependencies = validateKnowledgeDependencies(db, input, parsed.claims);
     const oldClaimMeanings = new Map(
       db
-        .prepare<[string], { id: string; meaning_revision: number; meaning_hash: string }>(
-          "SELECT id,meaning_revision,meaning_hash FROM knowledge_claims WHERE node_id=?",
+        .prepare<
+          [string],
+          { id: string; meaning_revision: number; meaning_hash: string; placement_only: number }
+        >(
+          `SELECT id,meaning_revision,meaning_hash,${placementOnlySql} AS placement_only FROM knowledge_claims c WHERE node_id=?`,
         )
         .all(input.id)
         .map((claim) => [claim.id, claim]),
@@ -256,6 +256,7 @@ export function saveKnowledgeNode(
         state?.modality ?? "observation",
         state?.epistemicStatus ?? "asserted",
         ...(contexts.has(claim.id) ? [contexts.get(claim.id)] : []),
+        ...(placement.has(claim.id) ? ["placement-only"] : []),
       ]);
       const priorClaim = oldClaimMeanings.get(claim.id);
       insertClaim.run(
@@ -271,7 +272,12 @@ export function saveKnowledgeNode(
         state?.verification?.verifier ?? null,
         state?.validFrom ?? null,
         state?.validUntil ?? null,
-        priorClaim?.meaning_hash === claimMeaningHash ? priorClaim.meaning_revision : revision,
+        // Earlier hashes did not mark a paragraph with scoped children.
+        // Removing the last restriction must invalidate those references too.
+        priorClaim?.meaning_hash === claimMeaningHash &&
+          !!priorClaim.placement_only === placement.has(claim.id)
+          ? priorClaim.meaning_revision
+          : revision,
         claimMeaningHash,
         JSON.stringify(state?.verification?.witnessRefs ?? []),
         state?.attribution ?? null,
@@ -292,7 +298,7 @@ export function saveKnowledgeNode(
         dep.relation,
         JSON.stringify(dep.inputVersion),
       );
-    recordAcceptedClaimMaintenance(db, input, previousDependencies);
+    recordAcceptedClaimMaintenance(db, input, previousDependencies, offeredVersions);
     const curationDeferral = recordCurationDeferral(db, input, now, curationProofRepair);
     const placementAssessment = curationDeferral
       ? undefined
@@ -309,6 +315,21 @@ export function saveKnowledgeNode(
       ]),
     );
     const newRefs = new Map(dependencies.map((dep) => [dep.ref, JSON.stringify(dep.inputVersion)]));
+    const changedRefs = [...new Set([...oldRefs.keys(), ...newRefs.keys()])]
+      .filter((ref) => oldRefs.get(ref) !== newRefs.get(ref))
+      .sort();
+    // A version-only repair can make a reply eligible without changing
+    // any words. Invalidate in-flight negative matches in this same commit.
+    // Replace any pending ticket so an in-flight reader cannot publish
+    // its stale matches and consume the repaired page's only review.
+    // The ordinary node trigger already handles changes of meaning.
+    if (
+      !meaningChanged &&
+      input.kind !== "root" &&
+      input.kind !== "observation" &&
+      changedRefs.some((ref) => ref.startsWith("source:"))
+    )
+      db.prepare("INSERT OR REPLACE INTO knowledge_cue_pending(node_id) VALUES(?)").run(input.id);
     const oldFields = existing ? (JSON.parse(existing.fields_json) as Record<string, unknown>) : {};
     snapshotKnowledgeRevision(
       db,
@@ -317,9 +338,7 @@ export function saveKnowledgeNode(
         changedClaimIds: [...new Set([...oldClaims.keys(), ...newClaims.keys()])]
           .filter((id) => oldClaims.get(id) !== newClaims.get(id))
           .sort(),
-        changedRefs: [...new Set([...oldRefs.keys(), ...newRefs.keys()])]
-          .filter((ref) => oldRefs.get(ref) !== newRefs.get(ref))
-          .sort(),
+        changedRefs,
         changedFieldKeys: [...new Set([...Object.keys(oldFields), ...Object.keys(fields)])]
           .filter(
             (key) =>

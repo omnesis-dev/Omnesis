@@ -100,6 +100,8 @@ export function verifiedConcurrentCreateRetries(
   steps: readonly ExecutedTool[],
   /** Sole winners created by another run of a deliberately concurrent fixture. */
   permittedWinnerIds: ReadonlySet<string>,
+  /** Exact transcript entries whose obligations were proved settled in storage. */
+  recoveredHandoffs: ReadonlySet<ExecutedTool> = new Set(),
 ): Set<number> {
   const verified = new Set<number>();
   let failedCreateOrdinal = 0;
@@ -242,7 +244,10 @@ export function verifiedConcurrentCreateRetries(
             item.args.inputFingerprint.length > 0 &&
             Array.isArray(item.args.targets) &&
             item.args.targets.includes(winner.id) &&
-            item.result?.kind === "structured",
+            (item.result?.kind === "structured" ||
+              (item.result?.kind === "error" &&
+                item.result.code === "maintenance_handoff" &&
+                recoveredHandoffs.has(item))),
         );
     if (adoption?.result?.kind === "structured" || routed) verified.add(ordinal);
   }

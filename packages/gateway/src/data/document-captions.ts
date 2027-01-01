@@ -174,6 +174,22 @@ export function readDocumentCaption(db: Db, documentId: string): DocumentCaption
   return readDocumentCaptions(db, [documentId]).get(documentId);
 }
 
+/** Check a batch in the caller's snapshot without loading description text.
+ * Even hidden rows exclude automatic links, but only visible descriptions
+ * suppress the device's own line in the document body. */
+export function readCaptionVisibility(db: Db, documentIds: Iterable<string>): Map<string, boolean> {
+  const enabled = labFeatureEnabled(db, "imageUnderstanding");
+  const read = db.prepare<[string], { bytes: number }>(
+    "SELECT octet_length(text) bytes FROM document_captions WHERE document_id=?",
+  );
+  const states = new Map<string, boolean>();
+  for (const id of new Set(documentIds)) {
+    const row = read.get(id);
+    if (row) states.set(id, enabled && row.bytes > 0);
+  }
+  return states;
+}
+
 /** Enough of a description to recognise the picture by. */
 const DESCRIPTION_START_CHARS = 150;
 

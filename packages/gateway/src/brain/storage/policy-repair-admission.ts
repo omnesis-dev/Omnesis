@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
-import { CONTEXTUAL_VERIFIER } from "../knowledge/claim-context.js";
+import { proofPolicyDueSql } from "../knowledge/proof-policy.js";
 import type Database from "better-sqlite3";
 
 /** Current proof policy, joined to real bound review work, never a payload priority. */
@@ -20,6 +19,7 @@ export function policyRepairAdmissionSql(db: Database.Database): string {
       "knowledge_batch_regions",
       "knowledge_nodes",
       "knowledge_claims",
+      "knowledge_dependencies",
     ].every((name) => tables.has(name))
   )
     return "0";
@@ -47,8 +47,5 @@ export function policyRepairAdmissionSql(db: Database.Database): string {
       AND n.kind IN ('wiki','root','loop','doc_annotation','person_annotation')
       AND COALESCE(json_extract(n.fields_json,'$.withdrawn'),0)!=1
       AND NOT (${retired})
-      AND EXISTS(SELECT 1 FROM knowledge_claims c WHERE c.node_id=n.id
-        AND c.verification='verified'
-        AND COALESCE(c.verifier,'')!=CASE WHEN n.kind IN ('wiki','root','loop')
-          THEN '${CONTEXTUAL_VERIFIER}' ELSE '${ANNOTATION_CONTEXT_VERIFIER}' END)))`;
+      AND EXISTS(SELECT 1 FROM knowledge_claims c WHERE c.node_id=n.id AND ${proofPolicyDueSql})))`;
 }

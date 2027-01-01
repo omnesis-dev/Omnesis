@@ -6,12 +6,15 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { Scheduler } from "../scheduler/scheduler.js";
 import { IoTaskRunner } from "../scheduler/runners/io.js";
 import { ioGateFromScheduler } from "../scheduler/io-ops.js";
 import { BRAIN_ADMIN_READS, brainAdminReads, type BrainAdminReads } from "./admin-reads.js";
+import { resolveBrainSettings } from "./config.js";
 import { CognitionAdminQueryService } from "./cognition-admin-query-service.js";
+import { buildKnowledgeDocumentInput } from "./knowledge/mirror.js";
 import { KnowledgeQueryService } from "./knowledge/query-service.js";
 import { enqueueCognitionRun, completeCognitionRun } from "./storage/run-queue.js";
 import { saveKnowledgeNode } from "./knowledge/storage.js";
@@ -40,7 +43,7 @@ beforeEach(async () => {
   enqueueCognitionRun(db, { id: "active", kind: "synthesis", payload: {} }, now - 10);
   enqueueCognitionRun(db, { id: "settled", kind: "synthesis", payload: {} }, now - 20);
   completeCognitionRun(db, "settled", { usage: null, now: now - 5 });
-  saveKnowledgeNode(
+  const { node } = saveKnowledgeNode(
     db,
     {
       id: "example-page",
@@ -52,6 +55,7 @@ beforeEach(async () => {
     },
     now,
   );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
   scheduler = new Scheduler({ enablePreemption: false });
   scheduler.registerRunner(
     new IoTaskRunner({
@@ -75,7 +79,18 @@ afterEach(async () => {
 
 it("returns identical exact status, discovery and pulse snapshots from the real io worker", async () => {
   const direct = brainAdminReads(db);
-  expect(Object.keys(BRAIN_ADMIN_READS)).toHaveLength(8);
+  expect(Object.keys(BRAIN_ADMIN_READS)).toHaveLength(12);
+  const options = { settings: resolveBrainSettings(), tasksEnabled: false };
+  const review = await direct.brainKnowledgeReviewInspection(now, options);
+  expect(review.root.candidates).toMatchObject([{ id: "example-page" }]);
+  expect(await worker.brainKnowledgeReviewInspection(now, options)).toStrictEqual(review);
+  expect(await worker.brainKnowledgeRecordInspection("removed", now, options)).toBeNull();
+  const index = await new KnowledgeQueryService(db, direct).questionIndex({}, []);
+  expect(index.items).toMatchObject([{ id: "example-page", state: "pending" }]);
+  expect(await new KnowledgeQueryService(db, worker).questionIndex({}, [])).toStrictEqual(index);
+  const checks = await direct.brainKnowledgeAnswerChecks("example-page", now, []);
+  expect(checks).toMatchObject({ revision: 1, index: { state: "pending" } });
+  expect(await worker.brainKnowledgeAnswerChecks("example-page", now, [])).toStrictEqual(checks);
   expect(await worker.brainKnowledgeDiscoveryState(settings, now)).toStrictEqual(
     await direct.brainKnowledgeDiscoveryState(settings, now),
   );
@@ -100,6 +115,39 @@ it("returns identical exact status, discovery and pulse snapshots from the real 
   expect(pulse.recentSettledRuns.map((row) => row.id)).toEqual(["settled"]);
 });
 
+it("checks the next claims in the read worker and reports a stale revision to the caller", async () => {
+  const id = "example-page";
+  const publish = (expectedRevision: number) => {
+    const { node } = saveKnowledgeNode(
+      db,
+      {
+        id,
+        kind: "wiki",
+        title: "Workshop notes",
+        markdown: Array.from(
+          { length: 17 },
+          (_, i) => `<claim id="room-${i}" refs="">Room ${i} needs chairs.</claim>`,
+        ).join("\n"),
+        inputVersions: {},
+        expectedRevision,
+      },
+      now + expectedRevision,
+    );
+    upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  };
+  publish(1);
+  const query = new KnowledgeQueryService(db, worker);
+  const first = await query.answerChecks(id, now + 1, []);
+  expect(first.checks).toHaveLength(16);
+  const next = await query.answerChecks(id, now + 2, [], first.nextCursor);
+  expect(next.checks).toEqual([{ claimId: "room-16", result: "unknown" }]);
+  expect(next.nextCursor).toBeUndefined();
+  publish(2);
+  await expect(query.answerChecks(id, now + 3, [], first.nextCursor)).rejects.toMatchObject({
+    code: "STALE_PAGE_CURSOR",
+  });
+});
+
 it("reads only active maintenance groups and resolves batch inputs and both decision associations", async () => {
   db.exec(`
     INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
@@ -121,6 +169,7 @@ it("reads only active maintenance groups and resolves batch inputs and both deci
   expect(await query.statusSnapshot("maintenance")).toStrictEqual({
     work: full.work.filter((item) => (item as { status: string }).status !== "completed"),
     cascades: full.cascades,
+    cueQueue: { pending: 1, truncated: false },
   });
   const batch = await query.batch("batch");
   expect(batch.frontier.map((item) => item.subjectRef?.title)).toEqual([
@@ -137,6 +186,10 @@ it("reads only active maintenance groups and resolves batch inputs and both deci
 it("services dispatch every overview database scan to the injected read port", async () => {
   const reads = {
     brainPulse: vi.fn(worker.brainPulse),
+    brainKnowledgeAnswerChecks: vi.fn(worker.brainKnowledgeAnswerChecks),
+    brainKnowledgeQuestionIndex: vi.fn(worker.brainKnowledgeQuestionIndex),
+    brainKnowledgeReviewInspection: vi.fn(worker.brainKnowledgeReviewInspection),
+    brainKnowledgeRecordInspection: vi.fn(worker.brainKnowledgeRecordInspection),
     brainKnowledgeStatus: vi.fn(worker.brainKnowledgeStatus),
     brainKnowledgeBootstrap: vi.fn(worker.brainKnowledgeBootstrap),
     brainKnowledgeInventory: vi.fn(worker.brainKnowledgeInventory),
@@ -155,6 +208,28 @@ it("services dispatch every overview database scan to the injected read port", a
   const knowledge = new KnowledgeQueryService(db, reads);
   try {
     await knowledge.statusSnapshot();
+    const options = { settings: resolveBrainSettings(), tasksEnabled: false };
+    await knowledge.reviewInspection(now, options);
+    expect(reads.brainKnowledgeReviewInspection).toHaveBeenCalledWith(now, options);
+    await expect(knowledge.recordInspection("removed", now, options)).rejects.toThrow(
+      "Record unavailable",
+    );
+    expect(reads.brainKnowledgeRecordInspection).toHaveBeenCalledWith("removed", now, options);
+    await knowledge.questionIndex({ view: "pending" }, ["excluded"]);
+    expect(reads.brainKnowledgeQuestionIndex).toHaveBeenCalledWith(
+      expect.objectContaining({ view: "pending" }),
+      ["excluded"],
+    );
+    await knowledge.answerChecks("example-page", now, ["excluded"]);
+    expect(reads.brainKnowledgeAnswerChecks).toHaveBeenCalledWith(
+      "example-page",
+      now,
+      ["excluded"],
+      undefined,
+    );
+    await expect(knowledge.answerChecks("missing", now, [])).rejects.toThrow(
+      "Knowledge node not found",
+    );
     await cognition.knowledgeBootstrapStatus(settings, now);
     const inventory = cognition.knowledgeInventory(settings, now);
     expect(cognition.knowledgeInventory(settings, now + 5)).toBe(inventory);

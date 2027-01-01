@@ -171,7 +171,7 @@ it("uses the sanitized internal-link-aware Markdown reader", () => {
     elements
       .filter((element) => element.type === "button")
       .map((element) => element.props["aria-pressed"]),
-  ).toEqual([true, false, false, false]);
+  ).toEqual([true, false, false, false, false]);
 });
 it("retains the page title unless a loaded canonical outcome already supplies it", () => {
   const loop = { ...node, kind: "loop", title: "Prepare workshop materials" };
@@ -203,7 +203,7 @@ it("keeps relationship navigation in Connections instead of a duplicate Overview
   const labels = hosts(tree)
     .filter((element) => element.type === "button")
     .map(text);
-  expect(labels).toEqual(["Overview", "Connections", "History", "Advanced"]);
+  expect(labels).toEqual(["Overview", "Answer checks", "Connections", "History", "Advanced"]);
 });
 it("keeps claim mappings and revisions in Advanced without duplicating raw Markdown", () => {
   const elements = hosts(KnowledgeDetail({ node, activeTab: "advanced" }));

@@ -23,6 +23,22 @@
  */
 
 import { createHash } from "node:crypto";
+import { createMorningDeliveryTable } from "../brain/storage/morning-delivery.js";
+import { createNestedClaimIndex } from "../brain/knowledge/nested-claims.js";
+import { createRootChangeIndex } from "../brain/knowledge/root-changes.js";
+import {
+  createOrientationDeadlineIndex,
+  createOrientationPageIndex,
+  createOrientationSlotIndex,
+} from "../brain/knowledge/orientation-index.js";
+import {
+  createKnowledgeSourceContextIndex,
+  createKnowledgeSourceSupportIndex,
+  migrateKnowledgeAnswerRoutes,
+  migrateCompactKnowledgeCues,
+  migrateKnowledgeCues,
+  migrateRoutingPairs,
+} from "../brain/knowledge/cue-index.js";
 import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
@@ -150,6 +166,39 @@ export function migrationGeneration(db: Db): string {
 
 /** The shape every key takes. */
 export const MIGRATION_KEY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+// Only the previous verifier can reuse a selected passage after this
+// check. A prior build may still write that verifier after a downgrade,
+// so an unmarked old selection must never be enough on its own.
+export function qualifyLegacyPassages(db: Db): void {
+  if (!tableExists(db, "knowledge_evidence")) return;
+  // One document lookup per distinct chosen passage. A byte past the
+  // first match finds overlapping copies without treating the stored
+  // UTF-16 position as a SQLite character offset.
+  db.exec(`WITH chosen AS MATERIALIZED (
+    SELECT d.node_id,d.claim_id,d.target_id,
+      substr(d.ref,instr(d.ref,'#evidence:')+length('#evidence:')) AS evidence_id
+    FROM knowledge_dependencies d
+    CROSS JOIN knowledge_claims c ON c.node_id=d.node_id AND c.id=d.claim_id
+    WHERE d.target_kind='source' AND d.relation='supports'
+      AND instr(d.ref,'#evidence:')>0
+      AND c.verification='verified'
+      AND c.verifier IN ('contextual-entailment-verifier-v5','annotation-context-verifier-v3')
+      AND (c.support_logic!='any' OR d.ref IN (SELECT value FROM json_each(c.witness_refs_json)))
+  ), single AS MATERIALIZED (
+    SELECT e.id FROM (SELECT DISTINCT target_id,evidence_id FROM chosen) x
+    CROSS JOIN knowledge_evidence e ON e.id=x.evidence_id AND e.document_id=x.target_id
+    CROSS JOIN documents s ON s.id=e.document_id AND s.content_hash=e.content_hash
+    WHERE instr(CAST(s.content AS BLOB),CAST(e.quote AS BLOB))>0
+      AND instr(substr(CAST(s.content AS BLOB),
+        instr(CAST(s.content AS BLOB),CAST(e.quote AS BLOB))+1),CAST(e.quote AS BLOB))=0
+  )
+  UPDATE knowledge_claims SET verifier=verifier||'-unique'
+  WHERE (node_id,id) IN (
+    SELECT node_id,claim_id FROM chosen
+    GROUP BY node_id,claim_id HAVING MIN(evidence_id IN (SELECT id FROM single))=1
+  )`);
+}
 
 /**
  * Ordered keyed migrations. Append only; see the module comment.
@@ -492,6 +541,160 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "keep how current each contributing device leaves each source",
     invalidatesSourceCursors: false,
     up: createSourceFrontiersTable,
+  },
+  {
+    key: "2026-12-27-knowledge-reconciliation-cues",
+    description: "Index active memory subjects for later evidence and unresolved questions",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeCues,
+  },
+  {
+    key: "2026-12-27-knowledge-claim-routes",
+    description: "Keep separate outcomes for related evidence on the same synthesis page",
+    invalidatesSourceCursors: false,
+    up: migrateRoutingPairs,
+  },
+  {
+    key: "2026-12-27-knowledge-answer-routes",
+    description: "Bound the lookup of unresolved evidence for a selected claim",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeAnswerRoutes,
+  },
+  {
+    key: "2026-12-28-knowledge-answer-witnesses",
+    description: "Keep cited corrections subject to the current proof",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeAnswerRoutes,
+  },
+  {
+    key: "2026-12-28-knowledge-answer-source-seeks",
+    description: "Seek the current generation of each source challenging a claim",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeAnswerRoutes,
+  },
+  {
+    key: "2026-12-28-knowledge-source-support",
+    description: "Bound reverse lookups of claims supported by a linked original",
+    invalidatesSourceCursors: false,
+    up: createKnowledgeSourceSupportIndex,
+  },
+  {
+    key: "2026-12-28-knowledge-compact-cues",
+    description: "Rebuild derived terms with binary keys and one identity per owner",
+    invalidatesSourceCursors: false,
+    up: migrateCompactKnowledgeCues,
+  },
+  {
+    key: "2026-12-28-knowledge-active-deadlines",
+    description: "Seek active task deadlines for local day and week summaries",
+    invalidatesSourceCursors: false,
+    up: createOrientationDeadlineIndex,
+  },
+  {
+    key: "2026-12-29-knowledge-route-revision",
+    description: "Invalidate bound owner context on changed evidence routes",
+    invalidatesSourceCursors: false,
+    up(db) {
+      // A familiar document can challenge a second claim without a new
+      // source, discovery or wiki revision. Count decisions monotonically
+      // even when a transaction deletes and reuses the same key.
+      db.exec(
+        "INSERT OR IGNORE INTO knowledge_reconciliation_revisions(collection) VALUES('owner_routes')",
+      );
+      for (const op of ["INSERT", "UPDATE", "DELETE"]) {
+        db.exec(`CREATE TRIGGER IF NOT EXISTS knowledge_route_clock_${op.toLowerCase()}
+          AFTER ${op} ON knowledge_routing_hints BEGIN
+            UPDATE knowledge_reconciliation_revisions SET revision=revision+1 WHERE collection='owner_routes';
+          END`);
+      }
+    },
+  },
+  {
+    key: "2026-12-29-knowledge-brief-pages",
+    description: "Seek recent wiki pages eligible for owner highlights across archive edits",
+    invalidatesSourceCursors: false,
+    up: createOrientationPageIndex,
+  },
+  {
+    key: "2026-12-29-knowledge-brief-slots",
+    description: "Seek active scheduled and asserted dates before sampling owner highlights",
+    invalidatesSourceCursors: false,
+    up: createOrientationSlotIndex,
+  },
+  {
+    key: "2026-12-29-knowledge-root-changes",
+    description: "Keep recent changes visible when multiple updates share one overview review",
+    invalidatesSourceCursors: false,
+    up: createRootChangeIndex,
+  },
+  {
+    key: "2026-12-30-knowledge-pending-owner",
+    description: "Seek pending owner edits while checking a claim or task and its ancestors",
+    invalidatesSourceCursors: false,
+    up(db) {
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS knowledge_pending_owner ON knowledge_owner_changes(owner_id)",
+      );
+    },
+  },
+  {
+    key: "2026-12-30-observation-source-generation",
+    description: "Remember which generation of each original an observation covered",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (
+        tableExists(db, "observation_citations") &&
+        !hasColumn(db, "observation_citations", "source_generation")
+      )
+        db.exec("ALTER TABLE observation_citations ADD COLUMN source_generation INTEGER");
+    },
+  },
+  {
+    key: "2026-12-30-morning-delivery",
+    description:
+      "Bind a published morning message to its original selection across interrupted sends",
+    invalidatesSourceCursors: false,
+    up: createMorningDeliveryTable,
+  },
+  {
+    key: "2026-12-30-observation-temporal-pair",
+    description: "Keep the time entries and supporting links behind an overlap observation",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (tableExists(db, "observations") && !hasColumn(db, "observations", "temporal_pair_json"))
+        db.exec("ALTER TABLE observations ADD COLUMN temporal_pair_json TEXT");
+    },
+  },
+  {
+    key: "2026-12-30-knowledge-quote-positions",
+    description: "Preserve older proofs only when each selected passage is unique",
+    invalidatesSourceCursors: false,
+    up: qualifyLegacyPassages,
+  },
+  {
+    key: "2026-12-30-knowledge-nested-claims",
+    description: "Index enclosed claims for scoped witness checks",
+    invalidatesSourceCursors: false,
+    up(db) {
+      if (tableExists(db, "knowledge_claims")) createNestedClaimIndex(db);
+    },
+  },
+  {
+    key: "2026-12-30-annotation-receipts",
+    description: "Tie fresh annotation approvals to the checked wording and originals",
+    invalidatesSourceCursors: false,
+    up(db) {
+      for (const table of ["doc_annotations", "person_annotations"]) {
+        if (tableExists(db, table) && !hasColumn(db, table, "verification_receipt"))
+          db.exec(`ALTER TABLE ${table} ADD COLUMN verification_receipt TEXT`);
+      }
+    },
+  },
+  {
+    key: "2026-12-31-knowledge-source-context",
+    description: "Seek claims using a direct reply's parent as context",
+    invalidatesSourceCursors: false,
+    up: createKnowledgeSourceContextIndex,
   },
 ];
 

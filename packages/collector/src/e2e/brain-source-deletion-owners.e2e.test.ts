@@ -46,6 +46,7 @@ let loopId = "";
 let annotationId = "";
 let invoiceDocId = "";
 
+const noAction = knowledgePuppet({ plan: () => ({ calls: [] }) });
 const maintain = knowledgePuppet({
   plan(item, ctx, steps) {
     if (item.source) {
@@ -122,7 +123,32 @@ beforeAll(async () => {
       workerConcurrency: 1,
       knowledge: { soonDelay: "1s", routineDelay: "1s" },
     },
-    behaviors: { dynamic: maintain },
+    behaviors: {
+      dynamic(ctx, steps) {
+        // Try to claim credit for interpreting the invoice before recording
+        // a single action. Only the gateway can refuse and leave it offered.
+        const clean = steps.filter(
+          (s) =>
+            !(
+              s.name === "knowledge_discovery_complete" &&
+              (s.result as { code?: unknown } | null)?.code === "source_use_required"
+            ),
+        );
+        const turn = maintain(ctx, clean);
+        if (turn?.kind !== "tool" || invoiceDeleted) return turn;
+        const attempt =
+          turn.name === "open_loop_search" && clean.length === steps.length
+            ? noAction(ctx, clean)
+            : turn;
+        if (
+          attempt?.kind !== "tool" ||
+          attempt.name !== "knowledge_discovery_complete" ||
+          (attempt === turn && !clean.some((s) => s.name === "annotate_durable"))
+        )
+          return turn;
+        return { ...attempt, args: { ...attempt.args, review: "use" } };
+      },
+    },
   });
 }, 300_000);
 
@@ -149,6 +175,19 @@ it("keeps the task and annotation built on a tombstoned email, and a review deci
     loopId: expect.stringMatching(/./),
     annotationId: expect.stringMatching(/./),
   });
+
+  const creation = recorded.find((steps) => steps.some((s) => s.tool === "open_loop_create"))!;
+  const uses = creation.filter(
+    (s) =>
+      s.tool === "knowledge_discovery_complete" &&
+      s.args.id === "source:" + invoiceId &&
+      s.args.review === "use",
+  );
+  expect(uses[0]?.result).toMatchObject({ kind: "error", code: "source_use_required" });
+  expect(uses[1]?.result).toMatchObject({ kind: "structured" });
+  const createdAt = creation.findIndex((s) => s.tool === "open_loop_create");
+  expect(creation.indexOf(uses[0]!)).toBeLessThan(createdAt);
+  expect(creation.indexOf(uses[1]!)).toBeGreaterThan(createdAt);
 
   // The owner accepts the suggestion into their Tasks.
   expect((await bench.obs.taskAction(loopId, { action: "accept" })).status).toBe(200);

@@ -34,6 +34,14 @@ function searchBatch(queries: number, hits: number, snippetChars: number): ToolR
   } as ToolResult;
 }
 
+function document(documentId: string) {
+  return {
+    kind: "document" as const,
+    ref: { documentId, sourceType: "fixture", sourceId: "fixture" },
+    document: { id: documentId, content: "Opening line." + "a".repeat(1000) },
+  };
+}
+
 describe("fitToolResultForModel", () => {
   it("hands a result that fits to the model unchanged", () => {
     const result = searchBatch(3, 4, 200);
@@ -41,6 +49,100 @@ describe("fitToolResultForModel", () => {
     expect(fitted.result).toBe(result);
     expect(fitted.text).toBe(serializeToolResultForModel(result));
     expect(fitted.shrink).toBeUndefined();
+  });
+
+  it("drops optional unopened hits before omitting any delivered document", () => {
+    const direct: ToolResult = {
+      kind: "document.batch",
+      items: ["a", "b"].map((id) => ({
+        kind: "document",
+        ref: { documentId: id, sourceType: "sample", sourceId: "sample" },
+        document: { id, content: "Text ".repeat(170) },
+      })),
+    };
+    const withHits: ToolResult = {
+      ...direct,
+      unopened: [{ documentId: "c", sourceType: "sample", sourceId: "sample", snippet: "Other." }],
+    };
+    const options = { toolName: "knowledge_recall" };
+    const full = serializeToolResultForModel(direct);
+    const kept = fitToolResultForModel(withHits, full.length, options);
+    expect(kept.text).toBe(full);
+    expect(kept.result).toEqual(direct);
+    expect(kept.shrink).toMatchObject({ omittedItems: 0, cut: false });
+    expect(withHits.unopened).toHaveLength(1);
+    const shorter = fitToolResultForModel(withHits, full.length - 1, options);
+    expect(shorter.result).not.toHaveProperty("unopened");
+    expect(shorter.shrink).toMatchObject({ omittedItems: 1, cut: false });
+    expect(shorter.text).toContain("fetch_many");
+    expect(shorter.result).toMatchObject({ items: [direct.items[0], { retryDocumentId: "b" }] });
+  });
+
+  it("keeps a recovery id in every omitted recall slot, including a prior failed read", () => {
+    const failed = {
+      kind: "error" as const,
+      code: "fetch_failed",
+      retryDocumentId: "retry",
+      message: "Unavailable".repeat(45),
+    };
+    const batch: ToolResult = {
+      kind: "document.batch",
+      items: [document("first"), document("second"), failed],
+    };
+    const fitted = fitToolResultForModel(batch, 1600, { toolName: "knowledge_recall" });
+    expect(fitted.shrink).toMatchObject({ omittedItems: 2, cut: false });
+    expect(fitted.result).toMatchObject({
+      items: [
+        batch.items[0],
+        { kind: "error", code: "result_too_large", retryDocumentId: "second" },
+        { kind: "error", code: "result_too_large", retryDocumentId: "retry" },
+      ],
+    });
+    expect(toolResultSchema.parse(fitted.result)).toEqual(fitted.result);
+    expect(JSON.parse(fitted.text)).toEqual(fitted.result);
+    expect(fitted.text.length).toBeLessThanOrEqual(1600);
+    expect(fitted.text).toContain("fetch_many");
+    expect(batch.items[1]!.kind).toBe("document");
+    expect(batch.items[2]).toEqual(failed);
+    const positional = fitToolResultForModel(batch, 1900, { toolName: "fetch_many" });
+    expect(positional.text).not.toContain("retryDocumentId");
+    expect(positional.text).toContain("documents from position");
+  });
+
+  it("does not spend a whole read on a long id or change an id during local time formatting", () => {
+    const id = "2027-05-01T00:00:00Z";
+    const large = "x".repeat(1100);
+    const batch: ToolResult = {
+      kind: "document.batch",
+      items: [document("first"), document(large), document(id), document("tiny")],
+    };
+    const fitted = fitToolResultForModel(batch, 1700, {
+      toolName: "knowledge_recall",
+      timeZone: "America/New_York",
+    });
+    expect(fitted.shrink).toMatchObject({ omittedItems: 3, cut: false });
+    expect(fitted.result).toMatchObject({
+      items: [batch.items[0], { kind: "error" }, { kind: "error" }, { retryDocumentId: "tiny" }],
+    });
+    expect(fitted.text).not.toContain(large);
+    expect(fitted.text).not.toContain(id);
+    expect(fitted.text).toContain("alreadyRead");
+    expect(fitted.text.length).toBeLessThanOrEqual(1700);
+  });
+
+  it("can recover a single over-budget original by id without giving a partial read", () => {
+    const batch: ToolResult = { kind: "document.batch", items: [document("echo")] };
+    const fitted = fitToolResultForModel(batch, 500, { toolName: "knowledge_recall" });
+    expect(fitted.shrink).toMatchObject({ omittedItems: 1, cut: false });
+    expect(fitted.result).toMatchObject({
+      items: [{ code: "result_too_large", retryDocumentId: "echo" }],
+    });
+    expect(fitted.text).not.toContain("Opening line");
+    expect(fitted.text.length).toBeLessThanOrEqual(500);
+    const raw = fitToolResultForModel(batch, 40, { toolName: "knowledge_recall" });
+    expect(raw.shrink?.cut).toBe(true);
+    expect(raw.text.length).toBeLessThanOrEqual(40);
+    expect(raw.text).not.toContain("retryDocumentId");
   });
 
   it("drops whole trailing batch items, each replaced by an error in its slot", () => {

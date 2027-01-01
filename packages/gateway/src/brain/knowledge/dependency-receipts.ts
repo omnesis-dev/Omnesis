@@ -87,6 +87,10 @@ export class KnowledgeDependencyReceipts {
     return this.references.has(ref);
   }
 
+  readRevision(ref: string) {
+    return this.references.get(ref);
+  }
+
   complete(input: KnowledgeReceiptProposal): KnowledgeProposal {
     const versions = { ...input.inputVersions };
     const parsed = parseClaimMarkup(input.markdown);

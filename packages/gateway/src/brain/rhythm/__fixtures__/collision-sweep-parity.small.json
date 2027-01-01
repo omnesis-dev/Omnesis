@@ -47,6 +47,10 @@
        "ta-deadline",
        "ta-trip"
       ],
+      "temporalVersions": [
+       1,
+       1
+      ],
       "matchedBy": [
        "time-overlap:2026-07-14..2026-07-15"
       ]
@@ -136,6 +140,10 @@
       "temporalAnnotationIds": [
        "ta-deadline",
        "ta-trip"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-14..2026-07-15"
@@ -297,6 +305,10 @@
       "temporalAnnotationIds": [
        "ta-deadline",
        "ta-trip"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-14..2026-07-15"
@@ -478,12 +490,16 @@
    },
    "horizon 60d": {
     "count": 1,
-    "sha256": "30987ffb2c6b3b249766259003c21631a66d95b478c4d92f05f66c24b4fd8039",
+    "sha256": "dba96d10348510db1ca61134c807d3a26e227bf5d7951435e3db9e84a5d6151d",
     "head": [
      {
       "temporalAnnotationIds": [
        "ta-deadline",
        "ta-trip"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-14..2026-07-15"
@@ -493,12 +509,16 @@
    },
    "horizon 400d": {
     "count": 1,
-    "sha256": "30987ffb2c6b3b249766259003c21631a66d95b478c4d92f05f66c24b4fd8039",
+    "sha256": "dba96d10348510db1ca61134c807d3a26e227bf5d7951435e3db9e84a5d6151d",
     "head": [
      {
       "temporalAnnotationIds": [
        "ta-deadline",
        "ta-trip"
+      ],
+      "temporalVersions": [
+       1,
+       1
       ],
       "matchedBy": [
        "time-overlap:2026-07-14..2026-07-15"

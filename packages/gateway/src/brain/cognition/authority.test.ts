@@ -106,12 +106,17 @@ describe("per-workflow authority", () => {
       "memory-regrounding",
       "morning-digest",
       "notes-compaction",
+      "noticing",
       "provenance-recheck",
       "subscription-compile",
       "subscription-precision",
       UNRECOGNIZED_WORKFLOW_ID,
       "watch-precision",
     ]);
+  });
+
+  it("only allows reflection to propose a grounded observation", () => {
+    expect([...mutatingToolsFor("noticing")]).toEqual(["observation_note"]);
   });
 
   it("limits notes compaction to the notes blob it curates", () => {

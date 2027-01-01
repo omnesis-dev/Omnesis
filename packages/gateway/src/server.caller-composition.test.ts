@@ -117,13 +117,23 @@ describe("the assembled gateway attributes a caller", () => {
     expect(seenCaller).toEqual({ kind: "integration", slug: "openclaw" });
   });
 
-  test("a device declaring none is the operator's own surface", async () => {
-    const token = pairedCaller();
-
+  test("a missing integration declaration cannot turn an agent device into the operator", async () => {
+    const device = createDevice(db, { name: "fixture-helper", kind: "agent" });
+    const token = createToken(db, device.id, [SCOPE_ADMIN] as Scope[]).token;
     await openSession(bootGateway(), token);
-
-    expect(seenCaller).toEqual({ kind: "operator" });
+    expect(seenCaller).toEqual({ kind: "integration", slug: "" });
   });
+
+  test.each(["cli", "portal", "ios", "android"] as const)(
+    "a personal %s device speaks for the operator",
+    async (kind) => {
+      const device = createDevice(db, { name: "fixture-client", kind });
+      const token = createToken(db, device.id, [SCOPE_ADMIN] as Scope[]).token;
+      await openSession(bootGateway(), token);
+
+      expect(seenCaller).toEqual({ kind: "operator" });
+    },
+  );
 
   // Two integrations must not collapse into one audience: the slug is read per
   // device, so a second harness on the same gateway is a different caller.

@@ -20,12 +20,18 @@
 
 import { randomUUID } from "node:crypto";
 import { raceAbort } from "../decision-call.js";
-import { captureOwnerDecisionPayload, type DecisionPayloadCapture } from "../decision-payload.js";
+import {
+  captureOwnerDecisionPayload,
+  prepareDecisionPayloadErasureReader,
+  type DecisionPayloadCapture,
+} from "../decision-payload.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
 import { observationEvidenceContext } from "../observation-evidence-context.js";
-import { containsNormalizedForContent } from "../quote-match.js";
+import { uniqueQuotePassage } from "../quote-match.js";
+import { currentMorningObservationIds } from "../storage/morning-brief-items.js";
 import { listOpenObservations } from "../storage/observations.js";
 import { cognitionSpendDay } from "../storage/spend.js";
+import { brainTasksAllowed } from "../task-isolation.js";
 import { VERIFIER_FOREGROUND_DEADLINE_MS } from "../../inference/verifier-limits.js";
 import {
   compareSalience,
@@ -73,9 +79,14 @@ export interface ObservationRecheckWrites {
   recordCognitionDecision(record: CognitionDecisionRecord): Promise<void>;
 }
 
-export interface ObservationRecheckDeps {
-  tasksEnabled?: () => boolean;
+export interface ObservationAccess {
   db: Db;
+  tasksEnabled?: () => boolean;
+  /** Omitted for interactive tools, which do not inherit Brain exclusions. */
+  sourceFence?: BrainSourceFence;
+}
+
+export interface ObservationRecheckDeps extends ObservationAccess {
   writes: ObservationRecheckWrites;
   getDecision: () => DecisionCapability | null;
   /** Records decision tokens under the salience spend mechanism. */
@@ -84,8 +95,6 @@ export interface ObservationRecheckDeps {
   thresholds: () => SalienceThresholds;
   /** The owner's past reactions, shown to the salience gate. Omitted, it judges without them. */
   interest?: InterestLookup;
-  /** Sources excluded from the Brain (`brain.excludedSources`). Omitted, nothing is excluded. */
-  sourceFence?: BrainSourceFence;
   clock: () => number;
   log: Logger;
 }
@@ -95,6 +104,19 @@ export interface RecheckResult {
   shipped: ObservationRow[];
   held: string[];
   dropped: Array<{ id: string; reason: ObservationCloseReason }>;
+}
+
+/** Compare exclusion values (settings may mutate in place) and the erasure
+ * generation, so a removal followed by a restore still invalidates old reads. */
+export function captureObservationScope(deps: ObservationAccess) {
+  const readGeneration = prepareDecisionPayloadErasureReader(deps.db);
+  const generation = readGeneration();
+  const permissions = () => JSON.stringify([deps.sourceFence?.entries(), deps.tasksEnabled?.()]);
+  const initial = permissions();
+  return {
+    tasks: brainTasksAllowed(deps),
+    current: () => readGeneration() === generation && permissions() === initial,
+  };
 }
 
 /** Titles, sources and dates of the cited documents, for the decision state. */
@@ -150,27 +172,23 @@ function evidenceGone(db: Db, observation: ObservationRow): boolean {
 }
 
 /**
- * A claim whose quote is gone from its document after an edit no longer has
- * the evidence it was noted on. The synthesis node mirrors citations only as
- * context, so this is the check that notices an edited source.
+ * Legacy citations without a revision still need the quote check. Never
+ * open a document body from a source the owner has excluded.
  */
-function claimQuoteGone(db: Db, observation: ObservationRow): boolean {
+function claimQuoteGone(
+  db: Db,
+  observation: ObservationRow,
+  excluded?: ReadonlySet<string>,
+): boolean {
   const statement = db.prepare<[string], { content: string | null; content_hash: string }>(
     "SELECT content, content_hash FROM documents WHERE id = ?",
   );
   return observation.claims.some((claim) => {
+    if (!observation.citations.includes(claim.docId)) return true;
+    if (excluded?.has(claim.docId)) return false;
     const doc = statement.get(claim.docId);
-    return !doc || !containsNormalizedForContent(doc.content_hash, doc.content ?? "", claim.quote);
+    return !doc || !uniqueQuotePassage(doc.content ?? "", claim.quote, doc.content_hash);
   });
-}
-
-function nodeStale(db: Db, observationId: string): boolean {
-  const row = db
-    .prepare<[string], { validity: string }>(
-      "SELECT validity FROM knowledge_nodes WHERE kind='observation' AND owner_id = ?",
-    )
-    .get(observationId);
-  return row?.validity === "stale";
 }
 
 function loopsAllResolved(db: Db, observation: ObservationRow): boolean {
@@ -188,6 +206,7 @@ async function verifyClaims(
   observation: ObservationRow,
   now: number,
   signal: AbortSignal | undefined,
+  checkScope: () => void,
 ): Promise<ObservationClaim[] | "rejected" | null> {
   if (!deps.getEntailmentVerifier || observation.citations.length === 0) return null;
   let input: ReturnType<typeof observationEvidenceContext>;
@@ -211,14 +230,27 @@ async function verifyClaims(
   if (!input) return null;
   const timeout = AbortSignal.timeout(VERIFIER_FOREGROUND_DEADLINE_MS);
   const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const stale = new Error("Observation evidence changed during review");
+  const beforeAttempt = () => {
+    checkScope();
+    // A correction or pending document removal need not advance the erasure
+    // generation. Recheck after queueing and before any repair request.
+    if (!currentMorningObservationIds(deps.db, [observation.id], now).size) throw stale;
+  };
   try {
     const verifier = await raceAbort(deps.getEntailmentVerifier(bounded), bounded);
     if (!verifier) return null;
-    const verdict = await raceAbort(verifier.verify({ ...input, signal: bounded }), bounded);
+    beforeAttempt();
+    bounded.throwIfAborted();
+    const verdict = await raceAbort(
+      verifier.verify({ ...input, signal: bounded, beforeAttempt }),
+      bounded,
+    );
     if (verdict.label !== "entailment") return "rejected";
     return observation.claims.map((claim) => ({ ...claim, verification: "entailed" as const }));
   } catch (err) {
-    signal?.throwIfAborted();
+    checkScope();
+    if (err === stale) return null; // The final freshness pass drops stale observations.
     deps.log.warn(
       `observation ${observation.id}: verifier unavailable, shipping unverified (${err instanceof Error ? err.message : String(err)})`,
     );
@@ -230,10 +262,17 @@ export async function recheckObservations(
   deps: ObservationRecheckDeps,
   input: { runId: string; day: string; signal?: AbortSignal },
 ): Promise<RecheckResult> {
+  input.signal?.throwIfAborted();
+  const { tasks, current: scopeCurrent } = captureObservationScope(deps);
+  const checkScope = () => {
+    input.signal?.throwIfAborted();
+    if (!scopeCurrent()) throw new Error("Morning recheck permissions changed");
+  };
   const now = deps.clock();
   const dropped: RecheckResult["dropped"] = [];
   for (const id of await deps.writes.expireObservations(now))
     dropped.push({ id, reason: "expired" });
+  checkScope();
 
   const drop = async (
     observation: ObservationRow,
@@ -252,19 +291,28 @@ export async function recheckObservations(
 
   const decision = deps.getDecision();
   const thresholds = deps.thresholds();
-  const fence = deps.sourceFence?.snapshot();
   const candidates: ObservationRow[] = [];
   const held: string[] = [];
-  for (const observation of listOpenObservations(deps.db)) {
-    input.signal?.throwIfAborted();
-    if (deps.tasksEnabled?.() === false && observation.relatedLoopIds.length > 0) {
+  const open = listOpenObservations(deps.db);
+  const current = currentMorningObservationIds(
+    deps.db,
+    open.map((o) => o.id),
+    now,
+  );
+  for (const observation of open) {
+    checkScope();
+    if (!tasks && observation.relatedLoopIds.length > 0) {
       held.push(observation.id);
       continue;
     }
+    const excluded = deps.sourceFence?.excludedDocuments([
+      ...observation.citations,
+      ...observation.claims.map((claim) => claim.docId),
+    ]);
     if (
+      !current.has(observation.id) ||
       evidenceGone(deps.db, observation) ||
-      claimQuoteGone(deps.db, observation) ||
-      nodeStale(deps.db, observation.id)
+      claimQuoteGone(deps.db, observation, excluded)
     ) {
       await drop(observation, "stale");
       continue;
@@ -277,17 +325,21 @@ export async function recheckObservations(
     // window opens. Shipping it now would close it before it matters.
     if (observation.windowStart !== null && cognitionSpendDay(observation.windowStart) > input.day)
       continue;
-    const excluded = fence?.excludedDocuments([
-      ...observation.citations,
-      ...observation.claims.map((claim) => claim.docId),
-    ]);
     let scores = observation.scores ?? observation.notedScores;
     if (decision) {
       const payloadCapture = salienceDecisionCapture(deps.db, observation);
       const ownerInterest = deps.interest
-        ? await deps.interest.lookup({ text: salienceInterestQuery(observation) })
+        ? await raceAbort(
+            deps.interest.lookup({ text: salienceInterestQuery(observation), includeTasks: tasks }),
+            input.signal,
+          )
         : null;
-      const judged = await judgeSalience(
+      checkScope();
+      if (deps.interest && !currentMorningObservationIds(deps.db, [observation.id], now).size) {
+        await drop(observation, "stale");
+        continue;
+      }
+      const judging = judgeSalience(
         decision,
         {
           summary: observation.summary,
@@ -300,7 +352,7 @@ export async function recheckObservations(
             deps.db,
             observation.citations.filter((id) => !excluded?.has(id)),
           ),
-          sinceNoted: sinceNoted(deps.db, observation),
+          ...(tasks ? { sinceNoted: sinceNoted(deps.db, observation) } : {}),
           ownerInterest,
         },
         now,
@@ -310,6 +362,8 @@ export async function recheckObservations(
           signal: input.signal,
         },
       );
+      const judged = await raceAbort(judging, input.signal);
+      checkScope();
       await recordSalienceDecision(
         { recordDecision: (record) => deps.writes.recordCognitionDecision(record) },
         {
@@ -323,6 +377,7 @@ export async function recheckObservations(
           payloadCapture,
         },
       );
+      checkScope();
       if (judged.scores.consequence !== null) scores = judged.scores;
     }
     const verdict = salienceVerdict(scores, thresholds);
@@ -342,24 +397,55 @@ export async function recheckObservations(
       continue;
     }
     if (scores) await deps.writes.recordObservationScores(observation.id, scores, now);
+    checkScope();
     // Being unable to read its evidence is not a verdict on the observation.
     const verified = excluded?.size
       ? null
-      : await verifyClaims(deps, observation, now, input.signal);
+      : await verifyClaims(deps, observation, now, input.signal, checkScope);
+    checkScope();
+    if (
+      verified === "rejected" &&
+      !currentMorningObservationIds(deps.db, [observation.id], now).has(observation.id)
+    ) {
+      await drop(observation, "stale");
+      continue;
+    }
     if (verified === "rejected") {
       await drop(observation, "unsupported", scores ?? undefined);
       continue;
     }
-    if (verified) await deps.writes.recordObservationClaims(observation.id, verified, now);
-    candidates.push({ ...observation, scores, claims: verified ?? observation.claims });
+    // A retried ranking may have retained a positive from a prior pass.
+    // Only this pass can vouch for the evidence it actually checked.
+    const claims =
+      verified ??
+      (observation.claims.some((c) => c.verification === "entailed")
+        ? observation.claims.map((c) => ({ ...c, verification: "unverified" as const }))
+        : observation.claims);
+    if (claims !== observation.claims)
+      await deps.writes.recordObservationClaims(observation.id, claims, now);
+    candidates.push({ ...observation, scores, claims });
   }
-  candidates.sort(compareSalience);
+  // Judging a later observation can take long enough for an earlier one
+  // to lose its support or be withdrawn. Terminal user decisions win.
+  checkScope();
+  const fresh = currentMorningObservationIds(
+    deps.db,
+    candidates.map((o) => o.id),
+    now,
+  );
+  for (const observation of candidates) {
+    if (fresh.has(observation.id)) continue;
+    await drop(observation, "stale");
+    checkScope();
+  }
+  const shipped = candidates.filter((o) => fresh.has(o.id)).sort(compareSalience);
   await deps.writes.replaceMorningBriefItems(
     input.day,
     input.runId,
-    candidates.map((c) => c.id),
+    shipped.map((c) => c.id),
   );
-  return { shipped: candidates, held, dropped };
+  checkScope();
+  return { shipped, held, dropped };
 }
 
 /**

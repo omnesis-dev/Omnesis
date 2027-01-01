@@ -35,6 +35,9 @@ export function BrainStatus({ pulse }) {
 // Each link names a real view or library filter. These are relationships,
 // not stages every item must pass through.
 const indexRows = [
+  ["context", "brain.navigation.context", "context", "M3 3h14v11H9l-5 4v-4H3z M6 7h8 M6 10h5"],
+  ["questions", "brain.inspect.index", "questions", "M15 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0 M13 13l5 5 M7 6q2-3 3 0c0 2-2 1-2 3 M8 11h.1"],
+  ["review", "brain.review.title", "review", "M17 12A7.5 7.5 0 0 1 8 3a7.5 7.5 0 1 0 9 9z M14 3v5 M11.5 5.5h5"],
   ["bootstrap", "brain.navigation.discovery", "evidence", "M3 4h14v12H3z M3 11h4l1 2h4l1-2h4"],
   ["maintenance", "brain.activity.maintenance.batches", "batch", "M2 6l8-4 8 4-8 4z M2 10l8 4 8-4 M2 14l8 4 8-4"],
   ["runs", "brain.navigation.runs", "run", "M5 3l12 7-12 7z"],

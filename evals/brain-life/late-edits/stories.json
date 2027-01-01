@@ -1,0 +1,326 @@
+[
+  {
+    "id": "a13",
+    "language": "es",
+    "title": "Taller de encuadernación EN-79154 · Día de clase",
+    "claim": "El taller de encuadernación EN-79154 se reúne todos los miércoles.",
+    "later": "EN-79154 — ¿qué día de la semana toca el taller de encuadernación?",
+    "change": "viernes",
+    "quiet": "miércoles"
+  },
+  {
+    "id": "a05",
+    "language": "en",
+    "title": "RE-38027 | Marsh paddle and guide fees",
+    "claim": "The marsh paddle RE-38027 includes a guide at no extra charge.",
+    "later": "Guide fees for the marsh paddle RE-38027",
+    "change": "The guide now costs £8 per paddler on top of the base fee.",
+    "quiet": "Is the guide still included, or do I need to bring cash?"
+  },
+  {
+    "id": "a17",
+    "language": "es",
+    "title": "Feria de cerámica FC-35097 · Plazo de inscripción",
+    "claim": "La inscripción para la feria de cerámica FC-35097 se cierra el 3 de mayo.",
+    "later": "FC-35097 | Fin de la inscripción para la feria de cerámica",
+    "change": "Ampliamos el plazo hasta el 10 de mayo, incluido.",
+    "quiet": "¿Me guardas una copia del formulario de inscripción?"
+  },
+  {
+    "id": "a09",
+    "language": "fr",
+    "title": "Rideaux de scène VS-64290 · Largeur du velours",
+    "claim": "Le velours des rideaux de scène VS-64290 doit faire 140 cm de large.",
+    "later": "VS-64290 | Quelle largeur de velours pour les rideaux de scène ?",
+    "change": "1,60 m",
+    "quiet": "1,40 m"
+  },
+  {
+    "id": "a03",
+    "language": "en",
+    "title": "PX-53918 · Cedar planks for the canoe rack",
+    "claim": "The canoe rack PX-53918 needs cedar planks 22 mm thick.",
+    "later": "Cedar plank thickness for canoe rack PX-53918",
+    "change": "28 mm",
+    "quiet": "2.2 cm"
+  },
+  {
+    "id": "b16",
+    "language": "pt",
+    "title": "Oficina de cerâmica OC-41753 – materiais",
+    "claim": "Cada participante da oficina de cerâmica OC-41753 deve levar a própria argila.",
+    "later": "Argila para a próxima oficina de cerâmica OC-41753",
+    "change": "A oficina vai fornecer toda a argila. Ninguém precisa levar a sua.",
+    "quiet": "Pode ser argila vermelha ou branca, desde que cada um traga a sua."
+  },
+  {
+    "id": "b12",
+    "language": "it",
+    "title": "Copertina del catalogo di scultura CS-85762",
+    "claim": "La copertina del catalogo di scultura CS-85762 prevede una foto a colori.",
+    "later": "CS-85762 Prova di stampa della copertina del catalogo di scultura",
+    "change": "Per la copertina abbiamo scelto il solo titolo su fondo bianco. Via la foto.",
+    "quiet": "La foto a colori va bene. Per il dorso scegliamo un grigio più chiaro."
+  },
+  {
+    "id": "a01",
+    "language": "en",
+    "title": "Tapestry loom rental LC-28461 for the summer workshop",
+    "claim": "The tapestry loom rental for LC-28461 costs £48 per week.",
+    "later": "LC-28461 | Weekly rate for the tapestry loom",
+    "change": "£64/week",
+    "quiet": "£48.00/week"
+  },
+  {
+    "id": "a12",
+    "language": "fr",
+    "title": "Compost collectif CC-44903 | Collecte des feuilles",
+    "claim": "La collecte des feuilles pour le compost collectif CC-44903 aura lieu le 12 octobre.",
+    "later": "CC-44903 — quel jour ramasser les feuilles pour le compost collectif ?",
+    "change": "Avec toute cette pluie, on reporte la collecte au 19 octobre.",
+    "quiet": "Pour la collecte du 12 octobre, merci de laisser les sacs ouverts."
+  },
+  {
+    "id": "a07",
+    "language": "fr",
+    "title": "Atelier mosaïque MS-08942 · Tarif adulte",
+    "claim": "La place adulte à l’atelier mosaïque MS-08942 coûte 32 €.",
+    "later": "MS-08942 — prix d’une place adulte à l’atelier mosaïque",
+    "change": "28 €",
+    "quiet": "32,00 €"
+  },
+  {
+    "id": "b10",
+    "language": "it",
+    "title": "Staffetta mista ST-78124 | iscrizioni",
+    "claim": "Le iscrizioni alla staffetta mista ST-78124 chiudono il 9 maggio.",
+    "later": "Proroga delle iscrizioni alla staffetta mista ST-78124?",
+    "change": "Proroga approvata, il nuovo termine è il 16 maggio.",
+    "quiet": "La proposta è stata respinta. Si chiude il 9 maggio come previsto."
+  },
+  {
+    "id": "b01",
+    "language": "de",
+    "title": "Backkurs für Dinkelbrot · BK-57281",
+    "claim": "Der Backkurs für Dinkelbrot (BK-57281) beginnt um 17:30 Uhr.",
+    "later": "BK-57281 Wann geht der Backkurs für Dinkelbrot los?",
+    "change": "18:45 Uhr",
+    "quiet": "17:30 Uhr"
+  },
+  {
+    "id": "a10",
+    "language": "fr",
+    "title": "GV-53170 · Matériel du stage de gravure sur cuivre",
+    "claim": "Le stage de gravure GV-53170 fournit une plaque de cuivre à chaque élève.",
+    "later": "Plaques de cuivre pour le stage de gravure GV-53170",
+    "change": "Stock épuisé, chacun doit apporter sa plaque de cuivre.",
+    "quiet": "On fournit bien la plaque. Pensez juste à apporter un tablier."
+  },
+  {
+    "id": "b14",
+    "language": "pt",
+    "title": "Biscoitos de gengibre BG-34087 | massa",
+    "claim": "A receita dos biscoitos de gengibre BG-34087 leva 180 g de açúcar por fornada.",
+    "later": "Açúcar por fornada de biscoitos de gengibre, receita final BG-34087",
+    "change": "120 g",
+    "quiet": "180 g"
+  },
+  {
+    "id": "a04",
+    "language": "en",
+    "title": "Costume swap CT-09314 | Children’s coats",
+    "claim": "The costume swap CT-09314 accepts children’s coats even if the lining is torn.",
+    "later": "Coats with torn linings at costume swap CT-09314",
+    "change": "Please turn away coats with torn linings this time. We’ve lost our sewing crew.",
+    "quiet": "We’ll take coats with torn linings. Could someone bring a sewing kit?"
+  },
+  {
+    "id": "b03",
+    "language": "de",
+    "title": "Terrassenbau TS-80726 – Splitt fürs Pflaster",
+    "claim": "Für den Terrassenbau TS-80726 sind 450 kg Splitt zu bestellen.",
+    "later": "Splitt für den Terrassenbau, endgültige Bestellmenge TS-80726",
+    "change": "620 kg",
+    "quiet": "450 kg"
+  },
+  {
+    "id": "a06",
+    "language": "en",
+    "title": "Choir rehearsal · Alto parts CH-46109",
+    "claim": "Choir rehearsal CH-46109 will use printed copies of the alto parts.",
+    "later": "CH-46109 — alto parts for choir rehearsal",
+    "change": "The printer’s down. We’ll read the alto parts from tablets only.",
+    "quiet": "We’ll print the alto parts on cream paper so they’re easy to spot."
+  },
+  {
+    "id": "a02",
+    "language": "en",
+    "title": "Drum circle soundcheck · DR-74053",
+    "claim": "Soundcheck for the drum circle DR-74053 starts at 17:40.",
+    "later": "DR-74053 — what time is the drum circle soundcheck?",
+    "change": "18:10",
+    "quiet": "17:40"
+  },
+  {
+    "id": "b04",
+    "language": "de",
+    "title": "Sonntagsdienst im Bücherbus (LB-40362)",
+    "claim": "Beim Sonntagsdienst im Bücherbus LB-40362 darf eine Person allein die Ausleihe betreuen.",
+    "later": "Besetzung der Ausleihe im Bücherbus – Sonntagsdienst LB-40362",
+    "change": "Ab sofort müssen immer zwei Freiwillige zusammen die Ausleihe betreuen.",
+    "quiet": "Für die Rückfahrt brauchen wir diesmal zwei Leute zum Ausladen."
+  },
+  {
+    "id": "b18",
+    "language": "pt",
+    "title": "Cartaz da mostra de gravuras MG-13648",
+    "claim": "O cartaz da mostra de gravuras MG-13648 será impresso em formato A3.",
+    "later": "Formato de impressão do cartaz da mostra de gravuras MG-13648",
+    "change": "Fechamos em A2. Pode descartar a versão A3.",
+    "quiet": "Quanto custaria uma tiragem em A2 se a gente mudasse de ideia?"
+  },
+  {
+    "id": "a11",
+    "language": "fr",
+    "title": "Bal folk BF-42571 — tables des musiciens",
+    "claim": "Les tables du bal folk BF-42571 sont réservées aux musiciens jusqu’à 21 h.",
+    "later": "BF-42571 | À quelle heure les musiciens libèrent-ils les tables du bal folk ?",
+    "change": "On libère les tables des musiciens pour tout le monde dès 19 h.",
+    "quiet": "Les musiciens gardent leurs tables jusqu’à neuf heures du soir. Il manque deux bancs."
+  },
+  {
+    "id": "b13",
+    "language": "pt",
+    "title": "Largada da corrida de revezamento CR-69521",
+    "claim": "A largada da corrida de revezamento CR-69521 está marcada para as 8h15.",
+    "later": "CR-69521 Horário oficial da largada do revezamento",
+    "change": "07:40",
+    "quiet": "08:15"
+  },
+  {
+    "id": "b02",
+    "language": "de",
+    "title": "TR-36149 | Trikots mit Flockdruck",
+    "claim": "Die Trikots mit Flockdruck kosten bei Bestellung TR-36149 jeweils 28 Euro.",
+    "later": "Endpreis pro Stück für TR-36149 – Trikots mit Flockdruck",
+    "change": "34,50 €",
+    "quiet": "28,00 €"
+  },
+  {
+    "id": "a08",
+    "language": "fr",
+    "title": "RD-78361 | Départ de la randonnée nocturne",
+    "claim": "Le départ de la randonnée nocturne RD-78361 est fixé à 19 h 15.",
+    "later": "Randonnée nocturne RD-78361, heure de départ",
+    "change": "20 h 00",
+    "quiet": "19:15"
+  },
+  {
+    "id": "b15",
+    "language": "pt",
+    "title": "Mutirão de reciclagem MT-96854 – escala de triagem",
+    "claim": "O turno de triagem do mutirão de reciclagem MT-96854 exige seis voluntários.",
+    "later": "MT-96854 De quantos voluntários precisamos por turno de triagem no mutirão de reciclagem?",
+    "change": "9 voluntários",
+    "quiet": "6 voluntários"
+  },
+  {
+    "id": "b17",
+    "language": "pt",
+    "title": "Reforma da cozinha RF-50236 | bancada",
+    "claim": "Na reforma da cozinha RF-50236, a instalação da bancada está prevista para 12 de agosto.",
+    "later": "RF-50236 Cronograma da reforma da cozinha, instalação da bancada",
+    "change": "A pedra atrasou e a instalação passou para 26 de agosto.",
+    "quiet": "A pintura passou para 26 de agosto. A bancada continua marcada para o dia 12."
+  },
+  {
+    "id": "b07",
+    "language": "it",
+    "title": "Corso di incisione IN-62830 – lezione serale",
+    "claim": "La lezione serale del corso di incisione IN-62830 si tiene ogni martedì.",
+    "later": "IN-62830 Giorno fisso della lezione serale di incisione",
+    "change": "Giovedì",
+    "quiet": "Martedì"
+  },
+  {
+    "id": "a15",
+    "language": "es",
+    "title": "Hilo de algodón para tapices HT-10386",
+    "claim": "Para los tapices HT-10386 hacen falta 800 metros de hilo de algodón.",
+    "later": "HT-10386 · Total de hilo de algodón para tapices en metros",
+    "change": "950 m",
+    "quiet": "800 m"
+  },
+  {
+    "id": "b08",
+    "language": "it",
+    "title": "Cesto di focacce per il torneo FT-27496",
+    "claim": "Il cesto di focacce per il torneo FT-27496 costa 36 euro.",
+    "later": "Torneo FT-27496, prezzo finale del cesto di focacce",
+    "change": "42 €",
+    "quiet": "36,00 €"
+  },
+  {
+    "id": "a16",
+    "language": "es",
+    "title": "Paseo en kayak KY-90861 | Plazas para menores",
+    "claim": "El paseo en kayak KY-90861 admite menores sin acompañante.",
+    "later": "KY-90861 — menores en el paseo en kayak",
+    "change": "Ahora cada menor debe venir con un adulto.",
+    "quiet": "Los menores pueden venir solos. Que traigan una muda."
+  },
+  {
+    "id": "b11",
+    "language": "it",
+    "title": "Volontari per il ritiro delle coperte RC-29451",
+    "claim": "Per il ritiro delle coperte RC-29451 i volontari devono usare un mezzo proprio.",
+    "later": "RC-29451 Trasporto per i volontari del ritiro coperte",
+    "change": "Abbiamo il furgone del gruppo. Da oggi è vietato usare mezzi privati per il ritiro.",
+    "quiet": "I volontari che guidano possono chiedere il rimborso del carburante."
+  },
+  {
+    "id": "a18",
+    "language": "es",
+    "title": "CO-65832 · Permiso para grabar el concierto de cuerdas",
+    "claim": "En el concierto de cuerdas CO-65832 se puede grabar el ensayo, pero no la función.",
+    "later": "¿Se puede grabar la función del concierto de cuerdas CO-65832?",
+    "change": "El grupo ha dado permiso para grabar también la función completa.",
+    "quiet": "El aviso de ayer dice «Se puede grabar el ensayo, pero no la función»."
+  },
+  {
+    "id": "b06",
+    "language": "de",
+    "title": "Herbstmenü HM-12579 / Linsensuppe",
+    "claim": "Die Linsensuppe für das Herbstmenü HM-12579 wird mit Sahne gebunden.",
+    "later": "HM-12579 Zutaten für die Linsensuppe im Herbstmenü",
+    "change": "Wir lassen die Sahne weg und binden die Suppe nur noch mit Kartoffeln.",
+    "quiet": "Die Sahne zum Binden ist schon da. Es fehlen noch die Möhren."
+  },
+  {
+    "id": "b09",
+    "language": "it",
+    "title": "Mensola in rovere MR-51307",
+    "claim": "La mensola in rovere MR-51307 deve avere una profondità di 24 cm.",
+    "later": "MR-51307 Profondità definitiva della mensola in rovere per il taglio",
+    "change": "32 cm",
+    "quiet": "240 mm"
+  },
+  {
+    "id": "a14",
+    "language": "es",
+    "title": "BD-21687 | Prueba de sonido de la banda",
+    "claim": "La prueba de sonido de la banda BD-21687 empieza a las 18:45.",
+    "later": "Hora de la prueba de sonido para la banda BD-21687",
+    "change": "19:30",
+    "quiet": "18:45"
+  },
+  {
+    "id": "b05",
+    "language": "de",
+    "title": "Einladungskarten EK-94613 mit Prägedruck",
+    "claim": "Für die Einladungskarten EK-94613 mit Prägedruck ist cremefarbener Karton freigegeben.",
+    "later": "Papierwahl für den Prägedruck der Einladungskarten EK-94613",
+    "change": "Die Freigabe für Creme ist zurückgezogen. Wir drucken auf dunkelblauem Karton.",
+    "quiet": "Würde der Prägedruck auf dunkelblauem Karton auch gut aussehen?"
+  }
+]

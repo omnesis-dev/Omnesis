@@ -86,6 +86,31 @@ describe("temporal annotation expandCanonical", () => {
     const t = Date.parse(iso);
     expect(expandCanonical(iso)).toEqual({ startMs: t, endMs: t, precision: "instant" });
   });
+  it.each([
+    "2026-00",
+    "2026-13",
+    "2026-02-29",
+    "2028-04-31",
+    "2026-09-00",
+    "2028-02-31T00:00:00Z",
+    "2026-06-17T37:08",
+    "2028-02-30T19:26:14",
+    "2028-06-17T14:20+32:00",
+  ])("rejects impossible periods rather than rolling %s forward", (date) => {
+    expect(expandCanonical(date)).toBeNull();
+  });
+  it("preserves leap days, offsets and years below 100", () => {
+    const old = Date.parse("0096-02-29T00:00:00Z");
+    expect(expandCanonical("0096-02-29")).toEqual({
+      startMs: old,
+      endMs: old + 86400000 - 1,
+      precision: "day",
+    });
+    expect(expandCanonical("2028-02-29T00:10+03:00")?.startMs).toBe(
+      Date.parse("2028-02-28T21:10Z"),
+    );
+    expect(expandCanonical("2028-02-29T00:10")?.startMs).toBe(Date.parse("2028-02-29T00:10"));
+  });
   it("rejects garbage", () => {
     expect(expandCanonical("next tuesday")).toBeNull();
     expect(expandCanonical("07/08")).toBeNull();
@@ -453,6 +478,28 @@ describe("temporal annotation window / doc-invalidation reads", () => {
         atomsHealed: 0,
         resurrected: 0,
       });
+    });
+
+    it("a later link edit cannot outrun invalidation of an earlier quote", () => {
+      const doc = docId("d1");
+      seed(
+        "tix_linked",
+        { documentIds: [doc], evidence: [{ docId: doc, quote: "old workshop location" }] },
+        1000,
+      );
+      expect(
+        updateTemporalAnnotation(db, "tix_linked", { personIds: ["person-example"] }, 3000),
+      ).toBe(true);
+      expect(getTemporalAnnotationById(db, "tix_linked")).toMatchObject({
+        revision: 2,
+        updatedAt: 1000,
+        personIds: ["person-example"],
+      });
+      expect(invalidateTemporalAnnotationsForDoc(db, doc, 2000)).toMatchObject({
+        invalidated: 1,
+        atomsBroken: 1,
+      });
+      expect(getTemporalAnnotationById(db, "tix_linked")).toBeNull();
     });
 
     it("spares an entry re-timed AFTER the content-change event (updated_at <= now guard)", () => {

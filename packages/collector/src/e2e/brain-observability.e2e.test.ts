@@ -524,7 +524,13 @@ describe("Brain Bench — the operator surface", () => {
     expect(successful[0]!.detail).toContain(INVOICE_MARKER);
     // `open_loop_search` is research, not a decision.
     expect(decision.researchToolCalls).toBeGreaterThanOrEqual(1);
-    expect(decision.finalText).toContain("batch complete");
+    // A successful final frontier already answers the internal turn. The
+    // transcript keeps the result without an extra model acknowledgement.
+    expect(executed.at(-1)).toMatchObject({
+      tool: "knowledge_next_frontier",
+      result: { kind: "structured", data: { done: true, items: [] } },
+    });
+    expect(decision.finalText).toBe("");
 
     // The run that decided to do nothing still has a decision, with no
     // actions — "did nothing" and "was never asked" must not look alike.
@@ -532,7 +538,15 @@ describe("Brain Bench — the operator surface", () => {
     expect(quiet.items).toHaveLength(1);
     expect(quiet.items[0]!.actions).toEqual([]);
     expect(quiet.items[0]!.docIds).toContain(quietDocId);
-    expect(quiet.items[0]!.finalText).toContain("batch complete");
+    const quietDecision = quiet.items[0]!;
+    expect(quietDecision.outcome).toBe("completed");
+    expect(
+      (await bench.obs.executedTools(quietDecision.runId, quietDecision.attempt)).at(-1),
+    ).toMatchObject({
+      tool: "knowledge_next_frontier",
+      result: { kind: "structured", data: { done: true, items: [] } },
+    });
+    expect(quietDecision.finalText).toBe("");
 
     // The unfiltered view covers every settled run, including the feedback one.
     const all = await bench.obs.decisions();
@@ -735,7 +749,9 @@ describe("Brain Bench — the operator surface", () => {
     expect(transcript.stdout).toContain(
       "Balance of four hundred and eighty due by the end of the month.",
     );
-    expect(transcript.stdout).toContain("The engine reports this batch complete.");
+    expect(transcript.stdout).toContain("knowledge_next_frontier");
+    expect(transcript.stdout).toContain("(none)");
+    expect(transcript.stdout).not.toContain("The engine reports this batch complete.");
 
     const decisions = await runCli(bench, ["brain", "decisions", "--doc", invoiceDocId]);
     expect(decisions.exitCode, decisions.stderr).toBe(0);

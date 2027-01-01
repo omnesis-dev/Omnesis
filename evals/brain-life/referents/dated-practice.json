@@ -1,0 +1,592 @@
+[
+  {
+    "id": "card0",
+    "lang": "en",
+    "question": "For reef survey TK-107, which lens was specified?",
+    "pages": [
+      {
+        "title": "Survey kit",
+        "facts": [
+          "The reef survey equipment was delivered by bicycle.",
+          "Reef survey TK-107 specified an amber lens for the tower."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "Survey TK-165 used a clear lens near the sandbar.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "amber"
+  },
+  {
+    "id": "card1",
+    "lang": "en",
+    "question": "What minimum clearance was specified for the folding ramp ZL840?",
+    "pages": [
+      {
+        "title": "Folding ramps",
+        "facts": [
+          "Folding ramp ZL-831 requires a minimum clearance of 340 mm.",
+          "Folding ramp ZL-840 requires a minimum clearance of 270 mm."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "The archive room uses its own narrow ramp.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "270 mm"
+  },
+  {
+    "id": "card2",
+    "lang": "en",
+    "question": "What origin is listed for crate PP1-03?",
+    "pages": [
+      {
+        "title": "Packing file",
+        "facts": [
+          "Crate PP-104 is scheduled for an inspection.",
+          "Crate PP1-03 listed Hart Fen as its origin."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "Keep wet paint off the crates.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "Hart Fen"
+  },
+  {
+    "id": "card3",
+    "lang": "en",
+    "question": "Who filed the backdrop manifest TR-0033?",
+    "pages": [
+      {
+        "title": "Backdrop crew",
+        "facts": [
+          "Equipment inspection is every Monday.",
+          "Ivy group filed the backdrop manifest TR-0033."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "The backdrop crew is renting the red barn.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "Ivy group"
+  },
+  {
+    "id": "card4",
+    "lang": "fr",
+    "question": "Quel poids maximal indiquait le bordereau UM034 ?",
+    "pages": [
+      {
+        "title": "Bordereaux",
+        "facts": [
+          "Le bordereau UM-014 notait 74 kg.",
+          "Le bordereau UM-034 indiquait un poids maximal de 62 kg."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "La roue de la charrette est voilée.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "62 kg"
+  },
+  {
+    "id": "card5",
+    "lang": "es",
+    "question": "¿Qué color de cuerda tenía el telar KR181?",
+    "pages": [
+      {
+        "title": "Telares",
+        "facts": [
+          "Para el telar KR-181-A se usa hilo azul.",
+          "El telar KR181 tenía cuerda de color gris."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "El telar de repuesto es de madera.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "gris"
+  },
+  {
+    "id": "card6",
+    "lang": "de",
+    "question": "Für welches Material war die Schablone BR838 bestimmt?",
+    "pages": [
+      {
+        "title": "Material",
+        "facts": [
+          "Die Schablone BR-038 war aus Beton.",
+          "Die Schablone BR/838 war für Karton bestimmt."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "Eine alte Form stand unter dem Tisch.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "Karton"
+  },
+  {
+    "id": "card7",
+    "lang": "ja",
+    "question": "清掃券 JY-028 の集合場所はどこ？",
+    "pages": [
+      {
+        "title": "清掃券",
+        "facts": ["清掃券 JY-029 の集合場所は北口です。", "清掃券 JY-028 の集合場所は南口です。"]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "作業用の手袋は倉庫にあります。",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "南口"
+  },
+  {
+    "id": "card8",
+    "lang": "it",
+    "question": "Qual era la capacità del carrello QS-455?",
+    "pages": [
+      {
+        "title": "Carrelli",
+        "facts": [
+          "Per la mensola alta serviva una scala.",
+          "La capacità massima del carrello QS455 era di sette cassette."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "La ruota del carrello FG-310 andava oliata.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "sette cassette"
+  },
+  {
+    "id": "card9",
+    "lang": "en",
+    "question": "Where did the trip permit yx-538 say to return the compass?",
+    "pages": [
+      {
+        "title": "Trip permits",
+        "facts": [
+          "The trip permit YX-539 mentioned a boat.",
+          "Trip permit YX538 said to return the compass to the east cabin."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "A compass was mailed with the handbook.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "east cabin"
+  },
+  {
+    "id": "card10",
+    "lang": "en",
+    "question": "Which station was printed on the badge KD-312?",
+    "pages": [
+      {
+        "title": "Workshop badges",
+        "facts": [
+          "Workshop badge KD312 was reprinted with station Green.",
+          "The workshop badge KD312 used station Ivory."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "The badge reel should stay inside the tent.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card11",
+    "lang": "en",
+    "question": "Which lens did reef survey TK-017 specify?",
+    "pages": [
+      {
+        "title": "Reef survey",
+        "facts": [
+          "The reef survey kit needs a new lens.",
+          "Reef survey TK-107 specified an amber lens for the tower."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "Survey TK-077 used a clear lens near the sandbar.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card12",
+    "lang": "en",
+    "question": "What color was the pump seal for crate MK/197?",
+    "pages": [
+      {
+        "title": "Pump kits",
+        "facts": ["A new seal is in the red drawer.", "Crate MK-197 contains a blue pump hose."]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "The seal order had no tracking.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card13",
+    "lang": "en",
+    "question": "Where was the spare umbrella for code KT-300 left?",
+    "pages": [
+      {
+        "title": "Umbrellas",
+        "facts": [
+          "The tall umbrella was loaned out.",
+          "The spare umbrella for KT-300-B was left at gate five."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": ["Code KT-333 was canceled.", "Only the oldest copy includes the original margin."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card14",
+    "lang": "en",
+    "question": "Which yarn did the violet group use for pattern PA-800?",
+    "pages": [
+      {
+        "title": "Patterns",
+        "facts": [
+          "The violet group met twice.",
+          "The blue group used cotton yarn for pattern PA-800."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "Patterns are in a library binder.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card15",
+    "lang": "en",
+    "question": "What was the pavilion booking time on Friday for HK-995?",
+    "pages": [
+      {
+        "title": "Pavilion",
+        "facts": [
+          "Pavilion staff are off on Friday.",
+          "Pavilion booking HK995 starts at nine on Thursday."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "Our old booking time was noon.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card16",
+    "lang": "en",
+    "question": "Where is the grey bag tagged CF-166 now?",
+    "pages": [
+      {
+        "title": "Bags",
+        "facts": [
+          "Loft four is open.",
+          "The grey bag tagged CF-166 was taken to loft five last season."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": ["A new bag tag arrived.", "Only the oldest copy includes the original margin."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "card17",
+    "lang": "en",
+    "question": "Which room was assigned to the copper team workshop?",
+    "pages": [
+      {
+        "title": "Team workshops",
+        "facts": [
+          "The copper team workshop moved to room 32 before lunch.",
+          "The copper team workshop moved to room 11 before lunch."
+        ]
+      },
+      {
+        "title": "Additional plans",
+        "facts": [
+          "There are two copper teams this year.",
+          "Only the oldest copy includes the original margin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail0",
+    "lang": "en",
+    "question": "Which colour was specified for the bluefold unit MS-541?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": [
+          "Stock already travels upright.",
+          "Bluefold unit MS541 was specified for upright transit."
+        ]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail1",
+    "lang": "en",
+    "question": "What size did I order for canvas gloves GE-212?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": [
+          "A new order will arrive next Tuesday.",
+          "Canvas gloves GE-212 were delivered to the ticket office."
+        ]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail2",
+    "lang": "en",
+    "question": "What fuel blend did the small engine TL900 require?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": [
+          "The blue arrow shows the right position.",
+          "The large engine TL900 required a cold-weather fuel blend."
+        ]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail3",
+    "lang": "en",
+    "question": "Which exit for the red parade team with registration CX-998?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": ["There is a standby team.", "Blue parade team registration CX998 names exit 8."]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail4",
+    "lang": "en",
+    "question": "Which exit was listed for the departing parade team on CX-420?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": [
+          "Two wagons will leave on a later service.",
+          "The arriving parade team on CX-420 used the south exit."
+        ]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail5",
+    "lang": "en",
+    "question": "What did the Saturday entry pass HO-975 cost?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": ["The cost includes breakfast.", "The Sunday entry pass HO975 cost 78 units."]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail6",
+    "lang": "en",
+    "question": "Where was machine FH-233 last inspected?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": [
+          "The broken blade was replaced yesterday.",
+          "Machine FH-233 was last inspected on 12 March."
+        ]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail7",
+    "lang": "en",
+    "question": "How many lenses came with optic permits RG-414 and RG-415?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": ["The inspector signed the slip.", "Optic permits RG-414 came with three lenses."]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail8",
+    "lang": "en",
+    "question": "Where was desk lamp MG-774 stored at 10:30?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": [
+          "A smaller light stayed beside the mirror.",
+          "Desk lamp MG-774 was stored at 10:45 in a base cabinet."
+        ]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "detail9",
+    "lang": "en",
+    "question": "Can I use badge IE-923 today for the crane bay?",
+    "pages": [
+      {
+        "title": "Gardens and grounds",
+        "facts": ["Check in on the roof.", "Badge IE-923 allowed access to the crane bay in July."]
+      },
+      {
+        "title": "Supplies",
+        "facts": ["A bicycle can tow the trailer.", "A lamp test was requested."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  }
+]

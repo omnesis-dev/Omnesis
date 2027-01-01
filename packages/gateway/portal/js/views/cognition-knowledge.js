@@ -122,6 +122,18 @@ function LibraryKinds({ kind, onSelect }) {
   </div>`;
 }
 
+// null requests the regular timeline. Invalid selections (0) must never
+// silently open the latest version or overflow the exclusive upper bound.
+function requestedRevision(params) {
+  if (params.get("tab") !== "history" || params.has("claim") || params.has("field")) return null;
+  const values = params.getAll("revision");
+  if (!values.length) return null;
+  const value = Number(values[0]);
+  return values.length === 1 && /^[1-9]\d*$/.test(values[0]) && Number.isSafeInteger(value + 1)
+    ? value
+    : 0;
+}
+
 export function KnowledgeTab({ selectedId, developer = false }) {
   const listRef = useRef(null);
   const workspaceRef = useRef(null);
@@ -136,26 +148,30 @@ export function KnowledgeTab({ selectedId, developer = false }) {
     window.addEventListener("resize", resize);
     return () => { observer.disconnect(); window.removeEventListener("resize", resize); };
   }, []);
-  useEffect(() => { if (readerRef.current) readerRef.current.scrollTop = 0; }, [selectedId]);
   const routeSearch = window.location.search;
-  const requestedKind = new URLSearchParams(routeSearch).get("kind");
+  const routeParams = new URLSearchParams(routeSearch);
+  const historyRevision = requestedRevision(routeParams);
+  useEffect(() => { if (readerRef.current) readerRef.current.scrollTop = 0; }, [selectedId, historyRevision]);
+  const requestedKind = routeParams.get("kind");
   const routeKind = /\/cognition\/loops(?:\/|$)/.test(window.location.pathname)
     ? "loop"
     : knowledgeKinds.some(([value]) => value === requestedKind)
       ? requestedKind
       : "";
   // A canonical detail hint must not narrow the surrounding Library filter.
-  const entryKind = new URLSearchParams(routeSearch).get("entryKind");
+  const entryKind = routeParams.get("entryKind");
   const detailKind = ["loop", "observation"].includes(entryKind) ? entryKind : routeKind;
   const [showSummaries, setShowSummaries] = useState(false);
   const [kind, setKind] = useState(routeKind),
     [query, setQuery] = useState(""),
     [validity, setValidity] = useState("");
-  const requestedStatus = new URLSearchParams(routeSearch).get("status") ?? (new URLSearchParams(routeSearch).get("view") === "retired" ? "retired" : "all");
+  const requestedStatus = routeParams.get("status") ?? (routeParams.get("view") === "retired" ? "retired" : "all");
   const [loopState, setLoopState] = useState(requestedStatus),
     [loopSort, setLoopSort] = useState("updated");
-  const [detail, setDetail] = useState(null),
+  const [loadedDetail, setDetail] = useState(null),
     [detailError, setDetailError] = useState("");
+  const detail = loadedDetail && loadedDetail.requestId === selectedId &&
+    loadedDetail.historyRevision === historyRevision ? loadedDetail : null;
   const [references, setReferences] = useState({});
   const [detailMissing, setDetailMissing] = useState(false);
   const [canonicalLoopId, setCanonicalLoopId] = useState(null);
@@ -197,7 +213,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
         ? "advanced"
         : params.has("claim")
           ? "overview"
-          : ["connections", "history", "advanced"].includes(tab)
+          : ["connections", "history", "advanced", "checks"].includes(tab)
             ? tab
             : "overview",
     );
@@ -207,6 +223,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
     setActiveTab("overview");
     const params = new URLSearchParams(window.location.search);
     params.delete("field");
+    params.delete("revision");
     params.set("tab", "overview");
     if (id) params.set("claim", id);
     else params.delete("claim");
@@ -223,6 +240,11 @@ export function KnowledgeTab({ selectedId, developer = false }) {
       setSelectedClaim(null);
     }
     if (tab !== "advanced") params.delete("field");
+    if (historyRevision != null && tab !== "history") {
+      params.delete("revision");
+      navigate(`${window.location.pathname}?${params}${window.location.hash}`);
+      return;
+    }
     replaceUrl(`${window.location.pathname}?${params}${window.location.hash}`);
   }
   useEffect(() => {
@@ -236,9 +258,15 @@ export function KnowledgeTab({ selectedId, developer = false }) {
       (selectedId.startsWith("retired-loop:") ? getKnowledgeLibraryRetirement(selectedId) : getKnowledgeNode(selectedId))
         .then(async (node) => {
           if (!alive) return;
-          setDetail({ node, history: [], historyLoading: node.libraryType !== "retired-loop" });
-          if (node.libraryType === "retired-loop") return;
-          const historyItems = await getKnowledgeHistory(selectedId)
+          const historyLoading = node.libraryType !== "retired-loop" && historyRevision !== 0;
+          setDetail({ node, requestId: selectedId, historyRevision, history: [], historyLoading });
+          if (!historyLoading) return;
+          // A direct link needs one bounded window ending at its requested
+          // revision, even for pages with thousands of later edits.
+          const request = historyRevision == null
+            ? getKnowledgeHistory(selectedId)
+            : getKnowledgeHistory(selectedId, historyRevision + 1);
+          const historyItems = await request
             .then((history) => {
               if (alive)
                 setDetail((value) => ({ ...value, history: history.items, historyLoading: false }));
@@ -249,7 +277,9 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                 setDetail((value) => ({ ...value, historyLoading: false, historyError: true }));
               return [];
             });
-          if (!alive) return;
+          // A focused comparison renders literal historical text. Avoid
+          // resolving links from older snapshots in this window.
+          if (!alive || historyRevision != null) return;
           const refs = [
             ...new Set([
               ...(node.dependencies ?? []).map((dep) => dep.ref),
@@ -300,10 +330,10 @@ export function KnowledgeTab({ selectedId, developer = false }) {
     return () => {
       alive = false;
     };
-  }, [selectedId, refresh]);
+  }, [selectedId, historyRevision, refresh]);
   function catalogueFilterPath(status = loopState) {
     const params = new URLSearchParams(window.location.search);
-    for (const key of ["view", "entryKind", "tab", "claim", "field"]) params.delete(key);
+    for (const key of ["view", "entryKind", "tab", "claim", "field", "revision"]) params.delete(key);
     if (kind) params.set("kind", kind); else params.delete("kind");
     if (["loop", "observation"].includes(kind) && status !== "all") params.set("status", status);
     else params.delete("status");
@@ -326,7 +356,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
     setLoopState("all");
     setValidity("");
     const params = new URLSearchParams(window.location.search);
-    for (const key of ["status", "view", "entryKind", "tab", "claim", "field"]) params.delete(key);
+    for (const key of ["status", "view", "entryKind", "tab", "claim", "field", "revision"]) params.delete(key);
     if (next) params.set("kind", next); else params.delete("kind");
     const path = `${selectedId ? "/portal/debug/brain/knowledge" : window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`;
     if (selectedId) replaceRoute(path); else replaceUrl(path);
@@ -488,6 +518,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                         hideTitle=${detail.node.kind === "loop" && canonicalLoopId === selectedId}
                         activeTab=${activeTab}
                         selectedClaim=${selectedClaim}
+                        onReload=${() => setRefresh((value) => value + 1)}
                         onClaim=${selectClaim}
                         onTab=${selectTab}
                       />${activeTab === "history" &&

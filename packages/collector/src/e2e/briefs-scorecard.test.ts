@@ -19,6 +19,9 @@ import {
   computeDailyMix,
   computeScorecardMetrics,
   countUncorrectedFailures,
+  settledChange,
+  sourceEvidence,
+  takeSourceUsage,
   type ObservedLoop,
   type ScorecardObservations,
 } from "./briefs-scorecard.js";
@@ -288,6 +291,24 @@ describe("computeScorecardMetrics", () => {
     expect(metrics.updateRecall).toBeCloseTo(3 / 4, 10);
   });
 
+  test("one shared ledger entry cannot prove two independent updates", () => {
+    const ids = fakeDocIds(SET);
+    const notes = arcById(SET, "decision-thread")
+      .steps.filter((step) => step.doc.behavior.onCreated.kind === "note")
+      .map((step) => ids.get(step.doc.externalId)!);
+    const evidence = perfectUpdateEvidence();
+    const shared = evidence.runIdsByDocId.get(notes[0]!)!;
+    evidence.runIdsByDocId.set(notes[1]!, shared);
+    const loops = perfectLoops();
+    const score = () => computeScorecardMetrics(SET, observations(loops, evidence), 1).counts;
+    expect(score().updatesLanded).toBe(2);
+    const loop = loops.find((row) => row.id === "l-decision")!;
+    loop.docs.push(notes[0]!);
+    expect(score().updatesLanded).toBe(3);
+    loop.docs.push(notes[1]!);
+    expect(score().updatesLanded).toBe(4);
+  });
+
   test("a doc cite on the tracked loop also counts as update evidence", () => {
     const docIds = fakeDocIds(SET);
     const thread = arcById(SET, "decision-thread");
@@ -525,6 +546,81 @@ test("counts evidence revisions separately from later retrieval maintenance", ()
       dataRunsCompleted: 3,
       sourceMaintenanceRunsCompleted: 2,
     });
+    // The predecessor and the replacement share one batch and one source
+    // revision, even though each segment is a completed, paid run.
+    db.exec(`
+      UPDATE cognition_runs SET payload_json='{"batchId":"b3","continuedByRunId":"next"}' WHERE id='changed';
+      INSERT INTO cognition_runs VALUES
+        ('next','synthesis','pending','{"batchId":"b3","continuedFromRunId":"changed"}','changed',NULL,7);
+      UPDATE knowledge_batches SET run_id='next' WHERE id='b3';
+    `);
+    expect(completedSourceRunCounts(db, ["doc"])).toEqual({
+      dataRunsCompleted: 1,
+      sourceMaintenanceRunsCompleted: 3,
+    });
+    db.exec("UPDATE cognition_runs SET status='completed' WHERE id='next'");
+    expect(completedSourceRunCounts(db, ["doc"])).toEqual({
+      dataRunsCompleted: 2,
+      sourceMaintenanceRunsCompleted: 3,
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("a folded edit waits for its own generation, including the final owner, and charges every segment once", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE documents(id TEXT,content TEXT,content_hash TEXT);
+      CREATE TABLE knowledge_source_revisions(document_id TEXT,generation INTEGER);
+      CREATE TABLE cognition_runs(id TEXT,kind TEXT,status TEXT,payload_json TEXT,dedupe_key TEXT,usage_json TEXT,enqueued_at INTEGER);
+      CREATE TABLE knowledge_work(subject_kind TEXT,subject_id TEXT,reason TEXT,batch_id TEXT,status TEXT,input_revision TEXT);
+      CREATE TABLE knowledge_batches(id TEXT,run_id TEXT);
+      CREATE TABLE open_loop_ledger(loop_id TEXT,run_id TEXT);
+      INSERT INTO documents VALUES ('doc','initial','hash');
+      INSERT INTO cognition_runs VALUES
+        ('start','synthesis','completed','{"batchId":"old"}',NULL,'{"promptTokens":5}',1),
+        ('end','synthesis','completed','{"batchId":"old"}',NULL,'{"promptTokens":7}',2),
+        ('legacy','data','completed','{}','data:doc:former',NULL,3);
+      INSERT INTO knowledge_batches VALUES ('old','end');
+      INSERT INTO knowledge_work VALUES ('source','doc','change','old','completed','hash');
+      INSERT INTO open_loop_ledger VALUES ('legacy-loop','legacy');
+    `);
+    const charged = new Set<string>();
+    expect(settledChange(db, "doc", "initial")).toBe(true);
+    expect(takeSourceUsage(db, "doc", charged).promptTokens).toBe(12);
+    expect(settledChange(db, "doc", "final")).toBe(false);
+    // Reverting to the initial text after an intermediate edit restores
+    // its hash, but the new generation still needs its own completion.
+    db.exec(`
+      UPDATE documents SET content='intermediate',content_hash='intermediate-hash';
+      UPDATE documents SET content='initial',content_hash='hash';
+      INSERT INTO knowledge_source_revisions VALUES ('doc',2);
+    `);
+    expect(settledChange(db, "doc", "initial")).toBe(false);
+    db.exec(`
+      INSERT INTO cognition_runs VALUES
+        ('edit','synthesis','completed','{"batchId":"new"}',NULL,'{"promptTokens":11}',4),
+        ('retry','synthesis','pending','{"batchId":"new"}',NULL,NULL,5);
+      INSERT INTO knowledge_batches VALUES ('new','retry');
+      INSERT INTO knowledge_work VALUES ('source','doc','change','new','completed','hash:knowledge:2');
+      INSERT INTO open_loop_ledger VALUES ('edited-loop','edit');
+    `);
+    expect(settledChange(db, "doc", "initial")).toBe(false);
+    expect(sourceEvidence(db).ledgerRunIdsByLoopId.has("edited-loop")).toBe(false);
+    db.exec(`
+      UPDATE cognition_runs SET status='completed',usage_json='{"promptTokens":13}' WHERE id='retry';
+      INSERT INTO knowledge_work VALUES ('source','other','review','new','completed','elsewhere');
+    `);
+    expect(settledChange(db, "doc", "initial")).toBe(true);
+    const evidence = sourceEvidence(db);
+    expect(evidence.runIdsByDocId.get("former")).toEqual(["legacy"]);
+    expect(evidence.ledgerRunIdsByLoopId.get("legacy-loop")).toEqual(["legacy"]);
+    expect(evidence.ledgerRunIdsByLoopId.get("edited-loop")).toEqual(["edit"]);
+    expect(evidence.runIdsByDocId.get("other")?.sort()).toEqual(["edit", "retry"]);
+    expect(takeSourceUsage(db, "doc", charged).promptTokens).toBe(24);
+    expect(takeSourceUsage(db, "other", charged).promptTokens).toBe(0);
   } finally {
     db.close();
   }

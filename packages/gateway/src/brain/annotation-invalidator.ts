@@ -8,7 +8,7 @@
  * SURGICALLY against the new content, per evidence ATOM: an atom whose quote
  * broke is stamped broken, the annotation soft-invalidates only when NO live
  * atom remains (kept for audit), a survivor whose evidence[0] broke gets the
- * next atom promoted into its scalar mirror, and every survivor is re-stamped
+ * next atom promoted into its scalar mirror, and survivors without a current approval are re-stamped
  * `unverified` for the re-verification sweep to re-judge (see
  * `storage/annotations.ts#invalidateAnnotationsForDoc`). A document deletion
  * is handled by the deleting write itself (`source-deletion-review.ts`), not

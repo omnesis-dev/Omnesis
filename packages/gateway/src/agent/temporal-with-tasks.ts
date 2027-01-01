@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { ToolHandle } from "@omnesis/agent";
+import type { ToolContext, ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 
 interface TemporalWindow {
@@ -75,19 +75,38 @@ export function withTodaysTasks(
         if (result.kind !== "structured" || result.resultType !== "temporal.results") return result;
         if (args && typeof args === "object" && "cursor" in args && args.cursor) return result;
         const data = result.data as { window?: TemporalWindow };
-        if (!data.window) return result;
-        const list = await taskList.invoke({ view: "today" }, context).catch(() => null);
-        if (list?.kind !== "structured") return result;
-        const tasks = list.data as TaskListData;
-        if (!covers(data.window, tasks.today)) return result;
-        return {
-          ...result,
-          data: {
-            ...data,
-            now: localNow(now(), data.window.timeZone),
-            tasks: { view: "today", ...tasks },
-          },
+        const { window } = data;
+        if (!window) return result;
+        // The nested list can refresh or withdraw only its own overlay.
+        const publication: ToolContext["citationPublication"] = context.citationPublication && {};
+        const list = await taskList
+          .invoke({ view: "today" }, { ...context, citationPublication: publication })
+          .catch(() => null);
+        const attach = (read: ToolResult | null) => {
+          if (read?.kind !== "structured" || read.resultType !== "task.list") return result;
+          const tasks = read.data as TaskListData;
+          if (!covers(window, tasks.today)) return result;
+          return {
+            ...result,
+            data: {
+              ...data,
+              now: localNow(now(), window.timeZone),
+              tasks: { view: "today", ...tasks },
+            },
+          };
         };
+        const enriched = attach(list);
+        const checkTasks = publication?.check;
+        if (enriched !== result && context.citationPublication && checkTasks) {
+          const checkTemporal = context.citationPublication.check;
+          context.citationPublication.check = () => {
+            const replacement = checkTemporal?.();
+            if (replacement) return replacement;
+            const current = checkTasks();
+            return current && current !== list ? attach(current) : enriched;
+          };
+        }
+        return enriched;
       },
     };
   });

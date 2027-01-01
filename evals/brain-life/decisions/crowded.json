@@ -1,0 +1,4082 @@
+[
+  {
+    "id": "harbor-438",
+    "language": "en",
+    "ask": "Which box should I put on the order for the press we’re using on Rindle?",
+    "current": {
+      "page": "Rindle print run",
+      "title": "We can send the furniture today",
+      "text": "Pick one box for Saturday’s Rindle lockup. The red box has a stepped foot, the pearl box a flat foot. We can't swap after dispatch."
+    },
+    "past": [
+      {
+        "page": "Bookroom jobs",
+        "title": "Summer linocuts wrapped",
+        "days": 212,
+        "text": "The last of the summer class prints are dry. Put the leftover flat furniture by the sink for the kids' table press."
+      },
+      {
+        "page": "Type and chases",
+        "title": "Bench sketch, full-size presses",
+        "days": 176,
+        "text": "On the two full-size presses, Thimble takes only stepped furniture and Lark only flat. It's the permanent lip inside the chase."
+      },
+      {
+        "page": "Rindle print run",
+        "title": "Sort out the moon",
+        "days": 37,
+        "text": "Move that crescent away from the fold? New lino is at the studio already."
+      },
+      {
+        "page": "Bookroom jobs",
+        "title": "Binder clip on the red box",
+        "days": 81,
+        "text": "Two red boxes on the shelf by the guillotine have short leads and spacing strips for the poetry cards. Don't put ink in them."
+      },
+      {
+        "page": "Press calendar",
+        "title": "January, weekend slots locked",
+        "days": 46,
+        "text": "I've booked us Thimble for the entire Saturday Rindle run. The other full-size machine is reserved for a dealer demonstration."
+      },
+      {
+        "page": "Rindle print run",
+        "title": "At the folding bench",
+        "days": 134,
+        "text": "Pearl stock looked grey against the woodcuts. Straw wrap, plain band, sorted."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Order the red box.",
+    "reason": "Thimble is booked for Rindle and only accepts a stepped foot. That's the red box on this order."
+  },
+  {
+    "id": "harbor-789",
+    "language": "en",
+    "ask": "Can I pick the right launch for the Chalkfin count yet? I’d like to send the form back.",
+    "current": {
+      "page": "Chalkfin volunteers",
+      "title": "One space on each launch",
+      "text": "For the Saturday winter count choose either Pipit, working the reed edge, or Cinder, checking the outer floats. Book your assigned sector only."
+    },
+    "past": [
+      {
+        "page": "Fieldwork rota",
+        "title": "Observer slip, winter count",
+        "days": 39,
+        "text": "Your Chalkfin winter entry is confirmed for Saturday. We'll print your assigned letter when the cartographer finishes the new sheet."
+      },
+      {
+        "page": "Chalkfin volunteers",
+        "title": "Sketch for schools",
+        "days": 265,
+        "text": "Pupils counted nests from Cinder at the reed edge on the spring trip."
+      },
+      {
+        "page": "Waterproof bag",
+        "title": "Check the little zip",
+        "days": 151,
+        "text": "The H stamped on my binocular case marks the hinge side. Found that out after packing it backwards on the marsh weekend."
+      },
+      {
+        "page": "Counting patches",
+        "title": "Edition for winter weekends",
+        "days": 83,
+        "text": "Chalkfin’s winter sector key for both weekend days is H for outer floats, G for reed edge. Midweek wildlife surveys have a separate map."
+      },
+      {
+        "page": "Shore litter survey",
+        "title": "Saturday table, litter tally",
+        "days": 56,
+        "text": "I’ll take G for litter, as agreed with the rowing club. We’ll bring the picker sticks back in their crate after the shoreline tally."
+      },
+      {
+        "page": "Chalkfin volunteers",
+        "title": "Pipit and the spray cover",
+        "days": 60,
+        "text": "Pipit’s spray cover is back. Counters can write on deck again."
+      }
+    ],
+    "need": [],
+    "answer": "I can’t tell which launch to book yet.",
+    "reason": "The winter key links letters to sectors, but the booking slip gives no letter for me. I need my weekend assignment."
+  },
+  {
+    "id": "inland-21417",
+    "language": "pt",
+    "ask": "Na próxima partida da campanha Duna Oca, como devo entrar na ponte?",
+    "current": {
+      "page": "Noites de tabuleiro",
+      "title": "Duna Oca, partida da ponte",
+      "text": "Para cruzar a ponte na próxima partida de Duna Oca, quem fechou a etapa anterior com duas ou mais conchas entra de jangada. Os demais vão a pé."
+    },
+    "past": [
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Troca de peças",
+        "text": "A jangada de madeira voltou à caixa de Duna Oca. As conchas de barro foram trocadas pelas de papelão.",
+        "days": 193
+      },
+      {
+        "page": "Viagens desenhadas",
+        "title": "Caderno da maré",
+        "text": "Desenhei a ponte com duas conchas no canto para marcar onde a jangada encostou. Falta pintar o reflexo.",
+        "days": 52
+      },
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Campanha da ponte, regra da saída",
+        "text": "Ao fim de cada etapa de Duna Oca, cada três estrelas do total viram uma concha. Descarte a sobra. As conchas só vêm dessa troca e não se acumulam.",
+        "days": 90
+      },
+      {
+        "page": "Clube de jogos",
+        "title": "Rascunho de Duna Oca",
+        "text": "No protótipo, cada dupla de estrelas dava uma concha. Essa conta saiu antes da campanha.",
+        "days": 258
+      },
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Placar da etapa que acabou",
+        "text": "Duna Oca, fim da etapa antes da ponte. O meu total conferido foi de sete estrelas. Anotei as três de outra mesa a lápis no verso.",
+        "days": 40
+      },
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Peças viajantes",
+        "text": "Na versão de bolso a ponte fica de fora. Combinei de emprestar os barcos para a oficina de miniaturas.",
+        "days": 115
+      }
+    ],
+    "need": [2, 4],
+    "answer": "De jangada.",
+    "reason": "As sete estrelas renderam duas conchas inteiras na troca de três por uma. É o mínimo para a jangada nesta partida."
+  },
+  {
+    "id": "inland-82382",
+    "language": "en",
+    "ask": "Which slide letter should I load for the Snowcap Raven bow tonight?",
+    "current": {
+      "page": "Paper theatre",
+      "title": "Bow slides on the tour laptop",
+      "text": "Tonight's Snowcap Raven bow uses the touring finale. The slide bank is ready. Rain shadow is slide D, open sky is slide H."
+    },
+    "past": [
+      {
+        "page": "Stage cues",
+        "title": "Touring finale, approved cue card",
+        "text": "Watch the tail of the last bird to leave the frame in the touring finale. A fork means rain shadow for the bow. A fan means open sky.",
+        "days": 124
+      },
+      {
+        "page": "Paper theatre",
+        "title": "Old stage notes",
+        "text": "Our studio Raven left with a fan tail and bowed under painted stars. The studio cut won't travel.",
+        "days": 64
+      },
+      {
+        "page": "Tour packing",
+        "title": "Box of birds",
+        "text": "Both tail types survived the train. Tucked a thin piece of felt between the hinges for the second leg.",
+        "days": 85
+      },
+      {
+        "page": "Paper theatre",
+        "title": "Winter tour running order",
+        "text": "Locked the Snowcap Raven tour through March. The last bird out in the finale is the fork-tailed one. The fan leaves just before it.",
+        "days": 31
+      },
+      {
+        "page": "Sound effects",
+        "title": "Rain at the bow",
+        "text": "Let the rain stick run through the bow in the toy boat scene. Take the room microphone down after the paper curtain closes.",
+        "days": 165
+      },
+      {
+        "page": "Paper theatre",
+        "title": "Projection desk",
+        "text": "D and H both look good on the tour cloth, even with the side light on. Spare remote in the small zip pocket.",
+        "days": 47
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Load slide D.",
+    "reason": "The fork-tailed bird exits last on this tour. The cue card calls for rain shadow in that case, now on D."
+  },
+  {
+    "id": "inland-83647",
+    "language": "en",
+    "ask": "What's the latest Mothwick rehearsal slot I can take today and still respect the handover agreement?",
+    "current": {
+      "page": "Caption desk",
+      "title": "Mothwick rehearsal openings",
+      "text": "Two gaps opened up for today's Mothwick caption rehearsal, starting at 13.35 or 13.55, both lasting twenty minutes."
+    },
+    "past": [
+      {
+        "page": "Caption desk",
+        "title": "Backup list",
+        "text": "The relief typist covers Thursday mornings through the winter. I've kept the two dictionaries on separate stands by the west desk.",
+        "days": 115
+      },
+      {
+        "page": "Mothwick radio",
+        "title": "Autumn handover",
+        "text": "The old Wednesday handover was at noon, with a quarter hour to reset the mix. Autumn rota ends with the last October broadcast.",
+        "days": 199
+      },
+      {
+        "page": "Caption desk",
+        "title": "Winter rota signed off",
+        "text": "My live handover at Mothwick is every Wednesday at 14.15 sharp through February, in the same room we use for caption rehearsal.",
+        "days": 44
+      },
+      {
+        "page": "Work calendar",
+        "title": "Contrast demo",
+        "text": "The screen contrast demo moves to Thursday at ten. Its extra half hour for the lighting team only applies to the in-person show.",
+        "days": 53
+      },
+      {
+        "page": "Mothwick radio",
+        "title": "Cart repair",
+        "text": "A wheel came off the old transcript cart. It fits under the counter again since the repair, so there's no need to use the lift.",
+        "days": 75
+      },
+      {
+        "page": "Caption desk",
+        "title": "Wednesday reset terms",
+        "text": "The Mothwick winter agreement requires 15 clear minutes from rehearsal end to the start of my Wednesday handover. No shortcuts.",
+        "days": 61
+      }
+    ],
+    "need": [2, 5],
+    "answer": "13.35.",
+    "reason": "The handover starts at 14.15 with a mandatory 15-minute gap. A twenty-minute rehearsal must end by 14.00. Only 13.35 fits."
+  },
+  {
+    "id": "inland-21619",
+    "language": "it",
+    "ask": "Per la pedalata delle Tre Aie, qual è il carrellino più piccolo che mi basta per la consegna?",
+    "current": {
+      "page": "Tre Aie",
+      "title": "Carrellini da agganciare alla bici",
+      "text": "Per la consegna alle Tre Aie si sceglie solo in base al peso complessivo. Restano i carrellini da 3, 5 e 8 chili. Il volume basta in tutti."
+    },
+    "past": [
+      {
+        "page": "Stampe su legno",
+        "title": "Sulla bilancia",
+        "text": "Ogni tavoletta finita delle Tre Aie pesa 620 grammi, imballo incluso. L'unica cassetta da caricare insieme alle tavolette pesa altri 400 grammi.",
+        "days": 59
+      },
+      {
+        "page": "Tre Aie",
+        "title": "Promemoria per le prove",
+        "text": "Al giro di prova con le tavolette vuote ce la siamo cavata col carrello da tre chili. Bello anche sullo sterrato.",
+        "days": 152
+      },
+      {
+        "page": "Ciclofficina",
+        "title": "Un gancio in meno",
+        "text": "Il rimorchio grande ora ha lo stesso attacco degli altri. Ho portato in officina il gancio vecchio.",
+        "days": 62
+      },
+      {
+        "page": "Picnic del fosso",
+        "title": "Spesa condivisa",
+        "text": "Otto piatti e una cassetta di mele per chi arriva alla fine del sentiero. Mi occupo io dei tovaglioli.",
+        "days": 293
+      },
+      {
+        "page": "Stampe su legno",
+        "title": "Seconda mano",
+        "text": "Le tavolette appese alla finestra sono campioni da mostrare in bottega. Non vanno consegnate.",
+        "days": 113
+      },
+      {
+        "page": "Tre Aie",
+        "title": "Ripartizione definitiva",
+        "text": "Alla pedalata delle Tre Aie porterò sei tavolette finite, tutte nella loro cassetta. Il resto del materiale viaggia sul furgone.",
+        "days": 37
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Quello da 5 chili.",
+    "reason": "Sei tavolette da 620 g e 400 g di cassetta fanno 4.120 g. Tre chili non bastano e cinque sì."
+  },
+  {
+    "id": "inland-37294",
+    "language": "ja",
+    "ask": "分室でもらった「水玉の森」の案内を掲示するなら、どの棚の横に貼ればいいかな？",
+    "current": {
+      "page": "分室の掲示板",
+      "title": "掲示場所の変更",
+      "text": "分室の掲示板が二つに分かれた。参加に予約が必要な催しの案内は地図の棚の横に、当日自由に入れる催しの案内は絵本の棚の横に貼る。"
+    },
+    "past": [
+      {
+        "page": "分室当番",
+        "title": "案内の枚数",
+        "text": "分室に置く案内は一つの催しにつき十枚まで。掲示用は別に一枚もらえるので、押しピンも一緒に箱に入れておくといい。",
+        "days": 94
+      },
+      {
+        "page": "読み聞かせ",
+        "title": "去年の森の会",
+        "text": "昨年の「水玉の森」は当日参加できた。絵本の読み聞かせのあとで、葉っぱの形に紙を切って窓に貼ったのを覚えている。",
+        "days": 231
+      },
+      {
+        "page": "分室当番",
+        "title": "机の配置",
+        "text": "地図の棚の横にあった長机を奥に移した。掲示板の前に人が立っても、本を選ぶ人が通れるだけの幅が取れそうだ。床の印も付け直した。",
+        "days": 32
+      },
+      {
+        "page": "森の工作",
+        "title": "木の実の箱",
+        "text": "水玉模様の紙を貼った箱に木の実を分けて入れた。予備の箱があと三つあるので、次の工作会で見本に使おうと思う。ふたは乾かしている。",
+        "days": 81
+      },
+      {
+        "page": "分室の掲示板",
+        "title": "古い申し合わせ",
+        "text": "今のところ催しの案内は絵本の棚の横にまとめる。新しい掲示板が届いたら、案内の種類で場所を分ける予定。場所はそのとき決める。",
+        "days": 124
+      },
+      {
+        "page": "読み聞かせ",
+        "title": "主催者からの返事",
+        "text": "分室で受け取った次回の「水玉の森」の案内について、主催者から返事が来た。今回は全員が事前に予約する必要があり、当日の受付はしない。",
+        "days": 48
+      }
+    ],
+    "need": [5],
+    "answer": "地図の棚の横に貼る。",
+    "reason": "次回は全員が予約する必要がある。新しい掲示場所は予約制の催しなら地図の棚の横。"
+  },
+  {
+    "id": "harbor-448",
+    "language": "de",
+    "ask": "Welches Paket reicht für unseren Schattengarten am Mitmachtag? Ich will genau die bestellte Menge.",
+    "current": {
+      "page": "Mitmachtag",
+      "title": "Materialtisch für den Schattengarten",
+      "text": "Wolke enthält 18 zugeschnittene Schirme, Kiesel enthält 24. Die Päckchen bleiben zu. Pro Station bitte nur ein Paket mitnehmen."
+    },
+    "past": [
+      {
+        "page": "Schattengarten",
+        "title": "Probelauf in der Bibliothek",
+        "days": 197,
+        "text": "Mit zwölf Kindern haben wir 18 Schirme verbraucht. Beim nächsten Versuch nehmen wir stärkeres Papier für die hohen Stiele."
+      },
+      {
+        "page": "Bestellbuch",
+        "title": "Endstand für unsere Station",
+        "days": 134,
+        "text": "Für den Schattengarten am Mitmachtag sind jetzt 24 Holzstäbe bestellt. Die Zahl der Schirme steht nur auf dem abgetrennten Bestellabschnitt."
+      },
+      {
+        "page": "Mitmachtag",
+        "title": "Übersicht vor dem Druck",
+        "days": 83,
+        "text": "Die Überschrift Schattengarten muss im Heft eine Zeile tiefer. Auf dem Foto sieht man sonst die Spitze der großen Sonnenuhr nicht."
+      },
+      {
+        "page": "Mitmachtag",
+        "title": "Aufbau am Morgen",
+        "days": 98,
+        "text": "Langer Tisch und Fensterbank für uns, zwei kleine Lampen nebenan."
+      },
+      {
+        "page": "Materiallager",
+        "title": "Schirme vom Mai",
+        "days": 220,
+        "text": "Im Lager stehen noch zwei Kartons mit Papierschirmen vom Frühlingsmarkt. Die sind alle schon bemalt und für die Bühne reserviert."
+      },
+      {
+        "page": "Schattengarten",
+        "title": "Standfüße getestet",
+        "days": 36,
+        "text": "Mehrere Schirme an einem Stab gehen genauso gut wie ein Schirm an zwei Stäben. Die schweren Füße halten beides aus."
+      }
+    ],
+    "need": [],
+    "answer": "Das Paket ist aus den Unterlagen nicht zu bestimmen.",
+    "reason": "Die 24 sind Holzstäbe. Stäbe und Schirme lassen sich unterschiedlich kombinieren, und die bestellte Zahl der Schirme fehlt."
+  },
+  {
+    "id": "harbor-694",
+    "language": "de",
+    "ask": "Welche Einlage muss ich für die Klangkiste vom Funkenhof mitnehmen?",
+    "current": {
+      "page": "Funkenhof",
+      "title": "Abholung der Klangkiste heute",
+      "text": "Zur Ausleihe gibt es zwei Einlagen. Die schmale Mulde passt nur zur kurzen Wanne, die breite Mulde nur zur langen. Bitte eine auswählen."
+    },
+    "past": [
+      {
+        "page": "Materialraum",
+        "title": "Nach dem Umbau",
+        "days": 91,
+        "text": "Die Klangkiste vom Funkenhof trägt jetzt das Schild Möwe. Die frühere Beschriftung ist abgezogen und alle Einträge im Verleih sind geändert."
+      },
+      {
+        "page": "Hörspieltag",
+        "title": "Geräusche im Treppenhaus",
+        "days": 205,
+        "text": "Eine Handvoll trockener Erbsen klingt in der langen Wanne wie ein Regenschauer. Den Versuch im Treppenhaus wollen wir wiederholen."
+      },
+      {
+        "page": "Funkenhof",
+        "title": "Aus dem Übergabebuch",
+        "days": 63,
+        "text": "Der Bügel der Klangkiste wackelt ein bisschen. Bei der nächsten Rückgabe bitte auf den Tisch legen, damit wir die Schrauben prüfen können."
+      },
+      {
+        "page": "Ausleihe für Schulen",
+        "title": "Zwei Einlagen für den Schrank",
+        "days": 128,
+        "text": "Die breite Einlage im Bastelschrank ist links eingerissen. Legt die Scheren flach hinein, bis jemand die neue gebracht hat."
+      },
+      {
+        "page": "Fahrt zum Hof",
+        "title": "Transport im Januar",
+        "days": 34,
+        "text": "Abholung nach dem Frühstück. Ins Lastenrad passen beide Wannengrößen."
+      },
+      {
+        "page": "Schilder am Verleih",
+        "title": "Leseschlüssel ab Herbst",
+        "days": 140,
+        "text": "Im Funkenhof gilt nach dem Umbau für alle Leihkisten dasselbe System. Möwe heißt kurze Wanne, Robbe heißt lange Wanne."
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Nimm die Einlage mit der schmalen Mulde.",
+    "reason": "Die Klangkiste hat das Schild Möwe. Das bedeutet kurze Wanne und dazu passt nur die schmale Mulde."
+  },
+  {
+    "id": "harbor-458",
+    "language": "es",
+    "ask": "Para colgar las estampas de Lumbre Hueca, ¿qué pared aprovecha mejor el espacio según la pauta que dejamos?",
+    "current": {
+      "page": "Lumbre Hueca",
+      "title": "Medidas útiles tras poner los focos",
+      "text": "Quedan dos paredes para la fila de estampas. En la del patio hay 210 cm libres de punta a punta y en la del arco, 156 cm."
+    },
+    "past": [
+      {
+        "page": "Taller de marcos",
+        "title": "La madera que sobró",
+        "days": 148,
+        "text": "He guardado dos listones de 40 cm para la próxima muestra de miniaturas. Los dejé en la caja de retales debajo de la prensa."
+      },
+      {
+        "page": "Lumbre Hueca",
+        "title": "Acuerdo de montaje de la serie",
+        "days": 149,
+        "text": "Cada estampa enmarcada ocupa 30 cm de ancho. Van juntas en una fila, sin huecos. Usamos la pared más corta en que quepa la serie completa."
+      },
+      {
+        "page": "Galería baja",
+        "title": "Prueba con luz natural",
+        "days": 91,
+        "text": "Desde la pared del arco se ve la entrada. En la del patio las sombras de la tarde se alargan más, pero nos sirven las dos."
+      },
+      {
+        "page": "Lumbre Hueca",
+        "title": "Boceto para la invitación",
+        "days": 152,
+        "text": "Los seis dibujos de la invitación los hizo el grupo de danza. Aún no habíamos escogido las estampas de la serie que irá en la sala."
+      },
+      {
+        "page": "Entrega de obra",
+        "title": "Recuento final de Lumbre Hueca",
+        "days": 53,
+        "text": "Al final la serie para la sala consta de seis estampas enmarcadas. Me llevo las pruebas de color al taller para no mezclarlas con las piezas."
+      },
+      {
+        "page": "Rincón de lectura",
+        "title": "Otra pared junto al patio",
+        "days": 39,
+        "text": "Las láminas del club se quedan en la biblioteca, en la pared del patio."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "La pared del patio.",
+    "reason": "La serie de seis ocupa 180 cm. El arco tiene solo 156 cm y la pared del patio ofrece 210 cm."
+  },
+  {
+    "id": "inland-51031",
+    "language": "it",
+    "ask": "A quale banco mando le federe del progetto Ortica Lenta per il bagno d'indaco?",
+    "current": {
+      "page": "Tintoria comune",
+      "title": "Due banchi per il bagno di oggi",
+      "text": "Oggi per l'indaco il banco sotto il lucernario prende solo lino già lavato. Quello vicino alla scala prende soltanto lino ancora da lavare."
+    },
+    "past": [
+      {
+        "page": "Ortica Lenta",
+        "title": "Ricamo del bordo",
+        "text": "Sulle federe un giro di punti lunghi, blu su blu. Per i grembiuli del corso invece uso il filo grigio.",
+        "days": 87
+      },
+      {
+        "page": "Tessuti in comune",
+        "title": "Registro dei rotoli di lino",
+        "text": "Ho lavato per intero il rotolo Sigillo prima di riporlo. Del rotolo Giunco resta da lavare tutto, anche il pezzo corto.",
+        "days": 145
+      },
+      {
+        "page": "Tintoria comune",
+        "title": "Una foto per il quaderno",
+        "text": "Il banco sotto il lucernario è venuto bene in foto. Ritagliare l'angolo con il secchio rotto prima di stampare.",
+        "days": 71
+      },
+      {
+        "page": "Ortica Lenta",
+        "title": "Spese di prova",
+        "text": "Il primo preventivo era per lino Giunco. Aspetto il taglio in laboratorio prima di dividere la spesa.",
+        "days": 180
+      },
+      {
+        "page": "Taglio e cucito",
+        "title": "Ritagli con la cimosa",
+        "text": "Federe Ortica Lenta tutte dal rotolo Sigillo, grembiuli dal Giunco. Nessun lavaggio in più rispetto al registro dei rotoli.",
+        "days": 51
+      },
+      {
+        "page": "Ortica Lenta",
+        "title": "Cambio di programma",
+        "text": "I grembiuli saltano il bagno d'indaco stavolta. Porto in tintoria soltanto le federe nella sporta rigata.",
+        "days": 32
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Al banco sotto il lucernario.",
+    "reason": "Le federe vengono dal rotolo Sigillo. Il registro lo dà già lavato, come richiede il banco sotto il lucernario."
+  },
+  {
+    "id": "inland-18345",
+    "language": "pt",
+    "ask": "Qual dos modos da oficina seleciono para enviar a faixa dos azulejos Maré de Bolso?",
+    "current": {
+      "page": "Maré de Bolso",
+      "title": "Opções da oficina para a faixa",
+      "text": "A oficina recebe a faixa nos modos Folha, com fundo branco opaco, ou Vidro, com fundo transparente. As proporções e as cores são iguais."
+    },
+    "past": [
+      {
+        "page": "Desenho modular",
+        "title": "Amostras de esmalte",
+        "text": "O branco das amostras de azulejo ficou meio azulado. Vou repetir a foto com luz de janela.",
+        "days": 162
+      },
+      {
+        "page": "Oficina do cais",
+        "title": "Primeira prova da Maré de Bolso",
+        "text": "A prova em papel tinha o fundo transparente no arquivo para facilitar a montagem. A versão para a parede ainda não estava fechada.",
+        "days": 288
+      },
+      {
+        "page": "Janelas da sala",
+        "title": "Filme removível",
+        "text": "O vidro junto à mesa ganha uma faixa opaca na altura dos olhos. O resto fica livre para as plantas.",
+        "days": 62
+      },
+      {
+        "page": "Maré de Bolso",
+        "title": "Ajuste do recorte",
+        "text": "A faixa final de azulejos perdeu uma fileira inteira na ponta. Guardei um recorte para colar no caderno.",
+        "days": 105
+      },
+      {
+        "page": "Painel da escada",
+        "title": "Entrega final de la cenefa",
+        "text": "Para la cenefa de azulejos Maré de Bolso ya aprobada, envíame el fondo blanco opaco. La versión transparente era solo para la maqueta.",
+        "days": 38
+      },
+      {
+        "page": "Estampa de tecido",
+        "title": "Prova de cor da sacola",
+        "text": "A cópia do painel na sacola vai com fundo da cor do tecido. Evitar o branco nas costuras.",
+        "days": 44
+      }
+    ],
+    "need": [4],
+    "answer": "No modo Folha.",
+    "reason": "A entrega final exige fundo branco opaco para a faixa de azulejos. Folha é o modo que preserva esse fundo."
+  },
+  {
+    "id": "harbor-126",
+    "language": "fr",
+    "ask": "Je dois prendre quelle clé au comptoir pour la Permanence Galoche de dimanche ?",
+    "current": {
+      "page": "Permanence Galoche",
+      "title": "Clés disponibles pour le 17 janvier",
+      "text": "Le comptoir n’ouvrira que dix minutes dimanche. La clé Opale ouvre l’atelier des petits, la clé Suie ouvre la salle de réparation adulte."
+    },
+    "past": [
+      {
+        "page": "Permanence Galoche",
+        "title": "Fermeture après le goûter",
+        "days": 284,
+        "text": "À la dernière permanence du printemps, on a retrouvé trois tabliers et une botte sous la table des petits. Tout est aux objets trouvés."
+      },
+      {
+        "page": "Planning des bénévoles",
+        "title": "Rectificatif pour dimanche 17",
+        "days": 40,
+        "text": "Galoche, 17 janvier. Changement validé pour la démonstration du matin, tu remplaces la personne au tableau. Ton affectation de permanence est inchangée."
+      },
+      {
+        "page": "Trousseau du local",
+        "title": "Porte latérale",
+        "days": 101,
+        "text": "Pour la clé Suie, soulève la poignée avant de tourner. Aucun déclic."
+      },
+      {
+        "page": "Équipe du dimanche",
+        "title": "Galoche, mode d’emploi d’hiver",
+        "days": 74,
+        "text": "Les dimanches de janvier, le poste renfort assure seul la permanence adulte. Le poste accueil s’occupe exclusivement de l’atelier des petits."
+      },
+      {
+        "page": "Galoche à l’école",
+        "title": "Démonstration du 17 janvier",
+        "days": 49,
+        "text": "Le tableau est prêt. La démo du matin se fera chez les petits, comme d'habitude. L'équipe de l'école nous ouvrira la salle."
+      },
+      {
+        "page": "Planning des bénévoles",
+        "title": "Demandes pour l’hiver",
+        "days": 99,
+        "text": "J'ai proposé aussi bien le renfort que l'accueil pour les permanences du 17. Les deux horaires me laissent le temps de rentrer à pied."
+      }
+    ],
+    "need": [],
+    "answer": "Impossible de dire quelle clé prendre pour la permanence.",
+    "reason": "Ton remplacement concerne la démo, qui a sa propre ouverture. On ignore quel poste de permanence t’a été attribué."
+  },
+  {
+    "id": "harbor-157",
+    "language": "en",
+    "ask": "How do I reply to this morning’s Saltfern message about our last song?",
+    "current": {
+      "page": "Saltfern choir",
+      "title": "Last track, two exports",
+      "text": "Two mixes of Tallow Rain are waiting. Take P cuts to silence before the soloist breathes out. Take J keeps the breath. Reply with one letter."
+    },
+    "past": [
+      {
+        "page": "Shell hall practice",
+        "title": "Cut the quiet bits?",
+        "days": 274,
+        "text": "Singers had trouble finding the entrance in our scratch demo of Meadowloop. Trim the breath at the start next rehearsal."
+      },
+      {
+        "page": "Saltfern choir",
+        "title": "Where the credits go",
+        "days": 108,
+        "text": "Jacket order sent. Tallow Rain closes the record. We promised one line per singer, even for the group that only did the hum."
+      },
+      {
+        "page": "Listening log",
+        "title": "Endings for the Saltfern master",
+        "days": 109,
+        "text": "My final call for Tallow Rain on the Saltfern record is to leave the soloist’s exhale in. It sounds like someone coming home."
+      },
+      {
+        "page": "Music folders",
+        "title": "Mix J under the old name",
+        "days": 153,
+        "text": "Drive J is just room tone from the hall. None of our Saltfern music on it."
+      },
+      {
+        "page": "Saltfern choir",
+        "title": "Cover image from the footbridge",
+        "days": 35,
+        "text": "The photographer can make a square crop if we want the tower dead centre. Speak up by Friday if you prefer the wider one."
+      },
+      {
+        "page": "Radio cut",
+        "title": "Tallow Rain excerpt cleared",
+        "days": 95,
+        "text": "For the local radio trailer only, that twenty-second bit of Tallow Rain has to fade out under the voice. No isolated vocals."
+      }
+    ],
+    "need": [2],
+    "answer": "Reply J.",
+    "reason": "My master note calls for the audible exhale on Tallow Rain. Today's J keeps it."
+  },
+  {
+    "id": "harbor-652",
+    "language": "en",
+    "ask": "How do I reply to this morning’s Saltfern message about our last song?",
+    "current": {
+      "page": "Saltfern choir",
+      "title": "Last track, two exports",
+      "text": "Two mixes of Tallow Rain are waiting. Take P cuts to silence before the soloist breathes out. Take J keeps the breath. Reply with one letter."
+    },
+    "past": [
+      {
+        "page": "Shell hall practice",
+        "title": "Cut the quiet bits?",
+        "days": 274,
+        "text": "Singers had trouble finding the entrance in our scratch demo of Meadowloop. Trim the breath at the start next rehearsal."
+      },
+      {
+        "page": "Saltfern choir",
+        "title": "Where the credits go",
+        "days": 108,
+        "text": "Jacket order sent. Tallow Rain closes the record. We promised one line per singer, even for the group that only did the hum."
+      },
+      {
+        "page": "Listening log",
+        "title": "Endings for the Saltfern master",
+        "days": 109,
+        "text": "For the Saltfern record I want Tallow Rain to end cleanly before the soloist’s exhale. The song holds its shape better that way."
+      },
+      {
+        "page": "Music folders",
+        "title": "Mix J under the old name",
+        "days": 153,
+        "text": "Drive J is just room tone from the hall. None of our Saltfern music on it."
+      },
+      {
+        "page": "Saltfern choir",
+        "title": "Cover image from the footbridge",
+        "days": 35,
+        "text": "The photographer can make a square crop if we want the tower dead centre. Speak up by Friday if you prefer the wider one."
+      },
+      {
+        "page": "Radio cut",
+        "title": "Tallow Rain excerpt cleared",
+        "days": 95,
+        "text": "For the local radio trailer only, that twenty-second bit of Tallow Rain has to fade out under the voice. No isolated vocals."
+      }
+    ],
+    "need": [2],
+    "answer": "Send P.",
+    "reason": "I settled on a clean ending before the exhale for this recording. P is the cut that does that."
+  },
+  {
+    "id": "inland-57191",
+    "language": "it",
+    "ask": "Che scena imposto sulla lampada Goccia per quando rileggo le bozze in soggiorno?",
+    "current": {
+      "page": "Luci di casa",
+      "title": "Ripristino della Goccia",
+      "text": "Dopo il ripristino della Goccia, la scena Sera accende soltanto il braccio corto, Nicchia il lungo e Festa entrambi. Stessa intensità."
+    },
+    "past": [
+      {
+        "page": "Luci di casa",
+        "title": "Foto del montaggio",
+        "text": "Ho segnato con un punto la base del braccio lungo. La lampada è quella vecchia, fotografata prima del trasloco.",
+        "days": 241
+      },
+      {
+        "page": "Letture in cortile",
+        "title": "Festa di fine corso",
+        "text": "Accendere tutte le luci in cortile prima della lettura. In fondo alle bozze manca ancora un ringraziamento.",
+        "days": 169
+      },
+      {
+        "page": "Correzioni",
+        "title": "Tavolo della sala prove",
+        "text": "Per le bozze in sala prove mi servono due lampade. Una sola lascia in ombra il margine interno.",
+        "days": 92
+      },
+      {
+        "page": "Luci di casa",
+        "title": "Riflessi sulle pagine",
+        "text": "In soggiorno per correggere le bozze tengo acceso solo il braccio corto della Goccia. Così la pagina resta libera dai riflessi.",
+        "days": 50
+      },
+      {
+        "page": "Luci di casa",
+        "title": "Comandi precedenti",
+        "text": "Prima di cambiare centralina bastava premere Festa per avere solo la luce lunga. Da rifare le etichette.",
+        "days": 272
+      },
+      {
+        "page": "Rilegatura",
+        "title": "Bozze bucate",
+        "text": "Conservare le bozze forate per la prova di cucitura a mano. Delle altre mi servono solo le pagine a colori.",
+        "days": 34
+      }
+    ],
+    "need": [3],
+    "answer": "Imposta Sera.",
+    "reason": "Per evitare i riflessi voglio solo il braccio corto. Sera lo accende da solo nella nuova configurazione."
+  },
+  {
+    "id": "inland-55648",
+    "language": "en",
+    "ask": "I can only take one of the swaps for the dwarf bay on Gossamer. Which offer fits the shape I decided on?",
+    "current": {
+      "page": "Roof garden",
+      "title": "Gossamer bench swap sheet",
+      "text": "Swap offers for my dwarf bay. Wren brings a squat bowl, Loam brings a tall cylinder, Fern brings a square trough. Same volume, all drain."
+    },
+    "past": [
+      {
+        "page": "Roof garden",
+        "title": "Pot profile in the margins",
+        "text": "I've settled on a low, rounded bowl for the dwarf bay on the Gossamer bench. Keep the tall cylinder for the winter savory.",
+        "days": 36
+      },
+      {
+        "page": "Roof garden",
+        "title": "Gossamer chalk layout",
+        "text": "A square trough would line up neatly with the rain tray. First sketch only, before the wind screen and the new shelf went in.",
+        "days": 90
+      },
+      {
+        "page": "Plant drawing",
+        "title": "How the leaves bend",
+        "text": "Charcoal notes on the dwarf bay in a deep jug. Next session I'll draw through tracing paper and turn the page halfway.",
+        "days": 202
+      },
+      {
+        "page": "Exchange table",
+        "title": "What went home with me",
+        "text": "The tall sample from the summer pot swap went back after the rim chipped. I brought a watering rose home instead.",
+        "days": 55
+      },
+      {
+        "page": "Roof garden",
+        "title": "Winter box",
+        "text": "The square herb planter on Threadbare bench belongs to the sewing room. The spare feet in the tin fit it and the red trough.",
+        "days": 149
+      },
+      {
+        "page": "Kitchen notebook",
+        "title": "Leaf labels",
+        "text": "Dry the big bay leaves in the cloth bag. Those on the windowsill came from the walk, not from our little tree on the roof.",
+        "days": 70
+      }
+    ],
+    "need": [0],
+    "answer": "Take Wren's offer.",
+    "reason": "The settled profile is low and rounded. Wren is offering the squat bowl."
+  },
+  {
+    "id": "harbor-569",
+    "language": "fr",
+    "ask": "On peut trancher pour la livraison des étagères Plisole, côté cour ou côté rue ?",
+    "current": {
+      "page": "Mobilier de l’atelier",
+      "title": "Deux accès pour les étagères Plisole",
+      "text": "Passage libre annoncé pour les colis emballés, 76 cm côté cour et 89 cm côté rue. Impossible de déballer ou de pencher le colis avant l’entrée."
+    },
+    "past": [
+      {
+        "page": "L’atelier",
+        "title": "Relevé avant les travaux",
+        "days": 184,
+        "text": "On pouvait autrefois ouvrir les deux battants côté cour. La jardinière a été scellée à l'automne et le battant gauche ne bouge plus."
+      },
+      {
+        "page": "Plisole",
+        "title": "Ce que j’ai commandé",
+        "days": 90,
+        "text": "J'ai choisi le modèle haut à cinq tablettes. Plisole livre l'ensemble en un seul colis vertical, avec les tablettes déjà en place."
+      },
+      {
+        "page": "Croquis du coin lecture",
+        "title": "Recul du premier fauteuil",
+        "days": 64,
+        "text": "À 94 cm du mur, le dossier du fauteuil gêne encore l’ouverture du placard."
+      },
+      {
+        "page": "Réception des meubles",
+        "title": "Voir avec le voisin",
+        "days": 31,
+        "text": "Les deux accès seront ouverts pendant toute la livraison. La rue est calme à cette heure, mais il faudra ranger les vélos après."
+      },
+      {
+        "page": "Dimensions confirmées",
+        "title": "Réponse du fabricant",
+        "days": 55,
+        "text": "Sur votre commande Plisole, la tablette du haut fait 73 cm de large. Le passage nécessaire dépend des renforts choisis à l'expédition."
+      },
+      {
+        "page": "Dépôt du théâtre",
+        "title": "Étagères prêtées au décorateur",
+        "days": 157,
+        "text": "Le colis des deux petites Plisole destinées à la scène passait en biais par la cour. Les accessoires tenaient dans un carton à part."
+      }
+    ],
+    "need": [],
+    "answer": "On ne peut pas encore déterminer l’accès qui convient.",
+    "reason": "Il manque la largeur minimale de passage du colis renforcé. Les 73 cm de la tablette ne permettent pas de savoir si la cour suffit, ni même si la rue convient."
+  },
+  {
+    "id": "harbor-745",
+    "language": "en",
+    "ask": "Where should I take the tin of tokens after the Longstep stall closes?",
+    "current": {
+      "page": "Longstep winter fair",
+      "title": "Handover points for tonight",
+      "text": "Today’s returns go by pitch. Indoor sellers use the marble stair and courtyard sellers the yellow cart. That includes tins of meal tokens."
+    },
+    "past": [
+      {
+        "page": "Stalls and pitches",
+        "title": "How to read the January plan",
+        "days": 78,
+        "text": "On the Longstep winter plan the fan marks the courtyard, the bow marks the indoor floor. Both are on the same strip of printed paper."
+      },
+      {
+        "page": "Catering",
+        "title": "Odds and ends after the fair",
+        "days": 260,
+        "text": "Last April at Longstep I took the token tins to a yellow trolley by the school."
+      },
+      {
+        "page": "Longstep winter fair",
+        "title": "Spare change",
+        "days": 87,
+        "text": "No cash on the stand this year. The blue tin is for collecting meal tokens and the white one keeps the tablecloth clips together."
+      },
+      {
+        "page": "Wardrobe repairs",
+        "title": "Grey satin bow",
+        "days": 40,
+        "text": "My bow came loose while we were fitting the fair costume. A few tight stitches through the lining should hold it for the evening."
+      },
+      {
+        "page": "Market errands",
+        "title": "Cupcake samples",
+        "days": 51,
+        "text": "I'm bringing those sample trays for a friend on the indoor floor. I'll leave the trays at her stand before I go and open mine."
+      },
+      {
+        "page": "January vendors",
+        "title": "My final pitch receipt",
+        "days": 33,
+        "text": "Longstep, 13 January. One pitch in your name, marked with a fan. Your neighbour has asked for a second chair, which is fine."
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Take them to the yellow cart.",
+    "reason": "My pitch has the fan. It denotes courtyard on the winter plan, and courtyard returns go to the cart."
+  },
+  {
+    "id": "harbor-313",
+    "language": "en",
+    "ask": "Which tile goes on my Mallowpath walking map, going by how I wanted to show closed sections?",
+    "current": {
+      "page": "Mallowpath walks",
+      "title": "Map editor, preview of access tiles",
+      "text": "New in the closure layer. Honey shows an unbroken line in amber. Ash shows little gaps across a grey line. Only one tile can be active."
+    },
+    "past": [
+      {
+        "page": "Picnic trail",
+        "title": "New signs beside the old oaks",
+        "days": 239,
+        "text": "The estate's own boards use amber paint for trail numbers and grey for distances. They had three spare stencils at the office."
+      },
+      {
+        "page": "Mallowpath walks",
+        "title": "Issue with the path along the cut",
+        "days": 88,
+        "text": "Someone put the closure pin on the far side of the canal. I've moved it to the little bridge from which we took the photograph."
+      },
+      {
+        "page": "My Mallowpath map",
+        "title": "Readability on a dull screen",
+        "days": 133,
+        "text": "I've been comparing two ways of showing blocked paths on my walking map. I want to decide once I've tried both on a real walk."
+      },
+      {
+        "page": "Mallowpath walks",
+        "title": "Printing the charity ride sheet",
+        "days": 182,
+        "text": "I marked road closures with a solid stroke on the charity cycling handout. The organisers needed it to survive rough photocopying."
+      },
+      {
+        "page": "Reading list",
+        "title": "A field guide by the stile",
+        "days": 52,
+        "text": "Ash or hazel in winter? The field guide by the stile has good bud sketches."
+      },
+      {
+        "page": "Map editor notes",
+        "title": "Tiny chevrons",
+        "days": 38,
+        "text": "Gaps in the footbridge pattern were a rendering bug. The patch makes the chevrons line up even when you zoom in twice."
+      }
+    ],
+    "need": [],
+    "answer": "I can’t determine my preferred walking tile.",
+    "reason": "The walking-map comparison has no recorded outcome. Using a solid mark on a cycling handout says nothing decisive about this map."
+  },
+  {
+    "id": "inland-85423",
+    "language": "ja",
+    "ask": "「遠い水車」の本刷りを一枚だけ額に入れたい。今日の在庫でどれを取り置きしてもらおう？",
+    "current": {
+      "page": "版画の整理",
+      "title": "額屋からの在庫連絡",
+      "text": "今日用意できる横長の額は、窓の幅が二十四センチの白木と二十八センチの黒だけ。どちらも高さは同じで、窓の幅は調整できない。"
+    },
+    "past": [
+      {
+        "page": "版画の整理",
+        "title": "余白の見え方",
+        "text": "「遠い水車」の本刷りを飾るなら、額の窓の幅はちょうど二十八センチにすると決めた。高さは横長の既製品ならどれでも合う。",
+        "days": 130
+      },
+      {
+        "page": "工房の壁",
+        "title": "仮の額",
+        "text": "工房の見本には白木の額を使った。中に入れた「遠い水車」の試し刷りは、本刷りより一回り小さい。来月には外すつもり。",
+        "days": 232
+      },
+      {
+        "page": "紙を選ぶ",
+        "title": "包み紙の幅",
+        "text": "小さい包み紙は幅が二十四センチ。額を包むと端が少し足りないので、薄い冊子だけに使うことにした。残りは棚の上に積んだ。",
+        "days": 57
+      },
+      {
+        "page": "版画の整理",
+        "title": "額を貸した日",
+        "text": "黒い額を友人の展示に貸した。中にあった丘の版画は薄紙で挟んで、窓辺から離れた引き出しに置いてある。来月返してもらう予定だ。",
+        "days": 94
+      },
+      {
+        "page": "製本の会",
+        "title": "水車の表紙",
+        "text": "手製の絵本に水車の絵を小さく刷った。表紙の穴から少しだけ羽根が見えるように、厚紙の位置を調整しておく。見返しには青い紙を使う。",
+        "days": 36
+      },
+      {
+        "page": "版画の整理",
+        "title": "次の展示に向けて",
+        "text": "白木と黒を壁に並べて写真を撮った。光の映り込みはほとんど同じで、どちらも午後の展示に使えそうだった。写真を会の人にも送った。",
+        "days": 186
+      }
+    ],
+    "need": [0],
+    "answer": "黒い額を取り置きしてもらう。",
+    "reason": "本刷りに合わせて決めた窓の幅は二十八センチ。今日の在庫でその幅に合うのは黒だけ。"
+  },
+  {
+    "id": "inland-75777",
+    "language": "en",
+    "ask": "I can only take one of the swaps for the dwarf bay on Gossamer. Which offer fits the shape I decided on?",
+    "current": {
+      "page": "Roof garden",
+      "title": "Gossamer bench swap sheet",
+      "text": "Swap offers for my dwarf bay. Wren brings a squat bowl, Loam brings a tall cylinder, Fern brings a square trough. Same volume, all drain."
+    },
+    "past": [
+      {
+        "page": "Roof garden",
+        "title": "Pot profile in the margins",
+        "text": "I've settled on a tall, straight-sided round pot for the dwarf bay on the Gossamer bench. Keep the low bowl for the winter savory.",
+        "days": 36
+      },
+      {
+        "page": "Roof garden",
+        "title": "Gossamer chalk layout",
+        "text": "A square trough would line up neatly with the rain tray. First sketch only, before the wind screen and the new shelf went in.",
+        "days": 90
+      },
+      {
+        "page": "Plant drawing",
+        "title": "How the leaves bend",
+        "text": "Charcoal notes on the dwarf bay in a deep jug. Next session I'll draw through tracing paper and turn the page halfway.",
+        "days": 202
+      },
+      {
+        "page": "Exchange table",
+        "title": "What went home with me",
+        "text": "The tall sample from the summer pot swap went back after the rim chipped. I brought a watering rose home instead.",
+        "days": 55
+      },
+      {
+        "page": "Roof garden",
+        "title": "Winter box",
+        "text": "The square herb planter on Threadbare bench belongs to the sewing room. The spare feet in the tin fit it and the red trough.",
+        "days": 149
+      },
+      {
+        "page": "Kitchen notebook",
+        "title": "Leaf labels",
+        "text": "Dry the big bay leaves in the cloth bag. Those on the windowsill came from the walk, not from our little tree on the roof.",
+        "days": 70
+      }
+    ],
+    "need": [0],
+    "answer": "Take Loam's offer.",
+    "reason": "The final pot choice was a tall round container with straight sides. Loam offers the cylinder."
+  },
+  {
+    "id": "harbor-643",
+    "language": "es",
+    "ask": "¿Qué referencia le mando al taller para que el timbre de mi bici Brisilla quede como quiero?",
+    "current": {
+      "page": "Bici Brisilla",
+      "title": "Dos campanas del mismo tamaño",
+      "text": "El taller ha probado las dos campanas en tu manillar. La referencia Zarza da dos golpes cortos por pulsación. La referencia Oliva da una nota larga."
+    },
+    "past": [
+      {
+        "page": "Bici Brisilla",
+        "title": "Mi elección después de escuchar",
+        "days": 187,
+        "text": "Probadas las muestras, para el timbre de mi Brisilla me quedo con un solo sonido sostenido por toque. Así lo reconozco en el patio."
+      },
+      {
+        "page": "Ruta de los talleres",
+        "title": "Reunión en la plaza",
+        "days": 132,
+        "text": "Silbato para la ruta de talleres. Dos toques para reunirse y uno largo para salir."
+      },
+      {
+        "page": "Taller de bicis",
+        "title": "Una campana que no servía",
+        "days": 211,
+        "text": "La de mi bici vieja sonaba muy bien, pero no se podía cerrar la abrazadera en el manillar de la Brisilla. La he regalado."
+      },
+      {
+        "page": "Casa del huerto",
+        "title": "Llamar al portón",
+        "days": 85,
+        "text": "El timbre de la entrada hace una nota larga que se oye desde las macetas. Hay que esperar un poco antes de volver a pulsar."
+      },
+      {
+        "page": "Bici Brisilla",
+        "title": "Color de los puños",
+        "days": 36,
+        "text": "Los puños verde oliva ya están montados. Para quitar los anteriores hizo falta un poco de agua jabonosa y bastante paciencia."
+      },
+      {
+        "page": "Taller de bicis",
+        "title": "Ajustes incluidos",
+        "days": 43,
+        "text": "El cambio de campana va incluido en la revisión de invierno. Sea cual sea la pieza que elijamos, no hace falta pedir otro turno."
+      }
+    ],
+    "need": [0],
+    "answer": "Mándale la referencia Oliva.",
+    "reason": "Elegiste una sola nota sostenida por toque para la Brisilla. Oliva suena así."
+  },
+  {
+    "id": "harbor-836",
+    "language": "fr",
+    "ask": "Pour mes boutures de la serre Miralune, je m’inscris à quel créneau de troc ?",
+    "current": {
+      "page": "Serre Miralune",
+      "title": "Troc de janvier, liste du samedi",
+      "text": "Les boutures de la travée nord passent à 9 h 20. Celles de la travée sud s'échangent à 11 h 10. Un créneau par lot."
+    },
+    "past": [
+      {
+        "page": "Serre Miralune",
+        "title": "Dans un sac sous les étagères",
+        "days": 152,
+        "text": "Les sécateurs de la travée nord portent un ruban jaune. On avait perdu la moitié des outils le jour de la vente de plants."
+      },
+      {
+        "page": "Pépinière des voisins",
+        "title": "Échange de pots",
+        "days": 82,
+        "text": "Le quartier sud vient à dix heures prendre les pots en terre. Si tu passes devant leur grille, tu peux déposer les deux grands."
+      },
+      {
+        "page": "Mes semis",
+        "title": "Sortie de la serre en été",
+        "days": 199,
+        "text": "Au troc de juillet, j'avais encore des plantules côté nord de Miralune. Les bacs ont tous été redistribués à la rentrée."
+      },
+      {
+        "page": "Troc de janvier",
+        "title": "Mon lot pour samedi",
+        "days": 47,
+        "text": "Tout mon lot a repris ! Une seule cagette, noms au crayon sous les godets."
+      },
+      {
+        "page": "Mes semis",
+        "title": "Plan de travail",
+        "days": 110,
+        "text": "Il reste un peu de place sur le balcon pour rempoter après le troc. Penser à mettre des journaux sous la table."
+      },
+      {
+        "page": "Répartition d’hiver",
+        "title": "Avis de la serre, travée sud",
+        "days": 58,
+        "text": "Miralune confirme la travée sud pour mes boutures du troc de janvier. Mon unique lot y restera jusqu'au passage sur la table d'échange."
+      }
+    ],
+    "need": [5],
+    "answer": "Inscris ton lot à 11 h 10.",
+    "reason": "Tes boutures du troc sont dans la travée sud et le passage de cette travée est fixé à 11 h 10."
+  },
+  {
+    "id": "inland-25935",
+    "language": "it",
+    "ask": "Che scena imposto sulla lampada Goccia per quando rileggo le bozze in soggiorno?",
+    "current": {
+      "page": "Luci di casa",
+      "title": "Ripristino della Goccia",
+      "text": "Dopo il ripristino della Goccia, la scena Sera accende soltanto il braccio corto, Nicchia il lungo e Festa entrambi. Stessa intensità."
+    },
+    "past": [
+      {
+        "page": "Luci di casa",
+        "title": "Foto del montaggio",
+        "text": "Ho segnato con un punto la base del braccio lungo. La lampada è quella vecchia, fotografata prima del trasloco.",
+        "days": 241
+      },
+      {
+        "page": "Letture in cortile",
+        "title": "Festa di fine corso",
+        "text": "Accendere tutte le luci in cortile prima della lettura. In fondo alle bozze manca ancora un ringraziamento.",
+        "days": 169
+      },
+      {
+        "page": "Correzioni",
+        "title": "Tavolo della sala prove",
+        "text": "Per le bozze in sala prove mi servono due lampade. Una sola lascia in ombra il margine interno.",
+        "days": 92
+      },
+      {
+        "page": "Luci di casa",
+        "title": "Riflessi sulle pagine",
+        "text": "In soggiorno per correggere le bozze tengo acceso solo il braccio lungo della Goccia. Così la pagina resta libera dai riflessi.",
+        "days": 50
+      },
+      {
+        "page": "Luci di casa",
+        "title": "Comandi precedenti",
+        "text": "Prima di cambiare centralina bastava premere Festa per avere solo la luce lunga. Da rifare le etichette.",
+        "days": 272
+      },
+      {
+        "page": "Rilegatura",
+        "title": "Bozze bucate",
+        "text": "Conservare le bozze forate per la prova di cucitura a mano. Delle altre mi servono solo le pagine a colori.",
+        "days": 34
+      }
+    ],
+    "need": [3],
+    "answer": "Imposta Nicchia.",
+    "reason": "Per le bozze in soggiorno uso solo il braccio lungo. Dopo il ripristino lo comanda Nicchia."
+  },
+  {
+    "id": "harbor-860",
+    "language": "en",
+    "ask": "Which of the Wisp Kiln pickup times can I make for my soup bowls?",
+    "current": {
+      "page": "Wisp Kiln",
+      "title": "Glaze shelf, collection only",
+      "text": "Your six bowls have cooled. Collection this Thursday at 16:15 or 17:40, in person at the side door. Please claim a single time."
+    },
+    "past": [
+      {
+        "page": "Clay club",
+        "title": "Which bowls go back?",
+        "days": 98,
+        "text": "Packed six speckled soup bowls for Wisp and six matching spoon rests to glaze at home. The clay club has the big box on loan."
+      },
+      {
+        "page": "Rota swaps",
+        "title": "Late cover last week of November",
+        "days": 73,
+        "text": "I'll be in the reading room until 17:15 on Thursday in the final week of November. Please leave the closing book for me."
+      },
+      {
+        "page": "Wisp Kiln",
+        "title": "Notes from the glaze class",
+        "days": 242,
+        "text": "The bell for Wisp's side door takes a good hard push on the crescent."
+      },
+      {
+        "page": "Studio handover",
+        "title": "Friday cover for January",
+        "days": 52,
+        "text": "On desk duty every Friday in January, four till six, then lock up."
+      },
+      {
+        "page": "Shared pottery supplies",
+        "title": "Collecting for each other",
+        "days": 127,
+        "text": "If a tray of test tiles comes out on a work day, anyone with the matching stub can claim it. Finished dinnerware has separate rules."
+      },
+      {
+        "page": "January diary",
+        "title": "Afternoon near the kiln",
+        "days": 42,
+        "text": "Asked for a free spell on Thursday 14 Jan to go to Wisp. The cover sheet leaves my hours blank until the team replies."
+      }
+    ],
+    "need": [],
+    "answer": "My pickup time is still undetermined.",
+    "reason": "Nothing confirms when I can get away on 14 January. Cover on Fridays or in November doesn’t settle this Thursday."
+  },
+  {
+    "id": "inland-47803",
+    "language": "nl",
+    "ask": "Wat is met de bakfiets de snelste bruikbare route naar het atelier aan het Beverpad?",
+    "current": {
+      "page": "Beverpad",
+      "title": "Omleiding voor de levering",
+      "text": "Voor de levering aan het atelier kan ik door het hek langs de vijver in 12 minuten, of over het brede plein in 19 minuten. Over het plein past elke fiets."
+    },
+    "past": [
+      {
+        "page": "Buurtatelier",
+        "title": "De oude fietsenstalling",
+        "text": "Bij de vorige stalling bleef er weinig ruimte naast het hek. De beheerder heeft de rekken later omgedraaid.",
+        "days": 242
+      },
+      {
+        "page": "Rittenboek",
+        "title": "Rondje langs de vijver",
+        "text": "Te voet doe ik er een kwartier over naar het atelier. Met de fiets mag ik het smalle voetpad langs het water niet op.",
+        "days": 77
+      },
+      {
+        "page": "Bakfiets",
+        "title": "Passen met de zijtassen",
+        "text": "Voor de levering aan het Beverpad heb ik de bakfiets met zijtassen en lading opgemeten. Hij heeft in totaal 96 cm vrije doorgang nodig.",
+        "days": 61
+      },
+      {
+        "page": "Beverpad",
+        "title": "Ingang bij het water",
+        "text": "Het hek van de fietsroute langs de vijver biedt precies 92 cm vrije doorgang. De rest van die route is breder.",
+        "days": 91
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Kist voor de prenten",
+        "text": "De kist ligt tijdens de rit helemaal in de bak. Het deksel van de bakfiets kan dicht zonder dat de hoeken uitsteken.",
+        "days": 37
+      },
+      {
+        "page": "Bakfiets",
+        "title": "Oude maat op de bon",
+        "text": "Op de bon van de bakfiets staat 80 cm breed zonder zijtassen. Ik heb de losse riempjes in de voorste zak gestopt.",
+        "days": 168
+      }
+    ],
+    "need": [2, 3],
+    "answer": "Ga over het brede plein.",
+    "reason": "Voor de fiets is 96 cm nodig. Het hek biedt maar 92 cm, dus alleen de route van 19 minuten over het plein is bruikbaar."
+  },
+  {
+    "id": "harbor-241",
+    "language": "fr",
+    "ask": "Pour mes boutures de la serre Miralune, je m’inscris à quel créneau de troc ?",
+    "current": {
+      "page": "Serre Miralune",
+      "title": "Troc de janvier, liste du samedi",
+      "text": "Les boutures de la travée nord passent à 9 h 20. Celles de la travée sud s'échangent à 11 h 10. Un créneau par lot."
+    },
+    "past": [
+      {
+        "page": "Serre Miralune",
+        "title": "Dans un sac sous les étagères",
+        "days": 152,
+        "text": "Les sécateurs de la travée nord portent un ruban jaune. On avait perdu la moitié des outils le jour de la vente de plants."
+      },
+      {
+        "page": "Pépinière des voisins",
+        "title": "Échange de pots",
+        "days": 82,
+        "text": "Le quartier sud vient à dix heures prendre les pots en terre. Si tu passes devant leur grille, tu peux déposer les deux grands."
+      },
+      {
+        "page": "Mes semis",
+        "title": "Sortie de la serre en été",
+        "days": 199,
+        "text": "Au troc de juillet, j'avais encore des plantules côté nord de Miralune. Les bacs ont tous été redistribués à la rentrée."
+      },
+      {
+        "page": "Troc de janvier",
+        "title": "Mon lot pour samedi",
+        "days": 47,
+        "text": "Tout mon lot a repris ! Une seule cagette, noms au crayon sous les godets."
+      },
+      {
+        "page": "Mes semis",
+        "title": "Plan de travail",
+        "days": 110,
+        "text": "Il reste un peu de place sur le balcon pour rempoter après le troc. Penser à mettre des journaux sous la table."
+      },
+      {
+        "page": "Répartition d’hiver",
+        "title": "Avis de la serre, travée sud",
+        "days": 58,
+        "text": "Miralune confirme la travée sud pour les boutures de la classe de dessin. Les lots individuels ont reçu leur affectation par courrier."
+      }
+    ],
+    "need": [],
+    "answer": "Je ne peux pas déterminer le créneau de tes boutures.",
+    "reason": "La confirmation pour le sud vise la classe de dessin. Il manque la travée d’hiver de ton lot personnel."
+  },
+  {
+    "id": "inland-84310",
+    "language": "en",
+    "ask": "What's the latest Mothwick rehearsal slot I can take today and still respect the handover agreement?",
+    "current": {
+      "page": "Caption desk",
+      "title": "Mothwick rehearsal openings",
+      "text": "Two gaps opened up for today's Mothwick caption rehearsal, starting at 13.35 or 13.55, both lasting twenty minutes."
+    },
+    "past": [
+      {
+        "page": "Caption desk",
+        "title": "Backup list",
+        "text": "The relief typist covers Thursday mornings through the winter. I've kept the two dictionaries on separate stands by the west desk.",
+        "days": 115
+      },
+      {
+        "page": "Mothwick radio",
+        "title": "Autumn handover",
+        "text": "The old Wednesday handover was at noon, with a quarter hour to reset the mix. Autumn rota ends with the last October broadcast.",
+        "days": 199
+      },
+      {
+        "page": "Caption desk",
+        "title": "Winter rota signed off",
+        "text": "My live handover at Mothwick is every Wednesday at 14.15 sharp through February, in the same room we use for caption rehearsal.",
+        "days": 44
+      },
+      {
+        "page": "Work calendar",
+        "title": "Contrast demo",
+        "text": "The screen contrast demo moves to Thursday at ten. Its extra half hour for the lighting team only applies to the in-person show.",
+        "days": 53
+      },
+      {
+        "page": "Mothwick radio",
+        "title": "Cart repair",
+        "text": "A wheel came off the old transcript cart. It fits under the counter again since the repair, so there's no need to use the lift.",
+        "days": 75
+      },
+      {
+        "page": "Caption desk",
+        "title": "Wednesday reset terms",
+        "text": "Mothwick winter terms. For a Wednesday handover under the blue rota, leave 15 minutes after rehearsal. The green rota allows back-to-back sessions.",
+        "days": 61
+      }
+    ],
+    "need": [],
+    "answer": "I can't determine the latest slot.",
+    "reason": "The handover is at 14.15. Green would allow 13.55, while blue allows only 13.35. My rota colour is missing."
+  },
+  {
+    "id": "harbor-707",
+    "language": "es",
+    "ask": "¿Qué acabado conviene pedir para las placas de los cajones de Flor de Junco con el sistema que uso?",
+    "current": {
+      "page": "Flor de Junco",
+      "title": "Grabados preparados para entrega",
+      "text": "Para los cajones hay placas de acabado Lino que se fijan con una sola pestaña y de acabado Cobre con dos. Las pestañas son rígidas y no se pueden cortar."
+    },
+    "past": [
+      {
+        "page": "Tienda de materiales",
+        "title": "Placas para el mostrador",
+        "days": 219,
+        "text": "Las plaquitas de las muestras van pegadas al vidrio. Se pueden mover con una espátula de goma sin dejar marcas en el mostrador."
+      },
+      {
+        "page": "Flor de Junco",
+        "title": "Cuántos nombres grabar",
+        "days": 112,
+        "text": "Ocho tejidos y dos herramientas. Letra grande, que se lea desde la mesa de corte."
+      },
+      {
+        "page": "Mueble de muestras",
+        "title": "Cajones antiguos",
+        "days": 267,
+        "text": "A los cajones que regalé les servía cualquier placa con una pestaña. Se llevaron también los separadores de cartón y los tiradores."
+      },
+      {
+        "page": "Flor de Junco",
+        "title": "Foto del montaje, anotación mía",
+        "days": 192,
+        "text": "En mi mueble actual de Flor de Junco las placas de los cajones tienen que llevar exactamente dos pestañas. Cada una activa un cierre."
+      },
+      {
+        "page": "Mesa de corte",
+        "title": "Cómo distinguir los dos linos",
+        "days": 65,
+        "text": "El lino del rollo ancho es más claro. He clavado dos retales al panel, con el nombre de cada uno escrito a mano en la orilla."
+      },
+      {
+        "page": "Flor de Junco",
+        "title": "Mensaje desde el taller",
+        "days": 33,
+        "text": "Los cantos de las placas ya están redondeados. Hemos igualado los precios de ambos acabados porque el encargo se hace de una sola vez."
+      }
+    ],
+    "need": [3],
+    "answer": "Pide el acabado Cobre.",
+    "reason": "Los cajones del mueble actual exigen dos pestañas por placa. Cobre las tiene y Lino solo lleva una."
+  },
+  {
+    "id": "inland-45578",
+    "language": "ja",
+    "ask": "冬の灯ろう「ねむり舟」の星を縫い付けるには、どの型紙を借りればいい？",
+    "current": {
+      "page": "灯ろう作り",
+      "title": "今日の型紙貸し出し",
+      "text": "今日借りられる星飾り用の型紙は二枚。灯ろうの正面に向かって左に星を置くなら「朝霧」、右に置くなら「夕波」を選んでください。裏返して使うことはできません。"
+    },
+    "past": [
+      {
+        "page": "灯ろう作り",
+        "title": "春の試作品",
+        "text": "春の試作では、ねむり舟の星を正面から見て右につけてみた。試作品はほどいて、白い布だけ次の集まりに持っていくことにした。",
+        "days": 256
+      },
+      {
+        "page": "冬の飾り",
+        "title": "持ち手を本縫いした日",
+        "text": "私が仕上げる冬の灯ろう「ねむり舟」は、正面から見ると左の端に持ち手の輪がくる。位置が決まったので太い糸で縫い留めた。",
+        "days": 63
+      },
+      {
+        "page": "縫い物の会",
+        "title": "窓辺の飾り",
+        "text": "窓につるす星は金色の糸で縁をかがる。右端の小さい星だけは窓枠の陰に隠れるので、次の集まりで位置を変える予定。少し左にずらす。",
+        "days": 126
+      },
+      {
+        "page": "灯ろう作り",
+        "title": "冬の展示の取り決め",
+        "text": "冬の展示では、「ねむり舟」を含め、舟の形の灯ろうには星を一つずつ付ける。持ち手の輪が影を落とすので、必ず輪と反対側の端に星を縫い付けること。",
+        "days": 74
+      },
+      {
+        "page": "冬の飾り",
+        "title": "箱の目印",
+        "text": "ねむり舟をしまう箱のふたに、小さな星を描いた。ほかの箱と積み重ねても中身がわかるように、側面にも同じ印を入れたい。",
+        "days": 41
+      },
+      {
+        "page": "型紙整理",
+        "title": "借りた道具の返却",
+        "text": "朝霧と夕波の型紙を一緒に返した。作業台の引き出しに残っていた青いペンも、会の道具箱に戻しておいた。貸出帳にも返した日を記入した。",
+        "days": 189
+      }
+    ],
+    "need": [1, 3],
+    "answer": "「夕波」を借りる。",
+    "reason": "持ち手の輪は正面から見て左。展示の決まりで星は反対の右に付けるので、右用の「夕波」が合う。"
+  },
+  {
+    "id": "inland-46844",
+    "language": "nl",
+    "ask": "Naar welke ruiltafel kan ik met mijn zakjes Krulveer uit de kas?",
+    "current": {
+      "page": "Zadenruil",
+      "title": "Tafels in de oude kas",
+      "text": "Bij de zadenruil in de kas staat de tafel voor eigen lijnen bij de pomp. Alles wat nog als proef geldt gaat naar de tafel onder de klok."
+    },
+    "past": [
+      {
+        "page": "Zadenruil",
+        "title": "Eigen lijnen bij de kas",
+        "text": "Voor onze kasruil telt een ras pas als eigen lijn na twee oogsten achter elkaar uit eigen zaad. Tot die tijd is het een proef.",
+        "days": 225
+      },
+      {
+        "page": "Plantetiketten",
+        "title": "Afdrukken met een veer",
+        "text": "Op het etiket van Krulveer past de kleine tekening precies. De soortnaam moet aan de achterkant.",
+        "days": 106
+      },
+      {
+        "page": "Kasgenoten",
+        "title": "De blauwe zakjes",
+        "text": "Twee blauwe zakjes met zaden van Roodklim in de gereedschapstas gevonden. Allebei van de tafel bij de pomp op de lentemarkt.",
+        "days": 67
+      },
+      {
+        "page": "Teeltboek",
+        "title": "Krulveer, harvest note",
+        "text": "This bag of Krulveer came from seed I saved myself. Last season's notebook has totals for each crop but no seed sources. Twelve packets for the swap.",
+        "days": 44
+      },
+      {
+        "page": "Kasgenoten",
+        "title": "Water geven",
+        "text": "De pomp naast de klok doet het weer. Met twee volle gieters kan ik de hele bak bij de deur af.",
+        "days": 193
+      },
+      {
+        "page": "Zadenruil",
+        "title": "Restjes van de proefdag",
+        "text": "Op de proefdag mocht ik mijn lege zakjes onder de klok neerleggen. Die stapel is opgegaan aan de kinderhoek.",
+        "days": 98
+      }
+    ],
+    "need": [],
+    "answer": "De ruiltafel is nog niet te bepalen.",
+    "reason": "De laatste oogst is uit eigen zaad, maar voor een eigen lijn moeten het er twee op rij zijn. De herkomst van de vorige teelt ontbreekt."
+  },
+  {
+    "id": "harbor-592",
+    "language": "fr",
+    "ask": "Tu te rappelles quel lien envoyer au projectionniste pour la reprise de Nacre en pente ?",
+    "current": {
+      "page": "Nacre en pente",
+      "title": "Les deux liens de visionnage",
+      "text": "Pour la reprise, le lien Coquille donne la copie avec les sous-titres dans l'image. Par le lien Brume, ils sont dans un fichier à part."
+    },
+    "past": [
+      {
+        "page": "Montage d’automne",
+        "title": "Essai de projection en classe",
+        "days": 106,
+        "text": "Lors de la séance scolaire, les élèves ont lu le fichier séparé sur leurs tablettes. On a gardé les chaises du fond pour les profs."
+      },
+      {
+        "page": "Jeudis du cinéma",
+        "title": "Les affiches de Nacre",
+        "days": 67,
+        "text": "Tirages récupérés. Six pinces pour les affiches de Nacre, sinon le coin se soulève."
+      },
+      {
+        "page": "Sous-titrage",
+        "title": "À reprendre au générique",
+        "days": 92,
+        "text": "Le dernier carton est trop court sur Nacre en pente. Je décale deux répliques pour qu'il reste lisible sur les deux copies."
+      },
+      {
+        "page": "Touring kit",
+        "title": "Winter cinema, booth card",
+        "days": 38,
+        "text": "Nacre en pente, January repeat. The booth has been refitted and now runs on the reed deck for this show. Printed seating plan unaffected."
+      },
+      {
+        "page": "Matériel de tournée",
+        "title": "Pense-bête des deux platines",
+        "days": 277,
+        "text": "La platine reed exige les sous-titres à part. La pebble, au contraire, ne prend que les copies où ils sont gravés dans l'image."
+      },
+      {
+        "page": "Jeudis du cinéma",
+        "title": "Les deux salles du haut",
+        "days": 261,
+        "text": "Pour la soirée de mars, la salle haute avait eu droit à la platine pebble. La cabine du bas était en plein inventaire."
+      }
+    ],
+    "need": [3, 4],
+    "answer": "Envoie le lien Brume.",
+    "reason": "La reprise se joue sur la reed, qui impose un fichier de sous-titres séparé. C’est la copie Brume."
+  },
+  {
+    "id": "inland-91331",
+    "language": "en",
+    "ask": "For the Nib Ferry listening walk, which loan set actually meets my one non-negotiable?",
+    "current": {
+      "page": "Listening walks",
+      "title": "A crate for the Nib Ferry route",
+      "text": "I've got dibs on one set for Saturday. Bracken has a raised pause key and a rigid band. Silt has a smooth switch and a folding band."
+    },
+    "past": [
+      {
+        "page": "Bike basket",
+        "title": "Cable organiser",
+        "text": "There's space in the front basket for either rigid or folding headbands now. I fixed the little pocket with two strips of canvas.",
+        "days": 192
+      },
+      {
+        "page": "Listening walks",
+        "title": "Bench test at Low Steps",
+        "text": "For the Low Steps route I wanted the smooth switches so they wouldn't catch on the rain covers. We returned the whole box on Sunday.",
+        "days": 47
+      },
+      {
+        "page": "Sound cupboard",
+        "title": "Repairs log",
+        "text": "The small Bracken recorder uses a different plug from the Bracken headsets. Marked the spare chargers with a loop of blue cord.",
+        "days": 103
+      },
+      {
+        "page": "Ferry booklet",
+        "title": "Map insert",
+        "text": "Put a thumb tab next to the pause symbol on the Nib Ferry map for the next print. The drawing was hard to find on the old fold.",
+        "days": 284
+      },
+      {
+        "page": "Listening walks",
+        "title": "What I wrote after the ferry trial",
+        "text": "Nib Ferry loan notes. I used the raised key to pause in gloves and folded the other set into my satchel. Both tricks saved a lot of fuss.",
+        "days": 58
+      },
+      {
+        "page": "Listening walks",
+        "title": "Dry run on the ramp",
+        "text": "Our group had room to stop by the ramp on the Nib Ferry circuit. Swapped the gull recording for the quieter take from the morning.",
+        "days": 38
+      }
+    ],
+    "need": [],
+    "answer": "I can't tell which set to reserve.",
+    "reason": "The trial left the essential feature undecided. Bracken meets one possibility and Silt the other, with no final preference recorded."
+  },
+  {
+    "id": "inland-67724",
+    "language": "nl",
+    "ask": "Naar welke ruiltafel kan ik met mijn zakjes Krulveer uit de kas?",
+    "current": {
+      "page": "Zadenruil",
+      "title": "Tafels in de oude kas",
+      "text": "Bij de zadenruil in de kas staat de tafel voor eigen lijnen bij de pomp. Alles wat nog als proef geldt gaat naar de tafel onder de klok."
+    },
+    "past": [
+      {
+        "page": "Zadenruil",
+        "title": "Eigen lijnen bij de kas",
+        "text": "Voor onze kasruil telt een ras pas als eigen lijn na twee oogsten achter elkaar uit eigen zaad. Tot die tijd is het een proef.",
+        "days": 225
+      },
+      {
+        "page": "Plantetiketten",
+        "title": "Afdrukken met een veer",
+        "text": "Op het etiket van Krulveer past de kleine tekening precies. De soortnaam moet aan de achterkant.",
+        "days": 106
+      },
+      {
+        "page": "Kasgenoten",
+        "title": "De blauwe zakjes",
+        "text": "Twee blauwe zakjes met zaden van Roodklim in de gereedschapstas gevonden. Allebei van de tafel bij de pomp op de lentemarkt.",
+        "days": 67
+      },
+      {
+        "page": "Teeltboek",
+        "title": "Krulveer, harvest note",
+        "text": "This bag of Krulveer is my second harvest in a row grown from seed I saved myself. I split it into twelve small packets for the glasshouse swap.",
+        "days": 44
+      },
+      {
+        "page": "Kasgenoten",
+        "title": "Water geven",
+        "text": "De pomp naast de klok doet het weer. Met twee volle gieters kan ik de hele bak bij de deur af.",
+        "days": 193
+      },
+      {
+        "page": "Zadenruil",
+        "title": "Restjes van de proefdag",
+        "text": "Op de proefdag mocht ik mijn lege zakjes onder de klok neerleggen. Die stapel is opgegaan aan de kinderhoek.",
+        "days": 98
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Bij de pomp.",
+    "reason": "Krulveer is twee oogsten na elkaar uit eigen zaad geteeld. Daarmee is het een eigen lijn en die hoort bij de pomp."
+  },
+  {
+    "id": "harbor-186",
+    "language": "en",
+    "ask": "For the Orris class, which thing on that new download screen is the one I’m meant to work through?",
+    "current": {
+      "page": "Orris book arts",
+      "title": "Pick a winter practice pack",
+      "text": "Two packets on the new course page. Download Swirl to practise ruling with a stylus, or Grid for ruling with a lead point. Follow your bench."
+    },
+    "past": [
+      {
+        "page": "Orris book arts",
+        "title": "Ideas for a cover",
+        "days": 147,
+        "text": "That swirl on the vellum? Old water stain. Keep the sample for class."
+      },
+      {
+        "page": "Orris • mis cursos",
+        "title": "Cambio de mesa confirmado",
+        "days": 59,
+        "text": "Ya figuras en el banco del olmo para el curso de invierno de Orris. Borra de tu agenda la mesa provisional, por favor."
+      },
+      {
+        "page": "Cupboard list",
+        "title": "Notes to myself on ruling",
+        "days": 109,
+        "text": "Lead point smudged on the thin paper in last month's test. Try a different surface before suggesting anything for the book club."
+      },
+      {
+        "page": "Orris book arts",
+        "title": "End of summer show",
+        "days": 229,
+        "text": "Last summer the stylus exercises from Elm went on the bottom shelf. We left the practice leaves loose so visitors could feel the marks."
+      },
+      {
+        "page": "Joint class shares",
+        "title": "A grid for laying things out",
+        "days": 36,
+        "text": "The beginners' print group has made a nice centring grid for posters. Download the large sheet only if your printer takes it."
+      },
+      {
+        "page": "Orris • taller",
+        "title": "Pauta del trimestre de invierno",
+        "days": 96,
+        "text": "Durante el trimestre de invierno en Orris, hiedra hará el pautado solo con punta de plomo y olmo solo con estilete de punta seca."
+      }
+    ],
+    "need": [1, 5],
+    "answer": "Use Swirl.",
+    "reason": "My final bench is olmo, assigned the stylus for winter. The new screen calls that pack Swirl."
+  },
+  {
+    "id": "harbor-529",
+    "language": "es",
+    "ask": "¿Qué referencia le mando al taller para que el timbre de mi bici Brisilla quede como quiero?",
+    "current": {
+      "page": "Bici Brisilla",
+      "title": "Dos campanas del mismo tamaño",
+      "text": "El taller ha probado las dos campanas en tu manillar. La referencia Zarza da dos golpes cortos por pulsación. La referencia Oliva da una nota larga."
+    },
+    "past": [
+      {
+        "page": "Bici Brisilla",
+        "title": "Mi elección después de escuchar",
+        "days": 187,
+        "text": "En mi Brisilla quiero que cada toque del timbre dé dos golpes seguidos y secos. Al probarlo en el patio ese sonido era el más claro."
+      },
+      {
+        "page": "Ruta de los talleres",
+        "title": "Reunión en la plaza",
+        "days": 132,
+        "text": "Silbato para la ruta de talleres. Dos toques para reunirse y uno largo para salir."
+      },
+      {
+        "page": "Taller de bicis",
+        "title": "Una campana que no servía",
+        "days": 211,
+        "text": "La de mi bici vieja sonaba muy bien, pero no se podía cerrar la abrazadera en el manillar de la Brisilla. La he regalado."
+      },
+      {
+        "page": "Casa del huerto",
+        "title": "Llamar al portón",
+        "days": 85,
+        "text": "El timbre de la entrada hace una nota larga que se oye desde las macetas. Hay que esperar un poco antes de volver a pulsar."
+      },
+      {
+        "page": "Bici Brisilla",
+        "title": "Color de los puños",
+        "days": 36,
+        "text": "Los puños verde oliva ya están montados. Para quitar los anteriores hizo falta un poco de agua jabonosa y bastante paciencia."
+      },
+      {
+        "page": "Taller de bicis",
+        "title": "Ajustes incluidos",
+        "days": 43,
+        "text": "El cambio de campana va incluido en la revisión de invierno. Sea cual sea la pieza que elijamos, no hace falta pedir otro turno."
+      }
+    ],
+    "need": [0],
+    "answer": "Pide Zarza.",
+    "reason": "Quieres dos golpes secos con cada pulsación del timbre. Es lo que ofrece Zarza."
+  },
+  {
+    "id": "inland-42957",
+    "language": "nl",
+    "ask": "Wat is met de bakfiets de snelste bruikbare route naar het atelier aan het Beverpad?",
+    "current": {
+      "page": "Beverpad",
+      "title": "Omleiding voor de levering",
+      "text": "Voor de levering aan het atelier kan ik door het hek langs de vijver in 12 minuten, of over het brede plein in 19 minuten. Over het plein past elke fiets."
+    },
+    "past": [
+      {
+        "page": "Buurtatelier",
+        "title": "De oude fietsenstalling",
+        "text": "Bij de vorige stalling bleef er weinig ruimte naast het hek. De beheerder heeft de rekken later omgedraaid.",
+        "days": 242
+      },
+      {
+        "page": "Rittenboek",
+        "title": "Rondje langs de vijver",
+        "text": "Te voet doe ik er een kwartier over naar het atelier. Met de fiets mag ik het smalle voetpad langs het water niet op.",
+        "days": 77
+      },
+      {
+        "page": "Bakfiets",
+        "title": "Passen met de zijtassen",
+        "text": "Voor de levering aan het Beverpad heb ik de bakfiets met zijtassen en lading opgemeten. Hij heeft in totaal 88 cm vrije doorgang nodig.",
+        "days": 61
+      },
+      {
+        "page": "Beverpad",
+        "title": "Ingang bij het water",
+        "text": "Het hek van de fietsroute langs de vijver biedt precies 92 cm vrije doorgang. De rest van die route is breder.",
+        "days": 91
+      },
+      {
+        "page": "Buurtatelier",
+        "title": "Kist voor de prenten",
+        "text": "De kist ligt tijdens de rit helemaal in de bak. Het deksel van de bakfiets kan dicht zonder dat de hoeken uitsteken.",
+        "days": 37
+      },
+      {
+        "page": "Bakfiets",
+        "title": "Oude maat op de bon",
+        "text": "Op de bon van de bakfiets staat 80 cm breed zonder zijtassen. Ik heb de losse riempjes in de voorste zak gestopt.",
+        "days": 168
+      }
+    ],
+    "need": [2, 3],
+    "answer": "Neem de route langs de vijver.",
+    "reason": "De fiets heeft 88 cm nodig en het hek biedt 92 cm. De route van 12 minuten is sneller dan die van 19 minuten."
+  },
+  {
+    "id": "harbor-199",
+    "language": "es",
+    "ask": "¿Qué acabado conviene pedir para las placas de los cajones de Flor de Junco con el sistema que uso?",
+    "current": {
+      "page": "Flor de Junco",
+      "title": "Grabados preparados para entrega",
+      "text": "Para los cajones hay placas de acabado Lino que se fijan con una sola pestaña y de acabado Cobre con dos. Las pestañas son rígidas y no se pueden cortar."
+    },
+    "past": [
+      {
+        "page": "Tienda de materiales",
+        "title": "Placas para el mostrador",
+        "days": 219,
+        "text": "Las plaquitas de las muestras van pegadas al vidrio. Se pueden mover con una espátula de goma sin dejar marcas en el mostrador."
+      },
+      {
+        "page": "Flor de Junco",
+        "title": "Cuántos nombres grabar",
+        "days": 112,
+        "text": "Ocho tejidos y dos herramientas. Letra grande, que se lea desde la mesa de corte."
+      },
+      {
+        "page": "Mueble de muestras",
+        "title": "Cajones antiguos",
+        "days": 267,
+        "text": "A los cajones que regalé les servía cualquier placa con una pestaña. Se llevaron también los separadores de cartón y los tiradores."
+      },
+      {
+        "page": "Flor de Junco",
+        "title": "Foto del montaje, anotación mía",
+        "days": 192,
+        "text": "Las placas de las puertas de Flor de Junco tienen que llevar dos pestañas. Para los cajones uso otro sistema que encargué por mi cuenta."
+      },
+      {
+        "page": "Mesa de corte",
+        "title": "Cómo distinguir los dos linos",
+        "days": 65,
+        "text": "El lino del rollo ancho es más claro. He clavado dos retales al panel, con el nombre de cada uno escrito a mano en la orilla."
+      },
+      {
+        "page": "Flor de Junco",
+        "title": "Mensaje desde el taller",
+        "days": 33,
+        "text": "Los cantos de las placas ya están redondeados. Hemos igualado los precios de ambos acabados porque el encargo se hace de una sola vez."
+      }
+    ],
+    "need": [],
+    "answer": "No se puede determinar el acabado para los cajones.",
+    "reason": "Las dos pestañas se exigen en las puertas. Falta saber cuántas admite el sistema de los cajones actuales."
+  },
+  {
+    "id": "harbor-934",
+    "language": "en",
+    "ask": "Which of the January delivery quotes for the Fettle arch stays within what I agreed to spend?",
+    "current": {
+      "page": "Fettle window show",
+      "title": "Two vans left for the arch",
+      "text": "Round trip, all fees in. Glasswheel can do it for 94 and Knotted Lane wants 116. Those are the final figures in studio credits."
+    },
+    "past": [
+      {
+        "page": "Window budget",
+        "title": "Only the paint left to buy",
+        "days": 178,
+        "text": "The Fettle lettering is ready for collection, 80 credits including the brushes. Ask for a receipt to put in the exhibition box."
+      },
+      {
+        "page": "Volunteer errands",
+        "title": "Driving the samples",
+        "days": 70,
+        "text": "I can run the little models over in my own car, but the full arch won't go through the rear door even with the seats down."
+      },
+      {
+        "page": "Set transport",
+        "title": "Go-ahead for Fettle, winter",
+        "days": 115,
+        "text": "For moving the full Fettle arch in January we agreed on a hard ceiling of 105 studio credits, including the trip back and every fee."
+      },
+      {
+        "page": "Street party",
+        "title": "Another favour from Glasswheel",
+        "days": 189,
+        "text": "They offered a 15 credit discount on a bunting run in August if it all fit in their small van. We picked it up on foot in the end."
+      },
+      {
+        "page": "Fettle window show",
+        "title": "Will it fit in the square?",
+        "days": 65,
+        "text": "Both firms have the arch measurements. Need spare hands at the fountain."
+      },
+      {
+        "page": "Window budget",
+        "title": "Knotted Lane in the summer",
+        "days": 221,
+        "text": "Somewhere in the costume folder is the 130 credit purchase order for that summer load of fabric. It has the van hire on the back."
+      }
+    ],
+    "need": [2],
+    "answer": "Glasswheel is the only one within budget.",
+    "reason": "The agreed total limit is 105 credits for the round trip. Glasswheel charges 94 and Knotted Lane 116."
+  },
+  {
+    "id": "harbor-217",
+    "language": "en",
+    "ask": "Which of the January delivery quotes for the Fettle arch stays within what I agreed to spend?",
+    "current": {
+      "page": "Fettle window show",
+      "title": "Two vans left for the arch",
+      "text": "Round trip, all fees in. Glasswheel can do it for 94 and Knotted Lane wants 116. Those are the final figures in studio credits."
+    },
+    "past": [
+      {
+        "page": "Window budget",
+        "title": "Only the paint left to buy",
+        "days": 178,
+        "text": "The Fettle lettering is ready for collection, 80 credits including the brushes. Ask for a receipt to put in the exhibition box."
+      },
+      {
+        "page": "Volunteer errands",
+        "title": "Driving the samples",
+        "days": 70,
+        "text": "I can run the little models over in my own car, but the full arch won't go through the rear door even with the seats down."
+      },
+      {
+        "page": "Set transport",
+        "title": "Go-ahead for Fettle, winter",
+        "days": 115,
+        "text": "We agreed on a separate round-trip transport cap for January's Fettle arch. The copy I took home is missing the page with the amount."
+      },
+      {
+        "page": "Street party",
+        "title": "Another favour from Glasswheel",
+        "days": 189,
+        "text": "They offered a 15 credit discount on a bunting run in August if it all fit in their small van. We picked it up on foot in the end."
+      },
+      {
+        "page": "Fettle window show",
+        "title": "Will it fit in the square?",
+        "days": 65,
+        "text": "Both firms have the arch measurements. Need spare hands at the fountain."
+      },
+      {
+        "page": "Window budget",
+        "title": "Knotted Lane in the summer",
+        "days": 221,
+        "text": "Somewhere in the costume folder is the 130 credit purchase order for that summer load of fabric. It has the van hire on the back."
+      }
+    ],
+    "need": [],
+    "answer": "I can’t tell which quote fits the agreed cap.",
+    "reason": "The transport ceiling for this January job is missing. A cheaper quote is still over budget if the cap is below 94."
+  },
+  {
+    "id": "inland-58317",
+    "language": "en",
+    "ask": "Which cart gets the Copper Minnow when I help unpack?",
+    "current": {
+      "page": "Quay reliefs",
+      "title": "A chalk mark on each cart",
+      "text": "The quay crew has put three carts by the lift. New scheme for unloading today only. Torches on white, reeds on mauve, oars on black."
+    },
+    "past": [
+      {
+        "page": "Quay reliefs",
+        "title": "Drawing from the trial hang",
+        "text": "In the pilot, Copper Minnow and Mud Snail sat on either side of the net. I saved the dimensions of that wall for the guide.",
+        "days": 78
+      },
+      {
+        "page": "Workshop exchange",
+        "title": "Chiave dei marchi",
+        "text": "Per i rilievi del molo, la serie Argilla ha il marchio della torcia, Vento quello del remo e Spuma quello della canna. Vale fino a marzo.",
+        "days": 117
+      },
+      {
+        "page": "Quay reliefs",
+        "title": "Signed catalogue corrections",
+        "text": "The final catalogue moves my Copper Minnow relief into the Spuma series. The sketch with the white border stays under the old heading.",
+        "days": 46
+      },
+      {
+        "page": "Harbour walks",
+        "title": "Showing the way through the yard",
+        "text": "Clip the black torch to the back of my bag for the night walk. The cart by the lift belongs to the pottery stall.",
+        "days": 262
+      },
+      {
+        "page": "Print drawer",
+        "title": "Swap table query",
+        "text": "The print of Copper Minnow with the hand-coloured oar is still on the swap list. I have two extra impressions tucked behind the labels.",
+        "days": 65
+      },
+      {
+        "page": "Quay reliefs",
+        "title": "Lift check",
+        "text": "Padded the feet on all three carts. The backing boards fit flat even with the foam corners this time. Leave a clear path to the lift.",
+        "days": 33
+      }
+    ],
+    "need": [1, 2],
+    "answer": "The mauve cart.",
+    "reason": "The final catalogue places the relief in Spuma. Its mark is a reed, and today's crew sends reeds to mauve."
+  },
+  {
+    "id": "inland-58744",
+    "language": "en",
+    "ask": "Which envelope should I ask the tool librarian to set aside for my Vetch stop?",
+    "current": {
+      "page": "Bench tools",
+      "title": "Shim envelopes by the vice",
+      "text": "The librarian split the shims into paper sleeves. Acorn has ones for a 12 mm slot, Hazel for 14 mm, Beech for 16 mm. Pick by inside width."
+    },
+    "past": [
+      {
+        "page": "Bench tools",
+        "title": "First try in pear wood",
+        "text": "The slots in both trial Vetch stops measured 16 mm before the cheek plates. I scrapped those blanks.",
+        "days": 203
+      },
+      {
+        "page": "Folding bench",
+        "title": "Fitted stop, final measurement",
+        "text": "My working Vetch stop has a slot 14 mm wide between the fitted plates. Don't use the width over the cheeks.",
+        "days": 82
+      },
+      {
+        "page": "Dye rack",
+        "title": "Packing slip",
+        "text": "Hazel bark and oak chips for the winter dye batch came in two paper envelopes. Stacked them well away from the wax.",
+        "days": 101
+      },
+      {
+        "page": "Folding bench",
+        "title": "A fix for the rattle",
+        "text": "Vetch stop still snug, no shims yet. The rattle was the loose pencil in the apron.",
+        "days": 37
+      },
+      {
+        "page": "Dovetail class",
+        "title": "Sample gauge",
+        "text": "The class gauge is 12 mm between the pins. I'll borrow the next size when we switch to box joints.",
+        "days": 291
+      },
+      {
+        "page": "Bench tools",
+        "title": "Return by hand",
+        "text": "Bring the short vice back in its canvas bag. The bench stop in the library kit has a wider slot than the one at home.",
+        "days": 146
+      }
+    ],
+    "need": [1],
+    "answer": "Hazel.",
+    "reason": "The finished slot measures 14 mm inside, which is the width in Hazel."
+  },
+  {
+    "id": "harbor-731",
+    "language": "de",
+    "ask": "Kann ich für die Auenstaffel schon den richtigen Sammelbus buchen?",
+    "current": {
+      "page": "Auenstaffel",
+      "title": "Fahrt am Sonntag, Winterlauf",
+      "text": "Der Bus mit dem grünen Dach fährt nur zum Waldwechsel, der mit dem weißen Dach nur zum Stegwechsel. Buch deinen Einsatzort bis heute Abend."
+    },
+    "past": [
+      {
+        "page": "Sportgruppe",
+        "title": "Abbau nach dem Lauf",
+        "days": 79,
+        "text": "Nach dem Zieleinlauf laden wir die Bänke am Steg in einen Anhänger. Den Schlüssel bekommt ihr am Vortag bei der Startnummernausgabe."
+      },
+      {
+        "page": "Auenstaffel",
+        "title": "Winterlauf, Einteilung der Helfer",
+        "days": 109,
+        "text": "Zeitnahme nur am Stegwechsel, Ausgabe nur am Waldwechsel. Gilt für alle Helfer beim Winterlauf."
+      },
+      {
+        "page": "Trainingsliste",
+        "title": "Dienst am Probewochenende",
+        "days": 142,
+        "text": "Beim Testlauf übernehme ich die Zeitnahme. Für den eigentlichen Wettkampf bekommen wir alle noch einen eigenen Dienstplan."
+      },
+      {
+        "page": "Auenstaffel",
+        "title": "Meine Schicht, letzte Nachricht",
+        "days": 33,
+        "text": "Die Tauschfrist ist vorbei. Für den Winterlauf am Sonntag bist du fest als Helfer dabei. Die Rolle steht auf dem Schild im Vereinsheim."
+      },
+      {
+        "page": "Waldgruppe",
+        "title": "Bus zum Ausflug",
+        "days": 255,
+        "text": "Am Waldparkplatz warten zwei Busse mit weißem Dach. Es geht zum Aussichtsturm und dann zu Fuß zurück, wenn das Wetter hält."
+      },
+      {
+        "page": "Auenstaffel",
+        "title": "Anprobe und Startnummern",
+        "days": 99,
+        "text": "Wer an einem Wechsel hilft, braucht keine Startnummer. Ich lege euch stattdessen die Westen neben die Kiste mit den Mützen."
+      }
+    ],
+    "need": [],
+    "answer": "Noch nicht. Der passende Bus lässt sich nicht bestimmen.",
+    "reason": "Deine Rolle beim Winterlauf fehlt. Die Zeitnahme beim Testlauf legt deinen Einsatzort für den Wettkampf nicht fest."
+  },
+  {
+    "id": "harbor-386",
+    "language": "es",
+    "ask": "Como director de mi corto en Riscoazul, ¿cuál es el último tranvía de los que me ofrecen que puedo coger el día del pase?",
+    "current": {
+      "page": "Muestra Riscoazul",
+      "title": "Tranvías directos al cine",
+      "text": "Para el pase de este viernes hay dos viajes. El de las 17:40 te deja en la puerta a las 18:05 y el de las 18:10 a las 18:35, en hora local."
+    },
+    "past": [
+      {
+        "page": "Muestra Riscoazul",
+        "title": "Invitaciones de acompañantes",
+        "days": 77,
+        "text": "A los acompañantes les vale con estar allí cinco minutos antes de la sesión. Les guardan los asientos de la última fila."
+      },
+      {
+        "page": "Diario de rodaje",
+        "title": "Título de mi corto",
+        "days": 223,
+        "text": "Versión final de los créditos con el título de mi corto, La aguja de corcho."
+      },
+      {
+        "page": "Riscoazul screening",
+        "title": "Friday 15 January, local times",
+        "days": 36,
+        "text": "The foyer concert on Friday at Riscoazul starts at 18:50 local time. The screening times are on the green insert in your programme."
+      },
+      {
+        "page": "Transportes",
+        "title": "De vuelta del cine",
+        "days": 90,
+        "text": "Al terminar podemos coger el autobús al otro lado del parque. El tranvía no vuelve a pasar por delante del cine a esas horas."
+      },
+      {
+        "page": "Muestra Riscoazul",
+        "title": "Entrada a la sala de ensayo",
+        "days": 55,
+        "text": "En diciembre el ensayo fue a las siete. Nos bastó llegar diez minutos antes porque el equipo ya tenía las copias en cabina."
+      },
+      {
+        "page": "Riscoazul screening",
+        "title": "Note to film directors",
+        "days": 48,
+        "text": "If your short is on the bill, you must be at the cinema door at least 25 minutes before its start. There is no separate check-in for directors."
+      }
+    ],
+    "need": [],
+    "answer": "No puedo determinar el último tranvía que te sirve.",
+    "reason": "Hace falta la hora de proyección del corto para restarle 25 minutos. Las 18:50 corresponden al concierto del vestíbulo."
+  },
+  {
+    "id": "inland-16017",
+    "language": "it",
+    "ask": "Quando posso passare al deposito a prendere il cesto Sughero, alla prima occasione utile?",
+    "current": {
+      "page": "Deposito di quartiere",
+      "title": "Sportello di questa settimana",
+      "text": "Unici ritiri rimasti a gennaio al deposito di quartiere, giovedì 14 e venerdì 15, sempre dalle 16 alle 17. Serve l'oggetto già rientrato."
+    },
+    "past": [
+      {
+        "page": "Cesti in prestito",
+        "title": "Messaggio sul reso di Sughero",
+        "text": "Il reso di Sughero è alle 11 del 14 gennaio con il giro breve, alle 11 del 15 con quello lungo. Scelta del giro al corriere. Poi tocca a me.",
+        "days": 47
+      },
+      {
+        "page": "Deposito di quartiere",
+        "title": "Chiusura mensile",
+        "text": "La mattina dello scorso inventario hanno aperto solo lo sportello dei resi. La fila al cortile è durata un'ora.",
+        "days": 119
+      },
+      {
+        "page": "Cesti in prestito",
+        "title": "Coperchi sfusi",
+        "text": "Il coperchio del cesto Sughero è già libero. Per il cesto vero e proprio la lista d'attesa è separata.",
+        "days": 62
+      },
+      {
+        "page": "Lavori in casa",
+        "title": "Campionario per il corridoio",
+        "text": "I due pannelli di sughero tornano al falegname giovedì con la prima corsa. Lasciarli sotto la panca.",
+        "days": 38
+      },
+      {
+        "page": "Cartoline",
+        "title": "Una sporta leggera",
+        "text": "Mi hanno prestato una sporta di salice per portare le cartoline alla fiera. Da restituire alla fine del turno.",
+        "days": 208
+      },
+      {
+        "page": "Deposito di quartiere",
+        "title": "Promemoria sul portone",
+        "text": "Il cesto Quercia si ritira dalla porta a vetri. Suonare due volte se non c'è nessuno allo sportello.",
+        "days": 85
+      }
+    ],
+    "need": [],
+    "answer": "Non è ancora chiaro se giovedì o venerdì alle 16.",
+    "reason": "Il rientro dipende dal giro scelto dal corriere. Non sappiamo quale, quindi il primo sportello utile potrebbe essere quello del 14 o del 15."
+  },
+  {
+    "id": "inland-69793",
+    "language": "ja",
+    "ask": "「遠い水車」の本刷りを一枚だけ額に入れたい。今日の在庫でどれを取り置きしてもらおう？",
+    "current": {
+      "page": "版画の整理",
+      "title": "額屋からの在庫連絡",
+      "text": "今日用意できる横長の額は、窓の幅が二十四センチの白木と二十八センチの黒だけ。どちらも高さは同じで、窓の幅は調整できない。"
+    },
+    "past": [
+      {
+        "page": "版画の整理",
+        "title": "余白の見え方",
+        "text": "「遠い水車」の本刷りを飾るなら、額の窓の幅はちょうど二十四センチにすると決めた。高さは横長の既製品ならどれでも合う。",
+        "days": 130
+      },
+      {
+        "page": "工房の壁",
+        "title": "仮の額",
+        "text": "工房の見本には白木の額を使った。中に入れた「遠い水車」の試し刷りは、本刷りより一回り小さい。来月には外すつもり。",
+        "days": 232
+      },
+      {
+        "page": "紙を選ぶ",
+        "title": "包み紙の幅",
+        "text": "小さい包み紙は幅が二十四センチ。額を包むと端が少し足りないので、薄い冊子だけに使うことにした。残りは棚の上に積んだ。",
+        "days": 57
+      },
+      {
+        "page": "版画の整理",
+        "title": "額を貸した日",
+        "text": "黒い額を友人の展示に貸した。中にあった丘の版画は薄紙で挟んで、窓辺から離れた引き出しに置いてある。来月返してもらう予定だ。",
+        "days": 94
+      },
+      {
+        "page": "製本の会",
+        "title": "水車の表紙",
+        "text": "手製の絵本に水車の絵を小さく刷った。表紙の穴から少しだけ羽根が見えるように、厚紙の位置を調整しておく。見返しには青い紙を使う。",
+        "days": 36
+      },
+      {
+        "page": "版画の整理",
+        "title": "次の展示に向けて",
+        "text": "白木と黒を壁に並べて写真を撮った。光の映り込みはほとんど同じで、どちらも午後の展示に使えそうだった。写真を会の人にも送った。",
+        "days": 186
+      }
+    ],
+    "need": [0],
+    "answer": "白木の額を取り置きしてもらう。",
+    "reason": "本刷りに使う窓の幅は二十四センチと決めている。今日その幅で買えるのは白木だけ。"
+  },
+  {
+    "id": "inland-90354",
+    "language": "nl",
+    "ask": "Welke versie van de fotoreeks Stil Getij zet ik klaar voor de overdracht aan de redactie?",
+    "current": {
+      "page": "Stil Getij",
+      "title": "Laatste twee mappen",
+      "text": "Voor de overdracht van Stil Getij heb ik twee mappen over. In Klei staat de opnamedatum bij elke foto. In Mist is die overal weggelaten."
+    },
+    "past": [
+      {
+        "page": "Redactie",
+        "title": "Voorbeeld voor de cursus",
+        "text": "In de oefenmap stonden de datums op losse kaartjes. Bij het echte werk krijgen de foto's een onderschrift uit het archief.",
+        "days": 251
+      },
+      {
+        "page": "Stil Getij",
+        "title": "Nieuwe volgorde",
+        "text": "De redactie heeft het beeld van de lege steiger naar voren gehaald. De andere drie foto's blijven bij elkaar.",
+        "days": 89
+      },
+      {
+        "page": "Werkafspraken",
+        "title": "Regels voor de overdracht",
+        "text": "Tot en met maart 2027 wil de redactie de opnamedatum bij elke foto uit een dagboekreeks. Bij thematische reeksen moet die datum juist weg.",
+        "days": 143
+      },
+      {
+        "page": "Getijdenboek",
+        "title": "Losse schetsen",
+        "text": "De thematische tekeningen van de steiger komen in een apart boekje. De foto's uit Stil Getij zijn daar alleen als voorbeeld gebruikt.",
+        "days": 70
+      },
+      {
+        "page": "Bureaublad",
+        "title": "Mappen opruimen",
+        "text": "De map Klei met scans van het keramiek ligt op een andere schijf dan de fotoreeksen. Beide hebben nu een eigen pictogram.",
+        "days": 184
+      },
+      {
+        "page": "Stil Getij",
+        "title": "Bericht van de beeldredacteur",
+        "text": "Voor Stil Getij houden we dit seizoen beide rubrieken open. De beeldredacteur kiest nog tussen een dagboekreeks en een thematische reeks.",
+        "days": 38
+      }
+    ],
+    "need": [],
+    "answer": "Het is nog niet duidelijk welke map de redactie nodig heeft.",
+    "reason": "De rubriek staat nog open. Voor een dagboekreeks moet de datum erbij, voor een thematische reeks moet hij weg."
+  },
+  {
+    "id": "harbor-478",
+    "language": "en",
+    "ask": "Where should I take the tin of tokens after the Longstep stall closes?",
+    "current": {
+      "page": "Longstep winter fair",
+      "title": "Handover points for tonight",
+      "text": "Today’s returns go by pitch. Indoor sellers use the marble stair and courtyard sellers the yellow cart. That includes tins of meal tokens."
+    },
+    "past": [
+      {
+        "page": "Stalls and pitches",
+        "title": "How to read the January plan",
+        "days": 78,
+        "text": "On the Longstep winter plan the fan marks the courtyard, the bow marks the indoor floor. Both are on the same strip of printed paper."
+      },
+      {
+        "page": "Catering",
+        "title": "Odds and ends after the fair",
+        "days": 260,
+        "text": "Last April at Longstep I took the token tins to a yellow trolley by the school."
+      },
+      {
+        "page": "Longstep winter fair",
+        "title": "Spare change",
+        "days": 87,
+        "text": "No cash on the stand this year. The blue tin is for collecting meal tokens and the white one keeps the tablecloth clips together."
+      },
+      {
+        "page": "Wardrobe repairs",
+        "title": "Grey satin bow",
+        "days": 40,
+        "text": "My bow came loose while we were fitting the fair costume. A few tight stitches through the lining should hold it for the evening."
+      },
+      {
+        "page": "Market errands",
+        "title": "Cupcake samples",
+        "days": 51,
+        "text": "I'm bringing those sample trays for a friend on the indoor floor. I'll leave the trays at her stand before I go and open mine."
+      },
+      {
+        "page": "January vendors",
+        "title": "My final pitch receipt",
+        "days": 33,
+        "text": "Longstep, 13 January. One pitch in your name. The plan symbol has rubbed off your copy and we're waiting for another print."
+      }
+    ],
+    "need": [],
+    "answer": "I can’t determine the return point yet.",
+    "reason": "I need the symbol or location for my own pitch. The indoor cupcake stand belongs to a friend, and the April setup doesn't assign my winter pitch."
+  },
+  {
+    "id": "harbor-556",
+    "language": "de",
+    "ask": "Welches Paket reicht für unseren Schattengarten am Mitmachtag? Ich will genau die bestellte Menge.",
+    "current": {
+      "page": "Mitmachtag",
+      "title": "Materialtisch für den Schattengarten",
+      "text": "Wolke enthält 18 zugeschnittene Schirme, Kiesel enthält 24. Die Päckchen bleiben zu. Pro Station bitte nur ein Paket mitnehmen."
+    },
+    "past": [
+      {
+        "page": "Schattengarten",
+        "title": "Probelauf in der Bibliothek",
+        "days": 197,
+        "text": "Mit zwölf Kindern haben wir 18 Schirme verbraucht. Beim nächsten Versuch nehmen wir stärkeres Papier für die hohen Stiele."
+      },
+      {
+        "page": "Bestellbuch",
+        "title": "Endstand für unsere Station",
+        "days": 134,
+        "text": "Unsere Bestellung für den Schattengarten am Mitmachtag ist abgeschlossen. Es sind genau 24 fertige Schirme, die Holzstäbe bringen wir mit."
+      },
+      {
+        "page": "Mitmachtag",
+        "title": "Übersicht vor dem Druck",
+        "days": 83,
+        "text": "Die Überschrift Schattengarten muss im Heft eine Zeile tiefer. Auf dem Foto sieht man sonst die Spitze der großen Sonnenuhr nicht."
+      },
+      {
+        "page": "Mitmachtag",
+        "title": "Aufbau am Morgen",
+        "days": 98,
+        "text": "Langer Tisch und Fensterbank für uns, zwei kleine Lampen nebenan."
+      },
+      {
+        "page": "Materiallager",
+        "title": "Schirme vom Mai",
+        "days": 220,
+        "text": "Im Lager stehen noch zwei Kartons mit Papierschirmen vom Frühlingsmarkt. Die sind alle schon bemalt und für die Bühne reserviert."
+      },
+      {
+        "page": "Schattengarten",
+        "title": "Standfüße getestet",
+        "days": 36,
+        "text": "Mehrere Schirme an einem Stab gehen genauso gut wie ein Schirm an zwei Stäben. Die schweren Füße halten beides aus."
+      }
+    ],
+    "need": [1],
+    "answer": "Nimm Kiesel.",
+    "reason": "Für die Station wurden genau 24 fertige Schirme bestellt. So viele sind im Paket Kiesel."
+  },
+  {
+    "id": "harbor-543",
+    "language": "en",
+    "ask": "Can I pick the right launch for the Chalkfin count yet? I’d like to send the form back.",
+    "current": {
+      "page": "Chalkfin volunteers",
+      "title": "One space on each launch",
+      "text": "For the Saturday winter count choose either Pipit, working the reed edge, or Cinder, checking the outer floats. Book your assigned sector only."
+    },
+    "past": [
+      {
+        "page": "Fieldwork rota",
+        "title": "Observer slip, winter count",
+        "days": 39,
+        "text": "Saturday winter count confirmed. The letter beside your name on the Chalkfin roster is H, same on both copies I sent the launch crews."
+      },
+      {
+        "page": "Chalkfin volunteers",
+        "title": "Sketch for schools",
+        "days": 265,
+        "text": "Pupils counted nests from Cinder at the reed edge on the spring trip."
+      },
+      {
+        "page": "Waterproof bag",
+        "title": "Check the little zip",
+        "days": 151,
+        "text": "The H stamped on my binocular case marks the hinge side. Found that out after packing it backwards on the marsh weekend."
+      },
+      {
+        "page": "Counting patches",
+        "title": "Edition for winter weekends",
+        "days": 83,
+        "text": "Chalkfin’s winter sector key for both weekend days is H for outer floats, G for reed edge. Midweek wildlife surveys have a separate map."
+      },
+      {
+        "page": "Shore litter survey",
+        "title": "Saturday table, litter tally",
+        "days": 56,
+        "text": "I’ll take G for litter, as agreed with the rowing club. We’ll bring the picker sticks back in their crate after the shoreline tally."
+      },
+      {
+        "page": "Chalkfin volunteers",
+        "title": "Pipit and the spray cover",
+        "days": 60,
+        "text": "Pipit’s spray cover is back. Counters can write on deck again."
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Choose Cinder.",
+    "reason": "My Saturday letter H means outer floats under the winter map. Cinder is doing that sector."
+  },
+  {
+    "id": "harbor-798",
+    "language": "es",
+    "ask": "Como director de mi corto en Riscoazul, ¿cuál es el último tranvía de los que me ofrecen que puedo coger el día del pase?",
+    "current": {
+      "page": "Muestra Riscoazul",
+      "title": "Tranvías directos al cine",
+      "text": "Para el pase de este viernes hay dos viajes. El de las 17:40 te deja en la puerta a las 18:05 y el de las 18:10 a las 18:35, en hora local."
+    },
+    "past": [
+      {
+        "page": "Muestra Riscoazul",
+        "title": "Invitaciones de acompañantes",
+        "days": 77,
+        "text": "A los acompañantes les vale con estar allí cinco minutos antes de la sesión. Les guardan los asientos de la última fila."
+      },
+      {
+        "page": "Diario de rodaje",
+        "title": "Título de mi corto",
+        "days": 223,
+        "text": "Versión final de los créditos con el título de mi corto, La aguja de corcho."
+      },
+      {
+        "page": "Riscoazul screening",
+        "title": "Friday 15 January, local times",
+        "days": 36,
+        "text": "Your Friday short at Riscoazul starts at 18:50 local time. The long film follows the audience discussion in the same room."
+      },
+      {
+        "page": "Transportes",
+        "title": "De vuelta del cine",
+        "days": 90,
+        "text": "Al terminar podemos coger el autobús al otro lado del parque. El tranvía no vuelve a pasar por delante del cine a esas horas."
+      },
+      {
+        "page": "Muestra Riscoazul",
+        "title": "Entrada a la sala de ensayo",
+        "days": 55,
+        "text": "En diciembre el ensayo fue a las siete. Nos bastó llegar diez minutos antes porque el equipo ya tenía las copias en cabina."
+      },
+      {
+        "page": "Riscoazul screening",
+        "title": "Note to film directors",
+        "days": 48,
+        "text": "If your short is on the bill, you must be at the cinema door at least 25 minutes before its start. There is no separate check-in for directors."
+      }
+    ],
+    "need": [2, 5],
+    "answer": "El de las 17:40.",
+    "reason": "El corto empieza a las 18:50 y debes estar en la puerta a las 18:25 como muy tarde. El primero llega a las 18:05 y el segundo a las 18:35."
+  },
+  {
+    "id": "harbor-295",
+    "language": "en",
+    "ask": "Which box should I put on the order for the press we’re using on Rindle?",
+    "current": {
+      "page": "Rindle print run",
+      "title": "We can send the furniture today",
+      "text": "Pick one box for Saturday’s Rindle lockup. The red box has a stepped foot, the pearl box a flat foot. We can't swap after dispatch."
+    },
+    "past": [
+      {
+        "page": "Bookroom jobs",
+        "title": "Summer linocuts wrapped",
+        "days": 212,
+        "text": "The last of the summer class prints are dry. Put the leftover flat furniture by the sink for the kids' table press."
+      },
+      {
+        "page": "Type and chases",
+        "title": "Bench sketch, full-size presses",
+        "days": 176,
+        "text": "On the two full-size presses, Thimble takes only stepped furniture and Lark only flat. It's the permanent lip inside the chase."
+      },
+      {
+        "page": "Rindle print run",
+        "title": "Sort out the moon",
+        "days": 37,
+        "text": "Move that crescent away from the fold? New lino is at the studio already."
+      },
+      {
+        "page": "Bookroom jobs",
+        "title": "Binder clip on the red box",
+        "days": 81,
+        "text": "Two red boxes on the shelf by the guillotine have short leads and spacing strips for the poetry cards. Don't put ink in them."
+      },
+      {
+        "page": "Press calendar",
+        "title": "January, weekend slots locked",
+        "days": 46,
+        "text": "Lark is ours all Saturday for Rindle, booking firm. The other full-size press will be tied up with the dealer demonstration."
+      },
+      {
+        "page": "Rindle print run",
+        "title": "At the folding bench",
+        "days": 134,
+        "text": "Pearl stock looked grey against the woodcuts. Straw wrap, plain band, sorted."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Choose the pearl box.",
+    "reason": "Lark has the Rindle booking. Its flat-foot requirement rules out the red set and fits the pearl set."
+  },
+  {
+    "id": "harbor-974",
+    "language": "fr",
+    "ask": "On peut trancher pour la livraison des étagères Plisole, côté cour ou côté rue ?",
+    "current": {
+      "page": "Mobilier de l’atelier",
+      "title": "Deux accès pour les étagères Plisole",
+      "text": "Passage libre annoncé pour les colis emballés, 76 cm côté cour et 89 cm côté rue. Impossible de déballer ou de pencher le colis avant l’entrée."
+    },
+    "past": [
+      {
+        "page": "L’atelier",
+        "title": "Relevé avant les travaux",
+        "days": 184,
+        "text": "On pouvait autrefois ouvrir les deux battants côté cour. La jardinière a été scellée à l'automne et le battant gauche ne bouge plus."
+      },
+      {
+        "page": "Plisole",
+        "title": "Ce que j’ai commandé",
+        "days": 90,
+        "text": "J'ai choisi le modèle haut à cinq tablettes. Plisole livre l'ensemble en un seul colis vertical, avec les tablettes déjà en place."
+      },
+      {
+        "page": "Croquis du coin lecture",
+        "title": "Recul du premier fauteuil",
+        "days": 64,
+        "text": "À 94 cm du mur, le dossier du fauteuil gêne encore l’ouverture du placard."
+      },
+      {
+        "page": "Réception des meubles",
+        "title": "Voir avec le voisin",
+        "days": 31,
+        "text": "Les deux accès seront ouverts pendant toute la livraison. La rue est calme à cette heure, mais il faudra ranger les vélos après."
+      },
+      {
+        "page": "Dimensions confirmées",
+        "title": "Réponse du fabricant",
+        "days": 55,
+        "text": "Pour votre commande Plisole, prévoyez exactement 82 cm de largeur de passage au minimum, renforts du colis compris. Aucune autre contrainte."
+      },
+      {
+        "page": "Dépôt du théâtre",
+        "title": "Étagères prêtées au décorateur",
+        "days": 157,
+        "text": "Le colis des deux petites Plisole destinées à la scène passait en biais par la cour. Les accessoires tenaient dans un carton à part."
+      }
+    ],
+    "need": [4],
+    "answer": "Il faut passer côté rue.",
+    "reason": "Le colis exige 82 cm. La cour n’offre que 76 cm, alors que les 89 cm de la rue suffisent."
+  },
+  {
+    "id": "inland-47702",
+    "language": "nl",
+    "ask": "Welke versie van de fotoreeks Stil Getij zet ik klaar voor de overdracht aan de redactie?",
+    "current": {
+      "page": "Stil Getij",
+      "title": "Laatste twee mappen",
+      "text": "Voor de overdracht van Stil Getij heb ik twee mappen over. In Klei staat de opnamedatum bij elke foto. In Mist is die overal weggelaten."
+    },
+    "past": [
+      {
+        "page": "Redactie",
+        "title": "Voorbeeld voor de cursus",
+        "text": "In de oefenmap stonden de datums op losse kaartjes. Bij het echte werk krijgen de foto's een onderschrift uit het archief.",
+        "days": 251
+      },
+      {
+        "page": "Stil Getij",
+        "title": "Nieuwe volgorde",
+        "text": "De redactie heeft het beeld van de lege steiger naar voren gehaald. De andere drie foto's blijven bij elkaar.",
+        "days": 89
+      },
+      {
+        "page": "Werkafspraken",
+        "title": "Regels voor de overdracht",
+        "text": "Tot en met maart 2027 wil de redactie de opnamedatum bij elke foto uit een dagboekreeks. Bij thematische reeksen moet die datum juist weg.",
+        "days": 143
+      },
+      {
+        "page": "Getijdenboek",
+        "title": "Losse schetsen",
+        "text": "De thematische tekeningen van de steiger komen in een apart boekje. De foto's uit Stil Getij zijn daar alleen als voorbeeld gebruikt.",
+        "days": 70
+      },
+      {
+        "page": "Bureaublad",
+        "title": "Mappen opruimen",
+        "text": "De map Klei met scans van het keramiek ligt op een andere schijf dan de fotoreeksen. Beide hebben nu een eigen pictogram.",
+        "days": 184
+      },
+      {
+        "page": "Stil Getij",
+        "title": "Bericht van de beeldredacteur",
+        "text": "Stil Getij is definitief een dagboekreeks voor dit seizoen. Alle vier de foto's vallen onder die keuze, ook de lege steiger.",
+        "days": 38
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Zet Klei klaar.",
+    "reason": "Stil Getij is een dagboekreeks. De redactie eist dan de opnamedatum bij iedere foto en dat levert Klei."
+  },
+  {
+    "id": "inland-29965",
+    "language": "en",
+    "ask": "Which cart gets the Copper Minnow when I help unpack?",
+    "current": {
+      "page": "Quay reliefs",
+      "title": "A chalk mark on each cart",
+      "text": "The quay crew has put three carts by the lift. New scheme for unloading today only. Torches on white, reeds on mauve, oars on black."
+    },
+    "past": [
+      {
+        "page": "Quay reliefs",
+        "title": "Drawing from the trial hang",
+        "text": "In the pilot, Copper Minnow and Mud Snail sat on either side of the net. I saved the dimensions of that wall for the guide.",
+        "days": 78
+      },
+      {
+        "page": "Workshop exchange",
+        "title": "Chiave dei marchi",
+        "text": "Per i rilievi del molo, la serie Argilla ha il marchio della torcia, Vento quello del remo e Spuma quello della canna. Vale fino a marzo.",
+        "days": 117
+      },
+      {
+        "page": "Quay reliefs",
+        "title": "Signed catalogue corrections",
+        "text": "The final catalogue moves my Copper Minnow relief into the Vento series. The sketch with the white border stays under the old heading.",
+        "days": 46
+      },
+      {
+        "page": "Harbour walks",
+        "title": "Showing the way through the yard",
+        "text": "Clip the black torch to the back of my bag for the night walk. The cart by the lift belongs to the pottery stall.",
+        "days": 262
+      },
+      {
+        "page": "Print drawer",
+        "title": "Swap table query",
+        "text": "The print of Copper Minnow with the hand-coloured oar is still on the swap list. I have two extra impressions tucked behind the labels.",
+        "days": 65
+      },
+      {
+        "page": "Quay reliefs",
+        "title": "Lift check",
+        "text": "Padded the feet on all three carts. The backing boards fit flat even with the foam corners this time. Leave a clear path to the lift.",
+        "days": 33
+      }
+    ],
+    "need": [1, 2],
+    "answer": "The black cart.",
+    "reason": "Copper Minnow is in Vento. That series carries an oar, so today's unloading scheme puts it on black."
+  },
+  {
+    "id": "inland-17328",
+    "language": "ja",
+    "ask": "分室でもらった「水玉の森」の案内を掲示するなら、どの棚の横に貼ればいいかな？",
+    "current": {
+      "page": "分室の掲示板",
+      "title": "掲示場所の変更",
+      "text": "分室の掲示板が二つに分かれた。参加に予約が必要な催しの案内は地図の棚の横に、当日自由に入れる催しの案内は絵本の棚の横に貼る。"
+    },
+    "past": [
+      {
+        "page": "分室当番",
+        "title": "案内の枚数",
+        "text": "分室に置く案内は一つの催しにつき十枚まで。掲示用は別に一枚もらえるので、押しピンも一緒に箱に入れておくといい。",
+        "days": 94
+      },
+      {
+        "page": "読み聞かせ",
+        "title": "去年の森の会",
+        "text": "昨年の「水玉の森」は当日参加できた。絵本の読み聞かせのあとで、葉っぱの形に紙を切って窓に貼ったのを覚えている。",
+        "days": 231
+      },
+      {
+        "page": "分室当番",
+        "title": "机の配置",
+        "text": "地図の棚の横にあった長机を奥に移した。掲示板の前に人が立っても、本を選ぶ人が通れるだけの幅が取れそうだ。床の印も付け直した。",
+        "days": 32
+      },
+      {
+        "page": "森の工作",
+        "title": "木の実の箱",
+        "text": "水玉模様の紙を貼った箱に木の実を分けて入れた。予備の箱があと三つあるので、次の工作会で見本に使おうと思う。ふたは乾かしている。",
+        "days": 81
+      },
+      {
+        "page": "分室の掲示板",
+        "title": "古い申し合わせ",
+        "text": "今のところ催しの案内は絵本の棚の横にまとめる。新しい掲示板が届いたら、案内の種類で場所を分ける予定。場所はそのとき決める。",
+        "days": 124
+      },
+      {
+        "page": "読み聞かせ",
+        "title": "主催者からの返事",
+        "text": "分室で受け取った次回の「水玉の森」の案内について、主催者から返事が来た。全員予約制にするか当日自由参加にするかは、まだ決まっていない。",
+        "days": 48
+      }
+    ],
+    "need": [],
+    "answer": "まだ掲示場所を決められない。",
+    "reason": "次回が予約制か当日自由参加か未定。その区別で地図の棚か絵本の棚かが変わる。"
+  },
+  {
+    "id": "harbor-387",
+    "language": "fr",
+    "ask": "Je dois prendre quelle clé au comptoir pour la Permanence Galoche de dimanche ?",
+    "current": {
+      "page": "Permanence Galoche",
+      "title": "Clés disponibles pour le 17 janvier",
+      "text": "Le comptoir n’ouvrira que dix minutes dimanche. La clé Opale ouvre l’atelier des petits, la clé Suie ouvre la salle de réparation adulte."
+    },
+    "past": [
+      {
+        "page": "Permanence Galoche",
+        "title": "Fermeture après le goûter",
+        "days": 284,
+        "text": "À la dernière permanence du printemps, on a retrouvé trois tabliers et une botte sous la table des petits. Tout est aux objets trouvés."
+      },
+      {
+        "page": "Planning des bénévoles",
+        "title": "Rectificatif pour dimanche 17",
+        "days": 40,
+        "text": "Galoche, 17 janvier. Suite au désistement je t’inscris définitivement en permanence sur le poste renfort. La démonstration du matin reste à part."
+      },
+      {
+        "page": "Trousseau du local",
+        "title": "Porte latérale",
+        "days": 101,
+        "text": "Pour la clé Suie, soulève la poignée avant de tourner. Aucun déclic."
+      },
+      {
+        "page": "Équipe du dimanche",
+        "title": "Galoche, mode d’emploi d’hiver",
+        "days": 74,
+        "text": "Les dimanches de janvier, le poste renfort assure seul la permanence adulte. Le poste accueil s’occupe exclusivement de l’atelier des petits."
+      },
+      {
+        "page": "Galoche à l’école",
+        "title": "Démonstration du 17 janvier",
+        "days": 49,
+        "text": "Le tableau est prêt. La démo du matin se fera chez les petits, comme d'habitude. L'équipe de l'école nous ouvrira la salle."
+      },
+      {
+        "page": "Planning des bénévoles",
+        "title": "Demandes pour l’hiver",
+        "days": 99,
+        "text": "J'ai proposé aussi bien le renfort que l'accueil pour les permanences du 17. Les deux horaires me laissent le temps de rentrer à pied."
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Prends la clé Suie.",
+    "reason": "Tu es au renfort dimanche 17. C’est le poste de permanence adulte en janvier et Suie ouvre cette salle."
+  },
+  {
+    "id": "harbor-322",
+    "language": "de",
+    "ask": "Was soll ich bei der Wimpelrunde für meinen Spieleabend im Januar anklicken?",
+    "current": {
+      "page": "Wimpelrunde",
+      "title": "Anmeldung für die Winterabende",
+      "text": "Für den Januarabend im alten Speicher steht die Feder für Dienstag und der Knopf für Donnerstag. Beide Runden beginnen um sieben. Nur ein Feld ankreuzen."
+    },
+    "past": [
+      {
+        "page": "Alte Spielkarten",
+        "title": "Gesucht, siebter Knopf",
+        "days": 225,
+        "text": "Suchen noch den siebten Knopf zum Zählen. Schau mal in der Kartenkiste nach."
+      },
+      {
+        "page": "Mein Januar",
+        "title": "Abende verbindlich abgestimmt",
+        "days": 37,
+        "text": "Für die Wimpelrunde im Januar habe ich nur donnerstags um sieben frei. Dienstags um die Zeit leite ich jetzt die offene Werkstatt."
+      },
+      {
+        "page": "Monatsplan",
+        "title": "Dienstags vor dem Fest",
+        "days": 72,
+        "text": "Beim Basteln der Laternen helfe ich an den ersten beiden Dienstagen im Dezember. Ich bringe auch die gelochten Streifen mit."
+      },
+      {
+        "page": "Wimpelrunde",
+        "title": "Was ist mit der Küche?",
+        "days": 43,
+        "text": "An beiden Spielabenden dürfen wir diesmal Tee kochen. Der Schrank hinter der Klappe bleibt zu, da steht das Geschirr der Tanzgruppe."
+      },
+      {
+        "page": "Wimpelrunde",
+        "title": "Neuer Treffpunkt im Frühjahr",
+        "days": 112,
+        "text": "Im März ziehen wir mit den Kartentischen ins Bootshaus. Die letzten Abende im alten Speicher finden wie angekündigt statt."
+      },
+      {
+        "page": "Speichergruppe",
+        "title": "Daunenfeder am Brett",
+        "days": 84,
+        "text": "Die echte weiße Feder am Schwarzen Brett ist das Zeichen der Vogelkundler. Bitte hängen lassen, bis ihr Wintertreffen vorbei ist."
+      }
+    ],
+    "need": [1],
+    "answer": "Klick den Knopf an.",
+    "reason": "Du kannst im Januar nur donnerstags um sieben. Auf der Anmeldung steht der Knopf für den Donnerstag."
+  },
+  {
+    "id": "inland-22258",
+    "language": "it",
+    "ask": "Per la pedalata delle Tre Aie, qual è il carrellino più piccolo che mi basta per la consegna?",
+    "current": {
+      "page": "Tre Aie",
+      "title": "Carrellini da agganciare alla bici",
+      "text": "Per la consegna alle Tre Aie si sceglie solo in base al peso complessivo. Restano i carrellini da 3, 5 e 8 chili. Il volume basta in tutti."
+    },
+    "past": [
+      {
+        "page": "Stampe su legno",
+        "title": "Sulla bilancia",
+        "text": "Ogni tavoletta finita delle Tre Aie pesa 620 grammi, imballo incluso. L'unica cassetta da caricare insieme alle tavolette pesa altri 400 grammi.",
+        "days": 59
+      },
+      {
+        "page": "Tre Aie",
+        "title": "Promemoria per le prove",
+        "text": "Al giro di prova con le tavolette vuote ce la siamo cavata col carrello da tre chili. Bello anche sullo sterrato.",
+        "days": 152
+      },
+      {
+        "page": "Ciclofficina",
+        "title": "Un gancio in meno",
+        "text": "Il rimorchio grande ora ha lo stesso attacco degli altri. Ho portato in officina il gancio vecchio.",
+        "days": 62
+      },
+      {
+        "page": "Picnic del fosso",
+        "title": "Spesa condivisa",
+        "text": "Otto piatti e una cassetta di mele per chi arriva alla fine del sentiero. Mi occupo io dei tovaglioli.",
+        "days": 293
+      },
+      {
+        "page": "Stampe su legno",
+        "title": "Seconda mano",
+        "text": "Le tavolette appese alla finestra sono campioni da mostrare in bottega. Non vanno consegnate.",
+        "days": 113
+      },
+      {
+        "page": "Tre Aie",
+        "title": "Ripartizione definitiva",
+        "text": "Alla pedalata delle Tre Aie porterò otto tavolette finite, tutte nella loro cassetta. Il resto del materiale viaggia sul furgone.",
+        "days": 37
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Quello da 8 chili.",
+    "reason": "Otto tavolette da 620 g più la cassetta da 400 g fanno 5.360 g. Superano la portata del carrello da 5 chili."
+  },
+  {
+    "id": "inland-44659",
+    "language": "it",
+    "ask": "A quale banco mando le federe del progetto Ortica Lenta per il bagno d'indaco?",
+    "current": {
+      "page": "Tintoria comune",
+      "title": "Due banchi per il bagno di oggi",
+      "text": "Oggi per l'indaco il banco sotto il lucernario prende solo lino già lavato. Quello vicino alla scala prende soltanto lino ancora da lavare."
+    },
+    "past": [
+      {
+        "page": "Ortica Lenta",
+        "title": "Ricamo del bordo",
+        "text": "Sulle federe un giro di punti lunghi, blu su blu. Per i grembiuli del corso invece uso il filo grigio.",
+        "days": 87
+      },
+      {
+        "page": "Tessuti in comune",
+        "title": "Registro dei rotoli di lino",
+        "text": "Il cartellino del lavaggio è caduto tra Sigillo e Giunco. Uno dei due rotoli di lino è stato lavato per intero, non so quale.",
+        "days": 145
+      },
+      {
+        "page": "Tintoria comune",
+        "title": "Una foto per il quaderno",
+        "text": "Il banco sotto il lucernario è venuto bene in foto. Ritagliare l'angolo con il secchio rotto prima di stampare.",
+        "days": 71
+      },
+      {
+        "page": "Ortica Lenta",
+        "title": "Spese di prova",
+        "text": "Il primo preventivo era per lino Giunco. Aspetto il taglio in laboratorio prima di dividere la spesa.",
+        "days": 180
+      },
+      {
+        "page": "Taglio e cucito",
+        "title": "Ritagli con la cimosa",
+        "text": "Federe Ortica Lenta tutte dal rotolo Sigillo, grembiuli dal Giunco. Nessun lavaggio in più rispetto al registro dei rotoli.",
+        "days": 51
+      },
+      {
+        "page": "Ortica Lenta",
+        "title": "Cambio di programma",
+        "text": "I grembiuli saltano il bagno d'indaco stavolta. Porto in tintoria soltanto le federe nella sporta rigata.",
+        "days": 32
+      }
+    ],
+    "need": [],
+    "answer": "Non si può ancora scegliere il banco.",
+    "reason": "Le federe sono di Sigillo, ma il cartellino non permette di stabilire se fosse proprio quello il rotolo già lavato."
+  },
+  {
+    "id": "harbor-163",
+    "language": "es",
+    "ask": "Para colgar las estampas de Lumbre Hueca, ¿qué pared aprovecha mejor el espacio según la pauta que dejamos?",
+    "current": {
+      "page": "Lumbre Hueca",
+      "title": "Medidas útiles tras poner los focos",
+      "text": "Quedan dos paredes para la fila de estampas. En la del patio hay 210 cm libres de punta a punta y en la del arco, 156 cm."
+    },
+    "past": [
+      {
+        "page": "Taller de marcos",
+        "title": "La madera que sobró",
+        "days": 148,
+        "text": "He guardado dos listones de 40 cm para la próxima muestra de miniaturas. Los dejé en la caja de retales debajo de la prensa."
+      },
+      {
+        "page": "Lumbre Hueca",
+        "title": "Acuerdo de montaje de la serie",
+        "days": 149,
+        "text": "Cada estampa enmarcada ocupa 30 cm de ancho. Van juntas en una fila, sin huecos. Usamos la pared más corta en que quepa la serie completa."
+      },
+      {
+        "page": "Galería baja",
+        "title": "Prueba con luz natural",
+        "days": 91,
+        "text": "Desde la pared del arco se ve la entrada. En la del patio las sombras de la tarde se alargan más, pero nos sirven las dos."
+      },
+      {
+        "page": "Lumbre Hueca",
+        "title": "Boceto para la invitación",
+        "days": 152,
+        "text": "Los seis dibujos de la invitación los hizo el grupo de danza. Aún no habíamos escogido las estampas de la serie que irá en la sala."
+      },
+      {
+        "page": "Entrega de obra",
+        "title": "Recuento final de Lumbre Hueca",
+        "days": 53,
+        "text": "Se cierra la serie para la sala con cinco estampas enmarcadas. Las pruebas de color se vuelven al taller y no van a la pared."
+      },
+      {
+        "page": "Rincón de lectura",
+        "title": "Otra pared junto al patio",
+        "days": 39,
+        "text": "Las láminas del club se quedan en la biblioteca, en la pared del patio."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "La pared del arco.",
+    "reason": "Las cinco estampas suman 150 cm sin huecos. Caben en ambas paredes y la del arco, de 156 cm, es la más corta."
+  },
+  {
+    "id": "harbor-628",
+    "language": "en",
+    "ask": "Which tile goes on my Mallowpath walking map, going by how I wanted to show closed sections?",
+    "current": {
+      "page": "Mallowpath walks",
+      "title": "Map editor, preview of access tiles",
+      "text": "New in the closure layer. Honey shows an unbroken line in amber. Ash shows little gaps across a grey line. Only one tile can be active."
+    },
+    "past": [
+      {
+        "page": "Picnic trail",
+        "title": "New signs beside the old oaks",
+        "days": 239,
+        "text": "The estate's own boards use amber paint for trail numbers and grey for distances. They had three spare stencils at the office."
+      },
+      {
+        "page": "Mallowpath walks",
+        "title": "Issue with the path along the cut",
+        "days": 88,
+        "text": "Someone put the closure pin on the far side of the canal. I've moved it to the little bridge from which we took the photograph."
+      },
+      {
+        "page": "My Mallowpath map",
+        "title": "Readability on a dull screen",
+        "days": 133,
+        "text": "Settled on gaps in the route line for closures on my walking map. I want to be able to tell even if all the colour drops out."
+      },
+      {
+        "page": "Mallowpath walks",
+        "title": "Printing the charity ride sheet",
+        "days": 182,
+        "text": "I marked road closures with a solid stroke on the charity cycling handout. The organisers needed it to survive rough photocopying."
+      },
+      {
+        "page": "Reading list",
+        "title": "A field guide by the stile",
+        "days": 52,
+        "text": "Ash or hazel in winter? The field guide by the stile has good bud sketches."
+      },
+      {
+        "page": "Map editor notes",
+        "title": "Tiny chevrons",
+        "days": 38,
+        "text": "Gaps in the footbridge pattern were a rendering bug. The patch makes the chevrons line up even when you zoom in twice."
+      }
+    ],
+    "need": [2],
+    "answer": "Pick Ash.",
+    "reason": "I wanted a gap pattern on the walking map. Ash breaks up the line, whereas Honey leaves it continuous."
+  },
+  {
+    "id": "inland-81795",
+    "language": "en",
+    "ask": "Which slide letter should I load for the Snowcap Raven bow tonight?",
+    "current": {
+      "page": "Paper theatre",
+      "title": "Bow slides on the tour laptop",
+      "text": "Tonight's Snowcap Raven bow uses the touring finale. The slide bank is ready. Rain shadow is slide D, open sky is slide H."
+    },
+    "past": [
+      {
+        "page": "Stage cues",
+        "title": "Touring finale, approved cue card",
+        "text": "Watch the tail of the last bird to leave the frame in the touring finale. A fork means rain shadow for the bow. A fan means open sky.",
+        "days": 124
+      },
+      {
+        "page": "Paper theatre",
+        "title": "Old stage notes",
+        "text": "Our studio Raven left with a fan tail and bowed under painted stars. The studio cut won't travel.",
+        "days": 64
+      },
+      {
+        "page": "Tour packing",
+        "title": "Box of birds",
+        "text": "Both tail types survived the train. Tucked a thin piece of felt between the hinges for the second leg.",
+        "days": 85
+      },
+      {
+        "page": "Paper theatre",
+        "title": "Winter tour running order",
+        "text": "Locked the Snowcap Raven tour through March, except the two exits at the end of the finale. Either tail can go last, decided on the day.",
+        "days": 31
+      },
+      {
+        "page": "Sound effects",
+        "title": "Rain at the bow",
+        "text": "Let the rain stick run through the bow in the toy boat scene. Take the room microphone down after the paper curtain closes.",
+        "days": 165
+      },
+      {
+        "page": "Paper theatre",
+        "title": "Projection desk",
+        "text": "D and H both look good on the tour cloth, even with the side light on. Spare remote in the small zip pocket.",
+        "days": 47
+      }
+    ],
+    "need": [],
+    "answer": "There's no definite slide yet.",
+    "reason": "The cue depends on the last tail to leave the frame. Both orders remain possible and tonight's order is missing."
+  },
+  {
+    "id": "harbor-114",
+    "language": "en",
+    "ask": "Which of the Wisp Kiln pickup times can I make for my soup bowls?",
+    "current": {
+      "page": "Wisp Kiln",
+      "title": "Glaze shelf, collection only",
+      "text": "Your six bowls have cooled. Collection this Thursday at 16:15 or 17:40, in person at the side door. Please claim a single time."
+    },
+    "past": [
+      {
+        "page": "Clay club",
+        "title": "Which bowls go back?",
+        "days": 98,
+        "text": "Packed six speckled soup bowls for Wisp and six matching spoon rests to glaze at home. The clay club has the big box on loan."
+      },
+      {
+        "page": "Rota swaps",
+        "title": "Late cover last week of November",
+        "days": 73,
+        "text": "I'll be in the reading room until 17:15 on Thursday in the final week of November. Please leave the closing book for me."
+      },
+      {
+        "page": "Wisp Kiln",
+        "title": "Notes from the glaze class",
+        "days": 242,
+        "text": "The bell for Wisp's side door takes a good hard push on the crescent."
+      },
+      {
+        "page": "Studio handover",
+        "title": "Friday cover for January",
+        "days": 52,
+        "text": "On desk duty every Friday in January, four till six, then lock up."
+      },
+      {
+        "page": "Shared pottery supplies",
+        "title": "Collecting for each other",
+        "days": 127,
+        "text": "If a tray of test tiles comes out on a work day, anyone with the matching stub can claim it. Finished dinnerware has separate rules."
+      },
+      {
+        "page": "January diary",
+        "title": "Afternoon near the kiln",
+        "days": 42,
+        "text": "Thursday 14 Jan, only time I can reach the Wisp side door is 16:00 to 16:45. Book something in that gap if they offer it."
+      }
+    ],
+    "need": [5],
+    "answer": "Take the 16:15 pickup.",
+    "reason": "It is the only offer inside my confirmed 16:00 to 16:45 window at the side door on Thursday the 14th."
+  },
+  {
+    "id": "inland-23703",
+    "language": "en",
+    "ask": "They need my reply for the Wicker Gate soup table. Which shift start time should I give to keep my promise?",
+    "current": {
+      "page": "Wicker Gate rota",
+      "title": "One place each on Saturday",
+      "text": "Wicker Gate soup table, Saturday 16 January. The full shifts start at 11 for queue greeters, noon for bowl counters and 13 for the washing-up team."
+    },
+    "past": [
+      {
+        "page": "Street games",
+        "title": "An easy job for the next fair",
+        "text": "I liked greeting people by Wicker Gate at the summer games. Easier than carrying the ring toss signs.",
+        "days": 267
+      },
+      {
+        "page": "Soup table",
+        "title": "Who has the tally board",
+        "text": "The kitchen keeps the board and a spare chalk pen. I don't need to bring mine again.",
+        "days": 134
+      },
+      {
+        "page": "Shared notebook",
+        "title": "Our winter swap",
+        "text": "In return for help folding maps I promised a full shift at the Wicker Gate soup table on 16 January, happy with any job.",
+        "days": 40
+      },
+      {
+        "page": "Wicker Gate rota",
+        "title": "December cancellation",
+        "text": "December's soup table was cancelled for roof repairs. The organisers won't run another before January.",
+        "days": 57
+      },
+      {
+        "page": "Bike shed",
+        "title": "Wash station",
+        "text": "I can hose down all the folding tables after the bike sale. Leave a roll of tape on the low shelf to patch the cloths.",
+        "days": 91
+      },
+      {
+        "page": "Neighbourhood kitchen",
+        "title": "Small batch",
+        "text": "Trial soup for three at home. One parsnip took over the whole pot. Keep the next batch simple.",
+        "days": 32
+      }
+    ],
+    "need": [],
+    "answer": "The promise doesn't settle a start time.",
+    "reason": "All three jobs count as full shifts, and my promise leaves the job open. There is no reason to select 11, noon or 13."
+  },
+  {
+    "id": "inland-18625",
+    "language": "en",
+    "ask": "Which envelope should I ask the tool librarian to set aside for my Vetch stop?",
+    "current": {
+      "page": "Bench tools",
+      "title": "Shim envelopes by the vice",
+      "text": "The librarian split the shims into paper sleeves. Acorn has ones for a 12 mm slot, Hazel for 14 mm, Beech for 16 mm. Pick by inside width."
+    },
+    "past": [
+      {
+        "page": "Bench tools",
+        "title": "First try in pear wood",
+        "text": "The slots in both trial Vetch stops measured 16 mm before the cheek plates. I scrapped those blanks.",
+        "days": 203
+      },
+      {
+        "page": "Folding bench",
+        "title": "Fitted stop, final measurement",
+        "text": "My working Vetch stop has a slot 12 mm wide between the fitted plates. Don't use the width over the cheeks.",
+        "days": 82
+      },
+      {
+        "page": "Dye rack",
+        "title": "Packing slip",
+        "text": "Hazel bark and oak chips for the winter dye batch came in two paper envelopes. Stacked them well away from the wax.",
+        "days": 101
+      },
+      {
+        "page": "Folding bench",
+        "title": "A fix for the rattle",
+        "text": "Vetch stop still snug, no shims yet. The rattle was the loose pencil in the apron.",
+        "days": 37
+      },
+      {
+        "page": "Dovetail class",
+        "title": "Sample gauge",
+        "text": "The class gauge is 12 mm between the pins. I'll borrow the next size when we switch to box joints.",
+        "days": 291
+      },
+      {
+        "page": "Bench tools",
+        "title": "Return by hand",
+        "text": "Bring the short vice back in its canvas bag. The bench stop in the library kit has a wider slot than the one at home.",
+        "days": 146
+      }
+    ],
+    "need": [1],
+    "answer": "Acorn.",
+    "reason": "The fitted plates leave a 12 mm opening. Acorn is the sleeve marked for that inside width."
+  },
+  {
+    "id": "harbor-992",
+    "language": "de",
+    "ask": "Kann ich für die Auenstaffel schon den richtigen Sammelbus buchen?",
+    "current": {
+      "page": "Auenstaffel",
+      "title": "Fahrt am Sonntag, Winterlauf",
+      "text": "Der Bus mit dem grünen Dach fährt nur zum Waldwechsel, der mit dem weißen Dach nur zum Stegwechsel. Buch deinen Einsatzort bis heute Abend."
+    },
+    "past": [
+      {
+        "page": "Sportgruppe",
+        "title": "Abbau nach dem Lauf",
+        "days": 79,
+        "text": "Nach dem Zieleinlauf laden wir die Bänke am Steg in einen Anhänger. Den Schlüssel bekommt ihr am Vortag bei der Startnummernausgabe."
+      },
+      {
+        "page": "Auenstaffel",
+        "title": "Winterlauf, Einteilung der Helfer",
+        "days": 109,
+        "text": "Zeitnahme nur am Stegwechsel, Ausgabe nur am Waldwechsel. Gilt für alle Helfer beim Winterlauf."
+      },
+      {
+        "page": "Trainingsliste",
+        "title": "Dienst am Probewochenende",
+        "days": 142,
+        "text": "Beim Testlauf übernehme ich die Zeitnahme. Für den eigentlichen Wettkampf bekommen wir alle noch einen eigenen Dienstplan."
+      },
+      {
+        "page": "Auenstaffel",
+        "title": "Meine Schicht, letzte Nachricht",
+        "days": 33,
+        "text": "Die Tauschfrist ist vorbei. Für den Winterlauf am Sonntag stehst du fest als Helfer in der Ausgabe, mit Ersatzstiften im Beutel."
+      },
+      {
+        "page": "Waldgruppe",
+        "title": "Bus zum Ausflug",
+        "days": 255,
+        "text": "Am Waldparkplatz warten zwei Busse mit weißem Dach. Es geht zum Aussichtsturm und dann zu Fuß zurück, wenn das Wetter hält."
+      },
+      {
+        "page": "Auenstaffel",
+        "title": "Anprobe und Startnummern",
+        "days": 99,
+        "text": "Wer an einem Wechsel hilft, braucht keine Startnummer. Ich lege euch stattdessen die Westen neben die Kiste mit den Mützen."
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Ja, buch den Bus mit dem grünen Dach.",
+    "reason": "Du hast beim Winterlauf die Ausgabe übernommen. Sie ist am Waldwechsel, den nur der grüne Bus anfährt."
+  },
+  {
+    "id": "harbor-361",
+    "language": "en",
+    "ask": "For the Orris class, which thing on that new download screen is the one I’m meant to work through?",
+    "current": {
+      "page": "Orris book arts",
+      "title": "Pick a winter practice pack",
+      "text": "Two packets on the new course page. Download Swirl to practise ruling with a stylus, or Grid for ruling with a lead point. Follow your bench."
+    },
+    "past": [
+      {
+        "page": "Orris book arts",
+        "title": "Ideas for a cover",
+        "days": 147,
+        "text": "That swirl on the vellum? Old water stain. Keep the sample for class."
+      },
+      {
+        "page": "Orris • mis cursos",
+        "title": "Cambio de mesa confirmado",
+        "days": 59,
+        "text": "Para el invierno queda anulada tu mesa provisional. Te corresponde definitivamente el banco de la hiedra en el curso Orris."
+      },
+      {
+        "page": "Cupboard list",
+        "title": "Notes to myself on ruling",
+        "days": 109,
+        "text": "Lead point smudged on the thin paper in last month's test. Try a different surface before suggesting anything for the book club."
+      },
+      {
+        "page": "Orris book arts",
+        "title": "End of summer show",
+        "days": 229,
+        "text": "Last summer the stylus exercises from Elm went on the bottom shelf. We left the practice leaves loose so visitors could feel the marks."
+      },
+      {
+        "page": "Joint class shares",
+        "title": "A grid for laying things out",
+        "days": 36,
+        "text": "The beginners' print group has made a nice centring grid for posters. Download the large sheet only if your printer takes it."
+      },
+      {
+        "page": "Orris • taller",
+        "title": "Pauta del trimestre de invierno",
+        "days": 96,
+        "text": "Durante el trimestre de invierno en Orris, hiedra hará el pautado solo con punta de plomo y olmo solo con estilete de punta seca."
+      }
+    ],
+    "need": [1, 5],
+    "answer": "Download Grid.",
+    "reason": "The confirmed winter placement is hiedra, which uses a lead point. Grid is the corresponding exercise."
+  },
+  {
+    "id": "harbor-897",
+    "language": "fr",
+    "ask": "Tu te rappelles quel lien envoyer au projectionniste pour la reprise de Nacre en pente ?",
+    "current": {
+      "page": "Nacre en pente",
+      "title": "Les deux liens de visionnage",
+      "text": "Pour la reprise, le lien Coquille donne la copie avec les sous-titres dans l'image. Par le lien Brume, ils sont dans un fichier à part."
+    },
+    "past": [
+      {
+        "page": "Montage d’automne",
+        "title": "Essai de projection en classe",
+        "days": 106,
+        "text": "Lors de la séance scolaire, les élèves ont lu le fichier séparé sur leurs tablettes. On a gardé les chaises du fond pour les profs."
+      },
+      {
+        "page": "Jeudis du cinéma",
+        "title": "Les affiches de Nacre",
+        "days": 67,
+        "text": "Tirages récupérés. Six pinces pour les affiches de Nacre, sinon le coin se soulève."
+      },
+      {
+        "page": "Sous-titrage",
+        "title": "À reprendre au générique",
+        "days": 92,
+        "text": "Le dernier carton est trop court sur Nacre en pente. Je décale deux répliques pour qu'il reste lisible sur les deux copies."
+      },
+      {
+        "page": "Touring kit",
+        "title": "Winter cinema, booth card",
+        "days": 38,
+        "text": "January repeat of Nacre en pente confirmed on the pebble deck after the booth refit. No need to print another seating plan."
+      },
+      {
+        "page": "Matériel de tournée",
+        "title": "Pense-bête des deux platines",
+        "days": 277,
+        "text": "La platine reed exige les sous-titres à part. La pebble, au contraire, ne prend que les copies où ils sont gravés dans l'image."
+      },
+      {
+        "page": "Jeudis du cinéma",
+        "title": "Les deux salles du haut",
+        "days": 261,
+        "text": "Pour la soirée de mars, la salle haute avait eu droit à la platine pebble. La cabine du bas était en plein inventaire."
+      }
+    ],
+    "need": [3, 4],
+    "answer": "Il faut le lien Coquille.",
+    "reason": "La cabine utilise la pebble pour cette reprise. Les sous-titres doivent donc être incrustés, comme sur Coquille."
+  },
+  {
+    "id": "inland-94015",
+    "language": "pt",
+    "ask": "Qual selo imprimo para a minha banca na Feira Casca de Nuvem?",
+    "current": {
+      "page": "Feira Casca de Nuvem",
+      "title": "Folha de selos desta edição",
+      "text": "A gráfica separou Lua para estreantes e Sol para quem já expôs na Feira Casca de Nuvem. Posso pedir um selo por banca."
+    },
+    "past": [
+      {
+        "page": "Feira Casca de Nuvem",
+        "title": "Como contar as edições antigas",
+        "text": "A comissão conta como expositor quem teve ao menos uma peça na mostra, inclusive em grupo. Montar bancas ou ajudar na cantina não conta.",
+        "days": 148
+      },
+      {
+        "page": "Clube do barro",
+        "title": "Fotos de montagem",
+        "text": "No álbum do clube apareço montando a banca da Casca de Nuvem. A ficha de montagem não lista as peças.",
+        "days": 198
+      },
+      {
+        "page": "Calendário de feiras",
+        "title": "Balanço das minhas participações",
+        "text": "Nunca tive banca individual na Casca de Nuvem. Na única edição em que participei, mandei a tigela na caixa de peças de reserva do clube.",
+        "days": 87
+      },
+      {
+        "page": "Feira Casca de Nuvem",
+        "title": "Uma caixa de carimbos",
+        "text": "Os selos da cantina são quadrados e precisam de tinta. Os da banca vão sair em papel adesivo.",
+        "days": 34
+      },
+      {
+        "page": "Aulas de modelagem",
+        "title": "Fundo da tigela",
+        "text": "A tigela da turma da noite ganhou um sol bem pequeno em relevo. A minha tem só um risco na base.",
+        "days": 176
+      },
+      {
+        "page": "Clube do barro",
+        "title": "Primeira vez a sós",
+        "text": "Na Feira do Ninho vou ter a minha primeira banca solo. Levar dois panos lisos para cobrir a estrutura.",
+        "days": 104
+      }
+    ],
+    "need": [],
+    "answer": "Não dá para determinar o selo.",
+    "reason": "A única participação anterior foi com o clube. Falta saber se a minha tigela chegou à mostra, condição que distingue Sol de Lua."
+  },
+  {
+    "id": "inland-82354",
+    "language": "en",
+    "ask": "They need my reply for the Wicker Gate soup table. Which shift start time should I give to keep my promise?",
+    "current": {
+      "page": "Wicker Gate rota",
+      "title": "One place each on Saturday",
+      "text": "Wicker Gate soup table, Saturday 16 January. The full shifts start at 11 for queue greeters, noon for bowl counters and 13 for the washing-up team."
+    },
+    "past": [
+      {
+        "page": "Street games",
+        "title": "An easy job for the next fair",
+        "text": "I liked greeting people by Wicker Gate at the summer games. Easier than carrying the ring toss signs.",
+        "days": 267
+      },
+      {
+        "page": "Soup table",
+        "title": "Who has the tally board",
+        "text": "The kitchen keeps the board and a spare chalk pen. I don't need to bring mine again.",
+        "days": 134
+      },
+      {
+        "page": "Shared notebook",
+        "title": "Our winter swap",
+        "text": "In return for help folding maps I promised to count bowls at the Wicker Gate soup table on 16 January.",
+        "days": 40
+      },
+      {
+        "page": "Wicker Gate rota",
+        "title": "December cancellation",
+        "text": "December's soup table was cancelled for roof repairs. The organisers won't run another before January.",
+        "days": 57
+      },
+      {
+        "page": "Bike shed",
+        "title": "Wash station",
+        "text": "I can hose down all the folding tables after the bike sale. Leave a roll of tape on the low shelf to patch the cloths.",
+        "days": 91
+      },
+      {
+        "page": "Neighbourhood kitchen",
+        "title": "Small batch",
+        "text": "Trial soup for three at home. One parsnip took over the whole pot. Keep the next batch simple.",
+        "days": 32
+      }
+    ],
+    "need": [2],
+    "answer": "Noon.",
+    "reason": "The swap commits me to counting bowls on 16 January. The bowl counters' shift starts at noon."
+  },
+  {
+    "id": "inland-42102",
+    "language": "pt",
+    "ask": "Qual dos modos da oficina seleciono para enviar a faixa dos azulejos Maré de Bolso?",
+    "current": {
+      "page": "Maré de Bolso",
+      "title": "Opções da oficina para a faixa",
+      "text": "A oficina recebe a faixa nos modos Folha, com fundo branco opaco, ou Vidro, com fundo transparente. As proporções e as cores são iguais."
+    },
+    "past": [
+      {
+        "page": "Desenho modular",
+        "title": "Amostras de esmalte",
+        "text": "O branco das amostras de azulejo ficou meio azulado. Vou repetir a foto com luz de janela.",
+        "days": 162
+      },
+      {
+        "page": "Oficina do cais",
+        "title": "Primeira prova da Maré de Bolso",
+        "text": "A prova em papel tinha o fundo transparente no arquivo para facilitar a montagem. A versão para a parede ainda não estava fechada.",
+        "days": 288
+      },
+      {
+        "page": "Janelas da sala",
+        "title": "Filme removível",
+        "text": "O vidro junto à mesa ganha uma faixa opaca na altura dos olhos. O resto fica livre para as plantas.",
+        "days": 62
+      },
+      {
+        "page": "Maré de Bolso",
+        "title": "Ajuste do recorte",
+        "text": "A faixa final de azulejos perdeu uma fileira inteira na ponta. Guardei um recorte para colar no caderno.",
+        "days": 105
+      },
+      {
+        "page": "Painel da escada",
+        "title": "Entrega final de la cenefa",
+        "text": "Para la cenefa de azulejos Maré de Bolso ya aprobada, envíame el fondo transparente. La versión blanca era solo para la maqueta.",
+        "days": 38
+      },
+      {
+        "page": "Estampa de tecido",
+        "title": "Prova de cor da sacola",
+        "text": "A cópia do painel na sacola vai com fundo da cor do tecido. Evitar o branco nas costuras.",
+        "days": 44
+      }
+    ],
+    "need": [4],
+    "answer": "No modo Vidro.",
+    "reason": "Foi pedido fundo transparente para a faixa aprovada. A oficina chama esse modo de Vidro."
+  },
+  {
+    "id": "harbor-859",
+    "language": "de",
+    "ask": "Was soll ich bei der Wimpelrunde für meinen Spieleabend im Januar anklicken?",
+    "current": {
+      "page": "Wimpelrunde",
+      "title": "Anmeldung für die Winterabende",
+      "text": "Für den Januarabend im alten Speicher steht die Feder für Dienstag und der Knopf für Donnerstag. Beide Runden beginnen um sieben. Nur ein Feld ankreuzen."
+    },
+    "past": [
+      {
+        "page": "Alte Spielkarten",
+        "title": "Gesucht, siebter Knopf",
+        "days": 225,
+        "text": "Suchen noch den siebten Knopf zum Zählen. Schau mal in der Kartenkiste nach."
+      },
+      {
+        "page": "Mein Januar",
+        "title": "Abende verbindlich abgestimmt",
+        "days": 37,
+        "text": "Im Januar schaffe ich die Wimpelrunde nur dienstags um sieben. Donnerstags muss ich dann die offene Werkstatt abschließen."
+      },
+      {
+        "page": "Monatsplan",
+        "title": "Dienstags vor dem Fest",
+        "days": 72,
+        "text": "Beim Basteln der Laternen helfe ich an den ersten beiden Dienstagen im Dezember. Ich bringe auch die gelochten Streifen mit."
+      },
+      {
+        "page": "Wimpelrunde",
+        "title": "Was ist mit der Küche?",
+        "days": 43,
+        "text": "An beiden Spielabenden dürfen wir diesmal Tee kochen. Der Schrank hinter der Klappe bleibt zu, da steht das Geschirr der Tanzgruppe."
+      },
+      {
+        "page": "Wimpelrunde",
+        "title": "Neuer Treffpunkt im Frühjahr",
+        "days": 112,
+        "text": "Im März ziehen wir mit den Kartentischen ins Bootshaus. Die letzten Abende im alten Speicher finden wie angekündigt statt."
+      },
+      {
+        "page": "Speichergruppe",
+        "title": "Daunenfeder am Brett",
+        "days": 84,
+        "text": "Die echte weiße Feder am Schwarzen Brett ist das Zeichen der Vogelkundler. Bitte hängen lassen, bis ihr Wintertreffen vorbei ist."
+      }
+    ],
+    "need": [1],
+    "answer": "Kreuze die Feder an.",
+    "reason": "Dienstag ist der einzige passende Abend in deinem Januarplan. Die Feder gehört zu diesem Termin."
+  },
+  {
+    "id": "inland-61867",
+    "language": "it",
+    "ask": "Quando posso passare al deposito a prendere il cesto Sughero, alla prima occasione utile?",
+    "current": {
+      "page": "Deposito di quartiere",
+      "title": "Sportello di questa settimana",
+      "text": "Unici ritiri rimasti a gennaio al deposito di quartiere, giovedì 14 e venerdì 15, sempre dalle 16 alle 17. Serve l'oggetto già rientrato."
+    },
+    "past": [
+      {
+        "page": "Cesti in prestito",
+        "title": "Messaggio sul reso di Sughero",
+        "text": "Il cesto Sughero resterà fuori fino alle 11 di venerdì 15 gennaio. Rientro confermato al deposito per quell'ora, poi tocca a me.",
+        "days": 47
+      },
+      {
+        "page": "Deposito di quartiere",
+        "title": "Chiusura mensile",
+        "text": "La mattina dello scorso inventario hanno aperto solo lo sportello dei resi. La fila al cortile è durata un'ora.",
+        "days": 119
+      },
+      {
+        "page": "Cesti in prestito",
+        "title": "Coperchi sfusi",
+        "text": "Il coperchio del cesto Sughero è già libero. Per il cesto vero e proprio la lista d'attesa è separata.",
+        "days": 62
+      },
+      {
+        "page": "Lavori in casa",
+        "title": "Campionario per il corridoio",
+        "text": "I due pannelli di sughero tornano al falegname giovedì con la prima corsa. Lasciarli sotto la panca.",
+        "days": 38
+      },
+      {
+        "page": "Cartoline",
+        "title": "Una sporta leggera",
+        "text": "Mi hanno prestato una sporta di salice per portare le cartoline alla fiera. Da restituire alla fine del turno.",
+        "days": 208
+      },
+      {
+        "page": "Deposito di quartiere",
+        "title": "Promemoria sul portone",
+        "text": "Il cesto Quercia si ritira dalla porta a vetri. Suonare due volte se non c'è nessuno allo sportello.",
+        "days": 85
+      }
+    ],
+    "need": [0],
+    "answer": "Venerdì 15 gennaio alle 16.",
+    "reason": "Sughero resta in prestito fino alle 11 di venerdì. Il primo sportello dopo il rientro apre quello stesso giorno alle 16."
+  },
+  {
+    "id": "harbor-262",
+    "language": "de",
+    "ask": "Welche Einlage muss ich für die Klangkiste vom Funkenhof mitnehmen?",
+    "current": {
+      "page": "Funkenhof",
+      "title": "Abholung der Klangkiste heute",
+      "text": "Zur Ausleihe gibt es zwei Einlagen. Die schmale Mulde passt nur zur kurzen Wanne, die breite Mulde nur zur langen. Bitte eine auswählen."
+    },
+    "past": [
+      {
+        "page": "Materialraum",
+        "title": "Nach dem Umbau",
+        "days": 91,
+        "text": "Die Trommelkiste vom Funkenhof trägt jetzt das Schild Möwe. Die Schilder für die Klangkisten vergibt die zweite Schicht nach dem Umbau."
+      },
+      {
+        "page": "Hörspieltag",
+        "title": "Geräusche im Treppenhaus",
+        "days": 205,
+        "text": "Eine Handvoll trockener Erbsen klingt in der langen Wanne wie ein Regenschauer. Den Versuch im Treppenhaus wollen wir wiederholen."
+      },
+      {
+        "page": "Funkenhof",
+        "title": "Aus dem Übergabebuch",
+        "days": 63,
+        "text": "Der Bügel der Klangkiste wackelt ein bisschen. Bei der nächsten Rückgabe bitte auf den Tisch legen, damit wir die Schrauben prüfen können."
+      },
+      {
+        "page": "Ausleihe für Schulen",
+        "title": "Zwei Einlagen für den Schrank",
+        "days": 128,
+        "text": "Die breite Einlage im Bastelschrank ist links eingerissen. Legt die Scheren flach hinein, bis jemand die neue gebracht hat."
+      },
+      {
+        "page": "Fahrt zum Hof",
+        "title": "Transport im Januar",
+        "days": 34,
+        "text": "Abholung nach dem Frühstück. Ins Lastenrad passen beide Wannengrößen."
+      },
+      {
+        "page": "Schilder am Verleih",
+        "title": "Leseschlüssel ab Herbst",
+        "days": 140,
+        "text": "Im Funkenhof gilt nach dem Umbau für alle Leihkisten dasselbe System. Möwe heißt kurze Wanne, Robbe heißt lange Wanne."
+      }
+    ],
+    "need": [],
+    "answer": "Die passende Einlage lässt sich noch nicht bestimmen.",
+    "reason": "Das neue Möwenschild gehört zur Trommelkiste. Welches Schild oder welche Wanne die Klangkiste bekommen hat, ist offen."
+  },
+  {
+    "id": "inland-42464",
+    "language": "pt",
+    "ask": "Qual selo imprimo para a minha banca na Feira Casca de Nuvem?",
+    "current": {
+      "page": "Feira Casca de Nuvem",
+      "title": "Folha de selos desta edição",
+      "text": "A gráfica separou Lua para estreantes e Sol para quem já expôs na Feira Casca de Nuvem. Posso pedir um selo por banca."
+    },
+    "past": [
+      {
+        "page": "Feira Casca de Nuvem",
+        "title": "Como contar as edições antigas",
+        "text": "A comissão conta como expositor quem teve ao menos uma peça na mostra, inclusive em grupo. Montar bancas ou ajudar na cantina não conta.",
+        "days": 148
+      },
+      {
+        "page": "Clube do barro",
+        "title": "Fotos de montagem",
+        "text": "No álbum do clube apareço montando a banca da Casca de Nuvem. A ficha de montagem não lista as peças.",
+        "days": 198
+      },
+      {
+        "page": "Calendário de feiras",
+        "title": "Balanço das minhas participações",
+        "text": "Nunca tive banca individual na Casca de Nuvem. Na única edição em que participei, o clube expôs a minha tigela junto das outras obras.",
+        "days": 87
+      },
+      {
+        "page": "Feira Casca de Nuvem",
+        "title": "Uma caixa de carimbos",
+        "text": "Os selos da cantina são quadrados e precisam de tinta. Os da banca vão sair em papel adesivo.",
+        "days": 34
+      },
+      {
+        "page": "Aulas de modelagem",
+        "title": "Fundo da tigela",
+        "text": "A tigela da turma da noite ganhou um sol bem pequeno em relevo. A minha tem só um risco na base.",
+        "days": 176
+      },
+      {
+        "page": "Clube do barro",
+        "title": "Primeira vez a sós",
+        "text": "Na Feira do Ninho vou ter a minha primeira banca solo. Levar dois panos lisos para cobrir a estrutura.",
+        "days": 104
+      }
+    ],
+    "need": [0, 2],
+    "answer": "Imprima Sol.",
+    "reason": "A tigela esteve na mostra coletiva. O regulamento inclui peças em grupo, então já contei como expositor."
+  },
+  {
+    "id": "inland-58496",
+    "language": "en",
+    "ask": "For the Nib Ferry listening walk, which loan set actually meets my one non-negotiable?",
+    "current": {
+      "page": "Listening walks",
+      "title": "A crate for the Nib Ferry route",
+      "text": "I've got dibs on one set for Saturday. Bracken has a raised pause key and a rigid band. Silt has a smooth switch and a folding band."
+    },
+    "past": [
+      {
+        "page": "Bike basket",
+        "title": "Cable organiser",
+        "text": "There's space in the front basket for either rigid or folding headbands now. I fixed the little pocket with two strips of canvas.",
+        "days": 192
+      },
+      {
+        "page": "Listening walks",
+        "title": "Bench test at Low Steps",
+        "text": "For the Low Steps route I wanted the smooth switches so they wouldn't catch on the rain covers. We returned the whole box on Sunday.",
+        "days": 47
+      },
+      {
+        "page": "Sound cupboard",
+        "title": "Repairs log",
+        "text": "The small Bracken recorder uses a different plug from the Bracken headsets. Marked the spare chargers with a loop of blue cord.",
+        "days": 103
+      },
+      {
+        "page": "Ferry booklet",
+        "title": "Map insert",
+        "text": "Put a thumb tab next to the pause symbol on the Nib Ferry map for the next print. The drawing was hard to find on the old fold.",
+        "days": 284
+      },
+      {
+        "page": "Listening walks",
+        "title": "What I wrote after the ferry trial",
+        "text": "For my Nib Ferry loan I absolutely need a pause key I can find by its raised edge. The headband style doesn't matter.",
+        "days": 58
+      },
+      {
+        "page": "Listening walks",
+        "title": "Dry run on the ramp",
+        "text": "Our group had room to stop by the ramp on the Nib Ferry circuit. Swapped the gull recording for the quieter take from the morning.",
+        "days": 38
+      }
+    ],
+    "need": [4],
+    "answer": "Reserve Bracken.",
+    "reason": "I require a raised pause key for Nib Ferry. Only Bracken has one in this offer."
+  },
+  {
+    "id": "inland-78473",
+    "language": "ja",
+    "ask": "冬の灯ろう「ねむり舟」の星を縫い付けるには、どの型紙を借りればいい？",
+    "current": {
+      "page": "灯ろう作り",
+      "title": "今日の型紙貸し出し",
+      "text": "今日借りられる星飾り用の型紙は二枚。灯ろうの正面に向かって左に星を置くなら「朝霧」、右に置くなら「夕波」を選んでください。裏返して使うことはできません。"
+    },
+    "past": [
+      {
+        "page": "灯ろう作り",
+        "title": "春の試作品",
+        "text": "春の試作では、ねむり舟の星を正面から見て右につけてみた。試作品はほどいて、白い布だけ次の集まりに持っていくことにした。",
+        "days": 256
+      },
+      {
+        "page": "冬の飾り",
+        "title": "持ち手を本縫いした日",
+        "text": "私が仕上げる冬の灯ろう「ねむり舟」は、正面から見ると右の端に持ち手の輪がくる。位置が決まったので太い糸で縫い留めた。",
+        "days": 63
+      },
+      {
+        "page": "縫い物の会",
+        "title": "窓辺の飾り",
+        "text": "窓につるす星は金色の糸で縁をかがる。右端の小さい星だけは窓枠の陰に隠れるので、次の集まりで位置を変える予定。少し左にずらす。",
+        "days": 126
+      },
+      {
+        "page": "灯ろう作り",
+        "title": "冬の展示の取り決め",
+        "text": "冬の展示では、「ねむり舟」を含め、舟の形の灯ろうには星を一つずつ付ける。持ち手の輪が影を落とすので、必ず輪と反対側の端に星を縫い付けること。",
+        "days": 74
+      },
+      {
+        "page": "冬の飾り",
+        "title": "箱の目印",
+        "text": "ねむり舟をしまう箱のふたに、小さな星を描いた。ほかの箱と積み重ねても中身がわかるように、側面にも同じ印を入れたい。",
+        "days": 41
+      },
+      {
+        "page": "型紙整理",
+        "title": "借りた道具の返却",
+        "text": "朝霧と夕波の型紙を一緒に返した。作業台の引き出しに残っていた青いペンも、会の道具箱に戻しておいた。貸出帳にも返した日を記入した。",
+        "days": 189
+      }
+    ],
+    "need": [1, 3],
+    "answer": "「朝霧」を借りる。",
+    "reason": "持ち手の輪は正面から見て右。星は反対の左に付ける決まりだから、左用の「朝霧」を選ぶ。"
+  },
+  {
+    "id": "inland-50998",
+    "language": "pt",
+    "ask": "Na próxima partida da campanha Duna Oca, como devo entrar na ponte?",
+    "current": {
+      "page": "Noites de tabuleiro",
+      "title": "Duna Oca, partida da ponte",
+      "text": "Para cruzar a ponte na próxima partida de Duna Oca, quem fechou a etapa anterior com duas ou mais conchas entra de jangada. Os demais vão a pé."
+    },
+    "past": [
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Troca de peças",
+        "text": "A jangada de madeira voltou à caixa de Duna Oca. As conchas de barro foram trocadas pelas de papelão.",
+        "days": 193
+      },
+      {
+        "page": "Viagens desenhadas",
+        "title": "Caderno da maré",
+        "text": "Desenhei a ponte com duas conchas no canto para marcar onde a jangada encostou. Falta pintar o reflexo.",
+        "days": 52
+      },
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Campanha da ponte, regra da saída",
+        "text": "Ao fim de cada etapa de Duna Oca, cada três estrelas do total viram uma concha. Descarte a sobra. As conchas só vêm dessa troca e não se acumulam.",
+        "days": 90
+      },
+      {
+        "page": "Clube de jogos",
+        "title": "Rascunho de Duna Oca",
+        "text": "No protótipo, cada dupla de estrelas dava uma concha. Essa conta saiu antes da campanha.",
+        "days": 258
+      },
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Placar da etapa que acabou",
+        "text": "Duna Oca, fim da etapa antes da ponte. No meu placar a última marca borrada deixa o total entre cinco e seis estrelas. Sem foto para conferir.",
+        "days": 40
+      },
+      {
+        "page": "Noites de tabuleiro",
+        "title": "Peças viajantes",
+        "text": "Na versão de bolso a ponte fica de fora. Combinei de emprestar os barcos para a oficina de miniaturas.",
+        "days": 115
+      }
+    ],
+    "need": [],
+    "answer": "Ainda não dá para saber como entrar.",
+    "reason": "Cinco estrelas dariam uma concha e seis dariam duas. A marca ilegível muda a entrada de a pé para jangada."
+  }
+]

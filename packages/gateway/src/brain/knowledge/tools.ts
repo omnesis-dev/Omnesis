@@ -3,23 +3,36 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { summaryExcerpt, type ToolHandle } from "@omnesis/agent";
+import { summaryExcerpt, type ToolContext, type ToolHandle } from "@omnesis/agent";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { PersonProfileReads } from "../runtime/person-profile-reads.js";
 import {
   listTemporalAnnotationsAwaitingRefile,
   listUngroundedTemporalAnnotationsForDoc,
 } from "../../enrichment/temporal-annotations/storage.js";
+import { recordSourceUse, usedPageSources, type RecordSourceUse } from "./source-use.js";
 import { echoKeyError, knowledgeNodeView } from "./node-view.js";
+import { KnowledgeNodePages } from "./node-read-pages.js";
 import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-editing-receipts.js";
 import { assertCurationDeferral } from "./curation-deferral.js";
 import { PersonEditorialReview } from "./person-review.js";
 import { readKnowledgeReferenceBatch } from "./reference-batch.js";
+import { REFERENCE_BATCH_BYTES, REFERENCE_BATCH_REFS } from "./storage-validation.js";
 import { referenceProofFeedback, savedProofFeedback } from "./proof-feedback.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { fitWikiInventory } from "./wiki-inventory.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
-import { fitKnowledgeFrontierItem } from "./engine-frontier.js";
+import { evidencePairs } from "./evidence-pairs.js";
+import { comparisonParents, laterEvidenceCurrent, withLaterEvidence } from "./later-evidence.js";
+import { withReplyComparison } from "./reply-follow-up.js";
+import { knowledgeSelectionReads } from "./selection-reads.js";
+import {
+  fitCandidateDecisions,
+  fitKnowledgeFrontierItem,
+  guideFrontier,
+  SOURCE_READ_PROGRESS_CHARS,
+} from "./engine-frontier.js";
 import { ORGANIZATION_REASON_CODES } from "./organization-cohorts.js";
 import {
   WikiPublicationReads,
@@ -32,10 +45,12 @@ import {
   getKnowledgeCandidate,
   listKnowledgeCandidates,
 } from "./discovery.js";
+import { routeReasons } from "./route-outcomes.js";
 import { KnowledgeStorageError } from "./types.js";
 import { listKnowledgeLinks } from "./links.js";
 import { checkKnowledgeOutcome, KnowledgeOutcomeRejected } from "./outcome-check.js";
 import { LOOP_FIELD_REFERENCE_GUIDANCE } from "./references.js";
+import { claimInstant as epochMs } from "./evidence-chronology.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { applyWikiEdits, WikiEditError } from "./wiki-edit.js";
 import { WIKI_RETIREMENT_REASON_MAX } from "./wiki-retirement.js";
@@ -56,21 +71,68 @@ import {
   isChronologicalLog,
   wikiSectionShape,
 } from "./wiki-page-shape.js";
+import { KnowledgeVerificationMemo, type KnowledgeService } from "./service.js";
 import type { CheckRecord } from "../record-check/check.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ToolResult } from "@omnesis/core";
-import type { KnowledgeService } from "./service.js";
 import type { KnowledgeEngine, KnowledgeFrontierView } from "./engine.js";
 
 const id = z.string().min(1).max(256);
+const reference = z.string().min(1).max(1024);
+const referenceUsage =
+  'Use only the field "ref". Pass one reference string or an array of 1–16 strings, each 1–1024 characters. A serialized array must fit in 16 KiB.';
+// Provider converters flatten unions of objects into independently optional
+// fields. Keep the choice under one required key. Normalize old batch calls
+// before strict validation, preserving every extra key for rejection.
+const referenceArgs = z.preprocess(
+  (input) => {
+    if (
+      input &&
+      typeof input === "object" &&
+      !Array.isArray(input) &&
+      "refs" in input &&
+      Array.isArray(input.refs) &&
+      !("ref" in input)
+    ) {
+      const { refs, ...rest } = input;
+      return { ...rest, ref: refs };
+    }
+    return input;
+  },
+  z.strictObject(
+    {
+      ref: z.union(
+        [
+          reference,
+          z
+            .array(reference)
+            .min(1)
+            .max(REFERENCE_BATCH_REFS)
+            .refine(
+              (refs) => Buffer.byteLength(JSON.stringify(refs)) <= REFERENCE_BATCH_BYTES,
+              "Batch references exceed the 16 KiB serialized input budget. Use a smaller batch.",
+            ),
+        ],
+        { error: referenceUsage },
+      ),
+    },
+    { error: referenceUsage },
+  ),
+);
 const versions = z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()]));
+// The converter keeps inner descriptions on optional fields. Describe
+// revisions per operation so edits never suggest creation.
+const nodeRevision = z.number().int().nonnegative();
+const claimGuidance =
+  "Bind claims to subject and time. State only what cited evidence supports. Preserve attribution and distinguish proposals from outcomes. For open questions use node.claims with modality=question, epistemicStatus=unsupported and leads marked context. Use validFrom and validUntil only for exact evidence-backed bounds in integer epoch milliseconds. Start is inclusive and must precede the exclusive end.";
+
 const claimState = z.strictObject(
   {
     id,
     supportLogic: z
       .enum(["all", "any"])
       .optional()
-      .describe("Omit to preserve the existing claim support logic; new claims default to all."),
+      .describe("Omit to keep existing logic. New claims default to all."),
     attribution: z.string().trim().min(1).max(1000).nullable().optional(),
     modality: z
       .enum([
@@ -88,18 +150,10 @@ const claimState = z.strictObject(
       .record(z.string(), z.enum(["supports", "contradicts", "context", "depends_on"]))
       .optional()
       .describe(
-        "Omit to preserve relations for retained refs, including context-only converted owner refs; new refs default to supports. After reading the evidence, explicitly map each entailing ref to supports for verifier checking and keep merely related refs as context. An explicit map replaces the previous map; {} resets every ref to supports, so do not use it to promote unreviewed context. Claim markup alone is not verification.",
+        "Map only this tag's direct refs. Nested claims own theirs. Split independent facts into siblings. Omission preserves prior relations, including context for converted owner refs. New refs default to supports. After reading, set relations[ref] to supports for evidence establishing the claim and context for merely related refs. A map replaces all relations. {} resets all to supports. Never promote unreviewed context. Tags and asserted status cannot verify claims.",
       ),
-    validFrom: z
-      .number()
-      .optional()
-      .nullable()
-      .describe("Omit to retain the existing bound; null clears it."),
-    validUntil: z
-      .number()
-      .optional()
-      .nullable()
-      .describe("Omit to retain the existing bound; null clears it."),
+    validFrom: epochMs.optional().nullable().describe("Omit to keep, null to clear."),
+    validUntil: epochMs.optional().nullable().describe("Omit to keep, null to clear."),
   },
   { error: echoKeyError("claim") },
 );
@@ -110,15 +164,11 @@ const proposal = z.strictObject(
     ownerId: id.nullable().optional(),
     title: z.string().min(1).max(1000),
     markdown: z.string().max(262144),
-    expectedRevision: z
-      .number()
-      .int()
-      .nonnegative()
-      .describe(
-        "Stored node revision, never a candidate revision. Use 0 when creating a new node. For an existing wiki, read knowledge_fetch({id,editing:true}) and copy its returned node revision; do not guess or copy the publication candidate revision.",
-      ),
+    expectedRevision: nodeRevision.describe(
+      "Use 0 for creation. Otherwise use the stored node revision, from knowledge_fetch({id,editing:true}) for wikis. Never guess or use a candidate revision.",
+    ),
     inputVersions: versions.describe(
-      "Inside node: map EVERY claim ref in the proposed markdown to the exact revision returned by knowledge_reference for that ref. Include newly added dependencies: the offered frontier only includes existing input context and does not supply versions for all new citations. Reading a wiki does not automatically read its cited sources. Fetch each new ref or cite a fetched wiki claim directly; never invent a version or drop useful grounded context merely to avoid fetching it.",
+      "Map EVERY claim ref to its exact knowledge_reference revision. Keep source revisions as opaque strings and all other revisions as JSON numbers without quotes. Include newly added dependencies. The frontier is context only. Reading a wiki does not read its cited sources. Fetch each new ref or cite a fetched wiki claim directly.",
     ),
     claims: z.array(claimState).max(1024).optional(),
     claimRemovals: z
@@ -126,14 +176,14 @@ const proposal = z.strictObject(
       .max(1024)
       .optional()
       .describe(
-        "Wiki/root full replacement only: explicitly name each existing claim deliberately omitted and explain why that claim goes. Preserve all other claim spans. reviewedClaimIds does not authorize removal. New pages cannot remove claims; empty wiki replacements are refused. Not being able to re-check a claim in this run is never a removal reason. One save may not remove more than half of a page's claims once it removes three or more, retitle the page while removing most of it, or give one reason for more than two removals.",
+        "Existing wiki/root only. Give each deliberately dropped claim's ID and reason. Keep every other span, including any you cannot recheck. reviewedClaimIds never authorizes deletion. Never empty a wiki, remove over half the claims when dropping three or more, retitle while removing most claims or reuse a reason more than twice.",
       ),
     navigationRemovals: z
       .array(z.object({ targetId: id, reason: z.string().trim().min(1).max(1000) }).strict())
       .max(128)
       .optional()
       .describe(
-        "Existing root only: name each previously linked readable wiki deliberately omitted, with a local orientation, association, replacement or budget reason. Retained links need no entry. Factual repair does not require dropping independently useful navigation; links never establish facts. Unavailable targets need no removal entry.",
+        "Existing root only. Explain each dropped readable wiki link by local orientation, association, replacement or budget. Skip retained or unavailable targets. Keep useful navigation during factual repairs. Links establish no facts.",
       ),
     metadata: z
       .strictObject(
@@ -158,13 +208,13 @@ const knowledgeSaveArgs = z
       inputVersions: versions
         .optional()
         .describe(
-          "Optional explicit dependency-version overrides. After knowledge_fetch(editing:true), unchanged tagged claim trees and semantic state can retain that exact snapshot's stored versions. New or edited uses require a successful knowledge_reference read in this run or an explicit exact version. A ref reused by an edited/new claim cannot inherit merely because another claim was unchanged. Explicit stale overrides remain errors. Reading a page does not read its cited sources; no versions are invented or refreshed from current database state.",
+          "Prefer omission. New or edited uses need their own reads or exact overrides. Batch knowledge_reference({ref:[...]}). This run retains each successful read's exact revision. Complete knowledge_fetch covers the node and its claims only, never cited sources. An editing read also preserves unchanged claim trees with unchanged meaning. fetch_many grants no dependency receipt. Exact overrides use Markdown refs as keys, opaque strings for source revisions and JSON numbers otherwise. Wrong overrides fail even after reads.",
         ),
     }),
     candidateId: id
       .optional()
       .describe(
-        "Publication candidate ID returned by knowledge_propose_page, separate from node identity and revision. Proposing a candidate does not create a wiki: a new wiki still uses node.expectedRevision: 0.",
+        "ID from knowledge_propose_page. Proposing does not publish. Keep candidate and node IDs and revisions separate.",
       ),
     creationAssessment: z
       .object({
@@ -174,20 +224,27 @@ const knowledgeSaveArgs = z
       .strict()
       .optional()
       .describe(
-        "Required for a NEW wiki only: explain its distinct reusable scope and why enriching considered existing pages is insufficient. Read wiki library and candidates first, and knowledge_fetch each relatedPageIds entry. An empty list is an explicit judgment after retrieval, not proof no related page exists. New wikis need actual claim supports from at least two distinct current source documents; context or declared evidence padding does not count. New and changed wiki prose also undergo the configured synthesis-value check; a source inventory or copied boilerplate is insufficient.",
+        "Required for new wikis only. Read library and candidates first, then knowledge_fetch each relatedPageIds entry. Explain the distinct reusable scope and why existing pages cannot cover it. [] means none selected after retrieval, never proof of absence. Context and padding do not count toward the two-document floor. Inventories and boilerplate fail the configured value check for new or changed wiki prose.",
       ),
     inputFingerprint: z
       .string()
       .optional()
       .describe(
-        "Optional after this run actually receives the current frontier offer and then fully reads the same node with editing:true at node.expectedRevision. Otherwise copy the offered inputFingerprint verbatim here. Explicit wrong or blank values are never repaired. Source/privacy/owner changes require a fresh frontier and editing read; final atomic freshness checks always apply.",
+        "For existing maintenance targets, omit after this run receives the frontier then a complete editing:true read matching id, kind, owner and expectedRevision. Otherwise copy the offered fingerprint verbatim at top level. Wrong or blank values fail. Refresh both reads after source, privacy or owner changes. Atomic freshness checks always apply.",
+      ),
+    reconciliationReasons: z
+      .array(z.strictObject({ sourceId: id, claimId: id, reason: z.enum(routeReasons) }))
+      .max(16)
+      .optional()
+      .describe(
+        "Only for listed reconciliation pairs, never inferred from inputVersions. For each unchanged reviewed claim that does not cite the lead, first read source:<sourceId> with knowledge_reference or all fetch_many pages via contentOffset. Explain each pair. Use insufficient_evidence to defer. Skip disputed, removed or newly supported claims. Grants no proof or edit rights.",
       ),
     reviewedClaimIds: z
       .array(id)
       .max(1024)
       .optional()
       .describe(
-        "Existing pending claim IDs actually reviewed in this save. Untouched claims omitted here remain pending; changing or removing a claim is recorded automatically. Use the offered pendingClaimIds, or an explicit subset for partial review.",
+        "List only reviewed pendingClaimIds, a subset for partial review. Omitted untouched claims stay pending. Changes and removals count automatically.",
       ),
     curationDeferral: z
       .object({
@@ -198,13 +255,13 @@ const knowledgeSaveArgs = z
           .strict()
           .optional()
           .describe(
-            "Explicit narrow factual correction/qualification of named existing claims only. Same title/headings/claim identities; no unrelated edits or deletion. Requires an enforced integrity pass and current positive proof; editorial work remains deferred.",
+            "Correct or qualify only named existing claims. Keep title, headings, claim IDs and unrelated text. No deletions. Requires enforced integrity and current positive proof. Curation stays due.",
           ),
       })
       .strict()
       .optional()
       .describe(
-        "Existing wiki review only: after reviewing every offered claim against current evidence, retain the unchanged title, visible markdown, claim structure and qualifications when no useful synthesis improvement is supported. Defers curation to a bounded routine review without certifying editorial completion. Mutually exclusive with placementAssessment; never permits new pages, changed prose, stale inputs or unreviewed claims. Supporting references may be replaced with a bounded set of current evidence references only with current positive proof for every retained claim; never weaken support relations or qualifiers. Explain the missing useful context in reason; do not retry cosmetic rewrites after a value refusal.",
+        "Existing wiki review only, instead of placementAssessment. Review every offered claim against current evidence. Never defer stale or unreviewed claims. If no useful improvement is supported, keep title, visible Markdown, claim structure and qualifiers. Explain missing context in reason. No cosmetic retries after a value refusal. Only replace refs with bounded current evidence and positive proof for every retained claim. Never weaken support or qualifiers. Defers curation to bounded routine review without certifying completion.",
       ),
     placementAssessment: z
       .discriminatedUnion("status", [
@@ -242,38 +299,38 @@ const knowledgeSaveArgs = z
       ])
       .optional()
       .describe(
-        "Required for terminal review=true wiki saves only. Read the wiki library before integrated or standalone judgment; integrated requires persisted incident links and knowledge_fetch reads of their counterparts. Normal reading is sufficient for placement; editing:true is needed to edit tagged claims. Standalone is an explicit scope judgment, not proof no related page exists. Deferred preserves grounded prose and schedules bounded follow-up. Partial claim repair and other node kinds do not require this field.",
+        "Required only for terminal review=true wiki saves, excluding partial repairs. Read the wiki library before integrated or standalone. Integrated needs persisted incident links and knowledge_fetch of counterparts. Normal reads suffice for placement. Use editing:true to edit tagged claims. Standalone judges scope without proving no related page exists. Deferred keeps grounded prose and schedules bounded follow-up.",
       ),
   })
   .strict();
 type KnowledgeSaveArgs = z.output<typeof knowledgeSaveArgs>;
 
-const editHeading = z
-  .string()
-  .trim()
-  .min(1)
-  .max(1000)
-  .describe(
-    'Heading text exactly as it appears on the page, e.g. "Costs", at any level. Prefix its # marks ("## Costs") to choose a level when the same text appears at several levels.',
-  );
+// One heading rule on edits covers heading, after and before.
+const editHeading = z.string().trim().min(1).max(1000);
 const editMarkdown = z.string().min(1).max(262144);
 const wikiEditOp = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("replace_claim"),
+    claimId: id,
+    markdown: editMarkdown.describe(
+      "One complete replacement claim with the same id, including tags, refs and retained nested claims.",
+    ),
+  }),
   z.strictObject({
     op: z.literal("replace_section"),
     heading: editHeading,
     markdown: editMarkdown.describe(
-      "Tagged Markdown replacing the whole section: its heading line, body and subsections, together with the claim tags that open just before the heading. Include the heading again (or a new one) inside its claim tag.",
+      "Tagged replacement for the entire section, opening with the same or a new heading inside its claim tag.",
     ),
   }),
   z.strictObject({
     op: z.literal("insert_section"),
-    markdown: editMarkdown.describe("Tagged Markdown for the new section, heading included."),
-    after: editHeading.optional().describe("Insert after this section and its subsections."),
-    before: editHeading.optional().describe("Insert before this section."),
-    at: z
-      .enum(["start", "end"])
-      .optional()
-      .describe("Insert at the very start of the page or at its end."),
+    markdown: editMarkdown.describe(
+      "Tagged section including heading. Choose exactly one of after, before or at.",
+    ),
+    after: editHeading.optional().describe("After the section and its subsections."),
+    before: editHeading.optional().describe("Before the section."),
+    at: z.enum(["start", "end"]).optional().describe("Page boundary."),
   }),
   z.strictObject({ op: z.literal("delete_section"), heading: editHeading }),
   z.strictObject({
@@ -292,13 +349,18 @@ const knowledgeEditArgs = knowledgeSaveArgs
   .omit({ candidateId: true, creationAssessment: true, node: true })
   .extend({
     node: proposal.omit({ kind: true, ownerId: true, title: true, markdown: true }).extend({
+      expectedRevision: nodeRevision
+        .optional()
+        .describe(
+          "Omit to bind to the latest complete editing read in this run. Explicit revisions must match it.",
+        ),
       title: proposal.shape.title.optional().describe("Omit to keep the current title."),
       inputVersions: knowledgeSaveArgs.shape.node.shape.inputVersions,
       edits: z
         .array(wikiEditOp)
         .max(64)
         .describe(
-          "Applied in order to the tagged markdown knowledge_fetch({id, editing:true}) returned at node.expectedRevision; each edit sees the result of the previous one. An empty list saves the page unchanged, to record review (reviewedClaimIds, curationDeferral) without resending it.",
+          "Apply edits in order to the tagged Markdown, each to the previous result. [] saves unchanged for reviewedClaimIds or curationDeferral. For heading, after and before use exact text (Costs). Include the level (## Costs) to distinguish matches. A section includes opening claim tags, heading, body and subsections up to the next same or higher heading.",
         ),
     }),
   })
@@ -309,8 +371,13 @@ function tool<S extends z.ZodType>(
   description: string,
   schema: S,
   mutates: boolean,
-  run: (input: z.output<S>, signal?: AbortSignal) => unknown | Promise<unknown>,
+  run: (
+    input: z.output<S>,
+    invocation: ToolContext,
+    record?: RecordSourceUse,
+  ) => unknown | Promise<unknown>,
   summarize?: (input: z.output<S>) => string,
+  invalidArguments?: string,
 ): ToolHandle {
   return {
     name,
@@ -328,12 +395,16 @@ function tool<S extends z.ZodType>(
     async invoke(args, invocation): Promise<ToolResult> {
       const parsed = schema.safeParse(args);
       if (!parsed.success)
-        return { kind: "error", code: "invalid_arguments", message: parsed.error.message };
+        return {
+          kind: "error",
+          code: "invalid_arguments",
+          message: invalidArguments ?? parsed.error.message,
+        };
       try {
         return {
           kind: "structured",
           resultType: name,
-          data: await run(parsed.data, invocation.abortSignal),
+          data: await run(parsed.data, invocation, recordSourceUse(invocation)),
         };
       } catch (error) {
         if (error instanceof KnowledgeOutcomeRejected)
@@ -396,27 +467,66 @@ export function buildKnowledgeTools(
     relatedKnowledge?: KnowledgeMirrorSearch;
     /** A background run's excluded sources, whose documents its saves never show the verifier. */
     sourceFence?: BrainSourceFence;
+    /** Shared only with this run's citation fence so it sees the same editing snapshot. */
+    dependencyReceipts?: KnowledgeDependencyReceipts;
+    /** Current, explicitly read original for an offered reconciliation pair only. */
+    routeReadRevision?: (documentId: string) => string | undefined;
   },
 ): ToolHandle[] {
-  const nodeKinds = service.tasksEnabled()
+  // A run that began without task handles cannot acquire them in flight.
+  const builtWithTasks = service.tasksEnabled();
+  const nodeKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation"]);
-  const listKinds = service.tasksEnabled()
+  const listModes: ("directory" | "full" | "inventory")[] = ["directory", "full"];
+  if (context.batchId) listModes.push("inventory");
+  const listKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation", "observation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation", "observation"]);
+  const wikiValue = new WikiValueCheck(service, context.checkRecord, context.sourceFence);
+  // A correction while postponing curation requires a second, enforcing
+  // decision. Never invite a writer to retry it on an unequipped run.
+  const deferral = knowledgeSaveArgs.shape.curationDeferral;
+  const curationDeferral =
+    context.batchId && context.engine && wikiValue.canRequestFactualRepair()
+      ? deferral
+      : deferral.unwrap().omit({ factualRepair: true }).optional().describe(deferral.description!);
   const saveArgs = knowledgeSaveArgs.extend({
+    curationDeferral,
     node: knowledgeSaveArgs.shape.node.extend({ kind: nodeKinds }),
   });
   const personReview = new PersonEditorialReview(
     service.deps.db,
     context.personProfileReads ?? new PersonProfileReads(service.deps.db),
   );
-  const dependencyReceipts = new KnowledgeDependencyReceipts();
+  const verificationMemo = new KnowledgeVerificationMemo();
+  const dependencyReceipts = context.dependencyReceipts ?? new KnowledgeDependencyReceipts();
   const frontierEditing = new FrontierEditingReceipts(() =>
     decisionPayloadErasureGeneration(service.deps.db),
   );
   const publicationReads = new WikiPublicationReads(service.deps.db);
-  const wikiValue = new WikiValueCheck(service, context.checkRecord, context.sourceFence);
+  const nodePages = new KnowledgeNodePages();
+  const readScope = () =>
+    JSON.stringify([
+      decisionPayloadErasureGeneration(service.deps.db),
+      context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
+      service.tasksEnabled(),
+    ]);
+  const readCandidates = (input: Parameters<typeof listKnowledgeCandidates>[1]) =>
+    listKnowledgeCandidates(service.deps.db, input, context.sourceFence?.entries());
+  // A writer or mirror refresh can yield across a settings change. Check
+  // before returning prose or recording a receipt, but keep the writer's
+  // exact revision rather than adopting a later view of the candidate.
+  const checkCandidateResult = (id: string) => {
+    if (
+      context.sourceFence &&
+      !getKnowledgeCandidate(service.deps.db, id, context.sourceFence.entries())
+    )
+      throw new KnowledgeStorageError(
+        "reference_invalid",
+        "Candidate result unavailable. Inspect current candidates before retrying.",
+      );
+  };
   const queueLogReview = oneTimePageReview(service, CHRONOLOGICAL_LOG_REVIEW);
   /** Request the one consolidation review a log-shaped page gets, logging when it is queued. */
   const requestLogReview = async (pageId: string, detail: string, again = false) => {
@@ -440,6 +550,30 @@ export function buildKnowledgeTools(
     ? new WikiToolReconciliation(service.deps.db, runFence)
     : undefined;
   const reconciliation = context.parallel ? placementReads : undefined;
+  // Both inventory forms use a single read snapshot. CLI receipts follow
+  // the exact returned object through delivery, including scope changes.
+  function inventory<T extends object>(
+    read: () => T,
+    tracker: WikiToolReconciliation | undefined,
+    keys: (result: T) => string[],
+    accept: (result: T) => void,
+    delivery: ToolContext["structuredReadDelivery"],
+  ): T {
+    const scope = delivery && readScope();
+    const checked: ToolContext["structuredReadDelivery"] = delivery && {
+      maxCharacters: delivery.maxCharacters,
+      stage: (data, commit) =>
+        delivery.stage(data, () => {
+          if (scope === readScope()) commit();
+        }),
+    };
+    return publicationReads.snapshot(
+      () => (tracker ? tracker.read(read, keys, checked) : read()),
+      accept,
+      checked,
+    );
+  }
+
   const guarded = (entries: ToolHandle[]): ToolHandle[] =>
     entries.map((entry) =>
       !entry.mutates || !runFence || entry.name === "knowledge_next_frontier"
@@ -507,6 +641,23 @@ export function buildKnowledgeTools(
         ? frontierEditing.resolve(node, input.inputFingerprint)
         : input.inputFingerprint;
 
+    // Reject an unread pair before the quality checks. Recheck after their
+    // awaits, just before the service captures its own evidence scope.
+    const routeReads = (expectedScope?: string) => {
+      if (expectedScope && readScope() !== expectedScope)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Evidence access changed during reconciliation. Read the current frontier again.",
+        );
+      return frontierEditing.routeReads(
+        node.id,
+        inputFingerprint,
+        input.reconciliationReasons ?? [],
+        context.routeReadRevision ?? ((id) => dependencyReceipts.readRevision("source:" + id)),
+      );
+    };
+    const routeScope = input.reconciliationReasons?.length ? readScope() : undefined;
+    if (routeScope) routeReads();
     if (input.curationDeferral)
       assertCurationDeferral(service.deps.db, {
         ...node,
@@ -532,8 +683,10 @@ export function buildKnowledgeTools(
     )
       fence = placementReads.placementFence(fence);
     const candidate = input.candidateId
-      ? getKnowledgeCandidate(service.deps.db, input.candidateId)
+      ? getKnowledgeCandidate(service.deps.db, input.candidateId, context.sourceFence?.entries())
       : null;
+    if (input.candidateId && !candidate && context.sourceFence)
+      throw new KnowledgeStorageError("reference_invalid", "Page candidate unavailable");
     if (
       node.expectedRevision === 0 &&
       node.kind === "wiki" &&
@@ -547,7 +700,11 @@ export function buildKnowledgeTools(
         node.id,
         inputFingerprint ?? "",
       );
-    assertKnowledgeSavePreflight(service.deps.db, node, fence);
+    assertKnowledgeSavePreflight(
+      service.deps.db,
+      { ...node, rootMaxChars: service.deps.getSettings().knowledge.rootMaxChars },
+      fence,
+    );
     /** Date-named sections of the page this save replaces, when that page reads as a log. */
     let replacedLogSections: number | null = null;
     // Claim removals and page-shape refusals come before any paid check, not after it.
@@ -643,6 +800,8 @@ export function buildKnowledgeTools(
             input.placementAssessment,
             outcomeFence,
             input.curationDeferral,
+            verificationMemo,
+            routeScope ? routeReads(routeScope) : undefined,
           )
         : await service.save(
             context.sourceFence ? { ...node, sourceFence: context.sourceFence } : node,
@@ -655,7 +814,9 @@ export function buildKnowledgeTools(
               : undefined,
             fence,
             outcomeFence,
+            verificationMemo,
           );
+    if (candidate) checkCandidateResult(candidate.id);
     if (node.kind === "wiki") relatedKnowledge.noteSaved(result.node.id);
     // Removing claims is bounded per save, so consolidating a long log takes
     // several reviews. A save that shortened the log but left it one queues
@@ -675,20 +836,27 @@ export function buildKnowledgeTools(
         : placementReads
           ? placementReads.acceptNode(result)
           : result;
+    const { quietReviews: _quietReviews, ...metadata } = accepted.node.metadata;
     return {
       ...accepted,
+      node: { ...accepted.node, metadata },
       verificationSummary: savedProofFeedback(service.deps.db, accepted.node),
     };
   };
   // One content-free line per wiki/root write, so the share of targeted edits
   // against full replacements can be measured from the logs.
   const wikiWrites = service.deps.log.child("wiki-write");
-  const saveAndLog = async (input: KnowledgeSaveArgs, signal?: AbortSignal) => {
+  const saveAndLog = async (
+    input: KnowledgeSaveArgs,
+    { abortSignal: signal }: ToolContext,
+    record?: RecordSourceUse,
+  ) => {
     const page = input.node.kind === "wiki" || input.node.kind === "root";
     const before = page
       ? (getKnowledgeNode(service.deps.db, input.node.id)?.markdown.length ?? 0)
       : 0;
     const result = await saveNode(input, signal);
+    record?.(usedPageSources(service.deps.db, result.node));
     if (page)
       wikiWrites.info(
         `Wiki write via knowledge_save on ${result.node.id}: r${input.node.expectedRevision}→r${result.node.revision}, ${before}→${input.node.markdown.length} chars`,
@@ -696,12 +864,19 @@ export function buildKnowledgeTools(
     return result;
   };
   /** Splice targeted edits into this run's editing read, then save it exactly as knowledge_save would. */
-  const editWiki = async (input: z.output<typeof knowledgeEditArgs>, signal?: AbortSignal) => {
+  const editWiki = async (
+    input: z.output<typeof knowledgeEditArgs>,
+    { abortSignal: signal }: ToolContext,
+    record?: RecordSourceUse,
+  ) => {
     const { edits, ...fields } = input.node;
     const ops = edits.map((edit) => edit.op).join(",") || "unchanged";
     const base = dependencyReceipts.editingRead(fields.id);
     try {
-      if (!base || base.revision !== fields.expectedRevision)
+      if (
+        !base ||
+        (fields.expectedRevision !== undefined && base.revision !== fields.expectedRevision)
+      )
         throw new KnowledgeStorageError(
           "revision_conflict",
           `Edits apply to the tagged markdown this run read with knowledge_fetch({id, editing:true}) at node.expectedRevision. ${base ? `This run's latest editing read is revision ${base.revision}; ` : ""}fetch the page with editing:true and edit that revision.`,
@@ -717,6 +892,7 @@ export function buildKnowledgeTools(
           ...input,
           node: {
             ...fields,
+            expectedRevision: base.revision,
             kind: base.kind,
             title: fields.title ?? base.title,
             markdown: applied.markdown,
@@ -724,9 +900,10 @@ export function buildKnowledgeTools(
         },
         signal,
       );
+      record?.(usedPageSources(service.deps.db, saved.node));
       const { markdown: _markdown, plainText: _plainText, ...node } = saved.node;
       wikiWrites.info(
-        `Wiki write via knowledge_edit[${ops}] on ${node.id}: r${fields.expectedRevision}→r${node.revision}, ${base.markdown.length}→${applied.markdown.length} chars`,
+        `Wiki write via knowledge_edit[${ops}] on ${node.id}: r${base.revision}→r${node.revision}, ${base.markdown.length}→${applied.markdown.length} chars`,
       );
       return {
         ...saved,
@@ -753,7 +930,8 @@ export function buildKnowledgeTools(
         if (
           !(error instanceof KnowledgeOutcomeRejected) &&
           !(error instanceof FrontierReceiptMissing) &&
-          base?.revision === fields.expectedRevision &&
+          base &&
+          (fields.expectedRevision === undefined || base.revision === fields.expectedRevision) &&
           getKnowledgeNode(service.deps.db, fields.id)?.revision === base.revision
         )
           error.message += ` Nothing was saved, and this run's editing read of revision ${base.revision} is still the current page: any retry edits it at the same expectedRevision without fetching the page again.`;
@@ -797,27 +975,23 @@ export function buildKnowledgeTools(
         })
         .strict(),
       false,
-      (input) =>
-        publicationReads.snapshot(
-          () =>
-            reconciliation
-              ? reconciliation.read(
-                  () => listKnowledgeCandidates(service.deps.db, input),
-                  (result) => [
-                    ...(input.status === undefined && input.afterId === undefined
-                      ? ["candidates"]
-                      : []),
-                    ...result.items.map((candidate) => `candidate:${candidate.id}`),
-                  ],
-                )
-              : listKnowledgeCandidates(service.deps.db, input),
-          (result) => {
+      (input, { structuredReadDelivery: delivery }) => {
+        const initial = input.status === undefined && input.afterId === undefined;
+        return inventory(
+          () => readCandidates(input),
+          reconciliation,
+          ({ items }) => [
+            ...(initial ? ["candidates"] : []),
+            ...items.map((candidate) => `candidate:${candidate.id}`),
+          ],
+          ({ items }) =>
             publicationReads.candidatesRead(
-              result.items.map((candidate) => candidate.id),
-              input.status === undefined && input.afterId === undefined,
-            );
-          },
-        ),
+              items.map((candidate) => candidate.id),
+              initial,
+            ),
+          delivery,
+        );
+      },
       (input) => input.status ?? "",
     ),
     tool(
@@ -844,7 +1018,9 @@ export function buildKnowledgeTools(
           input,
           service.deps.clock(),
           fence,
+          context.sourceFence?.entries(),
         );
+        checkCandidateResult(result.id);
         return reconciliation && fence
           ? reconciliation.accept(result, fence, [`candidate:${result.id}`])
           : result;
@@ -895,14 +1071,31 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_fetch",
-      "Read a synthesis node. A complete fetch records exact whole-node and returned claim versions for knowledge_save support; it does not read their original source evidence. Set editing=true only to repair its tagged claims; normal reading strips tags. Its metadata and claims hold exactly the fields knowledge_save accepts on node.metadata and node.claims; references, verification and review state are under readOnly and are never sent back.",
-      z.object({ id, editing: z.boolean().default(false) }).strict(),
+      "Read a synthesis node. A complete fetch records exact whole-node and returned claim versions for knowledge_save support; it does not read their original source evidence. Set editing=true only to repair its tagged claims; normal reading strips tags. Its metadata and claims hold exactly the fields knowledge_save accepts on node.metadata and node.claims; references, verification and review state are under readOnly and are never sent back. When jsonPart appears, concatenate the parts in order. Repeat with the same id and editing mode and cursor=nextCursor until null. A partial read grants no editing rights.",
+      z
+        .object({ id, editing: z.boolean().default(false), cursor: z.string().uuid().optional() })
+        .strict(),
       false,
-      (input) => {
-        const read = () => {
-          if (!input.editing) return service.fetch(input.id, false);
-          const snapshot = service.editingSnapshot(input.id);
-          if (snapshot) {
+      (input, { structuredReadDelivery: delivery }) => {
+        const { snapshot, node } = service.deps.db.transaction(() => {
+          const snapshot = input.editing ? service.editingSnapshot(input.id) : null;
+          return {
+            snapshot,
+            node: input.editing ? snapshot?.node : service.fetch(input.id, false),
+          };
+        })();
+        if (!node) return null;
+        return nodePages.read(
+          knowledgeNodeView(node),
+          input.editing,
+          input.cursor,
+          delivery,
+          readScope,
+          () => {
+            placementReads?.readNode(() => node);
+            publicationReads.nodeRead(node);
+            dependencyReceipts.rememberNode(node);
+            if (!snapshot) return;
             dependencyReceipts.rememberEditing(snapshot);
             if (context.engine && context.batchId)
               frontierEditing.editing(snapshot, (fingerprint) => {
@@ -913,90 +1106,112 @@ export function buildKnowledgeTools(
                   fingerprint,
                 );
               });
-          }
-          return snapshot?.node ?? null;
-        };
-        const result = service.deps.db.transaction(() => {
-          const node = placementReads ? placementReads.readNode(read) : read();
-          if (node) dependencyReceipts.rememberNode(node);
-          return node;
-        })();
-        publicationReads.nodeRead(result);
-        return result ? knowledgeNodeView(result) : null;
+          },
+        );
       },
       (input) => nodeTitle(input.id),
     ),
     tool(
       "knowledge_list",
-      "List synthesis nodes for orientation; use search_many to retrieve their indexed contents.",
+      "List a compact directory of synthesis nodes. Page with afterId set to the last ID. Use knowledge_fetch for the selected page or mode=full for full rows." +
+        (context.batchId
+          ? " Use mode=inventory for the first wiki directory and candidate reads together (limit per list). Follow nextPage with kind=wiki in directory mode and candidates.nextCursor with knowledge_candidates, each as afterId."
+          : ""),
       z
         .object({
           kind: listKinds.optional(),
+          mode: z.enum(listModes).default("directory"),
           afterId: id.optional(),
           limit: z.number().int().min(1).max(100).default(30),
         })
         .strict(),
       false,
-      (input) =>
-        publicationReads.snapshot(
-          () =>
-            placementReads
-              ? placementReads.read(
-                  () => service.list(input),
-                  (nodes) => [
-                    ...((input.kind === undefined || input.kind === "wiki") &&
-                    input.afterId === undefined
-                      ? ["pages"]
-                      : []),
-                    ...(input.kind === "wiki" && input.afterId === undefined ? ["wikiPages"] : []),
-                    ...nodes
-                      .filter((node) => node.kind === "wiki")
-                      .map((node) => `node:${node.id}`),
-                  ],
-                )
-              : service.list(input),
-          () => {
-            if ((input.kind === undefined || input.kind === "wiki") && input.afterId === undefined)
+      (input, { structuredReadDelivery: delivery, timeZone }) => {
+        if (input.mode === "inventory") {
+          if (input.afterId !== undefined || (input.kind !== undefined && input.kind !== "wiki"))
+            throw new KnowledgeStorageError(
+              "claim_invalid",
+              "Inventory starts at the first wiki page. Use directory mode or knowledge_candidates to continue.",
+            );
+          return inventory(
+            () => {
+              const pages = service.directory({ kind: "wiki", limit: input.limit });
+              const candidates = readCandidates({ limit: input.limit });
+              const max = Math.min(
+                service.deps.getSettings().knowledge.maxFrontierChars,
+                delivery?.maxCharacters ?? Infinity,
+              );
+              return fitWikiInventory(pages, candidates, input.limit, max, timeZone);
+            },
+            placementReads,
+            ({ pages, candidates }) => [
+              "pages",
+              "wikiPages",
+              "candidates",
+              ...pages.map((page) => `node:${page.id}`),
+              ...candidates.items.map((candidate) => `candidate:${candidate.id}`),
+            ],
+            ({ candidates }) => {
               publicationReads.library();
+              publicationReads.candidatesRead(
+                candidates.items.map((candidate) => candidate.id),
+                true,
+              );
+            },
+            delivery,
+          );
+        }
+        const initial =
+          (input.kind === undefined || input.kind === "wiki") && input.afterId === undefined;
+        return inventory(
+          () => (input.mode === "full" ? service.list(input) : service.directory(input)),
+          placementReads,
+          (nodes) => [
+            ...(initial ? ["pages"] : []),
+            ...(initial && input.kind === "wiki" ? ["wikiPages"] : []),
+            ...nodes.filter((node) => node.kind === "wiki").map((node) => `node:${node.id}`),
+          ],
+          () => {
+            if (initial) publicationReads.library();
           },
-        ),
+          delivery,
+        );
+      },
       (input) => (input.kind ? input.kind.replace(/_/g, " ") : ""),
     ),
     tool(
       "knowledge_reference",
-      service.tasksEnabled()
-        ? "Resolve one reference with {ref}, or batch up to 16 with {refs}. Batch results contain complete successful views or per-item errors; retry deferredRefs in another batch and oversized references singly. Only returned successful views grant read receipts. Resolve an exact claim or evidence reference and read its current version. For a fetched document use source:<documentId>, not doc: or document:. Optional selectors: source:<documentId>#evidence:<evidenceId>, wiki:<pageId>#claim:<claimId> (also loop or annotation claims), or loop:<loopId>#field:<fieldName>. Use exact tool-returned IDs. knowledge_save retains this exact read revision for the current run, so you can omit its inputVersions entry. Explicit version overrides remain supported and are never silently refreshed. Scoped owner synthesis tools still require explicit versions. " +
+      'Read one current version with {"ref":"source:<documentId>"} or up to 16 with {"ref":["source:<documentId>","wiki:<pageId>#claim:<claimId>"]}. Use exact tool-returned IDs. Batch items contain complete views or per-item errors. Only returned successful views grant read receipts. Retry deferredRefs in another batch and oversized references singly. ' +
+        (service.tasksEnabled()
+          ? "For a fetched document use source:<documentId>, not doc: or document:. Optional selectors: source:<documentId>#evidence:<evidenceId>, wiki:<pageId>#claim:<claimId> (also loop or annotation claims), or loop:<loopId>#field:<fieldName>. knowledge_save retains this exact read revision for the current run, so you can omit its inputVersions entry. Explicit version overrides remain supported and are never silently refreshed. Scoped owner synthesis tools still require explicit versions. " +
             LOOP_FIELD_REFERENCE_GUIDANCE
-        : "Resolve one reference with {ref}, or batch up to 16 with {refs}. Resolve a source, wiki or annotation reference and read its current version. For documents use source:<documentId>, optionally #evidence:<evidenceId>; for page claims use wiki:<pageId>#claim:<claimId> or annotation:<annotationId>#claim:<claimId>. Only returned successful views grant read receipts. Retry deferredRefs in another batch and oversized references singly. knowledge_save retains this exact read revision for the current run; explicit version overrides remain authoritative. Reading a wiki does not read its original sources.",
-      z.union([
-        z.object({ ref: z.string().min(1).max(1024) }).strict(),
-        z
-          .object({ refs: z.array(z.string().min(1).max(1024)).min(1).max(16) })
-          .strict()
-          .refine(
-            (input) => Buffer.byteLength(JSON.stringify(input.refs)) <= 16 * 1024,
-            "Batch references exceed the 16 KiB serialized input budget; use a smaller batch",
-          ),
-      ]),
+          : "For exact evidence use source:<documentId>#evidence:<evidenceId>. For annotation claims use annotation:<annotationId>#claim:<claimId>. knowledge_save retains this exact read revision for the current run. Explicit version overrides remain authoritative. Reading a wiki does not read its original sources."),
+      referenceArgs,
       false,
-      (input) => {
-        if ("refs" in input) {
+      ({ ref }, { structuredReadDelivery: delivery }) => {
+        if (Array.isArray(ref)) {
           const batch = service.deps.db.transaction(() =>
-            readKnowledgeReferenceBatch(input.refs, (ref) =>
-              referenceProofFeedback(service.reference(ref)),
+            readKnowledgeReferenceBatch(ref, (value) =>
+              referenceProofFeedback(service.reference(value)),
             ),
           )();
-          for (const item of batch.items)
-            if (item.ok) dependencyReceipts.rememberReference(item.value);
+          const remember = () => {
+            for (const item of batch.items)
+              if (item.ok) dependencyReceipts.rememberReference(item.value);
+          };
+          if (delivery) delivery.stage(batch, remember);
+          else remember();
           return batch;
         }
         const result = service.deps.db.transaction(() =>
-          referenceProofFeedback(service.reference(input.ref)),
+          referenceProofFeedback(service.reference(ref)),
         )();
-        dependencyReceipts.rememberReference(result);
+        if (delivery) delivery.stage(result, () => dependencyReceipts.rememberReference(result));
+        else dependencyReceipts.rememberReference(result);
         return result;
       },
-      (input) => ("refs" in input ? `${input.refs.length} references` : "1 reference"),
+      ({ ref }) => (Array.isArray(ref) ? `${ref.length} references` : "1 reference"),
+      referenceUsage,
     ),
     tool(
       "knowledge_history",
@@ -1027,7 +1242,7 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_evidence",
-      "Register an exact source quote against the contentHash actually read (returned by knowledge_reference or the source frontier). Copy one contiguous passage verbatim, including punctuation and line breaks; do not reconstruct or join excerpts. Registration is optional: the already-read whole source:<documentId> can be cited directly. Do not substitute the semantic revision/sourceRevision: it also versions title and dates. Returns a stable addressable evidence reference and records its exact version for knowledge_save in this run; explicit inputVersions overrides remain authoritative. This reference supplies only the quoted text: surrounding author, date and other document context are not implicitly included. If a claim needs that context, quote a sufficient contextual span or cite the already-read whole source as support as well. Headings inside claim tags must also be supported.",
+      "Register an exact source quote against the contentHash actually read (returned by knowledge_reference or the source frontier). Copy a contiguous passage exactly, including line breaks. If repeated, specify start (zero-based UTF-16 offset) or select a longer unique passage. Registration is optional: the already-read whole source:<documentId> can be cited directly. Do not substitute the semantic revision/sourceRevision: it also versions title and dates. Returns a stable addressable evidence reference and records its exact version for knowledge_save in this run; explicit inputVersions overrides remain authoritative. This reference supplies only the quoted text: surrounding author, date and other document context are not implicitly included. If a claim needs that context, quote a sufficient contextual span or cite the already-read whole source as support as well. Headings inside claim tags must also be supported.",
       z
         .object({
           documentId: id,
@@ -1048,7 +1263,9 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_propose_page",
-      'First call knowledge_list({kind:"wiki"}) and knowledge_candidates({}) without status or afterId filters; follow pagination when needed to inspect relevant scopes. After a revision_conflict, repeat both initial reads and retry if the proposed scope is still useful. Otherwise retain or defer an existing candidate with knowledge_candidate_decide, or record an offered organization cohort as deferred/no_page using knowledge_organization_complete and its supported reasonCode; a failed proposal is not publication or a no-page judgment. Propose a reusable page with a stable identity key, distinct scope and evidence versions keyed by bare document IDs (not source: references). Prefer extending existing context; a document alone does not require its own wiki.',
+      "First call " +
+        (context.batchId ? 'knowledge_list({mode:"inventory"}) or both ' : "") +
+        'knowledge_list({kind:"wiki"}) and knowledge_candidates({}) without status or afterId filters; follow pagination when needed to inspect relevant scopes. After a revision_conflict, repeat both initial reads and retry if the proposed scope is still useful. Otherwise retain or defer an existing candidate with knowledge_candidate_decide, or record an offered organization cohort as deferred/no_page using knowledge_organization_complete and its supported reasonCode; a failed proposal is not publication or a no-page judgment. Propose a reusable page with a stable identity key, distinct scope and evidence versions keyed by bare document IDs (not source: references). Prefer extending existing context; a document alone does not require its own wiki.',
       z
         .object({
           identityKey: z.string().min(1).max(500),
@@ -1073,16 +1290,21 @@ export function buildKnowledgeTools(
         })
         .strict(),
       true,
-      async (input) => {
+      async (input, _invocation, record) => {
         assertKnowledgeCandidateEvidenceIds(Object.keys(input.evidenceVersions));
         const expectedInventoryRevision = publicationReads.assertInspected();
         const fence = runFence;
+        const id = `candidate_${randomUUID()}`;
         const result = await service.deps.writeGate["knowledge.proposeCandidate"](
-          { id: `candidate_${randomUUID()}`, ...input, expectedInventoryRevision },
+          { id, ...input, expectedInventoryRevision },
           service.deps.clock(),
           fence,
+          context.sourceFence?.entries(),
         );
+        checkCandidateResult(result.id);
         publicationReads.acceptProposal(result.id, result.creationInventoryRevision);
+        // A matching identity returns the existing candidate without writing.
+        if (result.id === id) record?.(result.evidenceIds);
         return reconciliation && fence
           ? reconciliation.accept(result, fence, [`candidate:${result.id}`])
           : result;
@@ -1091,7 +1313,18 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_save",
-      `Create a synthesis page or replace a full one, preserving existing claim spans and stable IDs by default. To change part of an existing wiki or root page, use knowledge_edit instead of resending the whole page. For every deliberately omitted wiki/root claim, supply node.claimRemovals with its exact id and reason; reviewedClaimIds reports review and does not authorize removal. Empty wiki replacements are refused. Create or revise grounded synthesis with nested <claim id="..." refs="..."> spans. Inside those tags, use ordinary Markdown headings such as ## Heading, without an extra opening angle bracket. Every nonblank synthesis text span must be covered by tags; this structural check is separate from entailment. Use refs="" for explicitly unsupported text without inventing evidence; set its claim epistemicStatus to unsupported and preserve modality such as question, proposal or recommendation. Converted owner refs remain context unless explicitly changed: after reviewing evidence, set claims[].relations[ref] to supports only when it establishes the claim; keep merely related evidence as context. The verifier determines verification, not claim tags or asserted status. Never invent verification. New wikis require a reconciled candidate, top-level creationAssessment after library/candidate and relevant page reads, and claim support from at least two distinct current documents. Prefer enriching existing reusable scopes; one-document material belongs in a useful annotation or an unpublished candidate. Root is the compact overview itself and must fit its hard budget. Preserve canonical node.ownerId when revising an owned node. If omitted, an actual knowledge_fetch(editing:true) in this run can supply it only for the exact same id, kind and expectedRevision; explicit null or another owner is never repaired. Never infer or fabricate it. node.inputVersions is optional here: an actual knowledge_fetch(editing:true) lets unchanged claim trees retain their stored dependency versions; new or edited uses need knowledge_reference reads in this run or explicit exact versions. This never marks untouched claims reviewed. In maintenance, existing pages must match an offered frontier. Before revising an existing wiki, read knowledge_fetch({id:targetId,editing:true}) at node.expectedRevision. Neither the embedded frontier node nor an explicit inputFingerprint replaces this target read. After knowledge_next_frontier and then a complete knowledge_fetch(editing:true) for that exact node/revision, omit inputFingerprint to use this run’s bound read receipt. Otherwise include its exact fingerprint at the top level beside node. Explicit wrong or blank fingerprints are never corrected; changed authority requires refreshing the frontier and editing read. An offered review=true person annotation requires annotation_search({personId}) through every nextCursor first. Retention is assessed against the current whole profile; a refused retention must be corrected, consolidated or retracted through canonical person tools before saving. Ordinary proof refresh does not perform this editorial assessment. For an offered canonical owner, operational mutations must succeed BEFORE this terminal save: state, deadline, retirement, and ledger changes. Saving settles offered claim work and can end mutation authority for that owner. After operational changes, use knowledge_next_frontier and knowledge_fetch(editing=true) to refresh the retained owner, input versions, and fingerprint; if retired or removed, follow the refreshed frontier instead. Do not save while a required canonical action is refused or incomplete; reread and reconcile it first. A wiki title names the page's subject: a new or changed title that repeats the title of a document the page cites is refused, as is a save that adds another date-named section to a page whose sections are mostly date-named. Root budget: ${service.deps.getSettings().knowledge.rootMaxChars} characters including markup.`,
+      [
+        "Create a synthesis page or replace a full one. To change part of an existing wiki or root page, use knowledge_edit. Keep claim spans and stable IDs. Explain omissions in node.claimRemovals. reviewedClaimIds reports review and does not authorize removal.",
+        'Every nonblank synthesis text span must be covered by tags. Nest <claim id="..." refs="..."> spans as needed. Inside tags use ordinary ## Heading without an extra opening angle bracket. For unsupported text use refs="" and epistemicStatus=unsupported, preserving modality such as question, proposal or recommendation. The verifier checks entailment separately. Never invent evidence or verification.',
+        "Prefer extending existing pages. New wikis need a reconciled candidate, top-level creationAssessment and claim support from at least two distinct current documents. Use an annotation or unpublished candidate for one document.",
+        "On owned nodes preserve canonical node.ownerId. If omitted, only this run's complete editing read of the same id, kind and expectedRevision can supply it. Never infer it. Explicit null or another owner fails.",
+        "Fetch cited originals separately. Retaining unchanged claim versions grants no review credit. In maintenance match the offered frontier. Before revising an existing wiki, read knowledge_fetch({id:targetId,editing:true}) at node.expectedRevision. Neither the embedded frontier node nor an explicit inputFingerprint replaces this target read.",
+        "Retention of review=true person annotations is assessed against the whole current profile. First read annotation_search({personId}) through every nextCursor. After refusal, correct, consolidate or retract with canonical person tools before saving. Ordinary proof refresh skips this editorial review.",
+        "For an offered canonical owner, operational mutations must succeed BEFORE this terminal save, including state, deadline, retirement, and ledger changes. Saving settles offered claims and can end mutation authority. If a required canonical action is refused or incomplete, reread and reconcile before saving. After changes, use knowledge_next_frontier and knowledge_fetch(editing=true) to refresh the retained owner, input versions and fingerprint. For retired or removed owners follow the new frontier.",
+        "Name wikis by subject. New or changed titles repeating a cited document title are refused, as are further date-named sections on mostly date-named pages.",
+        `Root is the compact overview. Limit ${service.deps.getSettings().knowledge.rootMaxChars} characters including markup.`,
+        claimGuidance,
+      ].join(" "),
       saveArgs,
       true,
       saveAndLog,
@@ -1099,8 +1332,14 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_edit",
-      "Change part of an existing wiki or root page without resending it: the preferred way to correct a figure, enrich a section or add one. New events update the passage stating the subject's current state in place; an edit that adds another date-named section to a page whose sections are mostly date-named is refused. Use knowledge_save only to create a page or to restructure most of it. First read knowledge_fetch({id, editing:true}); node.edits apply in order to exactly that tagged markdown at node.expectedRevision. replace_section replaces a section's heading line, body and subsections (up to the next heading of the same or a higher level), including the claim tags that open just before its heading; delete_section removes it; insert_section adds tagged Markdown after or before a section, or at the start or end of the page; replace_text swaps one exact passage, claim tags included, that must occur exactly once. The resulting page then goes through every knowledge_save check unchanged, and the other node fields mean what they mean there: claims removed by an edit need node.claimRemovals, new claim refs need knowledge_reference reads or node.inputVersions, a root's dropped links need node.navigationRemovals, and maintenance needs the same frontier, fingerprint and review fields. Untouched claims keep their stored versions. A missing or ambiguous target, or a section whose edge falls inside a claim, is refused without saving; the error names the available headings or the occurrence count. With no edits it saves the page unchanged: the way to record reviewedClaimIds or a curationDeferral on a page you are not changing, instead of resending it through knowledge_save. Returns the new revision and the sections changed, not the page; fetch again with editing:true before another edit. A refused edit saves nothing; when its error says this run's editing read is still the current page, a retry needs no new fetch.",
-      knowledgeEditArgs,
+      [
+        "Change part of a wiki or root page. Update the current state in place. Adding another date-named section to a mostly date-named page is refused. Use knowledge_save only to create a page or to restructure most of it.",
+        "First read knowledge_fetch({id,editing:true}). For one claim prefer replace_claim with its claimId. Use replace_section or delete_section for whole sections, insert_section for a new tagged section, replace_text for one exact passage. A missing or ambiguous target or a section boundary inside a claim fails without saving. Check the returned headings or occurrence count.",
+        "Every knowledge_save check applies to the result. Give node.claimRemovals for dropped claims, node.navigationRemovals for dropped root links and knowledge_reference reads or node.inputVersions for new refs. Untouched claims keep their versions. Maintenance uses the same frontier, fingerprint and review fields.",
+        "Success returns revision and changed sections without the page. Fetch again with editing:true before further edits. A refusal saves nothing. Retry without fetching only if the error confirms the editing read is still current.",
+        claimGuidance,
+      ].join(" "),
+      knowledgeEditArgs.extend({ curationDeferral }),
       true,
       editWiki,
       (input) => nodeTitle(input.node.id),
@@ -1122,16 +1361,26 @@ export function buildKnowledgeTools(
   ];
   if (context.engine && context.batchId) {
     const engine = context.engine;
+    let lookedForUpdate = false;
     const batchId = context.batchId;
+    const sourceReviews = service.deps.log.child("source-review");
     const temporalContext = async (documentId: string, present = true) => {
       service.reference(`source:${documentId}`);
+      const excluded = context.sourceFence?.entries();
       const entries = listTemporalAnnotationsAwaitingRefile(
         service.deps.db,
         documentId,
         11,
         context.runId,
+        excluded,
       );
       const invalidated = entries.slice(0, 10);
+      const ungrounded = listUngroundedTemporalAnnotationsForDoc(
+        service.deps.db,
+        documentId,
+        10,
+        excluded,
+      );
       if (present && invalidated.length && context.markTemporalPresented)
         await context.markTemporalPresented(
           invalidated.map((entry) => entry.id),
@@ -1140,7 +1389,7 @@ export function buildKnowledgeTools(
       return {
         invalidated,
         hasMoreInvalidated: entries.length > 10,
-        ungrounded: listUngroundedTemporalAnnotationsForDoc(service.deps.db, documentId, 10),
+        ungrounded,
       };
     };
     tools.push(
@@ -1169,22 +1418,34 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_next_frontier",
-        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs and fingerprints verbatim into save/completion calls; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Continue until done=true, even when items is empty.",
+        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
         z.object({}).strict(),
         true,
-        async () => {
-          const frontier = await engine.next(batchId, context.runId);
+        async (_input, { abortSignal: _signal, structuredReadDelivery: delivery }) => {
+          const offerScope = engine.offerScope();
+          const requestedScope = readScope();
+          const unpresented = new Map<string, string>();
+          const next = await engine.next(batchId, context.runId, { unpresented });
+          // The outer source-read guard adds progress after temporal decoration.
+          // Fit the whole envelope here, before presenting any temporal entries,
+          // so a large offer can still become a fetchable descriptor.
+          const limit =
+            Math.min(
+              service.deps.getSettings().knowledge.maxFrontierChars,
+              delivery?.maxCharacters ?? Infinity,
+            ) -
+            next.items.filter((item) => item.source).length * SOURCE_READ_PROGRESS_CHARS;
+          const frontier = fitCandidateDecisions(next, limit);
           const items: Array<
             KnowledgeFrontierView["items"][number] & {
               temporal?: Awaited<ReturnType<typeof temporalContext>> & { contextOmitted?: boolean };
             }
           > = [];
-          const limit = service.deps.getSettings().knowledge.maxFrontierChars;
-          const responseSize = (nextItems: unknown[]) =>
+          const responseSize = (nextItems: unknown[], compareSources?: string[][]) =>
             JSON.stringify({
               kind: "structured",
               resultType: "knowledge_next_frontier",
-              data: { ...frontier, items: nextItems },
+              data: { ...frontier, items: nextItems, compareSources },
             }).length;
           const fits = (item: unknown) => responseSize([...items, item]) <= limit;
           for (const item of frontier.items) {
@@ -1231,11 +1492,87 @@ export function buildKnowledgeTools(
               throw new Error("Knowledge frontier descriptor exceeds context budget");
             items.push(compact);
           }
-          frontierEditing.offered(items);
-          return {
-            ...frontier,
-            items,
+          // Temporal context may shorten the last excerpt or displace an
+          // entire item. Only compare text in this response. Hints never
+          // take space away from the original evidence.
+          // review marks an explicit recheck. A false flag on new evidence
+          // can be mistaken for an instruction to skip the initial review.
+          // Keep rechecks and all synthesis node flags intact.
+          for (const item of items) if (item.source && item.review === false) delete item.review;
+          const data = { ...frontier, items };
+          const records = items.flatMap((item) => (item.source ? [item.source] : []));
+          const compareSources = records.length < 2 ? [] : evidencePairs(records);
+          let packet = guideFrontier(
+            compareSources.length && responseSize(items, compareSources) <= limit
+              ? { ...data, compareSources }
+              : data,
+            limit,
+            builtWithTasks && service.tasksEnabled(),
+          );
+          // A screened reply may already be waiting when we first pay to
+          // read its subject. Offer a pointer in unused space. The worker
+          // never schedules a review and the hint earns no read receipt.
+          let decorate: (() => typeof packet) | undefined;
+          if (!lookedForUpdate && records.length && !packet.done && !packet.interrupted) {
+            const originals = comparisonParents(records);
+            if (originals.length && requestedScope === readScope()) {
+              const excluded = [
+                ...(context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources),
+              ];
+              const tasks = builtWithTasks && service.tasksEnabled();
+              // Reserve before awaiting, including for overlapping tool
+              // calls. Only delivery of originals can earn read receipts.
+              lookedForUpdate = true;
+              try {
+                const pair = await knowledgeSelectionReads(engine.deps).knowledgeLaterEvidence({
+                  originals,
+                  excluded,
+                  tasks,
+                });
+                if (pair)
+                  decorate = () =>
+                    laterEvidenceCurrent(service.deps.db, pair, excluded, tasks)
+                      ? withLaterEvidence(packet, pair, limit)
+                      : packet;
+              } catch {
+                _signal?.throwIfAborted();
+                service.deps.log.warn("Optional comparison unavailable for knowledge frontier");
+              }
+            }
+          }
+          const checkPresentation = () => {
+            _signal?.throwIfAborted();
+            if (requestedScope !== readScope())
+              throw new KnowledgeStorageError(
+                "revision_conflict",
+                "Maintenance scope changed. Fetch the current frontier.",
+              );
           };
+          // Finish asynchronous selection before counting visible items.
+          // Recheck scope and the optional hint after the writer returns.
+          checkPresentation();
+          if (unpresented.size) {
+            await engine.countOffers(batchId, context.runId, items, unpresented, offerScope);
+            checkPresentation();
+          }
+          if (decorate) {
+            try {
+              packet = decorate();
+            } catch {
+              service.deps.log.warn("Optional comparison unavailable for knowledge frontier");
+            }
+          }
+          packet = withReplyComparison(
+            service.deps.db,
+            packet,
+            context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
+            limit,
+          );
+          frontierEditing.offered(
+            items,
+            delivery ? (commit) => delivery.stage(packet, commit) : undefined,
+          );
+          return packet;
         },
       ),
     );
@@ -1260,6 +1597,7 @@ export function buildKnowledgeTools(
               ...input,
               batchId,
               runId: context.runId,
+              excludedSources: service.deps.getSettings().excludedSources,
               retrievalBoundary: context.incompleteRetrievalBoundary?.(),
               retryAt:
                 service.deps.clock() +
@@ -1274,12 +1612,30 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_discovery_complete",
-        `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. A source_read_required refusal names the needed read; perform it and retry, rather than dropping the source. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: and the entire inputFingerprint verbatim. Include canonical owners needing grounded prose as targets; fresh owners are materialized before repair. Resolve unavailable target errors rather than dropping intended repairs. On revision conflict, fetch the frontier again. Known dependents are then inspected by the engine.`,
+        `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. After source_read_required, perform the named read and retry. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: exactly. Omit inputFingerprint when sourceRead.omitFingerprint is true, including on a fresh unchanged offer after a complete reread. Include canonical owners needing prose repair as targets. Resolve unavailable targets. Refresh after conflicts. After settling the offered group, call knowledge_next_frontier({}) for remaining reviews or a joint decision. Only done=true ends the batch.`,
         z
           .object({
+            review: z
+              .enum(["use", "unchanged", "wait", "unrelated"])
+              .optional()
+              .describe(
+                "After a complete read, use means you already recorded an action citing this source in this run, are naming an existing review target, or still owe its joint organization decision. It cannot save anything by itself. Use unchanged only for information already covered. An empty lookup alone cannot show that. Use wait for missing context or unrelated for noise. Neither schedules a retry.",
+              ),
             id,
-            inputFingerprint: z.string().min(1),
-            targets: z.array(id).max(32).optional(),
+            inputFingerprint: z
+              .string()
+              .min(1)
+              .optional()
+              .describe(
+                "Omit when sourceRead.omitFingerprint is true. Otherwise copy the exact current stamp. Explicit values must match.",
+              ),
+            targets: z
+              .array(id)
+              .max(32)
+              .optional()
+              .describe(
+                "Only records needing review. targetsRequested counts routing requests. recordedAction means an accepted write or proposal named this source in this run. Neither proves support.",
+              ),
             phases: z
               .array(z.enum(["interpretation", "organization", "conversion"]))
               .optional()
@@ -1289,7 +1645,12 @@ export function buildKnowledgeTools(
           })
           .strict(),
         true,
-        (input) => {
+        async (input) => {
+          if (!input.inputFingerprint)
+            throw new KnowledgeStorageError(
+              "revision_conflict",
+              "Read the current frontier and provide the exact offered id and inputFingerprint.",
+            );
           if (
             context.markTemporalPresented &&
             listTemporalAnnotationsAwaitingRefile(
@@ -1297,13 +1658,14 @@ export function buildKnowledgeTools(
               input.id.startsWith("source:") ? input.id.slice(7) : input.id,
               1,
               context.runId,
+              context.sourceFence?.entries(),
             ).length
           )
             throw new KnowledgeStorageError(
               "claim_invalid",
               "Read and account for remaining temporal casualties with knowledge_temporal_context before completing this source",
             );
-          return engine.completeSource(
+          const outcome = await engine.completeSource(
             batchId,
             context.runId,
             input.id,
@@ -1313,6 +1675,22 @@ export function buildKnowledgeTools(
             input.targets,
             context.incompleteRetrievalBoundary?.(),
           );
+          if (outcome === "reroute")
+            throw new KnowledgeStorageError(
+              "revision_conflict",
+              "Refresh knowledge_next_frontier before settling this source.",
+            );
+          // Measure adoption per call, including older clients that omit the
+          // choice. Only the normal evidence and completion checks decide work.
+          sourceReviews.info(
+            `Source review label=${input.review ?? "omitted"} targets=${input.targets?.length ?? 0}`,
+          );
+          return {
+            id: input.id,
+            settled: true,
+            reviewedPhases: [...new Set(input.phases ?? ["interpretation", "organization"])],
+            targetsRequested: new Set(input.targets).size,
+          };
         },
       ),
     );
@@ -1333,7 +1711,7 @@ export function buildKnowledgeTools(
             `Revise tagged claims on an existing canonical ${kind}. The ID must name the existing owner; read its current synthesis revision with knowledge_fetch and current evidence versions with knowledge_reference. This changes prose only, preserving operational fields. It cannot create wiki pages or change another artifact kind.`,
             proposal.omit({ kind: true, ownerId: true }),
             true,
-            async (input, signal) => {
+            async (input, { abortSignal: signal }) => {
               if (kind === "loop" && !service.tasksEnabled())
                 throw new KnowledgeStorageError("reference_invalid", "Knowledge node unavailable");
               const node = { ...input, kind, ownerId: input.id };

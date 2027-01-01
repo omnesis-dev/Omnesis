@@ -1,0 +1,3318 @@
+{
+  "model": "gpt-6-luna",
+  "corpus": "e22be930df939cca66d0b994700983444113ad059a892034e8f812970a1170bd",
+  "directory": {
+    "rows": 160,
+    "fullBytes": 104333,
+    "directoryBytes": 25957,
+    "cueRows": 2925
+  },
+  "first": {
+    "fingerprint": "73e192688ce0a9160ef689807388e60adb06e08f53b5099e0d0247f25d8231f5",
+    "router": {
+      "positive": 320,
+      "first": 286,
+      "found": 286,
+      "allLinks": 286,
+      "negatives": 160,
+      "negativeTriggers": 0
+    },
+    "retrieval": {
+      "premises": 480,
+      "fts": 448,
+      "combined": 448,
+      "joint": 128
+    },
+    "synthesis": {
+      "answers": 160,
+      "inOrder": 160,
+      "unique": 160,
+      "quoteLength": 450,
+      "decision": 150,
+      "grounded": 450,
+      "rightSource": 446,
+      "exactAnchors": [153, 144, 124],
+      "unsupported": 0,
+      "decoy": 0,
+      "joint": 127,
+      "concise": 160,
+      "appropriateAbstentions": 28,
+      "saved": 127,
+      "all": 101
+    },
+    "usage": [
+      {
+        "input_tokens": 58011,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 12580,
+        "reasoning_output_tokens": 161
+      }
+    ],
+    "promptChars": 153880,
+    "tokensPerSaved": 556,
+    "tokensPerStrict": 699,
+    "sharedPackets": {
+      "count": 128,
+      "action": 122,
+      "cited": 127,
+      "strict": 101
+    }
+  },
+  "second": {
+    "fingerprint": "28afd4c351eb5f94be07099e302a4c5ec312add80f563a035a177166188c618b",
+    "router": {
+      "positive": 320,
+      "first": 317,
+      "found": 317,
+      "allLinks": 379,
+      "negatives": 160,
+      "requiredPositive": 288,
+      "requiredNegative": 0,
+      "negativeTriggers": 62
+    },
+    "retrieval": {
+      "premises": 480,
+      "fts": 448,
+      "combined": 477,
+      "joint": 157
+    },
+    "synthesis": {
+      "answers": 160,
+      "inOrder": 160,
+      "unique": 160,
+      "quoteLength": 478,
+      "decision": 149,
+      "grounded": 478,
+      "rightSource": 475,
+      "exactAnchors": [151, 144, 152],
+      "unsupported": 0,
+      "decoy": 0,
+      "joint": 156,
+      "concise": 160,
+      "appropriateAbstentions": 2,
+      "saved": 156,
+      "all": 124
+    },
+    "usage": [
+      {
+        "input_tokens": 59570,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 13426,
+        "reasoning_output_tokens": 75
+      }
+    ],
+    "promptChars": 159666,
+    "tokensPerSaved": 468,
+    "tokensPerStrict": 589,
+    "sharedPackets": {
+      "count": 128,
+      "action": 120,
+      "cited": 127,
+      "strict": 100
+    }
+  },
+  "pairs": [
+    {
+      "key": "SILT301",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "WEIR412",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TIDAL641",
+      "expected": "replace",
+      "one": {
+        "available": false,
+        "decision": "replace",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "REED302",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LILY208",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HIDE642",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "WAKE303",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SLAT731",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "WADER643",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "FOLD304",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LOAM614",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "RUBY644",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FERN311",
+      "expected": "replace",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DIAL613",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "WICK645",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CLAY312",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FILM293",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "REED646",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MOTH313",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HOOK529",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LOFT647",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LIME314",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MOTH882",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BELL648",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "LENS321",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BELL437",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "KELP649",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BELL322",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "keep",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SEAM935",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "100",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "100",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "BASK650",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HIDE323",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "GLAZE64",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DRIFT651",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "ROLL324",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "KILN271",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SHELL652",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BANK331",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FIRE763",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "keep",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DORY653",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "REST332",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PENCE587",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TORCH711",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "GLOW333",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "WICK094",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "001",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "001",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "SPOKE712",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "RING334",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MALT841",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BIB713",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "RACK341",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "RIND067",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "RACK714",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HERB342",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TARE182",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "LOOP715",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "RAIN343",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "LACE389",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LAMP716",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SHED344",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SPROUT27",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "FLASK717",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TINS351",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BOLT518",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MILE718",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "keep",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": false,
+        "decision": "keep",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "DARK352",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SPOKE81",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BOLT719",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FACE353",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CHAIN560",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "GRIT720",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "WALL354",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HUB304",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FLAG721",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BIRD361",
+      "expected": "replace",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PURL672",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "CLOCK722",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PLOT362",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "MILE735",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "CLUB723",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BOOT363",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DRUM129",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "PEAR741",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DICE364",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DAWN678",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "JAR742",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PAIR371",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "STEP440",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HEAR743",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HOUR372",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FERN810",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "TABLE744",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PATH373",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "LENS617",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "PRESS745",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "GUID374",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "NOTE743",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FIG746",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PING381",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "COVE513",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "010",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CRATE747",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DRIL382",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MICA248",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LINEN748",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LAG383",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SHELL91",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CASK749",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SWAP384",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "CLAW805",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "GRAFT750",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "STAG391",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TAIL026",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TIN751",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CHAT392",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "POND372",
+      "expected": "replace",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "SEED752",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "ECHO393",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "WING469",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "001",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "PLATE753",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BYLN394",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "DICE981",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PINE761",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TURN401",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MAP329",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BERTH762",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TEAM402",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "RUNE205",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "PANN763",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TILE403",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SCORE256",
+      "expected": "investigate",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "100",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "JETTY764",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "BOOK404",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "STACK932",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CAPE765",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PEAR411",
+      "expected": "replace",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "100",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      }
+    },
+    {
+      "key": "RAIL846",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PIER766",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "BOWL412",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "DESK736",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "SURF767",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "SONG413",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BEAM492",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "PACK768",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "APRN414",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "SLEEVE62",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "010",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "MAP769",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MATS421",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "ECHO387",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "NEST770",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "MONO422",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "HEATH653",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "INN771",
+      "expected": "keep",
+      "one": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "COPY423",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "TRAY568",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CASE772",
+      "expected": "close",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "POST424",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "STAMP904",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "011",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "BELL773",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "FLINT603",
+      "expected": "replace",
+      "one": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "replace",
+        "anchors": "101",
+        "cited": true,
+        "saved": true,
+        "strict": false
+      }
+    },
+    {
+      "key": "HEATH902",
+      "expected": "keep",
+      "one": {
+        "available": false,
+        "decision": "investigate",
+        "anchors": "110",
+        "cited": false,
+        "saved": false,
+        "strict": false
+      },
+      "two": {
+        "available": true,
+        "decision": "keep",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "LARCH871",
+      "expected": "close",
+      "one": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "close",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    },
+    {
+      "key": "CHALK319",
+      "expected": "investigate",
+      "one": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      },
+      "two": {
+        "available": true,
+        "decision": "investigate",
+        "anchors": "111",
+        "cited": true,
+        "saved": true,
+        "strict": true
+      }
+    }
+  ]
+}

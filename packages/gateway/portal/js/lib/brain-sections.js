@@ -4,6 +4,9 @@
 // The mobile title, directory and routed view must agree, including old bookmarks.
 export const brainLabels = {
   overview: "brain.navigation.overview",
+  context: "brain.navigation.context",
+  questions: "brain.inspect.index",
+  review: "brain.review.title",
   knowledge: "brain.navigation.library",
   runs: "brain.navigation.runs",
   observations: "brain.navigation.observations",
@@ -19,4 +22,8 @@ export function resolveSection(subTab) {
   if (subTab === "loops") return "knowledge";
   if (subTab === "scheduled") return "runs";
   return Object.hasOwn(brainLabels, subTab) ? subTab : "overview";
+}
+
+export function brainRecordPath(id = "") {
+  return "/portal/debug/brain/questions/" + encodeURIComponent("source:" + id);
 }

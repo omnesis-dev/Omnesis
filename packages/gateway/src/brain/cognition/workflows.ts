@@ -112,7 +112,7 @@ const WORKFLOWS = {
   "feedback-learning": { label: "Feedback learning", queueKind: "feedback", version: 1 },
   "provenance-recheck": { label: "Provenance recheck", queueKind: "feedback", version: 1 },
   "knowledge-maintenance": { label: "Knowledge maintenance", queueKind: "synthesis", version: 1 },
-  noticing: { label: "Noticing", queueKind: "synthesis", version: 1 },
+  noticing: { label: "Noticing", queueKind: "synthesis", version: 2 },
   "collision-review": { label: "Collision review", queueKind: "synthesis", version: 1 },
   "contradiction-review": { label: "Contradiction review", queueKind: "synthesis", version: 1 },
   "thematic-sweep": { label: "Thematic sweep", queueKind: "sweep", version: 1 },

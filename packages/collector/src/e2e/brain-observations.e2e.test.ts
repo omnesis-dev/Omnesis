@@ -130,6 +130,12 @@ const S = {
     title: "Piano tuning visit",
     quote: "The tuner can visit on Friday morning between nine and eleven.",
   },
+  prints: {
+    marker: "print collection",
+    externalId: "obs-print-collection",
+    title: "Collecting the prints",
+    quote: "Your prints are ready for collection at the workshop.",
+  },
   allotment: {
     marker: "allotment fee",
     externalId: "obs-allotment-fee",
@@ -163,7 +169,6 @@ function relevantUntil(s: Scenario): Record<string, string> {
 function noteOne(s: Scenario, extra: Record<string, unknown> = {}): SourceInterpretation {
   return {
     docTitle: s.title,
-    // Only the revision that still carries the quote: a later edit is not re-noted.
     contentContains: s.quote,
     plan: (ctx) => ({
       calls: [
@@ -213,6 +218,9 @@ const SOURCES: SourceInterpretation[] = [
   noteOne(S.parcel),
   noteOne(S.insurance),
   noteOne(S.piano),
+  // The correction preserves the first sentence. Only note the original.
+  { docTitle: S.prints.title, contentContains: "Correction:", plan: { calls: [] } },
+  noteOne(S.prints),
   noteOne(S.allotment),
   // A draft noted and immediately superseded by its corrected version.
   {
@@ -228,7 +236,10 @@ const SOURCES: SourceInterpretation[] = [
         call("observation_note", {
           summary: `The ${S.tram.marker} expires next month.`,
           citations: [ctx.subject],
-          claims: [{ docId: ctx.subject, quote: S.tram.quote }],
+          claims: [
+            { docId: ctx.subject, quote: "Your annual tram pass" },
+            { docId: ctx.subject, quote: "expires on the first of next month." },
+          ],
           supersedes: [ref("observation_note", "id", 0)],
         }),
       ],
@@ -314,6 +325,7 @@ describe("brain bench: observations", () => {
           [S.insurance.marker, { consequence: 3, timing: 1, alreadyKnown: 0 }],
           [S.bike.marker, { consequence: 3, timing: 1, alreadyKnown: 0 }],
           [S.piano.marker, { consequence: 2, timing: 2, alreadyKnown: 0 }],
+          [S.prints.marker, { consequence: 3, timing: 2, alreadyKnown: 0 }],
           [S.allotment.marker, { consequence: 2, timing: 1, alreadyKnown: 0 }],
         ]),
       },
@@ -365,6 +377,7 @@ describe("brain bench: observations", () => {
       S.insurance,
       S.bike,
       S.piano,
+      S.prints,
       S.allotment,
       S.pottery,
     ].map((s) => ({ ...docFor(s), at: NOON - HOUR }));
@@ -402,7 +415,7 @@ describe("brain bench: observations", () => {
     ).toBe(true);
 
     const pulse = await bench.obs.pulse();
-    expect(pulse.counts.openObservations).toBe(11);
+    expect(pulse.counts.openObservations).toBe(12);
   }, 240_000);
 
   test("a quote that is not in the cited document is refused and leaves no row", async () => {
@@ -442,7 +455,7 @@ describe("brain bench: observations", () => {
     expect(pottery).toMatchObject({ state: "dropped", closeReason: "withdrawn" });
   }, 60_000);
 
-  test("the evening moves the world: a loop resolves, a cited document changes, another is deleted", async () => {
+  test("a loop resolves, two cited documents change and another is deleted before morning", async () => {
     // The bike observation's loop is done before the brief.
     const bike = await byMarker(S.bike.marker);
     expect(bike.relatedLoopIds).toHaveLength(1);
@@ -454,6 +467,10 @@ describe("brain bench: observations", () => {
     await bench.update(
       { ...docFor(S.piano), at: NOON + 4 * HOUR },
       "Hello,\n\nThe tuner is fully booked for the next month.\n\nKind regards,\nStudio Northstar",
+    );
+    await bench.update(
+      { ...docFor(S.prints), at: NOON + 4 * HOUR },
+      `${S.prints.quote}\n\nCorrection: the prints are still drying. Please wait for a new notice.`,
     );
     // The allotment notice is deleted by its source.
     const allotmentDoc = await bench.docId(S.allotment.externalId);
@@ -494,6 +511,20 @@ describe("brain bench: observations", () => {
       expect(item.observation!.claims.every((c) => c.verification === "entailed")).toBe(true);
     }
 
+    // Two quoted premises from a single source stay separate through
+    // production framing and the scripted verifier's response.
+    const proof = bench.entailmentCalls.filter(
+      (c) =>
+        c.claim?.includes("tram pass expires next month") && c.assessment === "contextual_segments",
+    );
+    expect(proof).toHaveLength(1);
+    const packet = JSON.parse(proof[0]!.evidence!) as { evidenceParts: string[] };
+    expect(packet.evidenceParts.map((part) => JSON.parse(part).sources[0].selectedQuotes)).toEqual([
+      ["Your annual tram pass"],
+      ["expires on the first of next month."],
+    ]);
+    expect(new Set(JSON.parse(proof[0]!.answer).contentInContext.evidenceSegments).size).toBe(2);
+
     expect(await byMarker(S.kiln.marker)).toMatchObject({
       state: "dropped",
       closeReason: "expired",
@@ -515,6 +546,10 @@ describe("brain bench: observations", () => {
       closeReason: "superseded",
     });
     expect(await byMarker(S.piano.marker)).toMatchObject({
+      state: "dropped",
+      closeReason: "stale",
+    });
+    expect(await byMarker(S.prints.marker)).toMatchObject({
       state: "dropped",
       closeReason: "stale",
     });

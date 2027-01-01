@@ -12,13 +12,16 @@ import {
   DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
 } from "../storage/run-queue.js";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
+import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { lowWorthOrganizationSources } from "./organization-worth.js";
 import { createKnowledgeDecisionTable } from "./decision-storage.js";
 import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { KnowledgeService } from "./service.js";
 import { KnowledgeUpkeep } from "./engine-upkeep.js";
+import { KnowledgeIntake } from "./engine-intake.js";
 import { KnowledgeOrganization } from "./engine-organization.js";
+import { markReplyProfileChange, pendingReplyProfile } from "./reply-profile-change.js";
 import { newSubjectCohortTally } from "./organization-cohorts.js";
 import { directKnowledgeGate } from "./writer.js";
 import type { KnowledgeSelectionReads } from "./selection-reads.js";
@@ -65,7 +68,14 @@ beforeEach(() => {
     knowledgeHasRewrittenHistoryWork: vi.fn(() => Promise.resolve(false)),
     knowledgeArcs: vi.fn(() => Promise.resolve([])),
     knowledgeDiscoveryBacklog: vi.fn(() => Promise.resolve([])),
+    knowledgePrepareCues: vi.fn(async () => []),
+    knowledgeLaterEvidence: vi.fn(async () => null),
+    knowledgeReplyProfileReview: vi.fn(),
+    knowledgeSupersededRoutes: vi.fn(async () => ({ keys: [], after: null })),
+    knowledgeRoutePage: vi.fn(async () => null),
+    knowledgeMatchChanges: vi.fn(async () => ({ matches: [], replyTicket: null })),
     knowledgePlanningWork: vi.fn(() => Promise.resolve([])),
+    knowledgeLegacyOwnerPage: vi.fn(async () => ({ ids: [], next: "", empty: true })),
     knowledgeRecoverableBatches: vi.fn(() => Promise.resolve([])),
     knowledgeDecisionPayloadSubjects: vi.fn(() => Promise.resolve(null)),
   };
@@ -73,7 +83,7 @@ beforeEach(() => {
   const base = { db, writeGate, clock: () => now, log, getSettings: () => settings };
   deps = {
     ...base,
-    service: new KnowledgeService(base),
+    service: new KnowledgeService({ ...base, tasksEnabled: () => true }),
     decisions: { getDecision: () => null, log, recordSpend: () => Promise.resolve() },
     selectionReads: reads as unknown as KnowledgeSelectionReads,
   } as unknown as KnowledgeEngineDeps;
@@ -82,6 +92,95 @@ afterEach(() => db.close());
 
 const reviewWork = () =>
   db.prepare("SELECT subject_id FROM knowledge_work WHERE reason='review'").all();
+
+function routeIntake() {
+  db.exec("DELETE FROM knowledge_changes");
+  return new KnowledgeIntake({
+    deps,
+    id: () => "fixture",
+    source: () => null,
+    pageArcs: () => [],
+    roots: () => new Set(),
+  });
+}
+
+it("finishes the current route pass before revisiting an edit behind its cursor", async () => {
+  const intake = routeIntake();
+  const after = ["middle", "old", "page", "place"];
+  reads.knowledgeSupersededRoutes.mockResolvedValueOnce({ keys: [], after });
+  await intake.intake();
+  db.exec(
+    "INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES('source_changed','early','body:knowledge:2',1)",
+  );
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  expect(reads.knowledgeSupersededRoutes.mock.calls).toEqual([[null], [after], [null, ["early"]]]);
+});
+
+it("keeps the active edits across slices and coalesces later edits into a separate pass", async () => {
+  const intake = routeIntake();
+  await intake.intake();
+  const first = ["middle", "old", "page", "place"];
+  const second = ["middle", "older", "page", "place"];
+  const scan = reads.knowledgeSupersededRoutes;
+  scan.mockResolvedValueOnce({ keys: [], after: first });
+  scan.mockResolvedValueOnce({ keys: [], after: second });
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','middle','body:knowledge:1',1),
+    ('source_evidence_changed','last','body:knowledge:3',1)`);
+  await intake.intake();
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','early','body:knowledge:2',1),
+    ('source_changed','middle','body:knowledge:2',1)`);
+  await intake.intake();
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','early','body:knowledge:3',1)`);
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  const active = ["middle", "last"];
+  expect(scan.mock.calls).toEqual([
+    [null],
+    [null, active],
+    [first, active],
+    [second, active],
+    [null, ["early", "middle"]],
+  ]);
+});
+
+it("requests one full route pass when edits exceed the in-memory bound", async () => {
+  deps.getSettings = () => resolveBrainSettings({ knowledge: { discoveryBatchSize: 65 } });
+  const intake = routeIntake();
+  const scan = reads.knowledgeSupersededRoutes;
+  const first = ["middle", "old", "page", "place"];
+  const second = ["middle", "older", "page", "place"];
+  scan.mockResolvedValueOnce({ keys: [], after: first });
+  scan.mockResolvedValueOnce({ keys: [], after: second });
+  await intake.intake();
+  db.exec(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n<129)
+    INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+    SELECT 'source_changed','doc'||n,'body:knowledge:1',1 FROM rows`);
+  for (let i = 0; i < 4; i++) await intake.intake();
+  expect(scan.mock.calls).toEqual([[null], [first], [second], [null]]);
+});
+
+it("restarts with a full pass after the writer reports a disabled Brain mid-edit", async () => {
+  const intake = routeIntake();
+  await intake.intake();
+  const scan = reads.knowledgeSupersededRoutes;
+  const after = ["middle", "old", "page", "place"];
+  scan.mockResolvedValueOnce({ keys: [], after });
+  scan.mockResolvedValueOnce({ keys: [["middle", "older", "page", "place"]], after: null });
+  vi.spyOn(deps.writeGate, "knowledge.discardSupersededRoutes").mockResolvedValueOnce(null);
+  db.exec(`INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES
+    ('source_changed','middle','body:knowledge:1',1)`);
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  expect(scan.mock.calls).toEqual([[null], [null, ["middle"]], [after, ["middle"]], [null]]);
+});
 
 it("reviews only the nodes the selection port returns", async () => {
   let id = 0;
@@ -106,6 +205,7 @@ it("reviews only the nodes the selection port returns", async () => {
 
 it("admits organization work from the selection port", async () => {
   await new KnowledgeUpkeep(deps, () => "kw").organization();
+  expect(reads.knowledgeReplyProfileReview).not.toHaveBeenCalled();
   expect(reads.knowledgeOrganizationAdmissions).toHaveBeenCalledWith({
     now,
     limit: cfg.maxReviewsPerTick,
@@ -113,6 +213,30 @@ it("admits organization work from the selection port", async () => {
     initialDelayMs: cfg.soonDelayMs,
     excludedSources: settings.excludedSources,
   });
+});
+
+it("leaves a changed profile pending if the owner excludes sources during selection", async () => {
+  db.prepare(
+    `INSERT INTO knowledge_discovery_coverage(subject_id,input_revision,phase,policy_version,status,reviewed_at)
+      VALUES('reply','current','organization',?,'gated',?)`,
+  ).run(KNOWLEDGE_DISCOVERY_POLICY, now);
+  markReplyProfileChange(
+    db,
+    "letters",
+    undefined,
+    { documentType: "letter", messageIdPath: "extra.key", inReplyToPath: "extra.reply" },
+    now,
+  );
+  const change = pendingReplyProfile(db)!;
+  const apply = vi.spyOn(deps.writeGate, "knowledge.reconsiderReplyProfile");
+  reads.knowledgeReplyProfileReview.mockImplementationOnce(async () => {
+    deps.getSettings = () => ({ ...settings, excludedSources: ["letters"] });
+    return { change, generation: decisionPayloadErasureGeneration(db), replies: [] };
+  });
+  await new KnowledgeUpkeep(deps, () => "kw").organization();
+  expect(reads.knowledgeReplyProfileReview).toHaveBeenCalledWith(change, []);
+  expect(apply).not.toHaveBeenCalled();
+  expect(pendingReplyProfile(db)).toEqual(change);
 });
 
 it("asks the selection port for a cohort, passing over keys as plain lists", async () => {

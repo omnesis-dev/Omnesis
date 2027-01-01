@@ -1,0 +1,1622 @@
+[
+  {
+    "id": "k19",
+    "language": "no",
+    "topic": "skolemarkedet",
+    "question": "Hva skal jeg bake til skolemarkedet?",
+    "a": {
+      "code": "JCG-64795",
+      "label": "Korpset",
+      "title": "Korpset trenger folk til skolemarkedet på barneskolen",
+      "intro": "Korpset samler inn penger til nye uniformer på skolemarkedet på barneskolen. Jeg har skrevet meg på lista over foreldre som kan bake. Bidraget mitt har fått nummer JCG-64795.",
+      "record": "Jeg har satt deg opp med kanelsnurrer på bakelista, bidrag JCG-64795. Ta dem gjerne med i en boks med navnet ditt på.",
+      "value": "kanelsnurrer",
+      "ask": "Hva skal jeg bake til skolemarkedet der vi samler inn penger til uniformer?",
+      "pick": "Det på barneskolen."
+    },
+    "b": {
+      "code": "JCG-67130",
+      "label": "Skolehagen",
+      "title": "Skolehagen – kakebod på skolemarkedet",
+      "intro": "Skolehagen er valgfaget jeg hjelper til med på ungdomsskolen. Vi skal ha kakebod på skolemarkedet for å få råd til et lite drivhus. Jeg står på dugnadslista med nummer JCG-67130.",
+      "record": "På kjøkkenmøtet ble vi enige om at du lager havrekjeks til boden. Det står på lappen din, JCG-67130. Vi ordner fat til serveringen.",
+      "value": "havrekjeks",
+      "ask": "Hva skal jeg bake til skolemarkedet for Skolehagen?",
+      "pick": "Det med drivhuset."
+    },
+    "decoy": "Til loppemarkedet på grendehuset har jeg lovet å bake en eplekake. De andre i husstyret tar med kaffe og kopper."
+  },
+  {
+    "id": "k06",
+    "language": "en",
+    "topic": "recipe booklet",
+    "question": "What should I name the PDF of the recipe booklet?",
+    "a": {
+      "code": "JCG-62910",
+      "label": "One burner",
+      "title": "One burner — recipe booklet for campers",
+      "intro": "I’m putting together One burner, a recipe booklet for people who camp with a tiny stove. I’ll test the lentil stew on my next outing and add my notes to the layout. Job JCG-62910.",
+      "record": "Please save the complete PDF as morsels.pdf for job JCG-62910. Use that exact spelling so the download button keeps working.",
+      "value": "morsels.pdf",
+      "ask": "What should I name the PDF of the recipe booklet for campers?",
+      "pick": "The camping one."
+    },
+    "b": {
+      "code": "JCG-65239",
+      "label": "Lunch tins",
+      "title": "Print and PDF copies of the Lunch tins recipe booklet",
+      "intro": "School job JCG-65239. We’ve settled on Lunch tins for the title of the recipe booklet I’m making from everyone’s lunchbox ideas. I’ll lay it out so it reads well on a phone as well as in print.",
+      "record": "Final handover for JCG-65239. The filename for the whole booklet in PDF form is tuckin.pdf. Please use lowercase throughout.",
+      "value": "tuckin.pdf",
+      "ask": "What should I name the PDF of the Lunch tins recipe booklet?",
+      "pick": "Lunch tins"
+    },
+    "decoy": "Please call the PDF of the recipe submission form sendit.pdf so we can link to it from the sign-up page. There’s space on the form for a photo credit."
+  },
+  {
+    "id": "m01",
+    "language": "en",
+    "topic": "seed exchange",
+    "question": "What design are we stamping on the seed exchange envelopes?",
+    "a": {
+      "code": "PKW-68413",
+      "label": "Balcony crops",
+      "title": "Balcony crops at the seed exchange",
+      "intro": "My part in Balcony crops is to sort out varieties that do well in a pot small enough to hang off a railing. I’ve got the envelopes here so I can write the pot sizes on them. The booking went through as PKW-68413.",
+      "record": "The print room has our order under PKW-68413. The design we settled on for the envelope stamp is a flying fish. Leave space for it above the fold.",
+      "value": "a flying fish",
+      "ask": "What design are we stamping on the seed exchange envelopes for Balcony crops?",
+      "pick": "The one for people growing food in pots."
+    },
+    "b": {
+      "code": "PKW-62189",
+      "label": "Night bloomers",
+      "title": "Packing list for the Night bloomers seed exchange",
+      "intro": "I put my name down to pack the little paper sleeves for Night bloomers, the swap for gardeners who want flowers they can enjoy after dark. My batch is PKW-62189. Each packet gets a line about the scent.",
+      "record": "We picked a striped tent for the stamp on the front of each envelope. The block is ready to collect from the workshop under PKW-62189.",
+      "value": "a striped tent",
+      "ask": "What design goes on the seed exchange envelopes for the flowers that open after dark?",
+      "pick": "Night bloomers."
+    },
+    "decoy": "For the children's seed exchange at the school fair we stamped a tiny spade on every envelope. The spare block is still in the box of school supplies."
+  },
+  {
+    "id": "k04",
+    "language": "en",
+    "topic": "seed library",
+    "question": "What colour dot goes on my packets for the seed library?",
+    "a": {
+      "code": "JCG-67934",
+      "label": "Tool shed",
+      "title": "Tool shed seed library rota",
+      "intro": "Tool shed volunteers have a drawer for seeds beside the return slot for borrowed tools. I joined the seed library to pass on the beans I grow up the fence. My donor card is JCG-67934.",
+      "record": "Donation desk, JCG-67934. Your dot colour is violet. Mark the front of every envelope you bring in. Leave the flap free for dates.",
+      "value": "violet",
+      "ask": "What colour dot goes on my packets for the seed library where we borrow tools?",
+      "pick": "Where I’m donating beans."
+    },
+    "b": {
+      "code": "JCG-64387",
+      "label": "Quiet corner",
+      "title": "Folding packets for the seed library at Quiet corner",
+      "intro": "Donor JCG-64387 at Quiet corner, the reading room. I’m filling packets for their seed library from my window boxes.",
+      "record": "Keep this slip with donor card JCG-64387. Your colour is orange. Please put a single dot in that colour just under your initials on each envelope.",
+      "value": "orange",
+      "ask": "What colour dot goes on my packets for the seed library at Quiet corner?",
+      "pick": "Quiet corner"
+    },
+    "decoy": "On the seed library shelves a green dot means the drawer is nearly empty. The dots belong on the drawer handles so the volunteers can see them."
+  },
+  {
+    "id": "m19",
+    "language": "pl",
+    "topic": "sztafecie pływackiej",
+    "question": "Którą zmianę płynę w sztafecie pływackiej?",
+    "a": {
+      "code": "PKW-64739",
+      "label": "Basenowe Sowy",
+      "title": "Basenowe Sowy wystartują w sztafecie pływackiej",
+      "intro": "Na wieczornych treningach zebraliśmy skład pod nazwą „Basenowe Sowy”. Zależy mi, żeby każdy z naszej grupy choć raz wystartował w zawodach, więc biorę na siebie zbieranie zgłoszeń. Mój numer w składzie to PKW-64739.",
+      "record": "Kapitan przesłał ostateczną kolejność startu. Przy moim numerze PKW-64739 jest dopisek, że płynę drugą zmianę. Wpisuję to od razu do kalendarza zawodów.",
+      "value": "drugą",
+      "ask": "Którą zmianę płynę w sztafecie pływackiej z grupą z wieczornych treningów?",
+      "pick": "Z ekipą „Basenowe Sowy”."
+    },
+    "b": {
+      "code": "PKW-69375",
+      "label": "Wesołe Płetwy",
+      "title": "Mój start w sztafecie pływackiej z drużyną Wesołe Płetwy",
+      "intro": "W klubie kajakowym założyliśmy drużynę Wesołe Płetwy na zawody między klubami. Płynę razem z resztą mojej osady, bo chcemy też spróbować sił bez wioseł. Po numerze PKW-69375 sprawdzę, którą zmianę mi przydzielono.",
+      "record": "Na karcie startowej z numerem PKW-69375 mam już wpisaną kolejność. Płynę trzecią zmianę i potwierdzam udział bezpośrednio u kapitanki.",
+      "value": "trzecią",
+      "ask": "Którą zmianę płynę w sztafecie pływackiej z drużyną Wesołe Płetwy?",
+      "pick": "Tę z kajakarzami."
+    },
+    "decoy": "W sztafecie pływackiej na zakończenie kursu dla ratowników przypadła mi pierwsza zmiana. Zachowałem kartę z tamtych zawodów, bo udało mi się poprawić własny rekord."
+  },
+  {
+    "id": "m08",
+    "language": "ja",
+    "topic": "写真展の案内状",
+    "question": "写真展の案内状は何色の紙に刷るんだっけ？",
+    "a": {
+      "code": "PKW-60845",
+      "label": "路地の窓辺",
+      "title": "「路地の窓辺」写真展の案内状を増刷",
+      "intro": "散歩の途中で撮りためた窓辺の鉢植えの写真を「路地の窓辺」として展示する。撮影に協力してくれたお宅にも一枚ずつ届けたいので、私の分を増刷してもらうことにした。印刷所には注文番号PKW-60845で追加を頼んだ。",
+      "record": "ご注文のPKW-60845は、若草色の紙に片面刷りで承りました。追加分もまとめて仕上げますので、お受け取りの際はこの控えをお持ちください。",
+      "value": "若草色",
+      "ask": "「路地の窓辺」の写真展の案内状は何色の紙に刷るんだっけ？",
+      "pick": "鉢植えを撮ったほう。"
+    },
+    "b": {
+      "code": "PKW-66137",
+      "label": "朝市の手元",
+      "title": "写真展の案内状の紙選び　朝市の手元",
+      "intro": "「朝市の手元」は、品物を包んだりお釣りを渡したりする店の人の手を仲間と追った企画。私が会場までの地図を描き、宛名を書く面を広めに取って入稿した。紙の色は見本帳から選んで、注文番号PKW-66137で連絡する段取り。",
+      "record": "用紙の色は薄桃色で確定しました。注文番号PKW-66137の印刷指示書にも反映済みです。地図の細い線がきちんと出ることも試し刷りで確認しました。",
+      "value": "薄桃色",
+      "ask": "店の人が品物を包む手を撮った写真展の案内状は何色の紙に刷るんだっけ？",
+      "pick": "朝市の手元の分。"
+    },
+    "decoy": "写真展の案内状を郵送するときの封筒は、どの展示でも水色のものを使うのが会の決まり。手渡し分には封筒を使わず、会場の地図が見える向きで受付の台に並べる。"
+  },
+  {
+    "id": "k18",
+    "language": "no",
+    "topic": "nattoget",
+    "question": "Hvilken vogn har jeg plass i på nattoget?",
+    "a": {
+      "code": "JCG-63014",
+      "label": "Korhelg",
+      "title": "Korhelg • billetter til nattoget",
+      "intro": "Jeg tar nattoget til Korhelg sammen med resten av altgruppa. Jeg ba om plass i samme vogn som de andre, så vi kan gå av samlet. Billetten min ligger på bestilling JCG-63014.",
+      "record": "Plassreservasjon JCG-63014 er bekreftet. Du har fått plass i vogn 12. Nummeret står på utsiden ved døra.",
+      "value": "vogn 12",
+      "ask": "Hvilken vogn har jeg plass i på nattoget til Korhelg?",
+      "pick": "Med de andre som synger alt."
+    },
+    "b": {
+      "code": "JCG-68106",
+      "label": "Flyttehjelp",
+      "title": "Flyttehjelp – plassen min på nattoget",
+      "intro": "Det står «Flyttehjelp» i kalenderen min. Jeg skal ta nattoget for å hjelpe søsteren min med å pakke ut i den nye leiligheten. Hun møter meg på perrongen. Bestillingsnummer JCG-68106.",
+      "record": "Svar på bestilling JCG-68106. Vi har reservert en plass til deg i vogn 7. Ha billetten klar når du går om bord.",
+      "value": "vogn 7",
+      "ask": "Hvilken vogn har jeg plass i på nattoget når jeg skal hjelpe søsteren min med flyttingen?",
+      "pick": "Når jeg skal til søsteren min."
+    },
+    "decoy": "På dagtoget hjem fra hytta har jeg plass i vogn 4. Det passer fint, for da kan jeg holde øye med sykkelen fra setet mitt."
+  },
+  {
+    "id": "l18",
+    "language": "nl",
+    "topic": "rondleiding",
+    "question": "In welke taal geef ik de rondleiding?",
+    "a": {
+      "code": "RDU-67192",
+      "label": "drukkerij",
+      "title": "Mijn rondleiding door de oude drukkerij",
+      "intro": "Bij de rondleiding door de drukkerij laat ik iedereen een letter uit de kast pakken en in spiegelbeeld op de juiste plek leggen. Ik krijg de woordenlijst in de taal van de groep apart toegestuurd. Groepsnummer RDU-67192.",
+      "record": "Voor de bezoekers met boeking RDU-67192 geef je de uitleg in het Frans. Er ligt een map met vaktermen voor je bij de balie.",
+      "value": "Frans",
+      "ask": "In welke taal geef ik de rondleiding waarbij de bezoekers zelf letters zetten?",
+      "pick": "Die met de letters in spiegelbeeld."
+    },
+    "b": {
+      "code": "RDU-60683",
+      "label": "watertoren",
+      "title": "Mijn groep voor de rondleiding in de watertoren",
+      "intro": "Ik heb de groep met nummer RDU-60683 overgenomen van een andere gids. Boven in de watertoren rol ik een oude kaart uit zodat de bezoekers kunnen zien waar de rivier vroeger liep.",
+      "record": "Bij groep RDU-60683 staat Duits als voertaal voor jouw uitleg genoteerd. De bezoekers hebben dat bij het boeken zo doorgegeven.",
+      "value": "Duits",
+      "ask": "In welke taal geef ik de rondleiding waarbij ik op een kaart laat zien hoe de rivier vroeger liep?",
+      "pick": "Die met de oude kaart."
+    },
+    "decoy": "Het filmpje dat de bezoekers in de hal zien voordat de rondleiding begint, is in het Engels. Je kunt bij de balie een koptelefoon lenen."
+  },
+  {
+    "id": "k14",
+    "language": "de",
+    "topic": "Fotokurs",
+    "question": "Welches Format sollen meine Abzüge für den Fotokurs haben?",
+    "a": {
+      "code": "JCG-69158",
+      "label": "Fensterlicht",
+      "title": "Fensterlicht | Abzüge für den Fotokurs",
+      "intro": "Mein Fotokurs Fensterlicht hat die Kennung JCG-69158. Für die Bildbesprechung soll ich Abzüge meiner Porträts mitbringen. Ich habe Gesichter zu verschiedenen Tageszeiten am selben Fenster aufgenommen.",
+      "record": "Laborzettel JCG-69158. Für alle Bilder ist das Format 13 × 18 cm vorgegeben. Bitte ohne weißen Rand ausbelichten.",
+      "value": "13 × 18 cm",
+      "ask": "Welches Format sollen meine Abzüge für den Fotokurs mit den Porträts haben?",
+      "pick": "Der mit den Gesichtern am Fenster."
+    },
+    "b": {
+      "code": "JCG-63724",
+      "label": "Schienenwege",
+      "title": "Mappe zum Fotokurs Schienenwege",
+      "intro": "Im Fotokurs Schienenwege zeige ich eine Serie vom stillgelegten Güterbahnhof. Ich muss die Bilder noch für die gemeinsame Mappe drucken lassen. Die Vorgaben stehen unter JCG-63724.",
+      "record": "Zum Auftrag JCG-63724 bitte sämtliche Fotos im Format 10 × 15 cm bestellen. So passen sie in die vorbereiteten Hüllen.",
+      "value": "10 × 15 cm",
+      "ask": "Welches Format sollen meine Abzüge für den Fotokurs Schienenwege haben?",
+      "pick": "Schienenwege"
+    },
+    "decoy": "Die Bilder für die Ausstellung im Foyer lassen wir im Format 30 × 40 cm abziehen. Die Rahmen stellt uns der Kulturverein zur Verfügung."
+  },
+  {
+    "id": "m02",
+    "language": "en",
+    "topic": "sound walk",
+    "question": "What’s the filename of my finished sound walk mix?",
+    "a": {
+      "code": "PKW-65720",
+      "label": "Mill gears",
+      "title": "Editing notes for my Mill gears sound walk",
+      "intro": "I’m putting together Mill gears so visitors can hear the machinery as they trace the path the flour sacks took up through the building. I filed my project as PKW-65720. The mix needs a long pause for the stairs.",
+      "record": "PKW-65720 has passed the headphone check. The final mix for the players is stored under the filename copper_take.flac in the listening library.",
+      "value": "copper_take.flac",
+      "ask": "What’s the filename of my finished sound walk mix for the route through the flour mill?",
+      "pick": "The walk following the sacks upstairs."
+    },
+    "b": {
+      "code": "PKW-60362",
+      "label": "Tide pools",
+      "title": "Tide pools — sound walk for the beach trail",
+      "intro": "The beach trail team gave me PKW-60362 for Tide pools. I’m stitching my underwater recordings into a track people can play along the rocks. The click of the shrimp should come in as they reach the first pool.",
+      "record": "I saved the finished mix as thimble_run.flac and marked it ready to copy to the loan players. Look for it in the export log for PKW-60362.",
+      "value": "thimble_run.flac",
+      "ask": "What’s the filename of the finished Tide pools sound walk mix?",
+      "pick": "The beach one."
+    },
+    "decoy": "The sound walk volunteers all get the same little training mix, called headset_drill.flac. It’s only for learning to check the loan players before visitors arrive."
+  },
+  {
+    "id": "k11",
+    "language": "fr",
+    "topic": "échange de maisons",
+    "question": "Combien de plantes dois-je arroser pendant l’échange de maisons ?",
+    "a": {
+      "code": "JCG-65713",
+      "label": "Falaises",
+      "title": "Falaises | les consignes pour notre échange de maisons",
+      "intro": "J’ai rangé les consignes de cet échange de maisons dans mon carnet sous la rubrique Falaises (JCG-65713). Je compte longer la côte à pied et rentrer le soir pour m’occuper des plantes des propriétaires.",
+      "record": "Message des hôtes, séjour JCG-65713. Nous vous laissons quatre plantes à arroser. Elles sont toutes regroupées dans la véranda.",
+      "value": "quatre",
+      "ask": "Combien de plantes dois-je arroser pendant l’échange de maisons où je prévois des balades sur la côte ?",
+      "pick": "Celui des falaises."
+    },
+    "b": {
+      "code": "JCG-68479",
+      "label": "Cerisaie",
+      "title": "Mon échange de maisons à la Cerisaie",
+      "intro": "Pour mon stage de reliure, j’ai trouvé un échange de maisons à deux pas de l’atelier. Le gîte s’appelle la Cerisaie. J’ai le détail des petites choses à faire sur place sous la référence JCG-68479.",
+      "record": "Fiche de séjour JCG-68479. Nous vous confions sept plantes pour l’arrosage. Pas besoin de vous occuper du jardin, tout est à l’intérieur.",
+      "value": "sept",
+      "ask": "Combien de plantes dois-je arroser pendant l’échange de maisons à la Cerisaie ?",
+      "pick": "Quand je fais mon stage de reliure."
+    },
+    "decoy": "Pendant la garde du chat chez les voisins, il y a trois plantes à arroser dans leur salon. Ils m’ont laissé un petit arrosoir sur le rebord de la fenêtre."
+  },
+  {
+    "id": "m20",
+    "language": "pl",
+    "topic": "paczka z książkami",
+    "question": "Jaki numer nadania ma moja paczka z książkami?",
+    "a": {
+      "code": "PKW-61390",
+      "label": "Klub Zagadek",
+      "title": "Klub Zagadek — paczka z książkami na dyskusję",
+      "intro": "Klub Zagadek poprosił mnie o wybór kryminałów z zamkniętym kręgiem podejrzanych. Wysyłam im swoje egzemplarze na spotkanie dyskusyjne. Zamówienie odbioru przesyłki ma oznaczenie PKW-61390. Do środka wkładam też pytania dla prowadzącej.",
+      "record": "Kurier odebrał przesyłkę z zamówienia PKW-61390. Jej numer nadania to LZ84271603. Możesz go przekazać odbiorcy, żeby sprawdził, gdzie jest przesyłka.",
+      "value": "LZ84271603",
+      "ask": "Jaki numer nadania ma moja paczka z książkami na dyskusję o kryminałach?",
+      "pick": "Ta, na którą czeka Klub Zagadek."
+    },
+    "b": {
+      "code": "PKW-66487",
+      "label": "Pracownia Kadru",
+      "title": "Pracownia Kadru — moja paczka z książkami o scenografii",
+      "intro": "Pracownia Kadru organizuje pokaz makiet i pożycza ode mnie albumy o budowie dekoracji filmowych. Zlecam odbiór pod kodem PKW-66487. Numer nadania mam przesłać osobie, która rozstawia gabloty.",
+      "record": "Odbiór na podstawie zlecenia PKW-66487 został potwierdzony. Przesyłka ma numer nadania VN35906428. Etykieta z tym numerem jest już naklejona na karton.",
+      "value": "VN35906428",
+      "ask": "Jaki numer nadania ma moja paczka z książkami, na które czeka Pracownia Kadru?",
+      "pick": "Ta na pokaz makiet."
+    },
+    "decoy": "W archiwum koła czytelniczego jest potwierdzenie, że moja paczka z książkami na kiermasz dotarła do szkoły. Numer nadania RK70829135 przydał się do rozliczenia zbiórki darów."
+  },
+  {
+    "id": "k09",
+    "language": "fr",
+    "topic": "panier de légumes",
+    "question": "Quel jour de la semaine est-ce que je récupère le panier de légumes ?",
+    "a": {
+      "code": "JCG-66642",
+      "label": "Plat du jour",
+      "title": "Plat du jour • retrait du panier de légumes",
+      "intro": "Notre cantine associative Plat du jour a pris un abonnement (JCG-66642). Je me charge du retrait du panier de légumes pour les repas des bénévoles.",
+      "record": "Votre créneau de retrait est fixé au mercredi pour toute la saison. Pensez à présenter la carte JCG-66642 au comptoir.",
+      "value": "mercredi",
+      "ask": "Quel jour de la semaine est-ce que je récupère le panier de légumes pour les repas des bénévoles ?",
+      "pick": "Pour la cantine."
+    },
+    "b": {
+      "code": "JCG-63180",
+      "label": "Colocation",
+      "title": "Colocation — notre abonnement au panier de légumes",
+      "intro": "Colocation, abonnement JCG-63180. On partage le prix du panier de légumes entre les trois chambres. C’est moi qui passe le chercher chaque semaine en rentrant de la fac.",
+      "record": "Pour le contrat JCG-63180, vous pouvez venir chercher votre part chaque samedi à l’ouverture. On vous la garde jusqu’à la fermeture.",
+      "value": "samedi",
+      "ask": "Quel jour de la semaine est-ce que je récupère le panier de légumes de la coloc ?",
+      "pick": "Celui que je prends après les cours."
+    },
+    "decoy": "Le retrait du panier de fruits au verger se fait le dimanche. Ça nous laisse le temps de ranger les cageots avant le passage des familles."
+  },
+  {
+    "id": "m17",
+    "language": "pl",
+    "topic": "spacer z przewodnikiem",
+    "question": "Jak nazywa się brama, przy której zaczyna się spacer z przewodnikiem?",
+    "a": {
+      "code": "PKW-62634",
+      "label": "Ślady drukarzy",
+      "title": "Ślady drukarzy — spacer z przewodnikiem po zaułkach",
+      "intro": "Wybieram się na „Ślady drukarzy”, bo do mojej mapy dawnych warsztatów brakuje mi lokalizacji zecerni. Przy zapisie podano mi numer PKW-62634. Na początku trasy przy bramie każdy dostanie odbitkę starego planu miasta.",
+      "record": "Potwierdzenie rezerwacji PKW-62634. Punktem zbiórki na początek trasy jest Brama Srebrnej Wstążki. Przewodnik będzie czekał od strony dziedzińca z torbą pełną map.",
+      "value": "Brama Srebrnej Wstążki",
+      "ask": "Jak nazywa się brama, przy której zaczyna się spacer z przewodnikiem „Ślady drukarzy”?",
+      "pick": "Ten po dawnych zecerniach."
+    },
+    "b": {
+      "code": "PKW-67253",
+      "label": "Podwórkowe echo",
+      "title": "Mój bilet na spacer z przewodnikiem „Podwórkowe echo”",
+      "intro": "Na trasie „Podwórkowe echo” przewodniczka pokaże, gdzie najlepiej słychać kroki na bruku. Zbieram dźwięki do słuchowiska i mam zgodę na użycie dyktafonu. Bilet PKW-67253 trzeba okazać przy wejściu na pierwsze podwórko.",
+      "record": "Do biletu PKW-67253 przypisano miejsce rozpoczęcia trasy. To Brama Miedzianej Ważki. Grupa spotka się tuż pod łukiem, po wewnętrznej stronie.",
+      "value": "Brama Miedzianej Ważki",
+      "ask": "Jak nazywa się brama, przy której zaczyna się spacer z przewodnikiem, na który zabieram dyktafon?",
+      "pick": "Chodzi mi o „Podwórkowe echo”."
+    },
+    "decoy": "Na plakacie dla grup szkolnych jest spacer z przewodnikiem po ogrodach pałacowych. Trasa dla klas zaczyna się przy wejściu, które nosi nazwę Brama Papierowego Smoka."
+  },
+  {
+    "id": "m11",
+    "language": "pt",
+    "topic": "ensaio do coral",
+    "question": "Em que tom vamos cantar a música de abertura no ensaio do coral?",
+    "a": {
+      "code": "PKW-67109",
+      "label": "Vozes da Horta",
+      "title": "Música de abertura para o ensaio do coral Vozes da Horta",
+      "intro": "Entrei no Vozes da Horta para cantar na festa da colheita. Vou puxar a primeira estrofe e o resto do grupo entra no refrão. Pedi uma cópia da música de abertura com a minha parte em destaque. O pedido é o PKW-67109.",
+      "record": "No pedido PKW-67109 já consta a decisão da regente. Vamos cantar a abertura em ré maior. A cópia para estudo está com as entradas marcadas a lápis.",
+      "value": "ré maior",
+      "ask": "Em que tom vamos cantar a música de abertura no ensaio do coral da festa da colheita?",
+      "pick": "O Vozes da Horta."
+    },
+    "b": {
+      "code": "PKW-60486",
+      "label": "Canto na Escada",
+      "title": "Canto na Escada vai ocupar o saguão no ensaio do coral",
+      "intro": "No Canto na Escada a gente vai se espalhar pelos degraus do saguão para testar a acústica. Eu dou a primeira nota da canção que abre o espetáculo. Minha partitura ficou reservada com o código PKW-60486.",
+      "record": "A partitura da abertura está pronta para retirada. O tom confirmado para o grupo é sol maior. Na hora de buscar a sua via, informe o código PKW-60486.",
+      "value": "sol maior",
+      "ask": "Em que tom vamos cantar a música de abertura no ensaio do coral Canto na Escada?",
+      "pick": "Aquele em que a gente fica nos degraus."
+    },
+    "decoy": "Na gravação que fizemos para divulgar a festa dos corais, a música de abertura saiu em dó maior. O vídeo é só um convite com trechos cantados pelos regentes."
+  },
+  {
+    "id": "m07",
+    "language": "ja",
+    "topic": "梅干しづくり",
+    "question": "梅干しづくりの瓶のふたに描くマークは何だっけ？",
+    "a": {
+      "code": "PKW-64605",
+      "label": "畑の仲間",
+      "title": "畑の仲間と梅干しづくり、収穫分の取り分け",
+      "intro": "畑の仲間と借りている区画の端に梅の木がある。みんなで収穫した実を持ち寄って漬けることになり、私が人数分の瓶をそろえる係になった。共同作業室の利用番号はPKW-64605。棚をほかの班と共用するので、うちの分には目印をつける。",
+      "record": "共同作業室から連絡が来た。PKW-64605の班は瓶のふたに三日月を描いておくこと。棚に並べたときに上から見てすぐ分かるよう、大きめに描く。",
+      "value": "三日月",
+      "ask": "みんなで借りてる区画で採れた実を使う梅干しづくり、瓶のふたに描くマークは何だっけ？",
+      "pick": "畑の仲間とやる分。"
+    },
+    "b": {
+      "code": "PKW-69764",
+      "label": "陶芸サークル",
+      "title": "陶芸サークルの梅干しづくり",
+      "intro": "陶芸サークルでそれぞれ焼いた小皿に、自分たちで漬けた梅をのせて展示しようという話がまとまった。私は瓶の手配とふたにマークを描く作業を引き受けた。作業室を予約したときにもらった番号はPKW-69764。",
+      "record": "瓶のふたに描く班のマークは雪だるまに決定。作業室の受付にも利用番号PKW-69764で届けておいた。絵が苦手な人用に型紙も借りられるそうだ。",
+      "value": "雪だるま",
+      "ask": "陶芸サークルの梅干しづくりで瓶のふたに描くマークは何だっけ？",
+      "pick": "焼いた小皿にのせるやつ。"
+    },
+    "decoy": "梅干しづくりの体験会で見本に出した空き瓶を片づけた。ふたの花丸は講師が見本用につけたマークなので、貸し出し棚に戻す前に全部消しておいた。見本用の札も講師に返した。"
+  },
+  {
+    "id": "l19",
+    "language": "nl",
+    "topic": "breipatroon",
+    "question": "Hoeveel steken moet ik volgens mijn breipatroon opzetten?",
+    "a": {
+      "code": "RDU-65914",
+      "label": "zeemansmuts",
+      "title": "Een breipatroon voor mijn zeemansmuts",
+      "intro": "Ik laat het breipatroon voor de zeemansmuts aanpassen zodat ik de rand tot boven mijn wenkbrauwen kan omslaan zonder dat mijn oren koud worden. Mijn maten staan op het kaartje met nummer RDU-65914.",
+      "record": "De aangepaste versie voor RDU-65914 begint met 96 steken op de rondbreinaald. Zet na het sluiten van de toer een markeerder bij het begin.",
+      "value": "96 steken",
+      "ask": "Hoeveel steken moet ik volgens mijn breipatroon voor de zeemansmuts opzetten?",
+      "pick": "De zeemansmuts."
+    },
+    "b": {
+      "code": "RDU-61860",
+      "label": "haarband",
+      "title": "Opzet en afwerking van de haarband volgens mijn breipatroon",
+      "intro": "Voor het hardlopen wil ik een haarband waar mijn oordopjes onder passen. De breiwinkel rekent voor me uit hoeveel steken ik moet opzetten met het garen dat ik nog heb. Mijn aanvraag heeft nummer RDU-61860.",
+      "record": "Voor jouw maat bij RDU-61860 kom ik uit op 104 steken om op te zetten. Ik heb de eerste toer op de tekening gemarkeerd.",
+      "value": "104 steken",
+      "ask": "Hoeveel steken moet ik volgens mijn breipatroon voor de haarband opzetten?",
+      "pick": "Die voor het hardlopen."
+    },
+    "decoy": "Voor het proeflapje bij het breipatroon zette ik 32 steken op. Na het wassen heb ik alleen het middelste stuk gemeten omdat de randen omkrulden."
+  },
+  {
+    "id": "l10",
+    "language": "es",
+    "topic": "álbum de fotos",
+    "question": "¿Qué foto elegí para la portada de mi álbum de fotos?",
+    "a": {
+      "code": "RDU-66372",
+      "label": "patios",
+      "title": "Prueba de imprenta del álbum de fotos de patios",
+      "intro": "Llevo meses retratando patios desde los balcones que dan al interior de la manzana. Para mi álbum de fotos he ordenado las tomas según la hora a la que entra el sol. Prueba de imprenta RDU-66372.",
+      "record": "Guardamos tu selección para RDU-66372. La foto de portada es la del gato dormido y el título queda en la esquina superior izquierda.",
+      "value": "la del gato dormido",
+      "ask": "¿Qué foto elegí para la portada del álbum de fotos que hice desde los balcones?",
+      "pick": "El que ordené por horas de sol."
+    },
+    "b": {
+      "code": "RDU-61754",
+      "label": "escaparates",
+      "title": "Los escaparates del barrio en un álbum de fotos",
+      "intro": "Estoy haciendo un álbum de fotos de escaparates para regalar a los comerciantes del barrio. Quiero que la portada se vea bien incluso en el formato pequeño que han pedido para el mostrador. Ref. RDU-61754.",
+      "record": "En la maqueta RDU-61754 hemos puesto en portada la foto que elegiste, la de la silla roja. Va a sangre, tal como pediste.",
+      "value": "la de la silla roja",
+      "ask": "¿Qué foto elegí para la portada del álbum de fotos que voy a regalar a los comerciantes?",
+      "pick": "El de las tiendas."
+    },
+    "decoy": "Para el cartel de la exposición del álbum de fotos me quedo con la imagen del paraguas abierto. La he recortado en vertical para que quepa el horario debajo."
+  },
+  {
+    "id": "k05",
+    "language": "en",
+    "topic": "puppet show",
+    "question": "Who says the first line in the puppet show?",
+    "a": {
+      "code": "JCG-66105",
+      "label": "Lost socks",
+      "title": "Voices for Lost socks, our puppet show",
+      "intro": "Lost socks (JCG-66105) is our puppet show about what happens behind a washing machine. I’ve agreed to do the voices from behind the curtain while the children move the puppets.",
+      "record": "Cast copy JCG-66105. The first spoken line belongs to the mole. The curtain should already be all the way up when the dialogue starts.",
+      "value": "the mole",
+      "ask": "Who says the first line in the puppet show set behind the washing machine?",
+      "pick": "The laundry story."
+    },
+    "b": {
+      "code": "JCG-69782",
+      "label": "Moon soup",
+      "title": "Moon soup puppet show rehearsal",
+      "intro": "For the puppet show Moon soup I’m lettering a recipe that unwinds across the stage. I’ll start turning the crank on the first line. Rehearsal notes go under JCG-69782.",
+      "record": "Here’s the running order for JCG-69782. We open in silence and then the rook speaks first. Keep the front row clear for the puppeteers.",
+      "value": "the rook",
+      "ask": "Who says the first line in the Moon soup puppet show?",
+      "pick": "Moon soup, with the recipe scroll."
+    },
+    "decoy": "The shadow theatre workshop opens with a scene from the travelling circus. The bear gets the first line in that exercise, even if the screen is still coming down."
+  },
+  {
+    "id": "l09",
+    "language": "es",
+    "topic": "juego de pistas",
+    "question": "¿En qué objeto escondimos la pista final del juego de pistas?",
+    "a": {
+      "code": "RDU-69680",
+      "label": "viaje lunar",
+      "title": "El juego de pistas del viaje lunar",
+      "intro": "Para el viaje lunar del club de ciencias me encargo de hacer cráteres con cartones de huevos. Hemos guardado el guion del juego de pistas y la lista de escondites con la referencia RDU-69680.",
+      "record": "Anotación del montaje RDU-69680. La pista final está dentro de un termo vacío. Enrollamos el papel para que salga de un tirón.",
+      "value": "un termo vacío",
+      "ask": "¿En qué objeto escondimos la pista final del juego de pistas del viaje lunar?",
+      "pick": "El de los cráteres de cartón."
+    },
+    "b": {
+      "code": "RDU-64092",
+      "label": "violín perdido",
+      "title": "Ensayo del juego de pistas del violín perdido",
+      "intro": "Ya hemos probado el juego de pistas del violín perdido en la escuela de música. Yo hago de conserje y les doy la primera pista a los equipos cuando me tararean el estribillo. Guion RDU-64092.",
+      "record": "La hoja de montaje RDU-64092 confirma que hemos escondido la pista final en una caja de tizas. El papel lleva el sello del equipo por fuera.",
+      "value": "una caja de tizas",
+      "ask": "¿En qué objeto escondimos la pista final del juego de pistas del violín perdido?",
+      "pick": "El del violín perdido."
+    },
+    "decoy": "Al acabar el juego de pistas, los equipos dejan la hoja de respuestas en un buzón de madera. Hay una ranura a cada lado para que no se haga cola."
+  },
+  {
+    "id": "k16",
+    "language": "de",
+    "topic": "Küchenumbau",
+    "question": "Welche Farbe bekommt die Wand hinter dem Herd beim Küchenumbau?",
+    "a": {
+      "code": "JCG-68891",
+      "label": "Gartenhaus",
+      "title": "Küchenumbau im Gartenhaus • Farbe und Pinsel",
+      "intro": "Für den Küchenumbau im Gartenhaus habe ich mir das Streichen vorgenommen. Die alten Schränke bleiben drin, die Rückenwand über der Arbeitsplatte habe ich schon abgeschliffen. Einkaufsliste JCG-68891.",
+      "record": "Farbplan JCG-68891. Die Wand direkt hinter dem Herd streichen wir in Schieferblau.",
+      "value": "Schieferblau",
+      "ask": "Welche Farbe bekommt die Wand hinter dem Herd beim Küchenumbau im Gartenhaus?",
+      "pick": "Im Häuschen im Garten."
+    },
+    "b": {
+      "code": "JCG-63509",
+      "label": "Proberaum",
+      "title": "Proberaum – wer hilft beim Küchenumbau mit?",
+      "intro": "Beim Küchenumbau neben unserem Proberaum bin ich fürs Abkleben zuständig. Am Herd ist es eng, deshalb rücken wir ihn zu zweit vor. Auf der Bestellbestätigung der Band steht die Nummer JCG-63509.",
+      "record": "Auftragsbestätigung JCG-63509. Für die Fläche hinter dem Herd ist Salbeigrün festgelegt. Die Probe ist schon auf dem Putz getrocknet.",
+      "value": "Salbeigrün",
+      "ask": "Welche Farbe bekommt die Wand hinter dem Herd beim Küchenumbau, bei dem ich der Band helfe?",
+      "pick": "Neben dem Proberaum."
+    },
+    "decoy": "Für die Rückwand über der Spüle haben wir uns beim Küchenumbau auf Sandgelb geeinigt. Der Fensterrahmen darüber bleibt unbehandelt."
+  },
+  {
+    "id": "l13",
+    "language": "it",
+    "topic": "cena condivisa",
+    "question": "Quante porzioni devo portare alla cena condivisa?",
+    "a": {
+      "code": "RDU-61495",
+      "label": "cineforum",
+      "title": "Il cineforum organizza una cena condivisa",
+      "intro": "Per la cena condivisa del cineforum preparo la mia torta salata alle cipolle. La taglierò a casa per portare le porzioni già pronte e fare in tempo a votare il film. Nell'elenco dei piatti il mio ha il codice RDU-61495.",
+      "record": "Dal foglio delle adesioni risulta che per RDU-61495 devi portare dodici porzioni. Ti teniamo libero un ripiano vicino ai piatti.",
+      "value": "dodici porzioni",
+      "ask": "Quante porzioni devo portare alla cena condivisa del cineforum?",
+      "pick": "Quella del cineforum."
+    },
+    "b": {
+      "code": "RDU-66703",
+      "label": "banda",
+      "title": "Dopo la sfilata, cena condivisa della banda",
+      "intro": "Alla cena condivisa della banda ci penso io all'insalata di farro. Lascio la ciotola in cucina prima di mettermi in divisa per la sfilata. Mi hanno segnato nell'elenco con il codice RDU-66703.",
+      "record": "Abbiamo contato le adesioni e aggiornato il foglio della cucina. Per la voce RDU-66703 ti chiediamo di portare sedici porzioni già condite.",
+      "value": "sedici porzioni",
+      "ask": "Quante porzioni devo portare alla cena condivisa della banda?",
+      "pick": "Quella dopo la sfilata."
+    },
+    "decoy": "Per la merenda di chi monta i tavoli della cena condivisa porto otto porzioni di focaccia. Le lascio nel cesto con i tovaglioli, accanto al registro."
+  },
+  {
+    "id": "k03",
+    "language": "en",
+    "topic": "train trip",
+    "question": "Which game am I bringing on the train trip?",
+    "a": {
+      "code": "JCG-68712",
+      "label": "Cabin weekend",
+      "title": "Cabin weekend — packing for the train trip",
+      "intro": "Cabin weekend is booked! Our train trip takes most of the afternoon, so I’ve volunteered to bring a game for the ride. We’ve got seats facing each other. Packing list JCG-68712.",
+      "record": "My packing note for JCG-68712. I’m bringing dominoes for the ride. I’ll tuck the set in the outside pocket of my bag.",
+      "value": "dominoes",
+      "ask": "Which game am I bringing on the train trip to the cabin?",
+      "pick": "The cabin one."
+    },
+    "b": {
+      "code": "JCG-62548",
+      "label": "Kite festival",
+      "title": "Kite festival | train trip with the club",
+      "intro": "Travel sheet JCG-62548 for the Kite festival. I’m in charge of something we can all play on the train trip there. The club is covering the luggage fee for our big spool of line.",
+      "record": "For the ride out (JCG-62548), put me down for cribbage. I’ve checked that the whole set will fit on the little table between the seats.",
+      "value": "cribbage",
+      "ask": "Which game am I bringing on the train trip with the people who fly kites?",
+      "pick": "With the kite club."
+    },
+    "decoy": "For the ferry crossing I said I’d pack a magnetic chess set. We can borrow the lounge copy if they’ve finished replacing the missing pawns."
+  },
+  {
+    "id": "m13",
+    "language": "pt",
+    "topic": "aula de dança",
+    "question": "De que cor é o lenço que eu tenho que levar pra aula de dança?",
+    "a": {
+      "code": "PKW-62470",
+      "label": "Pares na Praça",
+      "title": "Pares na Praça vai ter aula de dança no coreto",
+      "intro": "Me inscrevi no Pares na Praça pra aprender a trocar de par sem perder o passo. A turma vai usar lenços na hora de fazer a troca, e cada um leva o seu. Minha inscrição no grupo do coreto é a PKW-62470.",
+      "record": "O figurino da turma está fechado. Para a inscrição PKW-62470, a cor do lenço é azul-petróleo. Pode levar um que já tenha em casa, de qualquer tamanho.",
+      "value": "azul-petróleo",
+      "ask": "De que cor é o lenço que eu tenho que levar pra aula de dança no coreto?",
+      "pick": "A do Pares na Praça."
+    },
+    "b": {
+      "code": "PKW-68316",
+      "label": "Giro Livre",
+      "title": "O que levar para a aula de dança do Giro Livre",
+      "intro": "No Giro Livre eu vou montar uma sequência solo que caiba no espaço de um tapete. A professora pediu que a gente leve um lenço de casa pra desenhar círculos no ar. Meu cadastro na turma ficou como PKW-68316.",
+      "record": "Anotei a cor do lenço que a professora escolheu para mim na ficha PKW-68316. Ficou combinado que o meu vai ser amarelo-ouro. Vou separar um de tecido leve.",
+      "value": "amarelo-ouro",
+      "ask": "De que cor é o lenço que eu tenho que levar pra aula de dança do Giro Livre?",
+      "pick": "Aquela em que vou dançar sem par."
+    },
+    "decoy": "Achei o lenço verde que usei na apresentação de fim de curso da escola de dança. A cor combinava com o cenário do espetáculo. Vou devolver o lenço junto com o resto do figurino emprestado."
+  },
+  {
+    "id": "m10",
+    "language": "ja",
+    "topic": "短編映画の字幕",
+    "question": "短編映画の字幕はどのファイル形式で納品するんだっけ？",
+    "a": {
+      "code": "PKW-65204",
+      "label": "風船修理室",
+      "title": "短編映画の字幕作業「風船修理室」",
+      "intro": "「風船修理室」で職人が道具を並べながら早口で独り言を言う場面を任された。私がせりふを短く区切って、手の動きに合わせて表示のタイミングを調整する。作品全体の字幕も私がまとめて送る。受付番号はPKW-65204。",
+      "record": "受付番号PKW-65204の納品形式はSRTでお願いします。映像に文字を焼き込まず、字幕だけを独立したファイルにして制作担当までお送りください。",
+      "value": "SRT",
+      "ask": "職人が道具を並べて独り言を言う短編映画の字幕はどのファイル形式で納品するんだっけ？",
+      "pick": "「風船修理室」だよ。"
+    },
+    "b": {
+      "code": "PKW-63891",
+      "label": "六番目の棚",
+      "title": "「六番目の棚」短編映画の字幕の納品準備",
+      "intro": "短編「六番目の棚」の字幕を私が仕上げて納品する。古本屋の店主と客が本棚を挟んで話すので、画面に映っていない側のせりふには話者名を添えた。ファイル形式についてのやりとりは受付番号PKW-63891にまとまっている。",
+      "record": "制作担当と相談して、納品用の字幕ファイルはWebVTTに決まった。受付番号PKW-63891の提出欄には、話者名の表記も確認済みと書いておく。",
+      "value": "WebVTT",
+      "ask": "短編映画の字幕、「六番目の棚」の分はどのファイル形式で納品するんだっけ？",
+      "pick": "古本屋で棚越しにしゃべる話。"
+    },
+    "decoy": "短編映画の字幕講座で使う練習素材を整理した。受講者に配る見本のファイル形式は講座の編集ソフトに合わせて使い分ける。音の説明を加える課題には必ず見本を添える。"
+  },
+  {
+    "id": "m04",
+    "language": "en",
+    "topic": "kayak outing",
+    "question": "What boat number did I get for the kayak outing?",
+    "a": {
+      "code": "PKW-61174",
+      "label": "Heron count",
+      "title": "Paddler rota for the Heron count kayak outing",
+      "intro": "I joined the Heron count as a paddler so the person in front can keep both hands on the binoculars. They’ve put me on the reed bed stretch. My boat reservation is PKW-61174.",
+      "record": "Fleet allocation for PKW-61174 is complete. Your boat number is K-38. That number is painted on both ends in white.",
+      "value": "K-38",
+      "ask": "What boat number did I get for the Heron count kayak outing?",
+      "pick": "The bird survey."
+    },
+    "b": {
+      "code": "PKW-64826",
+      "label": "Litter patrol",
+      "title": "Litter patrol sign-up for the canal kayak outing",
+      "intro": "PKW-64826 is my place on Litter patrol. I’m paddling the section behind the canal workshops with a partner who’ll fish stray wrappers out from under the jetties. We collect our sacks at check-in.",
+      "record": "The boathouse has assigned you boat number K-54 for booking PKW-64826. Show this slip at the desk when you come to collect it.",
+      "value": "K-54",
+      "ask": "What boat number did I get for the kayak outing to clean up the canal?",
+      "pick": "Litter patrol, behind the workshops."
+    },
+    "decoy": "I had boat number K-16 for the practice session in the pool. The instructor asked us to note our numbers so we could find ourselves in the training footage."
+  },
+  {
+    "id": "m05",
+    "language": "en",
+    "topic": "ceramics class",
+    "question": "Which clay is on my supply list for the ceramics class?",
+    "a": {
+      "code": "PKW-69403",
+      "label": "Butter bells",
+      "title": "My supply list for the Butter bells ceramics class",
+      "intro": "I signed up for Butter bells to learn how to throw two pieces that fit snugly together. I’d like to make a keeper for my breakfast table. The studio uses my enrolment number PKW-69403 to match me to my list.",
+      "record": "Please bring one bag of buff stoneware to the studio. That’s the clay listed on the supplies sheet for PKW-69403. We provide the tools.",
+      "value": "buff stoneware",
+      "ask": "Which clay is on my supply list for the Butter bells ceramics class?",
+      "pick": "The butter keeper one."
+    },
+    "b": {
+      "code": "PKW-66532",
+      "label": "Folded vases",
+      "title": "Evening ceramics class — Folded vases",
+      "intro": "With Folded vases I’m finally getting a chance to turn one flat slab into a vessel. I want to make something narrow enough for a single daffodil on my windowsill. My place and materials sheet are under PKW-66532.",
+      "record": "I checked the studio sheet for PKW-66532 and copied the clay entry into my shopping notes. It calls for a bag of speckled stoneware.",
+      "value": "speckled stoneware",
+      "ask": "Which clay is on my supply list for the ceramics class where I’m making a vase for one flower?",
+      "pick": "Folded vases."
+    },
+    "decoy": "My supply list for the ceramics class I took at summer camp said red earthenware. I found it tucked inside the notebook with my sketches of the camp mugs."
+  },
+  {
+    "id": "l03",
+    "language": "en",
+    "topic": "recipe zine",
+    "question": "What page size did I choose for my recipe zine?",
+    "a": {
+      "code": "RDU-63751",
+      "label": "One Burner",
+      "title": "One Burner, a recipe zine for camp cooks",
+      "intro": "My recipe zine One Burner has a print slot, RDU-63751. For each dish I want to draw the stages in a single pan, right down to using the heel of the loaf to wipe it clean.",
+      "record": "You selected A5 portrait for the finished page size on proof RDU-63751. The crop marks sit outside the trim line.",
+      "value": "A5 portrait",
+      "ask": "What page size did I choose for my recipe zine about cooking at camp?",
+      "pick": "The one with all my pan drawings."
+    },
+    "b": {
+      "code": "RDU-69403",
+      "label": "Windfalls",
+      "title": "Contributor notes for the Windfalls recipe zine",
+      "intro": "I'm editing Windfalls for the orchard volunteers. Each recipe has to use fruit you can pick up off the ground. I'll lay out a sample page with my pear relish once the printer sends proof RDU-69403.",
+      "record": "Proof RDU-69403 is ready to download. You chose A6 portrait as the finished page size, with the staple on the left.",
+      "value": "A6 portrait",
+      "ask": "What page size did I choose for the recipe zine with my pear relish in it?",
+      "pick": "The orchard one."
+    },
+    "decoy": "The flyers advertising the recipe zine launch are going on the inside of the café windows. I've ordered them in A4 so people can read them from the street."
+  },
+  {
+    "id": "l01",
+    "language": "en",
+    "topic": "shadow play",
+    "question": "What fabric are we using for the screen in my shadow play?",
+    "a": {
+      "code": "RDU-68143",
+      "label": "Moon Moths",
+      "title": "Moon Moths — my shadow play for the sleepover",
+      "intro": "I get to work the wings in Moon Moths, the shadow play we're putting on at the library sleepover. If I cross the rods behind the screen it looks like the insects are dancing. Show ref RDU-68143.",
+      "record": "Both hems are in. I used white poplin for the screen on job RDU-68143 and left enough room at the top to slide a pole through.",
+      "value": "white poplin",
+      "ask": "What fabric are we using for the screen in the shadow play where I make the wings move?",
+      "pick": "The one at the library."
+    },
+    "b": {
+      "code": "RDU-60572",
+      "label": "Clockwork Tide",
+      "title": "Build list for the shadow play Clockwork Tide",
+      "intro": "Clockwork Tide is booked for the puppet fair under RDU-60572. My job is to make the little fishing boats go up and down as the big wheel turns. I want the smallest boat to tip over for a laugh.",
+      "record": "For RDU-60572 the finished screen is made of unbleached muslin. The bottom corners have loops so you can pull it taut.",
+      "value": "unbleached muslin",
+      "ask": "What fabric are we using for the screen in my shadow play with the fishing boats?",
+      "pick": "The puppet fair one, with the wheel."
+    },
+    "decoy": "The shadow play figures travel in a roll of black velvet. I sewed a pocket for each rod so the sharp ends don't catch on the cutouts."
+  },
+  {
+    "id": "m15",
+    "language": "pt",
+    "topic": "vídeo de receitas",
+    "question": "Quanto tempo deve durar a vinheta de abertura do vídeo de receitas?",
+    "a": {
+      "code": "PKW-60135",
+      "label": "Fubá",
+      "title": "Edição do vídeo de receitas da série Fubá",
+      "intro": "A série Fubá vai estrear com um bolo e uma broa feitos na mesma cozinha. Estou montando o vídeo e quero que a vinheta de abertura termine bem quando a peneira entra em cena. O roteiro de edição é o PKW-60135.",
+      "record": "A montagem aprovada para PKW-60135 reserva 6 segundos para a vinheta de abertura. A imagem entra em tela cheia assim que a animação termina.",
+      "value": "6 segundos",
+      "ask": "Quanto tempo deve durar a vinheta de abertura do vídeo de receitas com o bolo e a broa?",
+      "pick": "O da série Fubá."
+    },
+    "b": {
+      "code": "PKW-67523",
+      "label": "Caldos da Feira",
+      "title": "Caldos da Feira vai virar vídeo de receitas",
+      "intro": "Assumi a edição de Caldos da Feira, com duas maneiras de aproveitar as abóboras pequenas que sobram nas bancas. Vou animar as letras do título por cima de uma panela soltando vapor. A equipe salvou o roteiro como PKW-67523.",
+      "record": "Fechamos a duração da vinheta de abertura em 9 segundos. Registrei o tempo na folha de edição PKW-67523 para quem for finalizar a animação.",
+      "value": "9 segundos",
+      "ask": "Quanto tempo deve durar a vinheta de abertura do vídeo de receitas “Caldos da Feira”?",
+      "pick": "O das abóboras."
+    },
+    "decoy": "No vídeo de receitas que fiz para a mostra de cinema da escola, a vinheta de encerramento durava doze segundos para dar tempo de ler os nomes de todos os alunos da cozinha."
+  },
+  {
+    "id": "k07",
+    "language": "en",
+    "topic": "choir rehearsal",
+    "question": "Which room is the choir rehearsal in?",
+    "a": {
+      "code": "JCG-68223",
+      "label": "Round singers",
+      "title": "Room booking for the Round singers choir rehearsal",
+      "intro": "Round singers booking JCG-68223. We need a room where we can stand in a circle for choir rehearsal. I’m teaching the group a short round by ear so there’s no need to run off copies.",
+      "record": "Confirmed booking JCG-68223. You’ve got the map room for the full session. Please leave the chairs stacked against the wall.",
+      "value": "the map room",
+      "ask": "Which room is the Round singers choir rehearsal in?",
+      "pick": "The group I’m teaching by ear."
+    },
+    "b": {
+      "code": "JCG-61468",
+      "label": "Stage chorus",
+      "title": "Stage chorus • choir rehearsal before the matinee",
+      "intro": "I’m in the Stage chorus for the little theatre’s matinee. We have a separate choir rehearsal to get the words clear before the actors join us. My booking confirmation is filed under JCG-61468.",
+      "record": "Under reference JCG-61468 we’ve reserved the print room for your entire practice. The piano is already in place.",
+      "value": "the print room",
+      "ask": "Which room is the choir rehearsal in for the afternoon theatre performance?",
+      "pick": "The matinee crowd."
+    },
+    "decoy": "The costume fitting before the dress rehearsal is in the sewing room. Singers can hang their coats on the rail outside the door."
+  },
+  {
+    "id": "m12",
+    "language": "pt",
+    "topic": "feira de trocas",
+    "question": "Qual é o número da minha mesa na feira de trocas?",
+    "a": {
+      "code": "PKW-64257",
+      "label": "Gibis",
+      "title": "Gibis em dobro na feira de trocas",
+      "intro": "Minha inscrição na seção de Gibis ficou com o número PKW-64257. Vou levar as revistas repetidas da minha coleção e deixar à vista uma lista das edições que faltam para completar a série dos detetives.",
+      "record": "A equipe fechou o mapa do salão. Para a inscrição PKW-64257, o número da mesa é J17. A identificação fica presa na borda voltada para o corredor.",
+      "value": "J17",
+      "ask": "Qual é o número da minha mesa de Gibis na feira de trocas?",
+      "pick": "A das revistas repetidas."
+    },
+    "b": {
+      "code": "PKW-69541",
+      "label": "Retalhos",
+      "title": "Minha mesa na feira de trocas de Retalhos",
+      "intro": "Separei as sobras de tecido das capas de almofada por tamanho para a feira de Retalhos. Reservei uma mesa inteira porque quero abrir os pedaços maiores para o pessoal ver as estampas. Recebi o comprovante PKW-69541.",
+      "record": "Na planta definitiva, a sua mesa tem o número B26. Mostre o comprovante PKW-69541 na entrada para pegar o cartaz com seu nome.",
+      "value": "B26",
+      "ask": "Qual é o número da minha mesa na feira de trocas em que vou levar as sobras de tecido?",
+      "pick": "A de Retalhos."
+    },
+    "decoy": "Ajudei a desmontar a feira de trocas de brinquedos da escola. Minha mesa era a F32 e ficou com uma roda solta. Anotei o número na ficha de manutenção antes de guardar tudo."
+  },
+  {
+    "id": "k15",
+    "language": "de",
+    "topic": "Paddeltour",
+    "question": "An welchem Steg beginnt die Paddeltour?",
+    "a": {
+      "code": "JCG-65936",
+      "label": "Schilfrunde",
+      "title": "Schilfrunde – meine erste Paddeltour mit dem Naturverein",
+      "intro": "Ich bin für die Schilfrunde angemeldet (JCG-65936). Auf der Paddeltour will ich die Vogelstimmen im Ufergras aufnehmen. Der Naturverein hat mir dafür ein kleines Mikrofon geliehen.",
+      "record": "Startpunkt für Buchung JCG-65936 ist der Steg Zinnfalter. Die Boote liegen dort schon in der Reihenfolge bereit, in der wir ablegen.",
+      "value": "Steg Zinnfalter",
+      "ask": "An welchem Steg beginnt die Paddeltour, auf der ich die Vögel aufnehmen will?",
+      "pick": "Die mit dem geliehenen Mikro."
+    },
+    "b": {
+      "code": "JCG-60241",
+      "label": "Brückenfahrt",
+      "title": "Vom Steg aus durch die Stadt | Paddeltour Brückenfahrt",
+      "intro": "Bei der Brückenfahrt zeige ich meiner Zeichengruppe die Stadt vom Wasser aus. Für die Paddeltour habe ich Boote reserviert und wasserfeste Skizzenbücher besorgt. Reservierung JCG-60241.",
+      "record": "Treffpunkt und Abfahrt für JCG-60241 sind am Steg Torfkrone. Bitte direkt am Wasser bei der Gruppenleitung melden.",
+      "value": "Steg Torfkrone",
+      "ask": "An welchem Steg beginnt die Paddeltour Brückenfahrt?",
+      "pick": "Die mit meiner Zeichengruppe."
+    },
+    "decoy": "Die Hafenrundfahrt mit dem Ausflugsschiff beginnt am Steg Wolkenrad. Für die Gruppe sind Sitzplätze oben an Deck reserviert."
+  },
+  {
+    "id": "l02",
+    "language": "en",
+    "topic": "canoe trip",
+    "question": "What's the name of the landing where we finish my canoe trip?",
+    "a": {
+      "code": "RDU-62089",
+      "label": "bird count",
+      "title": "Notes for the bird count canoe trip",
+      "intro": "I've signed up for the bird count by water. On the canoe trip I'll call out anything nesting in the reeds and my partner will mark the map. The booking slip says RDU-62089.",
+      "record": "The pickup van for RDU-62089 will be at Minnowbell Landing, where the paddling ends. There's a rack there for wet gear.",
+      "value": "Minnowbell Landing",
+      "ask": "What's the name of the landing where we finish the bird count canoe trip?",
+      "pick": "The bird count."
+    },
+    "b": {
+      "code": "RDU-65624",
+      "label": "litter sweep",
+      "title": "My canoe trip for the litter sweep",
+      "intro": "I'm on the litter sweep crew, booking RDU-65624. I'll sit in the bow and fish wrappers out of the water with a pool net. We weigh the bags as soon as we finish.",
+      "record": "Route card RDU-65624 gives Otterloom Landing as the end of the trip. The wooden ramp is wide enough to carry the boats up in pairs.",
+      "value": "Otterloom Landing",
+      "ask": "What's the name of the landing where we finish my canoe trip for the litter sweep?",
+      "pick": "The one where I'm collecting rubbish."
+    },
+    "decoy": "The canoe trip for new paddlers has a separate map. Their instructor will meet them at Reedbutton Steps for a dry run on the bank before they launch."
+  },
+  {
+    "id": "m14",
+    "language": "pt",
+    "topic": "mutirão de pintura",
+    "question": "Que parte do mural ficou comigo no mutirão de pintura?",
+    "a": {
+      "code": "PKW-61745",
+      "label": "Pátio da creche",
+      "title": "Pátio da creche ganha um mural no mutirão de pintura",
+      "intro": "No projeto Pátio da creche, cada criança desenhou a rua onde mora. Eu me ofereci para passar uma parte do desenho coletivo para o muro perto dos balanços. Mandei minhas medidas de avental na ficha PKW-61745.",
+      "record": "Divisão final do trabalho no mural. Na ficha PKW-61745 ficou anotado que vou pintar a faixa de nuvens. O esboço no muro já está na escala certa.",
+      "value": "a faixa de nuvens",
+      "ask": "Que parte do mural ficou comigo no mutirão de pintura do projeto Pátio da creche?",
+      "pick": "O do muro perto dos balanços."
+    },
+    "b": {
+      "code": "PKW-65980",
+      "label": "Quadra do bairro",
+      "title": "Ficha de voluntário para o mutirão de pintura da Quadra do bairro",
+      "intro": "Fiquei com uma parte da paisagem que vai cobrir a parede atrás da arquibancada. No cadastro da associação a obra aparece como Quadra do bairro. Meu número é PKW-65980. Vou levar meus rolos de espuma para dividir com a equipe.",
+      "record": "Consultei a lista da equipe pelo número PKW-65980. Minha tarefa no mural é pintar o contorno das casas. O risco a lápis já está pronto para a gente seguir.",
+      "value": "o contorno das casas",
+      "ask": "Que parte do mural ficou comigo no mutirão de pintura atrás da arquibancada?",
+      "pick": "O da Quadra do bairro."
+    },
+    "decoy": "No mutirão de pintura da passagem de pedestres, fiquei com as janelas do bonde no mural. A associação pediu as fotos daquela obra pronta para colocar no álbum de aniversário."
+  },
+  {
+    "id": "m09",
+    "language": "ja",
+    "topic": "親子星空観察会",
+    "question": "親子星空観察会で私の受付当番は何時から？",
+    "a": {
+      "code": "PKW-62963",
+      "label": "くるみの丘",
+      "title": "くるみの丘の親子星空観察会で受付当番",
+      "intro": "くるみの丘では山頂までの道に迷う人が多いので、私がふもとの登り口で参加者の名前を確認して道順のカードを渡す。親子一組につき一枚で足りるそうだ。スタッフの登録番号はPKW-62963。腕章をもらうときに必要になる。",
+      "record": "当番表を確定しました。スタッフ番号PKW-62963の方は、18時20分から受付をお願いします。名簿の入ったかばんは担当の交代時に引き継いでください。",
+      "value": "18時20分",
+      "ask": "くるみの丘の親子星空観察会で私の受付当番は何時から？",
+      "pick": "登り口で道案内するほう。"
+    },
+    "b": {
+      "code": "PKW-68790",
+      "label": "糸車ひろば",
+      "title": "親子星空観察会の手伝い、糸車ひろばにて",
+      "intro": "スタッフ登録の控えはPKW-68790。糸車ひろばの噴水前に机を出して、私が来場した親子の出欠を取り、持ち帰り用の星座早見盤を配る。兄弟で参加する家族には子どもの人数分を袋に入れて渡すことになった。",
+      "record": "噴水前の受付はスタッフ登録番号PKW-68790の方に19時10分から入っていただきます。机の下に配布物の予備もありますので、ご確認ください。",
+      "value": "19時10分",
+      "ask": "噴水の前で星座早見盤を配る親子星空観察会、私の受付当番は何時から？",
+      "pick": "糸車ひろば。"
+    },
+    "decoy": "親子星空観察会の事前説明会は公民館の和室で開く。説明会で私が受付に座るのは午後二時からで、参加予定の保護者には室内用のスリッパを持参するよう伝えてある。"
+  },
+  {
+    "id": "k20",
+    "language": "no",
+    "topic": "veggkartet",
+    "question": "Hva skal jeg bruke til å merke stoppene på veggkartet?",
+    "a": {
+      "code": "JCG-61238",
+      "label": "Garnruta",
+      "title": "Garnruta på veggkartet i strikkekafeen",
+      "intro": "Jeg lager veggkartet til strikkekafeen. Garnruta går innom alle gårdene som leverer ull til spinneriet, og jeg skal merke hvert stopp før vi får besøk av bøndene. Prosjekt JCG-61238.",
+      "record": "På kartet for JCG-61238 markerer vi hvert stopp med blå stjerner. La det være litt plass under hvert merke til et bilde.",
+      "value": "blå stjerner",
+      "ask": "Hva skal jeg bruke til å merke stoppene på veggkartet jeg lager til strikkekafeen?",
+      "pick": "Garnruta"
+    },
+    "b": {
+      "code": "JCG-69834",
+      "label": "Sagnstien",
+      "title": "Hvor går Sagnstien? Utforming av veggkartet",
+      "intro": "Til utstillingen på bygdemuseet tegner jeg Sagnstien, en tur mellom steder det finnes gamle fortellinger om. Jeg skal sette opp veggkartet ved inngangen, akkurat der vi henger fra oss jakkene. Utstillingsplan JCG-69834.",
+      "record": "For JCG-69834 er det bestemt at alle stopp på ruta skal merkes med røde prikker. Sett dem rett ved siden av stedsnavnene.",
+      "value": "røde prikker",
+      "ask": "Hva skal jeg bruke til å merke stoppene på veggkartet for Sagnstien?",
+      "pick": "Det på museet."
+    },
+    "decoy": "På turkartet vi deler ut til gjestene, viser små trekanter hvor de kan stoppe og høre et opptak. De trykte kartene ligger ved skranken."
+  },
+  {
+    "id": "l20",
+    "language": "nl",
+    "topic": "buurtfeest",
+    "question": "Hoe laat begint mijn bardienst op het buurtfeest?",
+    "a": {
+      "code": "RDU-63502",
+      "label": "lampionnen",
+      "title": "Vrijwilligers voor het buurtfeest met lampionnen",
+      "intro": "Ik sta achter de bar op het buurtfeest met lampionnen. Van de restjes papier die bij het knutselen overblijven wil ik slingers maken voor boven de tap. Mijn plek op het rooster heeft nummer RDU-63502.",
+      "record": "Volgens rooster RDU-63502 begint je dienst achter de bar om 18.30 uur. De ploeg die je aflost laat zien waar de schone glazen staan.",
+      "value": "18.30 uur",
+      "ask": "Hoe laat begint mijn bardienst op het buurtfeest waar ik slingers maak van restjes papier?",
+      "pick": "Dat feest met de zelfgemaakte slingers."
+    },
+    "b": {
+      "code": "RDU-68749",
+      "label": "straatmuziek",
+      "title": "Een buurtfeest vol straatmuziek",
+      "intro": "Bij het buurtfeest met straatmuziek doe ik een bardienst naast het podium. Ik ga de dranken op een bord tekenen zodat mensen kunnen aanwijzen wat ze willen als de blazers spelen. Mijn roostercode is RDU-68749.",
+      "record": "Je bardienst voor RDU-68749 gaat om 19.15 uur in. Je kunt je jas aan de haak onder de toonbank hangen.",
+      "value": "19.15 uur",
+      "ask": "Hoe laat begint mijn bardienst op het buurtfeest waar ik de drankjes op een bord ga tekenen?",
+      "pick": "Dat met de blazers."
+    },
+    "decoy": "De schoonmaakploeg voor het buurtfeest begint om 22.45 uur. De vrijwilligers halen eerst de lege kratten op en lopen daarna het plein rond met afvalzakken."
+  },
+  {
+    "id": "l16",
+    "language": "it",
+    "topic": "riparazione della bici",
+    "question": "Per quale giorno della settimana è fissato il ritiro dopo la riparazione della bici?",
+    "a": {
+      "code": "RDU-62483",
+      "label": "bici pieghevole",
+      "title": "Preventivo approvato per la riparazione della bici pieghevole",
+      "intro": "Ho dato il via libera alla riparazione della bici pieghevole che porto in treno. Il portapacchi si è storto e non riesco più a chiuderla per infilarla tra i sedili. Tagliando dell'officina RDU-62483.",
+      "record": "Per la pratica RDU-62483 il ritiro in officina è fissato per giovedì. Alla consegna ci basta vedere la foto del tagliando.",
+      "value": "giovedì",
+      "ask": "Per quale giorno della settimana è fissato il ritiro dopo la riparazione della bici che porto in treno?",
+      "pick": "Quella che chiudo per metterla tra i sedili."
+    },
+    "b": {
+      "code": "RDU-68376",
+      "label": "bici da corsa",
+      "title": "Ruota libera e riparazione della bici da corsa",
+      "intro": "Ho portato la bici da corsa in officina perché la ruota libera fa un rumore che si sente in tutto il gruppo quando smetto di pedalare. Ho messo in borsa la ricevuta RDU-68376 per il ritiro.",
+      "record": "Il ritiro in officina per la ricevuta RDU-68376 è confermato per sabato. Trovi il banco delle consegne in fondo al cortile.",
+      "value": "sabato",
+      "ask": "Per quale giorno della settimana è fissato il ritiro dopo la riparazione della bici che fa rumore quando smetto di pedalare?",
+      "pick": "Quella delle uscite in gruppo."
+    },
+    "decoy": "L'officina tiene il corso di manutenzione della bici il martedì. Per provare a cambiare una camera d'aria mettono a disposizione le ruote del magazzino."
+  },
+  {
+    "id": "m03",
+    "language": "en",
+    "topic": "costume fitting",
+    "question": "Which room have we booked for the costume fitting?",
+    "a": {
+      "code": "PKW-67951",
+      "label": "The Tin Orchard",
+      "title": "The Tin Orchard costume fitting for the tree dancers",
+      "intro": "The Tin Orchard needs a separate session for the dancers on stilts. I’m taking in the bark tunics and I want to see them moving in pairs before I pin anything. Our slot is down as PKW-67951.",
+      "record": "The hall office confirmed the fitting room for PKW-67951. We have the Moth Loft to ourselves and the folding screens are included.",
+      "value": "Moth Loft",
+      "ask": "Which room have we booked for the costume fitting for the dancers on stilts?",
+      "pick": "The Tin Orchard."
+    },
+    "b": {
+      "code": "PKW-63207",
+      "label": "Borrowed Rain",
+      "title": "A costume fitting for Borrowed Rain",
+      "intro": "I’ve booked us a room under PKW-63207 to sort out the chorus coats for Borrowed Rain. I’m in charge of hemming them so the whole chorus can step across the row of open umbrellas without catching a heel.",
+      "record": "Put the Poppy Studio on the fitting call sheet. That’s the room reserved for our group under PKW-63207. We can leave the garment rack there during the break.",
+      "value": "Poppy Studio",
+      "ask": "Which room have we booked for the Borrowed Rain costume fitting?",
+      "pick": "The one with all the umbrellas."
+    },
+    "decoy": "The theatre has moved the costume fitting for the ushers’ new waistcoats to the Maple Annex. Front of house will send the ushers their own call sheet."
+  },
+  {
+    "id": "l08",
+    "language": "es",
+    "topic": "caja de semillas",
+    "question": "¿De qué color es la tapa de mi caja de semillas?",
+    "a": {
+      "code": "RDU-65327",
+      "label": "aromáticas",
+      "title": "Una caja de semillas para las aromáticas",
+      "intro": "He encargado una caja de semillas para las aromáticas que quiero tener a mano al cocinar. En la ficha RDU-65327 pedí separadores altos para poder guardar de pie los sobres de albahaca.",
+      "record": "Ya puedes recoger el encargo RDU-65327. La tapa es de color verde oliva y lleva una muesca para levantarla con un dedo.",
+      "value": "verde oliva",
+      "ask": "¿De qué color es la tapa de la caja de semillas que pedí para las hierbas de cocina?",
+      "pick": "La de la albahaca."
+    },
+    "b": {
+      "code": "RDU-62853",
+      "label": "trepadoras",
+      "title": "Mis trepadoras de verano — caja de semillas",
+      "intro": "Quiero llenar de flores la celosía del balcón. Para los sobres de trepadoras he pedido una caja de semillas con un bolsillo en la tapa donde meter el dibujo de cómo van a quedar. Pedido RDU-62853.",
+      "record": "En el taller ya hemos montado la tapa de color azul petróleo del pedido RDU-62853. Las bisagras quedan ocultas por dentro.",
+      "value": "azul petróleo",
+      "ask": "¿De qué color es la tapa de mi caja de semillas para las flores del balcón?",
+      "pick": "La que lleva un bolsillo para el dibujo."
+    },
+    "decoy": "Para distinguir mi caja de semillas de las que se prestan en el huerto, le he puesto una cinta naranja en el asa. Se puede quitar para lavarla."
+  },
+  {
+    "id": "l17",
+    "language": "nl",
+    "topic": "opnamedag",
+    "question": "Welke microfoon heb ik gereserveerd voor de opnamedag?",
+    "a": {
+      "code": "RDU-69531",
+      "label": "hoorspel",
+      "title": "De opnamedag voor ons hoorspel",
+      "intro": "Voor het hoorspel spreek ik de stem in van de conducteur die in een lege trein alle kaartjes komt knippen. Op de opnamedag wil ik ook mijn eigen tang uitproberen. De spullen staan op mijn naam onder RDU-69531.",
+      "record": "Voor RDU-69531 heb je de richtmicrofoon gereserveerd. We leggen er een kabel bij die lang genoeg is om de mengtafel te bereiken.",
+      "value": "de richtmicrofoon",
+      "ask": "Welke microfoon heb ik gereserveerd voor de opnamedag van het hoorspel?",
+      "pick": "Die van het hoorspel."
+    },
+    "b": {
+      "code": "RDU-64207",
+      "label": "portretten",
+      "title": "Korte portretten van makers — planning van de opnamedag",
+      "intro": "Ik film portretten van mensen die hun eigen gereedschap maken. Voor de opnamedag in de werkplaats heb ik alvast een microfoon geboekt onder RDU-64207. De eerste gast laat zien hoe je een schaaf afstelt.",
+      "record": "We hebben de dasspeldmicrofoon voor je vastgelegd onder nummer RDU-64207. Het etui met de aansluitstukken zit erbij.",
+      "value": "de dasspeldmicrofoon",
+      "ask": "Welke microfoon heb ik gereserveerd voor de opnamedag van de portretten van makers?",
+      "pick": "Die in de werkplaats."
+    },
+    "decoy": "Na de opnamedag geven we in de kantine een korte uitleg over de montage. De beheerder heeft daarvoor de draadloze handmicrofoon van de zaal klaargelegd."
+  },
+  {
+    "id": "l06",
+    "language": "en",
+    "topic": "sound walk",
+    "question": "What's the signal to start recording on my sound walk?",
+    "a": {
+      "code": "RDU-68814",
+      "label": "underpasses",
+      "title": "Mapping echoes on a sound walk through the underpasses",
+      "intro": "My sound walk through the underpasses is on the field club list as RDU-68814. I'll be the one walking ahead in hard soles so the group can hear how the echo changes at each bend.",
+      "record": "Listen for two short whistles on outing RDU-68814. That's our cue to start recording, even if people are still getting into place.",
+      "value": "two short whistles",
+      "ask": "What's the signal to start recording on my sound walk through the underpasses?",
+      "pick": "The one with the echo."
+    },
+    "b": {
+      "code": "RDU-60246",
+      "label": "market stalls",
+      "title": "A sound walk among the market stalls",
+      "intro": "For RDU-60246, the sound walk among the market stalls, I'm collecting clips of traders calling out their wares. I've got permission to start recording right at the fruit stand.",
+      "record": "Field notes for RDU-60246 specify three handclaps as the signal to start recording. We'll leave a little quiet at the head of each clip.",
+      "value": "three handclaps",
+      "ask": "What's the signal to start recording on my sound walk among the market stalls?",
+      "pick": "Market stalls, please."
+    },
+    "decoy": "At the end of a sound walk we play a long note on a harmonica. That tells everyone to stop recording and come back to the guide for the listening session."
+  },
+  {
+    "id": "l04",
+    "language": "en",
+    "topic": "book swap",
+    "question": "Which table am I covering at the book swap?",
+    "a": {
+      "code": "RDU-64890",
+      "label": "poetry club",
+      "title": "A hand with the poetry club book swap",
+      "intro": "I offered to cover a table at the poetry club book swap. In my break I'll hunt for an anthology with short pieces I can learn by heart. Volunteer slip RDU-64890 is in my wallet.",
+      "record": "You're on the wrapping table for your whole shift, RDU-64890. There's a stool for you and a hook underneath for your bag.",
+      "value": "the wrapping table",
+      "ask": "Which table am I covering at the poetry club book swap?",
+      "pick": "Poetry club."
+    },
+    "b": {
+      "code": "RDU-61037",
+      "label": "table tennis club",
+      "title": "Our table tennis club is hosting a book swap",
+      "intro": "To clear a cupboard for spare bats, the table tennis club is running a book swap. I get a first look at the old tournament programmes in return for a shift. My spot on the rota is RDU-61037.",
+      "record": "RDU-61037 puts you at the check-in table. Someone will take over when the bell rings so you get the full break.",
+      "value": "the check-in table",
+      "ask": "Which table am I covering at the book swap at the table tennis club?",
+      "pick": "The one with the old tournament programmes."
+    },
+    "decoy": "I'm lending the book swap crew a folding table for the raffle prizes. It has to come back with the rubber caps still on its feet or it'll scratch the floor."
+  },
+  {
+    "id": "k13",
+    "language": "de",
+    "topic": "Tauschregal",
+    "question": "Welches Motiv hat der Stempel für die Bücher im Tauschregal?",
+    "a": {
+      "code": "JCG-67650",
+      "label": "Waschküche",
+      "title": "Unser Tauschregal in der Waschküche",
+      "intro": "Die Hausgemeinschaft hat in der Waschküche ein Tauschregal eingerichtet. Ich stemple die Bücher, damit sie nicht mit denen im Fundkorb verwechselt werden. Materialliste JCG-67650.",
+      "record": "Für die Bestellung JCG-67650 ist als Stempelmotiv ein Fuchs bestätigt. Der Abdruck kommt jeweils auf die Innenseite des Einbands.",
+      "value": "ein Fuchs",
+      "ask": "Welches Motiv hat der Stempel für die Bücher im Tauschregal in der Waschküche?",
+      "pick": "Das bei uns im Haus."
+    },
+    "b": {
+      "code": "JCG-64412",
+      "label": "Pausenhof",
+      "title": "Pausenhof – Stempel fürs Tauschregal",
+      "intro": "Beim Schulfest betreue ich das Tauschregal auf dem Pausenhof. Ich bereite gerade mit der Klasse die Bücher vor, die wir zum Auftakt verschenken. Auftrag JCG-64412 läuft über den Elternrat.",
+      "record": "Freigabe für JCG-64412 liegt vor. Auf dem Stempel ist eine Muschel zu sehen. Bitte den Abdruck auf der ersten leeren Seite anbringen.",
+      "value": "eine Muschel",
+      "ask": "Welches Motiv hat der Stempel für die Bücher im Tauschregal, das ich beim Schulfest betreue?",
+      "pick": "Das auf dem Schulgelände."
+    },
+    "decoy": "Die Bücherei nimmt für die Ausweise der Lesepaten den Stempel mit dem Segelboot. Das Motiv muss auf dem blassen Papier gut zu erkennen sein."
+  },
+  {
+    "id": "l11",
+    "language": "es",
+    "topic": "ensayo del coro",
+    "question": "¿Qué sala nos han reservado para el ensayo del coro?",
+    "a": {
+      "code": "RDU-68605",
+      "label": "coro juvenil",
+      "title": "Acompañamiento para el ensayo del coro juvenil",
+      "intro": "Me han pedido que acompañe al piano el ensayo del coro juvenil. Voy a llevar la partitura con las entradas de los solistas marcadas a lápiz por si tenemos que repetir algún pasaje. Reserva RDU-68605.",
+      "record": "Queda confirmada la reserva RDU-68605 en la sala Briznaluna. La puerta se abre con el mismo pase que da acceso al vestíbulo.",
+      "value": "sala Briznaluna",
+      "ask": "¿Qué sala nos han reservado para el ensayo del coro juvenil?",
+      "pick": "El del piano."
+    },
+    "b": {
+      "code": "RDU-62318",
+      "label": "coro vecinal",
+      "title": "Mi turno de dirigir el ensayo del coro vecinal",
+      "intro": "Me toca dirigir el ensayo del coro vecinal. Voy a separar a los que cantan la melodía de los que hacen el eco, cada grupo a un lado de la sala. La referencia de la reserva, RDU-62318, también sirve para pedir los atriles.",
+      "record": "Hemos asignado la sala Plumacobre a la reserva RDU-62318. Encontrarás los atriles plegados junto a la puerta.",
+      "value": "sala Plumacobre",
+      "ask": "¿Qué sala nos han reservado para el ensayo del coro vecinal?",
+      "pick": "El del coro vecinal, que dirijo yo."
+    },
+    "decoy": "El día del concierto los abrigos del coro se guardarán en la sala Nubejunco. Después de la actuación se podrá recoger todo por la puerta lateral."
+  },
+  {
+    "id": "l12",
+    "language": "it",
+    "topic": "laboratorio di mosaico",
+    "question": "Quale disegno ho scelto per il laboratorio di mosaico?",
+    "a": {
+      "code": "RDU-64708",
+      "label": "vassoi",
+      "title": "Decorare i vassoi al laboratorio di mosaico",
+      "intro": "Mi sono iscritta al laboratorio di mosaico dedicato ai vassoi. Ne porto uno di legno che uso per la colazione a letto. Ho mandato le misure del fondo insieme al codice di iscrizione RDU-64708.",
+      "record": "Sulla scheda RDU-64708 hai scelto il disegno con due rondini sul filo. Ti preparo una copia su carta da lucido da ricalcare.",
+      "value": "due rondini sul filo",
+      "ask": "Quale disegno ho scelto per il laboratorio di mosaico in cui decoro il fondo di legno?",
+      "pick": "Quello per la colazione a letto."
+    },
+    "b": {
+      "code": "RDU-69247",
+      "label": "targhe",
+      "title": "Un laboratorio di mosaico per le targhe degli orti",
+      "intro": "Al laboratorio di mosaico facciamo le targhe da appendere ai cancelli degli orti. Vorrei che i bambini riconoscessero la nostra parcella dal disegno anche senza saper leggere. La mia scheda è la RDU-69247.",
+      "record": "Ho messo da parte il modello con una volpe tra le canne che hai scelto per RDU-69247. I contorni sono già divisi in sezioni.",
+      "value": "una volpe tra le canne",
+      "ask": "Quale disegno ho scelto per il laboratorio di mosaico in cui preparo il cartello per l'orto?",
+      "pick": "Quello per il cancello."
+    },
+    "decoy": "Sulla locandina del laboratorio di mosaico mettiamo il disegno con la barca a vela che ha fatto l'insegnante. Resta spazio per il modulo di adesione in fondo."
+  },
+  {
+    "id": "k08",
+    "language": "fr",
+    "topic": "atelier de mosaïque",
+    "question": "Quelle forme a le support prévu pour l’atelier de mosaïque ?",
+    "a": {
+      "code": "JCG-67419",
+      "label": "Écorces",
+      "title": "Écorces — mon atelier de mosaïque au jardin",
+      "intro": "Pour l’atelier de mosaïque Écorces, je dois apporter les frottages que j’ai faits sur les arbres du jardin partagé. On va essayer de rendre le relief avec des tessons. Inscription JCG-67419.",
+      "record": "Bon de découpe JCG-67419. La forme retenue pour votre support est un ovale. Les bords seront poncés avant la remise du matériel.",
+      "value": "un ovale",
+      "ask": "Quelle forme a le support prévu pour l’atelier de mosaïque Écorces ?",
+      "pick": "Celui du jardin partagé."
+    },
+    "b": {
+      "code": "JCG-64025",
+      "label": "Marées",
+      "title": "Le support pour l’atelier de mosaïque Marées",
+      "intro": "J’ai réservé une place à Marées (JCG-64025). Pour cet atelier de mosaïque, je vais reprendre les couleurs du sable à marée basse. On peut garder son œuvre ou la laisser au centre nautique.",
+      "record": "Fiche de préparation JCG-64025. Le support que nous avons découpé pour vous est un hexagone. Vous le trouverez à votre place.",
+      "value": "un hexagone",
+      "ask": "Quelle forme a le support prévu pour l’atelier de mosaïque où je travaille sur les couleurs du rivage ?",
+      "pick": "Marées"
+    },
+    "decoy": "Pour les décors en pâte à sel du centre de loisirs, on a choisi le carré comme forme de support. Les enfants écriront leur prénom au dos."
+  },
+  {
+    "id": "k01",
+    "language": "en",
+    "topic": "audio walk",
+    "question": "What sound ends the audio walk?",
+    "a": {
+      "code": "JCG-63851",
+      "label": "Flood marks",
+      "title": "Flood marks · audio walk edits",
+      "intro": "I promised the riverside group an audio walk called Flood marks (JCG-63851). I’m splicing together accounts of the water reaching the upstairs windows. Leave room for a sound after the voices.",
+      "record": "Listening copy JCG-63851 is signed off. The very last thing you hear is a bicycle bell. Let it die away before the player resets.",
+      "value": "a bicycle bell",
+      "ask": "What sound ends the audio walk about the houses that took on water?",
+      "pick": "The one along the river."
+    },
+    "b": {
+      "code": "JCG-69104",
+      "label": "Night shifts",
+      "title": "Mixing the audio walk for Night shifts",
+      "intro": "Night shifts is our audio walk tracing the route bakery workers took to work in the dark. My part is cutting the interviews down to the time it takes to walk each stretch. Edit log JCG-69104.",
+      "record": "Export note JCG-69104. The closing sound is a creaking hinge. Clip the silence after it.",
+      "value": "a creaking hinge",
+      "ask": "What sound ends the Night shifts audio walk?",
+      "pick": "Night shifts"
+    },
+    "decoy": "The map on the listening site plays a few seconds of footsteps when you open it. I’ve turned that off for the paper map’s QR preview."
+  },
+  {
+    "id": "m18",
+    "language": "pl",
+    "topic": "turniej szachowy",
+    "question": "Pod jaką nazwą zgłosiliśmy drużynę na turniej szachowy?",
+    "a": {
+      "code": "PKW-60892",
+      "label": "Puchar Czytelni",
+      "title": "Nasza drużyna na turniej szachowy o Puchar Czytelni",
+      "intro": "O Puchar Czytelni grają zespoły z klubów książki. Reprezentuję naszą grupę miłośników opowiadań i mam zebrać podpisy całej drużyny na liście startowej. Organizator zapisał nas pod numerem PKW-60892.",
+      "record": "Potwierdzamy przyjęcie zgłoszenia PKW-60892. Na liście startowej widnieje zgłoszona przez was nazwa „Skoczki w Kapciach”. Tak samo wydrukujemy ją na identyfikatorach.",
+      "value": "Skoczki w Kapciach",
+      "ask": "Pod jaką nazwą zgłosiliśmy drużynę na turniej szachowy o Puchar Czytelni?",
+      "pick": "Ten dla klubów książki."
+    },
+    "b": {
+      "code": "PKW-68165",
+      "label": "Sąsiedzka Roszada",
+      "title": "Sąsiedzka Roszada, turniej szachowy dla mieszkańców osiedla",
+      "intro": "Do rozgrywek „Sąsiedzka Roszada” dobraliśmy się w czwórkę z jednej klatki. Ja zagram na drugiej szachownicy i odbiorę dla wszystkich identyfikatory. W potwierdzeniu PKW-68165 jest już nasza wspólnie wybrana nazwa.",
+      "record": "Zgłoszenie PKW-68165 jest kompletne. Wasza drużyna wystąpi pod nazwą „Parasole w Kratkę”. Kapitan może odebrać komplet identyfikatorów w biurze zawodów.",
+      "value": "Parasole w Kratkę",
+      "ask": "Pod jaką nazwą zgłosiliśmy drużynę z naszej klatki na turniej szachowy?",
+      "pick": "Sąsiedzka Roszada."
+    },
+    "decoy": "W kronice szkoły znalazło się zdjęcie drużyny, którą zgłosiliśmy na turniej szachowy w czasie zjazdu absolwentów. Graliśmy wtedy pod nazwą „Wieże na Kółkach” i zdobyliśmy pamiątkowy medal."
+  },
+  {
+    "id": "k02",
+    "language": "en",
+    "topic": "quilt swap",
+    "question": "How wide should my finished block be for the quilt swap?",
+    "a": {
+      "code": "JCG-65476",
+      "label": "Garden gates",
+      "title": "Garden gates quilt swap | sign-up",
+      "intro": "Count me in for Garden gates. I’ll draw a little pattern from the ironwork outside our shared garden and piece it from scraps of old shirts. Here’s my quilt swap slip, JCG-65476.",
+      "record": "For JCG-65476, the finished width of each block is eight inches. Measure across the front once the block has been sewn into the quilt.",
+      "value": "eight inches",
+      "ask": "How wide should my finished block be for the Garden gates quilt swap?",
+      "pick": "Garden gates, the ironwork one."
+    },
+    "b": {
+      "code": "JCG-61027",
+      "label": "Street maps",
+      "title": "My block for the quilt swap — Street maps",
+      "intro": "Street maps, entry JCG-61027. For this quilt swap I’m stitching the lanes I used to take on the way to school. I’ll photograph the finished block so the group can make a matching postcard.",
+      "record": "Sizing note JCG-61027. The width across a block in the assembled quilt should be ten inches. Allow extra fabric at the edges for seams.",
+      "value": "ten inches",
+      "ask": "How wide should my finished block be for the quilt swap where I’m tracing my old route to school?",
+      "pick": "The one with my school route."
+    },
+    "decoy": "The patchwork club’s cushion project uses twelve inches as the finished block width. The back of each cushion is a single piece of cloth."
+  },
+  {
+    "id": "k10",
+    "language": "fr",
+    "topic": "livre sonore",
+    "question": "Quel instrument annonce chaque chapitre du livre sonore ?",
+    "a": {
+      "code": "JCG-69350",
+      "label": "Ferraille",
+      "title": "Montage du livre sonore Ferraille",
+      "intro": "Ferraille raconte la seconde vie des objets de la déchèterie. Je monte ce livre sonore pour la fête du réemploi. Il me reste à caler le début de chaque chapitre sur la musique. Projet JCG-69350.",
+      "record": "Montage validé pour JCG-69350. On entend le basson en solo au début de chaque chapitre.",
+      "value": "le basson",
+      "ask": "Quel instrument annonce chaque chapitre du livre sonore sur les objets qu’on a failli jeter ?",
+      "pick": "Celui de la fête du réemploi."
+    },
+    "b": {
+      "code": "JCG-62703",
+      "label": "Haute neige",
+      "title": "Haute neige, un livre sonore à écouter au refuge",
+      "intro": "J’ai prêté ma voix à Haute neige, le livre sonore du refuge. Je lis les carnets de gens qui ont passé un hiver en montagne. J’ai rangé les prises par date dans le dossier JCG-62703.",
+      "record": "Note de montage pour JCG-62703. On garde la harpe pour annoncer chaque chapitre. Même motif musical du début à la fin du récit.",
+      "value": "la harpe",
+      "ask": "Quel instrument annonce chaque chapitre du livre sonore Haute neige ?",
+      "pick": "Haute neige"
+    },
+    "decoy": "La bande-annonce du livre sonore s’ouvre sur quelques notes de clarinette. Pour la version courte, j’ai gardé la musique et coupé la présentation."
+  },
+  {
+    "id": "l14",
+    "language": "it",
+    "topic": "spettacolo di magia",
+    "question": "Qual è la mia prima battuta nello spettacolo di magia?",
+    "a": {
+      "code": "RDU-63819",
+      "label": "Baule stonato",
+      "title": "Prove del Baule stonato, lo spettacolo di magia per la scuola",
+      "intro": "Nel Baule stonato faccio il custode del teatro. Entro con un mazzo di chiavi così grande che devo tenerlo con due mani. Mi hanno dato la parte per lo spettacolo di magia della scuola, copione RDU-63819.",
+      "record": "Sul tuo foglio di scena per RDU-63819 la prima battuta è «Ho sentito un rumore». C'è una pausa per lasciar ridere il pubblico.",
+      "value": "Ho sentito un rumore",
+      "ask": "Qual è la mia prima battuta nello spettacolo di magia in cui entro con le chiavi?",
+      "pick": "Quello dove faccio il custode."
+    },
+    "b": {
+      "code": "RDU-67942",
+      "label": "Circo invisibile",
+      "title": "Festival in piazza — spettacolo di magia del Circo invisibile",
+      "intro": "Nel Circo invisibile sono la persona che vende i biglietti per vedere gli animali che non ci sono. Per la mia prima battuta mi serve il microfono a spilla, così posso strappare i biglietti. Copione RDU-67942.",
+      "record": "Copione RDU-67942, parte evidenziata per te. Apri con la battuta «Qui c'è qualcosa di strano». Entri in scena dal fondo.",
+      "value": "Qui c'è qualcosa di strano",
+      "ask": "Qual è la mia prima battuta nello spettacolo di magia in cui vendo i biglietti?",
+      "pick": "Quello in piazza, con gli animali che non si vedono."
+    },
+    "decoy": "Per il saluto finale dello spettacolo di magia abbiamo una battuta da dire tutti insieme, «Adesso spariamo noi». Poi si spengono le luci."
+  },
+  {
+    "id": "k17",
+    "language": "no",
+    "topic": "lesesirkelen",
+    "question": "Hvor langt skal jeg lese før møtet i lesesirkelen?",
+    "a": {
+      "code": "JCG-61793",
+      "label": "Reisebrev",
+      "title": "Reisebrev på biblioteket – møtet i lesesirkelen",
+      "intro": "Leseplan JCG-61793 for Reisebrev, lesesirkelen på biblioteket. Jeg tar med kart så vi kan følge reisen fra øy til øy.",
+      "record": "Beskjed til gruppa under JCG-61793. Les til og med side 86 før vi møtes. Sett gjerne et merke ved avsnitt dere vil snakke om.",
+      "value": "side 86",
+      "ask": "Hvor langt skal jeg lese før møtet i lesesirkelen der jeg har lovet å ta med et kart?",
+      "pick": "Den om øyene."
+    },
+    "b": {
+      "code": "JCG-66507",
+      "label": "Kjellerkrim",
+      "title": "Bok til lesesirkelen Kjellerkrim",
+      "intro": "Naboene og jeg har startet lesesirkelen Kjellerkrim i fellesrommet under trappa. Jeg skal lede praten om hvem som kan ha stjålet maleriet. Vi bruker leseplan JCG-66507.",
+      "record": "I plan JCG-66507 går lesingen til og med side 124 denne gangen. Vi tar resten av boka etter at vi har møttes.",
+      "value": "side 124",
+      "ask": "Hvor langt skal jeg lese før møtet i lesesirkelen Kjellerkrim?",
+      "pick": "Kjellerkrim"
+    },
+    "decoy": "Til den åpne høytlesingen på biblioteket har jeg øvd på utdraget som slutter på side 57. Etterpå tar vi spørsmål fra salen."
+  },
+  {
+    "id": "k12",
+    "language": "fr",
+    "topic": "stand de brocante",
+    "question": "Dans quelle allée se trouve mon stand de brocante ?",
+    "a": {
+      "code": "JCG-62062",
+      "label": "Cartes postales",
+      "title": "Cartes postales — mon stand de brocante au port",
+      "intro": "J’ai réservé un stand de brocante sur les quais pour vendre les doubles de ma collection. Le placier a inscrit Cartes postales sur la fiche JCG-62062. Je dois apporter ma propre table.",
+      "record": "Placement définitif pour la réservation JCG-62062. Votre emplacement se trouve dans l’allée des Toupies. Les numéros sont peints au sol.",
+      "value": "l’allée des Toupies",
+      "ask": "Dans quelle allée se trouve mon stand de brocante où je vends des doubles de ma collection ?",
+      "pick": "Sur les quais, avec mes cartes."
+    },
+    "b": {
+      "code": "JCG-67296",
+      "label": "Vieux outils",
+      "title": "Plan des allées et stand de brocante Vieux outils",
+      "intro": "Vieux outils, réservation JCG-67296. Je tiens le stand de brocante du club de menuiserie à la fête du village. Je dois aussi prévoir des étiquettes assez grandes pour qu’on les lise depuis l’allée.",
+      "record": "Votre stand se situe dans l’allée des Bobines. Pour le repérer, cherchez la pancarte portant votre numéro de réservation JCG-67296.",
+      "value": "l’allée des Bobines",
+      "ask": "Dans quelle allée se trouve mon stand de brocante Vieux outils ?",
+      "pick": "Celui du club de menuiserie."
+    },
+    "decoy": "À la brocante des écoliers, on a mis le stand des objets trouvés dans l’allée des Moulins. Les bénévoles y gardent aussi les sacs oubliés."
+  },
+  {
+    "id": "m16",
+    "language": "pl",
+    "topic": "warsztaty introligatorskie",
+    "question": "Jakie wymiary mają mieć arkusze papieru na warsztaty introligatorskie?",
+    "a": {
+      "code": "PKW-69086",
+      "label": "Zielnik",
+      "title": "Zielnik od podstaw, czyli warsztaty introligatorskie w szklarni",
+      "intro": "Na zajęciach „Zielnik” chcę oprawić zasuszone liście z moich spacerów po lesie. Muszę wcześniej przyciąć arkusze papieru, bo w szklarni nie będzie miejsca na duży stół. Numer mojego zgłoszenia to PKW-69086.",
+      "record": "Do zgłoszenia PKW-69086 dołączono wykaz materiałów. Proszę przynieść arkusze papieru o wymiarach 210 × 210 mm. Podany wymiar dotyczy całego arkusza przed złożeniem.",
+      "value": "210 × 210 mm",
+      "ask": "Jakie wymiary mają mieć arkusze papieru na warsztaty introligatorskie, na których oprawię zasuszone liście?",
+      "pick": "Te w szklarni."
+    },
+    "b": {
+      "code": "PKW-65310",
+      "label": "Album z podróży",
+      "title": "Zapisy na warsztaty introligatorskie „Album z podróży”",
+      "intro": "Mam już miejsce na zajęciach „Album z podróży” pod numerem PKW-65310. Z biletów kolejowych i szkiców robionych w pociągu ułożę pamiątkę z wyprawy. Papier na środek każdy przygotowuje w domu.",
+      "record": "W odpowiedzi na moje pytanie o zgłoszenie PKW-65310 prowadząca potwierdziła wymiary papieru. Każdy arkusz przed złożeniem ma mieć 180 × 240 mm. Rogi zaokrąglimy na miejscu.",
+      "value": "180 × 240 mm",
+      "ask": "Jakie wymiary mają mieć arkusze papieru na warsztaty introligatorskie „Album z podróży”?",
+      "pick": "Te od biletów z pociągu."
+    },
+    "decoy": "Na warsztaty introligatorskie dla instruktorów zamówiliśmy arkusze papieru o wymiarach 300 × 400 mm. Posłużą do demonstracji składania dużych map na tablicy."
+  },
+  {
+    "id": "m06",
+    "language": "ja",
+    "topic": "絵本の読み聞かせ",
+    "question": "絵本の読み聞かせで、始まりの合図に使う楽器は何だっけ？",
+    "a": {
+      "code": "PKW-61928",
+      "label": "おばけの遠足",
+      "title": "絵本の読み聞かせ「おばけの遠足」の進行メモ",
+      "intro": "「おばけの遠足」は、私が子どもたちの前で初めて一人で読むお話。みんなでお弁当の中身を当てるページがあるので、そこでは絵をじっくり見せる。道具の貸出番号はPKW-61928。始まりの合図も私の担当になった。",
+      "record": "貸出番号PKW-61928の分は、始まりの合図にカリンバを使うことに決まりました。音を鳴らしてから子どもたちの顔を見渡して、ゆっくり表紙を開いてください。",
+      "value": "カリンバ",
+      "ask": "絵本の読み聞かせ、「おばけの遠足」の回で始まりの合図に使う楽器は何だっけ？",
+      "pick": "お弁当の中身を当てるほう。"
+    },
+    "b": {
+      "code": "PKW-67394",
+      "label": "雲の郵便屋",
+      "title": "親子の集いで絵本の読み聞かせ　雲の郵便屋",
+      "intro": "親子の集いで読むのは「雲の郵便屋」。私は手紙を届ける役で、会場の後ろから子どもたちの間を通って前に出る。最初にみんなの注意を引くところから任されている。小道具の予約票はPKW-67394で出しておいた。",
+      "record": "冒頭の合図用にタンバリンを用意しました。予約票PKW-67394の道具一式に入っています。読み手の方が入場する前に取り出せるよう、一番上に置いてあります。",
+      "value": "タンバリン",
+      "ask": "手紙を届ける役をやる絵本の読み聞かせで、始まりの合図に使う楽器は何だっけ？",
+      "pick": "「雲の郵便屋」のほう。"
+    },
+    "decoy": "図書室で録った絵本の読み聞かせの音声を編集した。録音版ではページをめくる合図にトライアングルを入れている。音だけで聞く子にも、絵を見ながら聞く子にも好評だった。"
+  },
+  {
+    "id": "l05",
+    "language": "en",
+    "topic": "pottery class",
+    "question": "What's my locker number for the pottery class?",
+    "a": {
+      "code": "RDU-67251",
+      "label": "pinch pots",
+      "title": "Evening pottery class on pinch pots",
+      "intro": "My place in the pottery class on pinch pots is confirmed under RDU-67251. I'm aiming for a set of tiny dipping bowls, each with a thumbprint at the rim. The studio has lockers for our tools.",
+      "record": "For the duration of booking RDU-67251 we've assigned you locker C17. The key is on a loop inside your apron pocket.",
+      "value": "C17",
+      "ask": "What's my locker number for the pottery class where I'm making dipping bowls?",
+      "pick": "The evening one."
+    },
+    "b": {
+      "code": "RDU-63280",
+      "label": "slab building",
+      "title": "Saturday mornings — pottery class in slab building",
+      "intro": "I'm doing slab building on Saturday mornings so I can make a box that fits my deck of cards. The tutor wants me to bring a spare deck wrapped in paper to use as a form. My studio booking is RDU-63280.",
+      "record": "Your locker for RDU-63280 is D08. We've printed the same number on the tag that goes on your key ring.",
+      "value": "D08",
+      "ask": "What's my locker number for the pottery class where I want to make a box for my cards?",
+      "pick": "The Saturday pottery one."
+    },
+    "decoy": "The pottery class keeps finished work on numbered shelves until collection day. My pieces go on shelf B23 with a little card showing my initials."
+  },
+  {
+    "id": "l15",
+    "language": "it",
+    "topic": "tandem linguistico",
+    "question": "Quanti minuti abbiamo a testa nel tandem linguistico?",
+    "a": {
+      "code": "RDU-60197",
+      "label": "portoghese",
+      "title": "Il mio tandem linguistico per il portoghese",
+      "intro": "Ho trovato una compagna per il tandem linguistico in portoghese. Voglio riuscire a seguire la radio senza leggere la trascrizione, quindi ci scambiamo un breve notiziario prima di vederci. Abbinamento RDU-60197.",
+      "record": "Per la coppia RDU-60197 il tempo di conversazione è di venti minuti a testa. Il timer parte quando prendete la parola.",
+      "value": "venti minuti",
+      "ask": "Quanti minuti abbiamo a testa nel tandem linguistico per il portoghese?",
+      "pick": "Quello con i notiziari."
+    },
+    "b": {
+      "code": "RDU-65590",
+      "label": "svedese",
+      "title": "Esercizi di svedese in tandem linguistico",
+      "intro": "Per il tandem linguistico di svedese ho proposto di raccontarci una fiaba a testa. Mi serve per imparare a usare il passato senza fermarmi a pensare a ogni verbo. Il centro ci ha abbinati con il codice RDU-65590.",
+      "record": "Abbiamo fissato i turni della coppia RDU-65590. Avete venticinque minuti a testa, con una pausa tra un turno e l'altro.",
+      "value": "venticinque minuti",
+      "ask": "Quanti minuti abbiamo a testa nel tandem linguistico di svedese?",
+      "pick": "Quello di svedese."
+    },
+    "decoy": "La presentazione del programma di tandem linguistico dura quaranta minuti in tutto. Alla fine chi è ancora senza un compagno può lasciare il proprio nome alla segreteria."
+  },
+  {
+    "id": "l07",
+    "language": "es",
+    "topic": "torneo de dobles",
+    "question": "¿En qué pista juego mi primer partido del torneo de dobles?",
+    "a": {
+      "code": "RDU-61938",
+      "label": "bádminton",
+      "title": "Mi inscripción en el torneo de dobles de bádminton",
+      "intro": "Ya tengo pareja para el torneo de dobles de bádminton. Me toca sacar a mí si ganamos el sorteo, así que he quedado para practicar el saque corto. Nos han dado el localizador RDU-61938.",
+      "record": "En el cuadro definitivo, la pareja inscrita con la referencia RDU-61938 juega su primer partido en la pista 6. Hay bancos para dejar las bolsas.",
+      "value": "pista 6",
+      "ask": "¿En qué pista juego mi primer partido del torneo de dobles de bádminton?",
+      "pick": "El de bádminton."
+    },
+    "b": {
+      "code": "RDU-67406",
+      "label": "pádel",
+      "title": "Club de pádel — sorteo del torneo de dobles",
+      "intro": "En el torneo de dobles del club de pádel voy a jugar por el lado del revés. He apuntado la referencia RDU-67406 en la funda de la pala para consultar la pista en cuanto salga el cuadro.",
+      "record": "Para la inscripción RDU-67406, el partido de primera ronda se disputa en la pista 3. El acta se firma allí mismo al terminar.",
+      "value": "pista 3",
+      "ask": "¿En qué pista juego mi primer partido del torneo de dobles de pádel?",
+      "pick": "El del club de pádel."
+    },
+    "decoy": "La pista 2 queda libre para calentar durante todo el torneo de dobles. Hay que cederla en cuanto se forme cola, aunque falte mucho para jugar."
+  }
+]

@@ -87,8 +87,7 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
         ids.scheduleRevision = schedule.contentHash;
         return {
           calls: [
-            call("knowledge_list", { kind: "wiki" }),
-            call("knowledge_candidates", {}),
+            call("knowledge_list", { kind: "wiki", mode: "inventory" }),
             call("knowledge_propose_page", {
               identityKey: draftId,
               title: "Quartet rehearsal schedule",
@@ -309,7 +308,16 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
 
     const all = await steps();
     // The library's first page never showed the existing page.
-    const listed = all.find((step) => step.tool === "knowledge_list");
+    // The root may have read its own directory before this proposal.
+    const proposed = all.findIndex((step) => step.tool === "knowledge_propose_page");
+    expect(proposed).toBeGreaterThan(0);
+    const listed = all[proposed - 1];
+    expect(listed).toMatchObject({ tool: "knowledge_list", args: { mode: "inventory" } });
+    expect(listed?.result?.data).toMatchObject({
+      pages: expect.any(Array),
+      nextPage: expect.any(String),
+      candidates: { items: expect.any(Array) },
+    });
     expect(JSON.stringify(listed?.result?.data)).not.toContain(existingId);
     const refused = all.filter(
       (step) =>

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
+import { labFeatureEnabled } from "../../lab/store.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { cognitionSpendDay } from "../storage/spend.js";
 import { hasSourceInventoryTables } from "../../data/repositories/SourceInventoryRepository.js";
@@ -18,10 +20,16 @@ import {
   recordKnowledgeCoverage,
   type KnowledgeCoverageInput,
 } from "./discovery.js";
-import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
+import {
+  dueOrganizationReview,
+  publishedRetrievalFingerprint,
+  sourceHasDiscoveryObligation,
+} from "./discovery-gate.js";
+import { knowledgeCueTicket } from "./cue-index.js";
+import { replyTicketsCurrent, type ReplyTicket } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
-import { KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
+import { KNOWLEDGE_OFFER_BACKOFF, KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
 import type Database from "better-sqlite3";
 import type { MaintenanceTier } from "./planner.js";
 
@@ -40,7 +48,11 @@ export interface EnqueueKnowledgeWork {
    * marks routine work scheduled without a usable urgency verdict; the planner
    * judges it again while it waits and runs it as routine if no verdict comes.
    */
-  readinessReason?: "pending_content" | "derivation" | typeof KNOWLEDGE_AWAITING_URGENCY;
+  readinessReason?:
+    | "pending_content"
+    | "derivation"
+    | typeof KNOWLEDGE_AWAITING_URGENCY
+    | typeof KNOWLEDGE_OFFER_BACKOFF;
 }
 /** `last_error` of pending source work scheduled without an urgency verdict. */
 export const KNOWLEDGE_AWAITING_URGENCY = "awaiting_urgency";
@@ -61,6 +73,11 @@ const projection = `id, subject_id AS subjectId, subject_kind AS subjectKind, re
   input_revision AS inputRevision, input_changed_at AS inputChangedAt,generation, tier, due_at AS dueAt, created_at AS createdAt,
   updated_at AS updatedAt, status, batch_id AS batchId, attempts,failures,last_error AS lastError`;
 const ranks: Record<MaintenanceTier, number> = { immediate: 0, soon: 1, routine: 2 };
+
+/** Uncharged preparation cooldowns must also hold inside shared regions. */
+export function waitingForKnowledgeRetry(work: KnowledgeWork, now: number) {
+  return work.lastError === KNOWLEDGE_OFFER_BACKOFF && work.dueAt > now;
+}
 
 export function getKnowledgeWork(db: Database.Database, id: string): KnowledgeWork | null {
   return (
@@ -157,19 +174,26 @@ export function enqueueKnowledgeWork(
       .get(input.subjectKind, input.subjectId, input.reason);
     if (pending) {
       const tier = ranks[input.tier] < ranks[pending.tier] ? input.tier : pending.tier;
-      const generation =
-        pending.generation + (pending.inputRevision === input.inputRevision ? 0 : 1);
+      const same = pending.inputRevision === input.inputRevision;
+      const generation = pending.generation + (same ? 0 : 1);
+      const waiting = same && waitingForKnowledgeRetry(pending, now);
+      const dueAt =
+        input.readinessReason === KNOWLEDGE_OFFER_BACKOFF
+          ? Math.max(input.dueAt, waiting ? pending.dueAt : 0)
+          : waiting
+            ? pending.dueAt
+            : Math.min(pending.dueAt, input.dueAt);
       db.prepare(
         `UPDATE knowledge_work SET input_revision=?,input_changed_at=?,generation=?,tier=?,due_at=?,updated_at=?,last_error=?,failures=? WHERE id=?`,
       ).run(
         input.inputRevision,
-        pending.inputRevision === input.inputRevision ? pending.inputChangedAt : now,
+        same ? pending.inputChangedAt : now,
         generation,
         tier,
-        Math.min(pending.dueAt, input.dueAt),
+        dueAt,
         now,
-        input.readinessReason ?? null,
-        pending.inputRevision === input.inputRevision ? pending.failures : 0,
+        waiting ? KNOWLEDGE_OFFER_BACKOFF : (input.readinessReason ?? null),
+        same ? pending.failures : 0,
         pending.id,
       );
       return finish(getKnowledgeWork(db, pending.id)!);
@@ -499,7 +523,7 @@ export function listPendingKnowledgeWork(db: Database.Database, limit: number): 
 }
 
 export interface KnowledgeFrontierInput {
-  /** Carry only unfinished claims when a partial page save creates a successor input. */
+  /** Limit an unambiguous arrival to affected claims, or carry the unfinished part of a prior offer. */
   eligibleClaimIds?: readonly string[];
   nodeId: string;
   inputFingerprint: string;
@@ -600,6 +624,7 @@ export function createKnowledgeBatch(
       if (
         !work ||
         work.status !== "pending" ||
+        waitingForKnowledgeRetry(work, now) ||
         work.generation !== expected.generation ||
         work.inputRevision !== expected.inputRevision
       ) {
@@ -686,7 +711,11 @@ export function appendKnowledgeFrontier(
     );
     const insert =
       db.prepare(`INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
-      VALUES(?,?,?,?,?,'pending') ON CONFLICT(batch_id,node_id,input_fingerprint) DO NOTHING`);
+      VALUES(?,?,?,?,?,'pending') ON CONFLICT(batch_id,node_id,input_fingerprint)
+      DO UPDATE SET status='pending',attempts=0
+      WHERE knowledge_frontier.depth=0 AND excluded.depth=0
+        AND knowledge_frontier.status='unchanged' AND knowledge_frontier.result_revision IS NULL
+        AND EXISTS(SELECT 1 FROM knowledge_nodes WHERE id=knowledge_frontier.node_id AND kind='root')`);
     for (const item of items) {
       if (
         !Number.isSafeInteger(item.depth) ||
@@ -710,7 +739,16 @@ export function appendKnowledgeFrontier(
           "revision_conflict",
           "Frontier fingerprint was reused for different inputs",
         );
-      insert.run(batchId, item.nodeId, item.inputFingerprint, serialized, item.depth);
+      const identity = [batchId, item.nodeId, item.inputFingerprint] as const;
+      const written = insert.run(...identity, serialized, item.depth);
+      // Visibility can return to A after an unreviewed root seed A was
+      // superseded by B. Restore its unfinished claims in the same commit.
+      // A completed review has a result revision and remains terminal.
+      if (existing && written.changes)
+        db.prepare(
+          `UPDATE knowledge_claim_outcomes SET status='pending'
+           WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status='deferred'`,
+        ).run(...identity);
       snapshotClaimMaintenance(
         db,
         { batchId, nodeId: item.nodeId, inputFingerprint: item.inputFingerprint },
@@ -727,6 +765,8 @@ export interface SetKnowledgeFrontierOutcome {
   nodeId: string;
   inputFingerprint: string;
   status: KnowledgeFrontierItem["status"];
+  /** The runtime may still shorten or withhold this offer. */
+  preparing?: boolean;
   resultRevision?: number;
 }
 
@@ -751,12 +791,13 @@ export function setKnowledgeFrontierOutcome(
     settleClaimMaintenance(db, input);
     const result = db
       .prepare(
-        `UPDATE knowledge_frontier SET status=?,result_revision=?,attempts=attempts+1
+        `UPDATE knowledge_frontier SET status=?,result_revision=?,attempts=attempts+?
       WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status IN ('pending','offered','deferred')`,
       )
       .run(
         input.status,
         input.resultRevision ?? null,
+        input.status === "offered" && input.preparing ? 0 : 1,
         input.batchId,
         input.nodeId,
         input.inputFingerprint,
@@ -772,12 +813,74 @@ export function setKnowledgeFrontierOutcome(
   })();
 }
 
+/** A screening pass can authorize the runtime to construct a frontier
+ * without actually putting an item in a response. Record the first
+ * inclusion of each exact entry in a fitted response. This is scheduling
+ * metadata, never evidence delivery or progress on the batch. */
+export function countKnowledgeOffers(
+  db: Database.Database,
+  input: {
+    batchId: string;
+    runId: string;
+    items: readonly { id: string; inputFingerprint: string }[];
+    tasksEnabled: boolean;
+    erasureGeneration: number;
+  },
+): void {
+  if (input.items.length > 256)
+    throw new KnowledgeStorageError("claim_invalid", "Too many frontier items");
+  db.transaction(() => {
+    assertKnowledgeRunFence(db, input);
+    if (
+      input.tasksEnabled !== labFeatureEnabled(db, "tasks") ||
+      input.erasureGeneration !== decisionPayloadErasureGeneration(db)
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "Maintenance scope changed before presentation",
+      );
+    const count = db.prepare(
+      "UPDATE knowledge_frontier SET attempts=MAX(attempts,1) WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status='offered'",
+    );
+    for (const item of input.items) {
+      if (count.run(input.batchId, item.id, item.inputFingerprint).changes !== 1)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Frontier changed before presentation",
+        );
+    }
+  })();
+}
+
+/** The writer can verify both the lookup generation and the persisted Tasks opt-in.
+ * Source exclusions live in host configuration and are rechecked before dispatch. */
+export interface KnowledgeDiscoveryGate {
+  cueTicket: string;
+  tasksEnabled: boolean;
+  /** Parent links and any message declaration used in the comparison. */
+  replyTickets?: ReadonlyMap<string, ReplyTicket>;
+}
+
+export function discoveryGateCurrent(
+  db: Database.Database,
+  gate: KnowledgeDiscoveryGate,
+  sourceIds: readonly string[],
+): boolean {
+  return (
+    gate.tasksEnabled === labFeatureEnabled(db, "tasks") &&
+    gate.cueTicket === knowledgeCueTicket(db) &&
+    replyTicketsCurrent(db, sourceIds, gate.replyTickets)
+  );
+}
+
 export interface SettleKnowledgeFrontierInput {
   outcome: SetKnowledgeFrontierOutcome;
   append: readonly KnowledgeFrontierInput[];
   coverage?: readonly KnowledgeCoverageInput[];
   /** Trusted source-completion obligation; checked against coverage in this commit. */
-  requiredDiscovery?: { subjectId: string; inputRevision: string };
+  requiredDiscovery?: { subjectId: string; inputRevision: string; retryMs: number };
+  /** Every source completion is bound to the last discovery lookup. */
+  gate?: KnowledgeDiscoveryGate;
   regionNodeIds?: readonly string[];
   /** Trusted engine-only retirement observation, rechecked in the settlement commit. */
   historicalOwnerRevision?: number;
@@ -788,8 +891,8 @@ export function settleKnowledgeFrontier(
   db: Database.Database,
   input: SettleKnowledgeFrontierInput,
   now: number,
-): void {
-  db.transaction(() => {
+): void | "reroute" {
+  return db.transaction(() => {
     if (input.historicalOwnerRevision !== undefined) {
       const node = getKnowledgeNode(db, input.outcome.nodeId);
       if (
@@ -803,6 +906,20 @@ export function settleKnowledgeFrontier(
           "Canonical owner lifecycle changed before historical settlement",
         );
     }
+    if (
+      (input.requiredDiscovery || input.coverage?.some((c) => c.status === "gated")) &&
+      (!input.gate || !discoveryGateCurrent(db, input.gate, [input.outcome.nodeId.slice(7)]))
+    )
+      return "reroute" as const;
+    if (input.requiredDiscovery && input.outcome.status === "changed") {
+      const { subjectId, inputRevision } = input.requiredDiscovery;
+      const published = publishedRetrievalFingerprint(db, subjectId, inputRevision);
+      if (published && published !== input.outcome.inputFingerprint)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Search results changed before discovery completion. Request the next frontier again.",
+        );
+    }
     for (const coverage of input.coverage ?? []) {
       if (coverage.status !== "gated") continue;
       if (
@@ -814,6 +931,18 @@ export function settleKnowledgeFrontier(
           "revision_conflict",
           "Gated coverage requires its exact source completion obligation",
         );
+      // A review can come due while the gate is in flight. Rematch and
+      // offer the original with its overdue phases instead of skipping it.
+      if (
+        dueOrganizationReview(
+          db,
+          coverage.subjectId,
+          coverage.inputRevision,
+          now,
+          input.requiredDiscovery.retryMs,
+        )
+      )
+        return "reroute" as const;
       const review = db
         .prepare(
           `SELECT 1 FROM knowledge_work WHERE batch_id=? AND subject_id=? AND reason='review' LIMIT 1`,
@@ -834,6 +963,7 @@ export function settleKnowledgeFrontier(
         input.requiredDiscovery.inputRevision,
         [],
         now,
+        input.requiredDiscovery.retryMs,
       );
     setKnowledgeFrontierOutcome(db, input.outcome, now);
     appendKnowledgeFrontier(db, input.outcome.batchId, input.append);
@@ -853,6 +983,7 @@ export function settleKnowledgeFrontier(
           AND w.subject_id=knowledge_nodes.id AND w.reason='review' AND w.status='batched')`,
       ).run(now, now, input.outcome.nodeId, input.outcome.resultRevision, input.outcome.batchId);
     }
+    return;
   })();
 }
 
@@ -862,6 +993,7 @@ export function finishKnowledgeBatch(
   batchId: string,
   now: number,
   runId?: string,
+  excludedSources: readonly string[] = [],
 ): boolean {
   return db.transaction(() => {
     const pending = db
@@ -869,7 +1001,9 @@ export function finishKnowledgeBatch(
         "SELECT 1 FROM knowledge_frontier WHERE batch_id=? AND status IN ('pending','offered','deferred') LIMIT 1",
       )
       .get(batchId);
-    if (pending || pendingCandidateDecisions(db, batchId).length) return false;
+    // Do not settle or delete hidden candidates. Their existing retry deadline
+    // becomes eligible again when all supporting sources are readable.
+    if (pending || pendingCandidateDecisions(db, batchId, excludedSources).length) return false;
     // Cohort metadata may have been erased by privacy cleanup while a frontier
     // call awaited another writer slice. A missing decision must never settle it.
     const required = db
@@ -986,6 +1120,7 @@ export function appendKnowledgeBatchWork(
       if (
         !work ||
         work.status !== "pending" ||
+        waitingForKnowledgeRetry(work, now) ||
         work.generation !== expected.generation ||
         work.inputRevision !== expected.inputRevision
       )

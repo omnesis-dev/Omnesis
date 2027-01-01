@@ -16,6 +16,7 @@
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { pendingMaintenanceClaimIds, type ClaimMaintenanceIdentity } from "./claim-maintenance.js";
 import { parseClaimReference } from "./references.js";
+import { assertRouteReviewComplete } from "./route-pages.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
 import { resolveKnowledgeReference } from "./storage-validation.js";
 import { KnowledgeStorageError } from "./types.js";
@@ -76,6 +77,7 @@ export function exemptUnreadableClaims(
 ): string[] {
   return db.transaction(() => {
     assertKnowledgeRunFence(db, { batchId: input.batchId, runId: input.runId });
+    assertRouteReviewComplete(db, input.nodeId);
     const ids = unreadablePendingClaimIds(db, input, input.excluded);
     const settle = db.prepare(
       "UPDATE knowledge_claim_outcomes SET status='skipped' WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND claim_id=? AND status='pending'",

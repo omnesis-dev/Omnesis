@@ -24,8 +24,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { conversationEvidenceProjection } from "./evidence-projection.js";
 import { createLogger } from "@omnesis/core";
+import { conversationEvidenceProjection } from "./evidence-projection.js";
 
 import { buildDocumentInput, renderedCitationsToInputs } from "./upsert.js";
 import { renderConversation } from "./render.js";
@@ -100,10 +100,10 @@ export async function runConversationBackfill(deps: BackfillDeps): Promise<Backf
         skipped++;
         continue;
       }
-      const doc = buildDocumentInput(record);
+      if (name !== `${record.id}.json`) delete record.lastOwnerTurn;
       const rendered = renderConversation(record);
       await deps.writeGate.upsertConversationDocument(
-        doc,
+        buildDocumentInput(record, rendered),
         conversationEvidenceProjection(rendered),
         renderedCitationsToInputs(rendered.citations),
       );

@@ -6,6 +6,8 @@
  * against quotes and wording against the accepted intent. A failed wording
  * check can leave the task alone without adding another approval request.
  */
+
+import { hostTimeZone } from "@omnesis/core";
 import type { TaskChecks, TaskRef } from "./task-checks.js";
 import type {
   OpenLoopRow,
@@ -123,11 +125,32 @@ export function planTaskAutoApply(input: {
     if (authored.has("deadline")) return no("the user set this deadline");
     if (typeof fact !== "string") return no(fact.why);
     if (evidence?.basis !== "explicit") return no("the deadline rests on an inference");
-    const deadline =
-      fields.deadline === null
-        ? "no deadline"
-        : "this deadline: " + JSON.stringify(fields.deadline);
-    claims.push(`${withStop(fact)} The task “${loop.title}” has ${deadline}.`);
+    const title =
+      fields.title && fields.title !== loop.title
+        ? `${JSON.stringify(loop.title)} (retitled ${JSON.stringify(fields.title)})`
+        : JSON.stringify(loop.title);
+    if (fields.deadline === null) {
+      claims.push(`${withStop(fact)} The task ${title} has no deadline.`);
+    } else {
+      // The verifier must prove the actual mutation. An opaque or approximate
+      // deadline can still be proposed, but has no safe automatic interpretation.
+      const deadline = fields.deadline;
+      if (
+        typeof deadline !== "object" ||
+        !("date" in deadline) ||
+        !("type" in deadline) ||
+        Object.keys(deadline).some((k) => k !== "date" && k !== "type") ||
+        (deadline.type !== "by" && deadline.type !== "on_day") ||
+        typeof deadline.date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(deadline.date) ||
+        !Number.isFinite(Date.parse(deadline.date)) ||
+        new Date(deadline.date).toISOString().slice(0, 10) !== deadline.date
+      )
+        return no("the deadline needs a precise calendar day and a known deadline type");
+      claims.push(
+        `${withStop(fact)} The task ${title} is due ${deadline.type === "by" ? "by" : "on"} ${deadline.date} (local calendar day in ${hostTimeZone()}).`,
+      );
+    }
     change.deadline = fields.deadline;
   }
   if (Object.keys(change).length === 0) return no("nothing to change");

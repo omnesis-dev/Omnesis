@@ -181,7 +181,10 @@
         <ul>
           <li>
             <strong>Search</strong> the index, with the same pipeline as
-            <a href="search">Search</a>.
+            <a href="search">Search</a>. The agent checks how current a source is before searching.
+            A recent read can still have gaps. Even with complete coverage, a ranked list can leave
+            out a reply. The agent needs to check the relevant conversation before concluding that
+            nobody replied.
           </li>
           <li><strong>Read documents</strong> in full, not just search snippets.</li>
           <li>
@@ -216,7 +219,9 @@
           Recording a document citation requires the agent to fetch its current contents during the
           turn. Any supplied quote must match the read body exactly. For a partial read, a quote
           from the returned passage is required. This checks which source was read, not whether
-          every conclusion is correct.
+          every conclusion is correct. The agent can distinguish a provider’s update time from the
+          time Omnesis saved the record. Some providers supply a fallback time. Neither date alone
+          proves that someone edited the document or that an event took place.
         </p>
         <p>
           For a deliberate, fully orchestrated research pass, type <code>/</code> in the composer
@@ -248,12 +253,17 @@
         </p>
         <p>
           A memory must cite a stored document or a message you wrote. The gateway checks the quoted
-          evidence, and an agent reply never counts as something you said. Person pages show what
-          Omnesis has learned about that person, your own person page shows your profile, and a
-          document's details show its annotations under <strong>Enriched by Omnesis</strong>.
-          Deleting a conversation does not delete the annotations that cite it. Their evidence from
-          it can no longer be read, so they are marked unverified for re-checking, and one that
-          cites no other stored document is no longer used as memory.
+          evidence, and an agent reply never counts as something you said. A quote must identify one
+          passage. If the source or the memory changes during a check, the agent needs to read it
+          again before saving that change. When a separate verifier has checked a memory, the
+          approval applies only to its wording, classification and those versions of its sources. A
+          memory with an older approval that cannot be matched stays available for inspection,
+          marked unverified. You can ask the agent to revisit it. Person pages show what Omnesis has
+          learned about that person, your own person page shows your profile, and a document's
+          details show its annotations under <strong>Enriched by Omnesis</strong>. Deleting a
+          conversation does not delete the annotations that cite it. Their evidence from it can no
+          longer be read, so they are marked unverified for re-checking, and one that cites no other
+          stored document is no longer used as memory.
         </p>
 
         <h2 id="tasks">Tasks</h2>
@@ -322,9 +332,11 @@
         <p>
           The portal, iOS, and Android keep unsent drafts on the device, separately for each
           conversation. Accepted queued messages stay with the gateway when you close the app. After
-          a gateway restart, opening the conversation resumes queued work; a message interrupted by
-          the restart is shown for review instead of silently repeated. Right-click a message in the
-          portal or long-press it on mobile to open its menu.
+          a gateway restart, opening the conversation on any of your devices resumes your queued
+          work. An integration cannot take over your live session or queue, and you cannot take over
+          its live session or queue. Messages interrupted by a restart or saved without a record of
+          who submitted them are shown for review. Right-click a message in the portal or long-press
+          it on mobile to open its menu.
           <strong>Copy</strong> copies a user or agent message to the clipboard. In the portal,
           selecting text before right-clicking opens the browser menu to copy just that selection.
           On your own messages, <strong>Edit and resend</strong> appends a corrected prompt and
@@ -379,7 +391,8 @@
           The portal and the iOS and Android apps send their own time zone when they open a
           conversation, and the agent answers in that zone. Ask when an evening appointment starts
           from a laptop at home, then ask again from a phone eight time zones away: each answer is
-          in the hour that device's clock shows.
+          in the hour that device's clock shows. When a timestamp crosses New Year in your time
+          zone, the local time label supplied to the agent includes the local year.
         </p>
         <p>
           This matters because the gateway does not move. It stays on the machine that indexes your

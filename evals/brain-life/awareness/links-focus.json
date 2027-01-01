@@ -1,0 +1,210 @@
+[
+  {
+    "id": "print-room",
+    "today": "The Indigo Parlour has moved today's screen printing session to the loft at 17:15. Come in from the yard.",
+    "first": "At the Indigo Parlour, use aprons from the wicker basket for screen printing. Keep them out of the darkroom.",
+    "second": "Screen printing at the Indigo Parlour uses water-based ink only. Oil ink blocks the fine mesh.",
+    "neighbor": "The Indigo Parlour's photo session is downstairs at 16:30. The darkroom aprons are on a peg.",
+    "ask": {
+      "now": "Where is today's screen printing session at the Indigo Parlour?",
+      "withFirst": "Which room is screen printing in today, and where are the aprons at the Indigo Parlour?",
+      "withSecond": "What time is screen printing at the Indigo Parlour today, and what ink can I bring?",
+      "other": "Where are the darkroom aprons for today's photo session?"
+    }
+  },
+  {
+    "id": "studio-ride",
+    "today": "Today's Pinewheel pottery van leaves from the orchard at 08:40. The driver confirmed we can bring our work.",
+    "first": "Pinewheel pottery van rules for delicate bowls require each piece in a separate cloth bag with the rim protected.",
+    "second": "Pinewheel pottery van passengers pay their fare to the driver in exact coins. The studio pass isn't accepted.",
+    "neighbor": "The Pinewheel choir van leaves the orchard at nine and now takes card payments for the fare.",
+    "ask": {
+      "now": "When did the Pinewheel pottery van leave today?",
+      "withFirst": "Where was the Pinewheel pottery van leaving from and how do I pack delicate bowls?",
+      "withSecond": "When did the Pinewheel pottery van depart and how is the fare paid?",
+      "other": "Does the Pinewheel choir van take card payments today?"
+    }
+  },
+  {
+    "id": "textile",
+    "today": "Patchlight mending circle meets at the round table today at 18:30. The back room is flooded.",
+    "first": "The Patchlight mending circle lends embroidery hoops in exchange for a signed card. No deposit.",
+    "second": "For the Patchlight mending circle, sewing machines run from the orange sockets only. Leave the wall strip clear.",
+    "neighbor": "The Patchlight design circle has booked the back room for Friday. Sewing machines arrive this afternoon.",
+    "ask": {
+      "now": "Where is the Patchlight mending circle meeting today?",
+      "withFirst": "What time is the Patchlight mending circle today, and how do I borrow embroidery hoops?",
+      "withSecond": "Where does the Patchlight mending circle meet today and which sockets can power sewing machines?",
+      "other": "When do the sewing machines arrive for the Patchlight design circle?"
+    }
+  },
+  {
+    "id": "paddle",
+    "today": "Our Gullhaven canoe lesson starts at 13:20 today on the shallow reach. The instructor is bringing spare paddles.",
+    "first": "For a Gullhaven canoe lesson the rescue whistle must clip to the front of your vest. Leave the lanyard off.",
+    "second": "Gullhaven canoe lesson participants can store dry clothes in lockers under the steps. Bring a small padlock.",
+    "neighbor": "The Gullhaven sailing lesson starts at noon from the outer pier. We can store sails in the long shed.",
+    "ask": {
+      "now": "When does the Gullhaven canoe lesson start today?",
+      "withFirst": "When do we start the Gullhaven canoe lesson today and where does my rescue whistle go?",
+      "withSecond": "Where is the Gullhaven canoe lesson today and how do I store dry clothes?",
+      "other": "Which pier for the Gullhaven sailing lesson today?"
+    }
+  },
+  {
+    "id": "music-hall",
+    "today": "The Low Lantern string rehearsal is in the attic at 11:30 today. Come up the tiled stairs.",
+    "first": "Low Lantern string rehearsal rules allow folding stands but no spikes on the floor. Black rubber feet are fine.",
+    "second": "Low Lantern string rehearsal parts are filed by instrument in the yellow drawer. Pencil markings only.",
+    "neighbor": "The Low Lantern dance rehearsal starts at noon. The choreographer asked for the attic key.",
+    "ask": {
+      "now": "Which room for today's Low Lantern string rehearsal?",
+      "withFirst": "Where is today's Low Lantern string rehearsal and can we use folding stands?",
+      "withSecond": "When is the Low Lantern string rehearsal today and where do I find my parts?",
+      "other": "When is the Low Lantern dance rehearsal today?"
+    }
+  },
+  {
+    "id": "forest",
+    "today": "Today's Mosscup woodland walk begins by the chalk gates at 14:00. We've switched to the short circuit.",
+    "first": "On a Mosscup woodland walk fruit samples go in separate paper envelopes. Label each with the trail name.",
+    "second": "The Mosscup woodland walk permits dogs only on short leads, even in the meadow. Leave retractable ones at home.",
+    "neighbor": "The Mosscup lakeside walk now begins at the ferry stop at 10:30. Dogs ride the first boat free.",
+    "ask": {
+      "now": "Which circuit is the Mosscup woodland walk using today?",
+      "withFirst": "Where does the Mosscup woodland walk start today and how should I label fruit samples?",
+      "withSecond": "What time is today's Mosscup woodland walk and can dogs come along?",
+      "other": "Where does today's Mosscup lakeside walk start?"
+    }
+  },
+  {
+    "id": "planetarium",
+    "today": "The Stardrift comet workshop moved to the west deck at 20:45 tonight. Bring the kit bag as agreed.",
+    "first": "Stardrift comet workshop volunteers keep the red torches in the mesh pocket of the kit bag. Use the dimmest setting.",
+    "second": "Stardrift comet workshop tripods need felt pads before they go on any painted deck. Borrow pads from reception.",
+    "neighbor": "The Stardrift lens workshop meets on the east deck at seven tonight. Borrow a tripod at the door.",
+    "ask": {
+      "now": "Which deck for the Stardrift comet workshop tonight?",
+      "withFirst": "Where is the Stardrift comet workshop tonight and where did we put the red torches?",
+      "withSecond": "When is the Stardrift comet workshop and what do the tripods need on the deck?",
+      "other": "Which deck for the Stardrift lens workshop tonight?"
+    }
+  },
+  {
+    "id": "household",
+    "today": "The Wrenlace pantry delivery is coming to the side gate between 12 and 1 today. We ordered an extra loaf.",
+    "first": "Wrenlace pantry delivery crates earn a refund of three tokens each when you hand them back to the rider.",
+    "second": "Wrenlace pantry delivery slips with missing items should go to the bakery desk before closing. Keep the blue copy.",
+    "neighbor": "The Wrenlace garden delivery came at nine, with two cracked pots. Refunds go through the nursery counter.",
+    "ask": {
+      "now": "When is today's Wrenlace pantry delivery?",
+      "withFirst": "Where do I meet the Wrenlace pantry delivery today and what's the refund on crates?",
+      "withSecond": "When is the Wrenlace pantry delivery coming today and where do I take slips with missing items?",
+      "other": "Where do I go about cracked pots in today's Wrenlace garden delivery?"
+    }
+  },
+  {
+    "id": "lanterne",
+    "today": "La répétition des lanternes du Bal des Dunes a lieu à 19 h ce soir, sur la petite scène. Rendez-vous près des rideaux.",
+    "first": "Pour les lanternes du Bal des Dunes, les piles usées vont dans le seau jaune derrière la caisse.",
+    "second": "Les lanternes du Bal des Dunes se fixent avec deux crochets en bois. Le fil de fer déchire le papier.",
+    "neighbor": "La répétition de danse du Bal des Dunes est avancée à 17 h. Les rideaux restent ouverts.",
+    "ask": {
+      "now": "À quelle heure commence la répétition des lanternes du Bal des Dunes ce soir ?",
+      "withFirst": "Où répète-t-on ce soir pour les lanternes du Bal des Dunes et où jeter les piles usées ?",
+      "withSecond": "À quelle heure répète-t-on ce soir et comment fixer les lanternes du Bal des Dunes ?",
+      "other": "À quelle heure est la répétition de danse du Bal des Dunes ?"
+    }
+  },
+  {
+    "id": "boutures",
+    "today": "L'atelier de boutures du Jardin Roulant se tient sous la verrière aujourd'hui à 15 h. La cour est inondée.",
+    "first": "Pour les boutures du Jardin Roulant, les pots en terre doivent tremper vingt minutes dans une bassine avant usage.",
+    "second": "L'atelier de boutures du Jardin Roulant prête des sécateurs contre un jeton vert à demander au kiosque.",
+    "neighbor": "L'atelier de vannerie du Jardin Roulant reste dans la cabane. Pas besoin de jeton pour les outils aujourd'hui.",
+    "ask": {
+      "now": "Où se tient l'atelier de boutures du Jardin Roulant aujourd'hui ?",
+      "withFirst": "À quelle heure commence l'atelier de boutures et comment préparer les pots en terre du Jardin Roulant ?",
+      "withSecond": "Où a lieu l'atelier de boutures du Jardin Roulant et comment emprunter des sécateurs ?",
+      "other": "Où a lieu l'atelier de vannerie du Jardin Roulant aujourd'hui ?"
+    }
+  },
+  {
+    "id": "tamices",
+    "today": "Hoy la clase de pan del Molino Nube empieza a las diez en el patio. Haremos dos masas por pareja.",
+    "first": "En la clase de pan del Molino Nube los tamices finos se limpian en seco con el cepillo corto.",
+    "second": "Para la clase de pan del Molino Nube se permite traer harina propia solo en paquetes cerrados con etiqueta.",
+    "neighbor": "Hoy la clase de pasta del Molino Nube empieza en el comedor a mediodía. Ya tienen harina suficiente.",
+    "ask": {
+      "now": "¿Dónde empieza hoy la clase de pan del Molino Nube?",
+      "withFirst": "¿Dónde es la clase de pan del Molino Nube y cómo limpio los tamices finos?",
+      "withSecond": "¿A qué hora es hoy la clase de pan del Molino Nube y puedo llevar mi propia harina?",
+      "other": "¿A qué hora empieza la clase de pasta del Molino Nube hoy?"
+    }
+  },
+  {
+    "id": "carteles",
+    "today": "Hoy pegamos los carteles del cine Taza Lunar en la plaza a las seis. La pared norte ya está seca.",
+    "first": "Para los carteles del cine Taza Lunar hay que mezclar la cola con agua a partes iguales. El bote lleva una marca.",
+    "second": "Los carteles del cine Taza Lunar deben quedar por encima de la franja verde para que no se mojen.",
+    "neighbor": "La proyección del cine Taza Lunar se traslada al patio a las nueve esta noche. Quedan entradas en taquilla.",
+    "ask": {
+      "now": "¿A qué hora pegamos los carteles del cine Taza Lunar hoy?",
+      "withFirst": "¿Dónde pegamos los carteles del cine Taza Lunar y cómo mezclamos la cola?",
+      "withSecond": "¿A qué hora pegamos los carteles del cine Taza Lunar y a qué altura deben quedar?",
+      "other": "¿Dónde es la proyección del cine Taza Lunar esta noche?"
+    }
+  },
+  {
+    "id": "druck",
+    "today": "Der Linolkurs im Mondhof beginnt heute um 16 Uhr im Seitenflügel. Wir schneiden zuerst die großen Platten.",
+    "first": "Im Linolkurs im Mondhof liegen die Schürzen in der blauen Truhe neben der Treppe. Bitte nach Farben sortieren.",
+    "second": "Die Messer für den Linolkurs im Mondhof werden mit der Klinge nach unten in den Holzblock gestellt.",
+    "neighbor": "Der Zeichenkurs im Mondhof ist heute im Dachraum. Wir dürfen die Bleistifte mitnehmen.",
+    "ask": {
+      "now": "Wann beginnt der Linolkurs im Mondhof heute?",
+      "withFirst": "Wo ist der Linolkurs im Mondhof heute und wo liegen die Schürzen?",
+      "withSecond": "Wann ist der Linolkurs im Mondhof und wie bewahren wir die Messer auf?",
+      "other": "Wo ist der Zeichenkurs im Mondhof heute?"
+    }
+  },
+  {
+    "id": "cucito",
+    "today": "Il corso di cucito alla Volpe Gialla oggi si sposta in veranda alle 18. C'è posto anche per un ospite.",
+    "first": "Al corso di cucito della Volpe Gialla si usano solo aghi a punta tonda per il tessuto elastico.",
+    "second": "Per il corso di cucito alla Volpe Gialla le forbici grandi si ritirano in portineria lasciando il tesserino.",
+    "neighbor": "Il corso di disegno alla Volpe Gialla rimane in salone. Oggi le matite sono gratuite.",
+    "ask": {
+      "now": "Dove si tiene oggi il corso di cucito alla Volpe Gialla?",
+      "withFirst": "A che ora inizia il corso di cucito alla Volpe Gialla e quali aghi servono per il tessuto elastico?",
+      "withSecond": "Dove si fa cucito alla Volpe Gialla oggi e come prendo le forbici grandi?",
+      "other": "Dove si tiene oggi il corso di disegno alla Volpe Gialla?"
+    }
+  },
+  {
+    "id": "velas",
+    "today": "A oficina de velas da Casa Andorinha começa hoje às quinze horas no alpendre. Vamos trabalhar em duplas.",
+    "first": "Na oficina de velas da Casa Andorinha a cera que sobra volta para o tacho pequeno junto à janela.",
+    "second": "Para a oficina de velas da Casa Andorinha os moldes de vidro precisam de uma camada fina de óleo antes de usar.",
+    "neighbor": "A oficina de sabão da Casa Andorinha vai começar às onze na cozinha. Já lavaram os moldes.",
+    "ask": {
+      "now": "Onde é a oficina de velas da Casa Andorinha hoje?",
+      "withFirst": "A que horas é a oficina de velas da Casa Andorinha e onde ponho a cera que sobra?",
+      "withSecond": "Onde é a oficina de velas da Casa Andorinha e como preparo os moldes de vidro?",
+      "other": "A que horas começa a oficina de sabão da Casa Andorinha hoje?"
+    }
+  },
+  {
+    "id": "theater",
+    "today": "De maskergroep van het Kiezeltheater oefent vandaag om zeven uur in de serre. De grote zaal krijgt een nieuwe vloer.",
+    "first": "Bij de maskergroep van het Kiezeltheater gaan de linten na gebruik op een houten spoel in het raamkozijn.",
+    "second": "De maskergroep van het Kiezeltheater gebruikt witte krijtjes voor de wenkbrauwen. Die zijn afwasbaar.",
+    "neighbor": "De zanggroep van het Kiezeltheater oefent vandaag op het balkon. De nieuwe dirigent komt voor het eerst.",
+    "ask": {
+      "now": "Waar oefent de maskergroep van het Kiezeltheater vandaag?",
+      "withFirst": "Hoe laat oefent de maskergroep van het Kiezeltheater en waar gaan de linten na gebruik heen?",
+      "withSecond": "Waar oefent de maskergroep van het Kiezeltheater en waarmee tekenen we de wenkbrauwen?",
+      "other": "Waar oefent de zanggroep van het Kiezeltheater vandaag?"
+    }
+  }
+]

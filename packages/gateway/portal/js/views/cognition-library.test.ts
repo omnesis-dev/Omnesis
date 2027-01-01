@@ -136,6 +136,87 @@ describe("compact knowledge catalogue", () => {
     expect(host.querySelector('[aria-label="Close document"]')?.getAttribute("href")).toBe("/portal/debug/brain/knowledge");
   });
 
+  it("opens a much older review result directly and restores it on Back from recent history", async () => {
+    const id = "wiki_fixture_0";
+    const endpoint = `/admin/brain/knowledge/${id}/history`;
+    window.location.pathname = `/portal/debug/brain/knowledge/${id}`;
+    api.getKnowledgeNode.mockResolvedValue({ ...entries[0], id, revision: 40, plainText: "" });
+    const history = Array.from({ length: 40 }, (_, index) => ({
+      revision: 40 - index,
+      previousRevision: 39 - index,
+      title: "Workshop plan",
+      markdown: `Room ${40 - index}`,
+      createdAt: 40 - index,
+      validity: "current",
+    }));
+    // Exercise the real API helper, including the exclusive upper bound.
+    const request = vi.fn(async (path: string) => {
+      const query = new URL(path, "https://portal.example.org").searchParams;
+      const before = Number(query.get("beforeRevision") ?? Number.MAX_SAFE_INTEGER);
+      return Response.json({ items: history.filter((row) => row.revision < before).slice(0, 31) });
+    });
+    vi.stubGlobal("fetch", request);
+    const target = "?tab=history&revision=2";
+    const open = async (search: string, count: number) => {
+      window.location.search = search;
+      await mount(id);
+      await vi.waitFor(() => expect(host.querySelectorAll(".kn-revision")).toHaveLength(count));
+    };
+    await open(target, 1);
+    expect(request.mock.calls.map(([path]) => path)).toEqual([endpoint + "?beforeRevision=3"]);
+    expect(host.querySelector(".kn-revision h4")?.textContent).toBe("Version 2");
+    expect(host.querySelector(".kn-revision")?.textContent).toContain("Changes from version 1");
+    expect(host.querySelector(".kn-revision pre")?.textContent).toContain("Room 2");
+    const latest = host.querySelector(".kn-section-intro a")?.getAttribute("href");
+    expect(latest).toBe(window.location.pathname + "?tab=history");
+    await open("?tab=history", 30);
+    expect(request.mock.calls.at(-1)?.[0]).toBe(endpoint);
+    expect(host.querySelector(".kn-revision h4")?.textContent).toBe("Version 40");
+    expect(host.querySelector(".kn-revision details")).toBeNull();
+    await open(target, 1);
+    expect(host.querySelector(".kn-revision h4")?.textContent).toBe("Version 2");
+    await act(async () => button("Overview").click());
+    expect(routing.navigate).toHaveBeenCalledWith(window.location.pathname + "?tab=overview");
+  });
+
+  it("distinguishes a missing target from a missing predecessor and ignores late history", async () => {
+    const id = "wiki_fixture_0";
+    api.getKnowledgeNode.mockResolvedValue({ ...entries[0], id, revision: 40, plainText: "" });
+    const history = {
+      revision: 5,
+      previousRevision: 4,
+      title: "Workshop plan",
+      markdown: "Saved studio description",
+      createdAt: 5,
+      validity: "current",
+    };
+    const delayed = Promise.withResolvers<Response>();
+    const request = vi.fn(async () => Response.json({ items: [history] }))
+      .mockImplementationOnce(() => delayed.promise);
+    vi.stubGlobal("fetch", request);
+    window.location.search = "?tab=history&revision=3";
+    await mount(id);
+    expect(request).toHaveBeenCalledOnce();
+    expect(host.textContent).not.toContain("This revision is unavailable");
+    window.location.search = "?tab=history&revision=6";
+    await mount(id);
+    await vi.waitFor(() => expect(host.textContent).toContain("This revision is unavailable"));
+    expect(host.querySelector(".kn-empty")?.textContent).toContain("Version 6");
+    expect(host.querySelector(".kn-revision")).toBeNull();
+    expect(host.textContent).not.toContain("Saved studio description");
+    window.location.search = "?tab=history&revision=5";
+    await mount(id);
+    await vi.waitFor(() => expect(host.textContent).toContain("no longer available for comparison"));
+    expect(host.querySelector(".kn-revision pre")?.textContent).toContain("Saved studio description");
+    await act(async () => delayed.resolve(Response.json({ items: [] })));
+    expect(host.querySelector(".kn-revision h4")?.textContent).toBe("Version 5");
+    window.location.search = "?tab=history&revision=9007199254740991";
+    await mount(id);
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(host.textContent).toContain("This revision is unavailable");
+    expect(host.querySelector(".kn-revision")).toBeNull();
+  });
+
   it("offers optional summaries", async () => {
     await mount();
     const toggle = button("Show summaries");

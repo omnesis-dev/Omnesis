@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import {
   instantSafeEnd,
+  isAnnotatableInstant,
   LOOKUP_PEOPLE_MAX_LIMIT,
   RecordPortError,
   SqlPortNotPermittedError,
@@ -32,18 +33,30 @@ import {
   parseSourceKey,
   recordReference,
 } from "@omnesis/core";
+import { topicCurrent } from "../brain/knowledge/topic-originals.js";
+import { originalSnapshot, liveOriginals } from "../brain/knowledge/related-originals.js";
+import {
+  isCognitionAuthoredDocument,
+  MAX_AUTO_READ_BYTES,
+  storedDocumentBytesSql,
+} from "../brain/cognition-authored.js";
+import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
 import { labFeatureEnabled } from "../lab/store.js";
 import { readSourceEvidenceAuthority } from "../sources/evidence-authority.js";
 import { readFreshKnowledgeProjection } from "../brain/knowledge/projection-read.js";
 import {
-  readFreshKnowledgeDocumentContext,
   knowledgePageRefForDocument,
-  readKnowledgeDocumentContext,
+  readKnowledgeDocumentViews,
   resolveKnowledgeDocumentAlias,
 } from "../brain/knowledge/document-context.js";
+import { revalidateFocusedAuthorities } from "../brain/knowledge/qualified-support.js";
 import { knowledgePageReadAuthority } from "../brain/knowledge/read-authority.js";
-import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
+import {
+  joinedKnowledgeSourceRevisionSql,
+  readKnowledgeSourceRevision,
+} from "../brain/knowledge/source-revision.js";
+import { unsuppressedOriginalSql } from "../brain/knowledge/storage-source-fence.js";
 import { STREAM_COLUMN } from "../analytics/internal.js";
 import { ScopedSqlDeniedError } from "../analytics/sandbox-tables.js";
 import { readDocConnections } from "../brain/doc-connections.js";
@@ -57,7 +70,7 @@ import { permittedSourceIds } from "../access/permitted-sources.js";
 import { documentAccessGrant } from "../access/document-inclusion.js";
 import { decideDocumentAccess } from "../access/filter-decision.js";
 import { withCaptions } from "../data/caption-view.js";
-import { readLabelledDescriptions } from "../data/document-captions.js";
+import { readCaptionVisibility, readLabelledDescriptions } from "../data/document-captions.js";
 import { matchDocumentIdPrefix } from "../data/like-prefix-seek.js";
 import {
   reconstructBoundDocumentRef,
@@ -75,7 +88,9 @@ import { parseQuery, type ParsedFilterToken } from "../search/query-parser.js";
 import { sourceFactsForSearch } from "../source-frontiers/facts.js";
 import { withActivity } from "../observability/main-activity.js";
 import { runWithPriority } from "../priority.js";
+import { humaniseSlug, pictureNote } from "./search-presentation.js";
 import { hydrateBrowserRecord } from "./record-browser-urls.js";
+import { MAX_PREVIEW_BODY_BYTES, MAX_SURVEY_HITS, surveyPassage } from "./knowledge-recall.js";
 import {
   KNOWLEDGE_READ_SOURCE_IDS,
   isKnowledgeReadDocument,
@@ -104,6 +119,7 @@ import type {
   PersonPort,
   PersonPortInput,
   PersonPortResult,
+  CitationSourceRead,
   SearchPort,
   SearchPortInput,
   SearchPortResult,
@@ -139,7 +155,134 @@ function unitNameFor(
   return syncStatus?.get(sourceId as SourceId)?.unitName;
 }
 
+// A previous answer may have mixed an automatically opened original with
+// explicitly fetched material such as a chat. Recheck ordinary reads against
+// their document visibility, without granting access to any recall path.
+function citationSourcesCurrent(
+  db: Db,
+  reads: readonly CitationSourceRead[],
+  knowledgeReads: boolean,
+) {
+  const check = () => {
+    const automatic = liveOriginals(
+      db,
+      reads.filter((row) => !row.explicitFollowUp && !row.projection).map((row) => row.documentId),
+    );
+    const ordinary = reads.some((row) => row.explicitFollowUp || row.projection)
+      ? db.prepare<[string], { source: string; revision: string }>(
+          `SELECT d.source_id source, ${joinedKnowledgeSourceRevisionSql()} revision
+       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+       WHERE d.id=? AND COALESCE(r.deleted,0)=0
+       AND NOT EXISTS (SELECT 1 FROM removed_sources WHERE id=d.source_id)
+       AND ${unsuppressedOriginalSql}`,
+        )
+      : undefined;
+    const captions = readCaptionVisibility(
+      db,
+      reads.map((row) => row.documentId),
+    );
+    // A batch may quote the same page many times. Share only the host's
+    // current digests in this transaction, never a citation's verdict.
+    const pages = new Map<string, { nodeId: string; version: string }>();
+    const proofs = new Map<string, ReadonlyMap<string, string>>();
+    return reads.every((receipt) => {
+      const { documentId, sourceId, revision, captionVisible, explicitFollowUp, projection } =
+        receipt;
+      const direct = explicitFollowUp || projection;
+      if (
+        direct &&
+        (taskDocumentHidden(db, documentId) ||
+          (!knowledgeReads && isKnowledgeReadDocument(db, documentId)))
+      )
+        return false;
+      const row = direct ? ordinary?.get(documentId) : automatic.get(documentId);
+      if (!revision || row?.source !== sourceId || row.revision !== revision) return false;
+      if (captionVisible !== undefined && captionVisible !== (captions.get(documentId) ?? false))
+        return false;
+      if (!projection) return true;
+      if (!knowledgeReads || projection.tasks !== labFeatureEnabled(db, "tasks")) return false;
+      const scope = JSON.stringify([
+        documentId,
+        projection.allowVerifiedAnswers,
+        projection.maxStoredDocumentBytes,
+      ]);
+      let current = pages.get(scope);
+      if (!current) {
+        const view = documentView(db, documentId, projection);
+        if (!view?.knowledgeContext) return false;
+        current = { nodeId: view.knowledgeContext.nodeId, version: view.version };
+        pages.set(scope, current);
+      }
+      if (current.version !== projection.version) return false;
+      const focused = projection.focusedAuthorities;
+      if (!focused?.size) return true;
+      if (!projection.allowVerifiedAnswers) return false;
+      const refs = [...focused.keys()].sort();
+      const selection = JSON.stringify([current.nodeId, refs]);
+      let live = proofs.get(selection);
+      if (!live) {
+        live = revalidateFocusedAuthorities(db, current.nodeId, refs);
+        if (!live) return false;
+        proofs.set(selection, live);
+      }
+      for (const [ref, digest] of focused) if (live.get(ref) !== digest) return false;
+      return true;
+    });
+  };
+  return db.inTransaction ? check() : db.transaction(check)();
+}
+
 // ─── SearchPort ────────────────────────────────────────────────────────────
+
+// Reuse eligible titles and metadata within this read transaction. SQLite
+// reads body sizes from record headers, so at most 384 KiB of body text
+// enters a survey. Large bodies can still contribute a current title.
+function originalPreviews(
+  db: Db,
+  hits: readonly DocRef[],
+  includeOpening?: ReadonlySet<string>,
+  terms?: ReadonlySet<string>,
+): DocRef[] | null {
+  if (hits.length > MAX_SURVEY_HITS) return null;
+  return db.transaction(() => {
+    const ids = hits.map((hit) => hit.documentId);
+    const live = liveOriginals(db, ids);
+    if (live.size !== ids.length) return null;
+    const read = db.prepare<[number, string], { body: string | null }>(
+      `SELECT CASE WHEN octet_length(content) <= ? THEN content END AS body
+         FROM documents WHERE id=?`,
+    );
+    const bounded = [];
+    for (const { documentId, snippet } of hits) {
+      if (!snippet && !includeOpening?.has(documentId)) continue;
+      const content = read.get(MAX_PREVIEW_BODY_BYTES, documentId)?.body;
+      if (content === undefined) return null;
+      if (content === null) continue;
+      const row = live.get(documentId)!;
+      bounded.push({ id: documentId, sourceId: row.source, title: row.title ?? "", content });
+    }
+    // A stale hit can still point at a superseded device description. Use
+    // the same visible text as a fetch, without including the generated caption.
+    const bodies = new Map(withCaptions(db, bounded).map(({ id, content }) => [id, content]));
+    return hits.map(({ documentId, snippet }) => {
+      const row = live.get(documentId)!;
+      return {
+        documentId,
+        sourceId: row.source,
+        sourceType: row.source.split(":", 1)[0]!,
+        documentType: typeof row.kind === "string" ? row.kind : undefined,
+        title: row.title === null ? undefined : Array.from(row.title).slice(0, 128).join(""),
+        ts: parseEpochMillis(row.created ?? undefined),
+        snippet: surveyPassage(
+          bodies.get(documentId) ?? null,
+          snippet,
+          includeOpening?.has(documentId),
+          terms,
+        ),
+      };
+    });
+  })();
+}
 
 /**
  * An authorization narrows the search to the sources its grant permits, and
@@ -164,6 +307,29 @@ export function createGatewaySearchPort(
     throw new Error("An authorized search port needs the database to resolve its sources");
   }
   return {
+    ...(db && !authorization
+      ? {
+          originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
+          ...(knowledgeReads
+            ? {
+                recallPageCurrent: (
+                  seed: string,
+                  nodeId: string,
+                  revision: number,
+                  candidate: string,
+                ) => topicCurrent(db, seed, nodeId, revision, candidate),
+              }
+            : {}),
+          originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),
+          originalsCurrent: (reads: readonly CitationSourceRead[]) =>
+            citationSourcesCurrent(db, reads, knowledgeReads),
+          originalPreviews: (
+            hits: readonly DocRef[],
+            includeOpening?: ReadonlySet<string>,
+            terms?: ReadonlySet<string>,
+          ) => originalPreviews(db, hits, includeOpening, terms),
+        }
+      : {}),
     async search(input: SearchPortInput, signal?: AbortSignal): Promise<SearchPortResult> {
       signal?.throwIfAborted();
       const t0 = Date.now();
@@ -174,18 +340,29 @@ export function createGatewaySearchPort(
       if (parsed) rejectUnsupportedRestrictedFilters(parsed.tokens);
       const requestedFilters = parsed ? mergeFilters(parsed.filters, input.filters) : input.filters;
       let permitted = authorization && db ? permittedSourceIds(db, authorization) : null;
-      if (!knowledgeReads && db && !authorization?.scopePolicies.length) {
+      const originals = input.originalsOnly === true;
+      if (originals && !db) throw Error("Original record search needs the database");
+      if (db && (originals || (!knowledgeReads && !authorization?.scopePolicies.length))) {
         // Pass the boundary before ranking so withheld mirrors cannot crowd
         // original documents out of a capped candidate set.
-        const sources = db
-          .prepare<[], { source_id: string }>("SELECT DISTINCT source_id FROM documents")
-          .all();
+        // One indexed seek per distinct source, including gateway records
+        // with no registered source. A full DISTINCT walks the whole corpus.
+        const exclude = originals ? isCognitionAuthoredDocument : isKnowledgeReadSource;
         permitted = new Set(
-          sources
-            .map((row) => row.source_id)
-            .filter((id) => !isKnowledgeReadSource(id) && (!permitted || permitted.has(id))),
+          listDocumentSourceIds(db).filter(
+            (id) => !exclude(id) && (!permitted || permitted.has(id)),
+          ),
         );
       }
+      // A sync while retrieval is in flight cannot vouch for these results.
+      const sources = db
+        ? sourceFactsForSearch(db, {
+            permitted: (id) => !permitted || permitted.has(id),
+            partial: (id) =>
+              authorization?.scopePolicies.some((policy) => policy.sourceId === id) ?? false,
+            named: requestedFilters?.sourceIds ?? parseQuery(input.query).filters.sourceIds ?? [],
+          })
+        : [];
       const currentConversationId = input.currentConversationId;
       const response = await runWithPriority(priority, () =>
         pipeline.search(
@@ -209,7 +386,7 @@ export function createGatewaySearchPort(
             // never sets this, so its behaviour is unchanged. The pipeline re-gates
             // on experimental defensively.
             cognitiveProjection:
-              !knowledgeReads || authorization?.restricted || !db
+              originals || !knowledgeReads || authorization?.restricted || !db
                 ? false
                 : labFeatureEnabled(db, "brain") && labFeatureEnabled(db, "tasks"),
           },
@@ -225,11 +402,13 @@ export function createGatewaySearchPort(
                       ...(!knowledgeReads ? { excludedSourceIds: KNOWLEDGE_READ_SOURCE_IDS } : {}),
                     }
                   : {}),
-                ...(!authorization?.restricted ? { graphContext: "unrestricted" as const } : {}),
+                ...(!originals && !authorization?.restricted
+                  ? { graphContext: "unrestricted" as const }
+                  : {}),
               }
             : undefined,
           {
-            agentContext: !authorization?.restricted,
+            agentContext: !originals && !authorization?.restricted,
             ...(signal ? { signal } : {}),
             excludeExternalDocuments: currentConversationId
               ? [
@@ -248,24 +427,28 @@ export function createGatewaySearchPort(
       // embedding, a worker's statement) finishes on its own. Never release a
       // result after the HTTP/MCP caller has gone away.
       signal?.throwIfAborted();
-      const sources = db
-        ? sourceFactsForSearch(db, {
-            permitted: (id) => !permitted || permitted.has(id),
-            partial: (id) =>
-              authorization?.scopePolicies.some((policy) => policy.sourceId === id) ?? false,
-            named: requestedFilters?.sourceIds ?? parseQuery(input.query).filters.sourceIds ?? [],
-          })
-        : [];
       // Adjacency-aware retrieval: the agent sees the refCount connectedness
       // hint, and either graph context on the leading hits or, with graph
       // context off, the auto-attached top-hit breadcrumb.
+      const live =
+        originals && db
+          ? liveOriginals(
+              db,
+              response.results.map((item) => item.documentId),
+            )
+          : undefined;
       let results: DocRef[] = response.results
         .filter(
           (item) =>
             (!permitted || permitted.has(item.sourceId)) &&
+            (!originals ||
+              (live?.get(item.documentId)?.source === item.sourceId &&
+                !isCognitionAuthoredDocument(item.sourceId, item.documentType))) &&
             (!db || !taskDocumentHidden(db, item.documentId)),
         )
-        .map((item) => searchResultToDocRef(item, syncStatus, !authorization?.restricted));
+        .map((item) =>
+          searchResultToDocRef(item, syncStatus, !originals && !authorization?.restricted),
+        );
       // Resolve after async retrieval too: ingestion may have created the
       // conversation while the search was waiting for its worker or embedder.
       // V2 resolves the same exclusion within its graph read snapshot.
@@ -281,17 +464,17 @@ export function createGatewaySearchPort(
       if (ownConversationDocId) {
         results = results.filter((r) => r.documentId !== ownConversationDocId);
       }
-      if (db) attachImageDescriptions(db, results);
+      if (db && !originals) attachImageDescriptions(db, results);
       // Breadcrumb is attached here in the AGENT search port only — never on
       // the public /search route — so portal / iOS search payloads stay lean.
       // Graph context replaces it: the facts on the leading hits cover the
       // same neighbours, and the prompt describes only one of the two.
-      if (db && !authorization?.restricted && !pipeline.agentSearchV2Enabled) {
+      if (!originals && db && !authorization?.restricted && !pipeline.agentSearchV2Enabled) {
         attachBreadcrumbs(db, results, ownConversationDocId, knowledgeReads);
       }
       // Durable memory is generally available; loop and temporal connections
       // remain experimental. Restricted callers receive no memory overlays.
-      if (db && !authorization?.restricted) {
+      if (!originals && db && !authorization?.restricted) {
         attachDocConnections(db, results, knowledgeReads);
       }
       return {
@@ -310,36 +493,6 @@ export function createGatewaySearchPort(
       };
     },
   };
-}
-
-/** Sent with results that hold a picture match: the model reads text, never the picture. */
-const IMAGE_MATCH_NOTE =
-  "An image model judged the pictures of hits with imageMatch similar to the query; it can be " +
-  "wrong, and you cannot see them. Say that they may show it, and do not describe what is in " +
-  "them beyond what an image description of the document says. The user sees a picture only when " +
-  "you cite its document: where you have annotate_many, cite each picture you mention with a " +
-  "short note and no quote, also when its document has little or no text.";
-
-/**
- * What the model must know about the pictures among its hits. Their sources are
- * named here, beside the hits, because a request often names a place and a model
- * readily takes a picture from a chat for one of the phone's own photos.
- */
-function pictureNote(results: readonly DocRef[], imagesOnly: boolean): { note?: string } {
-  const matched = results.some((ref) => ref.imageMatch);
-  const pictures = imagesOnly ? results : results.filter((ref) => ref.imageMatch);
-  if (pictures.length === 0) return {};
-  const counts = new Map<string, number>();
-  for (const { sourceType } of pictures) counts.set(sourceType, (counts.get(sourceType) ?? 0) + 1);
-  const origins = [...counts].map(([type, count]) => `${humaniseSlug(type)} (${count})`).join(", ");
-  const origin =
-    `These pictures come from: ${origins}. A picture from a chat, an email or a file belongs to ` +
-    "that source: never call it a photo from the user's phone or its photo library, even if it " +
-    "was sent from or received on a phone. When the user names a place, a picture there that " +
-    "does not show what they asked for is not a match. If only another source has a match, say " +
-    "you found none in the place they named, then show the match and name the source it is " +
-    "from, in the answer and in any citation note.";
-  return { note: matched ? `${IMAGE_MATCH_NOTE} ${origin}` : origin };
 }
 
 const NO_AUTHORIZED_SOURCE_ID = "\u0000omnesis:no-authorized-source";
@@ -606,6 +759,104 @@ function extraMimeType(metadata: Record<string, unknown> | undefined): string | 
 
 // ─── DocumentPort ──────────────────────────────────────────────────────────
 
+/** The same authorized view supplies the original receipt and the publication
+ * check. In particular an exact effective view may precede its search mirror.
+ * Keep both the assembled view and any selected proofs in the caller's snapshot. */
+function documentView(
+  db: Db,
+  documentId: string,
+  options: Parameters<typeof createGatewayDocumentPort>[2],
+  permitted: ReadonlySet<string> | null = null,
+  originalsOnly = false,
+  restricted = false,
+  focus?: Parameters<typeof readKnowledgeDocumentViews>[3],
+) {
+  const maxBytes = options?.maxStoredDocumentBytes;
+  // The outer read transaction holds authorization, size, full text and
+  // receipt in one snapshot. SQLite can check the lengths from its record
+  // header, before loading a large text column into memory.
+  if (originalsOnly || maxBytes !== undefined || permitted) {
+    const size = db
+      .prepare<[string], { source_id: string; stored_bytes: number }>(
+        `SELECT source_id,
+                    ${storedDocumentBytesSql} AS stored_bytes
+               FROM documents WHERE id=?`,
+      )
+      .get(documentId);
+    if (size && permitted && !permitted.has(size.source_id)) return null;
+    if (size && maxBytes !== undefined && size.stored_bytes > maxBytes)
+      throw new Error("Document exceeds the configured read-size limit");
+    if (size && originalsOnly && size.stored_bytes > MAX_AUTO_READ_BYTES)
+      throw new Error(
+        "Large document. Use fetch_many with retryDocumentId as documentId and set maxContentChars.",
+      );
+  }
+  const rows = listDocumentsByIds(db, [documentId]);
+  const freshProjection =
+    rows[0] || options?.knowledgeReads === false
+      ? null
+      : readFreshKnowledgeProjection(db, documentId, permitted, options?.maxStoredDocumentBytes);
+  const row = rows[0] ?? freshProjection?.row;
+  if (!row) return null;
+  const sourceType = row.sourceId.split(":", 1)[0] ?? row.sourceId;
+  let metadata: Record<string, unknown> | undefined;
+  try {
+    metadata = JSON.parse(row.metadata) as Record<string, unknown>;
+  } catch {
+    metadata = undefined;
+  }
+  const views =
+    !originalsOnly && !restricted && options?.knowledgeReads !== false
+      ? readKnowledgeDocumentViews(
+          db,
+          freshProjection ?? row.id,
+          { allowVerifiedAnswers: options?.allowVerifiedAnswers },
+          focus,
+        )
+      : undefined;
+  // A missing premise must not fall back to an ordinary read of neighboring
+  // claims or create a citation receipt for a page we did not deliver.
+  if (focus?.claimId !== undefined && !views?.focused) return null;
+  const knowledgeContext = views?.context;
+  // A derived description is separate from the original. If the visible
+  // body lost a device caption, bind partial-read offsets to that body.
+  const { content, caption } = withCaptions(db, [row])[0]!;
+  const document = {
+    id: row.id,
+    sourceId: row.sourceId,
+    title: row.title,
+    content,
+    sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, content),
+    metadata,
+    sourceCreatedAt: row.sourceCreatedAt,
+    // Local writes can happen long after the source last changed. A date
+    // without an offset cannot establish the source instant.
+    ...(row.sourceUpdatedAt && isAnnotatableInstant(row.sourceUpdatedAt)
+      ? { sourceUpdatedAt: row.sourceUpdatedAt }
+      : {}),
+    updatedAt: row.updatedAt,
+    ...(!originalsOnly && !restricted && options?.knowledgeReads !== false
+      ? { knowledgeContext }
+      : {}),
+  };
+
+  const sourceRevision = readKnowledgeSourceRevision(db, row.id);
+  const version = createHash("sha256")
+    .update(JSON.stringify([sourceRevision, document]))
+    .digest("hex");
+  return {
+    document: !originalsOnly && caption ? { ...document, caption } : document,
+    captionVisible: !!caption,
+    row,
+    metadata,
+    knowledgeContext,
+    focused: views?.focused,
+    sourceRevision,
+    version,
+    sourceType,
+  };
+}
+
 export function createGatewayDocumentPort(
   db: Db,
   syncStatus?: SyncStatusRegistry,
@@ -632,9 +883,10 @@ export function createGatewayDocumentPort(
       options?.knowledgeReads === false ? null : knowledgePageRefForDocument(db, documentId),
     async fetch(
       documentId: string,
-      opts?: { includeNeighbors?: boolean },
+      opts?: Parameters<DocumentPort["fetch"]>[1],
     ): Promise<DocumentPortResult | null> {
       return db.transaction(() => {
+        if (opts?.originalsOnly && originalSnapshot(db, [documentId]) === null) return null;
         if (options?.knowledgeReads === false && documentId.startsWith("wiki:")) return null;
         const resolvedId = resolveKnowledgeDocumentAlias(db, documentId);
         if (!resolvedId) return null;
@@ -650,49 +902,18 @@ export function createGatewayDocumentPort(
           !decideDocumentAccess(db, documentAccessGrant(db, authorization), documentId).readable
         )
           return null;
-        const rows =
-          options?.maxStoredDocumentBytes === undefined && !permitted
-            ? listDocumentsByIds(db, [documentId])
-            : db.transaction((id: string, maxBytes: number | undefined) => {
-                const size = db
-                  .prepare<[string], { source_id: string; stored_bytes: number }>(
-                    `SELECT
-                     source_id,
-                     length(CAST(content AS BLOB)) +
-                     length(CAST(metadata AS BLOB)) +
-                     length(CAST(title AS BLOB)) AS stored_bytes
-                   FROM documents
-                   WHERE id = ?`,
-                  )
-                  .get(id);
-                if (size && permitted && !permitted.has(size.source_id)) return [];
-                if (size && maxBytes !== undefined && size.stored_bytes > maxBytes) {
-                  throw new Error("Document exceeds the configured read-size limit");
-                }
-                // The size check and full read share one synchronous SQLite
-                // transaction/snapshot, so a collector update cannot enlarge
-                // the body between authorization and materialization.
-                return listDocumentsByIds(db, [id]);
-              })(documentId, options?.maxStoredDocumentBytes);
-        const freshProjection =
-          rows[0] || options?.knowledgeReads === false
-            ? null
-            : readFreshKnowledgeProjection(
-                db,
-                documentId,
-                permitted,
-                options?.maxStoredDocumentBytes,
-              );
-        const row = rows[0] ?? freshProjection?.row;
-        if (!row) return null;
-        const { content, caption } = withCaptions(db, [row])[0]!;
-        const sourceType = row.sourceId.split(":", 1)[0] ?? row.sourceId;
-        let metadata: Record<string, unknown> | undefined;
-        try {
-          metadata = JSON.parse(row.metadata) as Record<string, unknown>;
-        } catch {
-          metadata = undefined;
-        }
+        const view = documentView(
+          db,
+          documentId,
+          options,
+          permitted,
+          opts?.originalsOnly,
+          authorization?.restricted,
+          opts?.knowledgeFocus,
+        );
+        if (!view) return null;
+        const { document, row, metadata, knowledgeContext, sourceRevision, version, sourceType } =
+          view;
         const url = typeof metadata?.sourceUrl === "string" ? metadata.sourceUrl : undefined;
         const appUrl = typeof metadata?.appUrl === "string" ? metadata.appUrl : undefined;
         const documentType =
@@ -704,7 +925,7 @@ export function createGatewayDocumentPort(
           sourceId: row.sourceId,
           documentType,
           title: row.title,
-          snippet: snippetOf(content),
+          ...(!opts?.originalsOnly ? { snippet: snippetOf(document.content) } : {}),
           ts: parseEpochMillis(row.sourceCreatedAt),
           ...eventMoment(metadata),
           url,
@@ -716,7 +937,7 @@ export function createGatewayDocumentPort(
         // source for, the durable annotations recorded about it (grounded priors
         // to reground, never facts), and the temporal annotations it grounds.
         // Only loop and temporal connections require experimental mode.
-        if (!authorization?.restricted) {
+        if (!opts?.originalsOnly && !authorization?.restricted) {
           const conn = readDocConnections(db, row.id, {
             annotations: true,
             temporalAnnotations: experimentalVisible(),
@@ -731,32 +952,7 @@ export function createGatewayDocumentPort(
             ref.temporalAnnotations = conn.temporalAnnotations;
           }
         }
-        const knowledgeContext =
-          !authorization?.restricted && options?.knowledgeReads !== false
-            ? freshProjection
-              ? readFreshKnowledgeDocumentContext(db, freshProjection, {
-                  allowVerifiedAnswers: options?.allowVerifiedAnswers,
-                })
-              : readKnowledgeDocumentContext(db, row.id, {
-                  allowVerifiedAnswers: options?.allowVerifiedAnswers,
-                })
-            : undefined;
-        const result: DocumentPortResult = {
-          ref,
-          document: {
-            id: row.id,
-            sourceId: row.sourceId,
-            title: row.title,
-            content: row.content,
-            sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, row.content),
-            metadata,
-            sourceCreatedAt: row.sourceCreatedAt,
-            updatedAt: row.updatedAt,
-            ...(!authorization?.restricted && options?.knowledgeReads !== false
-              ? { knowledgeContext }
-              : {}),
-          },
-        };
+        const result: DocumentPortResult = { ref, document };
         const pageAuthority = knowledgePageReadAuthority(db, knowledgeContext, {
           title: row.title,
           content: row.content,
@@ -764,15 +960,40 @@ export function createGatewayDocumentPort(
           sourceCreatedAt: row.sourceCreatedAt,
         });
         result.readSnapshot = {
+          captionVisible: view.captionVisible,
+          ...(knowledgeContext && !authorization
+            ? {
+                projectionScope: {
+                  tasks: labFeatureEnabled(db, "tasks"),
+                  allowVerifiedAnswers: options?.allowVerifiedAnswers !== false,
+                  maxStoredDocumentBytes: options?.maxStoredDocumentBytes,
+                },
+              }
+            : {}),
+          ...(sourceRevision ? { sourceRevision } : {}),
           ...(pageAuthority ? { fullPageAuthorityVersion: pageAuthority } : {}),
           documentId: row.id,
-          version: createHash("sha256")
-            .update(JSON.stringify([readKnowledgeSourceRevision(db, row.id), result.document]))
-            .digest("hex"),
+          version,
         };
-        // Added after the version is taken: a description comes and goes
-        // without the document having changed.
-        if (caption) result.document = { ...(result.document as object), content, caption };
+        // Preserve the ordinary authorized page receipt. A focused claim can
+        // fall outside it, so bind its proof separately without issuing any
+        // read of the originals. Recheck in this same snapshot when citing.
+        if (view.focused) {
+          const focus = view.focused;
+          result.document = { ...document, knowledgeContext: focus.context };
+          if (focus.authorities) result.readSnapshot.focusedAuthorities = focus.authorities;
+          if ("smaller" in focus && focus.smaller) result.smallerKnowledgeViews = focus.smaller;
+        } else if (
+          knowledgeContext &&
+          options?.allowVerifiedAnswers !== false &&
+          opts?.focusedReferences
+        ) {
+          const refs = opts.focusedReferences(row.id);
+          if (refs?.length) {
+            const authorities = revalidateFocusedAuthorities(db, knowledgeContext.nodeId, refs);
+            if (authorities) result.readSnapshot.focusedAuthorities = authorities;
+          }
+        }
         // Honor includeNeighbors: a bounded 1-hop expansion via the one
         // shared walker — compact DocRefs, bodies dropped, ordered
         // most-structural-first (newest within a type). `neighborsTruncated`
@@ -1325,13 +1546,6 @@ function extractTableNamesFromSql(sql: string): string[] {
     }
   }
   return out;
-}
-
-function humaniseSlug(slug: string): string {
-  return slug
-    .split("-")
-    .map((w) => (w.length === 0 ? w : w[0]!.toUpperCase() + w.slice(1)))
-    .join(" ");
 }
 
 // ─── PersonPort (lookup_people) ───────────────────────────────────────────

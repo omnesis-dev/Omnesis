@@ -1,0 +1,322 @@
+[
+  {
+    "id": "d01",
+    "language": "en",
+    "neutral": "Which variety did we pick for that strip in the end?",
+    "aside": "The strip of ground outside the bakehouse looks bare because the children took their pots home. There’s a whole tray of seedlings under the counter waiting for the next lot of pots.",
+    "a": {
+      "title": "Kite Elbow",
+      "route": "My old driving instructor brought a planting plan of mine to the village meeting in Flintpleat. I’d given it to her in exchange for an extra lesson on hill starts years ago. She still wanted me to do the strip at Kite Elbow, so I put my name down.",
+      "about": "My old driving instructor brought back a plan I’d traded for a lesson and I signed up for the strip at Kite Elbow.",
+      "heading": "Pinks for the outer edge",
+      "detail": "Please amend the plant order for Kite Elbow. The variety of pinks we’ve chosen for the strip is Amber Frill. We’ll take them in plugs and grow them on ourselves if that’s easier for you.",
+      "fact": "The order for the strip at Kite Elbow specifies the variety Amber Frill.",
+      "value": "Amber Frill",
+      "direct": "Which variety of pinks did we choose for the strip at Kite Elbow?",
+      "indirect": "Which variety goes in the strip my old driving instructor wanted me to plant?",
+      "qualified": "What was it I got in exchange for drawing up the plan for Kite Elbow, and which variety did we end up choosing for the strip?",
+      "missing": "How far apart do we want the pinks on the strip at Kite Elbow?"
+    },
+    "b": {
+      "title": "Button Croft",
+      "route": "I owe my brother a stint on the planting crew at Button Croft. We had a bet on the number of steps up to the top of the village and the loser had to take the other one’s strip. I still think counting that flat slab by the pump was a bit rich.",
+      "about": "I lost a bet with my brother over the number of steps up the hill and took on his planting strip at Button Croft.",
+      "heading": "Decisions from the trial beds",
+      "detail": "Button Croft gets Pearl Needle along the strip. It was the only variety of pinks in the trial that stayed compact all the way through flowering. Keep the labels on the trays until they’re in the ground.",
+      "fact": "Pearl Needle is the variety of pinks selected for the strip at Button Croft.",
+      "value": "Pearl Needle",
+      "direct": "What variety are we putting in along the strip at Button Croft?",
+      "indirect": "What variety did we decide on for the strip I took on after losing a bet?",
+      "qualified": "Which variety is going in at Button Croft and what bit of the count do I still reckon was unfair?",
+      "missing": "Which nursery is supplying the pinks for the strip I won the honour of planting in that bet with my brother?"
+    }
+  },
+  {
+    "id": "d02",
+    "language": "en",
+    "neutral": "Where do I leave the spare key afterwards?",
+    "aside": "A spare part for the press turned up in the village hall’s box of music stands. I’ve wrapped it in an old programme to keep the grease off everything else. Remind me to take it down the hill.",
+    "a": {
+      "title": "Coal Finch",
+      "route": "Before I joined Coal Finch I was rubbing the backs of my prints with a spoon and getting nowhere with the big blocks. My neighbour gave up half her slot on the shared press so I could have a go. We still split the time down the middle.",
+      "about": "My neighbour shared her press time at Coal Finch when I was struggling to make prints with a spoon.",
+      "heading": "A favour for whoever’s last out",
+      "detail": "When you lock up after Coal Finch, would you put the spare key back in the orange biscuit tin? It’s the loose brass key with the paper tag. The one on the ring stays with whoever’s on duty.",
+      "fact": "After Coal Finch the spare key goes back in the orange biscuit tin.",
+      "value": "orange biscuit tin",
+      "direct": "Where do I put the spare key when I close up after Coal Finch?",
+      "indirect": "Where do I put the spare key when I close up for the group that saved me from making prints with kitchen utensils?",
+      "qualified": "How did I get a turn on the press at Coal Finch, and where should I put the spare key afterwards?",
+      "missing": "Which door does the spare key open at the group where my neighbour lets me use half her press time?"
+    },
+    "b": {
+      "title": "Slant Eight",
+      "route": "The fiddler in Slant Eight got me to bring my whistle along by promising I’d never have to read a note. Sure enough, she plays each tune slowly into my little recorder and I learn it by ear on the walk up from the lower fields.",
+      "about": "The fiddler in Slant Eight records tunes slowly so I can learn my whistle part by ear.",
+      "heading": "Closing the rooms",
+      "detail": "Slant Eight has the late slot. On your way out, drop the spare key through the returns slot in the foyer. You’ll hear it land in the tray. Please give the outer door a tug to make sure it’s caught.",
+      "fact": "The spare key from Slant Eight goes through the returns slot in the foyer.",
+      "value": "returns slot in the foyer",
+      "direct": "After Slant Eight, where am I supposed to drop off the spare key?",
+      "indirect": "Where do I return the spare key after playing with the bunch who let me pick up the tunes without sheet music?",
+      "qualified": "Where does the spare key go after Slant Eight, and what does the fiddler do to help me pick up new tunes?",
+      "missing": "What does the tag on the spare key for Slant Eight say?"
+    }
+  },
+  {
+    "id": "d03",
+    "language": "fr",
+    "neutral": "C’est quoi, la largeur utile du palier ?",
+    "aside": "Le palier de la salle de dessin est tout encombré de cartons. Pour monter les panneaux, mieux vaut prendre la largeur de la porte du fond avant de se lancer dans les marches.",
+    "a": {
+      "title": "Escalier des Toupies",
+      "route": "J’ai demandé à reprendre le relevé de l’Escalier des Toupies. C’est là que je faisais dévaler mon cartable en rentrant de l’école. À voir les accrocs sur la toile, ma mère croyait que je le traînais derrière moi sur tout le trajet.",
+      "about": "J’ai demandé à refaire le relevé de l’Escalier des Toupies, où je faisais dévaler mon cartable après l’école.",
+      "heading": "Cotes à reporter sur le plan",
+      "detail": "Pour l’Escalier des Toupies, inscrire 1,65 m de largeur utile au droit du palier. Cette cote se prend entre les faces intérieures des deux bordures. Le croquis au crayon peut partir aux archives.",
+      "fact": "La largeur utile du palier de l’Escalier des Toupies est de 1,65 m entre bordures.",
+      "value": "1,65 m",
+      "direct": "Quelle largeur utile est prévue pour le palier de l’Escalier des Toupies ?",
+      "indirect": "Il fait quelle largeur utile, le palier là où je faisais dévaler mon cartable ?",
+      "qualified": "Quelle largeur utile garde-t-on sur le palier de l’Escalier des Toupies et comment ma mère expliquait-elle les accrocs de mon cartable ?",
+      "missing": "Quelle profondeur est prévue pour le palier de l’Escalier des Toupies ?"
+    },
+    "b": {
+      "title": "Escalier des Navettes",
+      "route": "Avec ma nouvelle apprentie, on a choisi l’Escalier des Navettes pour notre premier chantier à deux. Elle voulait commencer par un endroit qu’on puisse voir en entier depuis le haut du village. On a même repéré notre poste d’observation derrière le four à pain.",
+      "about": "L’Escalier des Navettes est mon premier chantier avec ma nouvelle apprentie. On peut le voir en entier depuis le haut du village.",
+      "heading": "Retour sur le tracé au sol",
+      "detail": "On vient de retendre les cordeaux sur l’Escalier des Navettes. La largeur utile retenue pour le palier est de 1,90 m. Les traits à la craie blanche sont les bons, la pluie n’a pas effacé les anciens.",
+      "fact": "Les nouveaux repères donnent une largeur utile de 1,90 m pour le palier de l’Escalier des Navettes.",
+      "value": "1,90 m",
+      "direct": "On laisse quelle largeur utile sur le palier de l’Escalier des Navettes ?",
+      "indirect": "Quelle largeur utile a le palier de mon premier chantier avec ma nouvelle apprentie ?",
+      "qualified": "Pourquoi mon apprentie tenait-elle à commencer par l’Escalier des Navettes et quelle largeur utile a-t-on retenue pour le palier ?",
+      "missing": "Quel revêtement a été choisi pour le palier du premier chantier que je fais avec mon apprentie ?"
+    }
+  },
+  {
+    "id": "d04",
+    "language": "en",
+    "neutral": "How long do I let the dough rest before I roll it out?",
+    "aside": "That rolling pin with the loose handle makes a lovely pattern in clay. I’ve promised it to the pottery room once I find a plain one that fits in the kitchen drawer.",
+    "a": {
+      "title": "Pocket Comets",
+      "route": "I promised the repair club a tin of Pocket Comets. They spent three evenings coaxing a rattle out of my hand grinder and wouldn’t let me pay them. Apparently the going rate for that sort of job is something home-baked with a bit of a crunch.",
+      "about": "I promised Pocket Comets to the repair club in return for fixing the rattle in my hand grinder.",
+      "heading": "A batch with nice sharp edges",
+      "detail": "Pocket Comets came out best when I stopped kneading as soon as the crumbs held together. Rest the dough for 35 minutes before rolling it out. Lift the shapes with the flat of a knife so the tails don’t stretch.",
+      "fact": "The dough for Pocket Comets rests for 35 minutes before rolling.",
+      "value": "35 minutes",
+      "direct": "How long should the Pocket Comets dough sit before I roll it out?",
+      "indirect": "How long do I rest the dough before rolling it for the bunch who got my little mill running quietly again?",
+      "qualified": "Why do I owe the repair club a tin of Pocket Comets and how long do I rest the dough before rolling it out?",
+      "missing": "How thin do I roll the dough for the biscuits I promised the people who fixed my grinder?"
+    },
+    "b": {
+      "title": "Rain Tiles",
+      "route": "My sister’s roped me into her recipe swap. I’m putting in Rain Tiles and she’s checking whether someone who’s never baked a biscuit can follow my card. I’ve had to measure all the things I usually chuck in by eye.",
+      "about": "My sister is checking my Rain Tiles recipe for beginners as part of her recipe swap.",
+      "heading": "Loose page from the flour tin",
+      "detail": "Rain Tiles work well with the fine oatmeal. Give the dough a rest of 20 minutes before rolling it between two sheets of paper. Peel back the upper sheet gently to keep the surface smooth.",
+      "fact": "Allow the Rain Tiles dough to rest for 20 minutes before rolling it between sheets of paper.",
+      "value": "20 minutes",
+      "direct": "What’s the rest time for Rain Tiles before I start rolling out the dough?",
+      "indirect": "How long should the dough sit before rolling for the recipe my sister’s vetting for first-timers?",
+      "qualified": "Who’s checking the recipe card for Rain Tiles, and how long does the dough need to rest before I roll it out?",
+      "missing": "Does the Rain Tiles dough rest in the fridge or on the counter?"
+    }
+  },
+  {
+    "id": "d05",
+    "language": "fr",
+    "neutral": "On va mettre quel motif sur les balises, finalement ?",
+    "aside": "Le pochoir en carton pour les sacs de la fête a pris l’eau. J’ai retrouvé le dessin du motif dans la boîte de tampons, on pourra en découper un autre à l’atelier.",
+    "a": {
+      "title": "Biais Vert",
+      "route": "Le Biais Vert, je m’en occupe depuis que j’ai envoyé tout le club de marche dans une impasse en voulant leur montrer un raccourci. Ils en rient encore. Moi, je me suis juré qu’on finirait par baliser le bon chemin.",
+      "about": "J’ai pris en charge le Biais Vert après avoir guidé le club de marche dans une impasse en voulant prendre un raccourci.",
+      "heading": "Bon pour découpe",
+      "detail": "Le dessin validé pour les balises du Biais Vert représente une bobine de fil. Sur le pochoir, il faut juste épaissir le trait qui dépasse de la bobine, il risque de disparaître au premier coup de brosse.",
+      "fact": "Le motif retenu pour les balises du Biais Vert est une bobine de fil.",
+      "value": "une bobine de fil",
+      "direct": "On a choisi quel motif pour les balises du Biais Vert ?",
+      "indirect": "Qu’est-ce qu’on va dessiner sur les balises après ma gaffe avec le club de marche ?",
+      "qualified": "Quelle bourde m’a donné envie de baliser le Biais Vert et quel motif a été validé pour les balises ?",
+      "missing": "De quelle couleur doit-on peindre le motif sur les balises du Biais Vert ?"
+    },
+    "b": {
+      "title": "Petit Travers",
+      "route": "Ma voisine du dessous a ressorti la carte en relief qu’on avait bricolée ensemble avec du papier journal. Le Petit Travers était le seul itinéraire qu’on y avait oublié. Cette fois, c’est moi qui coordonne le balisage pour qu’il ait sa place sur la prochaine carte.",
+      "about": "Je coordonne le balisage du Petit Travers, seul itinéraire oublié sur la carte en relief fabriquée avec ma voisine.",
+      "heading": "Retour de la commission des chemins",
+      "detail": "Le vote est clos pour le Petit Travers. Sur chaque balise on peindra deux cerises reliées par la queue. On a gardé le dessin le plus simple, celui sans feuille, facile à reconnaître même de loin.",
+      "fact": "Les balises du Petit Travers porteront deux cerises reliées par la queue, sans feuille.",
+      "value": "deux cerises reliées par la queue",
+      "direct": "Qu’est-ce qu’on peint sur les balises du Petit Travers ?",
+      "indirect": "Quel motif a gagné pour les balises de l’itinéraire qu’on avait oublié sur la carte en relief ?",
+      "qualified": "Avec qui avais-je fabriqué la carte où il manquait le Petit Travers, et quel motif va figurer sur les balises ?",
+      "missing": "À quel intervalle doit-on poser les balises sur le trajet oublié sur ma carte en papier journal ?"
+    }
+  },
+  {
+    "id": "d06",
+    "language": "en",
+    "neutral": "How long does the final cut run?",
+    "aside": "The screening room clock loses a few minutes every time somebody unplugs the projector. I’ve put a pencil mark on the plug so we can take the right one out in the dark.",
+    "a": {
+      "title": "Hail Reel",
+      "route": "I can never sit through a film with my own voice on it. For Hail Reel I set myself the challenge of getting a whole story across without saying a word. My neighbour agreed to be my first viewer and tell me where she lost the plot.",
+      "about": "Hail Reel is my attempt to tell a story without speaking because I hate hearing my own voice on film.",
+      "heading": "Projectionist’s copy",
+      "detail": "Hail Reel has a running time of 6 min 42 sec in its final cut, including the end card. The copy in the screening folder has been checked all the way through. The shorter file is a preview.",
+      "fact": "The final cut of Hail Reel runs for 6 min 42 sec including the end card.",
+      "value": "6 min 42 sec",
+      "direct": "How long is the final cut of Hail Reel?",
+      "indirect": "How long’s the finished cut of the one I made to spare myself the sound of me talking?",
+      "qualified": "What rule did I set myself for telling the story in Hail Reel, and how long is the final cut?",
+      "missing": "At what frame rate did I export the film I made to avoid hearing my own voice?"
+    },
+    "b": {
+      "title": "Lantern Reel",
+      "route": "My friend who paints the scenery for the village players has watched every show through a gap in the flats. I promised to put Lantern Reel together for her so she could see what the audience saw from the best seats in the house.",
+      "about": "I promised Lantern Reel to a friend who paints scenery and only sees the shows through a gap in the flats.",
+      "heading": "Last pass in the editing room",
+      "detail": "Trimmed the wobbly bit off the front of Lantern Reel and put the names back in the right order. That brings the final cut to 8 min 17 sec. I’ve copied it onto both drives and labelled the sleeves.",
+      "fact": "The final cut of Lantern Reel runs for 8 min 17 sec after trimming the start.",
+      "value": "8 min 17 sec",
+      "direct": "What’s the final running time of Lantern Reel?",
+      "indirect": "How long is the finished edit of the one that gives our backdrop painter a view from the seats?",
+      "qualified": "How long does Lantern Reel run in its final cut, and where does the friend I made it for usually watch the shows from?",
+      "missing": "How many seconds of black did I leave at the end of Lantern Reel?"
+    }
+  },
+  {
+    "id": "d07",
+    "language": "de",
+    "neutral": "Welches Holz haben wir für die Sitzfläche ausgesucht?",
+    "aside": "Im Schuppen liegen noch Bretter von der alten Bühne. Für die Sitzprobe im Gemeindesaal reichen sie locker, wenn wir die rauen Kanten vorher abschleifen.",
+    "a": {
+      "title": "Faltenrain",
+      "route": "Am Faltenrain haben wir meine Bank erst mal mit umgedrehten Apfelkisten nachgebaut. Ich hatte beim Zeichnen völlig übersehen, dass man im Sitzen nur die Hecke sieht. Zum Glück konnten wir die ganze Reihe noch ein Stück hangaufwärts schieben.",
+      "about": "Bei der Sitzprobe auf Apfelkisten am Faltenrain versperrte die Hecke den Blick, deshalb rückten wir die Reihe höher.",
+      "heading": "Freigabe für die Werkstatt",
+      "detail": "Die Bank am Faltenrain bekommt eine Sitzfläche aus Robinie. Das Holz ist schon für uns beiseitegelegt. Bitte die Leisten für die Lehne getrennt bündeln, damit beim Verladen nichts durcheinandergerät.",
+      "fact": "Für die Sitzfläche der Bank am Faltenrain ist Robinie vorgesehen.",
+      "value": "Robinie",
+      "direct": "Aus welchem Holz wird die Sitzfläche am Faltenrain?",
+      "indirect": "Welches Holz nehmen wir für die Sitzfläche da, wo wir auf umgedrehten Apfelkisten Probe saßen?",
+      "qualified": "Warum haben wir die Reihe am Faltenrain weiter nach oben gerückt und welches Holz bekommt die Sitzfläche?",
+      "missing": "Mit welchem Öl sollen wir die Sitzfläche am Faltenrain behandeln?"
+    },
+    "b": {
+      "title": "Kieselknick",
+      "route": "Die Bank am Kieselknick hat mich einen ganzen Nachmittag gekostet. Ich hatte die Schablone verkehrt herum auf den Plan gelegt und die Aussparung für den Stamm saß prompt auf der falschen Seite. Jetzt steht auf meinen Schablonen immer dick OBEN.",
+      "about": "Beim Entwurf für den Kieselknick lag meine Schablone verkehrt herum und die Aussparung für den Stamm landete auf der falschen Seite.",
+      "heading": "Rückmeldung vom Holzlager",
+      "detail": "Für den Kieselknick ist die Entscheidung gefallen. Wir nehmen Lärche für die Sitzfläche. Aus dem langen Stapel können wir die Bretter in einem Stück schneiden und sparen uns so den Stoß in der Mitte.",
+      "fact": "Die Sitzfläche am Kieselknick wird aus Lärche gefertigt.",
+      "value": "Lärche",
+      "direct": "Was für ein Holz kommt auf die Sitzfläche am Kieselknick?",
+      "indirect": "Welches Holz bekommt die Sitzfläche bei der Bank, für die ich die Schablone falsch herum aufgelegt hatte?",
+      "qualified": "Was saß in meiner Zeichnung für den Kieselknick auf der falschen Seite und welches Holz nehmen wir für die Sitzfläche?",
+      "missing": "Wie dick werden die Sitzbretter für die Bank, bei der mir der Fehler mit der Schablone passiert ist?"
+    }
+  },
+  {
+    "id": "d08",
+    "language": "en",
+    "neutral": "What size needles am I using for the main pattern?",
+    "aside": "Half the needles in the swap basket are missing their partners. The children used the odd ones to wind up the leftover yarn, so have a look inside the balls before putting them out on the stall.",
+    "a": {
+      "title": "Tuck Parade",
+      "route": "I started knitting Tuck Parade so I’d have something to do with my hands while my downstairs neighbour and I listen to the plays she borrows from the library. We get so carried away arguing about the endings that I often have to pull out a row.",
+      "about": "I knit Tuck Parade to keep my hands busy while my downstairs neighbour and I listen to plays from the library.",
+      "heading": "Tag tied to the washed swatch",
+      "detail": "Tuck Parade feels just right on 3.25 mm circular needles. That’s the size I’ve settled on for the main pattern. The looser sample grew so much in the wash that the little ridges all but vanished.",
+      "fact": "I chose 3.25 mm circular needles for the main pattern of Tuck Parade.",
+      "value": "3.25 mm",
+      "direct": "Which needle size did I choose for the main pattern in Tuck Parade?",
+      "indirect": "What size needles am I using for the main pattern on the thing I knit during our audio dramas?",
+      "qualified": "What size needles did I pick for the main pattern in Tuck Parade, and what gets me so distracted that I have to undo rows?",
+      "missing": "How long is the cable on the circular needles for the knitting I do while we listen to plays?"
+    },
+    "b": {
+      "title": "Moth Steps",
+      "route": "My brother decided halfway through Moth Steps that he liked spinning a lot better than knitting. I said I’d finish it if he dealt with all the loose ends. He’d wound the wool into the tiniest balls I’ve ever seen, so that’s quite a job.",
+      "about": "I agreed to finish knitting Moth Steps for my brother if he dealt with the loose ends. He prefers spinning.",
+      "heading": "What worked on the second try",
+      "detail": "For the main pattern of Moth Steps I’m sticking with the 4.5 mm needles. The points on the wooden pair are a bit blunt for those crossed stitches, so I’ve put the metal pair in the project bag.",
+      "fact": "I picked 4.5 mm needles for the main pattern of Moth Steps and packed the metal pair.",
+      "value": "4.5 mm",
+      "direct": "What size needles did I pick for the main pattern of Moth Steps?",
+      "indirect": "What needle size did I go with for the main pattern on the piece my brother handed over when he got into making yarn?",
+      "qualified": "What did my brother have to agree to before I’d finish Moth Steps for him, and which size needles did I settle on for the main pattern?",
+      "missing": "How many stitches were cast on for Moth Steps?"
+    }
+  },
+  {
+    "id": "d09",
+    "language": "fr",
+    "neutral": "Qui nous prête le broyeur pour les branches ?",
+    "aside": "On pourrait garder quelques branches bien droites pour les tuteurs de la pépinière. Le vieux râtelier de l’atelier est vide depuis qu’on a distribué les piquets aux jardins du bas.",
+    "a": {
+      "title": "Verger du Revers",
+      "route": "Au Verger du Revers, j’ai enfin réussi à faire déplacer la pause du chantier. Ma sœur monte nous apporter le pain à vélo et jusque-là on avait déjà fini de manger quand elle arrivait. Ça me faisait de la peine de la voir repartir aussitôt.",
+      "about": "J’ai fait décaler la pause au Verger du Revers pour que ma sœur, qui apporte le pain à vélo, arrive à temps.",
+      "heading": "Carnet des prêts de matériel",
+      "detail": "Pour les branches du Verger du Revers, le broyeur nous est prêté par la coopérative du Pré Fendu. Le bac de récupération fait partie du prêt. Penser à le vider avant de rendre le matériel.",
+      "fact": "C’est la coopérative du Pré Fendu qui prête le broyeur pour les branches du Verger du Revers.",
+      "value": "la coopérative du Pré Fendu",
+      "direct": "Qui prête le broyeur pour les branches du Verger du Revers ?",
+      "indirect": "Qui nous prête le broyeur à branches là où j’ai décalé la pause pour ma sœur ?",
+      "qualified": "Qui nous prête le broyeur pour le Verger du Revers, et pourquoi ai-je demandé à changer l’heure de la pause ?",
+      "missing": "À quelle porte doit-on aller chercher le broyeur prêté pour le Verger du Revers ?"
+    },
+    "b": {
+      "title": "Verger des Lucioles",
+      "route": "Je retourne au Verger des Lucioles avec mon carnet de croquis. J’avais dessiné la silhouette de chaque arbre avant la taille et le chef d’équipe veut qu’on fasse les mêmes vues après. Pour retrouver le bon angle, j’ai laissé un galet blanc à chaque emplacement.",
+      "about": "Au Verger des Lucioles, j’ai marqué mes points de vue avec des galets blancs pour refaire mes croquis après la taille.",
+      "heading": "Message au groupe de taille",
+      "detail": "Bonne nouvelle pour le Verger des Lucioles, l’association du Moulin Creux nous prête son broyeur pour les branches. Il faudra juste signaler au retour si le compteur d’heures est passé au rouge.",
+      "fact": "Pour les branches du Verger des Lucioles, l’association du Moulin Creux nous prête son broyeur.",
+      "value": "l’association du Moulin Creux",
+      "direct": "Pour le Verger des Lucioles, qui nous prête le broyeur à branches ?",
+      "indirect": "Qui fournit le broyeur pour les branches là où j’ai posé mes galets blancs pour les croquis ?",
+      "qualified": "À qui emprunte-t-on le broyeur pour le Verger des Lucioles et comment ai-je repéré les endroits d’où refaire mes dessins ?",
+      "missing": "Qui dans l’équipe va se charger de rendre le broyeur du chantier où je redessine les arbres après la taille ?"
+    }
+  },
+  {
+    "id": "d10",
+    "language": "de",
+    "neutral": "Wie viele Teile hat das Puzzle insgesamt?",
+    "aside": "Im Spieleschrank liegt noch eine leere Holzschachtel mit einem Bild von der Dorfkuppe auf dem Deckel. Die fehlenden Spielsteine sind wohl beim letzten Aufräumen in der Kiste mit den Bauklötzen gelandet.",
+    "a": {
+      "title": "Schiefertanz",
+      "route": "Meine Schwester und ich wollten mal wieder zusammen am Tisch sitzen, ohne uns beim Schach in die Haare zu kriegen. Beim Puzzle Schiefertanz zeichne ich das Bild und sie sägt die Teile aus. Ein ganzer Abend ohne Streit, das hatten wir lange nicht mehr.",
+      "about": "Bei Schiefertanz zeichne ich und meine Schwester sägt. Wir wollten etwas zusammen machen, ohne uns beim Schach zu streiten.",
+      "heading": "Zettel für die Schachtel",
+      "detail": "Schiefertanz hat nach der letzten Änderung 187 Teile. Ich habe das fertige Puzzle einmal ganz gelegt und beim Einpacken nachgezählt. Die Zahl auf dem alten Deckel stimmt also nicht mehr.",
+      "fact": "Das fertige Puzzle Schiefertanz hat nach der letzten Änderung 187 Teile.",
+      "value": "187 Teile",
+      "direct": "Auf wie viele Teile kommt Schiefertanz in der fertigen Fassung?",
+      "indirect": "Wie viele Teile hat das Puzzle, mit dem meine Schwester und ich dem Gezänk am Schachbrett entgehen wollten?",
+      "qualified": "Wie haben meine Schwester und ich uns bei Schiefertanz die Arbeit aufgeteilt und wie viele Teile hat das fertige Puzzle?",
+      "missing": "Wie viele Randstücke hat das Puzzle, das ich mit meiner Schwester als friedliche Alternative zum Schach gemacht habe?"
+    },
+    "b": {
+      "title": "Wolkenfalter",
+      "route": "Beim Ausmisten im Druckraum hätte ich die schiefen Probedrucke fast ins Altpapier geworfen. Dann kam mir die Idee für Wolkenfalter. Ich habe die schönsten Stellen ausgeschnitten und die dünne Holzplatte für das Puzzle damit beklebt.",
+      "about": "Für Wolkenfalter habe ich die Holzplatte mit Ausschnitten aus schiefen Probedrucken beklebt, die ich fast weggeworfen hätte.",
+      "heading": "Eintrag ins Spieleverzeichnis",
+      "detail": "Wolkenfalter ist ein Puzzle mit unregelmäßig geschnittenen Stücken. Die endgültige Fassung umfasst 216 Teile. Zum Einpacken gibt es einen Stoffbeutel mit Zugband und eine flache Schachtel.",
+      "fact": "Die endgültige Fassung des Puzzles Wolkenfalter umfasst 216 Teile.",
+      "value": "216 Teile",
+      "direct": "Wie viele Teile sind es bei Wolkenfalter am Ende geworden?",
+      "indirect": "Wie viele Teile hat das fertige Puzzle aus den Fehldrucken, die beinahe in der Papiertonne gelandet wären?",
+      "qualified": "Wie viele Teile hat Wolkenfalter in der endgültigen Fassung und woher stammt das Papier, mit dem ich die Platte beklebt habe?",
+      "missing": "Wie groß ist Wolkenfalter, wenn alle Teile an ihrem Platz liegen?"
+    }
+  }
+]

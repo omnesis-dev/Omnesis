@@ -3,7 +3,9 @@
 
 import { DECISION_PURPOSES } from "../storage/decisions.js";
 import { BadRequestError } from "../../http/errors.js";
+import { knowledgeHistoryQuery } from "../../http/schemas/brain-inspection.js";
 import { scope } from "../../http/scope.js";
+import { validateQuery } from "../../http/validate.js";
 import { enumParam, limitParam } from "../admin-http-shared.js";
 import type { RouteApp } from "../../http/routes/types.js";
 import type { KnowledgeQueryService } from "./query-service.js";
@@ -144,10 +146,16 @@ export function mountKnowledgeAdminRoutes(
       }),
     );
   });
-  app.get("/admin/brain/knowledge/:id/history", scope.admin(), (c) => {
-    requireVisible();
-    return c.json({ items: query.history(c.req.param("id")) });
-  });
+  app.get(
+    "/admin/brain/knowledge/:id/history",
+    scope.admin(),
+    validateQuery(knowledgeHistoryQuery),
+    (c) => {
+      requireVisible();
+      const { beforeRevision } = c.req.valid("query");
+      return c.json({ items: query.history(c.req.param("id"), beforeRevision) });
+    },
+  );
   app.get("/admin/brain/knowledge/:id", scope.admin(), (c) => {
     requireVisible();
     return c.json(query.fetch(c.req.param("id"), c.req.query("editing") === "1"));

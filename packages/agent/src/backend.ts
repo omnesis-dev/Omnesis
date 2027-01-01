@@ -65,6 +65,12 @@ export interface ToolHandle {
   readonly name: string;
   readonly description: string;
   readonly schema: z.ZodType<unknown>;
+  /** Owner citation batches only. Check once before offering the shortcut
+   * (empty list) and again at delivery for every recorded document. */
+  canFinishWithCitations?(
+    turn: Pick<TurnInput, "sessionId" | "messageId">,
+    originals: readonly { documentId: string; sourceId: string }[],
+  ): boolean;
   /**
    * True when invoking this tool writes state (create/update/delete
    * anywhere). Delegated sub-agent tool sets drop every mutating tool
@@ -82,6 +88,10 @@ export interface ToolHandle {
    * inside the tool, not in the backend.
    */
   summarize?(args: unknown): string | undefined;
+  /** Suppress unverified owner arguments until the citation tool returns. */
+  protectPendingCitations?(): boolean;
+  /** Session-only. Save hit positions before removing private citation arguments. */
+  recordCitationAttempts?(callId: string, items: unknown[]): void;
 }
 
 /**
@@ -119,10 +129,43 @@ export type ToolCaller =
 export const UNATTRIBUTED_CALLER: Readonly<Extract<ToolCaller, { kind: "integration" }>> =
   Object.freeze({ kind: "integration", slug: "" });
 
+/** A tool can recheck private material immediately before a transport
+ * publishes it. Returning a replacement also changes the provider input. */
+export interface ToolPublication {
+  check?: () => void | ToolResult;
+}
+
 export interface ToolContext {
+  /** A proposed owner reply must validate each quotation against a read
+   * this turn even if the Brain is switched off during this invocation. */
+  requireCitationRead?: boolean;
+  /** Sibling tools can outlive a citation batch. Transports that wait for
+   * them run this synchronous check immediately before the result event. */
+  citationPublication?: ToolPublication;
+  /** Host-only. A previous recall result can suggest where to look, but its
+   * read receipts expired with that turn. Does not apply to direct searches. */
+  priorRecallIds?: ReadonlySet<string>;
   sessionId: string;
   messageId: string;
   abortSignal?: AbortSignal;
+  /** Host-selected focus for an authorized maintained-page fetch. It changes
+   * which supporting pointers are shown, never document access or citation scope. */
+  knowledgeFocus?: { question: string; asOf?: number; claimId?: string };
+  /** Search-assisted fetches only. Locate text inside the authorized current
+   * document. Never display or grant citation rights to a cached snippet. */
+  recallSnippets?: ReadonlyMap<string, string>;
+  /** Stage a receipt until the owner-facing recall batch passes its final
+   * cancellation and permission checks. Never accepted from tool input. */
+  deliverRecallRead?: (commit: () => void) => void;
+  /** A backend that can omit documents or cut a result stages receipts until
+   * its final output budget is known. The batch wrapper binds each position. */
+  deliverDocumentRead?: (documentId: string, commit: () => void, index?: number) => void;
+  /** A host supplies its character budget (Infinity for an uncapped response) and
+   * only commits reads for the exact data object it delivers intact. */
+  structuredReadDelivery?: {
+    maxCharacters: number;
+    stage(data: object, commit: () => void): void;
+  };
   /**
    * Who this turn speaks for, when the boundary that opened the session could
    * say. Tools that scope what they return by audience read it. Unset for
@@ -163,7 +206,15 @@ export type ChatMessage =
   | { role: "assistant"; parts: ReadonlyArray<AssistantPart> };
 
 export type UserPart =
-  { kind: "text"; text: string } | { kind: "tool_result"; toolCallId: string; result: ToolResult };
+  | { kind: "text"; text: string }
+  | {
+      kind: "tool_result";
+      toolCallId: string;
+      result: ToolResult;
+      /** Internal history only. Reusing these citations requires a fresh read.
+       * This adds no evidence and never authorizes access. */
+      rereadCitations?: true;
+    };
 
 export type AssistantPart =
   | { kind: "text"; text: string }
@@ -173,6 +224,8 @@ export type AssistantPart =
       toolCallId: string;
       tool: string;
       args: unknown;
+      /** Host-computed positions only. Excluded from model arguments. */
+      priorHitPositions?: boolean[];
       /**
        * Opaque provider metadata for this tool call (e.g. a Gemini
        * `thought_signature`), echoed back to the model verbatim when the
@@ -350,6 +403,64 @@ export function startLlmRequest(
 
 // ─── Backend interface ────────────────────────────────────────────────────
 
+/** Host-only. Spreading a TurnInput across a runtime queue keeps the symbol,
+ * but serializing, logging JSON or compacting a transcript cannot copy it. */
+export const dispatchContext = Symbol("dispatchContext");
+
+type OriginalReason = "prior_citations" | "current_highlights";
+
+/** Synchronous permission for the exact request about to leave the host.
+ * Before the first fetch only, the owner may be able to prove that a newer
+ * database snapshot supports the identical serialized context. */
+export interface DispatchGuard {
+  (): boolean;
+  /** A request-specific reader remembers which optional sections made it
+   * into this request. A later comparison can never add an omitted one. */
+  readSections?: (mode?: "compare") => { systemPromptSection: string; modelNote: string };
+  revalidate?: () => Promise<(() => boolean) | undefined>;
+  /** Host only. The first admitted generation can report which optional
+   * source block it actually bound, without disclosing the bodies. */
+  onDispatch?: (originals?: {
+    mode: "appended" | "replaced";
+    characters: number;
+    reason?: OriginalReason;
+    refs?: string[];
+  }) => void;
+}
+
+/** Host-only. Reading a candidate for a token count never grants a citation. */
+export type SourcePassages = () =>
+  | {
+      section: string;
+      /** Replace this one matching generated block. If missing or ambiguous,
+       * withhold the passage and the delivery receipt together. */
+      replaces?: string;
+      confirm: () => void;
+      inspection?: () => { reason: OriginalReason; refs: string[] } | undefined;
+    }
+  | undefined;
+
+/** Independent of receipt confirmation. An optional observer can neither
+ * prevent the send nor change its outcome, even if the observer fails. */
+export function notifyDispatch(guard?: DispatchGuard, packet?: ReturnType<SourcePassages>): void {
+  if (!guard?.onDispatch) return;
+  try {
+    const inspection = packet?.inspection?.();
+    guard.onDispatch(
+      packet
+        ? {
+            mode: packet.replaces ? "replaced" : "appended",
+            characters: packet.section.length,
+            reason: inspection?.reason,
+            refs: inspection?.refs,
+          }
+        : undefined,
+    );
+  } catch {
+    // Neither content nor observation errors belong in diagnostics.
+  }
+}
+
 export interface TurnInput {
   sessionId: string;
   /** ID the session pre-allocates for the assistant message we're about to emit. */
@@ -364,6 +475,19 @@ export interface TurnInput {
   images?: ReadonlyArray<{ url: string }>;
   /** Tool handles the model may invoke. */
   tools: ReadonlyArray<ToolHandle>;
+  /**
+   * Optional Chat Completions projection of this turn's granted handles.
+   * Called with [] before the first request and then with each complete tool
+   * batch in call order. Return undefined to keep the full set for the rest
+   * of the turn. Retries reuse the same offer. Never a source of authority.
+   */
+  httpToolSelection?: (
+    previous: readonly { name: string; result: ToolResult }[],
+  ) => ReadonlySet<string> | undefined;
+  /** Background callers may accept a final structured tool result without
+   * another Chat Completions request. The host checks the actual result,
+   * never a prediction from the model. No answer text is synthesized. */
+  httpToolCompletesTurn?: (name: string, result: ToolResult) => boolean;
   /** Single-shot callers need the completed answer, excluding progress commentary. */
   finalAnswerOnly?: boolean;
   /**
@@ -373,6 +497,25 @@ export interface TurnInput {
   llmProbe?: LlmProbe;
   /** System prompt to send to the model. */
   systemPrompt: string;
+  /** Recheck private turn context at each outbound request, after admission,
+   * tool execution or a retry delay. Never pass these callbacks to a provider. */
+  [dispatchContext]?: {
+    /** Only a final equality check on a revalidated request may use
+     * "compare". A new request must always read fresh context. */
+    read(
+      guard?: DispatchGuard,
+      mode?: "compare",
+    ): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote">;
+    /** Only transports with a generation delivery check can use these passages. */
+    sourcePassages?: SourcePassages;
+    /** Bounded host revalidation of the original snapshot after a wait.
+     * Never call on a continuation that inherits model input. */
+    refresh?: () => Promise<void>;
+    /** Confirm access to inherited text. Never attach a new passage here. */
+    confirmInherited?: () => Promise<void>;
+    /** Guard the bound prompt, or the portion carried by a previous response. */
+    guardStart?: (scope?: "inherited") => DispatchGuard;
+  };
   /**
    * A stable key naming the workflow this turn belongs to, so a provider that
    * routes requests by cache key sends turns sharing a prompt prefix to the
@@ -434,6 +577,41 @@ export interface TurnInput {
   rateLimitPatience?: RateLimitPatience;
 }
 
+/** Only for use underneath fetchWithInferenceUrlPolicy. DNS, attestation
+ * and redirects can each delay an already serialized (possibly sealed)
+ * request. Never replace the policy's checked URL, headers or body. */
+export function guardedTransport(
+  allowed?: DispatchGuard,
+  sameInput?: () => boolean,
+  dispatched?: () => void,
+): typeof fetch | undefined {
+  if (!allowed) return;
+  let guard = allowed;
+  let first = true;
+  return async (url, init) => {
+    const unsent = first;
+    first = false;
+    if (!guard()) {
+      // A redirect may follow a request already seen by the provider.
+      // Never retry a fetch or change the URL, headers or serialized body.
+      const renewed =
+        unsent && sameInput && !init?.signal?.aborted ? await guard.revalidate?.() : undefined;
+      if (
+        !renewed ||
+        init?.signal?.aborted ||
+        !sameInput?.() ||
+        !renewed() ||
+        init?.signal?.aborted
+      )
+        throw new Error("Request context changed before dispatch.");
+      guard = renewed;
+    }
+    const response = fetch(url, init);
+    if (unsent && !init?.signal?.aborted) dispatched?.();
+    return response;
+  };
+}
+
 /** How much a turn may reason before it has to answer. */
 export interface ReasoningBound {
   /**
@@ -448,6 +626,8 @@ export interface ReasoningBound {
 }
 
 export interface ChatBackend {
+  /** Confirms generation-time original passage delivery before executing tools. */
+  readonly supportsSourcePassages?: boolean;
   readonly name: string;
   readonly model: string;
 
@@ -470,6 +650,40 @@ export function wrapEvent<T extends AgentEvent["type"]>(
   payload: Extract<AgentEvent, { type: T }>["payload"],
 ): AgentEvent {
   return { type, payload } as AgentEvent;
+}
+
+/** Do not publish an unverified quotation in progress or carry it in
+ * conversation history. The provider's call and actual invocation keep
+ * their exact arguments. Checked citations arrive in the result. */
+export function toolStartEvent(
+  caller: ToolCaller | undefined,
+  handle: ToolHandle | undefined,
+  payload: Extract<AgentEvent, { type: "agent.tool.start" }>["payload"],
+): AgentEvent {
+  if (
+    caller?.kind !== "operator" ||
+    (payload.tool !== "annotate_many" && payload.tool !== "annotate") ||
+    !(handle?.canFinishWithCitations || handle?.protectPendingCitations?.())
+  )
+    return wrapEvent("agent.tool.start", payload);
+  // A replay backend can provide its own summary. Only retain a count.
+  const input = payload.args as { annotations?: unknown; citationCount?: number } | null;
+  if (payload.tool === "annotate_many" && Array.isArray(input?.annotations))
+    handle?.recordCitationAttempts?.(payload.toolCallId, input.annotations);
+  const reported = input?.citationCount;
+  const count =
+    payload.tool === "annotate"
+      ? 1
+      : Array.isArray(input?.annotations)
+        ? input.annotations.length
+        : typeof reported === "number" && reported >= 0 && Number.isSafeInteger(reported)
+          ? reported
+          : 0;
+  return wrapEvent("agent.tool.start", {
+    ...payload,
+    args: { citationCount: count },
+    argsSummary: count === 1 ? "1 citation" : `${count} citations`,
+  });
 }
 
 /**

@@ -39,11 +39,11 @@ it("offers one Cognition area with all existing view URLs", () => {
     "Brain", "System", "Data tools",
   ]);
   expect(active.items.map((item: { key: string }) => item.key)).toEqual([
-    "brain/overview", "brain/knowledge", "calendar",
+    "brain/overview", "brain/context", "brain/knowledge", "brain/questions", "brain/review", "calendar",
     "brain/runs", "brain/observations", "brain/interest", "brain/maintenance",
     "brain/bootstrap", "brain/calibration", "brain/notes",
   ]);
-  for (const section of ["knowledge", "loops", "runs", "observations", "interest", "maintenance", "bootstrap"])
+  for (const section of ["context", "questions", "review", "knowledge", "loops", "runs", "observations", "interest", "maintenance", "bootstrap"])
     expect(debugNavigation(true, "brain", section).active.key).toBe("brain");
 });
 
@@ -102,10 +102,11 @@ describe("contextual Debug navigation", () => {
     expect(Boolean(directory().open)).toBe(false);
     expect([...directory().querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual(["Activity", "Knowledge", "Learning"]);
     const links = [...directory().querySelectorAll<HTMLAnchorElement>("a")];
-    expect(links).toHaveLength(10);
+    expect(links).toHaveLength(13);
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/portal/debug/brain/overview", "/portal/debug/brain/runs", "/portal/debug/calendar",
-      "/portal/debug/brain/knowledge", "/portal/debug/brain/maintenance", "/portal/debug/brain/bootstrap",
+      "/portal/debug/brain/overview", "/portal/debug/brain/context", "/portal/debug/brain/runs", "/portal/debug/calendar",
+      "/portal/debug/brain/knowledge", "/portal/debug/brain/questions", "/portal/debug/brain/review",
+      "/portal/debug/brain/maintenance", "/portal/debug/brain/bootstrap",
       "/portal/debug/brain/observations", "/portal/debug/brain/interest", "/portal/debug/brain/calibration", "/portal/debug/brain/notes",
     ]);
     expect(directory().querySelector('a[aria-current="page"]')?.textContent).toBe("Maintenance");

@@ -26,7 +26,13 @@ const frontierSchema = z.object({
       id: z.string(),
       inputFingerprint: z.string(),
       completionRequirements: z.object({ requiredPhases: z.array(z.string()) }).optional(),
-      sourceRead: z.object({ status: z.string(), nextOffset: z.number().optional() }).optional(),
+      sourceRead: z
+        .object({
+          status: z.string(),
+          nextOffset: z.number().optional(),
+          omitFingerprint: z.boolean().optional(),
+        })
+        .optional(),
       source: z.object({ id: z.string(), contentTruncated: z.boolean().optional() }).optional(),
     }),
   ),
@@ -82,10 +88,19 @@ it("accepts complete paginated reads and requires both phases before durably com
               name: "fetch_many",
               args: { documents: [{ documentId: item.source.id, maxContentChars: 65536 }] },
             };
+          // A transcription error must be refused. Follow the fresh offer's
+          // omission hint to recover without copying another opaque stamp.
+          expect(item.sourceRead.omitFingerprint).toBe(true);
+          if (completion === -1)
+            return {
+              kind: "tool",
+              name: "knowledge_discovery_complete",
+              args: { id: item.id, phases: [], inputFingerprint: item.inputFingerprint + "00" },
+            };
           return {
             kind: "tool",
             name: "knowledge_discovery_complete",
-            args: { id: item.id, inputFingerprint: item.inputFingerprint, phases: [] },
+            args: { id: item.id, phases: [] },
           };
         }
         if (item?.source) {
@@ -100,7 +115,7 @@ it("accepts complete paginated reads and requires both phases before durably com
             return {
               kind: "tool",
               name: "knowledge_discovery_complete",
-              args: { id: item.id, inputFingerprint: item.inputFingerprint },
+              args: { id: item.id },
             };
           const fetched = steps.filter(
             (step) =>
@@ -114,10 +129,10 @@ it("accepts complete paginated reads and requires both phases before durably com
             return { kind: "tool", name: "knowledge_next_frontier", args: {} };
           expect(item.sourceRead).toEqual(
             fetched.length === 0
-              ? { status: "required", nextOffset: 0 }
+              ? { status: "required", nextOffset: 0, omitFingerprint: true }
               : fetched.length === 1
-                ? { status: "partial", nextOffset: 8192 }
-                : { status: "complete" },
+                ? { status: "partial", nextOffset: 8192, omitFingerprint: true }
+                : { status: "complete", omitFingerprint: true },
           );
           if (fetched.length < 2)
             return {
@@ -206,6 +221,7 @@ it("accepts complete paginated reads and requires both phases before durably com
     "interpretation",
     "organization",
   ]);
+  expect(completions[0]!.args).not.toHaveProperty("inputFingerprint");
   expect(completions[0]!.result).toMatchObject({ kind: "error", code: "source_read_required" });
   expect(completions[1]!.result).toMatchObject({
     kind: "error",
@@ -280,13 +296,20 @@ it("accepts complete paginated reads and requires both phases before durably com
     )
     .get()!;
   const reviewTools = await bench.obs.executedTools(review.run_id);
-  expect(reviewTools).toContainEqual(
-    expect.objectContaining({
-      tool: "knowledge_discovery_complete",
-      args: expect.objectContaining({ id: `source:${sourceId}`, phases: [] }),
-      result: expect.objectContaining({ kind: "structured" }),
-    }),
+  const receipts = reviewTools.filter(
+    (step) => step.tool === "knowledge_discovery_complete" && step.args.id === `source:${sourceId}`,
   );
+  expect(receipts).toHaveLength(2);
+  expect(receipts[0]!.result).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("omit inputFingerprint"),
+  });
+  expect(receipts[1]!.args).toEqual({ id: `source:${sourceId}`, phases: [] });
+  expect(receipts[1]!.result).toMatchObject({
+    kind: "structured",
+    data: { settled: true, nextAction: expect.stringContaining("knowledge_next_frontier({})") },
+  });
   expect(
     bench.sql
       .prepare("SELECT * FROM knowledge_discovery_coverage WHERE subject_id=? ORDER BY phase")

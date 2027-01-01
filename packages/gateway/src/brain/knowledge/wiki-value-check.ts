@@ -15,6 +15,7 @@ import { parseClaimMarkup } from "./claims.js";
 import { readKnowledgeCollectionRevision } from "./reconciliation.js";
 import { getKnowledgeNode } from "./storage.js";
 import { KnowledgeDependencyVersions } from "./storage-validation.js";
+import { hiddenVerificationReferences } from "./verification-visibility.js";
 import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
 import type { WikiRecordContext } from "../record-check/wiki-context.js";
 import type { CheckRecord } from "../record-check/check.js";
@@ -34,20 +35,25 @@ export class WikiValueCheck {
     private readonly sourceFence?: BrainSourceFence,
   ) {}
 
+  /** Decides what to offer, never authorizes a repair. Recheck on use since
+   * the decision role and enforcement policy can change during the run. */
+  canRequestFactualRepair(): boolean {
+    return (
+      !!this.check &&
+      this.check.needsDocumentContext?.() !== false &&
+      this.check.enforcesOutcomePolicy?.() !== false
+    );
+  }
+
   async assess(
     node: SaveKnowledgeNodeInput,
     signal?: AbortSignal,
   ): Promise<WikiRepairAssessment | undefined> {
     const repair = node.maintenance?.curationDeferral?.factualRepair;
-    if (
-      repair &&
-      (!this.check ||
-        this.check.needsDocumentContext?.() === false ||
-        this.check.enforcesOutcomePolicy?.() === false)
-    )
+    if (repair && !this.canRequestFactualRepair())
       throw new KnowledgeStorageError(
         "claim_invalid",
-        "Factual repair requires an available enforcing repair-integrity decision",
+        "Factual repair requires an available enforcing repair-integrity decision. Do not retry factualRepair. For a substantive, supported revision use ordinary review with placementAssessment and no curationDeferral. Otherwise preserve the existing claims and leave unresolved work pending.",
       );
     if (node.kind !== "wiki" || !this.check || this.check.needsDocumentContext?.() === false)
       return undefined;
@@ -77,23 +83,33 @@ export class WikiValueCheck {
         { sourceIds: [...new Set(sourceIds)], nodeIds: [...new Set(nodeIds)] },
         generation,
       );
-      const excluded = this.sourceFence?.excludedDocuments(sourceIds);
       const references: WikiRecordContext["references"] = [];
       const versions: Record<string, string | number> = {};
       if (refs.length <= MAX_REFERENCES) {
+        const hidden = hiddenVerificationReferences(db, refs, this.sourceFence?.snapshot(), () =>
+          this.service.tasksEnabled(),
+        );
         const dependencyVersions = new KnowledgeDependencyVersions(node.inputVersions);
         dependencyVersions.run(
           () => {
             for (const ref of refs) {
-              const view = this.service.reference(ref.raw);
-              dependencyVersions.check(ref.raw, view.revision);
-              versions[ref.raw] = view.revision;
-              if (references.length < 16 && !(ref.kind === "source" && excluded?.has(ref.id)))
+              const view =
+                !hidden.has(ref.raw) && references.length < 16
+                  ? this.service.reference(ref.raw)
+                  : undefined;
+              const revision = view?.revision ?? this.service.referenceRevision(ref.raw);
+              dependencyVersions.check(ref.raw, revision);
+              versions[ref.raw] = revision;
+              if (view) {
+                const text = view.selectedSemantics
+                  ? JSON.stringify({ selectedSemantics: view.selectedSemantics, claim: view.text })
+                  : view.text;
                 references.push({
                   ref: ref.raw,
-                  text: view.text.slice(0, 1000),
-                  truncated: view.text.length > 1000,
+                  text: text.slice(0, 1000),
+                  truncated: text.length > 1000,
                 });
+              }
             }
           },
           () => refs.map((ref) => ref.raw),
@@ -143,6 +159,7 @@ export class WikiValueCheck {
             this.check!.policyKey?.(),
             node,
             versions,
+            references,
             capture,
             previous?.revision,
             readKnowledgeCollectionRevision(db, "wiki_scope"),

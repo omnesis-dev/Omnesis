@@ -1,0 +1,434 @@
+[
+  {
+    "id": "measure-bow",
+    "language": "es",
+    "title": "FX-75670 | arreglo del arco barroco",
+    "claim": "El precio total del arreglo del arco barroco FX-75670 es de 84,50 euros.",
+    "later": "Presupuesto final del arco barroco · FX-75670",
+    "change": "89,50 euros",
+    "quiet": "84,50 euros"
+  },
+  {
+    "id": "rel-checkin",
+    "language": "en",
+    "title": "YY-76316 · Check-in for the geology walk",
+    "claim": "For YY-76316 the geology walk starts with check-in at the quarry gate.",
+    "later": "Guide’s message for YY-76316 · Check-in for the geology walk",
+    "change": "Everyone checks in at the visitor centre desk before heading out.",
+    "quiet": "Everyone checks in at the quarry gate as planned."
+  },
+  {
+    "id": "measure-strand",
+    "language": "en",
+    "title": "FX-75413 • pendant chain sizing",
+    "claim": "The finished pendant chain on order FX-75413 measures 43.5 cm including the clasp.",
+    "later": "Size confirmed for the pendant chain · FX-75413",
+    "change": "46.5 cm",
+    "quiet": "43.5 cm"
+  },
+  {
+    "id": "measure-path",
+    "language": "pt",
+    "title": "FX-75972 | distância do percurso costeiro",
+    "claim": "A versão final do percurso costeiro FX-75972 tem 11,7 km de extensão.",
+    "later": "Mapa do percurso costeiro FX-75972 — medição da distância",
+    "change": "12,1 km.",
+    "quiet": "11,7 km."
+  },
+  {
+    "id": "measure-fern",
+    "language": "de",
+    "title": "Anzucht FX-75274 — Farnhaus und Nachtbetrieb",
+    "claim": "Für das Farnhaus gilt im Nachtbetrieb laut FX-75274 eine Solltemperatur von 17 °C.",
+    "later": "Nachtbetrieb im Farnhaus FX-75274 · Einstellung bestätigt",
+    "change": "19 °C.",
+    "quiet": "17 °C."
+  },
+  {
+    "id": "measure-flask",
+    "language": "it",
+    "title": "Lotto FX-75825 — flacone ambra per profumi",
+    "claim": "Per il lotto FX-75825 la capacità del flacone ambra è fissata a 35 mL.",
+    "later": "Capacità confermata del flacone ambra | FX-75825",
+    "change": "40 mL.",
+    "quiet": "35 mL."
+  },
+  {
+    "id": "measure-clay",
+    "language": "es",
+    "title": "Taller FX-75934 · esmalte para vajilla",
+    "claim": "La ficha del taller FX-75934 fija en 275 g el peso del esmalte para vajilla por lote.",
+    "later": "FX-75934 • peso por lote de esmalte para vajilla",
+    "change": "300 g.",
+    "quiet": "275 g."
+  },
+  {
+    "id": "measure-comet",
+    "language": "pt",
+    "title": "FX-75846 · caução para a oficina de gravura",
+    "claim": "A caução da oficina de gravura FX-75846 ficou em 45 €.",
+    "later": "Caução confirmada para a oficina de gravura FX-75846",
+    "change": "50 €",
+    "quiet": "45 €"
+  },
+  {
+    "id": "rel-escayola",
+    "language": "es",
+    "title": "YY-76092 · Peso de las bolsas de escayola",
+    "claim": "Las bolsas de escayola del pedido YY-76092 pesan 5 kg cada una.",
+    "later": "Pedido YY-76092 · Peso confirmado de las bolsas de escayola",
+    "change": "Bolsas de escayola de 8 kg cada una.",
+    "quiet": "Bolsas de escayola de 5 kg cada una."
+  },
+  {
+    "id": "measure-rig",
+    "language": "pt",
+    "title": "FX-75322 — painel solar da caravana",
+    "claim": "O painel solar da caravana na encomenda FX-75322 tem potência nominal de 160 W.",
+    "later": "Ficha técnica FX-75322 | painel solar da caravana",
+    "change": "Potência nominal agora de 180 W.",
+    "quiet": "Potência nominal verificada em 160 W."
+  },
+  {
+    "id": "measure-playback",
+    "language": "en",
+    "title": "Tape transfer FX-75185 — archive audio",
+    "claim": "The archive audio masters for tape transfer FX-75185 use a sample rate of 48 kHz.",
+    "later": "FX-75185 | archive audio masters, export log",
+    "change": "Sample rate set to 96 kHz for the masters.",
+    "quiet": "Masters exported at 48 kHz, as requested."
+  },
+  {
+    "id": "rel-sheets",
+    "language": "de",
+    "title": "YY-76219 · Freigabe der neuen Notenblätter",
+    "claim": "Laut YY-76219 gibt allein die Dirigentin die neuen Notenblätter für den Druck frei.",
+    "later": "YY-76219 · Bestätigte Zuständigkeit für die Druckfreigabe der neuen Notenblätter",
+    "change": "Die Druckfreigabe erteilt ab sofort allein der Verlagsleiter.",
+    "quiet": "Für die Druckfreigabe ist weiterhin allein die Dirigentin zuständig."
+  },
+  {
+    "id": "rel-cestos",
+    "language": "pt",
+    "title": "YY-76436 · Capacidade dos cestos de coleta",
+    "claim": "O pedido YY-76436 especifica cestos de coleta com capacidade de 18 litros cada.",
+    "later": "Pedido YY-76436 · Capacidade confirmada dos cestos de coleta",
+    "change": "Cestos de coleta de 24 litros cada.",
+    "quiet": "Cestos de coleta de 18 litros cada."
+  },
+  {
+    "id": "measure-reed",
+    "language": "fr",
+    "title": "FX-75860 • Salon — stores bambou sur mesure",
+    "claim": "La largeur retenue pour les stores bambou du salon est de 885 mm sur le bon FX-75860.",
+    "later": "Atelier | largeur des stores bambou FX-75860",
+    "change": "890 mm.",
+    "quiet": "885 mm."
+  },
+  {
+    "id": "measure-paddle",
+    "language": "es",
+    "title": "FX-75365 — salida del paseo nocturno en kayak",
+    "claim": "La salida del paseo nocturno en kayak FX-75365 queda fijada para las 20:10.",
+    "later": "Salida confirmada | paseo nocturno en kayak FX-75365",
+    "change": "20:35.",
+    "quiet": "20:10."
+  },
+  {
+    "id": "measure-cello",
+    "language": "fr",
+    "title": "Acompte pour le stage violoncelle FX-75626",
+    "claim": "Le stage violoncelle FX-75626 exige un acompte de 68 € à l’inscription.",
+    "later": "Acompte confirmé · stage violoncelle FX-75626",
+    "change": "72 €",
+    "quiet": "68 €"
+  },
+  {
+    "id": "measure-relay",
+    "language": "de",
+    "title": "Staffellauf FX-75119 — Tische für die Helfer",
+    "claim": "Für den Staffellauf FX-75119 stehen den Helfern am Start 6 Tische zur Verfügung.",
+    "later": "Materialausgabe Staffellauf FX-75119 | Tische am Start",
+    "change": "8 Tische",
+    "quiet": "6 Tische"
+  },
+  {
+    "id": "rel-ferry",
+    "language": "de",
+    "title": "YY-76785 · Fahrräder auf der kleinen Fähre",
+    "claim": "Die Regeln für YY-76785 erlauben die Mitnahme von Fahrrädern auf der kleinen Fähre.",
+    "later": "Hinweis zu YY-76785 · Mitnahme von Fahrrädern auf der kleinen Fähre",
+    "change": "Fahrräder dürfen auf dieser Fähre nicht mehr mitfahren.",
+    "quiet": "Fahrräder dürfen weiterhin mit an Bord."
+  },
+  {
+    "id": "rel-chorale",
+    "language": "fr",
+    "title": "YY-76579 · Effectif de la chorale adulte",
+    "claim": "Le règlement YY-76579 limite la chorale adulte à 36 membres.",
+    "later": "Note du bureau YY-76579 · Effectif maximal de la chorale adulte",
+    "change": "Chorale adulte limitée à 28 membres.",
+    "quiet": "Chorale adulte limitée à 36 membres."
+  },
+  {
+    "id": "measure-case",
+    "language": "de",
+    "title": "FX-75767 | Koffer für die mobile Sternwarte",
+    "claim": "Laut Frachtbrief FX-75767 wiegt der Koffer für die mobile Sternwarte 8,4 kg.",
+    "later": "Wiegeschein FX-75767 · Koffer für die mobile Sternwarte",
+    "change": "8,9 kg",
+    "quiet": "8,4 kg"
+  },
+  {
+    "id": "rel-jars",
+    "language": "de",
+    "title": "YY-76912 · Pfand für die leeren Honiggläser",
+    "claim": "Nach Tarif YY-76912 beträgt das Pfand für die leeren Honiggläser 50 Cent pro Glas.",
+    "later": "Mitteilung zum Tarif YY-76912 · Pfand für die leeren Honiggläser",
+    "change": "Pfand für die leeren Honiggläser jeweils 80 Cent.",
+    "quiet": "Pfand für die leeren Honiggläser jeweils 50 Cent."
+  },
+  {
+    "id": "rel-serres",
+    "language": "fr",
+    "title": "YY-76615 · Accès aux serres tropicales",
+    "claim": "Le règlement YY-76615 autorise la visite des serres tropicales sans guide.",
+    "later": "YY-76615 · Consigne pour les visites des serres tropicales",
+    "change": "La présence d’un guide est obligatoire pour chaque visite.",
+    "quiet": "Vous pouvez toujours visiter les serres librement sans guide."
+  },
+  {
+    "id": "measure-grove",
+    "language": "fr",
+    "title": "Débit du bassin verger, dossier FX-75097",
+    "claim": "Le réglage du bassin verger FX-75097 fixe le débit de la pompe à 4,8 L/min.",
+    "later": "FX-75097 · bassin verger — relevé de la pompe",
+    "change": "Débit réglé à 5,2 L/min ce matin.",
+    "quiet": "Débit vérifié ce matin, toujours 4,8 L/min."
+  },
+  {
+    "id": "measure-wool",
+    "language": "de",
+    "title": "FX-75489 – Zwirn aus eigener Wolle",
+    "claim": "Die Spinnerei berechnet für den Zwirn aus eigener Wolle bei FX-75489 genau 32 €/kg.",
+    "later": "Abrechnung | Zwirn aus eigener Wolle, FX-75489",
+    "change": "Für diesen Auftrag gelten jetzt 35 €/kg.",
+    "quiet": "Preis für diesen Auftrag unverändert bei 32 €/kg."
+  },
+  {
+    "id": "rel-tessere",
+    "language": "it",
+    "title": "YY-76542 · Validità delle tessere annuali",
+    "claim": "Per il piano YY-76542 le tessere annuali scadono il 31 dicembre.",
+    "later": "Piano YY-76542 · Scadenza confermata delle tessere annuali",
+    "change": "Scadenza delle tessere annuali il 30 settembre.",
+    "quiet": "Scadenza delle tessere annuali il 31 dicembre."
+  },
+  {
+    "id": "rel-encaje",
+    "language": "es",
+    "title": "YY-76724 · Apertura de la muestra de encaje",
+    "claim": "La muestra de encaje del programa YY-76724 abre a las 11:00.",
+    "later": "Mensaje de sala YY-76724 · Apertura de la muestra de encaje",
+    "change": "Apertura de la muestra de encaje a las 12:30.",
+    "quiet": "Apertura de la muestra de encaje a las 11:00."
+  },
+  {
+    "id": "rel-maquettes",
+    "language": "fr",
+    "title": "YY-76260 · Dépôt des maquettes navales",
+    "claim": "Pour le concours YY-76260, les exposants déposent leurs maquettes navales à la capitainerie.",
+    "later": "Message aux exposants YY-76260 · Lieu de dépôt des maquettes navales",
+    "change": "Apportez toutes vos maquettes directement au hangar des régates.",
+    "quiet": "Comme prévu, apportez vos maquettes à la capitainerie."
+  },
+  {
+    "id": "measure-ink",
+    "language": "it",
+    "title": "Stampa catalogo mostra, pratica FX-75516",
+    "claim": "La stampa del catalogo mostra FX-75516 costa 2,30 € a copia.",
+    "later": "Tipografia | catalogo mostra FX-75516",
+    "change": "Il prezzo finale è 2,60 € a copia.",
+    "quiet": "Resta a 2,30 € a copia, copertina compresa."
+  },
+  {
+    "id": "rel-parcelas",
+    "language": "es",
+    "title": "YY-76504 · Asignación de las parcelas comunitarias",
+    "claim": "El reglamento YY-76504 establece que las parcelas comunitarias se asignan por sorteo.",
+    "later": "Circular YY-76504 · Reparto de las parcelas comunitarias",
+    "change": "Adjudicaremos las parcelas por orden de inscripción.",
+    "quiet": "Haremos un sorteo para adjudicar las parcelas."
+  },
+  {
+    "id": "rel-vestuario",
+    "language": "es",
+    "title": "YY-76283 · Custodia de las llaves del vestuario",
+    "claim": "Según el acuerdo YY-76283, el conserje guarda las llaves del vestuario durante los partidos.",
+    "later": "Acuerdo YY-76283 · Custodia de las llaves del vestuario durante los partidos",
+    "change": "Durante los partidos, la árbitra se queda con las llaves en lugar del conserje.",
+    "quiet": "Durante los partidos, las llaves siguen en poder del conserje."
+  },
+  {
+    "id": "rel-reed",
+    "language": "en",
+    "title": "YY-76174 · Contents of the oboe kits",
+    "claim": "The oboe kits for YY-76174 each include three spare reeds.",
+    "later": "Packing note for YY-76174 · Contents of the oboe kits",
+    "change": "Five spare reeds in each of the oboe kits.",
+    "quiet": "Three spare reeds in each of the oboe kits."
+  },
+  {
+    "id": "rel-scacchi",
+    "language": "it",
+    "title": "YY-76863 · Iscrizioni al torneo di scacchi",
+    "claim": "Il bando YY-76863 riserva il torneo di scacchi ai soli soci.",
+    "later": "Messaggio della segreteria YY-76863 · Chi può iscriversi al torneo di scacchi",
+    "change": "Possono iscriversi anche i giocatori esterni al circolo.",
+    "quiet": "Per iscriversi occorre essere soci del circolo."
+  },
+  {
+    "id": "rel-gravure",
+    "language": "fr",
+    "title": "YY-76128 · Tarif des plaques gravées",
+    "claim": "Le devis YY-76128 fixe le prix des plaques gravées à 14 € pièce.",
+    "later": "Devis YY-76128 · Prix confirmé des plaques gravées",
+    "change": "Plaques gravées à 16 € pièce.",
+    "quiet": "Plaques gravées à 14 € pièce."
+  },
+  {
+    "id": "rel-badges",
+    "language": "en",
+    "title": "YY-76825 · Signing out the backstage passes",
+    "claim": "Only the stage manager can issue backstage passes for YY-76825.",
+    "later": "YY-76825 · Confirmed procedure for issuing backstage passes",
+    "change": "The stage manager and the sound engineer can both issue passes.",
+    "quiet": "The stage manager alone can issue passes."
+  },
+  {
+    "id": "rel-wheel",
+    "language": "en",
+    "title": "YY-76031 · Booking the pottery wheel",
+    "claim": "Under YY-76031 each pottery wheel booking lasts 45 minutes.",
+    "later": "YY-76031 · Confirmed pottery wheel booking length",
+    "change": "One hour per pottery wheel booking.",
+    "quiet": "45 minutes per pottery wheel booking."
+  },
+  {
+    "id": "rel-sail",
+    "language": "de",
+    "title": "YY-76481 · Abholzeit für die roten Segel",
+    "claim": "Laut YY-76481 werden die roten Segel um 13:20 Uhr abgeholt.",
+    "later": "YY-76481 · Bestätigte Abholzeit für die roten Segel",
+    "change": "Abholung der roten Segel um 14:50 Uhr.",
+    "quiet": "Abholung der roten Segel um 13:20 Uhr."
+  },
+  {
+    "id": "rel-sopa",
+    "language": "pt",
+    "title": "YY-76391 · Distribuição da sopa comunitária",
+    "claim": "Pela escala YY-76391, a equipe da cozinha é responsável por servir a sopa comunitária.",
+    "later": "Aviso da coordenação YY-76391 · Responsável por servir a sopa comunitária",
+    "change": "A equipe da recepção assume o lugar da cozinha na hora de servir a sopa.",
+    "quiet": "A equipe da cozinha continua encarregada de servir a sopa."
+  },
+  {
+    "id": "measure-loft",
+    "language": "en",
+    "title": "Weekday hire of the puppet loft FX-75708",
+    "claim": "Under FX-75708 the puppet loft is booked at £12.50/hour on weekdays.",
+    "later": "Rate card for your puppet loft booking FX-75708",
+    "change": "£14/hour",
+    "quiet": "£12.50/hour"
+  },
+  {
+    "id": "measure-dock",
+    "language": "pt",
+    "title": "FX-75457 | recolha das caixas térmicas",
+    "claim": "O estafeta recolhe as caixas térmicas do pedido FX-75457 às 14h20.",
+    "later": "Estafeta · hora de recolha das caixas térmicas FX-75457",
+    "change": "Às 15h00.",
+    "quiet": "Às 14h20."
+  },
+  {
+    "id": "rel-mural",
+    "language": "pt",
+    "title": "YY-76953 · Duração da oficina de muralismo",
+    "claim": "Pelo programa YY-76953, a oficina de muralismo dura duas horas.",
+    "later": "Recado da produção YY-76953 · Duração da oficina de muralismo",
+    "change": "Três horas de oficina de muralismo.",
+    "quiet": "Duas horas de oficina de muralismo."
+  },
+  {
+    "id": "rel-fogli",
+    "language": "it",
+    "title": "YY-76078 · Quantità di carta marmorizzata per pacco",
+    "claim": "Per la fornitura YY-76078 ogni pacco contiene 40 fogli di carta marmorizzata.",
+    "later": "Nota di magazzino YY-76078 · Fogli di carta marmorizzata per pacco",
+    "change": "60 fogli di carta marmorizzata per pacco.",
+    "quiet": "40 fogli di carta marmorizzata per pacco."
+  },
+  {
+    "id": "rel-cartazes",
+    "language": "pt",
+    "title": "YY-76157 · Destino dos cartazes antigos",
+    "claim": "O plano YY-76157 determina que os cartazes antigos sejam enviados ao arquivo municipal.",
+    "later": "Recado da equipe YY-76157 · Destino dos cartazes antigos",
+    "change": "Enviem todos os cartazes antigos ao museu ferroviário em vez de mandá-los ao arquivo.",
+    "quiet": "Enviem os cartazes antigos ao arquivo municipal como combinado."
+  },
+  {
+    "id": "measure-bread",
+    "language": "fr",
+    "title": "Collecte FX-75303 — paniers brioches",
+    "claim": "Le retrait des paniers brioches FX-75303 au fournil est prévu à 07 h 15.",
+    "later": "Fournil | retrait des paniers brioches FX-75303",
+    "change": "Rendez-vous au fournil à 07 h 45.",
+    "quiet": "07 h 15 au fournil, comme prévu."
+  },
+  {
+    "id": "measure-reef",
+    "language": "en",
+    "title": "Beach census FX-75239 — coral survey",
+    "claim": "The coral survey team has reserved 17 waterproof slates for FX-75239.",
+    "later": "Equipment desk | coral survey FX-75239",
+    "change": "21 slates.",
+    "quiet": "17 slates."
+  },
+  {
+    "id": "measure-slant",
+    "language": "it",
+    "title": "Modello FX-75282 · tendone circolare",
+    "claim": "Il tendone circolare del modello FX-75282 ha un diametro finito di 5,6 m.",
+    "later": "Sartoria FX-75282 — diametro del tendone circolare",
+    "change": "5,8 m",
+    "quiet": "5,6 m"
+  },
+  {
+    "id": "measure-cauldron",
+    "language": "es",
+    "title": "Ficha del desfile FX-75021 — carroza lunar",
+    "claim": "El límite de velocidad de la carroza lunar en el desfile FX-75021 es de 6 km/h.",
+    "later": "Organización del desfile FX-75021 | carroza lunar",
+    "change": "El límite queda en 4 km/h para todo el recorrido.",
+    "quiet": "Se mantiene el límite de 6 km/h."
+  },
+  {
+    "id": "measure-stage",
+    "language": "it",
+    "title": "Teatro ragazzi · replica mattutina FX-75163",
+    "claim": "Per la replica mattutina FX-75163 la scuola ha prenotato 48 posti in platea.",
+    "later": "Biglietteria FX-75163 — posti per la replica mattutina",
+    "change": "52 posti",
+    "quiet": "48 posti"
+  },
+  {
+    "id": "rel-canoe",
+    "language": "it",
+    "title": "YY-76697 · Rimessaggio delle canoe sociali",
+    "claim": "Il piano YY-76697 prevede che le canoe sociali siano custodite nella rimessa del molo.",
+    "later": "Avviso ai soci YY-76697 · Rimessaggio delle canoe sociali",
+    "change": "Da oggi tutte le canoe vanno riposte nel capannone del parco.",
+    "quiet": "Continuate a riporre le canoe nella rimessa del molo."
+  }
+]

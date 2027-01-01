@@ -166,6 +166,7 @@ import { BackupService, DEFAULT_PRE_UPDATE_BACKUP_COUNT } from "./http/services/
 import { ExportService } from "./http/services/ExportService.js";
 import { FsConversationStore } from "./agent/conversation-store.js";
 import { AgentLifecycle, resolveRoleBackend } from "./agent/agent-lifecycle.js";
+import { deviceToolCaller } from "./agent/device-caller.js";
 import { TemporalQueryService } from "./enrichment/temporal/temporal-query-service.js";
 import { sendAgentAnswerPush } from "./agent/answer-push.js";
 import { ConfigChangeOrchestrator } from "./http/services/ConfigChangeOrchestrator.js";
@@ -1699,7 +1700,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     resolveDateEnrichmentSettings(config.enrichment).numericDateOrder,
   );
 
+  // A synthetic replay moves the Brain and the owner's view of its calendar
+  // together. Quotas, timeouts and installation bookkeeping use wall time.
+  const briefsVirtualClock = resolveBriefsVirtualClock(process.env);
+  if (briefsVirtualClock) {
+    log.warn(
+      "briefs VIRTUAL CLOCK enabled (OMNESIS_BRIEFS_VIRTUAL_CLOCK=1) — this gateway's briefs engine tells replay time, not wall time; never run a live instance this way",
+    );
+  }
   const agentLifecycle = new AgentLifecycle({
+    brainClock: briefsVirtualClock ?? Date.now,
     inferenceRegistry,
     config,
     configStore,
@@ -2615,16 +2625,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
   });
 
-  // Replay-only: a settable decision clock for the briefs engine, wired
-  // ONLY under OMNESIS_BRIEFS_VIRTUAL_CLOCK=1 (the backtest mirror gateway).
-  // Unset — the production default — leaves the seam empty and every briefs
-  // consumer on the wall clock.
-  const briefsVirtualClock = resolveBriefsVirtualClock(process.env);
-  if (briefsVirtualClock) {
-    log.warn(
-      "briefs VIRTUAL CLOCK enabled (OMNESIS_BRIEFS_VIRTUAL_CLOCK=1) — this gateway's briefs engine tells replay time, not wall time; never run a live instance this way",
-    );
-  }
   // Live-run registry shared between the Brain drainer (marks runs
   // around execution) and the /admin/brain runs surface (reads it) —
   // constructed here because the server mounts before bootBriefs runs.
@@ -3836,11 +3836,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // render a placeholder glyph. Idempotent — setSourceMeta COALESCEs.
   await seedWebSourceMeta(writeGate);
 
-  // Briefs feature gate (experimental). Seeds the
-  // open-loops system source and starts the Agent Run Queue drainer plus the
-  // real-time waker only when the feature is active (experimental mode on AND
-  // a background-agent model assigned); byte-for-byte inert otherwise. The
-  // decay tasks will start from this same gate once they land.
   // The derivation stages whose producer is actually running. Date extraction is
   // independently gated, and a stage that never stamps would hold every agent run
   // for the full readiness barrier while its drip is nudged for work it will
@@ -3885,6 +3880,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const noteAgent = new NoteAgent({
     db,
     tasks: taskService,
+    resolvedTaskReads: ioGate,
     writeGate,
     resolveBackend: resolveOwnerAgentBackend,
     isBackendRunnable: () =>
@@ -3956,8 +3952,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     category: "briefs",
     tracker: new StatelessTracker(),
   });
-  // A brief that quoted a since-deleted source loses its text. Cheap when there
-  // is nothing to do; briefs exist only once the Brain has sent one.
+  // A brief that may quote an erased observation loses its text, even
+  // if publication stopped before the observation ledger caught up.
   scheduler.schedule({
     name: "morningBrief.redact",
     runner: "main",
@@ -3995,6 +3991,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       : buildTaskTools({
           db,
           tasks: taskService,
+          resolvedTaskReads: ioGate,
           writeGate,
           origin: {
             surface: "conversation",
@@ -4057,6 +4054,8 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     log: log.child("memory"),
   });
 
+  // Knowledge maintenance consumes the durable document change journal.
+  // The Lab setting and model readiness gate autonomous work at run time.
   await bootBriefs({
     canGrow: storageCanGrow,
     isEnabled: () => labFeatureEnabled(db, "brain"),
@@ -4223,7 +4222,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     getAgent: () => agentLifecycle.routeDeps.agentService,
     isAuthorized: (token, callerId) => {
       const auth = lookupToken(db, token);
-      return !!auth && auth.scopes.includes(SCOPE_ADMIN) && callerId === `token:${auth.id}`;
+      return (
+        !!auth &&
+        auth.scopes.includes(SCOPE_ADMIN) &&
+        callerId === `token:${auth.id}` &&
+        deviceToolCaller(getDevice(db, auth.deviceId)).kind === "operator"
+      );
     },
     recordUsage: (usage, model) => {
       void writeGate

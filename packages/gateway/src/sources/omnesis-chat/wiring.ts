@@ -25,6 +25,7 @@ import { findConversationDocId } from "./citation-writer.js";
 import { seedOmnesisChatSourceMeta, OMNESIS_CHAT_SOURCE_ID } from "./source-meta.js";
 import {
   ensureConversationMemoryEvidence,
+  refreshAfterRedaction,
   type ConversationMemoryEvidence,
 } from "./memory-evidence.js";
 import type Database from "better-sqlite3";
@@ -70,6 +71,7 @@ export interface OmnesisChatBootDeps {
 export interface OmnesisChatRuntime {
   ensureConversationEvidence: (sessionId: string) => Promise<ConversationMemoryEvidence | null>;
   upserter: ConversationUpserter;
+  refreshAfterRedaction: (record: ConversationRecord) => Promise<void>;
   /** Hook the AgentService calls on `agent.message.end`. */
   onTurnEnd: (sessionId: string) => void;
   /** Hook the AgentService calls on session close / cancellation. */
@@ -247,6 +249,7 @@ export async function bootOmnesisChat(deps: OmnesisChatBootDeps): Promise<Omnesi
 
   return {
     upserter,
+    refreshAfterRedaction: (record) => refreshAfterRedaction({ ...deps, upserter }, record),
     ensureConversationEvidence: (sessionId) =>
       ensureConversationMemoryEvidence({ ...deps, upserter }, sessionId),
     onTurnEnd: (sessionId) => upserter.enqueue(sessionId, () => deps.loadConversation(sessionId)),

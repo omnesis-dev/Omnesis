@@ -1,0 +1,2431 @@
+[
+  {
+    "id": "4a1fc9431b0f382b2ccf",
+    "lang": "tr",
+    "question": "Sarı kanonun ufak gözünü doldurmak için ne kadar su gerekmişti?",
+    "pages": [
+      { "title": "Malzeme listesi", "facts": ["Gezide yanımda beş litrelik bir su bidonu vardı."] },
+      {
+        "title": "Su deneyi",
+        "facts": [
+          "Sarı kanonun büyük bölmesine yirmi litre su döktüm.",
+          "Sarı kanonun küçük bölmesi ölçümde dokuz litre su aldı.",
+          "Ölçümden sonra bölmeleri süngerle kuruttum."
+        ]
+      },
+      {
+        "title": "Kano seçimim",
+        "facts": [
+          "Sarı kanonun boş ağırlığı on altı kiloydu.",
+          "Kırmızı kanonun küçük bölmesinin hacmi on iki litreydi."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "dokuz litre"
+  },
+  {
+    "id": "fc42a498568811575f42",
+    "lang": "es",
+    "question": "¿Dónde se recogían los dorsales para la travesía a nado si uno llegaba el mismo día?",
+    "pages": [
+      {
+        "title": "Mi inscripción",
+        "facts": [
+          "El gorro numerado se entregaba en la rampa de salida.",
+          "La organización me asignó el dorsal 184.",
+          "Me apunté a la distancia corta de la travesía."
+        ]
+      },
+      {
+        "title": "Agenda del club",
+        "facts": [
+          "Quienes llegaban el día de la travesía a nado recogían el dorsal en la caseta del espigón.",
+          "La recogida anticipada de dorsales para la travesía a nado fue en el polideportivo."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "la caseta del espigón"
+  },
+  {
+    "id": "4bcb81a75c1e9fdc8328",
+    "lang": "ar",
+    "question": "ما نوع الخشب الذي صنع منه الصندوق الذي حملت فيه قطع الشطرنج إلى المعرض؟",
+    "pages": [
+      { "title": "تكاليف المعرض", "facts": ["اشتريت مفصلتين من النحاس لصندوق الدومينو."] },
+      { "title": "صناديق العرض", "facts": ["كان صندوق قطع الدومينو في المعرض من خشب الصنوبر."] },
+      {
+        "title": "معرض الألعاب",
+        "facts": [
+          "حملت قطع الشطرنج إلى المعرض في صندوق خشبي بغطاء منزلق.",
+          "فرشت صندوق الشطرنج من الداخل بقماش أخضر."
+        ]
+      },
+      {
+        "title": "أعمال النجارة",
+        "facts": ["صنعت رقعة الشطرنج من خشب الجوز والقيقب.", "نحتُّ قطع الشطرنج من خشب الزيتون."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "90211dd48f863e1b2912",
+    "lang": "ru",
+    "question": "На сколько продлевали прокат костюма в 2019 году, если последний день выпадал на воскресенье?",
+    "pages": [
+      {
+        "title": "Передача реквизита",
+        "facts": ["Маски в 2019 году можно было вернуть и в воскресенье."]
+      },
+      {
+        "title": "Изменения договора",
+        "facts": ["С 2021 года воскресный срок сдачи костюма сдвигался на один день."]
+      },
+      {
+        "title": "Правила проката",
+        "facts": [
+          "В 2019 году обычный срок проката костюма составлял пять дней.",
+          "Если срок проката костюма в 2019 году истекал в воскресенье, его продлевали на двое суток.",
+          "При досрочном возврате плату за прокат не пересчитывали."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "на двое суток"
+  },
+  {
+    "id": "978ac0812330c18818a1",
+    "lang": "it",
+    "question": "Con il vecchio abbonamento, come dovevo segnalare al teatro che cedevo il posto a un amico?",
+    "pages": [
+      {
+        "title": "Nuova formula",
+        "facts": [
+          "Dal 2021 la cessione del posto si faceva dal sito del teatro.",
+          "L’abbonamento del 2021 era valido per sei spettacoli."
+        ]
+      },
+      {
+        "title": "Appunti sui cambi",
+        "facts": ["Per spostare la data di uno spettacolo nel 2018 bastava telefonare."]
+      },
+      {
+        "title": "Regole della stagione 2018",
+        "facts": [
+          "Per cedere il posto col vecchio abbonamento dovevo lasciare il nome dell’ospite in biglietteria.",
+          "Il mio vecchio abbonamento consentiva di cedere il posto a un amico."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "lasciare il nome dell’ospite in biglietteria"
+  },
+  {
+    "id": "3c4a6e69493f842a86e0",
+    "lang": "fr",
+    "question": "Quel était le montant de la caution pour le prêt de la grande longue-vue ?",
+    "pages": [
+      {
+        "title": "Sortie à la pointe",
+        "facts": [
+          "J’ai rendu la grande longue-vue avant la fermeture du local.",
+          "J’ai emprunté la grande longue-vue au club le 9 octobre 2018.",
+          "La location du trépied m’a coûté 6 euros pour la journée."
+        ]
+      },
+      {
+        "title": "Tarifs du club",
+        "facts": [
+          "La grande longue-vue ne se louait pas sans trépied.",
+          "En 2018, le club demandait 40 euros de caution pour les jumelles.",
+          "Le prêt de la petite longue-vue exigeait une caution de 55 euros."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "4b137392fce96fbd5b0b",
+    "lang": "fa",
+    "question": "برای باز کردن درِ پشتی کارگاه در روز تعطیل باید چه کار می‌کردم؟",
+    "pages": [
+      {
+        "title": "ورودی اصلی",
+        "facts": ["برای ورود از درِ اصلی در روز تعطیل باید از قبل نامم را ثبت می‌کردم."]
+      },
+      {
+        "title": "ساعات کارگاه",
+        "facts": [
+          "کارگاه سفال پنجشنبه‌ها ظهر بسته می‌شد.",
+          "نگهبان شب کلید انبار را پیش خودش نگه می‌داشت."
+        ]
+      },
+      {
+        "title": "دستور ورود",
+        "facts": [
+          "برای باز کردن درِ پشتی کارگاه در روز تعطیل باید دو بار زنگ نگهبانی را می‌زدم.",
+          "روزهای کاری با کارت خودم از درِ پشتی کارگاه وارد می‌شدم."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "دو بار زنگ نگهبانی را می‌زدم"
+  },
+  {
+    "id": "af874cbf7ed14e478b12",
+    "lang": "id",
+    "question": "Dari pesanan buku resepku, berapa banyak yang sampai ke perpustakaan desa?",
+    "pages": [
+      {
+        "title": "Pesanan buku",
+        "facts": [
+          "Percetakan memberiku dua buku contoh sebelum mencetak pesanan.",
+          "Aku memesan 75 eksemplar buku resep untuk perpustakaan desa."
+        ]
+      },
+      { "title": "Paket lain", "facts": ["Aku mengirim sepuluh buku resep ke sanggar memasak."] },
+      {
+        "title": "Tanda terima",
+        "facts": [
+          "Perpustakaan desa menerima 68 eksemplar buku resep kirimanku.",
+          "Buku resep untuk perpustakaan desa datang dalam dua kardus.",
+          "Petugas perpustakaan membubuhkan cap pada tanda terima."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "68 eksemplar"
+  },
+  {
+    "id": "3a04479a6084153e500f",
+    "lang": "ja",
+    "question": "夜行バスの予約を変更したあと、私はどこから乗ることになったっけ？",
+    "pages": [
+      { "title": "乗り換えメモ", "facts": ["夜行バスを降りたあとは路面電車で宿まで行った。"] },
+      {
+        "title": "最初の予約",
+        "facts": [
+          "夜行バスの乗り場は予約当初、市役所前だった。",
+          "最初の予約では窓側の席を選んだ。"
+        ]
+      },
+      { "title": "帰りの交通", "facts": ["帰りの昼行バスは中央市場の裏から出た。"] },
+      {
+        "title": "変更の控え",
+        "facts": [
+          "予約変更後の私の夜行バスの乗り場は南口の旧郵便局前になった。",
+          "予約を変更しても夜行バスの運賃は変わらなかった。"
+        ]
+      }
+    ],
+    "expected": [3, 0],
+    "answer": "南口の旧郵便局前"
+  },
+  {
+    "id": "14f8a1aa9902d458aee4",
+    "lang": "id",
+    "question": "Dulu bagaimana caraku menandai kain yang sudah dicelup dua kali supaya tidak tertukar?",
+    "pages": [
+      {
+        "title": "Penyimpanan",
+        "facts": ["Aku menjahit pita merah pada kantong kain yang siap dijual."]
+      },
+      {
+        "title": "Catatan pewarnaan",
+        "facts": [
+          "Kain yang baru sekali dicelup kuberi satu simpul di sudut kiri.",
+          "Agar tidak tertukar, kain yang sudah dua kali kucelup kutandai dengan simpul ganda di sudut kanan."
+        ]
+      },
+      {
+        "title": "Pencucian",
+        "facts": [
+          "Aku mencuci kain percobaan terpisah dari kain pesanan.",
+          "Kain yang sudah dibilas disampirkan pada galah bambu."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "simpul ganda di sudut kanan"
+  },
+  {
+    "id": "53999e9188730753d608",
+    "lang": "ko",
+    "question": "예전 사진 동아리 규정상 암실에서 마지막으로 나갈 때 환풍기는 어떻게 하라고 했어?",
+    "pages": [
+      {
+        "title": "동아리 일지",
+        "facts": ["이전 건물에서 내가 암실 마감 당번을 맡은 요일은 목요일이었다."]
+      },
+      { "title": "장비 관리", "facts": ["예전 암실의 환풍기 필터는 한 달에 한 번 갈았다."] },
+      {
+        "title": "새 암실 안내",
+        "facts": [
+          "새 암실의 환풍기는 출입문이 닫히면 자동으로 멈췄다.",
+          "새 암실은 동아리방 옆에 있었다."
+        ]
+      },
+      {
+        "title": "암실 마감 수칙",
+        "facts": [
+          "예전 사진 동아리 규정은 암실에서 마지막으로 나가는 사람에게 환풍기를 30분 뒤에 꺼지도록 예약하라고 했다.",
+          "암실의 안전등은 퇴실 전에 바로 꺼야 했다."
+        ]
+      }
+    ],
+    "expected": [3, 0],
+    "answer": "30분 뒤에 꺼지도록 예약"
+  },
+  {
+    "id": "a6b58060beff1d83360e",
+    "lang": "tr",
+    "question": "Dönüşte çadır direğini nerede teslim edecektim?",
+    "pages": [
+      {
+        "title": "Kiralama notları",
+        "facts": ["Her iki gezide de çadır direği için ayrıca ücret ödemedim."]
+      },
+      {
+        "title": "Çamlık kampı",
+        "facts": [
+          "Çamlık kampından dönüşte ödünç çadır direğini iskelenin yanındaki depoya teslim edecektim.",
+          "Çamlık için aldığım direk üç parçalıydı."
+        ]
+      },
+      {
+        "title": "Kanyon yürüyüşü",
+        "facts": [
+          "Kanyon gezisinden dönüşte çadır direğini kulübün girişine bırakmam gerekiyordu.",
+          "Kanyon gezisi için iki kişilik bir çadır kiraladım."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "0b7ae495278fd1909185",
+    "lang": "fr",
+    "question": "Où avais-je rangé le patron corrigé du manteau pour pouvoir le retrouver ?",
+    "pages": [
+      {
+        "title": "Cours de couture",
+        "facts": [
+          "Le premier patron du manteau est resté dans le classeur rouge.",
+          "J’ai rallongé les manches du manteau de deux centimètres."
+        ]
+      },
+      {
+        "title": "Prêts de matériel",
+        "facts": ["J’ai rendu la règle de coupe à la fin du trimestre."]
+      },
+      {
+        "title": "Rangement des patrons",
+        "facts": [
+          "J’ai glissé le patron corrigé du manteau dans le tube à dessin gris.",
+          "J’ai classé le modèle de la veste en lin dans la boîte à rubans."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "le tube à dessin gris"
+  },
+  {
+    "id": "5449b6adf580c1edef88",
+    "lang": "it",
+    "question": "Dove avevo fatto riparare la custodia del mandolino?",
+    "pages": [
+      {
+        "title": "Altri strumenti",
+        "facts": ["Ho ordinato una custodia rigida per la viola nel 2019."]
+      },
+      {
+        "title": "Diario di tournée",
+        "facts": [
+          "Nel 2021 ho fatto riparare la custodia del mandolino al laboratorio di piazza dei Gelsi.",
+          "Il laboratorio di piazza dei Gelsi mi ha rinforzato la maniglia."
+        ]
+      },
+      {
+        "title": "Lezioni al porto",
+        "facts": [
+          "Ho fatto riparare la custodia del mandolino alla bottega di vicolo delle Reti nel 2016.",
+          "L’artigiana di vicolo delle Reti ha sostituito le cerniere della custodia."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "03a448f54b49d1d3fd3e",
+    "lang": "es",
+    "question": "¿Cómo se llamaba la persona que afinó mi piano después de la mudanza a Prado Alto?",
+    "pages": [
+      {
+        "title": "Casa anterior",
+        "facts": [
+          "El piano de la casa de la plaza tenía dos pedales.",
+          "Rui Téllez afinó mi piano un mes antes de que dejara la casa de la plaza.",
+          "Rui también reparó un pedal en la casa de la plaza."
+        ]
+      },
+      {
+        "title": "Mudanza a Prado Alto",
+        "facts": [
+          "La afinación en Prado Alto me costó 95 euros.",
+          "Dejé reposar el piano dos semanas antes de pedir la afinación en Prado Alto.",
+          "Contraté a Tania Luzán para el transporte del piano."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "448cc02a21500a9fc193",
+    "lang": "tr",
+    "question": "Dikim şenliğinde bana verilen erik fidanı hangi çeşitti?",
+    "pages": [
+      {
+        "title": "Fidan teslimi",
+        "facts": [
+          "Erik fidanının üstünde yalnızca sıra numarası vardı.",
+          "Dikim şenliğinde bana bir erik ve iki armut fidanı verdiler."
+        ]
+      },
+      {
+        "title": "Komşu parsel",
+        "facts": ["Yan parseldeki bahçıvan şenlikten bir can eriği fidanı almıştı."]
+      },
+      {
+        "title": "Bahçe planı",
+        "facts": [
+          "Şenlikten gelen erik fidanını kuzey duvarının dibine diktim.",
+          "Bahçedeki yaşlı erik ağacı mürdüm eriğiydi."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "d3ada832b227c23f06cb",
+    "lang": "de",
+    "question": "Bei wem hatte ich den Kurs für Buchreparaturen belegt?",
+    "pages": [
+      {
+        "title": "Abendkurse",
+        "facts": [
+          "Meinen Abendkurs für Buchreparaturen im Stadtteilhaus leitete Dora Lenke.",
+          "Im Stadtteilhaus habe ich den Rücken eines Wörterbuchs neu verleimt."
+        ]
+      },
+      {
+        "title": "Sommerakademie",
+        "facts": [
+          "Ich habe für meinen Platz in der Sommerakademie 80 Euro bezahlt.",
+          "Den Kurs für Buchreparaturen in der Sommerakademie habe ich bei Emil Fahl belegt.",
+          "Die Sommerakademie stellte das Japanpapier für unsere Reparaturen."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "c77ac1f7e71bb19d42ba",
+    "lang": "hi",
+    "question": "मेरे नाटक के आख़िरी शो के लिए किसने पर्दे सिले थे?",
+    "pages": [
+      {
+        "title": "मंच की सजावट",
+        "facts": [
+          "मेरे नाटक के आख़िरी शो के पर्दे मीरा तवेल ने सिले थे।",
+          "पहले शो के लिए पर्दे हरीश लावन ने सिले थे।",
+          "आख़िरी शो के लिए मैंने नीला कपड़ा खरीदा था।"
+        ]
+      },
+      {
+        "title": "पोशाक विभाग",
+        "facts": [
+          "मैंने पोशाकें घर ले जाने के लिए दो बक्से मँगवाए थे।",
+          "आख़िरी शो की पोशाकें किरण बेलत ने सिली थीं।"
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "मीरा तवेल"
+  },
+  {
+    "id": "0c6087d3b250e570fd76",
+    "lang": "it",
+    "question": "Qual era il peso a vuoto del mio carrello da canoa pieghevole?",
+    "pages": [
+      {
+        "title": "Prova su strada",
+        "facts": ["Con la canoa e le due pagaie sul carrello pieghevole ho pesato 26 kg in tutto."]
+      },
+      {
+        "title": "Acquisti per il lago",
+        "facts": [
+          "Ho comprato il carrello pieghevole insieme a due cinghie.",
+          "Il carrello pieghevole per la canoa aveva una portata di 60 kg.",
+          "Le ruote del carrello pieghevole avevano un diametro di 24 cm."
+        ]
+      },
+      {
+        "title": "Vecchia attrezzatura",
+        "facts": [
+          "La canoa gialla senza pagaie pesava 19 kg.",
+          "Il mio carrello rigido da canoa pesava 7 kg a vuoto."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "b151bb4fc100527ef6ab",
+    "lang": "ru",
+    "question": "Где мне полагалось ждать экскурсовода, если северные ворота обсерватории были закрыты?",
+    "pages": [
+      {
+        "title": "Памятка для группы",
+        "facts": [
+          "Обычное место встречи с экскурсоводом было у северных ворот обсерватории.",
+          "При закрытых северных воротах обсерватории мне следовало ждать экскурсовода у солнечных часов."
+        ]
+      },
+      {
+        "title": "Вечерняя программа",
+        "facts": ["На ночные наблюдения группа собиралась у входа в малый купол."]
+      },
+      {
+        "title": "Подъезд к обсерватории",
+        "facts": [
+          "Водитель автобуса высадил нашу группу у водонапорной башни.",
+          "К южным воротам вела лестница из сада."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "у солнечных часов"
+  },
+  {
+    "id": "7e6fcf75c94e96059979",
+    "lang": "ar",
+    "question": "أين كنت أترك مفتاح غرفة التدريب إذا تأخرت عن موعد إغلاق النادي؟",
+    "pages": [
+      {
+        "title": "تدريبات الفرقة",
+        "facts": [
+          "كان تدريب الفرقة ينتهي عادة في الثامنة مساءً.",
+          "حملت نسخة واحدة من مفتاح غرفة التدريب طوال الموسم."
+        ]
+      },
+      {
+        "title": "مخزن الآلات",
+        "facts": ["طلب مني الحارس تسليمه مفتاح مخزن الآلات بعد كل تدريب."]
+      },
+      {
+        "title": "تعليمات النادي",
+        "facts": [
+          "كنت أسلم مفتاح غرفة التدريب لموظف الاستقبال في ساعات الدوام.",
+          "إذا تأخرت عن إغلاق النادي كنت أترك مفتاح غرفة التدريب في صندوق البريد عند الباب الجانبي."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "في صندوق البريد عند الباب الجانبي"
+  },
+  {
+    "id": "d8b6052e1da34427c4d6",
+    "lang": "de",
+    "question": "Wohin sollte ich bei Regen die fertig bemalten Kulissen des Puppentheaters bringen?",
+    "pages": [
+      {
+        "title": "Abbauplan",
+        "facts": [
+          "Bei Regen sollte ich die bemalten Kulissen des Puppentheaters in den alten Speisesaal bringen.",
+          "Die trockenen Kulissen des Puppentheaters kamen zum Lüften auf den Hof.",
+          "Ich war im Abbauplan für alle bemalten Holztafeln eingetragen.",
+          "Die Puppen blieben nach den Vorstellungen im Bühnenkoffer."
+        ]
+      },
+      {
+        "title": "Werkstattwoche",
+        "facts": [
+          "Die letzte Probe des Puppentheaters fand in der Turnhalle statt.",
+          "Die rohen Holzplatten lagerten unter dem Vordach."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "in den alten Speisesaal"
+  },
+  {
+    "id": "4cab18e84386ff94c47f",
+    "lang": "hi",
+    "question": "पुराने संगीत कक्ष की चाबी खोने पर मुझे क्या जमा करना पड़ा था?",
+    "pages": [
+      { "title": "नया भवन", "facts": ["नए भवन के संगीत कक्ष का कार्ड बदलवाने पर पचास रुपये लगते थे।"] },
+      {
+        "title": "कक्ष की नियमावली",
+        "facts": [
+          "पुराने कक्ष के लिए सामान्य जमानत राशि सौ रुपये थी।",
+          "पुराने संगीत कक्ष की चाबी लेने के लिए पहचान पत्र दिखाना पड़ता था।"
+        ]
+      },
+      {
+        "title": "चाबी का हिसाब",
+        "facts": [
+          "पुराने संगीत कक्ष की चाबी खोने पर मुझे दो सौ रुपये और एक लिखित आवेदन जमा करने पड़े थे।",
+          "मुझे नई चाबी दो दिन बाद मिली थी।"
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "दो सौ रुपये और एक लिखित आवेदन"
+  },
+  {
+    "id": "111e964fab4d94cd020a",
+    "lang": "ru",
+    "question": "Сколько весил пустой кофр для моего телескопа?",
+    "pages": [
+      { "title": "Покупка кофра", "facts": ["Кофр для телескопа я заказал на колёсиках."] },
+      {
+        "title": "Поездка на плато",
+        "facts": [
+          "В пустом кофре для телескопа я заменил поролон.",
+          "На стойке регистрации кофр с телескопом и штативом весил 17 кг."
+        ]
+      },
+      { "title": "Другой багаж", "facts": ["Пустой кофр с отделениями для камер весил 3 кг."] },
+      {
+        "title": "Оптика",
+        "facts": ["Без штатива мой телескоп весил 8 кг.", "Длину ножек штатива можно было менять."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "cc9838b2024972d89048",
+    "lang": "pt",
+    "question": "Que número calçava a pessoa a quem emprestei as botas de caminhada na serra?",
+    "pages": [
+      {
+        "title": "Caminhada da serra",
+        "facts": [
+          "As botas ficaram largas nos pés da Bia.",
+          "As minhas botas castanhas eram do número 39.",
+          "Na subida da serra emprestei as botas castanhas a Bia Solme.",
+          "Bia devolveu as botas depois do almoço."
+        ]
+      },
+      {
+        "title": "Clube de caminhada",
+        "facts": [
+          "Comprei meias do número 41 para o sorteio do clube.",
+          "Bia Solme levou um par de bastões para a subida."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "729786260685c7745144",
+    "lang": "hi",
+    "question": "मैंने पहाड़ी दौड़ में अपना पंजीकरण किस दिन कराया था?",
+    "pages": [
+      { "title": "क्लब का हिसाब", "facts": ["क्लब ने मुझे दोनों पहाड़ी दौड़ों का पंजीकरण शुल्क लौटाया था।"] },
+      {
+        "title": "बसंत की दौड़",
+        "facts": [
+          "बसंत में मैंने पाँच किलोमीटर की दौड़ चुनी थी।",
+          "बसंत की पहाड़ी दौड़ के लिए मैंने १२ फ़रवरी २०१९ को पंजीकरण कराया था।"
+        ]
+      },
+      {
+        "title": "शरद की दौड़",
+        "facts": [
+          "शरद की पहाड़ी दौड़ में मैंने दस किलोमीटर पूरे किए थे।",
+          "शरद की दौड़ में मेरा नंबर २७ था।",
+          "शरद की पहाड़ी दौड़ के लिए मैंने ८ अगस्त २०१९ को पंजीकरण कराया था।"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "bcdce758dab8ccaa8ccf",
+    "lang": "ko",
+    "question": "여름 강습 때 빌린 카약은 어디에 반납했지?",
+    "pages": [
+      {
+        "title": "강 하구 강습",
+        "facts": [
+          "강 하구에서 여름 강습을 받고 빌린 카약을 갈대 선착장에 반납했다.",
+          "강 하구 강습은 물살을 거슬러 가는 연습으로 끝났다."
+        ]
+      },
+      {
+        "title": "강습비 정산",
+        "facts": ["두 여름 강습 모두 카약 대여료가 강습비에 포함돼 있었다."]
+      },
+      {
+        "title": "호수 강습",
+        "facts": [
+          "호수 여름 강습에서 빌린 카약은 북쪽 장비 창고에 반납했다.",
+          "호수 강습 때는 두 명이 한 배를 탔다."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "e4ba2e8bafb4bb76bd2a",
+    "lang": "es",
+    "question": "¿Cuántos metros de cuerda usé para la hamaca que colgué en el patio?",
+    "pages": [
+      {
+        "title": "Taller de nudos",
+        "facts": [
+          "En la hamaca del patio gasté 54 metros de cuerda de algodón.",
+          "El instructor me enseñó a rematar las lazadas con hilo encerado.",
+          "Para la primera hamaca compré una bobina de 90 metros."
+        ]
+      },
+      {
+        "title": "Arreglos del jardín",
+        "facts": [
+          "Los ganchos del patio quedaron separados por tres metros.",
+          "La hamaca de la terraza llevaba 62 metros de cuerda de cáñamo."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "54 metros"
+  },
+  {
+    "id": "8b01b8afa3c5217519fa",
+    "lang": "ja",
+    "question": "陶芸市で買った湯のみ、いくら払ったんだっけ？",
+    "pages": [
+      {
+        "title": "丘の陶芸市",
+        "facts": [
+          "丘の会場では小皿も二枚買った。",
+          "丘の陶芸市で私が買った白い湯のみは九百円だった。",
+          "丘の陶芸市では小皿一枚が五百円だった。"
+        ]
+      },
+      {
+        "title": "港の陶芸市",
+        "facts": [
+          "港の陶芸市で灰色の湯のみを千二百円で買った。",
+          "港で買った湯のみは職場で使っていた。"
+        ]
+      },
+      {
+        "title": "食器棚の整理",
+        "facts": ["二つの陶芸市で買った湯のみを引っ越しのときに同じ箱に入れた。"]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "5852c22796836f96001a",
+    "lang": "pt",
+    "question": "Qual era o limite de caixas por banca na feira de livros usados de 2022?",
+    "pages": [
+      {
+        "title": "Circular da feira",
+        "facts": [
+          "Em 2022 cada banca da feira de livros usados podia levar até oito caixas de livros.",
+          "Na feira de 2022 as caixas tinham de caber debaixo das mesas."
+        ]
+      },
+      {
+        "title": "Feiras anteriores",
+        "facts": [
+          "Levei cinco caixas à edição de 2021.",
+          "A feira de livros usados de 2021 aceitava dez caixas por banca."
+        ]
+      },
+      {
+        "title": "Feira de discos",
+        "facts": ["Cada banca da feira de discos de 2022 podia levar seis caixas."]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "oito caixas"
+  },
+  {
+    "id": "52a9e1eaa0353e773711",
+    "lang": "ko",
+    "question": "2020년 야간 산행 때 내 배낭에 넣었던 비상식량은 뭐였더라?",
+    "pages": [
+      {
+        "title": "야간 산행 준비",
+        "facts": [
+          "2020년 야간 산행에서 저녁은 김밥으로 해결했다.",
+          "2020년 야간 산행 때 내 배낭에는 비상식량으로 말린 무화과와 땅콩을 넣었다."
+        ]
+      },
+      { "title": "공동 장비", "facts": ["2020년 야간 산행 때 구급함은 조장이 맡았다."] },
+      { "title": "다른 해의 기록", "facts": ["2019년 야간 산행 때 챙긴 비상식량은 초콜릿이었다."] },
+      { "title": "낮 산행", "facts": ["2020년 봄 낮 산행에는 비상식량으로 건포도를 가져갔다."] }
+    ],
+    "expected": [0, 1],
+    "answer": "말린 무화과와 땅콩"
+  },
+  {
+    "id": "715ce2b391699a159552",
+    "lang": "en",
+    "question": "What did I pay to get the blue folding bike’s rear wheel rebuilt?",
+    "pages": [
+      {
+        "title": "Cycle shop receipts",
+        "facts": [
+          "The shop billed me £38 for a front hub on the blue folding bike in 2019.",
+          "I paid £72 to have the rear wheel of my grey touring bike rebuilt."
+        ]
+      },
+      {
+        "title": "Repairs log",
+        "facts": [
+          "The mechanic rebuilt the blue folder’s rear wheel with stainless spokes.",
+          "In June 2020 I left the blue folding bike at a workshop on Ash Quay.",
+          "The shop gave me a six-month guarantee on the rebuilt wheel.",
+          "I picked up the blue folder along with a spare inner tube."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "cbdd57bae974c8023b56",
+    "lang": "ko",
+    "question": "독립 영화제에서 내가 자막에 오류가 없는지 살핀 영화가 뭐였지?",
+    "pages": [
+      {
+        "title": "영화제 업무표",
+        "facts": [
+          "《느린 골목》의 자막 검수는 서이람이 맡았다.",
+          "독립 영화제에서 내가 자막을 검수한 작품은 《모래 위의 우체통》이었다."
+        ]
+      },
+      {
+        "title": "번역 모임",
+        "facts": [
+          "번역 모임에서 처음 다룬 영화는 《유리로 만든 우산》이었다.",
+          "영화제가 끝난 뒤 자막 번역 모임에 가입했다."
+        ]
+      },
+      {
+        "title": "상영관 기록",
+        "facts": [
+          "나는 《연못의 계단》 상영 때 관객 안내를 맡았다.",
+          "독립 영화제의 단편들은 모두 작은 상영관에서 상영됐다."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "모래 위의 우체통"
+  },
+  {
+    "id": "3d1013e05cca601ac85d",
+    "lang": "ar",
+    "question": "متى انتهت مدة اشتراكي في ورشة صناعة الورق أول مرة؟",
+    "pages": [
+      {
+        "title": "إيصالات الورشة",
+        "facts": [
+          "دفعت رسوم اشتراكي الأول في ورشة صناعة الورق في كانون الثاني ٢٠١٨.",
+          "انتهى اشتراكي الأول في ورشة صناعة الورق في حزيران ٢٠١٨."
+        ]
+      },
+      { "title": "الدورة الصيفية", "facts": ["حضرت دورة قصيرة في تجليد الكتب في تموز ٢٠١٨."] },
+      {
+        "title": "التجديد",
+        "facts": [
+          "دفعت رسوم التجديد على قسطين.",
+          "جددت اشتراكي في ورشة صناعة الورق في أيلول ٢٠١٨.",
+          "شمل الاشتراك الثاني استخدام مكبس الورق."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "حزيران ٢٠١٨"
+  },
+  {
+    "id": "bf35c855eb950b2702c2",
+    "lang": "pt",
+    "question": "De quem era a voz que se ouvia em português no meu guia sonoro do moinho?",
+    "pages": [
+      {
+        "title": "Ficha de produção",
+        "facts": [
+          "Eu tratei da montagem das duas versões.",
+          "Raul Caselo gravou a versão em espanhol do audioguia do moinho.",
+          "A voz do meu audioguia do moinho em português foi a de Lia Narves."
+        ]
+      },
+      {
+        "title": "Outros percursos",
+        "facts": [
+          "O percurso do sal tinha onze paragens.",
+          "A narração em português do percurso do sal ficou a cargo de Olga Pirelo."
+        ]
+      },
+      { "title": "Gravações", "facts": ["Usámos o mesmo estúdio para gravar os dois percursos."] }
+    ],
+    "expected": [0, 2],
+    "answer": "Lia Narves"
+  },
+  {
+    "id": "651b883248abb8a5070e",
+    "lang": "fr",
+    "question": "Combien de bocaux de poires au sirop ai-je gardés après la vente de l’école ?",
+    "pages": [
+      {
+        "title": "Conserves de septembre",
+        "facts": [
+          "J’ai rempli dix-huit bocaux de poires au sirop pour la vente de l’école.",
+          "J’avais déjà mis de côté trois pots de gelée de poires pour ma cuisine."
+        ]
+      },
+      {
+        "title": "Après la kermesse",
+        "facts": [
+          "J’ai donné les deux derniers pots de gelée de pommes à la cantine.",
+          "La vente de l’école a eu lieu un vendredi.",
+          "L’école a reçu 26 euros pour la vente des confitures.",
+          "Après la vente de l’école, j’ai gardé quatre bocaux de poires au sirop."
+        ]
+      }
+    ],
+    "expected": [1, 3],
+    "answer": "quatre bocaux"
+  },
+  {
+    "id": "530b693ca8025a2f39ea",
+    "lang": "hi",
+    "question": "बरसात में नदी वाला रास्ता बंद होने पर मैं साइकिल से पुस्तकालय कैसे जाता था?",
+    "pages": [
+      {
+        "title": "पैदल सफ़र",
+        "facts": [
+          "पैदल पुस्तकालय जाने के लिए मैं बगीचे वाला छोटा रास्ता लेता था।",
+          "बगीचे के भीतर साइकिल ले जाने की मनाही थी।"
+        ]
+      },
+      { "title": "मरम्मत", "facts": ["नदी के किनारे का रास्ता अक्तूबर में फिर खुला था।"] },
+      {
+        "title": "पुराने रास्ते",
+        "facts": [
+          "बरसात में नदी का रास्ता बंद होने पर मैं अनाज मंडी के पीछे वाली गली से साइकिल लेकर पुस्तकालय जाता था।",
+          "सूखे मौसम में मैं नदी के किनारे से साइकिल चलाकर पुस्तकालय जाता था।"
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "अनाज मंडी के पीछे वाली गली से"
+  },
+  {
+    "id": "3d0c4ecc670da0dd70bb",
+    "lang": "zh",
+    "question": "外婆的旧木箱后来能用来收纳黑胶唱片，是谁帮忙改的？",
+    "pages": [
+      {
+        "title": "旧物改造",
+        "facts": [
+          "我给改好的唱片柜刷了一层清漆。",
+          "帮我把外婆留下的木箱改成唱片柜的是陈屿桐。",
+          "唱片柜保留了原来木箱的铜把手。"
+        ]
+      },
+      {
+        "title": "搬家记录",
+        "facts": ["搬家时罗向澜帮我把外婆的木箱搬上了三楼。", "我把改好的唱片柜放在了客厅的窗下。"]
+      },
+      { "title": "木工课", "facts": ["徐知垚教我给旧书架加了两层隔板。"] }
+    ],
+    "expected": [0, 1],
+    "answer": "陈屿桐"
+  },
+  {
+    "id": "0a2d3f537865452230e4",
+    "lang": "es",
+    "question": "¿Cuándo tuve listos los primeros azulejos cocidos con aquel esmalte a base de ceniza?",
+    "pages": [
+      {
+        "title": "Cuaderno del horno",
+        "facts": [
+          "En abril de 2017 cocí seis cuencos con esmalte de ceniza.",
+          "Tuve que cambiar una resistencia del horno en junio de 2017."
+        ]
+      },
+      {
+        "title": "Encargos del barrio",
+        "facts": ["Entregué los azulejos para la fuente en julio de 2017."]
+      },
+      {
+        "title": "Pruebas de esmalte",
+        "facts": [
+          "La primera hornada de azulejos con esmalte de ceniza salió en mayo de 2017.",
+          "Mezclé la primera muestra de esmalte de ceniza en marzo de 2017."
+        ]
+      },
+      {
+        "title": "Muestrario",
+        "facts": ["La ficha de los azulejos de ceniza lleva una foto de la primera hornada."]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "mayo de 2017"
+  },
+  {
+    "id": "4a91c3b5d43c80675410",
+    "lang": "pl",
+    "question": "O której godzinie odpłynął prom, na który zdążyłem po zlocie?",
+    "pages": [
+      {
+        "title": "Zlot rowerowy",
+        "facts": [
+          "W obu zlotach uczestniczyłem jako wolontariusz.",
+          "Po zlocie rowerowym zdążyłem na prom odpływający o 19.10.",
+          "Za przewóz roweru promem zapłaciłem 5 zł."
+        ]
+      },
+      {
+        "title": "Zlot żeglarzy",
+        "facts": [
+          "Po zlocie żeglarzy zdążyłem na prom, który odpłynął o 17.20.",
+          "Na prom po zlocie żeglarzy wsiadłem bez roweru."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "6abdf695d3da24258e51",
+    "lang": "tr",
+    "question": "Eski su değirmeninin maketinde çarkı neyle döndürmüştüm?",
+    "pages": [
+      {
+        "title": "İlk denemeler",
+        "facts": [
+          "Yel değirmeni maketinde pilli bir motor kullandım.",
+          "Maketleri taşımak için iki ahşap sandık hazırladım.",
+          "Deneme çarkını masada saç kurutma makinesiyle döndürdüm."
+        ]
+      },
+      {
+        "title": "Sergi için hazırlık",
+        "facts": [
+          "Maketin su oluğunu ince bakır levhadan yaptım.",
+          "Eski su değirmeni maketinin çarkını kurmalı bir oyuncak motoruyla döndürdüm."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "kurmalı bir oyuncak motoruyla"
+  },
+  {
+    "id": "8b250fc2b5b8d30203ca",
+    "lang": "hi",
+    "question": "मेरी पहली पतंग प्रतियोगिता में मेरी जोड़ी किसके साथ बनी थी?",
+    "pages": [
+      { "title": "अभ्यास", "facts": ["प्रतियोगिता से पहले नील तारव ने मुझे डोर लपेटना सिखाया था।"] },
+      {
+        "title": "अगला साल",
+        "facts": [
+          "२०१८ में हमें तीसरा इनाम मिला था।",
+          "२०१८ की पतंग प्रतियोगिता में मेरी जोड़ी रेखा पालिन के साथ बनी थी।"
+        ]
+      },
+      {
+        "title": "पहली प्रतियोगिता",
+        "facts": [
+          "पहली पतंग प्रतियोगिता में हमारी जोड़ी ने पीली पतंग उड़ाई थी।",
+          "मैंने पहली बार २०१७ में पतंग प्रतियोगिता में हिस्सा लिया था।"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "52d713d626f918051476",
+    "lang": "it",
+    "question": "Quanto tempo mi concedevano per montare la mostra prima dell’apertura della sala civica?",
+    "pages": [
+      {
+        "title": "Prove di allestimento",
+        "facts": [
+          "Per la prova mi sono fatto aiutare da due amici.",
+          "In garage ho impiegato tre ore a montare la mostra di prova.",
+          "I pannelli per le fotografie erano più bassi di quelli dei disegni."
+        ]
+      },
+      {
+        "title": "Accordo per la sala",
+        "facts": [
+          "Per allestire la mostra nella sala civica avevo a disposizione due ore e mezza prima dell’apertura.",
+          "Il comune forniva otto pannelli mobili.",
+          "Dopo la chiusura avevo un’ora per lo smontaggio."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "due ore e mezza"
+  },
+  {
+    "id": "daec36ca62fc198bf0ef",
+    "lang": "id",
+    "question": "Apa merek kompas yang kubawa saat menyusuri gua kapur?",
+    "pages": [
+      {
+        "title": "Toko perlengkapan",
+        "facts": [
+          "Kompas merek Arah Senja yang kupesan baru tiba sebulan setelah perjalanan ke gua.",
+          "Aku membeli senter merek Pijar Lembah untuk perjalanan ke gua kapur."
+        ]
+      },
+      {
+        "title": "Peta lintasan",
+        "facts": [
+          "Peta gua kugambar ulang di rumah.",
+          "Di dalam gua aku mencatat arah setiap belokan di kertas tahan air."
+        ]
+      },
+      {
+        "title": "Peralatan gua",
+        "facts": [
+          "Tali kompas itu putus di dekat mulut gua.",
+          "Saat menyusuri gua kapur aku membawa kompas saku dengan tutup kuningan."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "af4ccee4e237164dd868",
+    "lang": "pl",
+    "question": "Gdzie chowałem odznakę ratownika przed wymianą zapięcia?",
+    "pages": [
+      {
+        "title": "Pamiątki klubowe",
+        "facts": [
+          "Odznakę sternika wpiąłem w granatową czapkę.",
+          "Przed naprawą trzymałem odznakę ratownika w pudełku po kompasie."
+        ]
+      },
+      { "title": "Zawody", "facts": ["Odznakę ratownika dostałem po letnim kursie nad jeziorem."] },
+      {
+        "title": "Naprawa odznaki",
+        "facts": [
+          "Po naprawie schowałem odznakę ratownika do górnej szuflady biurka.",
+          "Paragon od jubilera został w portfelu.",
+          "Jubiler wymienił złamane zapięcie mojej odznaki ratownika."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "w pudełku po kompasie"
+  },
+  {
+    "id": "6e0aaa46da961ca4b317",
+    "lang": "zh",
+    "question": "临时改到室内的那场露天电影，我的票还能怎么用？",
+    "pages": [
+      { "title": "另一场取消通知", "facts": ["河边那场电影取消后，票款退回了原账户。"] },
+      {
+        "title": "夏夜放映安排",
+        "facts": [
+          "露天电影临时移到室内后，我可以凭原票直接入场。",
+          "电影原定在石榴广场露天放映。",
+          "室内那场电影不再按票面座位号就座。"
+        ]
+      },
+      { "title": "场地笔记", "facts": ["室内放映厅的入口在剧院东侧。"] },
+      { "title": "购票记录", "facts": ["我买石榴广场电影票时用了会员折扣。"] }
+    ],
+    "expected": [1, 0],
+    "answer": "凭原票直接入场"
+  },
+  {
+    "id": "4b20328d9019ffd752a8",
+    "lang": "ja",
+    "question": "秋の観察会で私の班が記録したトンボは全部で何種類？",
+    "pages": [
+      {
+        "title": "春の観察会",
+        "facts": [
+          "春に私の班が記録したトンボは三種類だった。",
+          "春の記録は学校の掲示板に貼り出した。"
+        ]
+      },
+      {
+        "title": "水辺の調査",
+        "facts": [
+          "秋の観察会で隣の班は五種類のトンボを見つけた。",
+          "秋の観察会で私の班が記録したトンボは合計七種類だった。",
+          "私の班は池の北岸を担当した。"
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "七種類"
+  },
+  {
+    "id": "04cc4775e8e4b101c8c1",
+    "lang": "pl",
+    "question": "Kto prowadził mój pierwszy kurs linorytu w pracowni nad rzeką?",
+    "pages": [
+      {
+        "title": "Zajęcia na wzgórzu",
+        "facts": [
+          "Pracownia na wzgórzu dostarczyła dłuta dla całej grupy.",
+          "Odbitki z obu pracowni pokazałem na wystawie szkolnej.",
+          "Na wzgórzu podstaw linorytu uczył mnie Tymon Kosel."
+        ]
+      },
+      {
+        "title": "Warsztaty nad rzeką",
+        "facts": [
+          "Mój pierwszy kurs linorytu w pracowni nad rzeką prowadziła Iga Nawrel.",
+          "Na kursie zaawansowanym w tej samej pracowni uczył mnie Olek Redwan."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "Iga Nawrel"
+  },
+  {
+    "id": "6597595265d4adfde4bc",
+    "lang": "it",
+    "question": "Chi mi sostituì al banco del pane durante il mercato di fine ottobre 2020?",
+    "pages": [
+      {
+        "title": "Fornitori del mercato",
+        "facts": [
+          "Nico Baretti portò il pane il 31 ottobre 2020.",
+          "La farina del banco del pane veniva dal mulino di Costa Fina."
+        ]
+      },
+      {
+        "title": "Novembre",
+        "facts": ["Il primo sabato di novembre 2020 ero di nuovo al banco del pane."]
+      },
+      {
+        "title": "Turni di ottobre",
+        "facts": [
+          "Al mercato di fine ottobre 2020 il mio posto al banco del pane fu preso da Ada Lorvi.",
+          "Al mercato del 10 ottobre 2020 mi sostituì Leo Miranti al banco del pane."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "Ada Lorvi"
+  },
+  {
+    "id": "7822df35c57dc4f2979a",
+    "lang": "fa",
+    "question": "چه کسی شعرهای من را در شب کتاب‌خوانی اجرا کرد؟",
+    "pages": [
+      {
+        "title": "برنامهٔ پاییز",
+        "facts": [
+          "در شب کتاب‌خوانی پاییز نوید ماهور شعرهای مرا خواند.",
+          "برای برنامهٔ پاییز سه شعر کوتاه فرستادم."
+        ]
+      },
+      {
+        "title": "برنامهٔ زمستان",
+        "facts": [
+          "شعرهای مرا در شب کتاب‌خوانی زمستان سارا رادین اجرا کرد.",
+          "شب کتاب‌خوانی زمستان در تالار کوچک برگزار شد."
+        ]
+      },
+      { "title": "گزارش انجمن", "facts": ["در هر دو شب کتاب‌خوانی خودم پشت میز فروش کتاب بودم."] }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "deb7110b75666e66d0e6",
+    "lang": "de",
+    "question": "Wer durfte 2019 laut Ausnahmeregel auch ohne eigenen Ausweis in unseren Lesesaal?",
+    "pages": [
+      {
+        "title": "Dienst am Eingang",
+        "facts": [
+          "Die Ausnahme vom eigenen Ausweis galt 2019 im Lesesaal für begleitete Kinder unter acht Jahren.",
+          "2019 mussten Erwachsene im Lesesaal ihren eigenen Bibliotheksausweis vorzeigen."
+        ]
+      },
+      {
+        "title": "Regeln im Rückblick",
+        "facts": [
+          "2017 konnten auch Gäste von Vereinsmitgliedern ohne Ausweis in den Lesesaal.",
+          "Ich habe die neue Hausordnung im März 2019 am Eingang ausgehängt.",
+          "Für den Vortragsraum war 2019 kein Ausweis erforderlich."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "begleitete Kinder unter acht Jahren"
+  },
+  {
+    "id": "4239929f3397546f0495",
+    "lang": "id",
+    "question": "Waktu pameran dipindahkan karena banjir, di mana aku memasang foto-foto pasar?",
+    "pages": [
+      {
+        "title": "Lokasi pengganti",
+        "facts": [
+          "Foto-foto sungai dipasang di ruang rapat gedung koperasi.",
+          "Setelah pameran pindah karena banjir, aku memasang foto-foto pasar di lorong timur gedung koperasi."
+        ]
+      },
+      {
+        "title": "Perlengkapan",
+        "facts": ["Aku memakai kawat baja untuk menggantung bingkai foto pasar."]
+      },
+      {
+        "title": "Denah awal",
+        "facts": [
+          "Semula aku mendapat dinding dekat pintu masuk balai kota untuk foto-foto pasar.",
+          "Banjir membuat panitia memindahkan pameran dari balai kota."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "lorong timur gedung koperasi"
+  },
+  {
+    "id": "070cff3703c8f894f3c7",
+    "lang": "ko",
+    "question": "이사한 뒤 피아노 연습실을 처음 쓴 게 언제였지?",
+    "pages": [
+      { "title": "이사 기록", "facts": ["새집에 짐을 옮긴 날은 2021년 3월 2일이었다."] },
+      {
+        "title": "합주 일정",
+        "facts": [
+          "이사 후 첫 합주실 연습은 2021년 3월 12일이었다.",
+          "합주실에는 전자 피아노가 한 대 있었다."
+        ]
+      },
+      {
+        "title": "연습실 예약",
+        "facts": [
+          "이사 후 피아노 연습실을 실제로 처음 쓴 날은 2021년 3월 15일이었다.",
+          "이사 후 첫 피아노 연습실 예약은 2021년 3월 8일이었지만 그날은 취소했다."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "2021년 3월 15일"
+  },
+  {
+    "id": "ac3824d91f0979fc2059",
+    "lang": "es",
+    "question": "¿De quién era la furgoneta que llevé al rodaje?",
+    "pages": [
+      {
+        "title": "Equipo prestado",
+        "facts": [
+          "Devolví las dos furgonetas con el depósito lleno.",
+          "El trípode grande lo usé en ambos rodajes."
+        ]
+      },
+      {
+        "title": "Documental del estuario",
+        "facts": [
+          "Pagué el combustible del viaje al estuario con la tarjeta de producción.",
+          "La furgoneta que conduje al rodaje del estuario era de Mauro Pital."
+        ]
+      },
+      {
+        "title": "Corto en el molino",
+        "facts": [
+          "En la furgoneta de Iria cabían los cuatro focos.",
+          "Llevé la furgoneta de Iria Beldán al rodaje del molino."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "bdbd1cf265a45699cf07",
+    "lang": "en",
+    "question": "Who had the second set of keys to the kiln room at our new Brindle Yard studio?",
+    "pages": [
+      {
+        "title": "Old pottery rooms",
+        "facts": [
+          "Our studio at Low Copse closed in April 2021.",
+          "The spare kiln room key at Low Copse was in Josie Pike’s care."
+        ]
+      },
+      {
+        "title": "Opening rota",
+        "facts": [
+          "The main key for the kiln room at Brindle Yard stayed with Evan Dorr.",
+          "I took the Tuesday opening shift at Brindle Yard.",
+          "Nila Venn held the spare key to the Brindle Yard kiln room."
+        ]
+      },
+      {
+        "title": "New premises",
+        "facts": [
+          "The pottery studio moved to Brindle Yard in May 2021.",
+          "Evan Dorr collected the van from the yard on moving day."
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "Nila Venn"
+  },
+  {
+    "id": "45331051eb2b1d7bdf4c",
+    "lang": "zh",
+    "question": "那次剪纸课是在什么地方上的？",
+    "pages": [
+      {
+        "title": "社区活动",
+        "facts": ["我在社区茶室上过一堂剪纸课。", "社区的剪纸课用的是双面红纸。"]
+      },
+      { "title": "工具清单", "facts": ["两次剪纸课我都带了自己的小剪刀。"] },
+      {
+        "title": "老街活动",
+        "facts": [
+          "老街活动中心提供了剪纸用的宣纸。",
+          "老街那堂课教的是对折剪花。",
+          "我在老街的钟楼二层上了一次剪纸课。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "e9f049845cbd4b514d49",
+    "lang": "pl",
+    "question": "Ile zapłaciłem za dorobienie klucza do furtki działkowej?",
+    "pages": [
+      {
+        "title": "Zapasowe klucze",
+        "facts": [
+          "Kopię klucza do furtki zostawiłem u gospodarza ogrodu.",
+          "Za zapasowe kłódki do szopy zapłaciłem 35 zł."
+        ]
+      },
+      {
+        "title": "Rachunki z działki",
+        "facts": [
+          "Ślusarz dorobił mi klucz do furtki w sierpniu 2018 roku.",
+          "Za nowy zamek do furtki działkowej zapłaciłem 86 zł."
+        ]
+      },
+      {
+        "title": "Wydatki domowe",
+        "facts": [
+          "Wymiana wkładki w drzwiach domu kosztowała 90 zł.",
+          "Kopia klucza do piwnicy kosztowała mnie 14 zł."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "9a0985f40c275ab91f53",
+    "lang": "ar",
+    "question": "كم شتلة من الريحان بقيت عندي بعد توزيع الشتلات في المدرسة؟",
+    "pages": [
+      {
+        "title": "يوم المدرسة",
+        "facts": [
+          "بعد توزيع الشتلات في المدرسة بقيت عندي سبع شتلات من الريحان.",
+          "تبرعت بأصص الطين الفارغة لنادي الزراعة.",
+          "احتفظت المدرسة بعشر شتلات من النعناع."
+        ]
+      },
+      {
+        "title": "سجل المشتل",
+        "facts": [
+          "قبل التوزيع نقلت خمس شتلات ريحان إلى الشرفة.",
+          "زرعت ثلاثين شتلة ريحان في أصص صغيرة."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "سبع شتلات"
+  },
+  {
+    "id": "6af2a65f341302fa1f13",
+    "lang": "id",
+    "question": "Kapan aku akhirnya menerima sertifikat kursus pemandu burung?",
+    "pages": [
+      {
+        "title": "Kiriman pos",
+        "facts": ["Aku baru menerima sertifikat kursus pemandu burung pada 5 September 2019."]
+      },
+      {
+        "title": "Kursus lapangan",
+        "facts": [
+          "Aku lulus ujian pengenalan suara burung pada 18 Agustus 2019.",
+          "Kursus pemandu burung berakhir pada 22 Agustus 2019."
+        ]
+      },
+      {
+        "title": "Kursus lain",
+        "facts": ["Sertifikat kursus pemandu hutan kuterima pada 3 September 2019."]
+      },
+      {
+        "title": "Administrasi kursus",
+        "facts": ["Sertifikat kursus pemandu burungku diterbitkan pada 26 Agustus 2019."]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "5 September 2019"
+  },
+  {
+    "id": "c2ddefcfdbb9b4fa39b9",
+    "lang": "fa",
+    "question": "هزینهٔ ارسال قالیچه از بازار تا خانهٔ قبلی‌ام چقدر شد؟",
+    "pages": [
+      {
+        "title": "خرید بازار",
+        "facts": [
+          "برای خود قالیچه چهارصد هزار تومان پرداختم.",
+          "کرایهٔ حمل قالیچه از بازار تا خانهٔ قبلی‌ام سی و پنج هزار تومان شد."
+        ]
+      },
+      {
+        "title": "اسباب‌کشی",
+        "facts": [
+          "قالیچه را پیش از حمل در پارچه پیچیدم.",
+          "قالیچه در اتاق کوچک خانهٔ جدید جا شد.",
+          "هزینهٔ بردن همان قالیچه به خانهٔ جدیدم پنجاه هزار تومان بود.",
+          "برای حمل میز کارم به خانهٔ جدید وانت جداگانه گرفتم."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "سی و پنج هزار تومان"
+  },
+  {
+    "id": "09e670b357449ee607e1",
+    "lang": "ja",
+    "question": "朗読会で私が借りたマイクの型番は？",
+    "pages": [
+      {
+        "title": "朗読会の機材",
+        "facts": [
+          "朗読会では私が有線マイクを一本借りた。",
+          "借りたマイクの管理番号は二十七番だった。",
+          "朗読会のマイクは単一指向性だった。"
+        ]
+      },
+      {
+        "title": "音響係の記録",
+        "facts": [
+          "朗読会で使ったミキサーの型番はKT-31だった。",
+          "前月の演奏会で借りたマイクの型番はML-208だった。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "2ad185e7ef4ff2d3923c",
+    "lang": "it",
+    "question": "Quali fagioli si sono salvati dal gelo nel mio orto a terrazze?",
+    "pages": [
+      {
+        "title": "Diario delle semine",
+        "facts": [
+          "Il fagiolo Vela Chiara è germogliato per primo nel mio orto a terrazze.",
+          "Ho seminato il fagiolo Occhio di Rame sul terrazzo più basso."
+        ]
+      },
+      {
+        "title": "Danni di aprile",
+        "facts": [
+          "Ho tolto le reti antigrandine dopo il disgelo.",
+          "Il gelo ha risparmiato i piselli lungo il muro.",
+          "Ho ripiantato i fagioli persi con semi di un altro vivaio.",
+          "Nell’orto a terrazze solo i fagioli Luna Screziata sono sopravvissuti alla gelata."
+        ]
+      }
+    ],
+    "expected": [1, 3],
+    "answer": "Luna Screziata"
+  },
+  {
+    "id": "540265f0392c36796dfa",
+    "lang": "de",
+    "question": "Wann ist meine alte Streuobstwiese aus dem Pachtvertrag herausgefallen?",
+    "pages": [
+      {
+        "title": "Weitere Flächen",
+        "facts": ["Für den Gemüsegarten lief mein Pachtvertrag im März 2022 aus."]
+      },
+      {
+        "title": "Vertragsordner",
+        "facts": [
+          "Der Nachtrag nahm die alte Streuobstwiese zum 1. November 2020 aus meinem Pachtvertrag.",
+          "Die alte Streuobstwiese gehörte seit 2009 zu meiner Pachtfläche."
+        ]
+      },
+      {
+        "title": "Erntegemeinschaft",
+        "facts": [
+          "Die letzte gemeinsame Apfelernte auf der alten Wiese war am 18. Oktober 2020.",
+          "Ich behielt die Obstpresse bis Ende 2021."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "1. November 2020"
+  },
+  {
+    "id": "2d9d25ee357a01d43215",
+    "lang": "pl",
+    "question": "Jak miałem oznaczyć paczkę z próbkami gliny, żeby trafiła do właściwej pracowni?",
+    "pages": [
+      {
+        "title": "Instrukcja wysyłki",
+        "facts": [
+          "Żeby paczka z próbkami gliny dotarła do właściwej pracowni, miałem narysować na wieczku niebieski trójkąt.",
+          "Na woreczkach z gliną zapisałem numery stanowisk."
+        ]
+      },
+      {
+        "title": "Dostawy dla ceramików",
+        "facts": [
+          "Próbki szkliwa wysyłałem w pudełkach z zielonym kołem na boku.",
+          "Paczki z gliną odbierał kurier w poniedziałki."
+        ]
+      },
+      { "title": "Zwroty", "facts": ["Na zwracanych narzędziach nie wolno było nic pisać."] }
+    ],
+    "expected": [0, 0],
+    "answer": "narysować na wieczku niebieski trójkąt"
+  },
+  {
+    "id": "389899afe752b70794c8",
+    "lang": "ja",
+    "question": "古い会則では、雪の日だけ練習の欠席をいつまでに知らせればよかった？",
+    "pages": [
+      {
+        "title": "当番の引き継ぎ",
+        "facts": [
+          "当番の交代は団長に届け出る決まりだった。",
+          "私は冬の間、欠席連絡を受ける係だった。"
+        ]
+      },
+      {
+        "title": "会則の改定",
+        "facts": ["改定後は雪の日も欠席連絡の締め切りが前日の夜になった。"]
+      },
+      {
+        "title": "合唱団の旧会則",
+        "facts": [
+          "旧会則では練習を休む連絡は原則として前日の夜までだった。",
+          "雪の日に限り、旧会則では欠席連絡を練習開始の一時間前まで受け付けていた。"
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "練習開始の一時間前まで"
+  },
+  {
+    "id": "5d1b26398d3126267cdc",
+    "lang": "ru",
+    "question": "Кто забрал из печати мой тираж открыток с мостами, пока я был в поездке?",
+    "pages": [
+      { "title": "Тираж с маяками", "facts": ["Открытки с маяками я забрал из печати сам."] },
+      {
+        "title": "Заказ открыток",
+        "facts": [
+          "Макеты открыток с мостами в типографию отнесла Нина Орвина.",
+          "Пока я был в отъезде, готовые открытки с мостами из типографии забрал Марк Велин."
+        ]
+      },
+      {
+        "title": "Книжная ярмарка",
+        "facts": [
+          "Первые открытки с мостами продали на открытии ярмарки.",
+          "Коробки с обоими тиражами привезла на ярмарку Соня Латина."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "Марк Велин"
+  },
+  {
+    "id": "760b21d7e0b34c4d3583",
+    "lang": "pt",
+    "question": "Em que dia fiz a entrevista para o boletim da associação?",
+    "pages": [
+      {
+        "title": "Boletim de outono",
+        "facts": [
+          "A entrevista que fiz para o boletim de outono da associação foi em 16 de setembro de 2019.",
+          "Para a entrevista do outono usei um gravador emprestado."
+        ]
+      },
+      {
+        "title": "Boletim de primavera",
+        "facts": [
+          "Fiz a entrevista para o boletim de primavera da associação em 4 de março de 2019.",
+          "A entrevista da primavera era sobre as nascentes."
+        ]
+      },
+      {
+        "title": "Reuniões",
+        "facts": [
+          "Fiquei responsável pelas fotografias da assembleia.",
+          "Apresentei os dois boletins na assembleia de dezembro."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "064eae5ff28d6f77f45a",
+    "lang": "en",
+    "question": "Where did I have my portrait taken for the volunteer handbook?",
+    "pages": [
+      {
+        "title": "Harbour volunteers",
+        "facts": [
+          "The harbour volunteer handbook portrait session I sat for was in the net loft.",
+          "The harbour team printed the handbook in 2017."
+        ]
+      },
+      {
+        "title": "Other photos",
+        "facts": ["I took the group photo for our volunteer picnic beside the old slipway."]
+      },
+      {
+        "title": "Hill garden handbook",
+        "facts": [
+          "I had my portrait taken for the hill garden volunteer handbook at Foxglove Lodge.",
+          "The hill garden handbook used a square crop."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "8992a310a3b27b8f3658",
+    "lang": "tr",
+    "question": "Bahar oyununda ben sahnedeyken ses masasının başına kim geçmişti?",
+    "pages": [
+      {
+        "title": "Tiyatro ekibi",
+        "facts": [
+          "Bahar oyununda ışıkları Ayça Görel yönetti.",
+          "Bahar oyununun provalarında ses masasını ben kullandım.",
+          "Bahar oyununda sahneye çıkabilmem için ses masasını benden Ekin Tulmar devraldı."
+        ]
+      },
+      { "title": "Yaz gösterisi", "facts": ["Yaz gösterisinde ses masasını Bora Senal kurdu."] },
+      { "title": "Sahne planı", "facts": ["İki gösteride de ses masası son sıranın arkasındaydı."] }
+    ],
+    "expected": [0, 2],
+    "answer": "Ekin Tulmar"
+  },
+  {
+    "id": "57fbe04a888c61784689",
+    "lang": "ar",
+    "question": "من اختار صورة الغلاف للعدد الأول من نشرتنا عن الطيور؟",
+    "pages": [
+      {
+        "title": "العدد الثاني",
+        "facts": [
+          "اخترت بنفسي صورة الغلاف للعدد الثاني من نشرة الطيور.",
+          "كتبت هالة زامل مقال العدد الثاني عن هجرة الطيور."
+        ]
+      },
+      {
+        "title": "اجتماعات النادي",
+        "facts": ["توليت تنسيق صفحات النشرة في العددين الأول والثاني."]
+      },
+      {
+        "title": "فريق التحرير",
+        "facts": [
+          "اختارت ريم نوفل صورة غلاف العدد الأول من نشرتنا عن الطيور.",
+          "التقط لؤي داهر صورة البومة التي ظهرت على الغلاف الأول."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "ريم نوفل"
+  },
+  {
+    "id": "1ffd8669c491b33be403",
+    "lang": "de",
+    "question": "Welche Farbe hatte das Ersatzband für meine Taschenuhr?",
+    "pages": [
+      {
+        "title": "Armbanduhren",
+        "facts": ["Für die Armbanduhr kaufte ich ein schwarzes Ersatzband."]
+      },
+      {
+        "title": "Besuch beim Uhrmacher",
+        "facts": [
+          "Das neue Band der Taschenuhr war aus geflochtener Seide.",
+          "Die Uhr mit dem neuen Band holte ich am 6. Dezember ab.",
+          "Die Reparatur der Krone kostete 32 Euro."
+        ]
+      },
+      {
+        "title": "Erbstücke",
+        "facts": [
+          "Meine silberne Taschenuhr hatte ursprünglich ein dunkelbraunes Lederband.",
+          "Ich ließ im Herbst 2016 ein Ersatzband für die Taschenuhr anfertigen."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "f5195d6aabee7ddedde2",
+    "lang": "pt",
+    "question": "Em que sala deixei os negativos da série sobre os faróis?",
+    "pages": [
+      {
+        "title": "Arquivo de viagens",
+        "facts": [
+          "Entreguei as provas de contacto dos moinhos ao arquivo em 2019.",
+          "Os negativos da série dos moinhos estavam no armário do corredor."
+        ]
+      },
+      {
+        "title": "Inventário do laboratório",
+        "facts": [
+          "Em 2017 guardei os negativos da série dos faróis na sala das prensas.",
+          "Digitalizei doze negativos da série dos faróis em 2018.",
+          "As ampliações dos faróis ficaram na sala de leitura."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "sala das prensas"
+  },
+  {
+    "id": "c92f234dbaea3ad35ba6",
+    "lang": "fa",
+    "question": "کدام رنگ را برای قاب پنجرهٔ اتاق مطالعه انتخاب کردم؟",
+    "pages": [
+      { "title": "خریدها", "facts": ["برای رنگ کردن قاب پنجره‌ها یک قلم‌موی باریک خریدم."] },
+      {
+        "title": "یادداشت نقاش",
+        "facts": [
+          "قاب پنجرهٔ اتاق مهمان را با رنگ کرم پوشاندیم.",
+          "نقاش رنگ آبی و رنگ کرم را روی گوشه‌های قاب پنجرهٔ اتاق مطالعه امتحان کرد."
+        ]
+      },
+      {
+        "title": "رنگ‌آمیزی خانه",
+        "facts": [
+          "برای قاب پنجرهٔ اتاق مطالعه دو نمونه رنگ خریدم.",
+          "برای دیوار اتاق مطالعه سبز روشن را انتخاب کردم."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "250612a35ce2467b7f18",
+    "lang": "zh",
+    "question": "我在白藤湾第一次拍到整群白鹭是哪一天？",
+    "pages": [
+      { "title": "芦苇塘记录", "facts": ["我在2018年9月3日就拍到过芦苇塘的白鹭群。"] },
+      {
+        "title": "观鸟手记",
+        "facts": ["2019年4月27日我在白藤湾只拍到一只白鹭。", "我在2019年4月6日第一次去白藤湾观鸟。"]
+      },
+      {
+        "title": "相册说明",
+        "facts": [
+          "白藤湾那组照片是用长焦镜头拍的。",
+          "我第一次在白藤湾拍到整群白鹭是在2019年5月12日。"
+        ]
+      },
+      { "title": "展览日程", "facts": ["白藤湾的白鹭照片在2019年6月8日首次展出。"] }
+    ],
+    "expected": [2, 1],
+    "answer": "2019年5月12日"
+  },
+  {
+    "id": "472f43a3e394a9b7db1a",
+    "lang": "pl",
+    "question": "Jak długa była najkrótsza trasa na naszym biegu nocnym w 2023 roku?",
+    "pages": [
+      { "title": "Poprzednia edycja", "facts": ["W 2022 roku krótka trasa nocna miała 4,2 km."] },
+      {
+        "title": "Program dzienny",
+        "facts": ["W 2023 roku dzieci startowały w południe na dystansie 800 m."]
+      },
+      { "title": "Mój udział", "facts": ["W 2023 roku sprawdzałem oznaczenia obu tras nocnych."] },
+      {
+        "title": "Wyniki i trasy",
+        "facts": [
+          "Najkrótsza trasa biegu nocnego w 2023 roku liczyła 3,8 km.",
+          "Dłuższą pętlę nocną w 2023 roku zmierzono na 9 km."
+        ]
+      }
+    ],
+    "expected": [3, 0],
+    "answer": "3,8 km"
+  },
+  {
+    "id": "3924966b0ba2e987faaa",
+    "lang": "es",
+    "question": "¿Qué tenía que hacer con el filtro de lino antes de colar el mosto?",
+    "pages": [
+      {
+        "title": "Limpieza del equipo",
+        "facts": [
+          "Para filtrar el vinagre usé un paño de algodón seco.",
+          "Después de colar el mosto lavé el filtro de lino sin jabón."
+        ]
+      },
+      {
+        "title": "Receta de la bodega",
+        "facts": [
+          "El mosto reposaba una noche en un recipiente de barro.",
+          "Para la segunda pasada reservé una tela de trama más fina.",
+          "Antes de colar el mosto debía humedecer el filtro de lino con agua fría."
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "humedecer el filtro de lino con agua fría"
+  },
+  {
+    "id": "af954ecfd2c906fe23a5",
+    "lang": "ru",
+    "question": "Какой инструмент звучал в моём исполнении, когда мы впервые записывали «Песчаный трамвай»?",
+    "pages": [
+      {
+        "title": "Студийные записи",
+        "facts": [
+          "Звонок трамвая для обеих записей записали отдельно.",
+          "Для второй записи радиоспектакля «Песчаный трамвай» мне дали партию кларнета.",
+          "В первой записи «Песчаного трамвая» я играл на вибрафоне."
+        ]
+      },
+      {
+        "title": "Генеральный прогон",
+        "facts": [
+          "Репетиция проходила в малой студии.",
+          "На прогоне партию флейты сыграла Вера Леснина.",
+          "На репетиции «Песчаного трамвая» я подыгрывал актёрам на пианино."
+        ]
+      }
+    ],
+    "expected": [0, 2],
+    "answer": "на вибрафоне"
+  },
+  {
+    "id": "df9f0b83bc5c86408381",
+    "lang": "zh",
+    "question": "我给天台那台雨量计换了多大口径的漏斗？",
+    "pages": [
+      {
+        "title": "菜地设备",
+        "facts": ["我在菜地木桩上做了水位标记。", "菜地那台雨量计用的是口径二十厘米的漏斗。"]
+      },
+      {
+        "title": "天台观测记录",
+        "facts": [
+          "我给天台雨量计换上的漏斗口径是十五厘米。",
+          "换好漏斗后，我重新调平了天台的支架。",
+          "天台雨量计原来的漏斗口径是十厘米。"
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "十五厘米"
+  },
+  {
+    "id": "fa2dc7e1848f2df6ab27",
+    "lang": "de",
+    "question": "Wie viel Platz hatte ich in der schmalen Koje der Abendmöwe in der Breite?",
+    "pages": [
+      {
+        "title": "Kajütenmaße",
+        "facts": [
+          "Die breite Koje auf der Abendmöwe maß 86 cm in der Breite.",
+          "Das Kopfteil der schmalen Koje lag am Bug.",
+          "Für die schmale Koje der Abendmöwe hatte ich eine Breite von 63 Zentimetern notiert."
+        ]
+      },
+      {
+        "title": "Bordbuch",
+        "facts": ["Beim ersten Törn auf der Abendmöwe schlief ich auf der schmalen Koje."]
+      },
+      {
+        "title": "Bootsvergleich",
+        "facts": [
+          "Die Nebelamsel hatte unter jeder Koje ein Staufach.",
+          "Die schmale Koje auf der Nebelamsel war 70 cm breit."
+        ]
+      }
+    ],
+    "expected": [0, 2],
+    "answer": "63 Zentimetern"
+  },
+  {
+    "id": "eb9399aafa423b800479",
+    "lang": "ja",
+    "question": "祖父の柱時計を修理に出したとき、どの部品を交換してもらった？",
+    "pages": [
+      { "title": "自宅での手入れ", "facts": ["修理に出す前に私が柱時計の文字盤を拭いた。"] },
+      {
+        "title": "時計店の伝票",
+        "facts": [
+          "店では柱時計の振り子の長さも調整してくれた。",
+          "祖父の柱時計の修理で交換してもらったのはぜんまいだった。"
+        ]
+      },
+      { "title": "受け取りの記録", "facts": ["祖父の柱時計は修理から戻るまで三週間かかった。"] },
+      { "title": "置き時計の修理", "facts": ["旅行用の置き時計は歯車を一つ交換してもらった。"] }
+    ],
+    "expected": [1, 1],
+    "answer": "ぜんまい"
+  },
+  {
+    "id": "2cca3b84162e7b3f9b36",
+    "lang": "fr",
+    "question": "Avec quoi avais-je fixé la couleur sur le lin avant l’impression ?",
+    "pages": [
+      {
+        "title": "Carnet des étoffes",
+        "facts": [
+          "J’ai employé du sulfate de fer sur la toile de chanvre.",
+          "Le lin venait des fins de rouleau de l’atelier.",
+          "Mon premier essai sur coton n’avait reçu aucun mordant."
+        ]
+      },
+      {
+        "title": "Essais de gravure",
+        "facts": [
+          "Pour mon tirage sur lin, j’ai traité le tissu avec de l’alun comme mordant pour fixer la couleur.",
+          "J’ai préparé la plaque en cuivre avec du vernis mou."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "de l’alun"
+  },
+  {
+    "id": "29c2979bfc56bb32455a",
+    "lang": "pt",
+    "question": "O que fiz para evitar que a tampa da caixa de sementes empenasse?",
+    "pages": [
+      {
+        "title": "Marcenaria",
+        "facts": [
+          "Para a tampa da caixa de sementes não empenar, aparafusei duas travessas de carvalho na parte de dentro.",
+          "Lixei os cantos da caixa de sementes à mão."
+        ]
+      },
+      {
+        "title": "Outras caixas",
+        "facts": [
+          "A caixa de linhas tinha três divisórias.",
+          "A tampa da caixa de linhas ganhou uma moldura de faia para não empenar."
+        ]
+      },
+      {
+        "title": "Horta",
+        "facts": ["Forrei o fundo da caixa de sementes com papel pardo para absorver a humidade."]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "aparafusei duas travessas de carvalho"
+  },
+  {
+    "id": "d90db49950db49bc62f8",
+    "lang": "fa",
+    "question": "بذرهای کمیاب لوبیا را برای زمستان کجا نگه داشته بودم؟",
+    "pages": [
+      {
+        "title": "باغچه",
+        "facts": [
+          "برای کاشت بهاره بذر لوبیای معمولی را از همسایه گرفتم.",
+          "لوبیاهای کمیاب را کنار دیوار جنوبی کاشتم."
+        ]
+      },
+      {
+        "title": "انبار پاییز",
+        "facts": [
+          "بذرهای نخود در پاکت کاغذی داخل کمد ماندند.",
+          "بذرهای کمیاب لوبیا را برای زمستان در قوطی چای روی طاقچهٔ زیرزمین گذاشتم."
+        ]
+      },
+      { "title": "وسایل باغبانی", "facts": ["برچسب‌های بذر را در جعبهٔ فلزی ابزار گذاشتم."] }
+    ],
+    "expected": [1, 1],
+    "answer": "در قوطی چای روی طاقچهٔ زیرزمین"
+  },
+  {
+    "id": "500505a742897c2ad252",
+    "lang": "fr",
+    "question": "Qui m’a prêté la remorque pour la brocante ?",
+    "pages": [
+      {
+        "title": "Brocante des Carmes",
+        "facts": [
+          "J’ai rendu la remorque à Alix le dimanche soir.",
+          "Alix Corval m’a prêté sa remorque pour la brocante des Carmes."
+        ]
+      },
+      {
+        "title": "Matériel du stand",
+        "facts": [
+          "J’ai acheté deux tréteaux pliants avant ma première brocante.",
+          "J’ai utilisé une bâche verte aux deux brocantes.",
+          "Les cartons de livres ont fait les deux trajets dans une remorque."
+        ]
+      },
+      {
+        "title": "Brocante de la halle",
+        "facts": [
+          "Pour la brocante de la halle, j’ai emprunté la remorque de Noé Salin.",
+          "La remorque de Noé pouvait porter 300 kg."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "6c36ada837cb9db5e597",
+    "lang": "ar",
+    "question": "من أعاد إليّ دفتر الرسوم بعد الرحلة؟",
+    "pages": [
+      {
+        "title": "رحلة الجبل",
+        "facts": [
+          "بعد رحلة الجبل أعادت إليّ ندى هامل دفتر الرسوم.",
+          "رسمت في رحلة الجبل ثلاث لوحات بالقلم الرصاص."
+        ]
+      },
+      {
+        "title": "رحلة الواحة",
+        "facts": [
+          "أعاد إليّ سامر وردان دفتر الرسوم بعد رحلة الواحة.",
+          "نسيت الدفتر على المقعد الخلفي للحافلة في طريق العودة من الواحة."
+        ]
+      },
+      { "title": "مواد الرسم", "facts": ["استخدمت دفتر الرسوم نفسه في رحلتي الواحة والجبل."] }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "925784c4a5bc7c800d6a",
+    "lang": "en",
+    "question": "Which stop did the night shuttle use during the 2018 lantern fair when the bridge was shut?",
+    "pages": [
+      {
+        "title": "Lantern fair travel",
+        "facts": [
+          "My 2018 fair pass covered both shuttle routes.",
+          "While the bridge was closed for the 2018 lantern fair, the night shuttle called at Rowan Baths instead.",
+          "The usual night shuttle stop for the 2018 lantern fair was Canal Steps."
+        ]
+      },
+      {
+        "title": "Road works",
+        "facts": [
+          "The bridge reopened on the last morning of the 2018 fair.",
+          "The day shuttle still served Canal Steps during the bridge closure.",
+          "In 2019 the night shuttle stopped outside the glassworks throughout the fair."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "Rowan Baths"
+  },
+  {
+    "id": "ace9d597bbd71ad471c0",
+    "lang": "en",
+    "question": "How was I supposed to pack the glass nibs for the return trip from the lettering workshop?",
+    "pages": [
+      {
+        "title": "Loan slip",
+        "facts": ["The lettering workshop charged a refundable deposit for nibs and holders."]
+      },
+      {
+        "title": "Supplies and returns",
+        "facts": [
+          "The brass nibs went into a screw-top tin for the trip home.",
+          "The shop had shipped the glass nibs to the workshop in corrugated paper."
+        ]
+      },
+      {
+        "title": "Lettering course notes",
+        "facts": [
+          "We tried oak ink on the last day of the lettering workshop.",
+          "I borrowed four glass nibs for the lettering workshop.",
+          "For the lettering workshop, the tutor asked me to wrap each glass nib in a separate felt sleeve for the journey home."
+        ]
+      }
+    ],
+    "expected": [2, 2],
+    "answer": "a separate felt sleeve"
+  },
+  {
+    "id": "37188d0fea8439d42f77",
+    "lang": "zh",
+    "question": "秋季市集结束后，我把没卖完的手绘书签交给了谁？",
+    "pages": [
+      {
+        "title": "物品去向",
+        "facts": [
+          "收摊时我把没卖完的明信片交给了陆青禾。",
+          "我把秋季市集剩下的手绘书签装进了牛皮纸袋。"
+        ]
+      },
+      { "title": "春季义卖", "facts": ["春季义卖剩下的书签由许岚汀带回了工作室。"] },
+      {
+        "title": "摊位交接",
+        "facts": ["秋季市集结束时还剩下九张手绘书签。", "我和林苒竹在秋季市集上合用一个摊位。"]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "60095181ceb8648bae90",
+    "lang": "fr",
+    "question": "À quelle heure finissait la permanence du jeudi à la ludothèque pendant les vacances de février 2023 ?",
+    "pages": [
+      {
+        "title": "Programme des vacances",
+        "facts": ["L’atelier de jeux du jeudi commençait à 14 h en février 2023."]
+      },
+      {
+        "title": "Planning précédent",
+        "facts": ["Pendant les vacances de février 2022, le local fermait à 17 h le jeudi."]
+      },
+      {
+        "title": "Horaires de bénévolat",
+        "facts": [
+          "Pendant les vacances de février 2023, la permanence du jeudi à la ludothèque se terminait à 16 h 45.",
+          "En temps scolaire, je fermais la ludothèque le jeudi à 18 h 30.",
+          "J’assurais aussi un samedi sur trois à la ludothèque."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "16 h 45"
+  },
+  {
+    "id": "1e1013875333c34ca419",
+    "lang": "hi",
+    "question": "मेले में मेरे कुम्हार के चाक के लिए कितने वर्ग मीटर तय हुए थे?",
+    "pages": [
+      { "title": "बिक्री का ब्योरा", "facts": ["मेले में मैंने चाक पर बने पंद्रह कटोरे बेचे थे।"] },
+      {
+        "title": "अर्जी की प्रति",
+        "facts": [
+          "मैंने चाक के लिए आठ वर्ग मीटर जगह माँगी थी।",
+          "मेरी अर्जी में बिजली के एक कनेक्शन की माँग भी थी।"
+        ]
+      },
+      { "title": "घर की कार्यशाला", "facts": ["घर में चाक के लिए चार वर्ग मीटर जगह थी।"] },
+      {
+        "title": "कारीगर मेला",
+        "facts": [
+          "मेले में मुझे चाक लगाने के लिए छह वर्ग मीटर जगह मिली थी।",
+          "मेरी बही में तैयार बर्तनों की मेज़ के लिए दो वर्ग मीटर अलग दर्ज थे।"
+        ]
+      }
+    ],
+    "expected": [3, 0],
+    "answer": "छह वर्ग मीटर"
+  },
+  {
+    "id": "c24c1b08af0c7cdaea31",
+    "lang": "fa",
+    "question": "در راه برگشت از جشنوارهٔ بادبادک، قطار بالاخره چه ساعتی راه افتاد؟",
+    "pages": [
+      { "title": "سفر رفت", "facts": ["قطار رفت من به جشنواره ساعت ۷:۱۵ حرکت کرد."] },
+      {
+        "title": "یادداشت سفر",
+        "facts": [
+          "ساعت ۱۶:۴۰ از محل جشنواره به ایستگاه رسیدم.",
+          "قطار برگشتم از جشنوارهٔ بادبادک با تأخیر ساعت ۱۸:۰۵ راه افتاد."
+        ]
+      },
+      {
+        "title": "برگهٔ بلیت",
+        "facts": [
+          "حرکت قطار برگشتم از جشنوارهٔ بادبادک برای ساعت ۱۷:۲۰ برنامه‌ریزی شده بود.",
+          "صندلی من در واگن سوم بود."
+        ]
+      },
+      { "title": "برنامهٔ جشنواره", "facts": ["اختتامیهٔ جشنوارهٔ بادبادک ساعت ۱۵:۳۰ تمام شد."] }
+    ],
+    "expected": [1, 1],
+    "answer": "۱۸:۰۵"
+  },
+  {
+    "id": "124f24143b2fb0065179",
+    "lang": "ru",
+    "question": "На какой день перенесли мой зачёт по навигации?",
+    "pages": [
+      {
+        "title": "Зимний курс",
+        "facts": [
+          "Мой зачёт по навигации на зимнем курсе перенесли на 14 февраля 2020 года.",
+          "Из-за ремонта зимний курс проходил в здании клуба."
+        ]
+      },
+      {
+        "title": "Учебные материалы",
+        "facts": ["Для обоих зачётов по навигации я использовал один и тот же атлас."]
+      },
+      {
+        "title": "Летняя школа",
+        "facts": [
+          "Мой летний зачёт по навигации перенесли с 5 на 8 июля 2018 года.",
+          "На летнем зачёте разрешили пользоваться бумажной картой."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "3d76db395cf49ebad152",
+    "lang": "id",
+    "question": "Kepada siapa aku menyerahkan kunci lemari piala sesudah turnamen?",
+    "pages": [
+      {
+        "title": "Catatan panitia",
+        "facts": ["Aku bertugas menjaga lemari piala pada kedua turnamen."]
+      },
+      {
+        "title": "Turnamen catur",
+        "facts": [
+          "Piala catur disimpan di rak tengah lemari.",
+          "Sesudah turnamen catur aku menyerahkan kunci lemari piala kepada Dira Walun."
+        ]
+      },
+      {
+        "title": "Turnamen bulu tangkis",
+        "facts": [
+          "Kunci lemari piala kuserahkan kepada Ranu Pelar setelah turnamen bulu tangkis.",
+          "Ranu memeriksa jumlah medali sebelum mengunci lemari."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "35eefed0d912700726f1",
+    "lang": "ko",
+    "question": "도예 교실에서 내가 처음 만든 화병의 높이는 얼마였어?",
+    "pages": [
+      {
+        "title": "전시 작품 목록",
+        "facts": ["첫 화병은 전시대 가운데에 놓았다.", "두 번째 화병은 높이가 23센티미터였다."]
+      },
+      { "title": "포장 메모", "facts": ["첫 화병을 담은 상자의 높이는 30센티미터였다."] },
+      {
+        "title": "도예 수업 일지",
+        "facts": [
+          "첫 화병에는 흰 유약을 발랐다.",
+          "도예 교실에서 처음 만든 화병은 입구 지름이 6센티미터였다."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "b3385c6241ffc43a7200",
+    "lang": "tr",
+    "question": "Yaz konseri ertelenince biletimi hangi tarihe kadar iade edebiliyordum?",
+    "pages": [
+      {
+        "title": "Erteleme duyurusu",
+        "facts": [
+          "Ertelenen yaz konserinin biletleri için son iade günü 19 Temmuz 2021 idi.",
+          "Yaz konseri 4 Eylül 2021 tarihine alındı."
+        ]
+      },
+      { "title": "Kış konseri", "facts": ["Kış konseri için iade süresi 8 Aralık 2021'de doldu."] },
+      { "title": "Gişe saatleri", "facts": ["Temmuz ayında gişe pazar günleri kapalıydı."] },
+      {
+        "title": "Bilet dosyası",
+        "facts": [
+          "Biletlerde konser tarihi 12 Temmuz 2021 olarak yazıyordu.",
+          "Yaz konseri için iki balkon bileti almıştım."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "19 Temmuz 2021"
+  },
+  {
+    "id": "a8ea71e38b7f50429bb9",
+    "lang": "en",
+    "question": "When did I actually hand in my final bird count from Saltmere?",
+    "pages": [
+      {
+        "title": "Field notebook",
+        "facts": [
+          "I counted 43 nesting pairs at Saltmere in spring 2022.",
+          "On 11 June 2022 I finished drafting my last Saltmere count."
+        ]
+      },
+      {
+        "title": "Volunteer desk",
+        "facts": [
+          "The deadline for returning the Saltmere survey was 30 June 2022.",
+          "I handed the desk my final Saltmere bird count on 17 June 2022."
+        ]
+      },
+      {
+        "title": "Coastal records",
+        "facts": ["My final bird count for Marsh Head went in on 13 June 2022."]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "17 June 2022"
+  }
+]

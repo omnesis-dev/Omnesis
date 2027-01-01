@@ -226,6 +226,7 @@ export class LlmJudgeEntailmentVerifier implements EntailCapability {
     evidence: string;
     context?: string;
     assessment?: "annotation_atomic" | "answer_segments";
+    beforeAttempt?: () => void;
     signal?: AbortSignal;
   }): Promise<EntailVerdict> {
     input.signal?.throwIfAborted();
@@ -262,6 +263,7 @@ export class LlmJudgeEntailmentVerifier implements EntailCapability {
     let attemptPrompt = prompt;
     for (let attempt = 0; ; attempt++) {
       input.signal?.throwIfAborted();
+      input.beforeAttempt?.();
       const { text, usage } = await this.deps.completer.complete(attemptPrompt, {
         maxTokens: atomic
           ? ANNOTATION_VERDICT_MAX_TOKENS

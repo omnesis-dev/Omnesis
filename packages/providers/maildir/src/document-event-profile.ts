@@ -16,6 +16,11 @@ export const maildirDocumentEventProfile: DocumentEventProfile = {
   // one child document per attachment whose text was extracted and per picture
   // that holds none.
   documentTypes: ["email", "attachment"],
+  messageReply: {
+    documentType: "email",
+    messageIdPath: "extra.internetMessageId",
+    inReplyToPath: "extra.inReplyTo",
+  },
   // `From` becomes the sender; `To`, `Cc` and `Bcc` become recipients; email
   // addresses or phone numbers found in the body become mentions. An
   // attachment document inherits the sender and recipients of its message; on a
