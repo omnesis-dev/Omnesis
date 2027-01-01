@@ -49,7 +49,31 @@ wait_health() {
   return 1
 }
 
+# What a failed gateway step needs to be diagnosed from the job log alone: the
+# gateway's output, who holds the directory's lock, and every process left.
+gateway_diagnostics() {
+  echo "--- gateway.stdout.log (last 40 lines) ---" >&2
+  tail -40 "$OMNESIS_CONFIG_DIR/logs/gateway.stdout.log" >&2 2>/dev/null || true
+  echo "--- gateway.log (last 40 lines) ---" >&2
+  tail -40 "$OMNESIS_CONFIG_DIR/logs/gateway.log" >&2 2>/dev/null || true
+  echo "--- gateway.lock ---" >&2
+  cat "$OMNESIS_CONFIG_DIR/gateway.lock" >&2 2>/dev/null || echo "(no lock file)" >&2
+  echo "--- processes ---" >&2
+  ps -eo pid,ppid,pgid,stat,etimes,args >&2 2>/dev/null || true
+}
+
+# True while any gateway process is alive: the group boot_gateway's `setsid`
+# started, or anything matching its command line (a scenario that started the
+# gateway another way, or a process that left the group).
+gateway_running() {
+  if [[ -n "$GATEWAY_PID" ]] && kill -0 -- "-$GATEWAY_PID" 2>/dev/null; then return 0; fi
+  pgrep -f "tsx packages/gateway/src/index.ts" >/dev/null 2>&1
+}
+
 # Expect the gateway process to exit (refusing boot) instead of serving.
+# stop_gateway waits for the previous gateway to exit, so this clock covers
+# only the new process. Passing runs take 4 to 9 s from stop_gateway to the
+# refusal; 60 s leaves a wide margin without hiding a hang.
 expect_boot_refusal() {
   local pattern="$1"
   local deadline=$((SECONDS + 60))
@@ -60,20 +84,33 @@ expect_boot_refusal() {
         return 0
       fi
       echo "gateway exited but the log did not match: $pattern" >&2
-      tail -40 "$OMNESIS_CONFIG_DIR/logs/gateway.stdout.log" >&2
+      gateway_diagnostics
       return 1
     fi
     if curl -ksf "$OMNESIS_GATEWAY_URL/health" >/dev/null 2>&1; then
       echo "gateway SERVED but was expected to refuse boot" >&2
+      gateway_diagnostics
       return 1
     fi
     sleep 1
   done
-  echo "gateway neither exited nor served within 60s" >&2
+  if grep -aq "$pattern" "$OMNESIS_CONFIG_DIR/logs/gateway.stdout.log"; then
+    echo "gateway logged the refusal ($pattern) but was still running after 60s" >&2
+  else
+    echo "gateway neither exited nor served within 60s" >&2
+  fi
+  gateway_diagnostics
   return 1
 }
 
+# Stop the gateway and wait until every gateway process has exited. A gateway
+# stops answering /health as soon as its shutdown starts, but it keeps
+# gateway.lock until it exits, and it gives its shutdown up to 60 s
+# (GATEWAY_SHUTDOWN_BUDGET_MS) before it exits by force. A gateway started
+# before then waits for that lock, so returning when /health went quiet could
+# hand the next step a gateway still waiting on its predecessor.
 stop_gateway() {
+  local started=$SECONDS
   if [[ -n "$GATEWAY_PID" ]]; then
     # `setsid` made the gateway a process-group leader; a negative PID signals
     # the whole tree (npx -> tsx -> node worker threads). Kill the group, then
@@ -81,15 +118,17 @@ stop_gateway() {
     kill -TERM "-$GATEWAY_PID" 2>/dev/null || kill -TERM "$GATEWAY_PID" 2>/dev/null || true
   fi
   pkill -f "tsx packages/gateway/src/index.ts" 2>/dev/null || true
-  # Wait for the port to actually free; escalate to SIGKILL if it lingers.
-  for _ in $(seq 1 30); do
-    curl -ksf "$OMNESIS_GATEWAY_URL/health" >/dev/null 2>&1 || break
-    sleep 0.5
-  done
-  if curl -ksf "$OMNESIS_GATEWAY_URL/health" >/dev/null 2>&1; then
-    [[ -n "$GATEWAY_PID" ]] && kill -KILL "-$GATEWAY_PID" 2>/dev/null || true
+  # The shutdown budget plus a margin for the force exit itself.
+  local deadline=$((SECONDS + 75))
+  while gateway_running && ((SECONDS < deadline)); do sleep 0.5; done
+  if gateway_running; then
+    echo "gateway still running $((SECONDS - started))s after SIGTERM; killing it" >&2
+    gateway_diagnostics
+    if [[ -n "$GATEWAY_PID" ]]; then kill -KILL "-$GATEWAY_PID" 2>/dev/null || true; fi
     pkill -9 -f "tsx packages/gateway/src/index.ts" 2>/dev/null || true
-    for _ in $(seq 1 20); do curl -ksf "$OMNESIS_GATEWAY_URL/health" >/dev/null 2>&1 || break; sleep 0.5; done
+    for _ in $(seq 1 20); do gateway_running || break; sleep 0.5; done
+  elif ((SECONDS - started > 10)); then
+    echo "  note: the gateway took $((SECONDS - started))s to exit after SIGTERM" >&2
   fi
   GATEWAY_PID=""
 }
