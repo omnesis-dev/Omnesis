@@ -40,22 +40,22 @@ beforeEach(() => {
 });
 afterEach(() => fx.cleanup());
 
-function cycle(cursor: OmatelCursor | null, extra: { maxPartChars?: number } = {}) {
+async function cycle(cursor: OmatelCursor | null, extra: { maxPartChars?: number } = {}) {
   const pages = [];
   let next = cursor;
   for (;;) {
-    const page = syncMessages(next, { dataDir: fx.dir, sourceId, providerId, ...extra });
+    const page = await syncMessages(next, { dataDir: fx.dir, sourceId, providerId, ...extra });
     pages.push(page);
     next = page.cursor;
     if (!page.hasMore) return { pages, cursor: next, last: page };
   }
 }
 
-const write = (page: ReturnType<typeof syncMessages>) =>
+const write = (page: Awaited<ReturnType<typeof syncMessages>>) =>
   tableWrites(page.analytics)[0] ?? { tableName: "omatel_messages", records: [] };
 
 describe("omatel messages", () => {
-  it("renders one conversation document per contact and UTC day", () => {
+  it("renders one conversation document per contact and UTC day", async () => {
     const db = fx.messages();
     const c = addConversation(db, PEER, "maya");
     addMessage(db, c, {
@@ -71,7 +71,7 @@ describe("omatel messages", () => {
     });
     addMessage(db, c, { direction: "in", body: "see you", at: at("2026-03-05T06:00") });
 
-    const { last } = cycle(null);
+    const { last } = await cycle(null);
 
     expect(last.documents?.map((d) => d.externalId)).toEqual([
       `sms:${PEER}:2026-03-04`,
@@ -122,7 +122,7 @@ describe("omatel messages", () => {
     expect(rows.presentKeys).toEqual([{ id: "1" }, { id: "2" }, { id: "3" }]);
   });
 
-  it("names the sender of each message in a group, and lists every member", () => {
+  it("names the sender of each message in a group, and lists every member", async () => {
     const db = fx.messages();
     const c = addConversation(db, `${OTHER},${THIRD}`, "trail crew", [OTHER, THIRD]);
     addMessage(db, c, {
@@ -138,7 +138,7 @@ describe("omatel messages", () => {
       at: at("2026-03-04T10:05"),
     });
 
-    const doc = cycle(null).last.documents![0]!;
+    const doc = (await cycle(null)).last.documents![0]!;
 
     expect(doc.content).toBe(`**10:00** ${OTHER}: saturday?\n**10:05** ${THIRD}: works for me`);
     expect(doc.metadata.extra).toMatchObject({ isGroup: true, chatName: "trail crew" });
@@ -149,7 +149,7 @@ describe("omatel messages", () => {
     ]);
   });
 
-  it("marks outgoing messages that are not sent yet, and lists MMS attachments", () => {
+  it("marks outgoing messages that are not sent yet, and lists MMS attachments", async () => {
     const db = fx.messages();
     const c = addConversation(db, PEER);
     addMessage(db, c, {
@@ -176,7 +176,7 @@ describe("omatel messages", () => {
       "parts/7/sunset.jpg",
     );
 
-    const { last } = cycle(null);
+    const { last } = await cycle(null);
     const doc = last.documents![0]!;
 
     expect(doc.title).toBe(`SMS with ${PEER} — 2026-03-04`);
@@ -194,7 +194,7 @@ describe("omatel messages", () => {
     });
   });
 
-  it("re-renders only the conversation day whose message was delivered", () => {
+  it("re-renders only the conversation day whose message was delivered", async () => {
     const db = fx.messages();
     const a = addConversation(db, PEER);
     const b = addConversation(db, OTHER);
@@ -205,10 +205,10 @@ describe("omatel messages", () => {
       state: "sent",
     });
     addMessage(db, b, { direction: "in", body: "ok", at: at("2026-03-04T09:00") });
-    const first = cycle(null);
+    const first = await cycle(null);
 
     db.prepare("UPDATE messages SET state = 'delivered' WHERE id = ?").run(pending);
-    const next = cycle(first.cursor);
+    const next = await cycle(first.cursor);
 
     expect(next.last.documents?.map((d) => d.externalId)).toEqual([`sms:${PEER}:2026-03-04`]);
     expect(write(next.last).records).toEqual([
@@ -216,18 +216,18 @@ describe("omatel messages", () => {
     ]);
   });
 
-  it("deletes the documents of a conversation the owner deleted", () => {
+  it("deletes the documents of a conversation the owner deleted", async () => {
     const db = fx.messages();
     const a = addConversation(db, PEER);
     const b = addConversation(db, OTHER);
     addMessage(db, a, { direction: "in", body: "first", at: at("2026-03-04T09:00") });
     addMessage(db, a, { direction: "in", body: "second", at: at("2026-03-06T09:00") });
     const kept = addMessage(db, b, { direction: "in", body: "third", at: at("2026-03-06T09:00") });
-    const first = cycle(null);
+    const first = await cycle(null);
 
     db.pragma("foreign_keys = ON");
     db.prepare("DELETE FROM conversations WHERE id = ?").run(a);
-    const next = cycle(first.cursor);
+    const next = await cycle(first.cursor);
 
     expect(next.last.deletedExternalIds).toEqual([
       `sms:${PEER}:2026-03-04`,
@@ -237,13 +237,13 @@ describe("omatel messages", () => {
     expect(write(next.last).presentKeys).toEqual([{ id: String(kept) }]);
   });
 
-  it("names every message on a cycle where nothing changed", () => {
+  it("names every message on a cycle where nothing changed", async () => {
     const db = fx.messages();
     const c = addConversation(db, PEER);
     const id = addMessage(db, c, { direction: "in", body: "hi", at: at("2026-03-04T09:00") });
-    const first = cycle(null);
+    const first = await cycle(null);
 
-    const again = cycle(first.cursor);
+    const again = await cycle(first.cursor);
 
     expect(again.last.documents).toEqual([]);
     expect(write(again.last).records).toEqual([]);
@@ -251,20 +251,20 @@ describe("omatel messages", () => {
     expect(again.last.issues).toEqual([]);
   });
 
-  it("re-renders a conversation whose title changed", () => {
+  it("re-renders a conversation whose title changed", async () => {
     const db = fx.messages();
     const c = addConversation(db, PEER);
     addMessage(db, c, { direction: "in", body: "hi", at: at("2026-03-04T09:00") });
-    const first = cycle(null);
+    const first = await cycle(null);
 
     db.prepare("UPDATE conversations SET title = 'dentist' WHERE id = ?").run(c);
-    const next = cycle(first.cursor);
+    const next = await cycle(first.cursor);
 
     expect(next.last.documents![0]!.title).toBe("SMS with dentist — 2026-03-04");
   });
 
-  it("reports a phone that has never had a message as empty, without asserting it", () => {
-    const { last } = cycle(null);
+  it("reports a phone that has never had a message as empty, without asserting it", async () => {
+    const { last } = await cycle(null);
 
     expect(last.documents).toEqual([]);
     expect(last.deletedExternalIds).toEqual([]);
@@ -273,17 +273,17 @@ describe("omatel messages", () => {
   });
 
   describe("after bootstrap, a messages.db that cannot be read", () => {
-    const bootstrap = () => {
+    const bootstrap = async () => {
       const db = fx.messages();
       const a = addConversation(db, PEER);
       const b = addConversation(db, OTHER);
       addMessage(db, a, { direction: "in", body: "first", at: at("2026-03-04T09:00") });
       addMessage(db, b, { direction: "out", body: "second", at: at("2026-03-05T09:00") });
-      return cycle(null).cursor;
+      return (await cycle(null)).cursor;
     };
 
-    const expectRestored = (cursor: OmatelCursor) => {
-      const back = cycle(cursor);
+    const expectRestored = async (cursor: OmatelCursor) => {
+      const back = await cycle(cursor);
       expect(back.last.documents).toEqual([]);
       expect(back.last.deletedExternalIds).toEqual([]);
       expect(write(back.last).presentKeys).toEqual([{ id: "1" }, { id: "2" }]);
@@ -294,45 +294,48 @@ describe("omatel messages", () => {
     it.each([
       ["the file is replaced", "messages.db" as const],
       ["its folder is moved", undefined],
-    ])("deletes nothing and keeps the cursor while %s, then picks up where it was", (_, file) => {
-      const cursor = bootstrap();
-      const restore = fx.hide(file);
+    ])(
+      "deletes nothing and keeps the cursor while %s, then picks up where it was",
+      async (_, file) => {
+        const cursor = await bootstrap();
+        const restore = fx.hide(file);
 
-      const gone = cycle(cursor);
+        const gone = await cycle(cursor);
 
-      expect(gone.pages).toHaveLength(1);
-      expect(gone.last.documents).toEqual([]);
-      expect(gone.last.deletedExternalIds).toEqual([]);
-      expect(tableWrites(gone.last.analytics)).toEqual([]);
-      expect(gone.last.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
-      expect(gone.cursor).toEqual(cursor);
+        expect(gone.pages).toHaveLength(1);
+        expect(gone.last.documents).toEqual([]);
+        expect(gone.last.deletedExternalIds).toEqual([]);
+        expect(tableWrites(gone.last.analytics)).toEqual([]);
+        expect(gone.last.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
+        expect(gone.cursor).toEqual(cursor);
 
-      restore();
-      expectRestored(cursor);
-    });
+        restore();
+        await expectRestored(cursor);
+      },
+    );
 
     // A folder's search permission is a POSIX mode bit: Windows grants every
     // user traverse access, so a store in a readable folder cannot be hidden
     // this way there.
     it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       "fails the page as a permission problem when its folder may not be searched",
-      () => {
-        const cursor = bootstrap();
+      async () => {
+        const cursor = await bootstrap();
         chmodSync(fx.dir, 0o000);
         try {
-          expect(() => cycle(cursor)).toThrow(/for reading \(EACCES\)/);
+          await expect(cycle(cursor)).rejects.toThrow(/for reading \(EACCES\)/);
         } finally {
           chmodSync(fx.dir, 0o700);
         }
-        expectRestored(cursor);
+        await expectRestored(cursor);
       },
     );
   });
 
-  it("refuses a messages.db newer than the schema it reads", () => {
+  it("refuses a messages.db newer than the schema it reads", async () => {
     fx.messages().pragma("user_version = 2");
 
-    expect(() => cycle(null)).toThrow(/schema 2, newer than the 1/);
+    await expect(cycle(null)).rejects.toThrow(/schema 2, newer than the 1/);
   });
 
   describe("items", () => {
@@ -384,14 +387,14 @@ describe("omatel messages", () => {
     const shown = (doc: DocumentInput): string[] =>
       doc.items!.items.map((item) => doc.content.slice(item.start, item.end));
 
-    it("declares each message of a one-to-one day with its author, time and words", () => {
+    it("declares each message of a one-to-one day with its author, time and words", async () => {
       const db = fx.messages();
       const c = addConversation(db, PEER, "maya");
       addMessage(db, c, { direction: "in", body: "are we on?", at: at("2026-03-04T07:50") });
       addMessage(db, c, { direction: "out", body: "yes", at: at("2026-03-04T07:52") });
       addMessage(db, c, { direction: "in", body: "see you", at: at("2026-03-05T06:00") });
 
-      const docs = cycle(null).last.documents!;
+      const docs = (await cycle(null)).last.documents!;
 
       expect(docs[0]!.content).toBe("**07:50** maya: are we on?\n**07:52** You: yes");
       expect(docs[0]!.items).toEqual({
@@ -486,15 +489,15 @@ describe("omatel messages", () => {
 
     it("keeps attachment markers and send-state notes inside the item, outside its words", () => {
       const parts = new Map([
-        [1, [{ message_id: 1, mime: "image/jpeg", file: "parts/1/sunset.jpg" }]],
+        [1, [{ message_id: 1, mime: "image/jpeg", file: "parts/1/sunset.jpg", size: 7 }]],
         [
           2,
           [
-            { message_id: 2, mime: "video/mp4", file: "parts/2/clip.mp4" },
-            { message_id: 2, mime: "text/vcard", file: "parts/2/riley.vcf" },
+            { message_id: 2, mime: "video/mp4", file: "parts/2/clip.mp4", size: 7 },
+            { message_id: 2, mime: "text/vcard", file: "parts/2/riley.vcf", size: 7 },
           ],
         ],
-        [4, [{ message_id: 4, mime: "application/pdf", file: "parts/4/map.pdf" }]],
+        [4, [{ message_id: 4, mime: "application/pdf", file: "parts/4/map.pdf", size: 7 }]],
       ]);
       const doc = build(
         [
@@ -687,7 +690,7 @@ describe("omatel messages", () => {
           .filter((r) => r.id % 5 === 0)
           .map((r) => [
             r.id,
-            [{ message_id: r.id, mime: "image/png", file: `p/${r.id}/图 🎨.png` }],
+            [{ message_id: r.id, mime: "image/png", file: `p/${r.id}/图 🎨.png`, size: 7 }],
           ]),
       );
       const snapshot = snapshotOf({ parts });
@@ -731,7 +734,7 @@ describe("omatel messages", () => {
       }
     });
 
-    it("names every part of a split day in the cursor, and deletes them all with the day", () => {
+    it("names every part of a split day in the cursor, and deletes them all with the day", async () => {
       const db = fx.messages();
       const c = addConversation(db, PEER);
       for (let index = 0; index < 4; index += 1) {
@@ -743,7 +746,7 @@ describe("omatel messages", () => {
       }
       const d = addConversation(db, OTHER);
       addMessage(db, d, { direction: "in", body: "hi", at: at("2026-03-04T10:00") });
-      const first = cycle(null, { maxPartChars: 60 });
+      const first = await cycle(null, { maxPartChars: 60 });
 
       const ids = first.last.documents!.map((doc) => doc.externalId);
       expect(ids).toEqual([
@@ -755,28 +758,28 @@ describe("omatel messages", () => {
       ]);
       expect(first.cursor!.parts).toEqual({ [`${PEER}:2026-03-04`]: 4 });
 
-      const idle = cycle(first.cursor, { maxPartChars: 60 });
+      const idle = await cycle(first.cursor, { maxPartChars: 60 });
       expect(idle.last.documents).toEqual([]);
       expect(idle.cursor!.parts).toEqual({ [`${PEER}:2026-03-04`]: 4 });
 
       db.prepare("DELETE FROM conversations WHERE id = ?").run(c);
-      const gone = cycle(idle.cursor, { maxPartChars: 60 });
+      const gone = await cycle(idle.cursor, { maxPartChars: 60 });
       expect(gone.last.deletedExternalIds).toEqual(ids.slice(0, 4));
       expect(gone.cursor!.parts).toBeUndefined();
     });
 
-    it("renders every day again for a cursor written before documents declared items", () => {
-      expect(MESSAGES_RENDER_VERSION).toBe(2);
+    it("renders every day again for a cursor written before attachments were read", async () => {
+      expect(MESSAGES_RENDER_VERSION).toBe(3);
       const db = fx.messages();
       addMessage(db, addConversation(db, PEER), {
         direction: "in",
         body: "hi",
         at: at("2026-03-04T10:00"),
       });
-      const first = cycle(null);
-      expect(cycle(first.cursor).last.documents).toEqual([]);
+      const first = await cycle(null);
+      expect((await cycle(first.cursor)).last.documents).toEqual([]);
 
-      const again = cycle({ ...first.cursor!, render: 1 });
+      const again = await cycle({ ...first.cursor!, render: 2 });
 
       expect(again.last.documents?.map((d) => d.externalId)).toEqual([`sms:${PEER}:2026-03-04`]);
       expect(again.last.deletedExternalIds).toEqual([]);

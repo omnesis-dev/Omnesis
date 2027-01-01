@@ -80,7 +80,7 @@ const EXPECTED: Record<string, string[]> = {
   "notion-pages": SCHEDULED,
   "obsidian-notes": SCHEDULED,
   "omatel-calls": SCHEDULED,
-  "omatel-messages": SCHEDULED,
+  "omatel-messages": [...SCHEDULED, ...PICTURES],
   onedrive: [...SCHEDULED, ...PICTURES],
   openclaw: ["maxAge"],
   "outlook-calendar": SCHEDULED,

@@ -62,7 +62,7 @@ describe("omatel provider", () => {
     }
   });
 
-  it("declares what an item is for each source, at the revision that added items", () => {
+  it("declares what an item is for each source, and the revision of what it writes", () => {
     expect(source("omatel-messages").documentEventProfile!.items).toEqual({
       noun: "message",
       authored: true,
@@ -75,7 +75,8 @@ describe("omatel provider", () => {
       threaded: false,
       flags: ["fromSelf"],
     });
-    for (const s of omatel.sources) expect(s.contract?.outputRevision).toBe(2);
+    expect(source("omatel-messages").contract?.outputRevision).toBe(3);
+    expect(source("omatel-calls").contract?.outputRevision).toBe(2);
   });
 
   it("reads the folder its settings name and watches each store with its WAL", async () => {
