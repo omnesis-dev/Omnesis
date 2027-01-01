@@ -135,8 +135,20 @@ jobs:
       - name: Sample host resources
         continue-on-error: true
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/host-sampler.sh start
+      # Linux: a daemon that crashes natively under its service manager leaves
+      # its core and the files it mapped; the capture runs through Docker,
+      # which the hosted Linux runners carry (#1979).
+      - name: Keep native crash cores
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          scripts/ci/docker-pull.sh --ci node:24-slim >/dev/null
+          E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-cores.sh enable node:24-slim
       - name: Install vN, update to vN+1, hold broken vN+2 and repair forward
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/single-host.sh
+      - name: Native crash stacks
+        if: ${{ always() && runner.os == 'Linux' }}
+        run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-cores.sh report
       - name: Diagnostics (redacted)
         if: failure() || cancelled()
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/diagnostics.sh
@@ -442,6 +454,11 @@ jobs:
         run: scripts/ci/docker-pull.sh --ci node:24-slim golang:1.27.4-trixie docker:28.5.2-cli
       - name: Install, re-run with this checkout's images, doctor, backups, sudo, uninstall
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-host.sh linux
+      # A gateway, collector or CLI that crashed natively left its core on the
+      # Docker host; print its stacks (#1979).
+      - name: Native crash stacks
+        if: ${{ always() }}
+        run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-cores.sh report
       - name: Containers (redacted)
         if: failure() || cancelled()
         run: |
@@ -507,6 +524,11 @@ jobs:
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/host-sampler.sh start
       - name: Install, re-run, doctor, backups, uninstall
         run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-host.sh mac
+      # A gateway, collector or CLI that crashed natively left its core on the
+      # Docker host; print its stacks (#1979).
+      - name: Native crash stacks
+        if: ${{ always() }}
+        run: E2E_WORK="$RUNNER_TEMP/install-e2e" scripts/install-e2e/docker-cores.sh report
       - name: Containers (redacted)
         if: failure() || cancelled()
         run: |
