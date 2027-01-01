@@ -909,7 +909,7 @@ private final class IntentHarness {
 
     func heldSessionTask() async throws -> URLSessionTask {
         let api = try XCTUnwrap(store.api)
-        let tasks = await tasks(in: api.session)
+        let tasks = await api.transport.tasks()
         let sessions = tasks.filter {
             $0.originalRequest?.httpMethod == "POST" && $0.originalRequest?.url?.path == "/agent/sessions"
         }
@@ -926,12 +926,6 @@ private final class IntentHarness {
             XCTAssertTrue(composerValue == expected, "A retired completion must not overwrite the current question")
         }
         try await waitForQuestion(expected)
-    }
-
-    private func tasks(in session: URLSession) async -> [URLSessionTask] {
-        await withCheckedContinuation { continuation in
-            session.getAllTasks { continuation.resume(returning: $0) }
-        }
     }
 
     func assertMessages(_ fixture: ScriptedAgentFixture, session: String, texts: [String]) async throws {
@@ -1015,7 +1009,9 @@ private final class IntentHarness {
         }
         var pending: [URLSessionTask] = []
         for api in apis {
-            pending += await tasks(in: api.session)
+            let owned = await api.transport.tasks()
+            owned.forEach { $0.cancel() }
+            pending += owned
             api.session.invalidateAndCancel()
         }
         control.invalidateAndCancel()

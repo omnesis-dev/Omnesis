@@ -175,9 +175,7 @@ final class DesktopSearchFailureTests: XCTestCase {
             do {
                 begin(.cleanupTasks)
                 try await wait {
-                    await self.fact(withCheckedContinuation { continuation in
-                        api.session.getAllTasks { continuation.resume(returning: $0.isEmpty) }
-                    }, .tasksEmpty)
+                    await self.fact(api.transport.tasks().isEmpty, .tasksEmpty)
                 }
             } catch { recordFailure(error)
                 if failure == nil { failure = error }

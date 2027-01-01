@@ -50,12 +50,6 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
         return try XCTUnwrap(status["requests"] as? [[String: Any]])
     }
 
-    private func tasks(_ session: URLSession) async -> [URLSessionTask] {
-        await withCheckedContinuation { continuation in
-            session.getAllTasks { continuation.resume(returning: $0) }
-        }
-    }
-
     func testOrdinaryStorageColdMountChecksRecordingReviewAndShowsRequiredNotice() async throws {
         let fixture = try await ScriptedAgentFixture.start(scriptName: "api-context-fixture.mjs")
         defer { fixture.stop() }
@@ -99,7 +93,7 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
             store.api = nil
             await context.drain()
             api.session.invalidateAndCancel()
-            try await wait(.cleanup) { await self.tasks(api.session).isEmpty }
+            try await wait(.cleanup) { await api.transport.tasks().isEmpty }
         }
         var phase = Phase.storageRead
         var lastRequests: [[String: Any]]?
@@ -226,7 +220,7 @@ final class DesktopRecordingNoticeMountTests: XCTestCase {
                 store.api = nil
                 await context.drain()
                 api.session.invalidateAndCancel()
-                do { try await wait(.cleanup) { await self.tasks(api.session).isEmpty } }
+                do { try await wait(.cleanup) { await api.transport.tasks().isEmpty } }
                 catch { if failure == nil { failure = error } }
                 if let failure { throw failure }
             }

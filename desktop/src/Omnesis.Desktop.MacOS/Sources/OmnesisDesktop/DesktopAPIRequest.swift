@@ -3,6 +3,7 @@
 
 import Foundation
 import Omnesis
+import os
 
 extension DesktopAPI {
     /// The one place a request to the library is built: a path on the library's own origin, with the
@@ -38,11 +39,17 @@ extension DesktopAPI {
 /// failure, because the library may have carried it out before its connection ended, so it never
 /// goes on a kept connection: it gets a session of its own, with the same configuration and the same
 /// answer to the library's certificate, and no connection to reuse.
-struct DesktopLibrarySession: GatewayStreamingSessionProviding {
+final class DesktopLibrarySession: GatewayStreamingSessionProviding, Sendable {
     /// The methods that only read, and may go on a kept connection.
     static let reading: Set<String> = ["GET", "HEAD"]
 
     let reads: URLSession
+    /// The sessions of the changes in flight, each until its one request ends.
+    private let changes = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: URLSession]())
+
+    init(reads: URLSession) {
+        self.reads = reads
+    }
 
     var streamingSession: URLSession {
         reads
@@ -57,7 +64,21 @@ struct DesktopLibrarySession: GatewayStreamingSessionProviding {
             return try await reads.data(for: request, delegate: delegate)
         }
         let change = URLSession(configuration: reads.configuration, delegate: reads.delegate, delegateQueue: nil)
-        defer { change.finishTasksAndInvalidate() }
+        let key = ObjectIdentifier(change)
+        changes.withLock { $0[key] = change }
+        defer {
+            changes.withLock { $0[key] = nil }
+            change.finishTasksAndInvalidate()
+        }
         return try await change.data(for: request, delegate: delegate)
+    }
+
+    /// Every request in flight, reads and changes.
+    func tasks() async -> [URLSessionTask] {
+        var tasks = await reads.allTasks
+        for change in changes.withLock({ Array($0.values) }) {
+            tasks += await change.allTasks
+        }
+        return tasks
     }
 }
