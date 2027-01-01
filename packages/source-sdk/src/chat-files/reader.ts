@@ -13,7 +13,7 @@
  */
 
 import {
-  AUDIO_TOO_LARGE,
+  AUDIO_TOO_LARGE as TOO_LARGE,
   AUDIO_UNREADABLE,
   AudioRejectedError,
   MAX_TRANSCRIBE_AUDIO_BYTES,
@@ -55,8 +55,6 @@ const TIMEOUTS_TO_HALT = 2;
 
 /** The chat service no longer has the file. */
 const FILE_GONE = "gone";
-/** The file is larger than Omnesis reads. */
-const FILE_TOO_LARGE = AUDIO_TOO_LARGE;
 /** The chat service answered that this sign-in may not read files. */
 const FILE_REFUSED = "refused";
 /** The owner's settings leave this kind of file out. */
@@ -407,7 +405,7 @@ export class ChatFileReader {
           transcriberUnavailable: counts.pendingErrors.get(TRANSCRIBER_UNAVAILABLE) ?? 0,
           unavailable: given(FILE_GONE),
           unreadable: given(AUDIO_UNREADABLE),
-          tooLarge: given(AUDIO_TOO_LARGE),
+          tooLarge: given(TOO_LARGE),
         }),
       );
     }
@@ -466,7 +464,7 @@ export class ChatFileReader {
     } catch (err) {
       if (signal?.aborted) throw err;
       if (err instanceof AudioRejectedError) {
-        this.giveUp(item, err.reason === "too-large" ? AUDIO_TOO_LARGE : AUDIO_UNREADABLE);
+        this.giveUp(item, err.reason === "too-large" ? TOO_LARGE : AUDIO_UNREADABLE);
         return;
       }
       this.log.warn(`A voice note was not transcribed: ${toErrorMessage(err)}`);
@@ -529,7 +527,7 @@ export class ChatFileReader {
     signal: AbortSignal | undefined,
   ): Promise<Uint8Array | undefined> {
     if ((file.size ?? 0) > maxBytes) {
-      this.giveUp(item, FILE_TOO_LARGE);
+      this.giveUp(item, TOO_LARGE);
       return undefined;
     }
     const got = await file.download({ maxBytes, timeoutMs: this.deps.downloadTimeoutMs }, signal);
@@ -542,7 +540,7 @@ export class ChatFileReader {
         this.giveUp(item, FILE_GONE);
         return undefined;
       case "too-large":
-        this.giveUp(item, FILE_TOO_LARGE);
+        this.giveUp(item, TOO_LARGE);
         return undefined;
       case "refused":
         this.retryLater(item, FILE_REFUSED);
@@ -641,7 +639,7 @@ function placeholderOf(item: ChatFileRecord): TranscriptionPlaceholderState {
   if (item.state === "empty") return "no-speech";
   if (item.state === "unavailable") {
     if (item.error === AUDIO_UNREADABLE) return "audio-unreadable";
-    if (item.error === AUDIO_TOO_LARGE) return "audio-too-large";
+    if (item.error === TOO_LARGE) return "audio-too-large";
     return "audio-unavailable";
   }
   return item.error === TRANSCRIBER_UNAVAILABLE ? "transcriber-unavailable" : "awaiting";
@@ -650,7 +648,7 @@ function placeholderOf(item: ChatFileRecord): TranscriptionPlaceholderState {
 function missingReason(item: ChatFileRecord): AttachmentInfo["reason"] {
   if (item.state === "empty") return "no-text";
   if (item.state === "unavailable") {
-    return item.error === FILE_TOO_LARGE ? "too-large" : "unavailable";
+    return item.error === TOO_LARGE ? "too-large" : "unavailable";
   }
   return "extraction-failed";
 }
