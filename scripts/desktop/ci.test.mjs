@@ -13,14 +13,53 @@ import { desktopRuntimeHost } from "../../packages/cli/src/test-fixtures/desktop
 const workflow = parse(
   await readFile(new URL("../../.github/workflows/macos-desktop.yml", import.meta.url), "utf8"),
 );
+const validation = parse(
+  await readFile(new URL("../../.github/workflows/full-validation.yml", import.meta.url), "utf8"),
+);
 const job = workflow.jobs["native-desktop"];
 const matrix = [
   { arch: "arm64", os: "macos-26", ui_tests: true, system_icons: true },
   { arch: "x64", os: "macos-26-intel", ui_tests: false, system_icons: false },
 ];
 
+/**
+ * The matrix a job's `include` expression yields for one `include_x64` input. The workflow
+ * writes it as `fromJSON(format('[{0}{1}]', '<arm64>', inputs.include_x64 && ',<x64>' || ''))`;
+ * anything else fails here.
+ */
+function matrixFor(include, includeX64) {
+  const shape =
+    /^\$\{\{ fromJSON\(format\('\[\{0\}\{1\}\]', '([^']+)', inputs\.include_x64 && '([^']+)' \|\| ''\)\) \}\}$/u;
+  const [, arm64, x64] = shape.exec(include.replace(/\s+/gu, " ").trim()) ?? [];
+  expect(arm64, `unexpected matrix expression: ${include}`).toBeDefined();
+  return JSON.parse(`[${arm64}${includeX64 ? x64 : ""}]`);
+}
+
+test("the x64 macOS jobs run only when full validation asks for them", () => {
+  expect(workflow.on.workflow_call.inputs.include_x64).toEqual({ type: "boolean", required: true });
+  expect(workflow.on.workflow_dispatch.inputs.include_x64).toMatchObject({
+    type: "boolean",
+    default: true,
+  });
+  expect(validation.jobs.desktop.with.include_x64).toBe(
+    "${{ needs.scope.outputs.desktop_x64 == 'true' }}",
+  );
+  expect(validation.jobs.scope.outputs.desktop_x64).toBe("${{ steps.scope.outputs.desktop_x64 }}");
+  // The desktop lane is one verdict entry, so a failed x64 job fails a sweep's verdict.
+  expect(validation.jobs.verdict.needs).toContain("desktop");
+  for (const name of ["native-desktop", "external-ax-control"]) {
+    const include = workflow.jobs[name].strategy.matrix.include;
+    expect(matrixFor(include, false).map(({ arch }) => arch)).toEqual(["arm64"]);
+    expect(matrixFor(include, true).map(({ arch, os }) => `${arch}:${os}`)).toEqual([
+      "arm64:macos-26",
+      "x64:macos-26-intel",
+    ]);
+  }
+});
+
 test("desktop CI runs the full native job independently on ARM and Intel", () => {
-  expect(job.strategy).toEqual({ "fail-fast": false, matrix: { include: matrix } });
+  expect(job.strategy["fail-fast"]).toBe(false);
+  expect(matrixFor(job.strategy.matrix.include, true)).toEqual(matrix);
   expect(job["runs-on"]).toBe("${{ matrix.os }}");
   expect(job["timeout-minutes"]).toBe("${{ matrix.arch == 'x64' && 330 || 135 }}");
   expect(workflow.permissions).toEqual({ contents: "read" });
@@ -603,7 +642,7 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
   const diagnostic = workflow.jobs["external-ax-control"];
   expect(diagnostic["runs-on"]).toBe("${{ matrix.os }}");
   expect(diagnostic.strategy["fail-fast"]).toBe(false);
-  expect(diagnostic.strategy.matrix.include).toEqual([
+  expect(matrixFor(diagnostic.strategy.matrix.include, true)).toEqual([
     { arch: "arm64", os: "macos-26", label: "Apple silicon", artifact: "arm64" },
     { arch: "x64", os: "macos-26-intel", label: "Intel", artifact: "intel" },
   ]);

@@ -17,7 +17,8 @@
  * cover: GitHub lends the repository a few macOS runners at a time, and `main`
  * runs them twice daily, leaving capacity for relevant pull requests. The one exception is iOS, which also runs when the plan
  * selects an iOS bundle: a gateway wire change must run the Swift decoders and
- * the live-gateway E2E before it merges.
+ * the live-gateway E2E before it merges. The x64 macOS desktop job runs only in
+ * the full sweeps (`desktop_x64`), never on a pull request.
  *
  * `node scripts/nx/ci-scope.mjs` writes the decision to `$GITHUB_OUTPUT`;
  * `node scripts/nx/ci-scope.mjs static` runs the pull-request floor of format
@@ -42,6 +43,14 @@ export const MACOS_LANES = [
   "android_render",
   "installer_coverage",
 ];
+/**
+ * Whether the desktop lane adds its x64 macOS job, which only the twice-daily
+ * sweeps and full manual runs do. That runner often loses its connection to
+ * GitHub hours into the job, so no pull request waits on it; an x64-only break
+ * shows at the next sweep instead.
+ * Not a lane switch: the desktop lane's own result covers the job.
+ */
+export const DESKTOP_X64 = "desktop_x64";
 /** Keep a scoped shard no longer than a full-suite shard (~160 files / 8). */
 const FILES_PER_SHARD = 20;
 export const EMBEDDER_E2E = [
@@ -88,6 +97,7 @@ export function fullScope(reason) {
     changed_files: "[]",
     e2e_matrix: JSON.stringify(fullE2EMatrix),
     ...Object.fromEntries(LANES.map((lane) => [lane, "true"])),
+    [DESKTOP_X64]: "true",
   };
 }
 
@@ -98,7 +108,7 @@ export function fullScope(reason) {
  * `bundles` are the plan's own selection, when it made one.
  */
 export function pullRequestFullScope(reason, files, bundles = []) {
-  const scope = fullScope(reason);
+  const scope = { ...fullScope(reason), [DESKTOP_X64]: "false" };
   if (files === null) return scope;
   const paths = pathLanes(files);
   for (const lane of MACOS_LANES) scope[lane] = String(paths[lane]);
@@ -251,6 +261,7 @@ export function pullRequestScope(files, plan, bundleFiles, projectCount) {
     changed_files: JSON.stringify(files),
     e2e_matrix: JSON.stringify(e2eMatrix(sharded)),
     ...Object.fromEntries(LANES.map((lane) => [lane, String(lanes[lane])])),
+    [DESKTOP_X64]: "false",
   };
 }
 
@@ -265,6 +276,7 @@ export async function planScope(event = process.env.EVENT, lanes = process.env.L
     if (event === "push" || (event === "workflow_dispatch" && lanes === "linux")) {
       scope.reason = `${event} event runs every Linux lane; macOS runs twice daily or on full dispatch`;
       for (const lane of MACOS_LANES) scope[lane] = "false";
+      scope[DESKTOP_X64] = "false";
     }
     return scope;
   }
@@ -341,6 +353,7 @@ export function summary(scope) {
     "| Lane | Runs |",
     "| --- | --- |",
     ...LANES.map((lane) => `| ${lane} | ${scope[lane]} |`),
+    `| ${DESKTOP_X64} | ${scope[DESKTOP_X64]} |`,
     `| e2e shards | ${shards.length} |`,
     "",
   ].join("\n");
