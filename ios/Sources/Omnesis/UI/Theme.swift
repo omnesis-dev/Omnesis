@@ -67,6 +67,10 @@ enum Theme {
     /// `#9a6700`. Dark: `#d29922`.
     static let warning = Color(light: 0x9A6700, dark: 0xD29922)
 
+    /// Text and glyphs on a surface filled with `accent`, `success`, `danger` or `warning`: at least
+    /// 4.5:1 on each in both themes. Light: white. Dark: `#0d1117`, as on Android.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0D1117)
+
     // MARK: - Doc-type accent palette
 
     // Mirrors the portal's left-border colour-coding on result cards.

@@ -48,7 +48,7 @@ struct SelfCandidateBanner: View {
                         .accessibilityIdentifier("people.self.dismiss")
                     if model.savedEmail == nil {
                         Button(model.saving ? String(localized: "Saving…") : String(localized: "Yes, that’s me"), action: onAccept)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.prominent)
                             .tint(Theme.accent)
                             .frame(minHeight: Theme.tapTarget)
                             .accessibilityIdentifier("people.self.accept")

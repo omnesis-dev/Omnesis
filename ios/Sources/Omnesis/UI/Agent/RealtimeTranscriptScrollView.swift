@@ -40,8 +40,7 @@ struct RealtimeTranscriptScrollView<Header: View, Content: View>: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(.white)
+                .buttonStyle(.prominent)
                 .clipShape(Capsule())
                 .accessibilityLabel("Return to latest speech")
                 .padding(.bottom, 8)

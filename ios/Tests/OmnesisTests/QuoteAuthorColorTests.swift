@@ -64,14 +64,14 @@ extension PreviewSnapshotTests {
         )
     }
 
-    private func channels(_ color: Color, _ style: UIUserInterfaceStyle) -> [CGFloat] {
+    func channels(_ color: Color, _ style: UIUserInterfaceStyle) -> [CGFloat] {
         let resolved = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
         resolved.getRed(&red, green: &green, blue: &blue, alpha: nil)
         return [red, green, blue]
     }
 
-    private func contrast(_ one: [CGFloat], _ other: [CGFloat]) -> CGFloat {
+    func contrast(_ one: [CGFloat], _ other: [CGFloat]) -> CGFloat {
         func luminance(_ color: [CGFloat]) -> CGFloat {
             let linear = color.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
             return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722

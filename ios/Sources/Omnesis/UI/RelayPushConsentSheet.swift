@@ -212,7 +212,7 @@ struct RelayPushConsentSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .controlSize(.large)
             .tint(Theme.accent)
             .disabled(isWorking)

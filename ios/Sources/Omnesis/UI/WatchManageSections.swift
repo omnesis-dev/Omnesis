@@ -241,7 +241,7 @@ struct WatchDriftCard: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .disabled(controls.busy != nil)
             .accessibilityIdentifier("watch-restamp")
         }

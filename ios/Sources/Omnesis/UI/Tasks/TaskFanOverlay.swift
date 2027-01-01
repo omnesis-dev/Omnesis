@@ -285,7 +285,7 @@ private struct TaskFanTargetButton: View {
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(highlighted ? Color.white : foreground)
+            .foregroundStyle(highlighted ? Theme.onAccent : foreground)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Capsule().fill(highlighted ? Theme.accent : Theme.bgTertiary))

@@ -275,9 +275,9 @@ struct NoteHistoryDetail: View {
     @ViewBuilder
     private var editingActions: some View {
         Button("Save changes") { Task { await save() } }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .tint(Theme.accent)
-            .foregroundStyle(Theme.bgPrimary)
+            .foregroundStyle(Theme.onAccent)
             .disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf16.count > 8192)
         Button("Cancel editing") { editing = false }
             .disabled(busy)

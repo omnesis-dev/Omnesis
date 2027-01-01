@@ -69,7 +69,7 @@ struct PageUnavailableView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, Theme.Spacing.lg)
             Button(String(localized: "Back")) { dismiss() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .tint(Theme.accent)
                 .padding(.top, Theme.Spacing.sm)
                 .accessibilityIdentifier("page-unavailable-back")

@@ -330,6 +330,7 @@ struct WatchVoiceCaptureView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(.black)
             .controlSize(.large)
             .accessibilityIdentifier("watchVoiceSend")
             Button("Cancel", role: .cancel) {

@@ -424,7 +424,7 @@ struct TaskPillButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .labelStyle(.titleAndIcon)
             .lineLimit(1)
-            .foregroundStyle(prominent ? Color.white : Theme.textPrimary)
+            .foregroundStyle(prominent ? Theme.onAccent : Theme.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             .background(

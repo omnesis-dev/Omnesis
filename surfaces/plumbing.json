@@ -25,6 +25,7 @@
         "Omnesis/UI/LoadingSkeleton.swift",
         "Omnesis/UI/LucideIcons.swift",
         "Omnesis/UI/Markdown*.swift",
+        "Omnesis/UI/ProminentButtonStyle.swift",
         "Omnesis/UI/RereadWhileShown.swift",
         "Omnesis/UI/ScaledType.swift",
         "Omnesis/UI/Theme.swift"

@@ -338,7 +338,7 @@ private struct WatchHookSecretSection: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.prominent)
                 .accessibilityIdentifier("watch-secret-copy")
             }
             .fixedSize(horizontal: false, vertical: true)

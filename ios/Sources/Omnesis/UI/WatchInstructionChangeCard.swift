@@ -289,7 +289,7 @@ struct WatchInstructionChangeCard: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .accessibilityIdentifier("watch-instruction-change-approve")
             Button {
                 onDecide(.keep)

@@ -463,7 +463,7 @@ struct PhoneSetupBusyLabel: View {
     var body: some View {
         HStack(spacing: 10) {
             ProgressView()
-                .tint(onPrimary ? .white : PhoneSetupPalette.textPrimary)
+                .tint(onPrimary ? Theme.onAccent : PhoneSetupPalette.textPrimary)
             Text(text)
         }
     }

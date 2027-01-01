@@ -50,7 +50,7 @@ extension CaptureView {
                 if phase == .saving { ProgressView().tint(.white) }
                 Text(title).scaledFont(size: 17, weight: .semibold)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(canSave ? Theme.onAccent : .white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(Capsule().fill(canSave ? Theme.accent : Theme.accent.opacity(0.35)))

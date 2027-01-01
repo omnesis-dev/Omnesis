@@ -272,7 +272,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .disabled(busy != nil)
             if stepUpRequired {
                 Text("Approving opens your gateway's own page, where your passkey confirms it.")

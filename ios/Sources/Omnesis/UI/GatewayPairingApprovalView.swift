@@ -206,7 +206,7 @@ struct GatewayPairingApprovalView: View {
                 Text(model.stepUpRequired ? PairingApprovalPresentation.approveWithFaceID : PairingApprovalPresentation.approve)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .tint(Theme.accent)
             .accessibilityIdentifier("pairingApproval.approve")
             Button(role: .destructive) { decide(request, approve: false) } label: {

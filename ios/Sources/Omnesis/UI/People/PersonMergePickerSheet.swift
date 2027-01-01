@@ -189,7 +189,7 @@ struct PersonMergePickerSheet: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.prominent)
             .tint(Theme.accent)
             .disabled(picker.creating)
             .accessibilityIdentifier("person.merge.create")
