@@ -2957,10 +2957,10 @@ change which records the Brain reviews.
    while leaving its neighbor usable. Open the matching record or **View
    evidence** to investigate. Reload if the revision changes during paging.
    If a linked record is inaccessible or the graph exceeds the inspection
-   limit, the inspector can still check up to 16 independent statements
+   limit, live checks on a wiki page stay unavailable. On the life overview
+   alone, the inspector can still check up to 16 independent statements
    against their originals. It omits shared private context, links and
-   page-wide diagnostics. If none can be checked, **Overview** shows the
-   results saved with the page.
+   page-wide diagnostics. **Overview** shows the results saved with the page.
    **Advanced** shows retained review times, scheduling decisions and the
    current revision’s unchanged-review count when available.
 5. **Background review** previews the ranked candidates for Current context

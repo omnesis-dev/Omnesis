@@ -254,6 +254,19 @@ const linked = '<claim id="plan" refs="wiki:rehearsal#claim:stage">## Venue\n\nU
 const standalone =
   '<claim id="reply" refs="source:response">## Notices\n\nThe hall is unavailable.</claim>';
 
+it("keeps a wiki with an excluded original private even across independent headings", () => {
+  save({
+    markdown: confirmed.replace("Rehearse", "## Schedule\n\nRehearse") + "\n\n" + standalone,
+    inputVersions: {
+      "source:programme": readKnowledgeSourceRevision(db, "programme")!,
+      "source:response": readKnowledgeSourceRevision(db, "response")!,
+    },
+  });
+  expect(inspect()?.checks).toHaveLength(2);
+  expect(inspect(["notes"])).toBeNull();
+  expect(inspect(["inbox"])).toBeNull();
+});
+
 function overview(markdown = linked + "\n\n" + standalone, claims?: KnowledgeClaimState[]) {
   save();
   save({

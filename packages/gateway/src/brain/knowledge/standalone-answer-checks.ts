@@ -22,7 +22,9 @@ export function standaloneAnswerChecks(
   original: (id: string) => boolean,
   limit: number,
 ): KnowledgeAnswerChecks | null {
-  if (node.kind !== "root" && node.kind !== "wiki") return null;
+  // Only the life overview has the same independent sections as chat.
+  // A wiki with an inaccessible input stays unavailable as a whole.
+  if (node.kind !== "root") return null;
   if (node.canonicalFields.withdrawn === true) return null;
   // Bound the local walk independently of the size of the linked graph.
   if (
