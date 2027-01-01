@@ -12,13 +12,6 @@ const raw =
   /\.(?:raw|dng|cr[23w]|nef|nrw|arw|srf|sr2|raf|rw2|rwl|orf|ori|pef|ptx|x3f|3fr|fff|mos|mrw|iiq|kdc|dcr|erf|mef|gpr|bay|r3d|cap|eip|mdc|rwz|dcs|drf|k25|srw)$/i;
 const image = /\.(?:png|jpe?g|gif|webp|heic|heif|avif|bmp|tiff?|jpe|jfif|ico|svg)$/i;
 const aliases = new Map([
-  ["audio/x-wav", "audio/wav"],
-  ["audio/wave", "audio/wav"],
-  ["audio/mp3", "audio/mpeg"],
-  ["audio/m4a", "audio/mp4"],
-  ["audio/x-aac", "audio/aac"],
-  ["audio/x-flac", "audio/flac"],
-  ["application/ogg", "audio/ogg"],
   ["application/x-pdf", "application/pdf"],
   ["application/vcard", "text/vcard"],
   ["text/x-vcard", "text/vcard"],
@@ -144,8 +137,7 @@ export function classifyUpload(name: string, declared: string, bytes: Uint8Array
   else if (textFile.test(name) || /^(?:text\/x-|application\/(?:javascript|xml|yaml))/.test(mime))
     mime = "text/plain";
   if (mime.startsWith("audio/")) {
-    if ((!STT_AUDIO_TYPES.includes(mime) && mime !== "audio/flac") || !audioMatches(b, mime))
-      unsupported();
+    if (!STT_AUDIO_TYPES.includes(mime) || !audioMatches(b, mime)) unsupported();
     return mime;
   }
   if (!DEFAULT_ATTACHMENT_TYPES.includes(mime) && mime !== "text/vcard") unsupported();

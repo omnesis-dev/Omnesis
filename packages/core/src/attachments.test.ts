@@ -58,6 +58,26 @@ describe("resolveEffectiveMimeType", () => {
     expect(resolveEffectiveMimeType("memo.m4a", "application/octet-stream")).toBe("audio/x-m4a");
   });
 
+  test("gives a recording the usual name of its type", () => {
+    for (const [reported, usual] of [
+      ["audio/x-wav", "audio/wav"],
+      ["Audio/X-WAV; name=voicemail.wav", "audio/wav"],
+      ["audio/mp3", "audio/mpeg"],
+      ["audio/m4a", "audio/mp4"],
+      ["audio/x-flac", "audio/flac"],
+      ["application/ogg", "audio/ogg"],
+    ]) {
+      const resolved = resolveEffectiveMimeType("voicemail", reported);
+      expect(resolved).toBe(usual);
+      expect(STT_AUDIO_TYPES).toContain(resolved);
+    }
+    expect(resolveEffectiveMimeType("take.flac", "")).toBe("audio/flac");
+    // Nothing is lost of a type already under its usual name.
+    expect(resolveEffectiveMimeType("note.ogg", "audio/ogg; codecs=opus")).toBe(
+      "audio/ogg; codecs=opus",
+    );
+  });
+
   test("recovers PDF / Office delivered as octet-stream", () => {
     expect(resolveEffectiveMimeType("report.pdf", "application/octet-stream")).toBe(
       "application/pdf",

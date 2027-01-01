@@ -25,7 +25,7 @@ const signatures: Record<string, string> = {
   "audio/wav": "RIFF0000WAVE",
   "audio/flac": "fLaC",
 };
-test.each([...DEFAULT_ATTACHMENT_TYPES, ...STT_AUDIO_TYPES, "audio/flac", "text/vcard"])(
+test.each([...DEFAULT_ATTACHMENT_TYPES, ...STT_AUDIO_TYPES, "text/vcard"])(
   "routes %s to its shared parser",
   (mime) => {
     const data =

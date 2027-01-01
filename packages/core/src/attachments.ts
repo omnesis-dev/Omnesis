@@ -169,7 +169,27 @@ export const STT_AUDIO_TYPES = [
   "audio/wav",
   "audio/aac",
   "audio/opus",
+  "audio/flac",
 ];
+
+/**
+ * Other names senders give the types in {@link STT_AUDIO_TYPES}. A voicemail
+ * mailed by a phone system is often `audio/x-wav`, for one.
+ */
+const AUDIO_TYPE_ALIASES = new Map([
+  ["audio/x-wav", "audio/wav"],
+  ["audio/wave", "audio/wav"],
+  ["audio/vnd.wave", "audio/wav"],
+  ["audio/x-pn-wav", "audio/wav"],
+  ["audio/mp3", "audio/mpeg"],
+  ["audio/x-mp3", "audio/mpeg"],
+  ["audio/x-mpeg", "audio/mpeg"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/x-aac", "audio/aac"],
+  ["audio/x-flac", "audio/flac"],
+  ["audio/caf", "audio/x-caf"],
+  ["application/ogg", "audio/ogg"],
+]);
 
 /**
  * Video types let through for the still a source saves of each. Added only when
@@ -249,6 +269,7 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   ogg: "audio/ogg",
   opus: "audio/opus",
   amr: "audio/amr",
+  flac: "audio/flac",
   // Images (OCR'd when a backend is assigned).
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -295,7 +316,7 @@ const GENERIC_MIME_TYPES = new Set([
  * and PDFs / Office documents sometimes do too. When the reported type is
  * generic we recover the real type from the filename extension so the
  * attachment still routes to the right extractor; a specific reported type is
- * always trusted as-is. Only extensions that map to a type the pipeline can
+ * trusted, a recording's under its usual name. Only extensions that map to a type the pipeline can
  * extract are recovered — anything else keeps its reported type, so genuinely
  * unknown binaries stay excluded by the allow-list.
  */
@@ -305,7 +326,7 @@ export function resolveEffectiveMimeType(
 ): string {
   const reported = mimeType ?? "";
   const base = reported.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!GENERIC_MIME_TYPES.has(base)) return reported;
+  if (!GENERIC_MIME_TYPES.has(base)) return AUDIO_TYPE_ALIASES.get(base) ?? reported;
   const dot = filename ? filename.lastIndexOf(".") : -1;
   if (filename && dot >= 0) {
     const ext = filename.slice(dot + 1).toLowerCase();
