@@ -210,6 +210,8 @@ function workflowExpression(expression, event, inputs = {}, needs = {}) {
     needs,
     cancelled: () => false,
     fromJSON: JSON.parse,
+    format: (template, ...args) =>
+      template.replace(/\{(\d+)\}/gu, (_, index) => String(args[Number(index)])),
   });
 }
 
@@ -3332,13 +3334,15 @@ describe("full-validation workflow topology", () => {
             ],
           };
         }
-        // Event-scoped installer matrices keep all possible hosted labels under audit.
+        // Event- and input-scoped matrices keep all possible hosted labels under audit.
         for (const field of key ? [key, "include"] : []) {
           if (typeof matrix?.[field] === "string") {
             matrix = {
               ...matrix,
               [field]: ["push", "pull_request", "schedule", "workflow_dispatch"].flatMap((event) =>
-                workflowExpression(matrix[field], event),
+                [false, true].flatMap((includeX64) =>
+                  workflowExpression(matrix[field], event, { include_x64: includeX64 }),
+                ),
               ),
             };
           }
