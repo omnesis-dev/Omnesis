@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { resolveEffectiveMimeType } from "@omnesis/core";
+import { mimeTypeForUti } from "./uti.js";
 import type { RawIMessageAttachment } from "./imessage-types.js";
 
 /**
@@ -22,22 +23,6 @@ export interface IMessageAttachmentRow {
   totalBytes: number;
 }
 
-/** UTI → MIME type for the attachment kinds Messages stores without a MIME type. */
-const UTI_MIME_TYPES: Record<string, string> = {
-  "com.apple.coreaudio-format": "audio/x-caf",
-  "com.apple.m4a-audio": "audio/x-m4a",
-  "public.mpeg-4-audio": "audio/mp4",
-  "public.mp3": "audio/mpeg",
-  "public.aac-audio": "audio/aac",
-  "com.microsoft.waveform-audio": "audio/wav",
-  "public.jpeg": "image/jpeg",
-  "public.png": "image/png",
-  "public.heic": "image/heic",
-  "public.heif": "image/heif",
-  "com.compuserve.gif": "image/gif",
-  "com.adobe.pdf": "application/pdf",
-};
-
 /** The name an attachment is shown under: its transfer name, else its file's basename. */
 export function imessageAttachmentFilename(row: {
   filename: string | null;
@@ -53,8 +38,10 @@ export function imessageAttachmentFilename(row: {
  */
 export function imessageAttachmentMimeType(row: IMessageAttachmentRow): string {
   const reported = row.mimeType?.trim() ?? "";
-  const fromUti = row.uti && Object.hasOwn(UTI_MIME_TYPES, row.uti) ? UTI_MIME_TYPES[row.uti] : "";
-  return resolveEffectiveMimeType(imessageAttachmentFilename(row), reported || fromUti);
+  return resolveEffectiveMimeType(
+    imessageAttachmentFilename(row),
+    reported || mimeTypeForUti(row.uti),
+  );
 }
 
 /** The row with its MIME type resolved, which is what every later pass reads. */

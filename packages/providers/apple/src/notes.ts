@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { dirname } from "node:path";
 import { createLogger, computeContentHash } from "@omnesis/core";
 import { emptySync, SnapshotEnumeration } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, parseSourceId } from "@omnesis/types";
@@ -9,9 +10,25 @@ import { snapshotRefreshDue } from "./snapshot-refresh.js";
 import { parseNoteBody, coreDataToISO, isoToCoreData } from "./note-parser.js";
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
 import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
+import {
+  attachmentExternalId,
+  readAppleAttachments,
+  type AttachmentLedger,
+  type AttachmentReading,
+} from "./attachment-files.js";
+import {
+  listNoteAttachments,
+  liveNoteFilter,
+  locateNoteAttachments,
+  nameAttachments,
+  probeNoteAttachmentSchema,
+  type NoteAttachment,
+  type NoteAttachmentSchema,
+} from "./note-attachments.js";
 import type { AppleProvider } from "./provider.js";
-import type { AppleNotesSyncCursor, RawNote } from "./types.js";
-import type { SyncCursor, SyncResult } from "@omnesis/source-sdk";
+import type { Db } from "./db-helpers/internal.js";
+import type { AppleNotesSyncCursor, NotesSchemaColumns, RawNote } from "./types.js";
+import type { SyncCursor, SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, PersonMention, SyncIssue } from "@omnesis/types";
 
 const log = createLogger("source:apple-notes");
@@ -20,7 +37,8 @@ const PAGE_SIZE = 100;
 
 /**
  * Apple Notes source.
- * Reads notes from the local NoteStore.sqlite and produces one document per note.
+ * Reads notes from the local NoteStore.sqlite and produces one document per note,
+ * and one per file attached to it.
  *
  * Notes.app buffers its own writes: a note deleted in the UI can stay in
  * NoteStore.sqlite for as long as the app is running, and only lands there once
@@ -37,18 +55,28 @@ export class AppleNotesSource {
   /** Optional ISO 8601 cutoff — notes created before this date are excluded. */
   readonly dataCutoff?: string;
 
+  private readonly attachments: AttachmentReading | undefined;
+  private attachmentSchema: NoteAttachmentSchema | null | undefined;
+
   constructor(
     private provider: AppleProvider,
-    opts: { sourceId: string; providerId: string; dataCutoff?: string },
+    opts: {
+      sourceId: string;
+      providerId: string;
+      dataCutoff?: string;
+      /** How to read attachments; absent when they are not read. */
+      attachments?: AttachmentReading;
+    },
   ) {
     this.id = SourceId(opts.sourceId);
     this.providerId = ProviderId(opts.providerId);
     const dbPath = provider.notesDbFilePath;
     this.watchPaths = [dbPath, `${dbPath}-wal`];
     this.dataCutoff = opts.dataCutoff;
+    this.attachments = opts.attachments;
   }
 
-  async sync(cursor: SyncCursor | null): Promise<SyncResult> {
+  async sync(cursor: SyncCursor | null, opts?: SyncOptions): Promise<SyncResult> {
     const db = this.provider.getNotesDb();
     if (!db) {
       // A database that exists but will not open is this source's failure to
@@ -128,43 +156,22 @@ export class AppleNotesSource {
     // `isPasswordProtected` filter, so a locked note is absent from both the
     // ingest and the snapshot — never present in one and missing from the
     // other, which is what would make it look deleted.
-    const dataCutoffClause = cutoffTimestamp !== null ? `AND c.${cols.creationDate} >= ?` : "";
-    const query = `
-      SELECT
-        c.Z_PK as pk,
-        c.${cols.title} as title,
-        c.${cols.snippet} as snippet,
-        c.ZIDENTIFIER as identifier,
-        c.${cols.creationDate} as creationDate,
-        c.${cols.modificationDate} as modificationDate,
-        c.${cols.isPasswordProtected} as isLocked,
-        c.${cols.isPinned} as isPinned,
-        c.${cols.markedForDeletion} as isTrashed,
-        c2.${cols.folderTitle} as folderName,
-        c2.ZIDENTIFIER as folderIdentifier,
-        c5.ZNAME as accountName,
-        n.ZDATA as data
-      FROM ZICNOTEDATA AS n
-      INNER JOIN ZICCLOUDSYNCINGOBJECT AS c ON c.ZNOTEDATA = n.Z_PK
-      LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
-      LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c5 ON c5.Z_PK = c.${cols.account}
-      WHERE (c.${cols.modificationDate} > ?
-             OR (c.${cols.modificationDate} = ? AND c.Z_PK > ?))
-        AND (c.${cols.markedForDeletion} != 1 OR c.${cols.markedForDeletion} IS NULL)
-        AND (c2.ZIDENTIFIER NOT LIKE 'Trash%' OR c2.ZIDENTIFIER IS NULL)
-        AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)
-        ${dataCutoffClause}
-      ORDER BY c.${cols.modificationDate} ASC, c.Z_PK ASC
-      LIMIT ?
-    `;
-
+    const cutoffClause = cutoffTimestamp !== null ? ` AND c.${cols.creationDate} >= ?` : "";
     const queryParams: number[] = [lastModified, lastModified, lastPk];
     if (cutoffTimestamp !== null) {
       queryParams.push(cutoffTimestamp);
     }
     queryParams.push(PAGE_SIZE + 1);
 
-    const rows = db.prepare(query).all(...queryParams) as RawNote[];
+    const rows = db
+      .prepare(
+        `${selectNotes(cols)}
+         AND (c.${cols.modificationDate} > ?
+              OR (c.${cols.modificationDate} = ? AND c.Z_PK > ?))${cutoffClause}
+         ORDER BY c.${cols.modificationDate} ASC, c.Z_PK ASC
+         LIMIT ?`,
+      )
+      .all(...queryParams) as RawNote[];
 
     const hasMore = rows.length > PAGE_SIZE;
     const pageRows = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
@@ -239,54 +246,7 @@ export class AppleNotesSource {
       maxPk = boundary.pk;
     }
 
-    // Pattern A: stamp the source's account email as document author. Resolves to
-    // self via the existing alias graph because the email is already a self-alias
-    // (set up via Apple Contacts isMe=true card). Per-note creator extraction
-    // (family-shared notes from another user) is tracked in #25.
-    const { accountId } = parseSourceId(this.id);
-    const authorPeople: PersonMention[] | undefined = accountId.includes("@")
-      ? [{ role: "author", emails: [accountId], phones: [] }]
-      : undefined;
-
-    for (const row of pageRows) {
-      // Parse note body
-      let content = "";
-      if (row.data) {
-        content = parseNoteBody(row.data as unknown as Buffer);
-      } else if (row.snippet) {
-        content = row.snippet;
-      }
-
-      const title = row.title || "Untitled Note";
-
-      const doc: DocumentInput = {
-        providerId: this.providerId,
-        sourceId: this.id,
-        externalId: row.identifier,
-        title,
-        content,
-        contentHash: computeContentHash(content),
-        metadata: {
-          sourceUrl: `notes://showNote?identifier=${row.identifier}`,
-          appUrl: `mobilenotes://showNote?identifier=${row.identifier}`,
-          documentType: "note",
-          tags: row.folderName ? [row.folderName] : undefined,
-          people: authorPeople,
-          extra: {
-            folder: row.folderName ?? undefined,
-            account: row.accountName ?? undefined,
-            isLocked: !!row.isLocked,
-            isPinned: !!row.isPinned,
-          },
-        },
-        sourceCreatedAt: row.creationDate
-          ? coreDataToISO(row.creationDate)
-          : coreDataToISO(row.modificationDate),
-        sourceUpdatedAt: coreDataToISO(row.modificationDate),
-      };
-
-      documents.push(doc);
-    }
+    documents.push(...this.notesToDocuments(db, cols, pageRows));
 
     // While more live rows remain, only the deletions inside this page's
     // window are reported: a deletion beyond the page boundary belongs to the
@@ -333,7 +293,10 @@ export class AppleNotesSource {
     let issues: SyncIssue[] | undefined;
     let snapshotSignature = state?.lastSnapshotSignature;
     let lastSnapshotListedAt = state?.lastSnapshotListedAt;
+    let attachments = state?.attachments;
     if (!hasMore) {
+      const liveNoteIds = once(() => listLiveNoteIds(db, cols));
+      const files = this.listAttachments(db, cols);
       // One partition — the note store. The claim the snapshot carries is only
       // as good as the column names the queries are built from: when a macOS
       // release renames a column to something the provider does not know but
@@ -374,7 +337,10 @@ export class AppleNotesSource {
              AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)${signatureCutoffClause}`,
         )
         .get(...signatureParams) as { cnt: number; maxMod: number; maxPk: number; sumMod: number };
-      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxPk}:${sig.sumMod}:all-history`;
+      const fileIds = attachmentIds(files, attachments);
+      const filesDigest =
+        fileIds.length > 0 ? `:${computeContentHash(fileIds.join("\n")).slice(0, 16)}` : "";
+      const newSignature = `${sig.cnt}:${sig.maxMod}:${sig.maxPk}:${sig.sumMod}:all-history${filesDigest}`;
       const now = Date.now();
       if (
         newSignature !== state?.lastSnapshotSignature ||
@@ -382,21 +348,12 @@ export class AppleNotesSource {
       ) {
         // Preserve membership of older eligible notes without reading their bodies.
         // The signature suffix refreshes legacy age-filtered snapshots once.
-        const enumRows = db
-          .prepare(
-            `SELECT c.ZIDENTIFIER as identifier
-             FROM ZICNOTEDATA AS n
-             INNER JOIN ZICCLOUDSYNCINGOBJECT AS c ON c.ZNOTEDATA = n.Z_PK
-             LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
-             WHERE (c.${cols.markedForDeletion} != 1 OR c.${cols.markedForDeletion} IS NULL)
-               AND (c2.ZIDENTIFIER NOT LIKE 'Trash%' OR c2.ZIDENTIFIER IS NULL)
-               AND (c.${cols.isPasswordProtected} != 1 OR c.${cols.isPasswordProtected} IS NULL)`,
-          )
-          .all() as { identifier: string }[];
-        snapshot.cover(
-          "notes",
-          enumRows.map((r) => r.identifier),
-        );
+        // A file's document is named whether or not the file is on this Mac.
+        const live = liveNoteIds();
+        snapshot.cover("notes", [
+          ...live,
+          ...fileIds.filter((id) => live.has(id.slice(0, id.lastIndexOf("/att/")))),
+        ]);
         presentExternalIds = snapshot.result();
         const issue = snapshot.withheldIssue();
         issues = issue ? [issue] : [];
@@ -408,6 +365,27 @@ export class AppleNotesSource {
           snapshotSignature = newSignature;
           lastSnapshotListedAt = now;
         }
+      }
+
+      if (this.attachments && files) {
+        const containerDir = dirname(this.provider.notesDbFilePath);
+        const pass = await readAppleAttachments(this.attachments, {
+          containerDir,
+          attachments: await locateNoteAttachments(
+            containerDir,
+            files,
+            (created) => cutoffTimestamp === null || (created ?? 0) >= cutoffTimestamp,
+          ),
+          ledger: attachments,
+          liveParents: liveNoteIds,
+          page: documents,
+          loadParents: (ids) => this.loadNotes(db, cols, ids),
+          signal: opts?.signal,
+        });
+        documents.push(...pass.documents);
+        deletedExternalIds.push(...pass.deletedExternalIds);
+        attachments = pass.ledger;
+        issues = [...(issues ?? []), ...pass.issues];
       }
     }
 
@@ -430,6 +408,7 @@ export class AppleNotesSource {
         cycleProcessed: hasMore ? processed : undefined,
         lastSnapshotSignature: snapshotSignature,
         lastSnapshotListedAt,
+        ...(attachments && Object.keys(attachments).length > 0 ? { attachments } : {}),
       } satisfies AppleNotesSyncCursor,
       hasMore,
       progress:
@@ -442,4 +421,133 @@ export class AppleNotesSource {
           : undefined,
     };
   }
+
+  /** Every attachment in the store; undefined when attachments are not read from it. */
+  private listAttachments(
+    db: Db,
+    cols: NotesSchemaColumns,
+    notePks?: readonly number[],
+  ): NoteAttachment[] | undefined {
+    if (!this.attachments) return undefined;
+    this.attachmentSchema ??= probeNoteAttachmentSchema(db);
+    if (!this.attachmentSchema) return undefined;
+    return listNoteAttachments(db, cols, this.attachmentSchema, notePks);
+  }
+
+  private loadNotes(db: Db, cols: NotesSchemaColumns, ids: string[]): DocumentInput[] {
+    const rows = db
+      .prepare(`${selectNotes(cols)} AND c.ZIDENTIFIER IN (${ids.map(() => "?").join(",")})`)
+      .all(...ids) as RawNote[];
+    return this.notesToDocuments(db, cols, rows);
+  }
+
+  private notesToDocuments(db: Db, cols: NotesSchemaColumns, rows: RawNote[]): DocumentInput[] {
+    if (rows.length === 0) return [];
+    const files = this.listAttachments(
+      db,
+      cols,
+      rows.map((row) => row.pk),
+    );
+    const names = new Map(files?.map((file) => [file.id, file.name]));
+    return rows.map((row) => this.noteToDocument(row, names));
+  }
+
+  private noteToDocument(row: RawNote, names: ReadonlyMap<string, string>): DocumentInput {
+    // Pattern A: stamp the source's account email as document author. Resolves to
+    // self via the existing alias graph because the email is already a self-alias
+    // (set up via Apple Contacts isMe=true card). Per-note creator extraction
+    // (family-shared notes from another user) is tracked in #25.
+    const { accountId } = parseSourceId(this.id);
+    const authorPeople: PersonMention[] | undefined = accountId.includes("@")
+      ? [{ role: "author", emails: [accountId], phones: [] }]
+      : undefined;
+    const content = nameAttachments(
+      row.data ? parseNoteBody(row.data as unknown as Buffer) : (row.snippet ?? ""),
+      names,
+    );
+    return {
+      providerId: this.providerId,
+      sourceId: this.id,
+      externalId: row.identifier,
+      title: row.title || "Untitled Note",
+      content,
+      contentHash: computeContentHash(content),
+      metadata: {
+        sourceUrl: `notes://showNote?identifier=${row.identifier}`,
+        appUrl: `mobilenotes://showNote?identifier=${row.identifier}`,
+        documentType: "note",
+        tags: row.folderName ? [row.folderName] : undefined,
+        people: authorPeople,
+        extra: {
+          folder: row.folderName ?? undefined,
+          account: row.accountName ?? undefined,
+          isLocked: !!row.isLocked,
+          isPinned: !!row.isPinned,
+        },
+      },
+      sourceCreatedAt: row.creationDate
+        ? coreDataToISO(row.creationDate)
+        : coreDataToISO(row.modificationDate),
+      sourceUpdatedAt: coreDataToISO(row.modificationDate),
+    };
+  }
+}
+
+/** Reads the notes this source indexes; a caller adds further conditions with `AND`. */
+function selectNotes(cols: NotesSchemaColumns): string {
+  return `
+    SELECT
+      c.Z_PK as pk,
+      c.${cols.title} as title,
+      c.${cols.snippet} as snippet,
+      c.ZIDENTIFIER as identifier,
+      c.${cols.creationDate} as creationDate,
+      c.${cols.modificationDate} as modificationDate,
+      c.${cols.isPasswordProtected} as isLocked,
+      c.${cols.isPinned} as isPinned,
+      c.${cols.markedForDeletion} as isTrashed,
+      c2.${cols.folderTitle} as folderName,
+      c2.ZIDENTIFIER as folderIdentifier,
+      c5.ZNAME as accountName,
+      n.ZDATA as data
+    FROM ZICNOTEDATA AS n
+    INNER JOIN ZICCLOUDSYNCINGOBJECT AS c ON c.ZNOTEDATA = n.Z_PK
+    LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
+    LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c5 ON c5.Z_PK = c.${cols.account}
+    WHERE ${liveNoteFilter(cols, "c", "c2")}`;
+}
+
+/** Every eligible note, however old, without reading its body. */
+function listLiveNoteIds(db: Db, cols: NotesSchemaColumns): ReadonlySet<string> {
+  const rows = db
+    .prepare(
+      `SELECT c.ZIDENTIFIER as identifier
+       FROM ZICNOTEDATA AS n
+       INNER JOIN ZICCLOUDSYNCINGOBJECT AS c ON c.ZNOTEDATA = n.Z_PK
+       LEFT JOIN ZICCLOUDSYNCINGOBJECT AS c2 ON c2.Z_PK = c.ZFOLDER
+       WHERE ${liveNoteFilter(cols, "c", "c2")}`,
+    )
+    .all() as { identifier: string }[];
+  return new Set(rows.map((row) => row.identifier));
+}
+
+/**
+ * The attachments a snapshot names: all the store lists, or, where attachments
+ * are not read, the ones that already have a document.
+ */
+function attachmentIds(
+  files: readonly NoteAttachment[] | undefined,
+  ledger: AttachmentLedger | undefined,
+): string[] {
+  const ids = files
+    ? files.map((file) => attachmentExternalId(file.noteId, file.id))
+    : Object.entries(ledger ?? {}).flatMap(([noteId, records]) =>
+        Object.keys(records).map((id) => attachmentExternalId(noteId, id)),
+      );
+  return ids.sort();
+}
+
+function once<T>(compute: () => T): () => T {
+  let value: { of: T } | undefined;
+  return () => (value ??= { of: compute() }).of;
 }

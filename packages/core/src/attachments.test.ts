@@ -1104,6 +1104,29 @@ describe("buildAttachmentDocuments, a text longer than one document carries", ()
   });
 });
 
+describe("an attachment that carries its own id", () => {
+  const parent: DocumentInput = {
+    providerId: ProviderId("notes:tester@example.com"),
+    sourceId: SourceId("notes:tester@example.com"),
+    externalId: "note-1",
+    title: "Kitchen",
+    content: "",
+    contentHash: "",
+    metadata: {},
+    sourceCreatedAt: "2026-01-05T00:00:00.000Z",
+    sourceUpdatedAt: "2026-01-05T00:00:00.000Z",
+  };
+  const meta = { attachmentId: "file-7", mimeType: "application/pdf", sizeBytes: 10 };
+
+  test("is stored under it, whatever its name or size, and described in the same place", () => {
+    const read = buildAttachmentDocument(parent, "a.pdf", { text: "A", truncated: false }, meta);
+    const renamed = { ...meta, sizeBytes: 20, description: "PDF" };
+    expect(read.externalId).toBe("note-1/att/file-7");
+    expect(buildMediaAttachmentDocument(parent, "b.pdf", renamed).externalId).toBe(read.externalId);
+    expect(read.metadata.extra).not.toHaveProperty("attachmentId");
+  });
+});
+
 describe("attachmentDocumentIds", () => {
   test("one document unless told the part count", () => {
     expect(attachmentDocumentIds("msg-1", "abcd")).toEqual(["msg-1/att/abcd"]);

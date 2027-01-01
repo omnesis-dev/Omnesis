@@ -25,9 +25,10 @@
  *
  * None of the seven cursor shapes has changed since it was introduced. Every
  * field this file has ever added was optional from the start — a composite
- * pagination tie-breaker, a pinned queue total, a snapshot signature — and
- * each source's own cursor validator already tolerates its absence, so there
- * is nothing for a `migrate` step to do. `version` stays at 1 for all seven.
+ * pagination tie-breaker, a pinned queue total, a snapshot signature, what was
+ * read of each attachment — and each source's own cursor validator already
+ * tolerates its absence, so there is nothing for a `migrate` step to do.
+ * `version` stays at 1 for all seven.
  */
 
 import { isAppleIMessageSyncCursor, type AppleIMessageSyncCursor } from "./imessage-types.js";
@@ -51,7 +52,7 @@ export const appleNotesStateSpec: SourceStateSpec<AppleNotesSyncCursor> = {
   version: 1,
   minorVersion: 1,
   // The validator already accepts every field this source's `sync` can leave
-  // out of a page — `lastModifiedPk`, `cycleQueueTotal` and
+  // out of a page — `lastModifiedPk`, `cycleQueueTotal`, `attachments` and
   // `lastSnapshotSignature` are all optional, so a mid-cycle page (which
   // omits whichever of these it has no value for yet) decodes the same as a
   // settled one.

@@ -1193,7 +1193,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Every note as a document. A fresh daily inventory confirms deletions even when the
                   remaining notes have not changed. Identifier inventories include older notes
-                  without reading their bodies, so import-age limits preserve existing history.
+                  without reading their bodies, so import-age limits preserve existing history. Each
+                  picture, PDF, scan, drawing, recording and other file in a note is a document of
+                  its own, holding the text read from it. A recording uses the transcript Notes
+                  made, where there is one. Locked notes and their files are not read. A file that
+                  iCloud has not downloaded to the Mac is read once it appears there.
                 </td>
               </tr>
               <tr>
@@ -1201,7 +1205,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Reminders<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Reminders and tasks as documents.</td>
+                <td>
+                  Reminders and tasks as documents, and each picture or file attached to one as a
+                  document holding the text read from it, once iCloud has downloaded it to the Mac.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -2821,9 +2828,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Beeper and
-          Local Files can save a small preview of each photo, video and PDF they hold: the photo
-          itself, the first frame of a video, the first page of a PDF. It is off until you turn on
+          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Beeper, Apple
+          Notes, Apple Reminders and Local Files can save a small preview of each photo, video and
+          PDF they hold: the photo itself, the first frame of a video, the first page of a PDF. It
+          is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >
