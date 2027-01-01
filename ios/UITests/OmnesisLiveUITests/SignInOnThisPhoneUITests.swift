@@ -339,7 +339,8 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     }
 
     /// Waits for the preview of a held link to show the sign-in page, then
-    /// closes it by tapping beside it.
+    /// closes it by tapping beside it: in the gap above it, then in the margin
+    /// at its side.
     private func closePreview() {
         let preview = element(containing: "Going back to Omnesis")
         XCTAssertTrue(
@@ -347,8 +348,11 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             "the held link showed no preview of the sign-in page:\n\(app.debugDescription)"
         )
         shoot("preview")
+        var beside = [CGVector(dx: 0.5, dy: 0.08), CGVector(dx: 0.02, dy: 0.5)]
         retap(until: preview, has: "exists == false", or: "the preview stayed open:\n\(app.debugDescription)") {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+            let spot = beside.removeFirst()
+            beside.append(spot)
+            app.coordinate(withNormalizedOffset: spot).tap()
         }
     }
 
