@@ -1,7 +1,0 @@
-{
-  "journeys": ["assistants/levels"],
-  "notNeeded": {
-    "macos": "Already notices while the level editor is open that the level changed elsewhere.",
-    "linux-windows": "Already notices while the level editor is open that the level changed elsewhere."
-  }
-}

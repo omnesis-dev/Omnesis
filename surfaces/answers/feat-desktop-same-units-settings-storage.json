@@ -1,7 +1,0 @@
-{
-  "journeys": ["settings/storage"],
-  "notNeeded": {
-    "ios": "Their storage pages give every size, the limit included, in one unit system already, and list what uses the space without a chart whose colours could repeat.",
-    "android": "Their storage pages give every size, the limit included, in one unit system already, and list what uses the space without a chart whose colours could repeat."
-  }
-}
