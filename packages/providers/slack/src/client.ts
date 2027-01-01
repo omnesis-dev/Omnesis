@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { z } from "zod";
-import { tsSchema, workspaceUrl } from "./types.js";
-import type { Credential } from "./types.js";
+import { fileSchema, tsSchema, workspaceUrl } from "./types.js";
+import type { ChatFileDownload } from "@omnesis/source-sdk";
+import type { Credential, SlackFile } from "./types.js";
 
 const READ_METHODS: ReadonlySet<string> = new Set([
   "auth.test",
@@ -15,6 +17,18 @@ const READ_METHODS: ReadonlySet<string> = new Set([
   "users.list",
   "usergroups.list",
   "client.counts",
+  "files.info",
+]);
+/** The host Slack serves shared files from. The sign-in is sent to no other. */
+const FILE_HOST = "files.slack.com";
+/** What `files.info` answers about a file this account cannot open any more. */
+const FILE_GONE: ReadonlySet<string> = new Set([
+  "file_not_found",
+  "file_deleted",
+  "not_visible",
+  "access_denied",
+  "channel_not_found",
+  "not_in_channel",
 ]);
 const TIER_2: ReadonlySet<string> = new Set([
   "users.list",
@@ -91,10 +105,7 @@ export class SlackClient {
         signal,
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          Authorization: `Bearer ${this.credential.token}`,
-          ...(this.credential.cookie
-            ? { Cookie: `d=${this.credential.cookie}`, "User-Agent": this.credential.userAgent! }
-            : {}),
+          ...this.signIn(),
         },
         body: new URLSearchParams(params),
       });
@@ -104,9 +115,8 @@ export class SlackClient {
       throw new SyncError("network", "Slack request failed; retry on the next cycle");
     }
     if (response.status === 429) {
-      const seconds = Number(response.headers.get("Retry-After"));
       throw new SyncError("rate-limit", "Slack rate limit; waiting before the next attempt", {
-        retryAfterMs: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 60_000,
+        retryAfterMs: retryAfterMs(response),
         quota: { kind: "account" },
       });
     }
@@ -119,6 +129,10 @@ export class SlackClient {
       data = envelope.parse(await response.json());
     } catch {
       throw new SyncError("transient", "Slack returned an invalid response");
+    }
+    if (!data.ok && method === "files.info" && FILE_GONE.has(data.error ?? "")) {
+      this.replay.set(key, data);
+      return data;
     }
     if (!data.ok) {
       if (
@@ -156,6 +170,68 @@ export class SlackClient {
     }
     this.replay.set(key, data);
     return data;
+  }
+
+  private signIn(): Record<string, string> {
+    return {
+      Authorization: `Bearer ${this.credential.token}`,
+      ...(this.credential.cookie
+        ? { Cookie: `d=${this.credential.cookie}`, "User-Agent": this.credential.userAgent! }
+        : {}),
+    };
+  }
+
+  /** What Slack knows of a file; undefined when this account cannot open it any more. */
+  async fileInfo(id: string, signal?: AbortSignal): Promise<SlackFile | undefined> {
+    const data = await this.call("files.info", { file: id }, signal);
+    if (!data.ok) return undefined;
+    const parsed = fileSchema.safeParse(data.file);
+    if (!parsed.success)
+      throw new SyncError("transient", "Slack returned an incomplete file description");
+    return parsed.data;
+  }
+
+  /**
+   * The bytes of one shared file. The sign-in goes to Slack's file host alone
+   * and never follows a redirect. A failure concerns this file and is
+   * returned; only a cancelled sync throws.
+   */
+  async downloadFile(
+    file: { url: string; mimeType: string },
+    limits: { maxBytes: number; timeoutMs: number },
+    signal?: AbortSignal,
+  ): Promise<ChatFileDownload> {
+    if (!isSlackFile(file.url)) return { kind: "failed", error: "not a Slack file address" };
+    const deadline = AbortSignal.timeout(limits.timeoutMs);
+    try {
+      const response = await (this.options.fetchImpl ?? fetch)(file.url, {
+        method: "GET",
+        redirect: "manual",
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        headers: this.signIn(),
+      });
+      if (response.status === 429)
+        return { kind: "slow-down", retryAfterMs: retryAfterMs(response) };
+      // Without leave to read files Slack answers with its sign-in page, or sends there.
+      const signInPage =
+        (response.headers.get("Content-Type") ?? "").startsWith("text/html") &&
+        file.mimeType !== "text/html";
+      if (response.ok && !signInPage) {
+        const data = await readBoundedResponseBytes(response, limits.maxBytes);
+        return data ? { kind: "data", data } : { kind: "too-large" };
+      }
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status === 404 || response.status === 410) return { kind: "gone" };
+      if (response.status < 400 || response.status === 401 || response.status === 403)
+        return { kind: "refused" };
+      return { kind: "failed", error: `HTTP ${response.status}` };
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // The transport's own error can contain request headers.
+      return deadline.aborted
+        ? { kind: "timed-out" }
+        : { kind: "failed", error: "download failed" };
+    }
   }
 
   async list(
@@ -197,6 +273,15 @@ export class SlackClient {
       "Slack listing exceeded its safety bound; no checkpoint advanced",
     );
   }
+}
+/** Whether `address` is on the host Slack serves shared files from. */
+export function isSlackFile(address: string | undefined): address is string {
+  const url = address && URL.canParse(address) ? new URL(address) : undefined;
+  return url?.protocol === "https:" && url.port === "" && url.hostname === FILE_HOST;
+}
+function retryAfterMs(response: Response): number {
+  const seconds = Number(response.headers.get("Retry-After"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 60_000;
 }
 async function pause(ms: number, signal?: AbortSignal): Promise<void> {
   const { setTimeout } = await import("node:timers/promises");

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
-import { cleanPersonName, computeContentHash } from "@omnesis/core";
+import {
+  cleanPersonName,
+  computeContentHash,
+  describeChatPicture,
+  transcriptionPlaceholderNote,
+} from "@omnesis/core";
 import { DOCUMENT_ITEM_LIMITS, personIdentifiers, renderItemizedParts } from "@omnesis/types";
 import { conversationKind, mentionedUserIds, permalink, tsMs } from "./types.js";
 import type {
@@ -15,7 +20,7 @@ import type {
   ProviderId,
   SourceId,
 } from "@omnesis/types";
-import type { Conversation, Identity, Message, SlackUser } from "./types.js";
+import type { Conversation, Identity, Message, SlackFile, SlackUser } from "./types.js";
 
 /**
  * The longest body one document of a day carries. A day past it continues in
@@ -85,6 +90,54 @@ export function referencedUsers(conversation: Conversation, messages: Message[])
   return [...ids];
 }
 
+/** Looks up the name a person is shown by; undefined when none is known. */
+function nameLookup(users: readonly SlackUser[]): (id: string) => string | undefined {
+  const byId = new Map(users.map((u) => [u.id, u]));
+  return (id) =>
+    cleanPersonName(byId.get(id)?.profile?.display_name) ??
+    cleanPersonName(byId.get(id)?.profile?.real_name) ??
+    cleanPersonName(byId.get(id)?.name);
+}
+
+/** A DM has no name of its own: it is named after the other person, by id only when unknown. */
+function labelOf(
+  conversation: Conversation,
+  knownName: (id: string) => string | undefined,
+): string {
+  return (
+    conversation.name ??
+    (conversation.user ? (knownName(conversation.user) ?? conversation.user) : conversation.id)
+  );
+}
+
+/** What stands in the body for a shared file. */
+function filePlaceholder(f: SlackFile): string {
+  const note = f.heard?.placeholder
+    ? ` — ${transcriptionPlaceholderNote(f.heard.placeholder)}`
+    : "";
+  return `[File: ${f.name ?? "file"}${f.permalink ? " — " + f.permalink : ""}${note}]`;
+}
+
+/** The line a picture, video or PDF without text is found by. */
+export function describeSlackPicture(
+  conversation: Conversation,
+  message: Message,
+  mimeType: string,
+  users: readonly SlackUser[],
+  identity: Identity,
+): string {
+  const knownName = nameLookup(users);
+  const sender = message.user ? (knownName(message.user) ?? "Slack participant") : "Slack";
+  return describeChatPicture({
+    mimeType,
+    chat: labelOf(conversation, knownName),
+    isGroup: !conversation.is_im,
+    ...(message.user === identity.user_id ? {} : { sender }),
+    date: messageDay(message.ts),
+    time: new Date(tsMs(message.ts)).toISOString().slice(11, 16),
+  });
+}
+
 /**
  * Render the messages of one conversation written on one UTC day.
  *
@@ -114,10 +167,7 @@ export function normalizeDay(
   if (!written.length) return [];
 
   const byId = new Map(users.map((u) => [u.id, u]));
-  const knownName = (id: string): string | undefined =>
-    cleanPersonName(byId.get(id)?.profile?.display_name) ??
-    cleanPersonName(byId.get(id)?.profile?.real_name) ??
-    cleanPersonName(byId.get(id)?.name);
+  const knownName = nameLookup(users);
   // Rendered text needs a label; a person mention leaves an unknown name out instead.
   const name = (id: string): string => knownName(id) ?? "Slack participant";
   const authorName = (m: Message): string => (m.user ? name(m.user) : "Slack");
@@ -201,8 +251,11 @@ export function normalizeDay(
         at: tsMs(m.ts),
         author: author(m),
         flags,
-        // Taken over what the author typed, so a mentioned person's new name is not an edit.
-        fingerprintOf: m.text,
+        // Taken over what the author typed and said, so a mentioned person's
+        // new name is not an edit.
+        fingerprintOf: [m.text, ...(m.files ?? []).flatMap((f) => f.heard?.transcript ?? [])].join(
+          "\n",
+        ),
       };
       // A reply whose root is not known names no parent: nothing says that
       // root is an item of any document.
@@ -233,17 +286,20 @@ export function normalizeDay(
           w.append(`**${new Date(tsMs(m.ts)).toISOString()}** ${authorName(m)}: `);
           if (system) w.append(rewritten(m.text));
           else w.text(rewritten(m.text));
-          for (const f of m.files ?? [])
-            w.append(` [File: ${f.name ?? "file"}${f.permalink ? " — " + f.permalink : ""}]`);
+          (m.files ?? []).forEach((f, index) => {
+            w.append(` ${filePlaceholder(f)}`);
+            if (!f.heard?.transcript) return;
+            w.append(" ");
+            // A recording sent on its own is what its sender said.
+            if (!m.text && index === 0) w.transcript(f.heard.transcript);
+            else w.append(f.heard.transcript);
+          });
           if (m.edited) w.append(" _(edited)_");
         },
       };
     });
 
-  // A DM has no name of its own: it is named after the other person, by id only when unknown.
-  const conversationLabel =
-    conversation.name ??
-    (conversation.user ? (knownName(conversation.user) ?? conversation.user) : conversation.id);
+  const conversationLabel = labelOf(conversation, knownName);
   const title = `${identity.team} · ${conversationLabel} — ${day}`;
   const partTitle = (part: number, parts: number): string =>
     part === 1 ? title : `${title} (part ${part} of ${parts})`;

@@ -222,13 +222,13 @@
     "filters": {}
   },
   "slack": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.channelId": 0
     }
   },
   "slack-session": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "strava-activities": {

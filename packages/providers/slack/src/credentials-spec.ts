@@ -29,7 +29,7 @@ export const slackCredentialsSpec: ProviderCredentialsSpec = {
       {
         kind: "instruction",
         title: "Add user read scopes",
-        body: "Add channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history, users:read, users:read.email, and usergroups:read. Install the app and copy the User OAuth Token. Do not add write scopes.",
+        body: "Add channels:read, channels:history, groups:read, groups:history, im:read, im:history, mpim:read, mpim:history, users:read, users:read.email, usergroups:read, and files:read. Install the app and copy the User OAuth Token. Do not add write scopes.",
       },
     ],
   },

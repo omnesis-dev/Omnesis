@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Caleb Sima
 
 import { z } from "zod";
+import type { HeardVoice } from "@omnesis/source-sdk";
 
 export const tsSchema = z.string().regex(/^\d{1,12}\.\d{6}$/);
 export const idSchema = z.string().regex(/^[A-Z][A-Z0-9]{2,40}$/);
@@ -28,6 +29,22 @@ export const conversationSchema = z.object({
   user: z.string().optional(),
   last_read: tsSchema.optional(),
 });
+/**
+ * A file shared in a message. Only what does not change between two reads of
+ * the same message is kept: rows are compared with what Slack serves.
+ */
+export const fileSchema = z.object({
+  name: z.string().optional(),
+  permalink: z.string().url().optional(),
+  /** Absent on a row stored before files were read; see {@link fileIdOf}. */
+  id: z.string().optional().catch(undefined),
+  mimetype: z.string().optional().catch(undefined),
+  /** `slack_audio` for a clip recorded in Slack. */
+  subtype: z.string().optional().catch(undefined),
+  size: z.number().int().nonnegative().optional().catch(undefined),
+  /** Where the bytes are. Opening it takes the account's own sign-in. */
+  url_private: z.string().optional().catch(undefined),
+});
 export const messageSchema = z.object({
   ts: tsSchema,
   text: z.string().default(""),
@@ -39,13 +56,13 @@ export const messageSchema = z.object({
   latest_reply: tsSchema.optional(),
   reply_count: z.number().int().optional(),
   edited: z.object({ ts: tsSchema }).optional(),
-  files: z
-    .array(z.object({ name: z.string().optional(), permalink: z.string().url().optional() }))
-    .optional(),
+  files: z.array(fileSchema).optional(),
 });
 export type SlackUser = z.infer<typeof userSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
-export type Message = z.infer<typeof messageSchema>;
+/** A file as it is rendered: a recording carries what it says once that is known. */
+export type SlackFile = z.infer<typeof fileSchema> & { heard?: HeardVoice };
+export type Message = Omit<z.infer<typeof messageSchema>, "files"> & { files?: SlackFile[] };
 export interface Identity {
   team_id: string;
   user_id: string;
@@ -73,6 +90,10 @@ export function accountKey(identity: Pick<Identity, "team_id" | "user_id">): str
 export const CONVERSATION_KINDS = ["dm", "group-dm", "channel", "private-channel"] as const;
 export function conversationKind(c: Conversation): (typeof CONVERSATION_KINDS)[number] {
   return c.is_im ? "dm" : c.is_mpim ? "group-dm" : c.is_private ? "private-channel" : "channel";
+}
+/** The id of a file, from the address of its page when the row does not say. */
+export function fileIdOf(file: SlackFile): string | undefined {
+  return file.id ?? /\/files\/[A-Z0-9]+\/(F[A-Z0-9]+)(?:\/|$)/.exec(file.permalink ?? "")?.[1];
 }
 /** Users a message addresses by ID. `<!here>`, `<!channel>` and `<!everyone>` name nobody. */
 export function mentionedUserIds(text: string): string[] {
