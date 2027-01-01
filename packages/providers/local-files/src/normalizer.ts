@@ -38,6 +38,8 @@ export function normalizeFile(
   sourceId: SourceId,
   /** The file's stable id: the first document's `externalId`, and the base of the others'. */
   stableId: string,
+  /** The file is a picture no text was read from: its document is the heading alone. */
+  described = false,
 ): NormalizedFile {
   const name = entry.displayPath.split("/").pop() ?? entry.displayPath;
   const partTitle = (part: number, parts: number): string =>
@@ -66,6 +68,9 @@ export function normalizeFile(
   // is the hash of the whole text and sits on the first document only.
   const extractedContentHash = computeContentHash(extractedText);
   const folder = directoryFilterId(dirname(entry.absolutePath));
+  // Copying a photo to this disk keeps the time it was last modified, which is
+  // usually when it was taken, and not the time it was created.
+  const createdMs = entry.via === "picture" ? Math.min(entry.ctime, entry.mtime) : entry.ctime;
 
   const docs = rendered.map(({ externalId, content, continuation, part, parts }): DocumentInput => {
     const nonSpace = content.slice(headerOf(part, parts).length).replace(/\s/g, "").length;
@@ -76,7 +81,7 @@ export function normalizeFile(
       title: partTitle(part, parts),
       content,
       contentHash: computeContentHash(content),
-      ...(part === 1 ? { extractedContentHash } : {}),
+      ...(part === 1 && !described ? { extractedContentHash } : {}),
       ...(continuation ? { continuation } : {}),
       metadata: {
         // No reliable destination exists: `file:` is blocked in both clients
@@ -87,7 +92,9 @@ export function normalizeFile(
         // Your-own-data source: no platform identity, just authorship.
         people: [{ role: "author", isSelf: true }],
         ...(nonSpace < LOW_SIGNAL_TEXT_CHARS ? { lowSignal: true as const } : {}),
-        ...extractionContentState({ extra: extractedExtra }),
+        ...(described
+          ? { contentState: "description" as const }
+          : extractionContentState({ extra: extractedExtra })),
         extra: {
           ...(extractedExtra ?? {}),
           path: entry.displayPath,
@@ -99,7 +106,7 @@ export function normalizeFile(
           fileSize: entry.size,
         },
       },
-      sourceCreatedAt: new Date(entry.ctime).toISOString(),
+      sourceCreatedAt: new Date(createdMs).toISOString(),
       sourceUpdatedAt: new Date(entry.mtime).toISOString(),
     };
   });

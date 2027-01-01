@@ -73,7 +73,7 @@ const EXPECTED: Record<string, string[]> = {
   imap: [...SCHEDULED, ...PICTURES],
   immich: [...SCHEDULED, "documentPreviews", "describePictures"],
   kondo: SCHEDULED,
-  "local-files": [...SCHEDULED, ...ATTACHMENTS],
+  "local-files": [...SCHEDULED, ...PICTURES],
   "lunchflow-accounts": SCHEDULED,
   maildir: [...SCHEDULED, ...PICTURES],
   "notion-databases": [...SCHEDULED, ...PICTURES],

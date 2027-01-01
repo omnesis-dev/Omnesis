@@ -4,6 +4,7 @@
 import { describe, test, expect } from "vitest";
 import {
   classifyFile,
+  isInMediaLibrary,
   isProtectedAbsolutePath,
   isRefusedPath,
   subtreePruneReason,
@@ -28,9 +29,25 @@ describe("classifyFile", () => {
     expect(classifyFile("saved.eml")).toMatchObject({ kind: "index", via: "extract" });
   });
 
-  test("defers images, refuses archives and media", () => {
-    expect(classifyFile("shot.png")).toEqual({ kind: "skip", reason: "image-deferred" });
-    expect(classifyFile("photo.JPG")).toEqual({ kind: "skip", reason: "image-deferred" });
+  test("knows a picture by its extension", () => {
+    expect(classifyFile("shot.png")).toEqual({
+      kind: "index",
+      mimeType: "image/png",
+      via: "picture",
+    });
+    expect(classifyFile("photo.JPG")).toMatchObject({ mimeType: "image/jpeg", via: "picture" });
+    expect(classifyFile("scan.tif")).toMatchObject({ mimeType: "image/tiff", via: "picture" });
+    expect(classifyFile("icon.svg").kind).toBe("skip");
+  });
+
+  test("knows the library of a photo program, in any folder above the file", () => {
+    expect(isInMediaLibrary("Pictures/Holiday.photoslibrary/originals/0/a.heic")).toBe(true);
+    expect(isInMediaLibrary("catalog-previews.LRDATA/a.jpg")).toBe(true);
+    expect(isInMediaLibrary("Pictures/a.photoslibrary.jpg")).toBe(false);
+    expect(isInMediaLibrary("Pictures/Holiday/a.jpg")).toBe(false);
+  });
+
+  test("refuses archives and media", () => {
     expect(classifyFile("backup.zip")).toEqual({ kind: "skip", reason: "archive" });
     expect(classifyFile("disk.dmg")).toEqual({ kind: "skip", reason: "archive" });
     expect(classifyFile("clip.mp4")).toEqual({ kind: "skip", reason: "media" });

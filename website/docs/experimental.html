@@ -646,10 +646,15 @@
           is deleted with its document. <strong>Keep small image copies</strong> in a source's
           settings turns this off for that source. <a href="sources#immich">Immich</a> can keep them
           too, but starts with the setting off, because it would copy a whole photo library, videos
-          as one still; its API key then also needs the <code>asset.view</code> permission. A
-          picture attached to a message or an email gets a document of its own even when it holds no
-          text. The gateway also keeps a small copy of a picture shared from the share sheet of a
-          phone, and still discards the original.
+          as one still; its API key then also needs the <code>asset.view</code> permission.
+          <a href="sources#local-files">Local Files</a> starts with it off as well. Turned on, it
+          reads the PNG, JPEG, WebP, GIF, TIFF, BMP and HEIC files in the folders you named: the
+          text in them, and what they show. Icons and other small images are left out, and so are
+          the libraries of photo programs such as Apple Photos and Lightroom. It reads up to 10,000
+          pictures; past that, the source's page says how many it left out. Turning the setting off
+          again keeps the ones already read. A picture attached to a message or an email gets a
+          document of its own even when it holds no text. The gateway also keeps a small copy of a
+          picture shared from the share sheet of a phone, and still discards the original.
         </p>
         <p>
           The copies are kept in <code>previews.db</code>, with the vectors image search makes from
@@ -1033,11 +1038,11 @@
         </p>
         <p>
           iMessage, Gmail, Google Drive, IMAP, Outlook mail, OneDrive, Maildir, Telegram and
-          WhatsApp read either kind alone; Local files reads PDFs alone, and Immich pictures. Any
-          other source that comes across such files, or a device running an older version, reads
-          everything again in place, and the command says so; such a reading cannot be stopped, only
-          paused with the source. The source's page says how far a reading is, and why one stopped
-          early. Some old files cannot be reached:
+          WhatsApp read either kind alone, and so does Local Files once it keeps image copies;
+          Immich reads pictures. Any other source that comes across such files, or a device running
+          an older version, reads everything again in place, and the command says so; such a reading
+          cannot be stopped, only paused with the source. The source's page says how far a reading
+          is, and why one stopped early. Some old files cannot be reached:
         </p>
         <ul>
           <li>

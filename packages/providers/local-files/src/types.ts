@@ -19,7 +19,8 @@ export interface LocalFileState {
   /**
    * Hash of the raw extracted text (not the rendered wrapper, which embeds
    * the display path). Rename detection matches on this: a pure move leaves
-   * the bytes — and this hash — unchanged. Empty for terminally skipped
+   * the bytes — and this hash — unchanged. For a picture, which may hold no
+   * text, it is the hash of the file itself. Empty for terminally skipped
    * files, which never match by hash (only by inode).
    */
   rawHash: string;
@@ -41,7 +42,8 @@ export interface LocalFileState {
    * Terminal skip recorded so the file leaves the sync queue: `too-large`,
    * `no-text`, `unextractable`, `unreadable`. Retried when the file changes
    * or the skip ages past SKIP_RETRY_MS. {@link UNOPENED} is retried every
-   * cycle. Absent for indexed files.
+   * cycle, and {@link LEFT_OUT} only when the file changes. Absent for indexed
+   * files.
    */
   skipped?: string;
   /** Wall-clock ms when the skip was recorded. */
@@ -94,6 +96,9 @@ export function partsOf(state: Pick<LocalFileState, "parts">): number {
  */
 export const UNOPENED = "unopened";
 
+/** The skip of a picture judged to be decoration, which another look would judge the same. */
+export const LEFT_OUT = "decoration";
+
 /** A terminally skipped file is retried after this long (config may change). */
 export const SKIP_RETRY_MS = 24 * 60 * 60 * 1000;
 
@@ -127,7 +132,7 @@ export interface LocalFileEntry {
   /** Root-relative directory segments, for tags. */
   dirSegments: string[];
   mimeType: string;
-  via: "text" | "extract";
+  via: "text" | "extract" | "picture";
   mtime: number;
   ctime: number;
   size: number;

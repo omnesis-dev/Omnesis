@@ -78,22 +78,45 @@ export const ALLOWED_EXTENSIONS: Record<string, string> = {
 export const DIRECT_TEXT_EXTENSIONS = new Set(["txt", "md", "markdown", "csv", "json"]);
 
 /**
- * Images are deliberately out of scope for the first cut. Screenshots are the
- * highest-value-per-byte content on most disks, but they need a
- * path-and-dimension-gated carve-out (not a blanket image allow-list) so
- * photo libraries don't flood the corpus — that ships separately.
+ * Pictures, by extension. They are read only once the owner has this source
+ * keep small image copies: a disk holds far more of them than documents.
  */
-const DEFERRED_IMAGE_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "webp",
-  "gif",
-  "tiff",
-  "bmp",
-  "heic",
-  "heif",
-]);
+export const PICTURE_EXTENSIONS: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  tiff: "image/tiff",
+  tif: "image/tiff",
+  bmp: "image/bmp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+
+/**
+ * Folders a photo or video program keeps as one library. Their pictures are
+ * its own copies and thumbnails, under names that say nothing.
+ */
+const MEDIA_LIBRARY_SUFFIXES = [
+  ".photoslibrary",
+  ".migratedphotolibrary",
+  ".photolibrary",
+  ".aplibrary",
+  ".lrlibrary",
+  ".lrdata",
+  ".imovielibrary",
+  ".fcpbundle",
+];
+
+/** True when a root-relative path is inside the library of a photo or video program. */
+export function isInMediaLibrary(relativePath: string): boolean {
+  return relativePath
+    .toLowerCase()
+    .split("/")
+    .slice(0, -1)
+    .some((segment) => MEDIA_LIBRARY_SUFFIXES.some((suffix) => segment.endsWith(suffix)));
+}
 
 /** Archives and disk images: a recursion hazard, never indexed. */
 const ARCHIVE_EXTENSIONS = new Set([
@@ -166,6 +189,11 @@ export function subtreePruneReason(entryNames: readonly string[]): string | null
 
 /** Hard ceilings for a hostile tree (cf. the agent-session harness). */
 export const MAX_INDEXED_FILES = 25_000;
+/**
+ * Pictures have a ceiling of their own, so a photo collection takes no room
+ * from the documents beside it. Reaching it leaves the scan complete.
+ */
+export const MAX_INDEXED_PICTURES = 10_000;
 export const MAX_SCAN_ENTRIES = 250_000;
 export const MAX_SCAN_DEPTH = 32;
 /**
@@ -189,7 +217,8 @@ export const MIN_FILE_BYTES = 1;
 
 /** Outcome of classifying one directory entry. */
 export type EntryVerdict =
-  { kind: "index"; mimeType: string; via: "text" | "extract" } | { kind: "skip"; reason: string };
+  | { kind: "index"; mimeType: string; via: "text" | "extract" | "picture" }
+  | { kind: "skip"; reason: string };
 
 function extensionOf(basename: string): string {
   const dot = basename.lastIndexOf(".");
@@ -252,7 +281,8 @@ export function classifyFile(basename: string): EntryVerdict {
   if (basename.startsWith(".")) return { kind: "skip", reason: "dotfile" };
   const ext = extensionOf(basename);
   if (!ext) return { kind: "skip", reason: "no-extension" };
-  if (DEFERRED_IMAGE_EXTENSIONS.has(ext)) return { kind: "skip", reason: "image-deferred" };
+  if (Object.hasOwn(PICTURE_EXTENSIONS, ext))
+    return { kind: "index", mimeType: PICTURE_EXTENSIONS[ext]!, via: "picture" };
   if (ARCHIVE_EXTENSIONS.has(ext)) return { kind: "skip", reason: "archive" };
   if (MEDIA_EXTENSIONS.has(ext)) return { kind: "skip", reason: "media" };
   const mimeType = Object.hasOwn(ALLOWED_EXTENSIONS, ext) ? ALLOWED_EXTENSIONS[ext]! : undefined;
