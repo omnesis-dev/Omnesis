@@ -1998,6 +1998,13 @@
     <string name="add_source_scope_missing">Этому телефону не разрешено управлять источниками.</string>
     <string name="add_source_empty_body">Добавьте здесь свой первый источник.</string>
     <string name="document_picture_matched">Найдено по изображению</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">Ещё %1$d вложение</item>
+        <item quantity="few">Ещё %1$d вложения</item>
+        <item quantity="many">Ещё %1$d вложений</item>
+        <item quantity="other">Ещё %1$d вложения</item>
+    </plurals>
+    <string name="document_attachment_untitled">Вложение без названия</string>
     <string name="document_picture_of">Изображение: %1$s</string>
     <string name="document_picture_enlarge">Увеличить изображение</string>
     <string name="document_picture_close">Закрыть</string>

@@ -141,8 +141,8 @@ class DocumentPicturesScreenshotTest {
         Detail(detail("Photo, 2 March 2026", "STELLAR SOUND\nCable 5m 18.00\nTOTAL 86.80", "photo", DrawnPicture.RECEIPT.preview))
     }
 
-    private fun attachment(id: String, title: String, picture: DocumentPreview?) =
-        DocumentAttachment(id = id, externalId = id, title = title, attachmentId = id, preview = picture)
+    private fun attachment(id: String, title: String, picture: DocumentPreview?, mimeType: String? = null) =
+        DocumentAttachment(id = id, externalId = id, title = title, attachmentId = id, mimeType = mimeType, preview = picture)
 
     @Test fun conversation_attachments() = capture("conversation_attachments", dark = true) {
         Detail(
@@ -171,6 +171,59 @@ class DocumentPicturesScreenshotTest {
         )
         SourceRecentContent("Photos", Loadable.Content(RecentItemsResponse.Documents(docs)), onBack = {}, onRetry = {}, onOpenDocument = {})
     }
+
+    private fun conversation(
+        id: String,
+        title: String,
+        text: String,
+        time: String,
+        attachments: List<DocumentAttachment> = emptyList(),
+        count: Int = attachments.size,
+    ) = RecentDocument(
+        id, "chat:local", title = title, contentPreview = text, documentType = "conversation",
+        sourceCreatedAt = time, latestAt = time, attachments = attachments, attachmentCount = count,
+    )
+
+    @Composable
+    private fun RecentConversations() = SourceRecentContent(
+        "Chat",
+        Loadable.Content(
+            RecentItemsResponse.Documents(
+                listOf(
+                    conversation(
+                        "c1", "Trail crew", "Maya Reeves: The ridge path is clear again, photos attached.", "2026-03-04T09:00:00Z",
+                        listOf(
+                            attachment("c1a", "harbour-morning.jpg", DrawnPicture.HARBOUR.preview),
+                            attachment("c1b", "bicycle-by-the-wall.jpg", DrawnPicture.BICYCLE.preview),
+                            attachment("c1c", "Saturday-plan.pdf", null, "application/pdf"),
+                        ),
+                    ),
+                    conversation(
+                        "c2", "Harvest supper", "Jamie Lopez: Here is everything from last night.", "2026-03-04T07:00:00Z",
+                        listOf(
+                            attachment("c2a", "receipt.jpg", DrawnPicture.RECEIPT.preview),
+                            attachment("c2b", "voice-note.m4a", null, "audio/mp4"),
+                        ),
+                        count = 30,
+                    ),
+                    conversation("c3", "David Lin", "Me: See you at the studio at ten.", "2026-03-03T18:00:00Z"),
+                    conversation(
+                        "c4", "Sarah Mendez", "Sarah Mendez: The signed agreement, for your files.", "2026-03-02T10:00:00Z",
+                        listOf(attachment("c4a", "rental-agreement.pdf", DrawnPicture.INVOICE.preview, "application/pdf")),
+                    ),
+                ),
+            ),
+        ),
+        onBack = {}, onRetry = {}, onOpenDocument = {},
+    )
+
+    @Test fun recent_conversations_light() = capture("recent_conversations_light", dark = false) { RecentConversations() }
+
+    @Test fun recent_conversations_dark() = capture("recent_conversations_dark", dark = true) { RecentConversations() }
+
+    @Test
+    @Config(sdk = [34], fontScale = 1.5f)
+    fun recent_conversations_large_text() = capture("recent_conversations_large_text", dark = false) { RecentConversations() }
 
     // --- Sources of an answer ---
 

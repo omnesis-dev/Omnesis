@@ -261,4 +261,15 @@ class DocumentPicturesTest {
         compose.onNodeWithText("agenda.docx").performClick()
         assertEquals("a2", opened)
     }
+
+    @Test
+    fun files_beyond_the_tiles_are_counted_and_lead_on() {
+        var others = 0
+        val attachments = listOf(DocumentAttachment(id = "a1", externalId = "a1", title = "agenda.docx", attachmentId = "a1"))
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { AttachmentPictures(attachments, onOpenDocument = {}, others = 4, onOpenOthers = { others++ }) }
+        }
+        compose.onNodeWithContentDescription("4 more attached files").performClick()
+        assertEquals(1, others)
+    }
 }

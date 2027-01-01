@@ -525,6 +525,107 @@ internal sealed class ChipsView : WinView<ChipsProps>
     }
 }
 
+internal sealed class ThumbnailsView : WinView<ThumbnailsProps>
+{
+    private readonly ThumbnailsEvents events;
+    private readonly Kit kit;
+    private readonly StackingPanel panel = new() { Horizontal = true, Wrap = true, Gap = 10 };
+    private readonly List<ThumbnailButton> buttons = [];
+
+    public ThumbnailsView(ThumbnailsEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+    }
+
+    public override FrameworkElement Element => panel;
+
+    public override bool Grows => true;
+
+    public override void Update(ThumbnailsProps props, PropertyChanges changes)
+    {
+        AutomationProperties.SetName(panel, props.Label);
+        // The id is what a press reports, so files of one id are one file.
+        Thumbnail[] items = props.Items.DistinctBy(item => item.Id).ToArray();
+        foreach (ThumbnailButton gone in buttons.Where(button => items.All(item => item.Id != button.Id)).ToArray())
+        {
+            buttons.Remove(gone);
+            panel.Children.Remove(gone.Element);
+        }
+
+        for (int index = 0; index < items.Length; index++)
+        {
+            Thumbnail item = items[index];
+            int at = buttons.FindIndex(button => button.Id == item.Id);
+            ThumbnailButton button = at < 0 ? new ThumbnailButton(item.Id, kit, events) : buttons[at];
+            if (at >= 0) buttons.RemoveAt(at);
+            buttons.Insert(index, button);
+            if (at < 0) panel.Children.Insert(index, button.Element);
+            else if (at != index) panel.Children.Move((uint)at, (uint)index);
+            button.Show(item);
+        }
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => buttons.SelectMany(button => button.Parts());
+#endif
+
+    private sealed class ThumbnailButton
+    {
+        private const double Width = 96;
+        private const double Height = 68;
+        private const int LongestSide = 320;
+        private readonly Kit kit;
+        private readonly Image picture = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly IconImage icon;
+        private readonly TextBlock more = Look.NewText("BodyStrongTextBlockStyle", TextTone.Secondary, wrap: false);
+        private readonly TextBlock title = Look.NewText("CaptionTextBlockStyle", wrap: false);
+        private Thumbnail? shown;
+
+        public ThumbnailButton(string id, Kit kit, ThumbnailsEvents events)
+        {
+            Id = id;
+            this.kit = kit;
+            icon = new IconImage(kit.Assets, 24, 24, bare: true);
+            more.HorizontalAlignment = HorizontalAlignment.Center;
+            more.VerticalAlignment = VerticalAlignment.Center;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            // The frame has the size of a tile, its line included.
+            Grid place = new() { Width = Width - 2, Height = Height - 2 };
+            place.Children.Add(picture);
+            place.Children.Add(icon.Element);
+            place.Children.Add(more);
+            Border frame = new() { Child = place, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) };
+            frame.Wear(null, ("Background", "OmnesisChoiceBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+            StackPanel content = new() { Width = Width, Spacing = 4 };
+            content.Children.Add(frame);
+            content.Children.Add(title);
+            Element.Content = content;
+            Element.Wear("SubtleButtonStyle");
+            Element.Click += (_, _) => events.Select(id);
+        }
+
+        public string Id { get; }
+
+        public Button Element { get; } = new() { MinHeight = 0, MinWidth = 0, Padding = new Thickness(0), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Top };
+
+        public void Show(Thumbnail item)
+        {
+            shown = item;
+            picture.Source = kit.Assets.Find(item.Asset) is { } asset ? Pictures.Load(asset, LongestSide) : null;
+            icon.Show(picture.Source is null && item.More is null ? item.Symbol : null);
+            more.Show(item.More);
+            title.Show(item.More is null ? item.Title : null);
+            ToolTipService.SetToolTip(Element, item.Title);
+            AutomationProperties.SetName(Element, item.Title);
+        }
+
+#if AUTOMATION
+        public IEnumerable<AutomationPart> Parts() => Stage.Part(Element, Id, shown?.Title);
+#endif
+    }
+}
+
 internal sealed class EmptyView : WinView<EmptyProps>
 {
     private readonly StackPanel panel = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 420, Padding = new Thickness(0, 32, 0, 32) };

@@ -227,3 +227,64 @@ describe("DocumentList previews", () => {
     }
   });
 });
+
+describe("DocumentList attachments", () => {
+  function draw(doc: object): any {
+    const { document } = parseHTML("<div id='root'></div>");
+    vi.stubGlobal("document", document);
+    const root = document.getElementById("root")!;
+    try {
+      act(() => render(h(DocumentList, { documents: [doc], peopleByDoc: {} }), root as any));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    return root;
+  }
+  const chat = {
+    id: "chat",
+    title: "Trail crew",
+    sourceCreatedAt: new Date(Date.now() - 8 * 3_600_000).toISOString(),
+  };
+  const file = (id: string, more: object = {}) => ({ id, title: `${id}.jpg`, ...more });
+
+  test("shows each file's picture or type and its name, leading to the file", () => {
+    const root = draw({
+      ...chat,
+      attachments: [
+        file("ridge", { preview: { url: "/documents/ridge/preview" } }),
+        file("plan", { title: "Plan.pdf", mimeType: "application/pdf" }),
+      ],
+      attachmentCount: 2,
+    });
+    const links = [...root.querySelectorAll(".source-recent-file-open")];
+    const name = (link: any) => link.querySelector(".source-recent-file-name").textContent;
+    expect(links.map((link: any) => [link.getAttribute("href"), name(link)])).toEqual([
+      ["/portal/doc/ridge", "ridge.jpg"],
+      ["/portal/doc/plan", "Plan.pdf"],
+    ]);
+    expect(links[0].querySelector("img").getAttribute("src")).toBe("/documents/ridge/preview");
+    expect(links[1].querySelector("img")).toBeNull();
+    expect(links[1].querySelector("svg")).not.toBeNull();
+  });
+
+  test("leads to the document for the files it does not show", () => {
+    const root = draw({
+      ...chat,
+      attachments: Array.from({ length: 12 }, (_, n) => file(`photo-${n}`)),
+      attachmentCount: 30,
+    });
+    expect(root.querySelectorAll(".source-recent-file")).toHaveLength(6);
+    const more = root.querySelector(".source-recent-file-more").parentElement;
+    expect(more.textContent.trim()).toBe("+25");
+    expect(more.getAttribute("href")).toBe("/portal/doc/chat");
+  });
+
+  test("dates a row by its newest file", () => {
+    const root = draw({ ...chat, latestAt: new Date(Date.now() - 60_000 * 5).toISOString() });
+    expect(root.querySelector(".source-recent-item-time").textContent).toBe("5m ago");
+  });
+
+  test("a row from a gateway that lists files on their own has none inside it", () => {
+    expect(draw(chat).querySelector(".source-recent-files")).toBeNull();
+  });
+});

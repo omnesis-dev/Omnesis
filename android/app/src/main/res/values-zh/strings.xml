@@ -1947,6 +1947,10 @@
     <string name="add_source_scope_missing">此手机无权管理来源。</string>
     <string name="add_source_empty_body">从这里添加你的第一个来源。</string>
     <string name="document_picture_matched">按图片匹配</string>
+    <plurals name="document_more_attachments">
+        <item quantity="other">还有 %1$d 个附件</item>
+    </plurals>
+    <string name="document_attachment_untitled">无标题附件</string>
     <string name="document_picture_of">%1$s 的图片</string>
     <string name="document_picture_enlarge">放大图片</string>
     <string name="document_picture_close">关闭</string>

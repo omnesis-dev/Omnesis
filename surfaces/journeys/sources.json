@@ -25,6 +25,7 @@
       "Omnesis/UI/SyncProgressLine.swift",
       "Omnesis/UI/ProviderIcon.swift",
       "Omnesis/Transport/Source*.swift",
+      "Omnesis/Transport/RecentDocument.swift",
       "Omnesis/Transport/PictureActivity.swift",
       "Omnesis/Transport/AdminClient+Resync.swift",
       "Omnesis/Transport/AdminClient+Source*.swift",
@@ -47,7 +48,11 @@
       "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/MembershipRefusalNotice.kt",
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/MembershipRefusal.kt"
     ],
-    "macos": ["OmnesisDesktop/Source*.swift", "OmnesisDesktop/DesktopCollectingView.swift"],
+    "macos": [
+      "OmnesisDesktop/Source*.swift",
+      "OmnesisDesktop/RecentItemRow.swift",
+      "OmnesisDesktop/DesktopCollectingView.swift"
+    ],
     "linux-windows": [
       "screens/sources/",
       "library/catalog.ts",

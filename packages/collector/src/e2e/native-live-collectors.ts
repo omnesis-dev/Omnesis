@@ -83,7 +83,7 @@ const CAPABILITIES = {
   sourcePermissions: true,
 } as unknown as DeviceCapability;
 
-function descriptor(id: string, name: string, fields: Record<string, unknown>) {
+export function descriptor(id: string, name: string, fields: Record<string, unknown>) {
   return {
     id,
     name,

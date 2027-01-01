@@ -604,6 +604,19 @@ public sealed record Chip
     public string? Tooltip { get; init; }
 }
 
+public sealed record Thumbnail
+{
+    public required string Id { get; init; }
+    /// <summary>Under the picture on one line, and whole as the tooltip.</summary>
+    public required string Title { get; init; }
+    /// <summary>The picture, cropped to the shape all of them share.</summary>
+    public string? Asset { get; init; }
+    /// <summary>What the file is, while there is no picture or none is coming.</summary>
+    public SymbolName? Symbol { get; init; }
+    /// <summary>In place of the picture, for the one that leads to the rest, such as “+3”. The title is then only its tooltip.</summary>
+    public string? More { get; init; }
+}
+
 public sealed record Step
 {
     public required string Id { get; init; }

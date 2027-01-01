@@ -188,6 +188,23 @@ class DtoDecodeTest {
     }
 
     @Test
+    fun recent_documents_carry_their_attachments() {
+        val page = OmnesisJson.decodeFromString<RecentItemsResponse>(
+            """{"kind":"documents","documents":[
+              {"id":"chat","sourceId":"chat:local","title":"Trail crew","sourceCreatedAt":"2026-01-01T08:00:00Z",
+               "latestAt":"2026-01-01T12:00:00Z","attachmentCount":30,
+               "attachments":[{"id":"plan","externalId":"chat/att/plan","title":"Plan.pdf","attachmentId":"plan","mimeType":"application/pdf"}]},
+              {"id":"flat","sourceId":"chat:local","title":"From an older gateway","sourceCreatedAt":"2026-01-01T07:00:00Z"}]}""",
+        ) as RecentItemsResponse.Documents
+        val (chat, flat) = page.documents
+        assertEquals("2026-01-01T12:00:00Z", chat.latestAt)
+        assertEquals(listOf("Plan.pdf"), chat.attachments.map { it.title })
+        assertEquals(29, chat.otherAttachments)
+        assertEquals(null, flat.latestAt)
+        assertEquals(0, flat.attachments.size + flat.otherAttachments)
+    }
+
+    @Test
     fun recent_items_tagged_union_resolves_arms() {
         val docs = OmnesisJson.decodeFromString<RecentItemsResponse>(
             """{"kind":"documents","documents":[{"id":"d","sourceId":"s","title":"t","sourceCreatedAt":"2026-01-02T10:00:00Z"}]}""",

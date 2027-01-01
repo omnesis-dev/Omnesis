@@ -127,6 +127,11 @@ export const sources = {
   "sources.recent.rowsFrom": "(da {table})",
   "sources.recent.rowsHint": "Nessun documento per questa sorgente. Visualizzazione delle righe più recenti dalla tabella analitica in cui scrive.",
   "sources.recent.openSql": "Apri in SQL",
+  "sources.recent.files": "File allegati",
+  "sources.recent.moreFiles": {
+    "one": "{count} altro file allegato",
+    "other": "Altri {count} file allegati"
+  },
   "sources.recent.nothingYet": "Ancora nulla",
   "sources.recent.internalEmpty": "Ancora nulla qui — i nuovi elementi appariranno man mano che vengono acquisiti.",
   "sources.recent.externalEmpty": "Questa sorgente non ha ancora prodotto documenti o righe. Avvia una sincronizzazione da {sourcesLink} o controlla i log del collector.",

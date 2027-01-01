@@ -5,6 +5,7 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.WinUI.Views;
 
 namespace Omnesis.Desktop.WinUI.Controls;
 
@@ -27,6 +28,7 @@ internal sealed partial class RowCard : SettingsCard
     private bool hasSign;
     private Viewbox? holder;
     private FrameworkElement? lead;
+    private FrameworkElement? explained;
 
     public RowCard(AssetStore assets)
     {
@@ -36,6 +38,8 @@ internal sealed partial class RowCard : SettingsCard
         subtitle.Wear("CaptionTextBlockStyle");
         words.Children.Add(subtitle);
         words.Children.Add(progress);
+        words.Children.Add(Children.Panel);
+        Children.Changed += ShowWords;
         Header = title;
         // A row keeps its icon in the narrow cards beside a document too.
         Resources["SettingsCardWrapNoIconThreshold"] = 0.0;
@@ -48,6 +52,9 @@ internal sealed partial class RowCard : SettingsCard
     {
         Resources["SettingsCardWrapThreshold"] = 0.0;
     }
+
+    /// <summary>What stands below the words.</summary>
+    public PanelSlot Children { get; } = new(new StackingPanel { Gap = 6, Margin = new Thickness(0, 8, 0, 4) });
 
     /// <summary>The row is the header of an expander, which gives it its room.</summary>
     public bool IsHeader { get; set; }
@@ -70,11 +77,27 @@ internal sealed partial class RowCard : SettingsCard
     {
         title.Text = name;
         subtitle.Text = explanation ?? "";
-        Description = string.IsNullOrEmpty(explanation) ? null! : words;
-        oneLine = string.IsNullOrEmpty(explanation);
-        Fit();
+        subtitle.Show(!string.IsNullOrEmpty(explanation));
+        ShowWords();
         ShowIcon(picture);
         AutomationProperties.SetName(this, string.IsNullOrEmpty(explanation) ? name : $"{name}, {explanation}");
+    }
+
+    /// <summary>Puts words with links in place of the explanation, or takes them away again.</summary>
+    public void Explain(FrameworkElement? linked)
+    {
+        if (ReferenceEquals(explained, linked)) return;
+        if (explained is not null) words.Children.Remove(explained);
+        if (linked is not null) words.Children.Insert(0, linked);
+        explained = linked;
+        ShowWords();
+    }
+
+    private void ShowWords()
+    {
+        oneLine = string.IsNullOrEmpty(subtitle.Text) && Children.Children.Count == 0;
+        Description = oneLine && explained is null ? null! : words;
+        Fit();
     }
 
     /// <summary>A line of its own needs less room than one with an explanation.</summary>

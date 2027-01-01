@@ -132,6 +132,11 @@ export const sources = {
   "sources.recent.rowsFrom": "(aus {table})",
   "sources.recent.rowsHint": "Keine Dokumente für diese Quelle. Angezeigt werden die neuesten Zeilen der Analysetabelle, in die sie schreibt.",
   "sources.recent.openSql": "In SQL öffnen",
+  "sources.recent.files": "Angehängte Dateien",
+  "sources.recent.moreFiles": {
+    "one": "{count} weitere angehängte Datei",
+    "other": "{count} weitere angehängte Dateien"
+  },
   "sources.recent.nothingYet": "Noch nichts",
   "sources.recent.internalEmpty": "Hier ist noch nichts – neue Einträge erscheinen, sobald sie erfasst werden.",
   "sources.recent.externalEmpty": "Diese Quelle hat noch keine Dokumente oder Zeilen erzeugt. Starten Sie eine Synchronisierung unter {sourcesLink} oder prüfen Sie die Protokolle des Collectors.",

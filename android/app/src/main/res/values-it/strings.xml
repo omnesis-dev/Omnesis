@@ -1954,6 +1954,12 @@
     <string name="add_source_scope_missing">Questo telefono non è autorizzato a gestire le sorgenti.</string>
     <string name="add_source_empty_body">Aggiungi qui la tua prima sorgente.</string>
     <string name="document_picture_matched">Trovato tramite l’immagine</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">%1$d altro allegato</item>
+        <item quantity="many">%1$d altri allegati</item>
+        <item quantity="other">%1$d altri allegati</item>
+    </plurals>
+    <string name="document_attachment_untitled">Allegato senza titolo</string>
     <string name="document_picture_of">Immagine di %1$s</string>
     <string name="document_picture_enlarge">Ingrandisci l’immagine</string>
     <string name="document_picture_close">Chiudi</string>

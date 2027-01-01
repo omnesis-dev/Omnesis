@@ -128,6 +128,10 @@ export const sources = {
   "sources.recent.rowsFrom": "({table} 테이블)",
   "sources.recent.rowsHint": "이 소스에는 문서가 없습니다. 이 소스가 기록하는 분석 테이블의 최신 행을 표시합니다.",
   "sources.recent.openSql": "SQL에서 열기",
+  "sources.recent.files": "첨부 파일",
+  "sources.recent.moreFiles": {
+    "other": "첨부 파일 {count}개 더 보기"
+  },
   "sources.recent.nothingYet": "아직 없음",
   "sources.recent.internalEmpty": "아직 아무것도 없습니다. 새 항목이 캡처되면 표시됩니다.",
   "sources.recent.externalEmpty": "이 소스는 아직 문서나 행을 만들지 않았습니다. {sourcesLink}에서 동기화를 실행하거나 collector 로그를 확인하세요.",

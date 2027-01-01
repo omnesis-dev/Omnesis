@@ -1964,6 +1964,11 @@
     <string name="add_source_scope_missing">This phone is not allowed to manage sources.</string>
     <string name="add_source_empty_body">Add your first source from here.</string>
     <string name="document_picture_matched">Matched by image</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">%1$d more attached file</item>
+        <item quantity="other">%1$d more attached files</item>
+    </plurals>
+    <string name="document_attachment_untitled">Untitled attachment</string>
     <string name="document_picture_of">Picture of %1$s</string>
     <string name="document_picture_enlarge">Enlarge the picture</string>
     <string name="document_picture_close">Close</string>

@@ -648,7 +648,7 @@ private fun AttachmentGraphRow(att: DocumentAttachment, onOpenDocument: (String)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FileTypeIcon(mimeType = att.mimeType, filename = att.title, size = 14.dp)
-                    Text(att.title.ifBlank { att.attachmentId }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(att.displayName(), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Chevron()
                 }
                 if (meta.isNotEmpty()) {
@@ -660,7 +660,7 @@ private fun AttachmentGraphRow(att: DocumentAttachment, onOpenDocument: (String)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DocumentRowPicture(att.preview, ListRowPicture) { FileTypeIcon(mimeType = att.mimeType, filename = att.title, size = 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(att.title.ifBlank { att.attachmentId }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(att.displayName(), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 10.sp, color = c.textMuted)
             }
             Chevron()

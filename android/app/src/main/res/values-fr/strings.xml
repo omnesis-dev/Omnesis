@@ -1964,6 +1964,12 @@
     <string name="add_source_scope_missing">Ce téléphone n’est pas autorisé à gérer les sources.</string>
     <string name="add_source_empty_body">Ajoutez ici votre première source.</string>
     <string name="document_picture_matched">Trouvé par l’image</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">%1$d autre pièce jointe</item>
+        <item quantity="many">%1$d autres pièces jointes</item>
+        <item quantity="other">%1$d autres pièces jointes</item>
+    </plurals>
+    <string name="document_attachment_untitled">Pièce jointe sans titre</string>
     <string name="document_picture_of">Image de %1$s</string>
     <string name="document_picture_enlarge">Agrandir l’image</string>
     <string name="document_picture_close">Fermer</string>

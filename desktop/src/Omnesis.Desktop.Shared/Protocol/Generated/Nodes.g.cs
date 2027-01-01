@@ -67,7 +67,7 @@ public interface INodeViewFactory
     INodeView<DividerProps> Divider();
     /// <summary>Switches between views of the same subject.</summary>
     INodeView<TabsProps> Tabs(TabsEvents events);
-    /// <summary>One item of a group. It is a button when it has an activate handler.</summary>
+    /// <summary>One item of a group. It is a button when it has an activate handler. Its children stand below its words.</summary>
     INodeView<RowProps> Row(RowEvents events);
     /// <summary>A row that shows or hides the rows it contains.</summary>
     INodeView<ExpanderProps> Expander(ExpanderEvents events);
@@ -101,6 +101,8 @@ public interface INodeViewFactory
     INodeView<SearchFieldProps> SearchField(SearchFieldEvents events);
     /// <summary>Filters or suggestions. A removable chip has a close button.</summary>
     INodeView<ChipsProps> Chips(ChipsEvents events);
+    /// <summary>Small pictures of files side by side, each above its name, on as many lines as they need.</summary>
+    INodeView<ThumbnailsProps> Thumbnails(ThumbnailsEvents events);
     /// <summary>What is happening or went wrong, and what the owner can do about it.</summary>
     INodeView<StatusCardProps> StatusCard(StatusCardEvents events);
     /// <summary>Work under way.</summary>
@@ -227,6 +229,8 @@ public static class NodeBindings
             events, factory.SearchField(new SearchFieldEvents(events)), ProtocolJson.Default.SearchFieldProps, new NodeEdit("value", "change")),
         "chips" => new NodeBinding<ChipsProps>(
             events, factory.Chips(new ChipsEvents(events)), ProtocolJson.Default.ChipsProps, null),
+        "thumbnails" => new NodeBinding<ThumbnailsProps>(
+            events, factory.Thumbnails(new ThumbnailsEvents(events)), ProtocolJson.Default.ThumbnailsProps, null),
         "statusCard" => new NodeBinding<StatusCardProps>(
             events, factory.StatusCard(new StatusCardEvents(events)), ProtocolJson.Default.StatusCardProps, new NodeEdit("expanded", "toggle")),
         "progress" => new NodeBinding<ProgressProps>(
@@ -547,7 +551,7 @@ public sealed class TabsEvents(NodeEvents events)
         events.Raise("select", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
 }
 
-/// <summary>One item of a group. It is a button when it has an activate handler.</summary>
+/// <summary>One item of a group. It is a button when it has an activate handler. Its children stand below its words.</summary>
 public sealed record RowProps
 {
     public required string Title { get; init; }
@@ -890,6 +894,20 @@ public sealed class ChipsEvents(NodeEvents events)
     public bool HasRemove => events.Has("remove");
     public void Remove(string value) =>
         events.Raise("remove", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
+}
+
+/// <summary>Small pictures of files side by side, each above its name, on as many lines as they need.</summary>
+public sealed record ThumbnailsProps
+{
+    public required IReadOnlyList<Thumbnail> Items { get; init; }
+    public required string Label { get; init; }
+}
+
+public sealed class ThumbnailsEvents(NodeEvents events)
+{
+    public bool HasSelect => events.Has("select");
+    public void Select(string value) =>
+        events.Raise("select", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
 }
 
 /// <summary>What is happening or went wrong, and what the owner can do about it.</summary>

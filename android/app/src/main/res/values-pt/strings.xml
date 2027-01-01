@@ -1964,6 +1964,12 @@
     <string name="add_source_scope_missing">Este telefone não tem permissão para gerenciar fontes.</string>
     <string name="add_source_empty_body">Adicione aqui sua primeira fonte.</string>
     <string name="document_picture_matched">Encontrado pela imagem</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">Mais %1$d anexo</item>
+        <item quantity="many">Mais %1$d anexos</item>
+        <item quantity="other">Mais %1$d anexos</item>
+    </plurals>
+    <string name="document_attachment_untitled">Anexo sem título</string>
     <string name="document_picture_of">Imagem de %1$s</string>
     <string name="document_picture_enlarge">Ampliar a imagem</string>
     <string name="document_picture_close">Fechar</string>

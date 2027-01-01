@@ -105,6 +105,46 @@ describe("the page of a source", () => {
     expect(picture()).toMatchObject({ aspectRatio: 1.5, description: "" });
   });
 
+  it("lists the files of an item inside its row, and opens them", async () => {
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    const file = (index: number) => ({
+      id: `f${index}`,
+      title: index === 1 ? "" : `Harbour ${index}.jpg`,
+      mimeType: index === 1 ? "application/pdf" : "image/jpeg",
+      preview: index === 0 ? { url: "/documents/f0/preview", width: 300, height: 200 } : null,
+    });
+    library.on("GET", "/documents/f0/preview", null);
+    library.on("GET", "/sources/notes:local/recent", {
+      documents: [
+        {
+          id: "d0",
+          title: "Rowing club",
+          sourceCreatedAt: "2020-01-01T00:00:00Z",
+          latestAt: hourAgo,
+          attachments: Array.from({ length: 8 }, (_, index) => file(index)),
+          attachmentCount: 9,
+        },
+        { id: "d1", title: "Packing list", attachments: [], attachmentCount: 0 },
+      ],
+    });
+    await open();
+    expect(ui.get("source-recent-d0").props.subtitle).toBe("1 hour ago");
+    expect(ui.find("source-recent-files-d1")).toBeUndefined();
+    const items = ui.get("source-recent-files-d0").props.items as Record<string, unknown>[];
+    expect(items).toHaveLength(6);
+    expect(items[0]).toMatchObject({ title: "Harbour 0.jpg", asset: expect.any(String) });
+    expect(items[1]).toMatchObject({ title: "Untitled attachment", symbol: "document" });
+    expect(items[1]!.asset).toBeUndefined();
+    expect(items[5]).toMatchObject({ title: "4 more attachments", more: "+4" });
+
+    await ui.act("source-recent-files-d0", "select", "f2");
+    expect(ui.page.props.title).toBe("Harbour 2.jpg");
+    app.nav.back();
+    await ui.settle();
+    await ui.act("source-recent-files-d0", "select", items[5]!.id as string);
+    expect(ui.page.props.title).toBe("Rowing club");
+  });
+
   it("shows a reading of only its PDFs, and stops it", async () => {
     const cancel = `${PATH}/content-passes/pdfs/cancel`;
     const reading = (more: object) =>

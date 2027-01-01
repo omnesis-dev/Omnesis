@@ -32,7 +32,7 @@ const idOf = (type: string) => `${type}:local`;
 
 type Call = <T>(path: string, body?: unknown, method?: string) => Promise<T>;
 
-function caller(url: string, token: string): Call {
+export function caller(url: string, token: string): Call {
   return async <T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => {
     const response = await fetch(`${url}${path}`, {
       method,
@@ -47,11 +47,11 @@ function caller(url: string, token: string): Call {
 }
 
 /** A paired device that feeds `types`. */
-async function device(
+export async function device(
   url: string,
   admin: Call,
   input: { name: string; kind: "collector" | "android"; capabilities: object; types: string[] },
-): Promise<{ id: string; call: Call }> {
+): Promise<{ id: string; token: string; call: Call }> {
   const { name, kind, capabilities, types } = input;
   const paired = await admin<{ device: { id: string }; token: string }>("/admin/devices", {
     name,
@@ -65,7 +65,7 @@ async function device(
     { sources: types.map((type) => ({ type, accountId: "local", config: {}, enabled: true })) },
   );
   if (added.errors.length > 0) throw new Error(added.errors.map((e) => e.error).join("; "));
-  return { id: paired.device.id, call };
+  return { id: paired.device.id, token: paired.token, call };
 }
 
 /** One finished read of the mail, vouched for from its start. */

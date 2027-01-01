@@ -249,6 +249,7 @@ class SearchClient(private val http: GatewayHttp) {
     suspend fun deleteDocument(id: String, keepCopy: Boolean = false) =
         http.delete("documents/$id", if (keepCopy) mapOf("tombstone" to "0") else emptyMap())
 
+    /** A source's newest items. Files attached to a document come inside it, from a gateway that can nest them. */
     suspend fun recent(
         sourceId: String,
         limit: Int = 25,
@@ -258,6 +259,7 @@ class SearchClient(private val http: GatewayHttp) {
             "sources/$sourceId/recent",
             buildMap {
                 put("limit", limit.toString())
+                put("attachments", "nested")
                 cursor?.takeIf { it.isNotBlank() }?.let { put("cursor", it) }
             },
         )

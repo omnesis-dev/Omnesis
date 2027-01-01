@@ -1947,6 +1947,10 @@
     <string name="add_source_scope_missing">このスマートフォンにはソースを管理する権限がありません。</string>
     <string name="add_source_empty_body">ここから最初のソースを追加してください。</string>
     <string name="document_picture_matched">画像で一致</string>
+    <plurals name="document_more_attachments">
+        <item quantity="other">ほかに添付ファイル%1$d件</item>
+    </plurals>
+    <string name="document_attachment_untitled">無題の添付ファイル</string>
     <string name="document_picture_of">%1$sの画像</string>
     <string name="document_picture_enlarge">画像を拡大</string>
     <string name="document_picture_close">閉じる</string>

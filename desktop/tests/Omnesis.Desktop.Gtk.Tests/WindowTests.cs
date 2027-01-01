@@ -801,6 +801,23 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AHeightAskedWithoutAWidthIsEnoughForWidePictures()
+    {
+        Gtk.Box tiles = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+        new TileLayout { MaximumColumns = 2 }.Attach(tiles);
+        for (int index = 0; index < 4; index++)
+        {
+            Gtk.Box picture = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+            new ProportionLayout { NaturalWidth = 480 }.Attach(picture);
+            tiles.Append(picture);
+        }
+
+        tiles.Measure(Gtk.Orientation.Vertical, -1, out int least, out _, out _, out _);
+        tiles.Measure(Gtk.Orientation.Vertical, 1 << 20, out int wide, out _, out _, out _);
+        Assert.InRange(wide, 1, least);
+    }
+
+    [Fact]
     public void EveryIconOfARowTakesTheSameWidth()
     {
         (Kit kit, _) = Open();

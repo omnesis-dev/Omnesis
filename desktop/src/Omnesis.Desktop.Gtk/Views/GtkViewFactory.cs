@@ -80,6 +80,8 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<ChipsProps> Chips(ChipsEvents events) => new ChipsView(events, kit);
 
+    public INodeView<ThumbnailsProps> Thumbnails(ThumbnailsEvents events) => new ThumbnailsView(events, kit);
+
     public INodeView<StatusCardProps> StatusCard(StatusCardEvents events) => new StatusCardView(events, kit);
 
     public INodeView<ProgressProps> Progress() => new ProgressView();

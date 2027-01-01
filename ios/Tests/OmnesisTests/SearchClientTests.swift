@@ -142,7 +142,7 @@ final class SearchClientTests: XCTestCase {
         // URL is percent-encoded with `?limit=5`.
         let absolute = session.requests[0].url?.absoluteString ?? ""
         XCTAssertTrue(absolute.contains("/sources/"))
-        XCTAssertTrue(absolute.hasSuffix("/recent?limit=5"))
+        XCTAssertTrue(absolute.hasSuffix("/recent?limit=5&attachments=nested"))
     }
 
     func testRecentItemsSendsCursorAndDecodesPageInfo() async throws {
@@ -172,6 +172,7 @@ final class SearchClientTests: XCTestCase {
         XCTAssertEqual(page.pageInfo.nextCursor, "recent-next")
         XCTAssertEqual(queryItems(request), [
             "limit": "3",
+            "attachments": "nested",
             "cursor": "recent+/=",
         ])
     }

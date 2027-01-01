@@ -20,6 +20,7 @@ import {
   bar,
   block,
   chip,
+  thumbnail,
   column,
   dataRow,
   diffLine,
@@ -275,7 +276,7 @@ export const nodes = {
   }),
 
   row: node({
-    doc: "One item of a group. It is a button when it has an activate handler.",
+    doc: "One item of a group. It is a button when it has an activate handler. Its children stand below its words.",
     props: {
       title: required(string),
       subtitle: optional(string),
@@ -306,7 +307,7 @@ export const nodes = {
       menu: optional(list(menuItem)),
     },
     events: { activate: null, menu: string, link: string },
-    slots: ["trailing"],
+    slots: ["children", "trailing"],
   }),
   expander: node({
     doc: "A row that shows or hides the rows it contains.",
@@ -538,6 +539,12 @@ export const nodes = {
     props: { items: required(list(chip)), label: required(string) },
     events: { select: string, remove: string },
     slots: ["trailing"],
+  }),
+  thumbnails: node({
+    doc: "Small pictures of files side by side, each above its name, on as many lines as they need.",
+    props: { items: required(list(thumbnail)), label: required(string) },
+    events: { select: string },
+    slots: [],
   }),
 
   statusCard: node({

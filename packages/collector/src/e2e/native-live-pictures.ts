@@ -106,10 +106,10 @@ const SCENES = { ...ALBUM, ...GALLERY };
 const PDFS_REASON = "The album service stopped answering.";
 const ALBUM_TITLES = Object.keys(ALBUM);
 const TAKEN_AT = "2026-05-02T12:00:00.000Z";
-const SIZE = { width: 768, height: 576 };
+export const SIZE = { width: 768, height: 576 };
 
 /** The drawing as a JPEG that carries, in a comment, its title and what it shows. */
-async function jpegOf(title: string): Promise<Buffer> {
+export async function jpegOf(title: string): Promise<Buffer> {
   const { drawing, subject } = SCENES[title]!;
   const jpeg = await sharp(
     Buffer.from(

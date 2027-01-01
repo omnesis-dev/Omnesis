@@ -63,6 +63,7 @@ import {
   getLinkStats,
   invalidateUrlPatternCache,
 } from "../../links.js";
+import { getRecentItems, type RecentPageStart } from "../../data/recent-items.js";
 import { collectPriorContents } from "../../data/document-prior-content.js";
 import { baseExternalIds } from "../../data/document-items.js";
 import { yieldToEventLoop, DEFAULT_INGEST_YIELD_BATCH } from "../../async-yield.js";
@@ -1759,10 +1760,14 @@ export class DocumentService {
     sourceId: string,
     limit: number,
     cursor?:
-      | { kind: "documents"; sourceCreatedAt: string; id: string }
+      | ({ kind: "documents" } & RecentPageStart)
       | { kind: "analytics"; table: string; after: AnalyticsRecentCursor },
+    { nestAttachments = false }: { nestAttachments?: boolean } = {},
   ) {
-    if (!cursor || cursor.kind === "documents") {
+    if (nestAttachments && cursor?.kind !== "analytics") {
+      const { items, next } = await getRecentItems(this.deps.db, sourceId, limit, cursor);
+      if (items.length > 0 || next || cursor) return { kind: "nested" as const, items, next };
+    } else if (!cursor || cursor.kind === "documents") {
       const probe = getRecentDocuments(
         this.deps.db,
         sourceId,

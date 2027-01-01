@@ -129,10 +129,10 @@ internal sealed class RowView : CardRowView<RowProps>
             subtitle.Show(spans);
             subtitle.Element.MaxLines = props.MaxLines ?? 0;
             subtitle.Element.TextTrimming = TextTrimming.CharacterEllipsis;
-            Card.Description = subtitle.Element;
             AutomationProperties.SetName(Card, $"{props.Title}, {SpanLabel.PlainText(spans)}");
         }
 
+        Card.Explain(props.SubtitleSpans is null ? null : subtitle.Element);
         Card.LimitLines(props.MaxLines ?? 0);
         Card.ShowProgress(props.Progress);
         Card.Warn(props.Destructive == true);
@@ -146,7 +146,12 @@ internal sealed class RowView : CardRowView<RowProps>
         ShowEnd();
     }
 
-    protected override ISlot Slot(string name) => name == Slots.Trailing ? end.Trailing : base.Slot(name);
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => Card.Children,
+        Slots.Trailing => end.Trailing,
+        _ => base.Slot(name),
+    };
 
     private void ShowEnd()
     {

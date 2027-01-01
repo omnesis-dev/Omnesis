@@ -2786,6 +2786,29 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view.environment(AppStore.preview()), name: "40p-source-recent-documents-previews")
     }
 
+    func testSourceRecentConversationsWithAttachments() {
+        PreviewMocks.primeDocumentPreviewImages()
+        func page(_ scheme: ColorScheme) -> some View {
+            NavigationStack {
+                SourceRecentPreviewWrapper(
+                    arm: .documents(PreviewMocks.recentConversationsWithAttachments),
+                    scheme: scheme
+                )
+            }
+            .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+            .environment(AppStore.preview(sources: PreviewMocks.sources))
+        }
+        let size = CGSize(width: 393, height: 852)
+        renderInWindow(page(.dark), name: "40r-source-recent-attachments", scheme: .dark, size: size)
+        renderInWindow(page(.light), name: "40r-source-recent-attachments-light", scheme: .light, size: size)
+        renderInWindow(
+            page(.light).environment(\.dynamicTypeSize, .accessibility3),
+            name: "40r-source-recent-attachments-large-text",
+            scheme: .light,
+            size: size
+        )
+    }
+
     func testDocumentDetailWithPreview() {
         PreviewMocks.primeDocumentPreviewImages()
         let view = NavigationStack {

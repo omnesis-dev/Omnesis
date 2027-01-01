@@ -306,6 +306,24 @@ export class Gallery {
           progress: 0.3,
           icon: { asset: this.#logo, tile: true },
         }),
+        ui.row(
+          {
+            name: "gallery-row-with-files",
+            title: "A row with files",
+            subtitle: "2 hours ago",
+            onActivate: this.#log("row with files"),
+          },
+          ui.thumbnails({
+            name: "gallery-thumbnails",
+            label: "Attachments",
+            items: [
+              { id: "harbour", title: "Harbour at dusk.jpg", asset: this.#logo, symbol: "image" },
+              { id: "form", title: "Entry form.pdf", symbol: "document" },
+              { id: "rest", title: "3 more attachments", more: "+3" },
+            ],
+            onSelect: this.#log("thumbnail select"),
+          }),
+        ),
         ui.row({
           title: "A row that opens in place",
           status: { kind: "attention", label: "Needs you" },
