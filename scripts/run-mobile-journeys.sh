@@ -36,8 +36,8 @@
 # A journey that fails is retried once (OMNESIS_JOURNEY_RETRIES), because
 # simulators and emulators have known one-off flakes; a journey that fails
 # every attempt fails the run. On iOS, an XCTest runner that fails to
-# initialize, or a simulator Xcode cannot find, before any journey starts gets
-# one more xcodebuild run. The screen is recorded for the whole run.
+# initialize or that the simulator kills before it connects, or a simulator
+# Xcode cannot find, before any journey starts gets one more xcodebuild run. The screen is recorded for the whole run.
 # Everything worth reading after a failure lands in OMNESIS_JOURNEY_ARTIFACTS:
 # the recording, per-failure screenshots, test reports / the xcresult bundle,
 # the iOS app's touch log, the simulator's trust service and network state
@@ -300,8 +300,9 @@ print(json.dumps(config))
     "$ARTIFACTS/network-stalls" >/dev/null 2>&1 &
   local watcher=$!
   # The full xcodebuild output goes to the artifacts; the console keeps the
-  # test verdicts and errors. A UI test runner that fails to initialize, or a
-  # simulator Xcode loses, before any journey starts gets one more attempt
+  # test verdicts and errors. A UI test runner that fails to initialize or is
+  # killed before it connects, or a simulator Xcode loses, before any journey
+  # starts gets one more attempt
   # (`xcodebuild-ui-tests.mjs`, which says so on stderr); a journey that fails is retried by xcodebuild itself.
   local status=0
   set +e

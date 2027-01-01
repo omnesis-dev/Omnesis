@@ -145,6 +145,8 @@ function executable(path, lines) {
  * way Xcode prints it, records its arguments and the journey configuration it
  * was handed, and refuses an existing result bundle as Xcode does:
  * - `runner`: the UI test runner fails to initialize before any journey starts;
+ * - `killed`: the simulator kills the UI test runner before it connects,
+ *   before any journey starts;
  * - `passed`: the journey passes;
  * - `failed`: the journey fails, on both of xcodebuild's own iterations;
  * - `refused`: xcodebuild rejects its arguments at once (exit 64);
@@ -179,6 +181,11 @@ function writeIosTools(bin) {
     `    echo 'OmnesisDemoUITests-Runner[1:2] [Default] Failed to initialize for UI testing: Error Domain=com.apple.dt.XCTest.XCTFuture Code=1000 "Timed out while loading Accessibility."' >&2`,
     '    echo "Testing failed:"',
     `    printf '\\tOmnesisDemoUITests-Runner (1) encountered an error (The test runner failed to initialize for UI testing. (Underlying Error: Timed out while loading Accessibility.))\\n'`,
+    '    echo "** TEST EXECUTE FAILED **"',
+    "    exit 65 ;;",
+    "  killed)",
+    '    echo "Testing failed:"',
+    `    printf '\\tOmnesisDemoUITests-Runner (1) encountered an error (Early unexpected exit, operation never finished bootstrapping - no restart will be attempted. (Underlying Error: Test crashed with signal kill before establishing connection.))\\n'`,
     '    echo "** TEST EXECUTE FAILED **"',
     "    exit 65 ;;",
     "  passed)",
@@ -354,6 +361,21 @@ describe.skipIf(process.platform === "win32")(
       const log = readFileSync(join(artifacts, "xcodebuild-stable.log"), "utf8");
       expect(log).toContain("Timed out while loading Accessibility.");
       expect(log).toContain("** TEST EXECUTE SUCCEEDED **");
+    });
+
+    it("runs the journeys once more when the simulator killed the runner before it connected", () => {
+      const { result, artifacts, outcomes } = runIosJourneys(["killed", "passed"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(outcomes).toEqual(["killed", "passed"]);
+      expect(result.stderr).toContain("killed the UI test runner before it connected");
+      expect(result.stderr).toMatch(/The attempt took \d+s\./);
+      expect(result.stdout).toContain("✓ iOS journeys passed on the stable gateway.");
+      expect(readdirSync(artifacts)).toEqual(
+        expect.arrayContaining([
+          "ios-journeys-stable.xcresult",
+          "ios-journeys-stable-runner-killed.xcresult",
+        ]),
+      );
     });
 
     it("waits for Xcode to list the simulator, and again when a run loses it", () => {

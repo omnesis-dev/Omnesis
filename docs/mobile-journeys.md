@@ -257,11 +257,17 @@ job uploads its xcresult bundle and xcodebuild log as `ios-cloud-pairing`.
 Both iOS jobs first wait until Xcode itself lists the booted simulator
 (`scripts/ci/wait-ios-destination.mjs`), then run `xcodebuild` through
 `scripts/ci/xcodebuild-ui-tests.mjs`. That runs it once more only when it ended
-before any test started, for one of two reasons: XCTest's UI test runner failed
-to initialize (on a loaded simulator it can time out waiting for
-accessibility), or Xcode could not find the simulator, in which case the
-wrapper first waits for Xcode to list it again. The two share the one extra
-attempt. The first attempt's result bundle is kept beside the second, its name
-ending in `-runner-not-initialized.xcresult` or `-destination-lost.xcresult`.
+before any test started, for one of three reasons: XCTest's UI test runner
+failed to initialize (on a loaded simulator it can time out waiting for
+accessibility); the simulator killed the runner before it connected to Xcode
+("operation never finished bootstrapping", when the runner's first launch
+outlasts the time RunningBoard gives it to initialize); or Xcode could not find
+the simulator, in which case the wrapper first waits for Xcode to list it
+again. The three share the one extra attempt. When the runner failed to start
+or was killed, the wrapper first prints the simulator's state, the host's load
+and memory, the busiest processes and how long the attempt took. The first
+attempt's result bundle is kept beside the second, its name ending in
+`-runner-not-initialized.xcresult`, `-runner-killed.xcresult` or
+`-destination-lost.xcresult`.
 The wrapper never retries a test failure: a failed journey gets the one retry
 described above, from xcodebuild itself, and a failed cloud pairing test none.
