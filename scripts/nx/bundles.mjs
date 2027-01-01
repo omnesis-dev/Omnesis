@@ -128,6 +128,7 @@ export const bundles = {
       "granola.e2e.test.ts",
       "immich-*.e2e.test.ts",
       "local-files-deletions.e2e.test.ts",
+      "local-files-pictures.e2e.test.ts",
       "maildir.e2e.test.ts",
       "onedrive.e2e.test.ts",
       "outlook-calendar.e2e.test.ts",
