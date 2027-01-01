@@ -52,8 +52,66 @@ describe("extractMessage", () => {
     expect(plain).toMatchObject({ type: "text", text: "Locker code is 7310" });
   });
 
+  test("keeps a document sent with a caption, which WhatsApp wraps in a message of its own", () => {
+    const document = {
+      documentMessage: {
+        fileName: "floor-plan.pdf",
+        mimetype: "application/pdf",
+        caption: "The plan we discussed",
+        url: "https://mmg.whatsapp.net/doc/plan",
+        directPath: "/v/t62.7119-24/plan",
+        mediaKey: new Uint8Array([1, 2, 3]),
+        contextInfo: { stanzaId: "QUOTED1", participant: "5678@s.whatsapp.net" },
+      },
+    };
+    const expected = {
+      type: "document",
+      text: "The plan we discussed",
+      quotedId: "QUOTED1",
+      media: {
+        filename: "floor-plan.pdf",
+        mimetype: "application/pdf",
+        url: "https://mmg.whatsapp.net/doc/plan",
+        directPath: "/v/t62.7119-24/plan",
+        mediaKey: "AQID",
+      },
+    };
+    const wrapped = { documentWithCaptionMessage: { message: document } };
+    expect(extractMessage(makeWAMessage({ message: wrapped }))).toMatchObject(expected);
+    // In a chat with disappearing messages it is wrapped twice.
+    const disappearing = { ephemeralMessage: { message: wrapped } };
+    expect(extractMessage(makeWAMessage({ message: disappearing }))).toMatchObject(expected);
+  });
+
+  test("keeps a round video note as a video", () => {
+    const msg = extractMessage(
+      makeWAMessage({
+        message: {
+          ptvMessage: {
+            mimetype: "video/mp4",
+            seconds: 12,
+            url: "https://mmg.whatsapp.net/vid/round",
+            directPath: "/v/t62.7161-24/round",
+            mediaKey: new Uint8Array([1, 2, 3]),
+            contextInfo: { stanzaId: "QUOTED2" },
+          },
+        },
+      }),
+    );
+    expect(msg).toMatchObject({
+      type: "video",
+      text: "",
+      quotedId: "QUOTED2",
+      media: { mimetype: "video/mp4", seconds: 12, mediaKey: "AQID" },
+    });
+  });
+
   test("keeps view-once media", () => {
-    for (const wrapper of ["viewOnceMessage", "viewOnceMessageV2"] as const) {
+    for (const wrapper of [
+      "viewOnceMessage",
+      "viewOnceMessageV2",
+      "viewOnceMessageV2Extension",
+    ] as const) {
       const msg = extractMessage(
         makeWAMessage({
           message: {

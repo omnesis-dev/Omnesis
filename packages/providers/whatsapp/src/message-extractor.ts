@@ -107,24 +107,24 @@ export function extractMessage(msg: proto.IWebMessageInfo): StoredMessage | null
 
   // Video. Its download descriptors are preserved like an image's, for the
   // still a source saves of each video while the owner has it save previews.
-  if (message.videoMessage) {
+  // A round video note has the same shape under a name of its own.
+  const video = message.videoMessage ?? message.ptvMessage;
+  if (video) {
     return {
       ...base,
       ...quoteInfo,
       type: "video",
-      text: message.videoMessage.caption ?? "",
+      text: video.caption ?? "",
       media: {
-        mimetype: message.videoMessage.mimetype ?? undefined,
-        fileLength: toNumber(message.videoMessage.fileLength),
-        seconds: message.videoMessage.seconds ?? undefined,
-        width: message.videoMessage.width ?? undefined,
-        height: message.videoMessage.height ?? undefined,
-        url: message.videoMessage.url ?? undefined,
-        directPath: message.videoMessage.directPath ?? undefined,
-        mediaKey: message.videoMessage.mediaKey
-          ? uint8ToBase64(message.videoMessage.mediaKey)
-          : undefined,
-        mediaKeyTimestamp: toNumber(message.videoMessage.mediaKeyTimestamp),
+        mimetype: video.mimetype ?? undefined,
+        fileLength: toNumber(video.fileLength),
+        seconds: video.seconds ?? undefined,
+        width: video.width ?? undefined,
+        height: video.height ?? undefined,
+        url: video.url ?? undefined,
+        directPath: video.directPath ?? undefined,
+        mediaKey: video.mediaKey ? uint8ToBase64(video.mediaKey) : undefined,
+        mediaKeyTimestamp: toNumber(video.mediaKeyTimestamp),
       },
     };
   }
@@ -249,11 +249,14 @@ export function extractMessage(msg: proto.IWebMessageInfo): StoredMessage | null
     return null; // Skip other protocol messages
   }
 
-  // Ephemeral / view-once wrappers — unwrap the inner message
+  // Messages WhatsApp sends inside another: disappearing and view-once ones,
+  // and a document that has a caption.
   const innerMessage =
     message.ephemeralMessage?.message ??
     message.viewOnceMessage?.message ??
-    message.viewOnceMessageV2?.message;
+    message.viewOnceMessageV2?.message ??
+    message.viewOnceMessageV2Extension?.message ??
+    message.documentWithCaptionMessage?.message;
   if (innerMessage) {
     const unwrapped: proto.IWebMessageInfo = {
       ...msg,
@@ -278,6 +281,7 @@ function getContextInfo(message: proto.IMessage): proto.IContextInfo | null {
     message.extendedTextMessage?.contextInfo ??
     message.imageMessage?.contextInfo ??
     message.videoMessage?.contextInfo ??
+    message.ptvMessage?.contextInfo ??
     message.audioMessage?.contextInfo ??
     message.documentMessage?.contextInfo ??
     message.locationMessage?.contextInfo ??
