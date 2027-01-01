@@ -184,6 +184,8 @@ fun PrivacyContent(
     onOpenDirectSession: (String) -> Unit = {},
     onOpenWatch: (String) -> Unit = {},
     catalog: SourceCatalog = SourceCatalog(),
+    /** The day the timeline's headings count from. */
+    today: () -> LocalDate = LocalDate::now,
 ) {
     val c = OmTheme.colors
     Scaffold(
@@ -236,6 +238,7 @@ fun PrivacyContent(
                     initialKind = initialKind,
                     initialOutcome = initialActivityFilter,
                     catalog = catalog,
+                    today = today,
                 )
             }
         }
@@ -260,6 +263,7 @@ private fun PrivacyBody(
     initialKind: AuditKind,
     initialOutcome: PrivacyFeedFilter,
     catalog: SourceCatalog,
+    today: () -> LocalDate,
 ) {
     val c = OmTheme.colors
     Column(Modifier.fillMaxSize()) {
@@ -306,6 +310,7 @@ private fun PrivacyBody(
                     initialKind = initialKind,
                     initialOutcome = initialOutcome,
                     catalog = catalog,
+                    today = today,
                 )
             }
         }
@@ -331,12 +336,13 @@ private fun AuditTimelinePane(
     initialKind: AuditKind,
     initialOutcome: PrivacyFeedFilter,
     catalog: SourceCatalog,
+    today: () -> LocalDate,
 ) {
     val context = LocalContext.current
     val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
     val use24HourClock = DateFormat.is24HourFormat(context)
     val zone = remember { ZoneId.systemDefault() }
-    val today = remember(zone) { LocalDate.now(zone) }
+    val currentDay = remember(today) { today() }
     val listState = rememberLazyListState()
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     var agent by rememberSaveable { mutableStateOf<String?>(null) }
@@ -453,7 +459,7 @@ private fun AuditTimelinePane(
             item("feed-rows") {
                 Column {
                     auditTimelineDays(view.feed, zone).forEachIndexed { dayIndex, day ->
-                        PrivacyFeedDayHeading(privacyDayHeading(day.date, today, locale), first = dayIndex == 0, locale = locale)
+                        PrivacyFeedDayHeading(privacyDayHeading(day.date, currentDay, locale), first = dayIndex == 0, locale = locale)
                         day.entries.forEachIndexed { index, entry ->
                             AuditTimelineRow(
                                 entry = entry,

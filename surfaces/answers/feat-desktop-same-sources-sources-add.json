@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources/add"],
-  "notNeeded": {
-    "portal": "All three already offer the settings a new source can take before its first item where its computer supports them (add-source.js, AddSourceForm.swift, AddSourceForm.kt), and leave a sign-in that stopped.",
-    "ios": "All three already offer the settings a new source can take before its first item where its computer supports them (add-source.js, AddSourceForm.swift, AddSourceForm.kt), and leave a sign-in that stopped.",
-    "android": "All three already offer the settings a new source can take before its first item where its computer supports them (add-source.js, AddSourceForm.swift, AddSourceForm.kt), and leave a sign-in that stopped."
-  }
-}
