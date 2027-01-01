@@ -574,6 +574,7 @@ targets:
     sources:
       - path: UITests/ShareJourneyTests
       - path: UITests/OmnesisDemoUITests/JourneyGateway.swift
+      - path: UITests/OmnesisDemoUITests/Retap.swift
     dependencies:
       - target: ShareSender
     settings:

@@ -116,7 +116,9 @@ final class NotesInteractionUITests: XCTestCase {
         let editor = app.textViews["notes.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         // A tap below the short fixture's text places the caret at its end.
-        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
+        retap(until: editor, has: "hasKeyboardFocus == true", or: "the note editor never took the keyboard focus") {
+            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
+        }
         editor.typeText(suffix)
         let save = app.buttons["Save changes"]
         reveal(save)

@@ -33,10 +33,12 @@ class JourneyUITestCase: XCTestCase {
 
     // MARK: - Steps
 
-    /// Taps the composer until it holds the keyboard focus that typing needs.
-    func focus(_ composer: XCUIElement) {
-        retap(until: composer, has: "hasKeyboardFocus == true", or: "the Ask composer never took the keyboard focus") {
-            tap(composer, "the Ask composer")
+    /// Taps `field` until it holds the keyboard focus that typing needs. On a
+    /// loaded simulator a tap can return before the field takes the keyboard,
+    /// and typing then fails.
+    func focus(_ field: XCUIElement, _ what: String) {
+        retap(until: field, has: "hasKeyboardFocus == true", or: "\(what) never took the keyboard focus") {
+            tap(field, what)
         }
     }
 
@@ -104,7 +106,7 @@ class JourneyUITestCase: XCTestCase {
             row.tap()
         }
         let field = app.textFields["search.field"]
-        tap(field, "the search field")
+        focus(field, "the search field")
         field.typeText(query + "\n")
     }
 

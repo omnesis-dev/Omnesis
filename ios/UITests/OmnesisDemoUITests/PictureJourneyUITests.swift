@@ -33,7 +33,9 @@ final class PictureJourneyUITests: JourneyUITestCase {
         open(provider: "far-pictures")
         // Its name does not say that it reads pictures, so the page does not list it.
         let named = app.textFields["Model id"]
-        press(named, "the field for a model's id")
+        retap(until: named, has: "hasKeyboardFocus == true", or: "the field for a model's id never took the keyboard focus") {
+            press(named, "the field for a model's id")
+        }
         named.typeText("scripted-pictures\n")
         press(useThisModel, "Use this model")
         let question = app.alerts["Send small copies of your pictures to \(stage.recipient)?"]
@@ -152,7 +154,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         try gateway.deleteAllConversations()
         try launchPaired()
         let composer = app.textFields["agentComposer"]
-        focus(composer)
+        focus(composer, "the Ask composer")
         composer.typeText(Self.question)
         send(from: composer)
         expect(Self.answer, within: 60)

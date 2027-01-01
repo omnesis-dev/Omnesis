@@ -213,7 +213,7 @@ final class DailyBriefInteractionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What's wrong?"].waitForExistence(timeout: 5), "the correction was not asked for")
         let field = app.textFields["captureTranscript"].exists ? app.textFields["captureTranscript"] : app.textViews["captureTranscript"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
-        field.tap()
+        retap(until: field, has: "hasKeyboardFocus == true", or: "the correction field never took the keyboard focus") { field.tap() }
         field.typeText("It moved to 09:00")
         app.buttons["captureDoneButton"].tap()
         XCTAssertTrue(wait { !self.app.staticTexts["What's wrong?"].exists }, "the screen stayed open")
