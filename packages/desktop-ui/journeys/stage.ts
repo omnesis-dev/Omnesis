@@ -487,6 +487,7 @@ export class Stage {
     let steady = 0;
     let turns = 0;
     let cleared = false;
+    let uncovered = false;
     while (Date.now() < deadline) {
       const { nodes, window } = await this.look();
       const node = named(name, nodes);
@@ -499,7 +500,16 @@ export class Stage {
         if (steady >= (turns > 0 || cleared ? 3 : 2)) {
           const page = around(node, nodes);
           if (cleared || !page?.bounds || centre(bounds).y < window.height - EDGE) {
-            return { node, bounds, window };
+            const place = onScreen(window, bounds);
+            const cover = uncovered ? undefined : await this.#input.uncover?.(place.x, place.y);
+            if (!cover) return { node, bounds, window };
+            this.slow.push(`${label} was under ${cover.by} for ${cover.ms} ms`);
+            // The page may have changed during the wait, so the control is found anew. What still
+            // covers it then fails the journey.
+            uncovered = true;
+            last = undefined;
+            deadline = Date.now() + WAIT_MS;
+            continue;
           }
           // Once is enough: what stays at the end of the window belongs there.
           cleared = true;

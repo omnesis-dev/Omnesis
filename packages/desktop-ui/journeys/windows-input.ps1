@@ -8,6 +8,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -109,6 +110,27 @@ public static class Desk
 
     [DllImport("user32.dll")]
     private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint item, out Area area);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Place { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Place place);
+
+    // The program whose window is at this place instead of the application's, such as the one that
+    // shows notifications. Null where the application is, or while it does not run.
+    public static string Cover(double x, double y)
+    {
+        IntPtr tray = FindWindowW("OmnesisTray", null);
+        IntPtr window = WindowFromPoint(new Place { X = (int)x, Y = (int)y });
+        if (tray == IntPtr.Zero || window == IntPtr.Zero) return null;
+        uint application, owner;
+        GetWindowThreadProcessId(tray, out application);
+        GetWindowThreadProcessId(window, out owner);
+        if (owner == application) return null;
+        try { using (Process process = Process.GetProcessById((int)owner)) return process.ProcessName; }
+        catch (ArgumentException) { return null; }
+    }
 
     // Tells the application what the taskbar tells it when its icon is used: 0x400 for a click, 0x7B for
     // one of the right button, 0x405 for one on a message of the icon.
@@ -273,6 +295,18 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           Start-Sleep -Milliseconds 40
           [Desk]::Button($action.button, $false)
           Start-Sleep -Milliseconds 60
+        }
+      }
+      'uncover' {
+        $by = [Desk]::Cover($action.x, $action.y)
+        $waited = [Diagnostics.Stopwatch]::StartNew()
+        if ($by) {
+          # A notification stays for as long as the pointer rests on it.
+          [Desk]::Move(0, 0)
+          while ([Desk]::Cover($action.x, $action.y) -and $waited.ElapsedMilliseconds -lt 15000) {
+            Start-Sleep -Milliseconds 100
+          }
+          $answer = 'ok ' + (ConvertTo-Json -Compress -InputObject @{ by = $by; ms = $waited.ElapsedMilliseconds })
         }
       }
       'scroll' {

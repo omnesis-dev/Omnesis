@@ -4,7 +4,9 @@ The same journeys drive the Linux and the Windows application the way their owne
 pointer and keyboard, on a real desktop, against a real library. They find controls by name through the
 application's automation build (`desktop/src/Omnesis.Desktop.Shared/Automation`), which only describes
 what is shown and cannot act. A control that is covered, off screen, disabled or dead fails the journey,
-and so does any warning the native toolkit logs.
+and so does any warning the native toolkit logs. On Windows a notification shows over the application's
+corner for a few seconds, unless the computer happens to be set to Do Not Disturb. A click there waits
+for it to leave, as a person would, and the run prints what was in the way.
 
     npx tsx packages/desktop-ui/journeys/run.ts --list
     npx tsx packages/desktop-ui/journeys/run.ts --target target.json --output /tmp/journeys [journey…]
