@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { makeCursorValidator } from "@omnesis/source-sdk";
-import type { SyncCursor } from "@omnesis/source-sdk";
+import type { HeardVoice, SyncCursor } from "@omnesis/source-sdk";
 import type { DiscordClient } from "./client.js";
 
 /** Shared per-account context handed to the source entry. */
@@ -38,12 +38,17 @@ export interface DiscordChannel {
   thread_metadata?: { archived: boolean; archive_timestamp?: string; locked?: boolean };
 }
 
-interface DiscordAttachment {
+export interface DiscordAttachment {
   id: string;
   filename: string;
   content_type?: string;
   size: number;
+  /** A signed address on Discord's file host. It stops working about a day after Discord gave it. */
   url: string;
+  /** Present on a voice message's recording. */
+  waveform?: string;
+  /** What a recording says, or why it has no words; put here before the day is rendered. */
+  heard?: HeardVoice;
 }
 
 interface DiscordEmbed {
@@ -63,6 +68,10 @@ export interface DiscordMessage {
   type: number;
   attachments?: DiscordAttachment[];
   embeds?: DiscordEmbed[];
+  sticker_items?: unknown[];
+  components?: unknown[];
+  poll?: unknown;
+  message_snapshots?: unknown[];
   mentions?: DiscordUser[];
   referenced_message?: DiscordMessage | null;
   /** Present on a message posted through a webhook; its author is then not a real user. */
@@ -109,6 +118,23 @@ export const RENDERED_MESSAGE_TYPES: ReadonlySet<number> = new Set([
   20, // CHAT_INPUT_COMMAND
 ]);
 
+/**
+ * Whether Discord sent a message with no body at all, which is how it answers
+ * for one the bot may not read while its Message Content intent is off.
+ */
+export function isWithheld(m: DiscordMessage): boolean {
+  return (
+    RENDERED_MESSAGE_TYPES.has(m.type) &&
+    m.content === "" &&
+    !m.attachments?.length &&
+    !m.embeds?.length &&
+    !m.sticker_items?.length &&
+    !m.components?.length &&
+    !m.message_snapshots?.length &&
+    !m.poll
+  );
+}
+
 export type ChannelKind = "text" | "announcement" | "thread" | "forum-post";
 
 /**
@@ -142,6 +168,16 @@ export interface ChannelState {
   lastHash?: string;
   /** How many documents that day was rendered into, when more than one. */
   lastParts?: number;
+  /** Whether the files of every indexed day are known. Absent on a channel indexed without them. */
+  files?: true;
+}
+
+/** Reading the files sent in channels, which follows the visits of a cycle. */
+export interface FilesPass {
+  /** Files attempted this cycle. */
+  read: number;
+  /** Channels indexed without their files, still to be gone over for them. */
+  walk?: ChannelRef[];
 }
 
 /** What one cycle has seen so far, carried in the cursor so it spans calls. */
@@ -167,6 +203,8 @@ export interface DiscordCursor extends SyncCursor {
    * written before they were kept.
    */
   cycle?: CycleCounts;
+  /** Absent between cycles, and where the host reads no files. */
+  files?: FilesPass;
 }
 
 export function isDiscordCursor(v: unknown): v is DiscordCursor {
@@ -182,6 +220,15 @@ export function isDiscordCursor(v: unknown): v is DiscordCursor {
     if (s.lastHash !== undefined && typeof s.lastHash !== "string") return false;
     if (s.lastParts !== undefined && !(Number.isInteger(s.lastParts) && s.lastParts >= 1)) {
       return false;
+    }
+    if (s.files !== undefined && s.files !== true) return false;
+  }
+  if (c.files !== undefined) {
+    const files = c.files as Partial<FilesPass> | null;
+    if (typeof files?.read !== "number") return false;
+    if (files.walk !== undefined) {
+      if (!Array.isArray(files.walk)) return false;
+      if (!files.walk.every((r) => typeof (r as ChannelRef | null)?.id === "string")) return false;
     }
   }
   if (c.queue !== undefined) {
@@ -229,6 +276,11 @@ export function dayStartAfter(id: string): string {
   const start = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate());
   const first = BigInt(snowflakeAt(start));
   return first === 0n ? "0" : (first - 1n).toString();
+}
+
+/** `after` value that admits every message from the start of a `YYYY-MM-DD` day. */
+export function dayAfter(day: string): string {
+  return dayStartAfter(snowflakeAt(Date.parse(day)));
 }
 
 export function compareSnowflakes(a: string, b: string): number {

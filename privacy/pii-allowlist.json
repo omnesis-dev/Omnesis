@@ -14203,6 +14203,7 @@
         "packages/gateway/src/data/repositories/PersonRepository.match-quality.test.ts",
         "packages/gateway/src/domain/merge/merge-judge.test.ts",
         "packages/providers/discord/src/normalizer.test.ts",
+        "packages/providers/discord/src/media.test.ts",
         "packages/providers/discord/src/source.test.ts",
         "packages/providers/granola/src/broker.test.ts",
         "packages/providers/immich/src/document-event-profile.test.ts",
@@ -14309,6 +14310,7 @@
       "paths": [
         "packages/providers/discord/src/document-event-profile.test.ts",
         "packages/providers/discord/src/normalizer.test.ts",
+        "packages/providers/discord/src/media.test.ts",
         "packages/providers/discord/src/source.test.ts",
         "packages/providers/discord/src/sync-cycle.test.ts",
         "packages/gateway/src/access/filter-sql.test.ts"

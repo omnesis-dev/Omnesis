@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { defineProvider, readConnectionState, withFilterLists } from "@omnesis/source-sdk";
+import { resolveAttachmentConfig } from "@omnesis/core";
+import {
+  ChatFileStore,
+  defineProvider,
+  readConnectionState,
+  withFilterLists,
+} from "@omnesis/source-sdk";
 import { DiscordClient } from "./client.js";
 import { discordCredentialsSpec } from "./credentials-spec.js";
 import { discordIcon } from "./icons.js";
+import { DOWNLOAD_TIMEOUT_MS, discordFileReader } from "./media.js";
 import {
   authFlow as discordAuthFlow,
   cleanupCredentials as discordCleanupCredentials,
@@ -27,9 +34,10 @@ export type { DiscordContext, DiscordCursor, ChannelRef, DiscordMessage } from "
 
 /**
  * The source's version. Revision 3 declares every message as an item and
- * continues a long day in further documents.
+ * continues a long day in further documents; revision 4 transcribes voice
+ * messages and writes a document for each file.
  */
-export const DISCORD_OUTPUT_REVISION = 3;
+export const DISCORD_OUTPUT_REVISION = 4;
 
 /**
  * The revision from which a thread or forum post's days are filed under the
@@ -96,7 +104,9 @@ const DISCORD_PARAMS: SourceParam[] = [
  * day), `sourceUrl`.
  */
 export const discordDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["conversation"],
+  // An attachment is a file's text, or a line describing a picture without any,
+  // a child of the day it was sent on.
+  documentTypes: ["conversation", "attachment"],
   personRoles: ["participant", "mentioned"],
   items: {
     noun: "message",
@@ -220,6 +230,10 @@ export default defineProvider<DiscordContext>({
       description:
         "Messages from the Discord servers your bot is in — each channel's day as one searchable conversation, threads and forum posts included",
       unitName: "conversations",
+      conversational: true,
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       icon: discordIcon,
       contract: {
         outputRevision: DISCORD_OUTPUT_REVISION,
@@ -233,10 +247,12 @@ export default defineProvider<DiscordContext>({
         "This reads every channel's history again from Discord, a hundred messages at a time.",
       defaultSyncInterval: "10m",
       params: DISCORD_PARAMS,
-      create({ sourceId, providerId, dataCutoff, sourceConfig }, ctx) {
+      create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const cfg = sourceConfig as Record<string, unknown> | undefined;
         const params = (cfg?.params ?? {}) as Record<string, unknown>;
         const selfUserId = parseIdList(params.selfUserId ?? cfg?.selfUserId)?.[0];
+        const now = host ? () => host.now().getTime() : Date.now;
+        const store = new ChatFileStore("discord", host);
         const source = new DiscordSource({
           client: ctx.client,
           providerId,
@@ -244,6 +260,23 @@ export default defineProvider<DiscordContext>({
           dataCutoff,
           guildIds: parseIdList(params.guilds ?? cfg?.guilds),
           selfUserId,
+          now,
+          media: {
+            store,
+            reader: discordFileReader({
+              store,
+              sourceId,
+              attachmentConfig: resolveAttachmentConfig(sourceConfig, {
+                defaultEnabled: true,
+                includeVideoTypes: host?.includeVideoTypes,
+              }),
+              ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
+              ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+              ...(host?.pictures ? { pictures: host.pictures } : {}),
+              now,
+              downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS,
+            }),
+          },
         });
         return Promise.resolve(
           withFilterLists(

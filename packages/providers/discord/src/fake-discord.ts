@@ -7,7 +7,13 @@
  */
 
 import { snowflakeAt } from "./types.js";
-import type { DiscordChannel, DiscordGuild, DiscordMessage, DiscordUser } from "./types.js";
+import type {
+  DiscordAttachment,
+  DiscordChannel,
+  DiscordGuild,
+  DiscordMessage,
+  DiscordUser,
+} from "./types.js";
 
 export const BOT: DiscordUser = {
   id: "900000000000000001",
@@ -85,6 +91,14 @@ export class FakeDiscord {
     body?: unknown;
     headers?: Record<string, string>;
   }> = [];
+  /** What the file host serves, by path. */
+  readonly files = new Map<string, Uint8Array>();
+  /** Signs the file addresses Discord hands out; an address signed otherwise has expired. */
+  signature = "a1";
+  /** Downloads asked of the file host. */
+  readonly downloads: Array<{ path: string; headers: Record<string, string> }> = [];
+  /** Answers of the file host instead of the file, consumed first-in first-out. */
+  readonly downloadStatuses: number[] = [];
   readonly requests: Array<{ path: string; headers: Record<string, string> }> = [];
 
   addGuild(id: string, name: string): FakeGuild {
@@ -132,6 +146,44 @@ export class FakeDiscord {
     return message;
   }
 
+  /** An attachment the file host serves `content` for. */
+  attach(filename: string, content: string, extra: Partial<DiscordAttachment> = {}) {
+    seq += 1;
+    const id = String(500_000_000_000_000_000n + BigInt(seq));
+    const path = `/attachments/1/${id}/${filename}`;
+    const data = new TextEncoder().encode(content);
+    this.files.set(path, data);
+    return {
+      id,
+      filename,
+      size: data.byteLength,
+      content_type: "image/png",
+      url: `https://cdn.discordapp.com${path}?hm=unsigned`,
+      ...extra,
+    };
+  }
+
+  /** A message as a listing gives it: its file addresses signed now. */
+  private listed(message: DiscordMessage): DiscordMessage {
+    if (!message.attachments) return message;
+    return {
+      ...message,
+      attachments: message.attachments.map((a) => ({
+        ...a,
+        url: a.url.replace(/hm=.*$/, `hm=${this.signature}`),
+      })),
+    };
+  }
+
+  private serveFile(url: URL, headers: Record<string, string>): Promise<Response> {
+    this.downloads.push({ path: url.pathname, headers });
+    const status = this.downloadStatuses.shift();
+    if (status !== undefined) return reply(status, { message: "scripted" });
+    const data = this.files.get(url.pathname);
+    if (!data || url.searchParams.get("hm") !== this.signature) return reply(404, {});
+    return Promise.resolve(new Response(data.slice()));
+  }
+
   readonly fetch: typeof fetch = (input, init) => {
     const url = new URL(String(input));
     const path = url.pathname.replace(/^\/api\/v\d+/, "") + url.search;
@@ -141,6 +193,7 @@ export class FakeDiscord {
         v,
       ]),
     );
+    if (url.hostname === "cdn.discordapp.com") return this.serveFile(url, headers);
     this.requests.push({ path, headers });
 
     const scriptedIdx = this.scripted.findIndex((s) => path.startsWith(s.match));
@@ -189,7 +242,10 @@ export class FakeDiscord {
         .filter((r) => safeBigInt(r.id) > after)
         .slice(0, limit);
       // Discord answers newest first; the client sorts.
-      return reply(200, [...rows].reverse());
+      return reply(
+        200,
+        [...rows].reverse().map((row) => this.listed(row)),
+      );
     }
     return reply(404, { message: `no route for ${path}` });
   };

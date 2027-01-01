@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
 import { isWellFormedMessage } from "./types.js";
+import type { ChatFileDownload } from "@omnesis/source-sdk";
 import type { DiscordChannel, DiscordGuild, DiscordMessage, DiscordUser } from "./types.js";
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";
@@ -12,6 +14,9 @@ const USER_AGENT = "DiscordBot (https://omnesis.dev, 1.0)";
 
 /** Total rate-limit wait slept through inline per request before the tick is deferred. */
 const MAX_INLINE_RETRY_MS = 10_000;
+
+/** The hosts Discord serves the files sent in channels from. */
+const FILE_HOSTS: ReadonlySet<string> = new Set(["cdn.discordapp.com", "media.discordapp.net"]);
 
 const TRANSIENT_RETRIES = 2;
 const TRANSIENT_BACKOFF_MS = [1_000, 3_000];
@@ -191,6 +196,43 @@ export class DiscordClient {
     return { kind: "ok", rows, full, after: rows[rows.length - 1]?.id };
   }
 
+  /**
+   * One file sent in a channel, at the signed address Discord gave for it. The
+   * address is the credential: the bot's token is never sent to the file host,
+   * and no other host is contacted. A failure concerns this file alone and is
+   * returned; only a cancelled sync throws.
+   */
+  async downloadFile(
+    fileUrl: string,
+    limits: { maxBytes: number; timeoutMs: number },
+    signal?: AbortSignal,
+  ): Promise<ChatFileDownload> {
+    if (!isDiscordFile(fileUrl)) return { kind: "failed", error: "not a Discord file address" };
+    const deadline = AbortSignal.timeout(limits.timeoutMs);
+    try {
+      const res = await this.fetchImpl(fileUrl, {
+        method: "GET",
+        redirect: "error",
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        headers: { "User-Agent": USER_AGENT },
+      });
+      if (res.ok) {
+        const data = await readBoundedResponseBytes(res, limits.maxBytes);
+        return data ? { kind: "data", data } : { kind: "too-large" };
+      }
+      if (res.status === 429) return { kind: "slow-down", retryAfterMs: await retryAfterMsOf(res) };
+      await res.body?.cancel().catch(() => undefined);
+      return res.status === 404 || res.status === 410
+        ? { kind: "gone" }
+        : { kind: "failed", error: `HTTP ${res.status}` };
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return deadline.aborted
+        ? { kind: "timed-out" }
+        : { kind: "failed", error: "download failed" };
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Plumbing
   // -------------------------------------------------------------------------
@@ -274,6 +316,11 @@ export class DiscordClient {
       `Discord request to ${redactPath(path)} failed (HTTP ${res.status}): ${await safeText(res)}`,
     );
   }
+}
+
+function isDiscordFile(address: string): boolean {
+  const url = URL.canParse(address) ? new URL(address) : undefined;
+  return url?.protocol === "https:" && url.port === "" && FILE_HOSTS.has(url.hostname);
 }
 
 /** Discord's 429 body carries `retry_after` in seconds; the header is the fallback. */

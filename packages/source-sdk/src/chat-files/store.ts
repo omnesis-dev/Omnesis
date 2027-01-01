@@ -4,14 +4,14 @@
 /**
  * What became of each file sent in a chat, kept per chat-day.
  *
- * Beeper is read afresh whenever a chat changes, and a day is rendered whole
- * each time, so without this every new message would download and read the
- * day's files again. A record holds a voice note's transcript or a file's
+ * A chat is read afresh whenever it changes, and a day is rendered whole each
+ * time, so without this every new message would download and read the day's
+ * files again. A record holds a voice note's transcript or a file's
  * text, or when to try it again, and which attachment documents the day has.
  *
  * One file per chat-day in the account's own directory, encrypted with the
  * install's root key when it has one. Losing it costs downloads: the same
- * files are read again into the same ids, except any Beeper no longer has.
+ * files are read again into the same ids, except any the chat service no longer has.
  */
 
 import { createHash } from "node:crypto";
@@ -24,14 +24,12 @@ import {
   readSecretJsonFile,
   writeSecretTextFile,
 } from "@omnesis/core";
-import type { ExtractionResult } from "@omnesis/core";
-
-const log = createLogger("source:beeper").child("media");
+import type { ExtractionResult, Logger } from "@omnesis/core";
 
 const MEDIA_DIR = "media";
 
 /** Voice notes and other files are paced apart, so photos never hold back a transcript. */
-export type MediaLane = "voice" | "file";
+export type ChatFileLane = "voice" | "file";
 
 /**
  * - `pending`     — not read yet, or waiting for its next attempt.
@@ -39,7 +37,7 @@ export type MediaLane = "voice" | "file";
  * - `empty`       — read, and it held no speech or no text.
  * - `unavailable` — it will not be tried again until a resync; `error` says why.
  */
-export type MediaState = "pending" | "done" | "empty" | "unavailable";
+export type ChatFileState = "pending" | "done" | "empty" | "unavailable";
 
 const recordSchema = z.object({
   lane: z.enum(["voice", "file"]),
@@ -59,7 +57,7 @@ const recordSchema = z.object({
   transcript: z.string().optional(),
   extraction: z.custom<ExtractionResult>((v) => typeof v === "object" && v !== null).optional(),
 });
-export type MediaRecord = z.infer<typeof recordSchema>;
+export type ChatFileRecord = z.infer<typeof recordSchema>;
 
 const daySchema = z.object({
   v: z.literal(1),
@@ -74,17 +72,17 @@ const daySchema = z.object({
    */
   retired: z.array(z.string()),
 });
-export type MediaDay = z.infer<typeof daySchema>;
+export type ChatFileDay = z.infer<typeof daySchema>;
 
 /** What is kept in memory of every day, to find the next file due and to count. */
 interface DaySummary {
   chatId: string;
   day: string;
-  pending: Array<{ lane: MediaLane; nextAttempt: number; error?: string }>;
+  pending: Array<{ lane: ChatFileLane; nextAttempt: number; error?: string }>;
   voiceErrors: string[];
 }
 
-export interface MediaCounts {
+export interface ChatFileCounts {
   voicePending: number;
   /** Pending voice notes whose last attempt ended in each error. */
   pendingErrors: ReadonlyMap<string, number>;
@@ -93,14 +91,24 @@ export interface MediaCounts {
   filesPending: number;
 }
 
-export class MediaStore {
+export class ChatFileStore {
   private readonly summaries = new Map<string, DaySummary>();
   /** Every day, when nothing is written to disk. */
   private readonly memory = new Map<string, string>();
   private opening: Promise<void> | undefined;
 
-  /** Without `disk` the records live as long as the instance. */
-  constructor(private readonly disk?: { stateDir: string; configDir: string }) {}
+  private readonly log: Logger;
+
+  /**
+   * `source` names the source in log lines. Without `disk` the records live as
+   * long as the instance.
+   */
+  constructor(
+    source: string,
+    private readonly disk?: { stateDir: string; configDir: string },
+  ) {
+    this.log = createLogger(`source:${source}`).child("media");
+  }
 
   /** Read what earlier runs left. Repeated calls share one read. */
   open(): Promise<void> {
@@ -111,12 +119,12 @@ export class MediaStore {
     return this.opening;
   }
 
-  async read(chatId: string, day: string): Promise<MediaDay> {
+  async read(chatId: string, day: string): Promise<ChatFileDay> {
     const found = await this.readFile(fileName(chatId, day));
     return found ?? { v: 1, chatId, day, items: {}, published: {}, retired: [] };
   }
 
-  async write(record: MediaDay): Promise<void> {
+  async write(record: ChatFileDay): Promise<void> {
     const name = fileName(record.chatId, record.day);
     if (
       Object.keys(record.items).length === 0 &&
@@ -168,7 +176,7 @@ export class MediaStore {
     return { chatId: first.chatId, days };
   }
 
-  counts(): MediaCounts {
+  counts(): ChatFileCounts {
     const pendingErrors = new Map<string, number>();
     const voiceErrors = new Map<string, number>();
     let voicePending = 0;
@@ -187,7 +195,7 @@ export class MediaStore {
 
   /**
    * Have every file read again, as a resync asks. What was read before stays
-   * until it is replaced, so a file Beeper can no longer fetch keeps its text.
+   * until it is replaced, so a file that can no longer be fetched keeps its text.
    */
   async readAgain(): Promise<void> {
     await this.open();
@@ -220,7 +228,7 @@ export class MediaStore {
     }
   }
 
-  private async readFile(name: string): Promise<MediaDay | undefined> {
+  private async readFile(name: string): Promise<ChatFileDay | undefined> {
     try {
       const raw = this.disk
         ? await readSecretJsonFile<unknown>(join(this.disk.stateDir, MEDIA_DIR, name), {
@@ -230,7 +238,9 @@ export class MediaStore {
       if (raw === null) return undefined;
       const parsed = daySchema.safeParse(raw);
       if (parsed.success) return parsed.data;
-      log.warn("A record of a chat-day's files is not readable by this build; reading them again");
+      this.log.warn(
+        "A record of a chat-day's files is not readable by this build; reading them again",
+      );
     } catch (err) {
       // A file that cannot be read now is not a damaged one: taking it for
       // absent would have the next write erase what it holds.
@@ -239,7 +249,7 @@ export class MediaStore {
         typeof (err as NodeJS.ErrnoException).code === "string";
       if (unavailable) throw err;
       // The parser's message can quote the record, so it is not logged.
-      log.warn("A record of a chat-day's files is damaged; reading them again");
+      this.log.warn("A record of a chat-day's files is damaged; reading them again");
     }
     return undefined;
   }
@@ -249,7 +259,7 @@ function fileName(chatId: string, day: string): string {
   return `${createHash("sha256").update(`${chatId}\n${day}`).digest("hex").slice(0, 40)}.json`;
 }
 
-function summarize(record: MediaDay): DaySummary {
+function summarize(record: ChatFileDay): DaySummary {
   const items = Object.values(record.items);
   return {
     chatId: record.chatId,

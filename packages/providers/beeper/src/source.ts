@@ -64,9 +64,9 @@
 
 import { setTimeout as pause } from "node:timers/promises";
 import { createLogger } from "@omnesis/core";
-import { applyDataCutoff, syncPage } from "@omnesis/source-sdk";
+import { applyDataCutoff, chatFileBudget, syncPage } from "@omnesis/source-sdk";
 import { SyncError, continuationExternalIds } from "@omnesis/types";
-import { mediaBudget, messagesByDay } from "./media.js";
+import { beeperDayFiles, messagesByDay, withHeardVoices } from "./media.js";
 import { emptiedDays, normalizeChat } from "./normalizer.js";
 import {
   DAY_MS,
@@ -78,11 +78,15 @@ import {
   utcDay,
   utcDayStart,
 } from "./types.js";
-import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
+import type {
+  ChatFileBudget,
+  ChatFileReader,
+  ChatFileStore,
+  SyncOptions,
+  SyncResult,
+} from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { BeeperClient } from "./client.js";
-import type { BeeperMedia, MediaBudget } from "./media.js";
-import type { MediaStore } from "./media-store.js";
 import type { BeeperCursor, BeeperPass, BeeperWalk } from "./state.js";
 import type { BeeperAccount, BeeperChat, BeeperMessage, BeeperTuning } from "./types.js";
 
@@ -101,7 +105,7 @@ export interface BeeperSourceOptions {
   now?: () => number;
   tuning?: Partial<BeeperTuning>;
   /** Reads the files sent in chats; without it a message shows their kind and name alone. */
-  media?: { reader: BeeperMedia; store: MediaStore };
+  media?: { reader: ChatFileReader; store: ChatFileStore };
 }
 
 /** A chat's messages from some day on, as one read found them. */
@@ -292,7 +296,7 @@ export class BeeperSource {
     let docs: DocumentInput[] = [];
     let deleted: string[] = [];
     if (target) {
-      const budget = mediaBudget(this.tuning.filesPerCall, opts?.run?.deadline);
+      const budget = chatFileBudget(this.tuning.filesPerCall, opts?.run?.deadline);
       try {
         ({ docs, deleted } = await this.readFiles(cur, target, budget, signal));
       } catch (err) {
@@ -328,7 +332,7 @@ export class BeeperSource {
   private async readFiles(
     cur: BeeperCursor,
     target: { chatId: string; days: string[] },
-    budget: MediaBudget,
+    budget: ChatFileBudget,
     signal: AbortSignal | undefined,
   ): Promise<{ docs: DocumentInput[]; deleted: string[] }> {
     const { chatId, days } = target;
@@ -356,7 +360,7 @@ export class BeeperSource {
     const byDay = messagesByDay(read.messages, fromDay);
     for (const day of days) {
       await this.opts.media!.reader.settle(
-        { chat: read.chat, day, messages: byDay.get(day) ?? [] },
+        beeperDayFiles(this.opts.client, read.chat, day, byDay.get(day) ?? []),
         whole,
         budget,
       );
@@ -375,7 +379,7 @@ export class BeeperSource {
    */
   private async render(
     read: ChatRead,
-    budget: MediaBudget,
+    budget: ChatFileBudget,
     signal: AbortSignal | undefined,
     only?: ReadonlySet<string>,
   ): Promise<{ docs: DocumentInput[]; retired: string[] }> {
@@ -386,13 +390,16 @@ export class BeeperSource {
       .filter(([day]) => media?.active && day >= cutoffDay && (!only || only.has(day)))
       // Newest first, as the days most likely to be looked for.
       .sort(([a], [b]) => (a < b ? 1 : -1))
-      .map(([day, messages]) => ({ chat, day, messages }));
+      .map(([day, messages]) => ({
+        day,
+        messages,
+        files: beeperDayFiles(this.opts.client, chat, day, messages),
+      }));
 
     const spoken = new Map<string, BeeperMessage>();
     for (const day of files) {
-      for (const message of await media!.transcribe(day, budget, signal)) {
-        spoken.set(message.id, message);
-      }
+      const heard = await media!.transcribe(day.files, budget, signal);
+      for (const message of withHeardVoices(day.messages, heard)) spoken.set(message.id, message);
     }
     const docs = normalizeChat(
       chat,
@@ -412,10 +419,10 @@ export class BeeperSource {
     for (const day of files) {
       const parent = parents.get(chatDayExternalId(chat.id, day.day));
       if (!parent) {
-        await media!.forget(day);
+        await media!.forget(day.files);
         continue;
       }
-      const attached = await media!.attachments(day, parent, budget, signal);
+      const attached = await media!.attachments(day.files, parent, budget, signal);
       docs.push(...attached.documents);
       retired.push(...attached.retired);
     }
@@ -613,7 +620,7 @@ export class BeeperSource {
     const whole = watermark === undefined;
     const indexedTo = whole ? undefined : utcDay(watermark);
     const relisting = walk.files === true && !cur.accounts?.[walk.account]?.files;
-    const budget = mediaBudget(whole || relisting ? 0 : this.tuning.filesPerCall);
+    const budget = chatFileBudget(whole || relisting ? 0 : this.tuning.filesPerCall);
 
     for (const ref of batch) {
       const read = await this.readChat(ref.chatId, fromDay, signal);

@@ -2,12 +2,11 @@
 // Copyright (c) 2026 John Randall
 
 import { resolveAttachmentConfig } from "@omnesis/core";
-import { config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
+import { ChatFileStore, config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
 import { BeeperClient } from "./client.js";
 import { grantState, readGrant, StoredTokens } from "./credentials.js";
 import { beeperIcon, networkIcon } from "./icons.js";
-import { MediaStore } from "./media-store.js";
-import { BeeperMedia } from "./media.js";
+import { beeperFileReader } from "./media.js";
 import { authenticate, cleanupCredentials, discoverAccounts } from "./provider.js";
 import { BeeperSource } from "./source.js";
 import { beeperStateSpec, decodeBeeperCursor } from "./state.js";
@@ -254,7 +253,7 @@ export default defineProvider<BeeperContext>({
         const host = options.host;
         // The host's clock, where it lends one, measures the history window.
         const now = host ? () => host.now().getTime() : Date.now;
-        const store = new MediaStore(host);
+        const store = new ChatFileStore("beeper", host);
         const source = new BeeperSource({
           client: ctx.client,
           account: ctx.beeperAccount,
@@ -266,8 +265,7 @@ export default defineProvider<BeeperContext>({
           now,
           media: {
             store,
-            reader: new BeeperMedia({
-              client: ctx.client,
+            reader: beeperFileReader({
               store,
               sourceId: options.sourceId,
               attachmentConfig: resolveAttachmentConfig(options.sourceConfig, {

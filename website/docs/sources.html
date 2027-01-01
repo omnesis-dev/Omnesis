@@ -478,7 +478,8 @@
                 </td>
                 <td>
                   Each channel's day as one conversation document, across the servers a bot of yours
-                  belongs to, threads and forum posts included; posters feed the people graph. See
+                  belongs to, threads and forum posts included, with the text of the pictures and
+                  files sent and the words of voice messages; posters feed the people graph. See
                   <a href="#discord">Discord</a>.
                 </td>
               </tr>
@@ -646,8 +647,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <li>
             <strong>History and freshness.</strong> The first sync walks each channel from the
             beginning, or from the data cutoff when one is set. Later syncs re-read each channel's
-            last indexed day, so an edit or a deletion there lands; an older day is never re-read,
-            and a channel that disappears keeps its documents.
+            last indexed day, so an edit or a deletion there lands; an older day is re-read only
+            while a file sent on it waits to be read, and a channel that disappears keeps its
+            documents.
+          </li>
+          <li>
+            <strong>Voice messages, pictures and files.</strong> A voice message, or any other
+            recording, becomes words in its channel's day through your transcription model. The text
+            of a document, and the text in a picture, becomes an attachment document linked to the
+            day it was sent on. Messages come first and files follow, newest first, up to 200 files
+            a sync, so a long history fills in over several syncs. A file that does not download is
+            tried again at growing intervals for about a week, then left until a resync. Only
+            Discord's own file host is contacted, never another address found in a message.
+            <code>extractAttachments: false</code> on the source leaves documents and pictures
+            unread; recordings are still transcribed.
           </li>
           <li>
             <strong>Limits.</strong> An app visible to fewer than 10,000 users may turn the Message
@@ -2819,8 +2832,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Beeper and
-          Local Files can save a small preview of each photo, video and PDF they hold: the photo
+          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Beeper
+          and Local Files can save a small preview of each photo, video and PDF they hold: the photo
           itself, the first frame of a video, the first page of a PDF. It is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
