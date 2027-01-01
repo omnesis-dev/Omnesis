@@ -456,10 +456,10 @@ function declareChecks(setup: PairingSetup): void {
     async (kind) => {
       const usable = (await plan(kind)).addresses.filter((a) => a.usable);
       for (const { gatewayUrl, summary } of usable) {
-        const { publiclyTrusted } = (await internet.meet(gatewayUrl))!;
+        const { publiclyTrusted, named } = (await internet.meet(gatewayUrl))!;
         expect(summary, gatewayUrl).not.toContain("renews its certificate");
         expect(summary.includes("The browser may warn"), gatewayUrl).toBe(
-          kind === "portal" && !publiclyTrusted,
+          kind === "portal" && !(publiclyTrusted && named),
         );
       }
     },

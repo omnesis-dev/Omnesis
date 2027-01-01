@@ -153,7 +153,7 @@ const PAIRED_BY_COMMAND: ReadonlySet<DeviceKind> = new Set([
  */
 const VERIFIES_AS_BROWSER: ReadonlySet<DeviceKind> = new Set(["portal", "browser"]);
 
-/** What an owner meets who opens the portal where no public authority vouches for the gateway. */
+/** What an owner meets who opens the portal where a browser does not accept the gateway's certificate. */
 const PORTAL_WARNING = "The browser may warn about the gateway's certificate there.";
 
 /**
