@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { modelResult } from "@omnesis/agent/src/cited-reply.js";
 import { LexicalIndex } from "@omnesis/gateway/src/search/lexical-index.js";
@@ -40,7 +40,7 @@ const evaluation = {
 const read = (id) => ({ id, body: rows.find((r) => r.id === id).content });
 
 function capture(survey = false) {
-  const root = mkdtempSync(join(tmpdir(), "opening-replay-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "opening-replay-")));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const write = (name, value) =>
     writeFileSync(join(root, name + ".json"), JSON.stringify(value), { mode: 0o600 });
@@ -83,8 +83,19 @@ function capture(survey = false) {
   };
   const hash = digest([manifest, body]);
   write(key.id + ".result", { ...body, hash });
-  return { write, load: () => readOpenings(root, pool), manifest, body, hash };
+  return { root, write, load: (dir = root) => readOpenings(dir, pool), manifest, body, hash };
 }
+
+it("refuses a capture reached through a symlinked parent, as the temp directory is on macOS", () => {
+  const { root, load } = capture();
+  const links = realpathSync(mkdtempSync(join(tmpdir(), "opening-link-")));
+  onTestFinished(() => rmSync(links, { recursive: true, force: true }));
+  symlinkSync(dirname(root), join(links, "tmp"));
+  expect(() => load(join(links, "tmp", basename(root)))).toThrow(
+    "Expected private scratch outside the checkout",
+  );
+  expect(load().openings).toHaveLength(1);
+});
 
 it("binds the delivered opening to the exact development journal and ignores later searches", () => {
   const { write, load, manifest, body, hash } = capture();
