@@ -111,6 +111,7 @@ internal sealed class HostCalls(DesktopApplication application, MainWindow windo
         OpenAtLogin = Registration.OpensAtLogin(),
         BackgroundAtLogin = Registration.BackgroundStartsAtLogin(),
         Portable = Power.HasBattery(),
+        OnBattery = Power.OnBattery(),
         Sleeps = Power.SleepsPluggedIn(),
         Notifications = notifications.Allowed(),
     });

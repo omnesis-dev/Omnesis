@@ -164,6 +164,22 @@ export class GeneralPanel extends Panel {
   #awake(): Condition {
     const { readiness, words } = this.#app;
     if (readiness.portable === true) {
+      if (readiness.onBattery === true) {
+        const plugIn = `Plug in ${words.thisComputer} and keep the lid open`;
+        return {
+          status: { kind: "attention", label: "On battery" },
+          text:
+            readiness.sleep === "awake"
+              ? `${plugIn} so your phone and assistants can reach your library.`
+              : `${plugIn}. In Power settings, prevent automatic sleep while plugged in.`,
+        };
+      }
+      if (readiness.sleep === "awake") {
+        return {
+          status: { kind: "ready", label: "Ready" },
+          text: "Sleep is off while plugged in. Keep the lid open.",
+        };
+      }
       return {
         status: { kind: "paused", label: "Can sleep" },
         text: `Your library pauses while the lid is closed or ${words.thisComputer} sleeps.`,

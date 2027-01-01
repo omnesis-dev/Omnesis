@@ -214,6 +214,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.#computer?.portable;
   }
 
+  /** Whether it draws from its battery right now. Undefined until the system says. */
+  get onBattery(): boolean | undefined {
+    return this.#computer?.onBattery;
+  }
+
   /** Whether the application opens when its owner signs in. Undefined until the system says. */
   get opensAtLogin(): boolean | undefined {
     return this.#computer?.openAtLogin;

@@ -237,6 +237,11 @@ describe("whether this computer is ready", () => {
       .filter(({ kind }) => kind === "icon")
       .map(({ props }) => (props.icon as Icon).monogram);
     expect(numbers).toEqual(["1", "2", "3", "4"]);
+    ui.results.set("readComputer", { sleeps: true, portable: true, onBattery: false });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    const first = ui.all().find(({ kind }) => kind === "icon");
+    expect(first?.props.description).toBe("Step 1, done");
   });
 
   it("leaves sleep, space and remote access to the computer that keeps the library", async () => {

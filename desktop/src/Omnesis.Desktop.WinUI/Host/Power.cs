@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 using System.Runtime.InteropServices;
+using Omnesis.Desktop.Shared.Host;
 
 namespace Omnesis.Desktop.WinUI.Host;
 
@@ -13,6 +14,9 @@ internal static partial class Power
     private static readonly Guid SleepAfter = new("29F6C1DB-86DA-48C5-9FDB-F2B67B1F44DA");
 
     public static bool HasBattery() => GetSystemPowerStatus(out Supply supply) && (supply.Battery & NoBattery) == 0;
+
+    /// <returns>Null when Windows does not say.</returns>
+    public static bool? OnBattery() => GetSystemPowerStatus(out Supply supply) ? BatteryPower.InUse(supply.Line) : null;
 
     /// <summary>Whether the computer goes to sleep by itself while it is plugged in.</summary>
     /// <returns>Null when Windows does not say.</returns>

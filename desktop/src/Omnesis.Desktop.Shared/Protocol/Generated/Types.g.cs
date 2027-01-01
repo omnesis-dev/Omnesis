@@ -804,6 +804,8 @@ public sealed record ComputerState
     public bool? BackgroundAtLogin { get; init; }
     /// <summary>Runs from a battery, so closing it is expected.</summary>
     public bool? Portable { get; init; }
+    /// <summary>Draws from its battery right now. Absent when the system does not say.</summary>
+    public bool? OnBattery { get; init; }
     /// <summary>Goes to sleep by itself while plugged in. Absent when the system does not say.</summary>
     public bool? Sleeps { get; init; }
     /// <summary>Whether the system shows this application's notifications. Absent when it does not say.</summary>

@@ -45,6 +45,10 @@ export const computerState = shape("ComputerState", {
     "Whether the system lets what runs in the background start when the owner signs in. Absent when it does not say or always does.",
   ),
   portable: optional(boolean, "Runs from a battery, so closing it is expected."),
+  onBattery: optional(
+    boolean,
+    "Draws from its battery right now. Absent when the system does not say.",
+  ),
   sleeps: optional(
     boolean,
     "Goes to sleep by itself while plugged in. Absent when the system does not say.",
