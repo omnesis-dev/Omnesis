@@ -29,6 +29,23 @@ function event(o: Partial<OrientationCandidate> = {}): OrientationCandidate {
   };
 }
 describe("owner highlights", () => {
+  it("skips date parsing and earlier evidence when there is no current candidate", () => {
+    const unused = (): never => {
+      throw new Error("Empty brief should have no work");
+    };
+    const window = {
+      ...view(),
+      get query(): string {
+        return unused();
+      },
+    };
+    expect(renderOrientationBriefs([], window, unused)).toEqual({
+      briefs: { today: [], week: [] },
+      text: "",
+      proposals: [],
+    });
+  });
+
   it("only verifies older evidence when a current activity has room to use it", () => {
     let reads = 0;
     const older = () => {

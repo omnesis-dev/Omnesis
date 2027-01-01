@@ -20,8 +20,10 @@ import type { AnalyticsDb } from "../../analytics-db.js";
 import type { AnalyticsTemporalProjectionRow } from "../../analytics/temporal-projection-store.js";
 import type { OrientationScheduleEntry, OwnerOrientationRequest } from "./orientation-types.js";
 
-// Leave the rest of the turn context deadline to the SQLite reader.
-const ANALYTICS_MS = 50;
+// Keep a single week lookup short. A specific day or the next page of
+// a full schedule can use up to half the shared 200 ms context window.
+const WEEK_MS = 50;
+const SCHEDULE_MS = 100;
 export const MAX_SCHEDULE_ENTRIES = 24;
 const MAX_SCHEDULE_BYTES = 12 * 1024;
 type ScheduleReader = Pick<AnalyticsDb, "queryTemporalProjections">;
@@ -210,13 +212,20 @@ export async function readAnalyticsSchedule(
 ): Promise<OrientationScheduleEntry[]> {
   if (!analyticsDb || signal.aborted || draining.has(analyticsDb)) return [];
   const w = orientationWindow(request);
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(ANALYTICS_MS)]);
+  const requested = bookingDay(w);
+  const extra = requested?.extra;
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(SCHEDULE_MS)]);
   const read = async (
     fromMs: number,
     toMs: number,
     start?: number,
     previous: AnalyticsTemporalProjectionRow[] = [],
+    limit = MAX_SCHEDULE_ENTRIES,
   ) => {
+    const stop =
+      extra || previous.length
+        ? deadline
+        : AbortSignal.any([deadline, AbortSignal.timeout(WEEK_MS)]);
     if (stop.aborted || draining.has(analyticsDb)) return [];
     let pending: Promise<AnalyticsTemporalProjectionRow[]> | undefined;
     try {
@@ -227,11 +236,11 @@ export async function readAnalyticsSchedule(
         excludedSources: request.excludedSources,
         modalities: ["scheduled"],
         kinds: ["appointment", "event"],
-        limit: MAX_SCHEDULE_ENTRIES,
+        limit,
         ...(start === undefined ? {} : { after: after(start, previous) }),
       });
       const rows = await raceAbort(pending, stop);
-      return rows.slice(0, MAX_SCHEDULE_ENTRIES);
+      return rows.slice(0, limit);
     } catch {
       // An unavailable or slow analytics store must not suppress the other views.
       if (pending && stop.aborted) {
@@ -245,18 +254,27 @@ export async function readAnalyticsSchedule(
   // For a named session outside this week use one of the three
   // reads on its local day. Keep a second page available when ordinary
   // events at the start of the day occupy the entire first page.
-  const requested = bookingDay(w);
-  const extra = requested?.extra;
-  const named = extra ? await read(extra.fromMs, extra.toExclusiveMs, extra.firstStart) : [];
+  // When day-only and timed entries share a lower bound, both pages
+  // are consecutive in the same order. Fetch them in one snapshot. A
+  // padded first page still needs a separate seek to local midnight.
+  const together = extra && extra.firstStart === extra.fromMs;
+  const named = extra
+    ? await read(
+        extra.fromMs,
+        extra.toExclusiveMs,
+        extra.firstStart,
+        [],
+        together ? 2 * MAX_SCHEDULE_ENTRIES : MAX_SCHEDULE_ENTRIES,
+      )
+    : [];
+  const busyDay = extra && named.length >= MAX_SCHEDULE_ENTRIES;
   const rest =
-    extra && named.length === MAX_SCHEDULE_ENTRIES
-      ? await read(extra.fromMs, extra.toExclusiveMs, extra.fromMs, named)
-      : [];
+    busyDay && !together ? await read(extra.fromMs, extra.toExclusiveMs, extra.fromMs, named) : [];
   const week = await read(w.weekStart, w.weekEnd);
   // An all-day start uses the UTC key for the date, while a timed event
   // uses its absolute instant. Include the earlier of the two boundaries.
   const remaining =
-    (extra && named.length === MAX_SCHEDULE_ENTRIES) || week.length < MAX_SCHEDULE_ENTRIES
+    busyDay || week.length < MAX_SCHEDULE_ENTRIES
       ? []
       : await read(
           w.todayStart,

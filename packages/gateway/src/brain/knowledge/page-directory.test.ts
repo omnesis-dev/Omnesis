@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareTurnContext } from "../../agent/turn-context.js";
+import { PreemptBuffer } from "../../scheduler/preempt.js";
 import { directReadPort } from "../../scheduler/read-port.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { KNOWLEDGE_CONTEXT_READS, readPageNote } from "./context-reads.js";
@@ -421,7 +422,7 @@ it("keeps owner routes short, once per subject and readable after withdrawal", (
   db.exec(
     "UPDATE knowledge_nodes SET fields_json=json_set(fields_json,'$.withdrawn',1) WHERE id='retired'",
   );
-  const routes = () => ownerRouteLookup(db, () => {}).otherPages(new Set(["wiki:linked"]));
+  const routes = () => ownerRouteLookup(db, () => {}).otherPages(new Set(["wiki:linked"])).text;
   expect(listed(routes())).toEqual([{ title: "Open questions", ref: "wiki:kept" }]);
   for (let i = 0; i < 40; i++) page("older" + i, "Another subject with a long name " + i, 5);
   expect(routes().length).toBeLessThanOrEqual(1800);
@@ -429,6 +430,54 @@ it("keeps owner routes short, once per subject and readable after withdrawal", (
   db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='evidence'");
   expect(routes()).toBe("");
 });
+
+it.each(["rollover", "handle title"] as const)(
+  "keeps only the directory links actually displayed across %s",
+  async (change) => {
+    const full = change === "rollover";
+    const now = Date.parse("2026-07-09T16:00:00Z");
+    let version = 1;
+    for (let i = 0; i < (full ? 32 : 1); i++) page("p" + i, full ? "P" + i : "wiki:late", 100 + i);
+    const prepare = () =>
+      prepareTurnContext(
+        {
+          ownerClock: () => now,
+          ownerOrientation: {
+            dataVersion: () => version,
+            settings: () => ({ rootMaxChars: 8000, excludedSources: [] }),
+            read: async (request) =>
+              KNOWLEDGE_CONTEXT_READS.knowledgeOwnerOrientation(
+                db,
+                request,
+                new PreemptBuffer().share(),
+              ),
+          },
+        },
+        { kind: "operator" },
+        "What do we know?",
+        () => true,
+        "UTC",
+      )!(new AbortController().signal);
+
+    const before = await prepare();
+    const text = before.systemPromptSection;
+    expect(text).toContain("wiki:p0");
+    expect(text).not.toContain("New title");
+    page("late", "New title", 150);
+    version++;
+    const fresh = (await prepare()).systemPromptSection;
+    expect(fresh).toContain("New title");
+    if (full) expect(fresh).not.toContain("wiki:p0");
+    await before.refresh!();
+    expect(before.systemPromptSection).toBe(text);
+    db.exec(
+      "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','historical') WHERE id='p0'",
+    );
+    version++;
+    await before.refresh!();
+    expect(before.systemPromptSection).not.toContain("wiki:p0");
+  },
+);
 
 it("keeps the owner directory usable through archive edits and malformed legacy rows", () => {
   page("active", "Telescope repairs", 100);
@@ -484,7 +533,7 @@ it("puts literal subjects first without dropping other routes or expanding the d
     ownerRouteLookup(db, () => {}).otherPages(
       new Set(),
       query === undefined ? undefined : { query, displayed: [] },
-    );
+    ).text;
   const pairs = (text: string) => JSON.parse(text.split("\n").at(-1)!) as [string, string][];
   expect(pairs(routes("Quelques notes sur la boite de depart et AX772 ?"))).toEqual([
     ["Boîte de départ", "wiki:box"],

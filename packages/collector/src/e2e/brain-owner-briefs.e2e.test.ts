@@ -26,6 +26,7 @@ import {
   sourceInterpretations,
   waitFor,
   type ConversationContext,
+  type ConversationDto,
 } from "./brain-bench/index.js";
 import type { BrainContextPreview } from "@omnesis/gateway/src/agent/brain-context-preview.js";
 import type { BrainTurnInspection } from "@omnesis/gateway/src/agent/brain-turn-inspection.js";
@@ -146,6 +147,12 @@ function confirmBooking({ systemPrompt }: ConversationContext) {
   return { calls, finalText: "No current booking found." };
 }
 
+function describeModelCalls(start: number, text: string) {
+  const calls = bench.conversationCalls.slice(start);
+  const matching = calls.filter((c) => c.context.message.includes(text));
+  return `${matching.length} matching requests in ${calls.length} model calls`;
+}
+
 async function ownerRequest(question = query) {
   const { sessionId: id } = await bench.harness.gatewayJson<{ sessionId: string }>(
     "/agent/sessions",
@@ -159,7 +166,8 @@ async function ownerRequest(question = query) {
     method: "POST",
     body: JSON.stringify({ text: question }),
   });
-  const request = await waitFor("owner's question", async () => {
+  const delivery = () => `owner's question (${describeModelCalls(start, question)})`;
+  const request = await waitFor(delivery, async () => {
     const call = bench.conversationCalls
       .slice(start)
       .find((c) => c.context.message.includes(question));
@@ -169,7 +177,9 @@ async function ownerRequest(question = query) {
     );
     return busy ? null : call;
   });
-  const conversation = await bench.obs.conversation(id);
+  const conversation: ConversationDto & { lastTurnFailure?: { code: string } } =
+    await bench.obs.conversation(id);
+  expect(conversation.lastTurnFailure?.code, delivery()).toBeUndefined();
   // Language practice needs no lookup. For factual questions, check
   // the originals even when the opening prompt already has an OPEN row.
   if (!question.startsWith(greeting)) {
@@ -183,6 +193,7 @@ async function ownerRequest(question = query) {
   }
   return {
     id,
+    delivery: delivery(),
     prompt: request.context.systemPrompt,
     answer: conversation.messages
       .flatMap((m) => m.parts)
@@ -234,7 +245,7 @@ async function ask(tag: string) {
     body: JSON.stringify({ text }),
   });
   const request = await waitFor(
-    tag,
+    () => `${tag} (${describeModelCalls(start, text)})`,
     async () => {
       const call = bench.conversationCalls
         .slice(start)
@@ -253,6 +264,13 @@ async function ask(tag: string) {
   for (const marker of [draft, revised, later, pickup, handover, declined])
     expect(previous).not.toContain(marker);
   return systemPrompt;
+}
+
+function expectHighlight(prompt: string, text: string, phase: string) {
+  expect(
+    { highlights: prompt.includes(highlightsHeader), found: prompt.includes(text) },
+    `${phase} model request`,
+  ).toEqual({ highlights: true, found: true });
 }
 
 const decisionQuestion = "Which easel should I take for the paper theatre?";
@@ -617,17 +635,23 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   // Never retry a question or wait for a missing highlight to appear.
   async function booking(question: string, externalId: "earlier-plates" | "plates") {
     const expected = await bench.docId(externalId);
-    const { id, prompt, answer } = await ownerRequest(question);
+    const { id, prompt, answer, delivery } = await ownerRequest(question);
+    const detail = `${externalId}, ${delivery}, highlights=${prompt.includes(highlightsHeader)}`;
     // The requested day and Today can legitimately share a title.
     // Only one of the two records can supply the quoted body.
-    expect(openedBookings(prompt).map((row) => row.at(-2))).toEqual(["source:" + expected]);
+    expect(
+      openedBookings(prompt).map((row) => row.at(-2)),
+      detail,
+    ).toEqual(["source:" + expected]);
     expect(prompt.split(pickup + " / accepted")).toHaveLength(2);
     if (question === query) expect(prompt.split(pickup)).toHaveLength(2);
     expect(prompt).not.toContain("## Open originals");
     expect(prompt).not.toContain(declined);
     expect(answer).toBe(externalId === "plates" ? confirmation : earlierBooking);
     const chatId = await bench.docId(id);
-    expect(await waitFor("booking citation", () => cited.get(chatId)?.id ?? null)).toBe(expected);
+    expect(
+      await waitFor("booking citation for " + detail, () => cited.get(chatId)?.id ?? null),
+    ).toBe(expected);
     await bench.drainUntilQuiet({ includeUpcoming: false });
     expect(cited.all(chatId)).toEqual([{ id: expected }]);
     return prompt;
@@ -704,7 +728,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   const changed = await ask("revised diary");
   expect(changed).not.toContain(pickup);
   expect(changed).not.toContain(withdrawnRef);
-  expect(changed).toContain(handover);
+  expectHighlight(changed, handover, "Revised diary");
   expect(changed).toContain(keptRef);
   expect(changed).not.toContain(declined);
   await finishChat("revised diary");
@@ -717,7 +741,7 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(cited.all(repeatedChat)).toEqual([]);
 
   await create(draft, monday);
-  expect(await ask("fifth")).toContain(draft);
+  expectHighlight(await ask("fifth"), draft, "Fifth greeting");
   await bench.harness.gatewayJson("/admin/lab/brain", {
     method: "PUT",
     body: JSON.stringify({ enabled: false }),

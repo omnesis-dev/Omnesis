@@ -1801,12 +1801,15 @@ A request outside this week can reserve 12 slots from each side of now
 for the requested day. Where UTC midnight precedes the local one,
 four of those 24 slots go to the UTC key used by date-only records.
 
-For calendars stored separately, the gateway spends up to 50 ms of the
-shared 200 ms budget reading at most three pages of 24 entries. It seeks
+For calendars stored separately, the gateway gives a week lookup 50 ms.
+A full first page or a request for a named appointment outside this week
+can use up to 100 ms total from the same 200 ms budget. The gateway
+reads at most three pages of 24 entries. It seeks
 to today and then to now, continuing from the last start, end and ID
 if the prior page already reached that range. For a named appointment
 outside this week, it spends the first page on the requested day and a
-second page there if full. Remaining reads start at the week and then
+second page there if full. When the two lower bounds coincide, a single
+query retrieves both pages. Remaining reads start at the week and then
 today. Source exclusions apply before pagination and again to each
 candidate. A named appointment and
 its same-time alternatives travel together when they fit. The reader
@@ -1827,15 +1830,41 @@ Within this view,
 the worker resolves a repeated civil date once and shares prepared queries
 for aliases and original records. It retains neither their results nor
 permissions across reads. The gateway rechecks the day, permissions and
-data generation before handing over context. The reader shares compiled
-queries only for the duration of a single synchronous walk. After a tool
-call or a wait, a changed database generation allows up to 200 ms to
+evidence before handing over context.
+
+Each write that can change the overview, directory, highlights, page hints
+or profile advances a local counter in the same transaction. This includes
+an invitation response that changes only metadata, a new projection, an
+unresolved review and a change in the identities merged into the owner's
+profile. The counter stores no text. The gateway also checks the schema,
+source journal, collection revisions, owner and link graph. Recording
+usage or marking a document as indexed does not by itself change these
+inputs. If the counter or its triggers are missing, the gateway treats
+every write as relevant. The next schema change prompts a new check of
+the triggers. Access, erasures, day boundaries and expiry remain
+independent checks.
+
+An interrupted first profile or page read can repeat once under the same
+deadline. The text and validity dates must match exactly. After a tool
+call or a wait, a change to the tracked inputs allows up to 200 ms to
 confirm an identical view. The gateway checks the profile, page suggestions
-and overview in parallel. It checks the overview version again afterward
-to catch a write during either of the other checks. All share the deadline.
-A changed or unverifiable view stays out for
-the remainder of that turn. It can omit highlights under load. A provider already handling an accepted message
-controls any further internal requests. Background work, integrations and
+and overview in parallel. If a commit interrupts binding, it can discard
+the unsent draft and check again within the same four reader calls,
+16 short samples and deadline. The previous draft grants no citation.
+A changed or unverifiable selection stays out for the rest of that turn.
+
+If the first worker read times out or spends its budget on competing
+writes before selecting anything, the first dispatch can establish
+the view from scratch, provided no original was prepared. The new check
+gets 200 ms. At that deadline the gateway checks for a commit since
+the first read began. Only a confirmed change with no admitted view
+can extend this first dispatch to 400 ms. The check
+still has four reads. It uses the original day, settings, access checks and
+schedule candidates. It discards the late worker response. A stable
+empty result needs no retry. This recovery cannot open new originals.
+Chat can still omit highlights under sustained load. A provider already
+handling an accepted message controls any further internal requests.
+Background work, integrations and
 unattended openings do not receive the two lists. Turning off the Brain
 leaves retained pages readable without new highlights. The morning brief
 has a separate delivery schedule and history.
@@ -1874,7 +1903,7 @@ separately from the overview, even if no highlights qualified. A source
 change, new challenge, withdrawal or time limit can withhold text before
 dispatch. Pending messages can be canceled.
 
-If an unrelated write changes the overview's version before the first
+If a write affects a supplied section before the first
 send to a Chat Completions endpoint, the gateway can spend up to 200 ms
 checking the same overview, profile and page suggestions together.
 It first waits for a quiet sample so a burst of writes need not cost
@@ -1883,12 +1912,16 @@ of binding stays out of the pending message.
 The text, supporting overview revisions, expiry, access and complete
 system and user messages must still match. This includes a task, note or
 brief attached to the conversation. Every new read still needs a stable
-database version. After that, only the comparison with the prepared
-message uses the source journal, so recording usage cannot by itself
-invalidate that comparison. The gateway skips this extra check for
-inherited content, original document receipts and redirects. This check
-never repeats a network request or swaps in new text. If it cannot
-confirm the prepared request, the turn can still stop.
+view of the tracked inputs. The gateway skips this extra check for
+inherited content, original document receipts and redirects. Before the
+first fetch, if the recheck withdraws a section but access is unchanged,
+Chat Completions can prepare one smaller request. It removes the overview,
+profile and page suggestions and runs the complete request policy again.
+The live session attachment must still match before each send, including
+redirects. A changed permission,
+an edited attachment or a second refusal can stop the turn. This path
+never retries a network request. A command-line model can recheck the
+identical input during startup, before accepting the question.
 
 When a provider already holds the previous request, a continuation
 can confirm that the same profile and page text are still available.
@@ -1934,21 +1967,23 @@ an opening before the next model request, even if the answer can continue
 on the same authorized conversation. A slow optional profile read cannot
 extend the deadline for choosing a highlight.
 
-An unrelated write can change the database version while the agent checks
+Another record can change the version while the agent checks
 a highlight. After the first interrupted read, the gateway checks the
 version at eight-millisecond intervals. It waits for one quiet interval
 before trying again and two before its last attempt. A refresh with a live
-journal starts with the same check. Each check has at most 16 intervals,
-four full reads and 200 ms in total. The version must stay stable for a
-full read. A write just before dispatch can still withhold the whole view.
+journal starts with the same check. Checking an admitted view has at most
+16 intervals, four full reads and 200 ms in total. The version must stay
+stable for a full read. A write just before dispatch can still withhold
+the whole view.
 
 Each background batch that changes links invalidates the graph snapshot in the same
 transaction, including when it yields partway through an original.
 Finishing a scan without changing links leaves the snapshot current.
 Later requests in the same turn must also reproduce the original text exactly.
-When the initial view contained only the overview, a first directory
-entry can wait until the next turn. The reader can skip that addition
-if the refreshed overview alone has the length of the original view.
+When a new page becomes available during a turn, its directory entry
+can wait until the next one. The reader limits directory suggestions
+to handles already shown. It still checks the current title, mirror and
+visibility of every page, and rebuilds the overview and briefs in full.
 The gateway still compares the entire text, expiration and read offers.
 If that fails, the agent continues without the optional context.
 
@@ -2949,7 +2984,8 @@ change which records the Brain reviews.
   the browser’s time zone. It uses chat’s evidence rules and size limits.
   During writes the inspector allows up to two seconds per attempt to
   get a consistent snapshot. The portal retries once after 350 ms if the
-  snapshot is unavailable. Chat keeps its 200 ms deadline. Follow Today
+  snapshot is unavailable. Chat starts with a 200 ms check and can retry
+  before sending the first request as described above. Follow Today
   and This week to the originals and loops, or open Current context and
   its related pages. A directory entry
   supplies a title and link. The page body costs a read. This preview leaves

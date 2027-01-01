@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import {
-  erasureGeneration,
-  prepareOrientation,
-  turnDeadline,
-  type TurnContextReads,
-} from "./turn-context.js";
+import { erasureGeneration, turnDeadline, type TurnContextReads } from "./turn-context.js";
+import { prepareOrientation } from "./turn-orientation.js";
 import type { LabEnabled } from "./lab-tools.js";
 import type { OrientationPreview } from "../brain/knowledge/orientation-types.js";
 

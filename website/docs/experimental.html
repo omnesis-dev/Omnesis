@@ -2321,7 +2321,7 @@
           overview fits, your question can bring a supporting link to the front. A short page
           directory puts matching titles and reference numbers first. An uncommon word in a heading
           you name can also help find an older page. Other recent subjects can help with follow-up
-          questions. If a turn starts with only the overview, a new directory entry can wait for the
+          questions. A page added while the agent is answering can appear in the directory on your
           next turn. The agent also checks how a summary is supported. For example, a page that says
           a move was proposed cannot by itself establish that the move happened. The proposal stays
           available to read. These checks depend on how the Brain classified the earlier statement
@@ -2349,12 +2349,13 @@
           can still open the task itself. When an older record helps explain a current update, one
           dated <strong>Earlier</strong> link can use a spare slot. The agent can open the older
           record automatically only alongside the current one. Check the date before relying on an
-          older arrangement. The lists can omit items or be absent when a reliable view is
-          unavailable. They do not establish that a plan happened. They cost no separate model call
-          and are independent of your morning brief. For Chat Completions, the agent can recheck a
-          prepared overview if a background update arrives just before sending your question. If the
-          attached details changed, the turn can stop so you can ask again with the latest
-          information.
+          older arrangement. If a background sync interrupts the check, the gateway can check the
+          evidence again before sending your question. The lists can still omit items or be absent
+          when a reliable view is unavailable. They do not establish that a plan happened. They cost
+          no separate model call and are independent of your morning brief. With Chat Completions,
+          if the evidence behind a section changes, the gateway can send your question without the
+          overview, profile or page suggestions. If access or the details attached to the chat
+          change, the turn can stop so you can ask again with the latest information.
         </p>
         <p>
           When the agent recognizes “Only use this message”, “Use only the workshop wiki page” or

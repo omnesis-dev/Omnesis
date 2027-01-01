@@ -351,8 +351,11 @@ describe("OpenAIResponsesBackend.runTurn", () => {
             confirmInherited: async () => {
               confirmed = true;
             },
-            read: () => ({
-              systemPrompt: "owner",
+            read: (guard) => ({
+              // A profile can become readable after the guard was taken.
+              // Only the admitted sections belong on the continuation.
+              systemPrompt:
+                outcome === "ingest" && continuing && !guard ? "unguarded profile" : "owner",
               userMessage: allowed ? "question and private hint" : "question",
             }),
             guardStart: (scope) => {
@@ -414,6 +417,137 @@ describe("OpenAIResponsesBackend.runTurn", () => {
         });
     },
   );
+
+  it.each(["refresh", "count", "compare", "continuation", "inherited", "aborted"] as const)(
+    "ends a turn without disclosing a failed context check during %s",
+    async (phase) => {
+      const controller = new AbortController();
+      const toolRound = phase === "continuation" || phase === "inherited";
+      const wire = routedFetch(
+        [jsonResponse({ input_tokens: 30 })],
+        [
+          sseResponse([
+            {
+              type: "response.output_item.done",
+              item: { type: "function_call", id: "f", call_id: "c", name: "edit", arguments: "{}" },
+            },
+            { type: "response.completed", response: { id: "r1" } },
+          ]),
+        ],
+      );
+      globalThis.fetch = wire;
+      let continuing = false;
+      const edit = fakeToolHandle("edit", () => {
+        continuing = true;
+        return { kind: "structured", resultType: "edit", data: {} };
+      });
+      const fail = (): never => {
+        throw new Error("private supporting record");
+      };
+      const events = await collect(
+        newBackend().runTurn(
+          baseInput({
+            tools: [edit],
+            [dispatchContext]: {
+              refresh: async () => {
+                if (phase === "refresh") fail();
+              },
+              read: () => {
+                if (continuing && phase === "continuation") fail();
+                return { systemPrompt: "owner", userMessage: "question" };
+              },
+              guardStart(scope) {
+                if (scope) return () => (continuing && phase === "inherited" ? fail() : true);
+                if (toolRound || (phase === "compare" && !wire.mock.calls.length))
+                  return () => true;
+                return Object.assign(() => false, {
+                  retryBinding: async () => {
+                    if (phase === "aborted") controller.abort();
+                    fail();
+                  },
+                });
+              },
+            },
+          }),
+          controller.signal,
+        ),
+      );
+      expect(wire).toHaveBeenCalledTimes(toolRound ? 2 : phase === "compare" ? 1 : 0);
+      expect(continuing).toBe(toolRound);
+      expect(JSON.stringify(events)).not.toContain("private supporting record");
+      if (phase === "aborted" || phase === "inherited") {
+        expect(events.some((e) => e.type === "agent.error")).toBe(false);
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      } else {
+        expect(events.at(-2)).toMatchObject({
+          type: "agent.error",
+          payload: { code: "http_request_error" },
+        });
+        expect(events.at(-1)).toMatchObject({
+          type: "agent.message.end",
+          payload: {
+            stopReason: "error",
+            failure: { code: "http_request_error", retryable: true },
+          },
+        });
+      }
+    },
+  );
+
+  it("blocks a continuation when a note restored during binding is revoked", async () => {
+    let visible = true;
+    const wire = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        // A commit hides the counted note until the generation rechecks it.
+        visible = false;
+        return jsonResponse({ input_tokens: 30 });
+      })
+      .mockResolvedValueOnce(
+        sseResponse([
+          {
+            type: "response.output_item.done",
+            item: { type: "function_call", id: "f", call_id: "c", name: "edit", arguments: "{}" },
+          },
+          { type: "response.completed", response: { id: "r1" } },
+        ]),
+      );
+    globalThis.fetch = wire;
+    const edit = fakeToolHandle("edit", () => {
+      visible = false;
+      return { kind: "structured", resultType: "edit", data: {} };
+    });
+    const events = await collect(
+      newBackend().runTurn(
+        baseInput({
+          caller: { kind: "operator" },
+          tools: [edit],
+          [dispatchContext]: {
+            read: () => ({
+              systemPrompt: "base",
+              userMessage: visible ? "question plus note" : "question",
+            }),
+            guardStart(scope) {
+              const included = visible;
+              const guard = () => !included || visible;
+              if (scope || included) return guard;
+              return Object.assign(guard, {
+                retryBinding: async () => {
+                  visible = true;
+                },
+              });
+            },
+          },
+        }),
+      ),
+    );
+    expect(JSON.parse(wire.mock.calls[1]![1].body).input).toEqual([
+      { role: "user", content: "question plus note" },
+    ]);
+    expect(events.some((event) => event.type === "agent.tool.result")).toBe(true);
+    expect(wire).toHaveBeenCalledTimes(2);
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+  });
 
   it.each(["dropped", "missing id", "wrong status"])(
     "never invokes a function or starts an unbound continuation for an incomplete response (%s)",
@@ -633,6 +767,46 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       outputTokens: 5,
       cacheReadTokens: 0,
     });
+  });
+
+  it("counts a view recovered after the first count before using it", async () => {
+    const wire = routedFetch(
+      [jsonResponse({ input_tokens: 50 }), jsonResponse({ input_tokens: 5001 })],
+      [],
+    );
+    globalThis.fetch = wire;
+    const backend = new OpenAIResponsesBackend({
+      baseUrl: "http://localhost:18083",
+      model: "o1-pro",
+      modelLimits: { maxInputTokens: 5000 },
+      contextSafetyMarginTokens: 0,
+    });
+    let recovered = false;
+    const events = await collect(
+      backend.runTurn(
+        baseInput({
+          [dispatchContext]: {
+            refresh: async () => {},
+            read: () => ({
+              systemPrompt: recovered ? "restored" : "fixed",
+              userMessage: "question",
+            }),
+            guardStart: (scope) =>
+              !scope && wire.mock.calls.length === 1 && !recovered
+                ? Object.assign(() => false, {
+                    retryBinding: async () => {
+                      recovered = true;
+                    },
+                  })
+                : () => true,
+          },
+        }),
+      ),
+    );
+    expect(wire).toHaveBeenCalledTimes(2);
+    expect(wire.mock.calls[1]![0]).toContain("/input_tokens");
+    expect(JSON.parse(wire.mock.calls[1]![1].body).instructions).toBe("restored");
+    expect(events.at(-1)?.payload).toMatchObject({ failure: { code: "context_window_exceeded" } });
   });
 
   it.each(["system", "note", "still large", "moving"] as const)(

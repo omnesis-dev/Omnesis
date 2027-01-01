@@ -19,8 +19,8 @@ export interface OwnerOrientationRequest {
   tasks: boolean;
   excludedSources: readonly string[];
   rootMaxChars: number;
-  /** Length of a previously admitted view. Only an exact recheck can keep it. */
-  recheckChars?: number;
+  /** Restrict the directory to previously displayed wiki handles on recheck. */
+  recheckRefs?: readonly string[];
   schedule?: readonly OrientationScheduleEntry[];
   /** Skip both new horizons when background processing is disabled. */
   retainedOnly?: boolean;
@@ -109,6 +109,12 @@ export interface HighlightCandidate {
   /** Same time and title. A different body must be shown alongside this one. */
   alternativeId?: string;
 }
+/** The directory is selection metadata. Its handles never authorize a passage. */
+export interface OwnerOrientationSnapshot {
+  content: string | HighlightContext;
+  directoryRefs: readonly string[];
+}
+
 export interface HighlightContext {
   preview?: OrientationPreview;
   /** Several appointments match the named title, even if none can be opened. */

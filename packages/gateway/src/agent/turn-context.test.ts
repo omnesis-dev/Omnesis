@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   AgentSession,
+  HttpChatBackend,
   dispatchContext,
   type ChatBackend,
   type ToolCaller,
@@ -801,6 +802,180 @@ it("uses the original context deadline on retry and cancels a late worker", asyn
   expect(inputs[0]!.systemPrompt).not.toContain("stale overview");
 });
 
+it.each(["cold", "busy", "late", "erased", "changed settings", "next day", "empty"] as const)(
+  "can establish a first view at dispatch only for an interrupted read (%s)",
+  async (reason) => {
+    vi.useFakeTimers();
+    const { reads, read, state } = orientationFixture();
+    const schedule = vi.fn(async () => []);
+    reads.ownerOrientation!.schedule = schedule;
+    const old = Promise.withResolvers<string>();
+    if (reason === "busy") {
+      for (let i = 0; i < 4; i++)
+        read.mockImplementationOnce(async () => {
+          state.version++;
+          return "unsettled";
+        });
+    } else if (reason === "empty") read.mockResolvedValueOnce("");
+    else read.mockImplementationOnce(() => old.promise);
+    const excerpts = vi.fn(() => undefined);
+    const pending = prepareTurnContext(reads, owner, "draft", () => true, "UTC", {
+      prepare: undefined,
+      excerpts,
+      observe: () => {},
+    })!(new AbortController().signal, { sessionId: "cold", messageId: "first" });
+    await vi.advanceTimersByTimeAsync(201);
+    const context = await pending;
+    expect(context.systemPromptSection).not.toMatch(/private|unsettled/);
+    old.resolve("stale");
+    if (reason === "late") read.mockImplementationOnce(() => new Promise(() => {}));
+    if (reason === "erased") state.erasures++;
+    if (reason === "changed settings") state.excludedSources.push("other");
+    if (reason === "next day") state.clock += 86_400_000;
+    const check = context.refresh?.();
+    await vi.advanceTimersByTimeAsync(201);
+    await check;
+    const recover = reason === "cold" || reason === "busy";
+    expect(context.systemPromptSection?.includes("private orientation draft")).toBe(recover);
+    expect(context.systemPromptSection).not.toMatch(/stale|unsettled/);
+    expect(context.sourcePassages).toBeUndefined();
+    // Cold recovery can restore a hint, never the right to open an original.
+    if (reason === "cold") expect(excerpts).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledTimes(1);
+    await context.refresh?.();
+    expect(read).toHaveBeenCalledTimes(
+      reason === "busy" ? 5 : recover || reason === "late" ? 2 : 1,
+    );
+    if (reason === "late") expect(read.mock.calls[1]![1].aborted).toBe(true);
+  },
+);
+
+it.each(["page", "profile"] as const)(
+  "ties inherited permission to the %s the provider actually received",
+  async (part) => {
+    const { state, reads } = orientationFixture();
+    let visible = true;
+    reads.contextDispatchStamp = () => (visible ? String(state.version) : undefined);
+    if (part === "page")
+      reads.namedPagesNote = () => (state.version === 3 ? "owner page" : "changed");
+    else reads.profileSection = async () => (state.version === 3 ? "owner profile" : "changed");
+    const context = await prepareTurnContext(reads, owner, "question", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    const bind = () => {
+      const guard = context.guardStart!();
+      const fields = guard.readSections!();
+      return { value: fields.systemPromptSection + fields.modelNote, inherited: guard.inherit!() };
+    };
+    visible = false;
+    const absent = bind();
+    visible = true;
+    const sent = bind();
+    expect(absent.value).not.toContain("owner " + part);
+    expect(sent.value).toContain("owner " + part);
+    expect(sent.inherited()).toBe(true);
+    state.version++;
+    await context.confirmInherited!();
+    expect(sent.inherited()).toBe(false);
+    expect(absent.inherited()).toBe(true);
+    state.erasures++;
+    expect(absent.inherited()).toBe(false);
+  },
+);
+
+it.each([0, 210])(
+  "never extends a stalled profile for an empty recovery taking %i ms",
+  async (delay) => {
+    vi.useFakeTimers();
+    const { reads, read, state } = orientationFixture();
+    reads.contextDispatchStamp = () => String(state.version);
+    const slow = Promise.withResolvers<string>();
+    reads.profileSection = vi
+      .fn()
+      .mockResolvedValueOnce("personal fact")
+      .mockReturnValue(slow.promise);
+    read
+      .mockImplementationOnce(() => new Promise<never>(() => {}))
+      .mockImplementationOnce(
+        async () => new Promise<string>((resolve) => setTimeout(() => resolve(""), delay)),
+      );
+    const pending = prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+      { sessionId: "room", messageId: "first" },
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    const context = await pending;
+    state.version++;
+    const finished = vi.fn();
+    const refreshed = context.refresh!().then(finished);
+    await vi.advanceTimersByTimeAsync(199);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(finished).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(Math.max(delay, 200) - 199);
+    expect(finished).toHaveBeenCalledOnce();
+    slow.resolve("personal fact");
+    await refreshed;
+    expect(context.systemPromptSection).not.toContain("personal fact");
+  },
+);
+
+it.each([
+  "ordinary",
+  "interrupted",
+  "cold collision",
+  "during recovery",
+  "unreadable",
+  "late",
+  "revoked",
+] as const)("allows a longer first selection only after a proven collision (%s)", async (phase) => {
+  vi.useFakeTimers();
+  const { reads, read, state } = orientationFixture();
+  const cold = phase === "cold collision" || phase === "during recovery" || phase === "unreadable";
+  if (phase !== "ordinary" && !cold)
+    read.mockImplementationOnce(async () => {
+      state.version++;
+      return "obsolete";
+    });
+  const first = Promise.withResolvers<string>();
+  const next = Promise.withResolvers<string>();
+  read.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => next.promise);
+  const pending = prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+    new AbortController().signal,
+    { sessionId: "room", messageId: "first" },
+  );
+  await vi.advanceTimersByTimeAsync(160);
+  if (phase === "cold collision") state.version++;
+  await vi.advanceTimersByTimeAsync(40);
+  const context = await pending;
+  const refresh = context.refresh!();
+  await vi.advanceTimersByTimeAsync(160);
+  if (phase === "during recovery") state.version++;
+  if (phase === "unreadable")
+    reads.ownerOrientation!.dataVersion = () => {
+      throw Error("unavailable");
+    };
+  await vi.advanceTimersByTimeAsync(40);
+  expect(read.mock.calls.at(-1)![1].aborted).toBe(phase === "ordinary" || phase === "unreadable");
+  if (phase === "revoked") state.erasures++;
+  if (phase === "late") await vi.advanceTimersByTimeAsync(200);
+  else await vi.advanceTimersByTimeAsync(60);
+  first.resolve("canceled");
+  if (phase === "during recovery") {
+    next.resolve("racing");
+    read.mockResolvedValueOnce("checked");
+    await vi.advanceTimersByTimeAsync(16);
+  } else next.resolve("checked");
+  await refresh;
+  expect(context.systemPromptSection).not.toMatch(/obsolete|canceled|racing/);
+  expect(context.systemPromptSection?.includes("checked")).toBe(
+    (cold && phase !== "unreadable") || phase === "interrupted",
+  );
+  const count = read.mock.calls.length;
+  expect(count).toBe((cold && phase !== "during recovery") || phase === "ordinary" ? 2 : 3);
+  await context.refresh!();
+  expect(read).toHaveBeenCalledTimes(count);
+});
+
 it("injects the overview for spoken turns only, with the standing clock on opening", async () => {
   const { reads, read } = orientationFixture();
   const { service, backend, inputs } = fixture(reads, true, () => true);
@@ -1233,6 +1408,24 @@ it("completes the turn without optional context when its privacy state can no lo
   ]);
 });
 
+it("latches an unreadable erasure stamp before a discarded binding can retry", async () => {
+  const { reads } = orientationFixture();
+  let readable = true;
+  reads.contextErasureGeneration = () => (readable ? 1 : -1);
+  const prepare = prepareTurnContext(reads, owner, "draft", () => true, "UTC")!;
+  const context = await prepare(new AbortController().signal);
+  await context.refresh!();
+  expect(context.systemPromptSection).toContain("private orientation");
+  readable = false;
+  const discarded = context.guardStart!();
+  readable = true;
+  await discarded.retryBinding?.();
+  expect(discarded()).toBe(false);
+  const next = context.guardStart!();
+  expect(next()).toBe(true);
+  expect(context.systemPromptSection).not.toContain("private orientation");
+});
+
 it("admits only the bare prompt when the erasure reader breaks during queueing", async () => {
   const { reads } = orientationFixture();
   let readable = true;
@@ -1635,6 +1828,240 @@ it.each([2, 3])(
   },
 );
 
+it.each(["fresh", "serialized"] as const)(
+  "checks a commit just after the last snapshot sample before sending a %s overview",
+  async (stage) => {
+    vi.useFakeTimers();
+    const { state, reads, read } = orientationFixture();
+    reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+    let finishing = false;
+    reads.ownerOrientation!.dataVersion = () => {
+      const version = state.version;
+      if (finishing) {
+        finishing = false;
+        state.version++;
+      }
+      return version;
+    };
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    const guard = context.guardStart!();
+    const original = guard.readSections!().systemPromptSection;
+    expect(original).toContain("private orientation draft");
+    state.version++;
+    read.mockImplementationOnce(async () => {
+      // The worker returned a stable selection. The writer commits
+      // immediately after the gateway samples its version.
+      finishing = true;
+      return "private orientation draft";
+    });
+    const pending = stage === "fresh" ? context.refresh!() : guard.revalidate!();
+    await vi.advanceTimersByTimeAsync(210);
+    const renewed = await pending;
+    expect(guard()).toBe(false);
+    if (stage === "fresh") {
+      const fresh = context.guardStart!();
+      expect(fresh.readSections?.().systemPromptSection).toBe(original);
+      expect(fresh()).toBe(true);
+    } else {
+      expect(renewed?.()).toBe(true);
+      expect(guard.readSections!("compare").systemPromptSection).toBe(original);
+    }
+    expect(read).toHaveBeenCalledTimes(3);
+  },
+);
+
+it.each([
+  "before binding",
+  "during binding",
+  "before fetch",
+  "changed proof",
+  "changed attachment",
+  "lost permission",
+  "second recheck with changed proof",
+  "second recheck with lost permission",
+] as const)("checks the first model request across a commit (%s)", async (stage) => {
+  const { state, reads, read } = orientationFixture();
+  const stamp = () => String(state.version);
+  const secondRecheck = stage.startsWith("second recheck");
+  let commitDuringProfile = false;
+  reads.ownerOrientation!.dispatchStamp = stamp;
+  reads.contextDispatchStamp = () => {
+    // Commit after the overview qualified, before the profile and page
+    // sample their own revisions. Both can still return identical text.
+    if (commitDuringProfile) {
+      commitDuringProfile = false;
+      state.version++;
+    }
+    return stamp();
+  };
+  reads.namedPagesNote = () => "page hint";
+  reads.profileSection = async () => "private fact";
+  const snapshot = {
+    text: "private orientation draft",
+    highlights: "",
+    candidates: [],
+    validUntil: state.clock + 1000,
+  };
+  read.mockResolvedValue(snapshot);
+  let attachment = "live attachment";
+  const dispatched: string[] = [];
+  let view = "";
+  let bindings = 0;
+  const prepare = prepareTurnContext(reads, owner, "draft", () => true, "UTC", undefined, {
+    bind(guard) {
+      guard.onDispatch = () => dispatched.push(view);
+      if (++bindings === 1 && stage === "during binding") state.version++;
+    },
+    system(section) {
+      view = section.view ?? "";
+    },
+    pages() {
+      // At this point the first prompt's sections have been assembled.
+      if (bindings !== 1 || stage.endsWith("binding") || state.version !== 3) return;
+      state.version++;
+      if (secondRecheck)
+        read.mockImplementationOnce(async () => {
+          commitDuringProfile = true;
+          return snapshot;
+        });
+      read.mockImplementationOnce(async () => {
+        if (stage.endsWith("lost permission")) state.erasures++;
+        if (stage === "changed attachment") attachment = "revised attachment";
+        return stage === "before fetch"
+          ? snapshot
+          : { ...snapshot, validUntil: snapshot.validUntil + 1 };
+      });
+    },
+  })!;
+  const session = new AgentSession({
+    sessionId: "admission",
+    caller: owner,
+    systemPrompt: "fixed",
+    systemPromptSection: () => attachment,
+    tools: [],
+    backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+  });
+  const wire = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () =>
+        new Response(
+          'data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+  try {
+    const turn = session.send("draft", {
+      prepareContext: async (...args) => {
+        const context = await prepare(...args);
+        const refresh = context.refresh!;
+        context.refresh = async () => {
+          await refresh();
+          if (stage === "before binding") state.version++;
+        };
+        return context;
+      },
+    });
+    const end = await turn.completion;
+    expect(read).toHaveBeenCalledTimes(secondRecheck ? 3 : 2);
+    if (stage.endsWith("lost permission") || stage === "changed attachment") {
+      expect(end.stopReason).toBe("error");
+      expect(wire).not.toHaveBeenCalled();
+      expect(dispatched).toEqual([]);
+      return;
+    }
+    expect(end.stopReason).toBe("end_turn");
+    expect(wire).toHaveBeenCalledOnce();
+    expect(wire.mock.calls[0]![1]!.method).toBe("POST");
+    const sent = String(wire.mock.calls[0]![1]!.body);
+    expect(sent).toContain("live attachment");
+    expect(sent).toContain("draft");
+    if (stage.endsWith("changed proof")) {
+      expect(sent).not.toMatch(/private|page hint/);
+      expect(dispatched).toEqual([""]);
+    } else {
+      expect(sent).toContain(snapshot.text);
+      expect(sent).toContain("private fact");
+      expect(sent).toContain("page hint");
+      expect(dispatched).toEqual([snapshot.text]);
+    }
+  } finally {
+    wire.mockRestore();
+  }
+});
+
+it.each([
+  "profile",
+  "note",
+  "profile edit",
+  "note edit",
+  "view and profile edit",
+  "graph",
+  "revoked",
+] as const)("checks optional sections independently on the first HTTP send (%s)", async (stage) => {
+  const { reads, state } = orientationFixture();
+  const view = stage === "graph" || stage.startsWith("view");
+  const profile = !stage.startsWith("note");
+  const generation = () => String(state.version);
+  reads.contextDispatchStamp = generation;
+  reads.ownerOrientation!.dispatchStamp = generation;
+  if (stage === "graph") reads.ownerOrientation!.dataVersion = () => 3;
+  const section = vi.fn(() =>
+    stage.endsWith("edit") && state.version !== 3 ? "changed detail" : "original detail",
+  );
+  if (profile) reads.profileSection = async () => section();
+  else reads.namedPagesNote = section;
+  let bound = false;
+  const prepare = prepareTurnContext(reads, owner, "draft", () => view, "UTC", undefined, {
+    bind() {
+      bound = true;
+    },
+    system() {},
+    pages() {
+      if (!bound || state.version !== 3) return;
+      state.version++;
+      if (stage === "revoked") state.erasures++;
+    },
+  });
+  const session = new AgentSession({
+    sessionId: "preflight",
+    caller: owner,
+    systemPrompt: "fixed",
+    tools: [],
+    backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+  });
+  const wire = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async () =>
+        new Response(
+          'data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+  try {
+    const end = await session.send("draft", { prepareContext: prepare }).completion;
+    if (stage === "revoked") {
+      expect(wire).not.toHaveBeenCalled();
+      expect(end.stopReason).toBe("error");
+      return;
+    }
+    expect(end.stopReason).toBe("end_turn");
+    expect(wire).toHaveBeenCalledOnce();
+    const body = String(wire.mock.calls[0]![1]!.body);
+    expect(body).toContain("draft");
+    expect(body).not.toContain("changed detail");
+    if (stage.endsWith("edit") || stage === "graph")
+      expect(body).not.toMatch(/original detail|private orientation/);
+    else expect(body).toContain("original detail");
+    if (stage !== "graph") expect(section).toHaveBeenCalledTimes(2);
+  } finally {
+    wire.mockRestore();
+  }
+});
+
 it("rechecks the profile and page hint on the same commit as the overview", async () => {
   const { state, reads } = orientationFixture();
   const journal = () => String(state.version);
@@ -1682,6 +2109,7 @@ it.each([
   "note",
   "new deadline",
   "new proof",
+  "new proof during a commit",
 ] as const)(
   "keeps a serialized overview off the wire on %s during revalidation",
   async (change) => {
@@ -1726,7 +2154,8 @@ it.each([
       await Promise.resolve();
       if (change === "edit") return "different words";
       if (change === "new deadline") return { ...snapshot, validUntil: snapshot.validUntil + 1 };
-      if (change === "new proof")
+      if (change === "new proof during a commit") state.version++;
+      if (change === "new proof" || change === "new proof during a commit")
         return { ...snapshot, candidates: [{ ...evidence, revision: "new" }] };
       if (change === "exclusion") state.excludedSources.push("new");
       if (change === "erasure") state.erasures++;
@@ -1840,6 +2269,32 @@ it.each(["profile", "page"] as const)(
     expect(fields()).not.toContain("initial " + kind);
   },
 );
+it("never adds an unguarded profile or page hint if its stamp recovers after binding", async () => {
+  let stamp: string | undefined = "first";
+  let now = 150;
+  const { inputs, open, send } = fixture({
+    ownerClock: () => now,
+    contextDispatchStamp: () => stamp,
+    profileSection: async () => ({ text: "personal fact", validUntil: 151 }),
+    namedPagesNote: () => "page hint",
+  });
+  await send(await open(owner), "question");
+  const context = inputs[0]![dispatchContext]!;
+  const included = context.guardStart!();
+  expect(context.read(included).systemPrompt).toContain("personal fact");
+  expect(context.read(included).userMessage).toContain("page hint");
+  stamp = undefined;
+  const omitted = context.guardStart!();
+  stamp = "first";
+  const prompt = context.read(omitted);
+  expect(prompt.systemPrompt).not.toContain("personal fact");
+  expect(prompt.userMessage).toBe("question");
+  now++;
+  stamp = "second";
+  expect(included()).toBe(false);
+  expect(omitted()).toBe(true);
+});
+
 it("rejects a profile that expires without another write, including on inherited calls", async () => {
   let now = 150;
   const context = await prepareTurnContext(
@@ -1863,6 +2318,43 @@ it("rejects a profile that expires without another write, including on inherited
   now--;
   expect(context.systemPromptSection).not.toContain("just valid");
 });
+it.each(["same", "edit", "expiry", "erased", "unreadable"] as const)(
+  "checks an interrupted opening fact once under the original deadline (%s)",
+  async (change) => {
+    let revision: number | undefined = 1;
+    let erasures = 0;
+    const profileSection = vi.fn(async () => {
+      const first = revision === 1;
+      if (first) {
+        revision = change === "unreadable" ? undefined : 2;
+        if (change === "erased") erasures++;
+      }
+      return {
+        text: !first && change === "edit" ? "replacement" : "original fact",
+        validUntil: !first && change === "expiry" ? 30 : 20,
+      };
+    });
+    const prepare = prepareTurnContext(
+      {
+        contextDispatchStamp: () => revision?.toString(),
+        ownerClock: () => 10,
+        contextErasureGeneration: () => erasures,
+        profileSection,
+      },
+      owner,
+      "draft",
+      () => false,
+      "UTC",
+    )!;
+    const context = await prepare(new AbortController().signal);
+    expect(profileSection).toHaveBeenCalledTimes(
+      change === "erased" || change === "unreadable" ? 1 : 2,
+    );
+    expect(context.systemPromptSection?.includes("original fact")).toBe(change === "same");
+    expect(context.systemPromptSection).not.toContain("replacement");
+  },
+);
+
 it("does not bless a page or fact that changed during its initial read", async () => {
   let stamp = 1;
   const prepare = prepareTurnContext(
@@ -1888,3 +2380,100 @@ it("does not bless a page or fact that changed during its initial read", async (
   expect(context.systemPromptSection).not.toContain("early profile");
   expect(context.modelNote).not.toContain("old title");
 });
+
+it("gives a binding retry only the time left since refresh started", async () => {
+  vi.useFakeTimers();
+  const { state, reads, read } = orientationFixture();
+  reads.ownerOrientation!.dispatchStamp = () => "unchanged";
+  const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  await context.refresh!();
+  await vi.advanceTimersByTimeAsync(180);
+  state.version++;
+  read.mockImplementationOnce(() => new Promise<never>(() => {}));
+  const pending = context.guardStart!().retryBinding!();
+  await vi.advanceTimersByTimeAsync(19);
+  expect(read).toHaveBeenCalledTimes(2);
+  const stop = read.mock.calls[1]![1];
+  expect(stop.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(stop.aborted).toBe(true);
+  await pending;
+  expect(context.systemPromptSection).not.toContain("private orientation");
+  expect(context.guardStart!().retryBinding).toBeUndefined();
+});
+
+it.each([2, 3])(
+  "shares four worker reads across refresh and binding after %i collisions",
+  async (collisions) => {
+    vi.useFakeTimers();
+    const { state, reads, read } = orientationFixture();
+    reads.ownerOrientation!.dispatchStamp = () => "unchanged";
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    state.version++;
+    for (let i = 0; i < collisions; i++)
+      read.mockImplementationOnce(async () => {
+        state.version++;
+        return "private orientation draft";
+      });
+    const refreshed = context.refresh!();
+    await vi.advanceTimersByTimeAsync(60);
+    await refreshed;
+    expect(read).toHaveBeenCalledTimes(collisions + 2);
+    const guard = context.guardStart!();
+    state.version++;
+    expect(guard.readSections!().systemPromptSection).not.toContain("private orientation");
+    const retry = guard.retryBinding?.();
+    await vi.advanceTimersByTimeAsync(40);
+    await retry;
+    expect(read).toHaveBeenCalledTimes(5); // Admission and four checks.
+    expect(context.systemPromptSection?.includes("private orientation")).toBe(collisions === 2);
+    expect(context.guardStart!().retryBinding).toBeUndefined();
+  },
+);
+
+it.each(["new proof", "erasure"] as const)(
+  "permanently withdraws identical text on a binding retry with %s",
+  async (change) => {
+    vi.useFakeTimers();
+    const { state, reads, read } = orientationFixture();
+    reads.ownerOrientation!.dispatchStamp = () => "unchanged";
+    reads.profileSection = async () => "independent profile";
+    const original = {
+      documentId: "doc",
+      sourceId: "source",
+      revision: "first",
+      line: ["event"],
+      scheduled: true,
+    };
+    const view = { text: "private event", highlights: "", candidates: [original] };
+    read.mockResolvedValue(view);
+    const context = await prepareTurnContext(reads, owner, "draft", () => true, "UTC")!(
+      new AbortController().signal,
+    );
+    await context.refresh!();
+    expect(context.systemPromptSection).toContain(view.text);
+    state.version++;
+    read.mockImplementationOnce(async () => {
+      if (change === "new proof")
+        return { ...view, candidates: [{ ...original, revision: "second" }] };
+      state.erasures++;
+      return view;
+    });
+    const retry = context.guardStart!().retryBinding!();
+    await vi.advanceTimersByTimeAsync(20);
+    await retry;
+    expect(context.systemPromptSection).not.toContain(view.text);
+    const hasProfile = context.systemPromptSection?.includes("independent profile");
+    expect(hasProfile).toBe(change === "new proof");
+    state.version++;
+    const later = context.refresh!();
+    await vi.advanceTimersByTimeAsync(200);
+    await later;
+    expect(context.systemPromptSection).not.toContain(view.text);
+    expect(read).toHaveBeenCalledTimes(2);
+  },
+);

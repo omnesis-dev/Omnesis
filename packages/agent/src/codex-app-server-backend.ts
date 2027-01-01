@@ -50,6 +50,7 @@ import { CODEX_TOOL_OUTPUT_TOKENS, CodexReadDeliveries } from "./codex-app-serve
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import {
   childEventHooks,
+  bindFreshContext,
   dispatchContext,
   notifyDispatch,
   DEFAULT_MAX_TOOL_ITERATIONS,
@@ -613,6 +614,8 @@ export class CodexAppServerRuntime {
     const context = input[dispatchContext];
     try {
       if (context?.refresh && !signal?.aborted) await context.refresh();
+      const binding =
+        context && !signal?.aborted ? await bindFreshContext(context, signal) : undefined;
       if (signal?.aborted) {
         yield wrapEvent("agent.message.end", {
           sessionId,
@@ -626,8 +629,8 @@ export class CodexAppServerRuntime {
 
       // The pool and auth checks can wait. Bind only now. Once turn/start
       // is admitted, subsequent model rounds run inside the CLI.
-      const allowed = context?.guardStart?.();
-      const prompt = context?.read() ?? input;
+      const allowed = binding?.guard;
+      const prompt = binding?.prompt ?? input;
       const threadResult = await client.request(
         "thread/start",
         {
@@ -662,7 +665,8 @@ export class CodexAppServerRuntime {
       }
       // Cancelled while thread/start was in flight, with no active turn for the
       // abort to complete. Starting one now would only spend the model's time.
-      if (signal?.aborted || allowed?.() === false) abort();
+      const check = allowed && !allowed() ? await binding.recheck() : undefined;
+      if (signal?.aborted || check?.() === false) abort();
 
       if (!state.completed) {
         const turnResult = await client.request(

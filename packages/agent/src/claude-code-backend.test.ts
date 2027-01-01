@@ -550,9 +550,52 @@ process.on('SIGTERM', () => child.kill('SIGTERM'));
 });
 
 describe("Claude Code runtime against a scripted CLI", () => {
-  it.each([true, false])(
-    "rechecks context at initialization and before handing over the user message (allowed=%s)",
-    async (allowed) => {
+  it.each(["refresh", "bind"] as const)(
+    "ends the turn without starting the CLI when context %s fails",
+    async (phase) => {
+      const { runtime, dir } = setup();
+      const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+      const fail = (): never => {
+        throw new Error("managed policy: private supporting record");
+      };
+      const events = await collect(
+        backend.runTurn(
+          input({
+            [dispatchContext]: {
+              refresh: async () => {
+                if (phase === "refresh") fail();
+              },
+              read: () => {
+                if (phase === "bind") fail();
+                return { systemPrompt: "context", userMessage: "question" };
+              },
+            },
+          }),
+        ),
+      );
+      expect(types(events)).toEqual(["agent.message.start", "agent.error", "agent.message.end"]);
+      expect(end(events)).toMatchObject({
+        stopReason: "error",
+        failure: { code: "claude_code_runtime_error", retryable: true },
+      });
+      expect(JSON.stringify(events)).not.toContain("private supporting record");
+      expect(existsSync(join(dir, "record.jsonl.frames"))).toBe(false);
+    },
+  );
+
+  it.each(["current", "revoked", "rechecked", "edited", "unreadable"] as const)(
+    "rechecks context at initialization and before handing over the user message (%s)",
+    async (change) => {
+      const allowed = change === "current" || change === "rechecked";
+      const guard = () => {
+        if (change === "unreadable") throw new Error("managed policy: private supporting record");
+        return change === "current";
+      };
+      let checked = false;
+      const revalidate = async () => {
+        checked = true;
+        return change === "revoked" ? undefined : () => true;
+      };
       const { runtime, records } = setup();
       const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
       let current = false;
@@ -570,9 +613,9 @@ describe("Claude Code runtime against a scripted CLI", () => {
               refresh,
               read: () => ({
                 systemPrompt: current ? "active instructions" : "stale",
-                userMessage: "fresh question",
+                userMessage: checked && change === "edited" ? "edited task" : "fresh question",
               }),
-              guardStart: () => Object.assign(() => allowed, { onDispatch }),
+              guardStart: () => Object.assign(guard, { onDispatch, revalidate }),
             },
           }),
         ),
@@ -583,6 +626,7 @@ describe("Claude Code runtime against a scripted CLI", () => {
       expect(JSON.stringify(wire)).not.toMatch(/stale|dispatchContext|guardStart/);
       expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
       expect(onDispatch).toHaveBeenCalledTimes(Number(allowed));
+      expect(JSON.stringify(events)).not.toContain("private supporting record");
       expect(end(events).stopReason).toBe(allowed ? "end_turn" : "canceled");
     },
   );

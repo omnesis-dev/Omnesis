@@ -90,6 +90,42 @@ it("skips unconfigured and cancelled reads, releasing the turn if a query stalls
   ).toEqual([]);
 });
 
+it("lets a full schedule finish its second page without restarting the overall deadline", async () => {
+  const first = new AbortController();
+  const total = new AbortController();
+  const timer = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    if (ms === 50) return first.signal;
+    if (ms === 100) return total.signal;
+    throw Error("Unexpected calendar budget");
+  });
+  try {
+    const page = Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>
+      projection({ id: "old-" + i, documentExternalId: null }),
+    );
+    const queryTemporalProjections = vi
+      .fn<AnalyticsDb["queryTemporalProjections"]>()
+      .mockResolvedValueOnce(page)
+      .mockImplementationOnce(async () => {
+        first.abort();
+        return [projection(), ...page.slice(1)];
+      })
+      .mockImplementationOnce(async () => {
+        total.abort();
+        return [projection({ documentExternalId: "late" })];
+      });
+    const rows = await readAnalyticsSchedule(
+      { queryTemporalProjections },
+      request,
+      new AbortController().signal,
+    );
+    expect(queryTemporalProjections).toHaveBeenCalledTimes(3);
+    expect(rows.map((row) => row.externalId)).toEqual([externalId]);
+    expect(timer).toHaveBeenCalledTimes(2);
+  } finally {
+    timer.mockRestore();
+  }
+});
+
 it("removes the padded days, non-scheduled, inaccessible and unbound rows before worker transfer", async () => {
   const rows = await schedule([
     projection(),
@@ -764,6 +800,47 @@ it("moves the second page to a busy requested date and stops at three seeks", as
   );
   expect(rows.map((i) => i.externalId)).toEqual([externalId]);
 });
+
+it.each([24, 30, 48])(
+  "reads a requested day with a common start in one seek (%i rows), reserving the week",
+  async (count) => {
+    const page = Array.from({ length: count - 1 }, (_, i) =>
+      projection({
+        id: "event" + i,
+        documentExternalId: "session" + i,
+        label: "Practice",
+        ...canonicalizeInterval({ start: "2026-03-09T05:10:00Z" }),
+      }),
+    );
+    const target = projection(canonicalizeInterval({ start: "2026-03-09T08:20Z" }));
+    const queryTemporalProjections = vi
+      .fn<AnalyticsDb["queryTemporalProjections"]>()
+      .mockImplementationOnce(async ({ limit }) => [...page, target].slice(0, limit))
+      .mockResolvedValue(page.slice(0, MAX_SCHEDULE_ENTRIES));
+    const rows = await readAnalyticsSchedule(
+      { queryTemporalProjections },
+      { ...request, timeZone: "UTC", query: title + " on 2026-03-09" },
+      new AbortController().signal,
+    );
+    expect(rows.map((i) => i.externalId)).toEqual([externalId]);
+    expect(queryTemporalProjections).toHaveBeenCalledTimes(2);
+    expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        after: expect.objectContaining({ startMs: Date.parse("2026-03-09T00:00Z") }),
+        excludedSources: request.excludedSources,
+        limit: 2 * MAX_SCHEDULE_ENTRIES,
+      }),
+    );
+    expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        fromMs: Date.parse("2026-03-02T00:00Z"),
+        limit: MAX_SCHEDULE_ENTRIES,
+      }),
+    );
+  },
+);
 
 it("skips past last night's full page in the next seek", async () => {
   const crowd = Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>

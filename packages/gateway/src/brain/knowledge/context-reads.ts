@@ -8,7 +8,7 @@ import { ownerLifeOverview } from "./orientation-root.js";
 import { namedPagesNote, renderKnowledgePageDirectory } from "./page-directory.js";
 import { relatedOriginals, type LinkedOriginal, type RecallFocus } from "./related-originals.js";
 import { renderKnowledgeRootContext } from "./root-context.js";
-import type { HighlightContext, OwnerOrientationRequest } from "./orientation-types.js";
+import type { OwnerOrientationSnapshot, OwnerOrientationRequest } from "./orientation-types.js";
 import type { ReadPort } from "../../scheduler/read-port.js";
 import type { ProfileContext } from "../profile-selection.js";
 import type Database from "better-sqlite3";
@@ -81,9 +81,9 @@ export const KNOWLEDGE_CONTEXT_READS = {
     request: OwnerOrientationRequest,
     cancellation: SharedArrayBuffer,
   ) {
-    return whileActive<string | HighlightContext>(cancellation, "", (check) => {
-      const view = captureOwnerOrientation(db, request, check);
-      return "excerpts" in view && view.excerpts ? view.excerpts : view.text;
+    return whileActive<string | OwnerOrientationSnapshot>(cancellation, "", (check) => {
+      const { text, directoryRefs, excerpts } = captureOwnerOrientation(db, request, check);
+      return { content: excerpts ?? text, directoryRefs };
     });
   },
   knowledgeOwnerProfile(
@@ -160,7 +160,7 @@ export function readOwnerOrientation(
   reads: KnowledgeContextReads,
   request: OwnerOrientationRequest,
   signal: AbortSignal,
-): Promise<string | HighlightContext> {
+): Promise<string | OwnerOrientationSnapshot> {
   return optionalRead(signal, "", (flag) => reads.knowledgeOwnerOrientation(request, flag));
 }
 

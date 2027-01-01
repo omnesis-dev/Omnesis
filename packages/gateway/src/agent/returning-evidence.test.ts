@@ -1522,6 +1522,44 @@ it("rechecks a serialized owner overview against changed sources even without a 
   expect(start()).toBe(false);
 });
 
+it.each(["before", "during"] as const)(
+  "checks the view again before staging an original after a write %s the bind",
+  async (when) => {
+    const f = highlights();
+    const c = f.reads.ownerOrientation!;
+    let version = 1;
+    c.dataVersion = () => version;
+    c.dispatchStamp = () => String(version);
+    let racing = false;
+    f.reads.profileSection = async () => "personal fact";
+    f.reads.contextDispatchStamp = () => {
+      if (racing) {
+        version++;
+        racing = false;
+      }
+      return "stable";
+    };
+    const prepared = await f.prepare(question);
+    await prepared.refresh!();
+    if (when === "before") version++;
+    else racing = true;
+    const discarded = prepared.guardStart!();
+    discarded.readSections?.();
+    await discarded.retryBinding!();
+    const fresh = prepared.guardStart!();
+    expect(fresh.readSections!().systemPromptSection).toContain(content);
+    const packet = prepared.sourcePassages!();
+    expect(packet?.section).toContain("OPEN");
+    expect(fresh()).toBe(true);
+    expect(fresh.revalidate).toBeUndefined();
+    expect(fresh.withoutOptional).toBeUndefined();
+    const doc = (await f.documents.fetch(f.documentId))!;
+    expect(f.citations.resolve(next, doc, content)).toBeNull();
+    packet!.confirm();
+    expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  },
+);
+
 it("keeps the selected brief citable through unrelated writes during the model request", async () => {
   const f = highlights();
   const c = f.reads.ownerOrientation!;

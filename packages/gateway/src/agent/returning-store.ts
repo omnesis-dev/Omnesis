@@ -4,6 +4,7 @@
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 import { liveOriginals } from "../brain/knowledge/related-originals.js";
 import { revisionRowsSql } from "../brain/knowledge/reconciliation.js";
+import { orientationCoverage } from "../brain/knowledge/orientation-version.js";
 import type Database from "better-sqlite3";
 
 export interface OriginalRead {
@@ -131,15 +132,37 @@ export function ownerDataVersion(db: Database.Database) {
   return () => statement.get()?.revision ?? -1;
 }
 
+/** Sample the same inputs through admission, binding and transport.
+ * Comparing on one host connection also catches a changed schema, even
+ * when that change did not itself advance the material revision. */
+export function ownerOrientationVersion(db: Database.Database, stamp = ownerDispatchStamp(db)) {
+  const broad = ownerDataVersion(db);
+  let previous: string | number | undefined;
+  let version = 0;
+  return () => {
+    const current = stamp() ?? broad();
+    if (typeof current === "number" && (!Number.isSafeInteger(current) || current < 0)) return -1;
+    if (current !== previous) {
+      previous = current;
+      version++;
+    }
+    return version;
+  };
+}
+
 /** During transport the agent can commit accounting and chat history.
  * Sample the source journal and the affected collections in one statement.
  * The journal can drain to empty and refill, so read its sequence. The
  * exact materialized sources also retain their independent live fences. */
 export function ownerDispatchStamp(db: Database.Database) {
-  let statement: Database.Statement<[]> | undefined;
+  const covered = orientationCoverage(db);
+  const broad = ownerDataVersion(db);
+  let statement: Database.Statement<[], { cookie: number; revision: number | null }> | undefined;
   return () => {
     statement ??= db.prepare(`
-      SELECT (SELECT seq FROM sqlite_sequence WHERE name='knowledge_changes') changes,
+      SELECT (SELECT schema_version FROM pragma_schema_version) cookie,
+             (SELECT revision FROM knowledge_reconciliation_revisions WHERE collection='owner_orientation') revision,
+             (SELECT seq FROM sqlite_sequence WHERE name='knowledge_changes') changes,
              (SELECT group_concat(collection||':'||revision,',') FROM (
                 ${revisionRowsSql("owner")}
              )) collections,
@@ -147,6 +170,18 @@ export function ownerDispatchStamp(db: Database.Database) {
              (SELECT max(id) FROM document_links) edges,
              (SELECT dirty_version FROM refresh_meta WHERE job='link_graph') links
       WHERE EXISTS(SELECT 1 FROM knowledge_reconciliation_revisions WHERE collection='owner_routes')`);
-    return JSON.stringify(statement.get());
+    const stamp = statement.get();
+    if (!stamp) return;
+    if (
+      stamp.revision !== null &&
+      Number.isSafeInteger(stamp.revision) &&
+      stamp.revision >= 0 &&
+      covered(stamp.cookie)
+    )
+      return JSON.stringify(stamp);
+    // With a partial migration, every commit invalidates the selection.
+    const version = broad();
+    if (Number.isSafeInteger(version) && version >= 0) return JSON.stringify([stamp, version]);
+    return;
   };
 }

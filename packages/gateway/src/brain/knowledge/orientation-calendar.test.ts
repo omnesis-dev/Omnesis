@@ -3,6 +3,8 @@
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import { ownerDispatchStamp, ownerOrientationVersion } from "../../agent/returning-store.js";
+import { prepareTurnContext } from "../../agent/turn-context.js";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
@@ -393,6 +395,58 @@ it("keeps a later day visible when a busy day fills the front or back of the wee
     expect(rows.length).toBeLessThanOrEqual(120);
   }
 });
+
+it.each(["rsvp", "projection"] as const)(
+  "keeps a live brief during indexing but withdraws it on a late %s change",
+  async (mutation) => {
+    const title = "Ceramics demonstration";
+    put(title, {
+      documentType: "event",
+      scheduledAt: "2026-03-08T15:30:00Z",
+      extra: { selfResponseStatus: "accepted" },
+    });
+    const dataVersion = ownerOrientationVersion(db);
+    const dispatchStamp = ownerDispatchStamp(db);
+    const now = week().now;
+    let reads = 0;
+    const context = await prepareTurnContext(
+      {
+        ownerClock: () => now,
+        ownerOrientation: {
+          dataVersion,
+          dispatchStamp,
+          settings: () => ({ excludedSources: [], rootMaxChars: 8000 }),
+          read: async (request) => {
+            reads++;
+            const { text, excerpts, directoryRefs } = captureOwnerOrientation(db, request);
+            // Even a second read would see another benign commit.
+            db.exec("UPDATE documents SET vocabulary_revision=vocabulary_revision+1");
+            return { content: excerpts ?? text, directoryRefs };
+          },
+        },
+      },
+      { kind: "operator" },
+      "Hello",
+      () => true,
+      "UTC",
+    )!(new AbortController().signal);
+    await context.refresh?.();
+    const guard = context.guardStart!();
+    expect(guard.readSections!().systemPromptSection).toContain(title);
+    expect(reads).toBe(1);
+    expect(guard()).toBe(true);
+    if (mutation === "rsvp")
+      db.exec(
+        "UPDATE documents SET metadata=json_set(metadata,'$.extra.selfResponseStatus','declined')",
+      );
+    else db.exec("UPDATE document_temporal_projections SET status='cancelled'");
+    expect(read()).toEqual([]);
+    expect(guard()).toBe(false);
+    expect(await guard.revalidate!()).toBeUndefined();
+    expect(context.systemPromptSection).not.toContain(title);
+    expect(guard.withoutOptional?.()?.readSections?.().systemPromptSection).not.toContain(title);
+  },
+);
 
 it("honors a changed RSVP and cancellation on an otherwise active document projection", () => {
   const slot = { documentType: "event", scheduledAt: "2026-03-08T15:30:00Z" };
