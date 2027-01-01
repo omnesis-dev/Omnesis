@@ -62,7 +62,7 @@ final class ShareJourneyTests: XCTestCase {
     /// Taps the composer's note field until it holds the keyboard focus, then types `text`. On a
     /// loaded runner the field can still be without the keyboard when the tap returns, and typing
     /// then fails (#2355).
-    private func type(_ text: String, into field: XCUIElement, in sender: XCUIApplication) throws {
+    private func enter(_ text: String, into field: XCUIElement, in sender: XCUIApplication) throws {
         let focused = whileWaiting {
             retap(until: field, has: "hasKeyboardFocus == true", or: "the note field never took the keyboard focus") {
                 field.tap()
@@ -180,7 +180,7 @@ final class ShareJourneyTests: XCTestCase {
         sender.launch()
         let first = try openComposer(in: sender, sample: "text")
         try require(sender.descendants(matching: .any)["share.enrichment"].firstMatch.exists, sender)
-        try type("Discarded sketch", into: first, in: sender)
+        try enter("Discarded sketch", into: first, in: sender)
         sender.buttons["Cancel"].firstMatch.tap()
         try require(disappears(first, within: 10), sender)
         XCTAssertEqual(try history().compactMap { $0["id"] as? String }, before)
@@ -191,7 +191,7 @@ final class ShareJourneyTests: XCTestCase {
         let linkOnly = sender.buttons["Link only"].firstMatch
         try require(appears(linkOnly, within: 5), sender)
         linkOnly.tap()
-        try type(annotation, into: field, in: sender)
+        try enter(annotation, into: field, in: sender)
         try save(in: sender, gateway: gateway)
         let link = try await receipt(for: annotation)
         XCTAssertEqual(link["url"] as? String, "https://example.invalid/simulator-share")
@@ -199,7 +199,7 @@ final class ShareJourneyTests: XCTestCase {
         XCTAssertNil(link["fetchedAt"])
 
         let document = try openComposer(in: sender, sample: "PDF")
-        try type("Workshop notes", into: document, in: sender)
+        try enter("Workshop notes", into: document, in: sender)
         try save(in: sender, gateway: gateway)
         let pdf = try await receipt(for: "Workshop notes")
         XCTAssertEqual(pdf["mimeType"] as? String, "application/pdf")
@@ -210,7 +210,7 @@ final class ShareJourneyTests: XCTestCase {
         try require(!sender.buttons["Rotate or redact"].exists, sender)
         try require(!sender.buttons["Read QR code as text"].exists, sender)
         try require(!sender.switches["Keep original on gateway"].exists, sender)
-        try type("Paint sample", into: photo, in: sender)
+        try enter("Paint sample", into: photo, in: sender)
         try save(in: sender, gateway: gateway)
         let image = try await receipt(for: "Paint sample")
         XCTAssertEqual(image["mimeType"] as? String, "image/jpeg")
