@@ -151,11 +151,11 @@
     "filters": {}
   },
   "notion-databases": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "notion-pages": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "obsidian-notes": {

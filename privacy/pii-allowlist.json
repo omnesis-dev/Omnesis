@@ -1614,6 +1614,11 @@
       "reason": "reviewed existing fixture"
     },
     {
+      "value": "user@notionusercontent.com",
+      "paths": ["packages/providers/notion/src/files.test.ts"],
+      "reason": "Not an address: a URL with a user part, which the download allow-list must refuse."
+    },
+    {
       "value": "user@outlook.com",
       "paths": [
         "packages/gateway/src/links.test.ts",

@@ -87,7 +87,7 @@ function buildClient(responses: SearchResponse[]): { client: NotionClient; calls
     },
     async getPageContent(id: string) {
       calls.contentFetches.push(id);
-      return { markdown: `# ${id}\n\nbody`, linkedPageIds: [] };
+      return { markdown: `# ${id}\n\nbody`, linkedPageIds: [], files: [], complete: true };
     },
   } as unknown as NotionClient;
   return { client, calls };
@@ -466,7 +466,7 @@ describe("NotionPagesSource — a page Notion will not return", () => {
       async getPageContent(id: string) {
         if (id === unreadable) throw err();
         fetched.push(id);
-        return { markdown: `# ${id}`, linkedPageIds: [] };
+        return { markdown: `# ${id}`, linkedPageIds: [], files: [], complete: true };
       },
     } as unknown as NotionClient;
     return { client, fetched };

@@ -21,6 +21,36 @@ describe("extractPropertyValue", () => {
     expect(extractPropertyValue(prop)).toBe(null);
   });
 
+  const hostedFile = (signature: string) => ({
+    name: "plan.pdf",
+    type: "file",
+    file: {
+      url: `https://prod-files-secure.s3.us-west-2.amazonaws.com/a/plan.pdf?sig=${signature}`,
+      expiry_time: "2026-06-01T09:00:00.000Z",
+    },
+  });
+  const linkedFile = {
+    name: "Brochure",
+    type: "external",
+    external: { url: "https://example.com/brochure" },
+  };
+
+  test("files returns the name of a hosted file and the address of a linked one", () => {
+    const prop = { type: "files", files: [hostedFile("1"), linkedFile] } as any;
+    expect(extractPropertyValue(prop)).toEqual(["plan.pdf", "https://example.com/brochure"]);
+  });
+
+  test("a rollup of files reads the same whatever their signatures", () => {
+    const rollup = (signature: string) =>
+      extractPropertyValue({
+        type: "rollup",
+        rollup: { type: "array", array: [{ type: "files", files: [hostedFile(signature)] }] },
+      } as any);
+    expect(rollup("1")).toBe(rollup("2"));
+    expect(rollup("1")).toContain("plan.pdf");
+    expect(rollup("1")).not.toContain("amazonaws");
+  });
+
   test("rich_text returns joined plain_text", () => {
     const prop = { type: "rich_text", rich_text: [{ plain_text: "World" }] } as any;
     expect(extractPropertyValue(prop)).toBe("World");
