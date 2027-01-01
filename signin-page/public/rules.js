@@ -8,9 +8,10 @@
  * Omnesis opens `/start#to=<gateway or "app">&next=<the provider's sign-in>`.
  * The page writes "sign-in <state> goes to <gateway>" in this browser's own
  * storage and opens the provider. The provider ends at `/return?code&state`;
- * the page finds the entry for that state, deletes it, and sends the browser
- * on. Nobody but this browser ever holds the gateway's address: everything
- * after `#` stays out of requests, and the storage is never sent anywhere.
+ * the page finds the entry for that state and, once the person is looking at
+ * the page, deletes it and sends the browser on. Nobody but this browser ever
+ * holds the gateway's address: everything after `#` stays out of requests, and
+ * the storage is never sent anywhere.
  */
 
 const PREFIX = "signin:";
@@ -71,7 +72,8 @@ export function start({ hash, returnAddress, providers, storage, now }) {
 }
 
 /**
- * Where to send the browser now that the provider is done.
+ * Where to send the browser now that the provider is done. It reads the entry
+ * and leaves it: {@link spend} deletes it when the browser is sent on.
  *
  * `lost` means this browser holds no entry for the sign-in: it began in
  * another browser or profile, or took too long. The address then has to be
@@ -83,16 +85,62 @@ export function finish({ search, storage, now }) {
   if (!state || (!only(query, "code") && !only(query, "error"))) return { kind: "empty" };
   forgetOld(storage, now);
   const entry = storage.getItem(PREFIX + state);
-  if (!entry) return { kind: "lost" };
-  storage.removeItem(PREFIX + state);
-  const to = destination(entry.slice(entry.indexOf(" ") + 1));
-  if (!to) return { kind: "lost" };
+  const to = entry ? destination(entry.slice(entry.indexOf(" ") + 1)) : null;
+  if (!to) {
+    storage.removeItem(PREFIX + state);
+    return { kind: "lost" };
+  }
   const forwarded = new URLSearchParams();
   for (const name of FORWARDED) {
     const value = only(query, name);
     if (value) forwarded.set(name, value);
   }
   return to === "app"
-    ? { kind: "app", url: `omnesis://sign-in?${forwarded}` }
-    : { kind: "gateway", url: `${to}/oauth/callback?${forwarded}` };
+    ? { kind: "app", state, url: `omnesis://sign-in?${forwarded}` }
+    : { kind: "gateway", state, url: `${to}/oauth/callback?${forwarded}` };
+}
+
+/** Deletes the entry of the sign-in `state`; false when no load of this browser still held it. */
+export function spend(storage, state) {
+  if (storage.getItem(PREFIX + state) === null) return false;
+  storage.removeItem(PREFIX + state);
+  return true;
+}
+
+/**
+ * Sends the browser on with `result` of {@link finish} once the page is seen,
+ * spending its entry in the same step, so the sign-in is handed over at most
+ * once.
+ *
+ * A load nobody is looking at must not spend it. Pressing and holding a link
+ * makes a browser load its target in a preview. WebKit on iPhone does, and so
+ * do Safari on a Mac and Chrome on Android. A preview runs the page's script
+ * but cannot open an app, and it shares this browser's storage. Had it spent
+ * the entry, the real load that follows the person's tap would find none and
+ * ask for the address to be pasted. A preview never has the focus, and a
+ * prerendered or background page is not visible, so `view.seen()` holds both
+ * back until the person is at the page.
+ *
+ * `view.seen()` says whether the page is visible and focused, and
+ * `view.onChange(listener)` calls the listener each time that may have changed.
+ * `go(url)` sends the browser on, and `lost()` shows that another load of the
+ * same sign-in spent the entry first.
+ *
+ * Returns what the page's own link does when tapped. A tap is the person at
+ * the page, so it sends the browser on at once. After the page has sent it, a
+ * tap sends it again: a phone may open an app only from a tap, so the first
+ * attempt can have done nothing.
+ */
+export function handOver({ result, storage, view, go, lost }) {
+  let sent = false;
+  const send = () => {
+    sent = true;
+    if (spend(storage, result.state)) go(result.url);
+    else lost();
+  };
+  view.onChange(() => {
+    if (!sent && view.seen()) send();
+  });
+  if (view.seen()) send();
+  return () => (sent ? go(result.url) : send());
 }

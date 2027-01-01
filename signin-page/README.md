@@ -5,7 +5,9 @@ sign-in, for people who sign in from a browser tab on a computer other than the 
 optional: a sign-in that ends on `localhost` works without it.
 
 - `/start` notes in the browser's own storage which gateway began the sign-in, then opens the provider.
-- `/return` finds that entry, deletes it and sends the browser to `<gateway>/oauth/callback`.
+- `/return` finds that entry and, once the page is visible and focused, deletes it and sends the
+  browser to `<gateway>/oauth/callback` (or opens the app). A link preview, which loads the page out of
+  sight, leaves the entry for the real visit.
 
 These are static files. The host sees the provider's one-time code in the request for `/return`, but
 not the gateway's address, and the code is worthless without the client secret,
