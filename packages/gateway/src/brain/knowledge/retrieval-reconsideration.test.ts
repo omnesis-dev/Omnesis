@@ -72,6 +72,7 @@ it("preserves considered facts and schedules one reconsideration only after publ
     ),
   ).toBe(true);
   expect(db.prepare("SELECT reason FROM knowledge_work").all()).toEqual([{ reason: "review" }]);
+  expect(readRetrievalReconsiderationStatus(db)).toMatchObject({ reconsiderationDue: 1 });
   expect(listOrganizationAdmissions(db, { now: 103, limit: 5, retryMs: 100 })).toEqual([]);
   expect(
     admitKnowledgeOrganization(
@@ -82,7 +83,9 @@ it("preserves considered facts and schedules one reconsideration only after publ
   ).toBe(false);
   // A restart/migration and another incomplete search do not arm an endless paid loop.
   createKnowledgeWorkTables(db);
+  expect(readRetrievalReconsiderationStatus(db)).toMatchObject({ reconsiderationDue: 1 });
   cover();
+  expect(readRetrievalReconsiderationStatus(db)).toMatchObject({ reconsiderationDue: 0 });
   expect(reconsiderPublishedRetrieval(db, { publishedThrough: boundary, limit: 5 }, 4)).toBe(0);
   expect(listKnowledgeDiscoveryBacklog(db, { phase: "organization", limit: 5, now: 4 })).toEqual(
     [],

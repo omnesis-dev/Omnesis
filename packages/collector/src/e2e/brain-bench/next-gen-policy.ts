@@ -9,16 +9,13 @@ import { type KnowledgePuppetPolicy, type PuppetKnowledgeItem } from "./knowledg
 import { nextGenLoopCalls, nextGenOwnerPlan } from "./next-gen-loops.js";
 import type { DecisionPolicy } from "./decision-server.js";
 
-const pageSchema = z
-  .object({
-    id: z.string(),
-    revision: z.number(),
-    meaningRevision: z.number(),
-    title: z.string(),
-    markdown: z.string(),
-    kind: z.string(),
-  })
-  .passthrough();
+// The overview receives compact pointers. Only an editing fetch supplies the
+// page, and only a separate reference read supplies each claim it can cite.
+const pointerSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  kind: z.string(),
+});
 const evidenceSchema = z
   .object({ ref: z.string(), contentHash: z.string(), revision: z.string() })
   .passthrough();
@@ -207,7 +204,7 @@ function nodePlan(item: PuppetKnowledgeItem, steps: readonly ToolStep[]): Puppet
     return nextGenOwnerPlan(item, localSteps(steps, item));
   if (node.kind === "root") {
     const orientation = z
-      .array(pageSchema)
+      .array(pointerSchema)
       .parse(item.orientation ?? [])
       .filter((entry) => entry.kind === "wiki" && entry.id !== pageId("access"));
     const calls = [

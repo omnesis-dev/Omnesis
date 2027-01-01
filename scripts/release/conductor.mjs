@@ -91,7 +91,8 @@ function run(command, args) {
 }
 
 /** Run git for its result, failure included, as the release checks expect. */
-function runGit(root, args) {
+export function runGit(root, args) {
+  // sync-main enumerates the entire tagged tree before matching changelogs.
   const result = spawnSync("git", args, {
     cwd: root,
     encoding: "utf8",

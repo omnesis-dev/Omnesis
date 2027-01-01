@@ -304,6 +304,7 @@ rl.on("line", (line) => {
 });
 
 function runScenario() {
+  if (scenario.startsWith("proof-")) return readAndCite();
   if (scenario === "watchdog-recovery") {
     const marker = `${logPath}.silent`;
     if (!existsSync(marker)) {
@@ -589,6 +590,55 @@ function runScenario() {
       complete("completed");
     },
   );
+}
+
+// A streamed Responses message may ask for its next tool even after Codex
+// has received and echoed an earlier result. Usage follows the whole group.
+function readAndCite() {
+  const call = (callId, tool, args, next) =>
+    serverRequest("item/tool/call", { threadId, turnId, callId, tool, arguments: args }, next);
+  const annotations = [{ documentId: "chart", quote: "Indigo" }];
+  const documents = [{ documentId: "chart" }];
+  if (scenario === "proof-omitted") {
+    documents.push({ documentId: "map" });
+    annotations.push({ documentId: "map", quote: "Rose" });
+  }
+  if (scenario === "proof-duplicate-usage") notifyUsage();
+  call("read", "fetch_many", { documents }, (response) => {
+    log("tool_call_response", response);
+    const echo = {
+      type: "dynamicToolCall",
+      id: "read",
+      tool: "fetch_many",
+      status: response.result.success ? "completed" : "failed",
+      ...response.result,
+    };
+    if (scenario === "proof-cut")
+      echo.contentItems[0].text = echo.contentItems[0].text.slice(0, 42);
+    if (scenario === "proof-wrong-tool") echo.tool = "other";
+    if (scenario === "proof-failed") echo.status = "failed";
+    if (scenario !== "proof-no-echo")
+      notify("item/completed", {
+        threadId,
+        turnId: scenario === "proof-foreign" ? "another-turn" : turnId,
+        item: echo,
+      });
+    if (scenario === "proof-canceled") {
+      complete("interrupted");
+      notifyUsage();
+      return;
+    }
+    call("sibling", "annotate_many", { annotations }, () => {
+      if (scenario === "proof-last-only")
+        notify("thread/tokenUsage/updated", {
+          threadId,
+          turnId,
+          tokenUsage: { last: { outputTokens: 18 } },
+        });
+      else if (scenario !== "proof-no-usage") notifyUsage();
+      call("later", "annotate_many", { annotations }, () => complete("completed"));
+    });
+  });
 }
 
 function toolArguments() {

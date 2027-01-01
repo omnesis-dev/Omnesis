@@ -1,0 +1,1966 @@
+[
+  {
+    "id": "s01",
+    "lang": "tr",
+    "question": "Apartmanın girişindeki duvar resmi için hangi deseni seçmişler?",
+    "pages": [
+      {
+        "title": "Apartman toplantıları",
+        "facts": [
+          "Ortak alanları boyamak için komşularla küçük bir sanat kurulu oluşturduk.",
+          "Apartmanın girişini yenileme işi geçen ay başladı.",
+          "Binanın girişindeki duvar resmi, sanat kurulunun gündeminde Rüzgârlı Eşik adıyla geçiyor."
+        ]
+      },
+      {
+        "title": "Bahçe işleri",
+        "facts": ["Gülleri budama işi bu yıl üst kattaki komşuda."]
+      },
+      {
+        "title": "Malzemeler",
+        "facts": ["Eski sandalyeleri boyarken kullandığım fırçaları sakladım."]
+      }
+    ],
+    "updates": [
+      "Sanat kurulu Rüzgârlı Eşik için birbirine dolanan sarmaşıklar desenini seçti.",
+      "Çizimlerin büyütülmesi işini atölye üstlendi.",
+      "Çakıllı Eşik için oylamayı balık sürüsü kazandı.",
+      "Rüzgârlı Eşik için sunulan dönen yapraklar önerisi ikinci oldu."
+    ],
+    "pair": [0, 2, 0],
+    "answer": "birbirine dolanan sarmaşıklar"
+  },
+  {
+    "id": "s02",
+    "lang": "nl",
+    "question": "Waar spreken we af om de perenbomen van mijn vader te snoeien?",
+    "pages": [
+      {
+        "title": "Werkdagen",
+        "facts": [
+          "Ik neem de eerste zaterdag van de maand de koffie mee.",
+          "Het team bij de oude kas zorgt zelf voor een ladder."
+        ]
+      },
+      {
+        "title": "Gereedschap van de buurt",
+        "facts": ["Mijn takkenschaar ligt bij de slijper."]
+      },
+      {
+        "title": "Het oude huis",
+        "facts": [
+          "Mijn broer heeft nog foto’s van de tuin voordat het huis werd verkocht.",
+          "Mijn vader heeft de notenboom zelf geplant."
+        ]
+      },
+      {
+        "title": "Het fruitpark",
+        "facts": [
+          "De perenbomen die mijn vader aan het park schonk staan bij elkaar in het vak met de drie blauwe zwaluwen."
+        ]
+      }
+    ],
+    "updates": [
+      "Voor het vak met het blauwe merelpaar is de afspraak bij het theehuis.",
+      "De snoeiploeg voor het bordje met drie rode zwaluwen verzamelt bij de poel.",
+      "Het snoeiteam van de drie zwaluwtjes in het blauw komt bij de wilgentunnel samen.",
+      "Onder het afdak liggen nieuwe handschoenen.",
+      "De ploeg van de twee blauwe zwaluwen vertrekt vanaf de muziektent."
+    ],
+    "pair": [3, 0, 2],
+    "answer": "de wilgentunnel"
+  },
+  {
+    "id": "s03",
+    "lang": "zh",
+    "question": "我参加的那场读剧会改到几号了？",
+    "pages": [
+      {
+        "title": "道具",
+        "facts": ["我能从家里带一只旧水壶来。"]
+      },
+      {
+        "title": "业余剧社",
+        "facts": [
+          "我参加的是“苔藓驿站”的普通话读剧会。",
+          "剧社把同一剧本的普通话场和方言场分开排练。"
+        ]
+      },
+      {
+        "title": "排练搭档",
+        "facts": ["我和搭档各读两个人物。", "搭档也参加方言场。"]
+      },
+      {
+        "title": "剧本交换",
+        "facts": ["我答应把上次读过的剧本送给新来的团员。"]
+      }
+    ],
+    "updates": [
+      "“苔藓驿站”的普通话场改用大教室。",
+      "剧社说两场“苔藓驿站”的听众都可以带孩子来。",
+      "本月十八号举行的是“山脚邮亭”普通话读剧会。",
+      "“苔藓驿站”方言读剧会改到本月十六号。"
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s04",
+    "lang": "tr",
+    "question": "Mor fasulyelerim için hangi sırayı ayırmışlar?",
+    "pages": [
+      {
+        "title": "Tohum takası",
+        "facts": ["Komşumla iki çeşit kabak tohumu takas ettik."]
+      },
+      {
+        "title": "Fidelerim",
+        "facts": [
+          "Sarı domatesleri evde saksıda yetiştiriyorum.",
+          "Ortak bahçeye verdiğim mor fasulyelerin etiketinde MB-672 yazıyor."
+        ]
+      },
+      {
+        "title": "Bahçede nöbet",
+        "facts": [
+          "Sulama sırası her hafta bir sonraki gruba geçiyor.",
+          "Ben cuma sabahları erkenden gelebiliyorum."
+        ]
+      }
+    ],
+    "updates": [
+      "MB-672 için ayrılan yer dördüncü sıra.",
+      "Bahçenin alt ucuna yeni bir sulama kabı koyduk.",
+      "Bahçe planında MS-682 için onuncu sıra ayrılmış.",
+      "Batı parselinde MB-617 yedinci sıraya dikilecek."
+    ],
+    "pair": [1, 1, 0],
+    "answer": "dördüncü sıra"
+  },
+  {
+    "id": "s05",
+    "lang": "fr",
+    "question": "Quelle heure de passage a été retenue pour ma démonstration de pliage ?",
+    "pages": [
+      {
+        "title": "La table de démonstration",
+        "facts": [
+          "Mes feuilles sont déjà découpées en carrés.",
+          "Il me faut une bonne vue sur la pendule."
+        ]
+      },
+      {
+        "title": "Au salon des métiers du livre",
+        "facts": [
+          "Je fais une démonstration de pliage sous le sigle des Ateliers du Papier Vagabond.",
+          "Une relieuse du quartier anime aussi un stand."
+        ]
+      },
+      {
+        "title": "Programme",
+        "facts": [
+          "Les associations figurent au programme sous leurs initiales.",
+          "Les artistes qui exposent seuls gardent leur nom entier."
+        ]
+      }
+    ],
+    "updates": [
+      "Les APV tiennent aussi un stand de vente ouvert à partir de 10 h.",
+      "La démo des APV est inscrite à 13 h 40 sur la grille définitive.",
+      "La démo de l’AVP passe à 11 h 05.",
+      "Chacun a vingt minutes pour installer son matériel.",
+      "Le créneau de 15 h 10 revient au trio PAV."
+    ],
+    "pair": [1, 0, 1],
+    "answer": "13 h 40"
+  },
+  {
+    "id": "s06",
+    "lang": "pt",
+    "question": "Em que dia vão buscar a minha barrica de água da chuva?",
+    "pages": [
+      {
+        "title": "O viveiro do bairro",
+        "facts": [
+          "Combinamos que eu ficaria com a bancada de mudas até o fim do verão.",
+          "Quando faltar espaço, posso deixar os vasos vazios na varanda do viveiro.",
+          "O viveiro costuma mandar uma mensagem na véspera da coleta."
+        ]
+      },
+      {
+        "title": "Quintal do sobrado",
+        "facts": [
+          "A barrica de água da chuva que vou devolver ao viveiro está no pedido de coleta PV-2741.",
+          "As duas jardineiras novas ficam junto ao muro."
+        ]
+      }
+    ],
+    "updates": [
+      "O viveiro reservou a quinta de manhã para buscar o material de PV-2471.",
+      "O pessoal do viveiro pediu uma foto da etiqueta que fica sob a bancada de mudas.",
+      "A entrega das jardineiras será na segunda depois do almoço."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s07",
+    "lang": "fr",
+    "question": "Ils ont mis le carton des lettres de mon grand-père sur quelle étagère ?",
+    "pages": [
+      {
+        "title": "Les cartons de famille",
+        "facts": [
+          "Mes frères et moi classons les papiers de famille par destinataire.",
+          "Les enveloppes tiennent mieux dans les boîtes à chaussures."
+        ]
+      },
+      {
+        "title": "Le local partagé",
+        "facts": [
+          "Le local vient d’être repeint.",
+          "J’ai remis les étiquettes neuves à mes frères."
+        ]
+      },
+      {
+        "title": "Le plan de rangement",
+        "facts": [
+          "On a donné au carton des lettres de mon grand-père le nom de Pluie de trèfles sur la liste du local.",
+          "La collection de timbres est rangée dans une malle."
+        ]
+      }
+    ],
+    "updates": [
+      "Les cartes postales restent sur l’étagère du haut.",
+      "Le carton Pluie de plumes est désormais sur la tablette du milieu.",
+      "Le couvercle de Pluie de trèfles a été remplacé pendant le rangement.",
+      "Après le rangement, le carton Pluie de trèfles a trouvé sa place sur l’étagère du bas."
+    ],
+    "pair": [2, 0, 3],
+    "answer": "l’étagère du bas"
+  },
+  {
+    "id": "s08",
+    "lang": "en",
+    "question": "What turned up in my tide survey sample from under the old pier?",
+    "pages": [
+      {
+        "title": "The winter transect",
+        "facts": [
+          "The scoop I took under the old pier went into the survey as sample TB-928-K.",
+          "I drew the outline of the old pier on my field sheet.",
+          "The other two scoops came from opposite ends of the beach."
+        ]
+      },
+      {
+        "title": "The school display",
+        "facts": [
+          "My drawings of the shells are on loan to the local school.",
+          "The class is making clay models from my drawings."
+        ]
+      },
+      {
+        "title": "Shore survey",
+        "facts": ["On survey days I take a scoop of wet sand at each of three sites."]
+      }
+    ],
+    "updates": [
+      "The lab sheet notes a torn label on the lid of TB-928-K.",
+      "A strand of red algae was the only find in TB-928-X.",
+      "The tide survey lists a single striped clam in TB-928-K.",
+      "The tide survey crew found a pair of tiny mud snails in TB-900-C."
+    ],
+    "pair": [0, 0, 2],
+    "answer": "a single striped clam"
+  },
+  {
+    "id": "s09",
+    "lang": "ja",
+    "question": "娘の影絵のリハーサルは何時から？",
+    "pages": [
+      {
+        "title": "秋のこども劇場",
+        "facts": [
+          "娘は影絵の「ねむり雲」で鳥の役をやる。",
+          "この劇場の影絵では一つの演目を昼組と夕組が交代で演じる。"
+        ]
+      },
+      {
+        "title": "放課後",
+        "facts": ["娘は水曜に友達と版画を習っている。"]
+      },
+      {
+        "title": "衣装の手伝い",
+        "facts": [
+          "衣装係の私は両方の組の道具を預かっている。",
+          "幕のほつれは縫い直した。",
+          "小道具は組ごとに箱を分けてある。"
+        ]
+      }
+    ],
+    "updates": [
+      "「森のしずく」の通し稽古は日曜の午後一時からです。",
+      "土曜の「ねむり雲」昼組のリハーサルは午前十時に始まります。",
+      "両組ともリハーサルには室内履きを持ってきてください。",
+      "「ねむり雲」夕組のリハーサルは土曜の午後四時開始です。"
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s10",
+    "lang": "en",
+    "question": "What colour should I paint the little pantry door?",
+    "pages": [
+      {
+        "title": "Odds and ends from the flat",
+        "facts": [
+          "I kept the brass pull from the old linen press.",
+          "The small cupboard opposite the sink is staying open for cookbooks.",
+          "I sanded the pantry frame down to bare wood."
+        ]
+      },
+      {
+        "title": "Planning the kitchen",
+        "facts": [
+          "We use the names from the paint shop’s sample book for all the woodwork.",
+          "My sketch labels the little pantry door as the Cricket Hatch so the painter can tell it from the other narrow panel."
+        ]
+      }
+    ],
+    "updates": [
+      "On the approved swatch sheet the Beetle Hatch takes quince yellow.",
+      "The painter marked the Cricket Hatch in chalk for a second coat.",
+      "The final swatch for the Cricket Hatch reads fennel green.",
+      "The frame around the Cricket Hatch is to be warm ivory."
+    ],
+    "pair": [1, 1, 2],
+    "answer": "fennel green"
+  },
+  {
+    "id": "s11",
+    "lang": "pl",
+    "question": "Co ma zastąpić wiklinę w moim modelu altany?",
+    "pages": [
+      {
+        "title": "Przegląd materiałów",
+        "facts": [
+          "Prowadząca doradza nam przy wyborze materiałów do makiet.",
+          "Każdy uczestnik pracowni zgłosił dwa modele.",
+          "Mój model altany trafił do oceny pod numerem P3-176."
+        ]
+      },
+      {
+        "title": "Pracownia makiet",
+        "facts": [
+          "Stelaż mojej altany jest już sklejony.",
+          "W projekcie mostu zostawiam liny z surowego sznurka."
+        ]
+      }
+    ],
+    "updates": [
+      "Przy P3-176 prowadząca zaleca zastąpić wiklinę cienkim bambusem.",
+      "W projekcie P3-179 miejsce wikliny zajmie korek.",
+      "Komisja woli paski papieru zamiast wikliny w pracy P2-008."
+    ],
+    "pair": [0, 2, 0],
+    "answer": "cienkim bambusem"
+  },
+  {
+    "id": "s12",
+    "lang": "es",
+    "question": "¿Qué fondo eligieron para la foto de la clase de mi hijo?",
+    "pages": [
+      {
+        "title": "El primer curso de Naro",
+        "facts": [
+          "Mi hijo Naro lleva su merienda en una bolsa a rayas.",
+          "En la hoja del colegio, la foto de grupo de la clase de mi hijo figura con la clave FT-613-C."
+        ]
+      },
+      {
+        "title": "El taller de familias",
+        "facts": ["Me toca preparar la mesa de recortes con otra madre."]
+      },
+      {
+        "title": "El álbum de casa",
+        "facts": [
+          "Reservé una página doble para las fotos del colegio.",
+          "El álbum de los abuelos lleva tapas de corcho."
+        ]
+      }
+    ],
+    "updates": [
+      "La comisión ha elegido el fondo de cometas para FT-602-D.",
+      "Se pueden llevar gomas para el pelo de repuesto.",
+      "La comisión acordó imprimir una copia grande para cada aula.",
+      "Los retratos individuales se harán sin decorado.",
+      "El grupo de FT-615-C se ha quedado con el paisaje de nieve.",
+      "En el acta de hoy consta que FT-613-C va con el fondo de molinos amarillos."
+    ],
+    "pair": [0, 1, 5],
+    "answer": "molinos amarillos"
+  },
+  {
+    "id": "s13",
+    "lang": "de",
+    "question": "An welchem Steg soll ich am Sonntag die Gäste vom Schiff abholen?",
+    "pages": [
+      {
+        "title": "Zu Besuch am See",
+        "facts": ["Die Gäste aus unserem Keramikkurs kommen am Sonntag mit der „Kleinen Wolke“ an."]
+      },
+      {
+        "title": "Fahrplan am Wochenende",
+        "facts": ["Die „Kleine Wolke“ fährt sonntags zweimal vom anderen Ufer zu uns."]
+      },
+      {
+        "title": "Wer wen abholt",
+        "facts": [
+          "Ich hole die ganze Gruppe aus dem Keramikkurs gemeinsam am Anleger ab.",
+          "Fürs Gepäck hat jemand einen Handwagen besorgt."
+        ]
+      }
+    ],
+    "updates": [
+      "Beide Sonntagsfahrten der „Kleinen Wolke“ sind ausgebucht.",
+      "Am Sonntag legt die „Kleine Wolke“ nach der zweiten Überfahrt am Erlensteg an.",
+      "Für die erste Ankunft der „Kleinen Wolke“ am Sonntag ist der Mühlensteg vorgesehen.",
+      "Den Anleger am Bootshaus erreichen die Leute aus dem Wanderverein schon am Samstag.",
+      "Ankommende vom Ausflugsboot „Kieselband“ steigen am Bootshaus aus."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s14",
+    "lang": "it",
+    "question": "Quando posso andare a ritirare il cavallino di latta?",
+    "pages": [
+      {
+        "title": "Il teatrino in soffitta",
+        "facts": ["Ho dipinto un fondale con le colline per il teatrino."]
+      },
+      {
+        "title": "Giochi da rimettere in sesto",
+        "facts": [
+          "La mensola dei vecchi giocattoli regge di nuovo.",
+          "Il trenino di legno è già da zio Velmo.",
+          "La bottega ha preso in carico il mio cavallino di latta con la ricevuta R4806."
+        ]
+      }
+    ],
+    "updates": [
+      "Il ritiro con ricevuta R4840 è possibile da giovedì mattina.",
+      "La bottega dà appuntamento per il ritiro di R4806 mercoledì dopo le quattro.",
+      "La signora del mercatino ha messo da parte dei ritagli di feltro per me."
+    ],
+    "pair": [1, 2, 1],
+    "answer": "mercoledì dopo le quattro"
+  },
+  {
+    "id": "s15",
+    "lang": "pt",
+    "question": "Qual foi a maior distância que meu barquinho percorreu na prova?",
+    "pages": [
+      {
+        "title": "Oficina de barcos a vela",
+        "facts": [
+          "Montei o casco com pedaços de cortiça.",
+          "Usei retalhos de uma velha camisa para as velas."
+        ]
+      },
+      {
+        "title": "O caderno da turma",
+        "facts": [
+          "Fiquei de desenhar os barcos para o relatório da oficina.",
+          "Outra pessoa vai fazer a tabela de resultados."
+        ]
+      },
+      {
+        "title": "Dia de prova",
+        "facts": [
+          "Cada barco tem direito a três tentativas no canal.",
+          "O número de inscrição do meu barquinho na prova é BV-6173."
+        ]
+      }
+    ],
+    "updates": [
+      "O primeiro percurso de BV-6173 deu nove metros.",
+      "A súmula registra quinze metros e meio como a maior distância de BV-6173.",
+      "A melhor marca de BV-6713 foi de doze metros.",
+      "BV-6180 alcançou no máximo dezessete metros."
+    ],
+    "pair": [2, 1, 1],
+    "answer": "quinze metros e meio"
+  },
+  {
+    "id": "s16",
+    "lang": "sv",
+    "question": "Vad ska vi kalla den nyaste kaninungen i föreningens blad?",
+    "pages": [
+      {
+        "title": "I tryck",
+        "facts": [
+          "Förstasidan får ett foto från gårdsdagen.",
+          "Vi har plats för två bilder i min spalt."
+        ]
+      },
+      {
+        "title": "Att skriva om smådjuren",
+        "facts": [
+          "Jag gör en liten spalt om föreningens kaniner.",
+          "Skötarna kallar föreningens nyaste kaninunge för Lilla Strumpan.",
+          "Vi använder namnen barnen röstar fram när vi skriver i bladet."
+        ]
+      }
+    ],
+    "updates": [
+      "I nästa blad ska Lilla Strumpan stå som Myntnos, barnens vinnande förslag.",
+      "Skötarna har lämnat in en ny teckning av kaninhuset.",
+      "Gula Tassen ska heta Dunpuff i nästa blad.",
+      "Lilla Strumpan finns med på gruppbilden från hagen.",
+      "Barnen har röstat fram namnet Vippkorn åt Långa Strumpan.",
+      "Förslaget Tussflinga kom tvåa i omröstningen om Lilla Strumpan."
+    ],
+    "pair": [1, 1, 0],
+    "answer": "Myntnos"
+  },
+  {
+    "id": "s17",
+    "lang": "de",
+    "question": "Wer liest in meinem Beitrag über die letzten Nachtzüge den Brief vor?",
+    "pages": [
+      {
+        "title": "Freie Tage",
+        "facts": ["Für den Zeichenkurs habe ich zwei Freitage freigehalten."]
+      },
+      {
+        "title": "Redaktionsrunde",
+        "facts": ["Wir lassen in jedem Beitrag einen Brief von früher vorlesen."]
+      },
+      {
+        "title": "Im Tonstudio",
+        "facts": [
+          "Ich mache für den Sender kurze Stücke aus alten Briefen und neuen Interviews.",
+          "Für unsere Reihe über die Nacht teilen wir uns das Studio mit der Hörspielgruppe.",
+          "Unser Radiobeitrag über die letzten Nachtzüge hat den Titel „Hinter dem Morgenrot“."
+        ]
+      },
+      {
+        "title": "Abspann",
+        "facts": ["Meine Kollegin Jorinde Falt schreibt die kurzen Texte für die Programmvorschau."]
+      }
+    ],
+    "updates": [
+      "Den Vorspann für „Hinter dem Morgenrot“ spricht Tilven Kroll.",
+      "Bei „Nebel im Hof“ liest Fonja Riek den Brief.",
+      "Die Redaktion hat die Aufnahmen für „Leise Dächer“ auf Freitag gelegt.",
+      "Der Musikraum ist am Montag für Sprachaufnahmen frei.",
+      "Den Brief bei „Leise Dächer“ übernimmt Ritmo Klee.",
+      "Für die Brieflesung in „Hinter dem Morgenrot“ hat Merja Drost zugesagt."
+    ],
+    "pair": [2, 2, 5],
+    "answer": "Merja Drost"
+  },
+  {
+    "id": "s18",
+    "lang": "zh",
+    "question": "我翻译的那篇海边故事最后用了哪个中文标题？",
+    "pages": [
+      {
+        "title": "编辑的约定",
+        "facts": ["每个人交稿时会附两个备选译名。", "文集末尾附一页译者小传。"]
+      },
+      {
+        "title": "翻译小组",
+        "facts": [
+          "这本文集里的故事都是第一次译成中文。",
+          "我们轮流翻译一本文集里的短篇。",
+          "我翻译的那篇海边故事原题是 The Silent Apron。"
+        ]
+      },
+      {
+        "title": "封面插画",
+        "facts": ["我提议用一张单色木刻做封面。"]
+      }
+    ],
+    "updates": [
+      "主编给 The Spare Apron 定下的中文标题是“渡口的厨房”。",
+      "终审把 The Silent Apron 的中文标题定为“那一圈蓝边”。",
+      "The Silent Spoon 的中文标题已经敲定为“一匙寂静”。",
+      "编辑会上有人提议把 The Silent Apron 译成“无声的围裙”。",
+      "排版时作者原题放在中文标题下方。"
+    ],
+    "pair": [1, 2, 1],
+    "answer": "那一圈蓝边"
+  },
+  {
+    "id": "s19",
+    "lang": "ja",
+    "question": "妹と出るパン作り教室、材料は何人分持っていけばいい？",
+    "pages": [
+      {
+        "title": "町の料理教室",
+        "facts": [
+          "私たちは同じ教室でお菓子作りも習った。",
+          "妹と私が申し込んだパン作りの講座は「朝のこむぎ船」だ。",
+          "教室の秤はグループで一つ使う。"
+        ]
+      },
+      {
+        "title": "家での練習",
+        "facts": ["妹がいつも生地をこねて私が形を作る。", "家では小さなオーブンを使っている。"]
+      }
+    ],
+    "updates": [
+      "午前のパスタ教室では布巾を一人二枚使います。",
+      "妹が新しいエプロンを買った。",
+      "「昼のこむぎ船」の参加者は材料を四人分ずつ持参してください。",
+      "同じ料理教室のお菓子講座は定員が十二人に増えました。"
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s20",
+    "lang": "tr",
+    "question": "Dedemden kalan masanın yeni ayağını hangi ağaçtan yapacaklar?",
+    "pages": [
+      {
+        "title": "Evdeki eski eşyalar",
+        "facts": ["Dedemin masasının çekmecesi hâlâ rahatça açılıyor."]
+      },
+      {
+        "title": "Atölyeye gidenler",
+        "facts": [
+          "Tamirci, dedemden kalan masa için açtığı iş fişine AH-2461 numarasını verdi.",
+          "Yemek odasının sandalyelerini sırayla tamire gönderiyoruz."
+        ]
+      },
+      {
+        "title": "Çalışma köşesi",
+        "facts": ["Yeni lambayı pencerenin sağına koydum."]
+      }
+    ],
+    "updates": [
+      "AH-2437 numaralı işte yeni ayak cevizden yapılacak.",
+      "AH-2442 için ayaklar meşeden kesilecek.",
+      "Usta son kat ciladan önce beni çağıracak.",
+      "Usta AH-2461 için yeni ayağı kayın ağacından yapmaya karar verdi.",
+      "AH-2461 fişindeki çekmece için çam çıta kesildi.",
+      "Atölye bu hafta cumartesi de açık."
+    ],
+    "pair": [1, 0, 3],
+    "answer": "kayın ağacından"
+  },
+  {
+    "id": "s21",
+    "lang": "it",
+    "question": "Che cosa manca ancora al mosaico che abbiamo fatto in cortile?",
+    "pages": [
+      {
+        "title": "Il giro di controllo",
+        "facts": [
+          "La restauratrice ha segnato il mosaico che abbiamo fatto in cortile con il nome Vele di Rame."
+        ]
+      },
+      {
+        "title": "La casa di ringhiera",
+        "facts": [
+          "Abbiamo finito di posare le tessere del mosaico in cortile.",
+          "Le famiglie del piano terra ci hanno lasciato usare il tavolo grande.",
+          "La vicina ha raccolto tutte le tessere avanzate in una scatola."
+        ]
+      }
+    ],
+    "updates": [
+      "Sotto Vele di Rame il muro è già stato ripulito.",
+      "Secondo il verbale, a Vele di Rame manca ancora la cornice in cotto.",
+      "Per Vele di Gesso mancano due tessere centrali.",
+      "Per Ruote di Rame resta da mettere la targa."
+    ],
+    "pair": [0, 0, 1],
+    "answer": "cornice in cotto"
+  },
+  {
+    "id": "s22",
+    "lang": "pt",
+    "question": "Com que duração ficou a versão final do vídeo da horta da escola?",
+    "pages": [
+      {
+        "title": "Vídeos do coletivo",
+        "facts": ["No coletivo eu corto as entrevistas e a Brena Solim cuida da narração."]
+      },
+      {
+        "title": "Créditos",
+        "facts": [
+          "As crianças escolheram aparecer só com o nome da turma.",
+          "Vou levar uma cópia impressa dos créditos."
+        ]
+      },
+      {
+        "title": "Mostra da escola",
+        "facts": [
+          "O vídeo que fiz sobre a horta da escola está na lista de exibição como VT72D.",
+          "A direção pediu uma cópia sem legendas para o arquivo."
+        ]
+      }
+    ],
+    "updates": [
+      "A projeção vai começar ao anoitecer.",
+      "A horta ganhou uma placa desenhada pelos alunos.",
+      "A prévia de VT72D durava nove minutos cravados.",
+      "A ficha de VT72D registra oito minutos e doze segundos no corte final.",
+      "VT72B fechou com sete minutos e dez segundos.",
+      "Para VT59C a versão aprovada tem seis minutos e meio."
+    ],
+    "pair": [2, 0, 3],
+    "answer": "oito minutos e doze segundos"
+  },
+  {
+    "id": "s23",
+    "lang": "sv",
+    "question": "Vilken stig ska jag följa på min första tur som fågelräknare?",
+    "pages": [
+      {
+        "title": "Inventeringen",
+        "facts": [
+          "Mitt första pass som fågelräknare är i den östligaste av tre kojor på rad vid Vassgölen.",
+          "Vi gör en runda i gryningen och en före skymningen."
+        ]
+      },
+      {
+        "title": "Klubbens karta",
+        "facts": [
+          "Kojorna ligger på rad från väster till öster och har inga skyltar.",
+          "Klubben har skickat ut en karta i svartvitt.",
+          "De öppna markerna öster om sjön ligger utanför vårt område."
+        ]
+      }
+    ],
+    "updates": [
+      "Till den första kojan räknat från väster leder nu ljungstigen.",
+      "För att nå den tredje kojan från väster ska man följa stigen längs bäcken.",
+      "Stigen förbi sandtaget slutar vid rastbordet.",
+      "Den som ska till kojan i mitten får ta vägen över spången.",
+      "Skyltarna till gömslena sätts upp senare i veckan."
+    ],
+    "pair": [0, 0, 1],
+    "answer": "stigen längs bäcken"
+  },
+  {
+    "id": "s24",
+    "lang": "es",
+    "question": "¿De qué puerta sale mi autobús para la excursión a las salinas?",
+    "pages": [
+      {
+        "title": "De vuelta",
+        "facts": ["El autobús de vuelta deja a todos en el intercambiador."]
+      },
+      {
+        "title": "El cuaderno de campo",
+        "facts": ["La cubierta de mi cuaderno tiene una mancha de tinta azul."]
+      },
+      {
+        "title": "La peña de senderismo",
+        "facts": [
+          "Voy a las salinas con el grupo que sale del intercambiador del valle en el autobús EX-453.",
+          "La peña también ha contratado autobuses que salen del puerto.",
+          "En la lista del valle estoy con las personas que hacen la ruta corta."
+        ]
+      }
+    ],
+    "updates": [
+      "La peña pide que los pasajeros del EX-453 del valle lleven el almuerzo.",
+      "Para la excursión a las salinas, la terminal del puerto asignó la puerta 6 a su autobús EX-453.",
+      "El autobús EX-435 de las salinas saldrá por la puerta 2 del intercambiador del valle."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s25",
+    "lang": "pl",
+    "question": "Której strony mam bronić na zaliczeniu z retoryki?",
+    "pages": [
+      {
+        "title": "Studia wieczorowe",
+        "facts": [
+          "Na zaliczeniu z retoryki wystąpię w drużynie Miedziane Pióra.",
+          "Historię druku zaliczam osobno u prowadzącej ćwiczenia.",
+          "Po debacie mam jeszcze krótką rozmowę z prowadzącym."
+        ]
+      },
+      {
+        "title": "Koło dyskusyjne",
+        "facts": [
+          "W kole ćwiczymy przemowy bez notatek.",
+          "Na debaty w klubie zabieram swój stoper."
+        ]
+      }
+    ],
+    "updates": [
+      "Na próbie w klubie Miedziane Pióra mają bronić tezy.",
+      "Każda osoba może mówić najwyżej cztery minuty.",
+      "W debacie zaliczeniowej Miedziane Pióra stają po stronie opozycji.",
+      "Na zaliczeniu drużyna Szklane Sowy ma bronić tezy."
+    ],
+    "pair": [0, 0, 2],
+    "answer": "opozycji"
+  },
+  {
+    "id": "s26",
+    "lang": "fr",
+    "question": "Combien de feuillets du journal de bord de ma grand-tante ont été numérisés ?",
+    "pages": [
+      {
+        "title": "Une histoire de traversée",
+        "facts": [
+          "Les archives conservent le journal de bord de ma grand-tante sous la cote NV-2417.",
+          "Son carnet de croquis se trouve encore chez ma mère.",
+          "Elle a numéroté elle-même chaque feuillet du journal."
+        ]
+      },
+      {
+        "title": "Aux archives",
+        "facts": [
+          "Je peux demander des vues de deux liasses à la fois.",
+          "Le centre dépose les relevés de numérisation au bureau des lecteurs."
+        ]
+      },
+      {
+        "title": "Mon article",
+        "facts": ["La revue veut garder les légendes des dessins dans leur langue d’origine."]
+      }
+    ],
+    "updates": [
+      "Une pellicule de protection a été posée sur six feuillets de NV-2417.",
+      "Le centre a pu numériser 43 feuillets sur les cinquante de NV-2417.",
+      "L’équipe a mis en ligne les 39 feuillets de NV-2471.",
+      "La photographie de la couverture de NV-2417 est prête.",
+      "Bilan pour NV-2412 : 28 feuillets numérisés et rendus au magasin."
+    ],
+    "pair": [0, 0, 1],
+    "answer": "43 feuillets"
+  },
+  {
+    "id": "s27",
+    "lang": "zh",
+    "question": "我那套茶盏该去哪个窗口领？",
+    "pages": [
+      {
+        "title": "街坊手作集",
+        "facts": ["我和邻居合用一张长桌。", "集市上用的桌布已经洗好了。"]
+      },
+      {
+        "title": "茶席",
+        "facts": ["舅舅给我的旧竹托盘刚好能摆六只杯子。"]
+      },
+      {
+        "title": "巷子里的茶会",
+        "facts": ["邻居每年都会带来不同的茶叶。", "我负责烧水。"]
+      },
+      {
+        "title": "周末陶坊",
+        "facts": [
+          "我做的那套茶盏交给陶坊代烧，取件单号是 YT-6072。",
+          "我给那只大汤碗选了灰绿色的釉。"
+        ]
+      }
+    ],
+    "updates": [
+      "陶坊今早发的取件表把 YT-6072 的领取地点写成了三号窗。",
+      "烧好的 YT-6027 在五号窗领取。",
+      "陶坊撤回了今早给 YT-6072 安排的窗口，等重新分好再通知。",
+      "这批汤碗的釉色样片都已放在前台。"
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s28",
+    "lang": "es",
+    "question": "¿Qué acento quieren para el personaje que doblo en el corto de mi hermana?",
+    "pages": [
+      {
+        "title": "El corto familiar",
+        "facts": [
+          "Mi hermana terminó de dibujar los fondos a mano.",
+          "El personaje que doblo en el corto de mi hermana se llama Marqués de las Migas."
+        ]
+      },
+      {
+        "title": "Pruebas de voz",
+        "facts": [
+          "En la primera lectura hicimos dos versiones de cada frase.",
+          "Grabo los domingos en la biblioteca del barrio."
+        ]
+      }
+    ],
+    "updates": [
+      "La dirección quiere acento de los montes de Silarán para Dama de Sal.",
+      "La voz de Gaviota sin Prisa tendrá el acento de la costa de Breluna.",
+      "Según la directora del corto, el Marqués de las Migas debe hablar con acento del valle de Dunera.",
+      "Para el tráiler hace falta otra sesión de grabación.",
+      "Mi hermana acaba de cerrar los créditos de animación.",
+      "La prueba con acento isleño del Marqués de las Migas se guardará para las tomas falsas."
+    ],
+    "pair": [0, 1, 2],
+    "answer": "acento del valle de Dunera"
+  },
+  {
+    "id": "s29",
+    "lang": "ja",
+    "question": "父と泊まる宿の送迎バスは駅のどこに来る？",
+    "pages": [
+      {
+        "title": "母へのお土産",
+        "facts": ["母は薄い木のしおりを集めている。", "帰りに工房で山の形のものを探す。"]
+      },
+      {
+        "title": "途中の楽しみ",
+        "facts": ["父が昔住んでいた町に寄って昼食をとる。"]
+      },
+      {
+        "title": "湯巡り",
+        "facts": [
+          "商店街のお祭りに合わせて父と二泊する。",
+          "父と泊まる宿は、駅の英語案内では Copper Heron と表記される。",
+          "宿の人が父の部屋を中庭側にしてくれた。"
+        ]
+      }
+    ],
+    "updates": [
+      "Silver Heron の送迎バス乗り場は北口の時計台前です。",
+      "Copper Finch の送迎は南側の花屋の前に変更になりました。",
+      "一般の路線バスは従来どおり西口から出ます。",
+      "駅前工事中のため、Copper Heron の送迎バスは東口の石の噴水前に停まります。"
+    ],
+    "pair": [2, 1, 3],
+    "answer": "東口の石の噴水前"
+  },
+  {
+    "id": "s30",
+    "lang": "nl",
+    "question": "Met welke slag begint mijn dochter haar estafette?",
+    "pages": [
+      {
+        "title": "Het clubtoernooi",
+        "facts": [
+          "De trainer maakt voor iedere estafette een nieuwe ploegindeling.",
+          "Mijn dochter is de startzwemmer van de Groene Zeesterren bij de estafette."
+        ]
+      },
+      {
+        "title": "Familie op de tribune",
+        "facts": ["Oma gaat mee om foto’s te maken."]
+      },
+      {
+        "title": "De zwemploeg",
+        "facts": [
+          "Mijn dochter zwemt al een jaar bij dezelfde trainer.",
+          "Haar trainingsmaatje doet dit keer alleen mee aan de individuele nummers.",
+          "De badmutsen van de club zijn allemaal oranje."
+        ]
+      }
+    ],
+    "updates": [
+      "De eerste zwemmer van de Groene Zeesterren krijgt schoolslag.",
+      "Bij de Groene Zeesterren zwemt de laatste deelnemer vrije slag.",
+      "De Blauwe Zeesterren openen hun estafette met rugslag.",
+      "De Groene Walvissen beginnen met vlinderslag.",
+      "Het clubtoernooi begint een halfuur eerder."
+    ],
+    "pair": [0, 1, 0],
+    "answer": "schoolslag"
+  },
+  {
+    "id": "s31",
+    "lang": "fr",
+    "question": "Quel tissu a été retenu pour la doublure de mon manteau de scène ?",
+    "pages": [
+      {
+        "title": "Sur les planches",
+        "facts": [
+          "Dans le deuxième acte je joue la gardienne du phare.",
+          "Le manteau que je porte sur scène est étiqueté Costumes MC-6482.",
+          "La troupe a fait reproduire mon costume en miniature pour les marionnettes."
+        ]
+      },
+      {
+        "title": "Dans les réserves",
+        "facts": [
+          "Les ateliers Costumes et Marionnettes utilisent les mêmes numéros pour les pièces correspondantes."
+        ]
+      },
+      {
+        "title": "L’atelier du jeudi",
+        "facts": [
+          "On m’a confié la reprise de deux ourlets.",
+          "J’ai gardé un patron des manches en papier kraft."
+        ]
+      }
+    ],
+    "updates": [
+      "On a retenu la flanelle fine pour doubler Costumes MC-6842.",
+      "Pour Marionnettes MC-6482, la doublure sera en satin vert.",
+      "Le velours noir servira pour le col de Costumes MC-6482.",
+      "L’atelier Costumes a reçu les boutons destinés à MC-6482."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s32",
+    "lang": "pt",
+    "question": "Quem vai me acompanhar no dueto da mostra de inverno?",
+    "pages": [
+      {
+        "title": "Letras",
+        "facts": [
+          "Tenho uma cópia da letra com as respirações a lápis.",
+          "O papel amassa dentro da capa do meu caderno."
+        ]
+      },
+      {
+        "title": "No palco",
+        "facts": [
+          "Canto a primeira voz no dueto Dois Guarda-chuvas da mostra de inverno.",
+          "A direção dividiu o elenco em duas turmas para apresentar o mesmo programa."
+        ]
+      },
+      {
+        "title": "Ensaios abertos",
+        "facts": ["Ouvi as duas turmas no último ensaio."]
+      },
+      {
+        "title": "Roupa da mostra",
+        "facts": ["O lenço que uso no palco era da minha tia."]
+      }
+    ],
+    "updates": [
+      "No elenco da turma do sol, a voz de apoio para Dois Guarda-chuvas será de Télio Praz.",
+      "A turma da lua terá Délia Frume como segunda voz em Dois Guarda-chuvas.",
+      "Quem acompanha o solista em Folha Virada é Zaíra Melvi.",
+      "A mostra de inverno manteve as duas turmas na programação."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s33",
+    "lang": "nl",
+    "question": "Hoe lang mag mijn korte film duren voor de avondvertoning?",
+    "pages": [
+      {
+        "title": "In de montagekamer",
+        "facts": [
+          "Mijn korte film voor de avondvertoning heet Mist in een mandje.",
+          "Voor het geluid gebruik ik opnamen van het oude pontje."
+        ]
+      },
+      {
+        "title": "Een gezamenlijke titel",
+        "facts": [
+          "De fotoclub maakt onder de naam Mist in een mandje een diavoorstelling voor dezelfde avond.",
+          "De titel komt uit een vers dat we samen hebben uitgezocht.",
+          "Voor de foto’s is er een apart scherm naast het podium."
+        ]
+      }
+    ],
+    "updates": [
+      "De organisatoren willen bij mijn film Mist in een mandje graag een korte inleiding.",
+      "De korte film Een huis van damp mag bij de avondvertoning twaalf minuten duren.",
+      "De avondvertoning begint een kwartier later dan gepland.",
+      "De fotoclub krijgt voor de diavoorstelling Mist in een mandje maximaal acht minuten."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s34",
+    "lang": "sv",
+    "question": "Vilket skåp har jag fått för ryggsäcken på hemresan?",
+    "pages": [
+      {
+        "title": "Med nattåg",
+        "facts": [
+          "På utresan åker jag med min kusin.",
+          "Vi delar kupé båda vägarna.",
+          "På hemresan är förvaringen av min ryggsäck bokad under RF5892K."
+        ]
+      },
+      {
+        "title": "Vandringen runt Molnmyren",
+        "facts": ["Vi har varsin papperskarta i packningen."]
+      },
+      {
+        "title": "Packlistan",
+        "facts": ["Jag har lånat en tunn sovsäck av min granne."]
+      }
+    ],
+    "updates": [
+      "Min kusin har fått skåp 19 på vägen hem.",
+      "På bagagebrickan för RF5892K står det skåp 27.",
+      "Vid bokning RF5892J läggs allt bagage i skåp 36.",
+      "Bagaget för RF5781M ska ligga i skåp 14.",
+      "I natt ska tåget gå från det korta spåret.",
+      "Min ryggsäck på utresan har fått skåp 12."
+    ],
+    "pair": [0, 2, 1],
+    "answer": "skåp 27"
+  },
+  {
+    "id": "s35",
+    "lang": "en",
+    "question": "Which dog am I walking on my first shelter shift?",
+    "pages": [
+      {
+        "title": "Getting there",
+        "facts": ["I can leave my bike in the barn by the back field."]
+      },
+      {
+        "title": "Saturday mornings",
+        "facts": [
+          "I signed up to walk one dog on my first shelter shift.",
+          "The shelter puts me on the rota under my volunteer name, Pocket Marigold.",
+          "A different volunteer takes the afternoon walks."
+        ]
+      },
+      {
+        "title": "The walking loop",
+        "facts": ["We go past a row of old greenhouses and turn at the pond."]
+      }
+    ],
+    "updates": [
+      "The rota pairs Pocket Primrose with Wisp for the first walk.",
+      "The first group of walkers will meet in the yard.",
+      "Pocket Marigold gets Brackenbell on the second shift.",
+      "For the first shift, Pocket Marigold is down to walk the brindled dog called Dapplekin."
+    ],
+    "pair": [1, 1, 3],
+    "answer": "Dapplekin"
+  },
+  {
+    "id": "s36",
+    "lang": "fr",
+    "question": "Qu’est-ce que j’apporte au stage pour refaire les chaises de mamie ?",
+    "pages": [
+      {
+        "title": "Le mobilier du grenier",
+        "facts": [
+          "Les deux chaises de mamie ont leur dossier intact.",
+          "Je garde les chutes de velours pour le petit banc."
+        ]
+      },
+      {
+        "title": "Matériel en commun",
+        "facts": ["On se partage une caisse à outils entre voisins."]
+      },
+      {
+        "title": "Les samedis à la manufacture",
+        "facts": [
+          "Pour apprendre à refaire le fond des chaises de mamie, je me suis inscrite au stage Brindilles en croix.",
+          "Les leçons de patine du soir se donnent sous la verrière."
+        ]
+      }
+    ],
+    "updates": [
+      "Pour Fil de brume, chaque élève vient avec un vieux drap.",
+      "Pli de saule prête les outils, mais il faut venir avec son tablier.",
+      "La fiche de Brindilles en croix demande à chacun d’apporter une bassine plate.",
+      "Les tabourets de la salle du haut viennent d’être réparés."
+    ],
+    "pair": [2, 0, 2],
+    "answer": "une bassine plate"
+  },
+  {
+    "id": "s37",
+    "lang": "ja",
+    "question": "うちの猫の写真、カレンダーの何月に載ることになった？",
+    "pages": [
+      {
+        "title": "回覧板",
+        "facts": ["私は印刷が終わったら見本を班長さんに届ける。"]
+      },
+      {
+        "title": "写真の整理",
+        "facts": [
+          "今年から写真は季節ごとにまとめている。",
+          "妹の家の犬を撮った写真も一枚応募した。"
+        ]
+      },
+      {
+        "title": "町のカレンダー",
+        "facts": [
+          "毎年、町内で写真の公募がある。",
+          "来年のカレンダーは町内の人が撮った写真で作る。",
+          "うちの猫の写真についた応募番号は NK-854 だ。"
+        ]
+      }
+    ],
+    "updates": [
+      "編集部は NK-854 を十一月のページに採用しました。",
+      "編集部によると NK-845 は六月のページに決まりました。",
+      "NK-861 は二月の写真として採用されました。"
+    ],
+    "pair": [2, 2, 0],
+    "answer": "十一月"
+  },
+  {
+    "id": "s38",
+    "lang": "es",
+    "question": "¿En qué idioma van a subtitular mi entrevista con la encuadernadora?",
+    "pages": [
+      {
+        "title": "El ciclo de proyecciones",
+        "facts": [
+          "Cada visitante podrá llevarse un folleto de la muestra.",
+          "Las sesiones de tarde se reservan para los colegios."
+        ]
+      },
+      {
+        "title": "El archivo de oficios",
+        "facts": [
+          "Mi entrevista con la encuadernadora se guarda en el archivo de oficios con la referencia OF-36E2.",
+          "Las entrevistas duran menos de media hora."
+        ]
+      }
+    ],
+    "updates": [
+      "Para OF-36E2 ya está el resumen del catálogo en alemán.",
+      "El equipo de traducción asignó el neerlandés a los subtítulos de OF-36E6.",
+      "Los subtítulos de OF-36E2 se harán en portugués.",
+      "La muestra abre el jueves por la tarde.",
+      "El equipo de subtítulos hará OF-21C1 en italiano."
+    ],
+    "pair": [1, 0, 2],
+    "answer": "portugués"
+  },
+  {
+    "id": "s39",
+    "lang": "it",
+    "question": "Chi mi dà il cambio al banco dei libri usati?",
+    "pages": [
+      {
+        "title": "Gli altri volontari",
+        "facts": ["Al mattino mi aiuta Orlea Mistri."]
+      },
+      {
+        "title": "Le donazioni",
+        "facts": [
+          "Le raccolte di fiabe hanno già un cartellino.",
+          "Tengo da parte i libri con pagine staccate per il laboratorio di legatoria."
+        ]
+      },
+      {
+        "title": "Festa sul prato",
+        "facts": [
+          "Alla festa faccio il primo turno al banco dei libri usati, che in pianta si chiama Isola di Carta.",
+          "Per la pioggia ci sono teli sotto ogni tavolo."
+        ]
+      }
+    ],
+    "updates": [
+      "Sono arrivate altre due cassette di libri per il laboratorio di legatoria.",
+      "Orlea Mistri porta il registro per il turno del mattino.",
+      "Al banco Vele di Carta subentra Dalia Torvani.",
+      "Il cambio al banco Vento di Stoffa lo dà Piero Falvoce.",
+      "La seconda squadra entra in servizio alle due.",
+      "Gli scatoloni della parrocchia hanno un cartellino con il genere dei libri."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s40",
+    "lang": "sv",
+    "question": "Hur långt ska jag springa på min sträcka i stafetten?",
+    "pages": [
+      {
+        "title": "Min löparhelg",
+        "facts": [
+          "Jag sover hos en vän natten före loppet.",
+          "Vi hämtar våra nummerlappar tillsammans."
+        ]
+      },
+      {
+        "title": "Klubblag",
+        "facts": [
+          "Jag springer tredje sträckan för Röda Tranorna i motionsklassen.",
+          "Klubben har ett lag med samma namn i tävlingsklassen.",
+          "I den här stafetten väljer lagen själva hur de fördelar banan mellan löparna."
+        ]
+      },
+      {
+        "title": "Efter loppet",
+        "facts": [
+          "Vi grillar tillsammans på gräsplanen efter målgång.",
+          "En av ledarna tar med bord och bänkar."
+        ]
+      }
+    ],
+    "updates": [
+      "I motionsklassen är andra sträckan för Röda Tranorna tre kilometer.",
+      "Vita Tranorna har en tredje sträcka på fyra kilometer i motionsklassen.",
+      "Röda Tranorna i tävlingsklassen får en tredje sträcka på fem kilometer.",
+      "Motionärerna i Röda Tranorna har fått nya växlingsband."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s41",
+    "lang": "tr",
+    "question": "Bahar turunda bisiklet grubuma kim öncülük edecek?",
+    "pages": [
+      {
+        "title": "Bisiklet çantası",
+        "facts": ["Fotoğraf makinemi gidon çantasında taşıyorum."]
+      },
+      {
+        "title": "Hafta sonu turları",
+        "facts": [
+          "Bahar turu için Kızıl Çakıl ekibine yazıldım.",
+          "Kayıt çok olunca ekibi kıyı ve yayla olmak üzere iki kola ayırdılar.",
+          "Her kol kendi rehberiyle yola çıkacak."
+        ]
+      }
+    ],
+    "updates": [
+      "Bahar turunda Kızıl Çakıl ekibinin yayla rehberi Okan Çimren olacak.",
+      "İki kol da sabah aynı saatte hareket edecek.",
+      "Bahar turunda Kızıl Çakıl ekibinin kıyı koluna İdil Yelce öncülük edecek."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s42",
+    "lang": "pt",
+    "question": "Que ingrediente ficou para mim no almoço dos ex-alunos?",
+    "pages": [
+      {
+        "title": "Pessoas da escola",
+        "facts": ["Divido a cozinha com a turma que estudou no prédio antigo."]
+      },
+      {
+        "title": "Louça",
+        "facts": ["Levo minha travessa grande para servir a salada."]
+      },
+      {
+        "title": "Receitas para muita gente",
+        "facts": [
+          "Guardei a receita de farofa da minha tia no caderno azul.",
+          "A comissão do almoço dos ex-alunos me conhece pelo meu apelido dos tempos de escola, Picolé de Nuvem.",
+          "Quem cozinha conta como convidado."
+        ]
+      },
+      {
+        "title": "A viagem de sábado",
+        "facts": [
+          "Vou de carona com a Mirela Zivo até o salão.",
+          "O caminho pela serra continua fechado para obras."
+        ]
+      }
+    ],
+    "updates": [
+      "A equipe do almoço deixou o cheiro-verde com Pingo de Tinta.",
+      "No café de boas-vindas, quem leva o pó de café é Picolé de Nuvem.",
+      "O pacote de coco ralado ficou por conta de Nuvem de Papel.",
+      "Na divisão dos ingredientes do almoço, Picolé de Nuvem ficou com a farinha de mandioca."
+    ],
+    "pair": [2, 1, 3],
+    "answer": "farinha de mandioca"
+  },
+  {
+    "id": "s43",
+    "lang": "zh",
+    "question": "我交给图书馆的那盘外婆讲故事的磁带，哪一面能转录？",
+    "pages": [
+      {
+        "title": "老录音",
+        "facts": [
+          "家里那台录音机是借来的。",
+          "我把外婆讲故事的磁带交给了图书馆，馆里的登记号是 LY3526。",
+          "外婆讲到山羊那一段时，堂弟在旁边学叫声。"
+        ]
+      },
+      {
+        "title": "家里的故事册",
+        "facts": ["表姐打算把故事里的小桥画在扉页上。", "书后会收几张村里老树的照片。"]
+      }
+    ],
+    "updates": [
+      "图书馆让人来取已经转录完的 LY3521。",
+      "LY3527 能转录的只有正面。",
+      "LY3533 的正反两面都能转录。",
+      "图书馆试播后确认，LY3526 只有反面能转录。"
+    ],
+    "pair": [0, 1, 3],
+    "answer": "反面"
+  },
+  {
+    "id": "s44",
+    "lang": "pl",
+    "question": "Jaką notę dostał mój latawiec za wygląd?",
+    "pages": [
+      {
+        "title": "Karta startowa",
+        "facts": [
+          "Mój latawiec ma na zawodach oznaczenie L47Z.",
+          "Przed startem wolno wymienić sznurek."
+        ]
+      },
+      {
+        "title": "Zawody nad rzeką",
+        "facts": [
+          "Sędziowie osobno oceniają wygląd i długość lotu.",
+          "Każdy z nas zgłasza tylko jedną konstrukcję."
+        ]
+      },
+      {
+        "title": "Papier i bambus",
+        "facts": ["Ogon z tasiemek zrobiłam razem z sąsiadką."]
+      }
+    ],
+    "updates": [
+      "Jury zamknęło obrady po południu.",
+      "Za długość lotu L47Z otrzymał dziewięć punktów.",
+      "Na liście do zdjęcia zbiorowego są wszystkie latawce z finału.",
+      "Za wygląd latawca L47Z przyznano osiem punktów.",
+      "Sędziowie dali L42Z sześć punktów za wygląd.",
+      "Na tablicy wyników L47S ma dziesięć punktów za wygląd."
+    ],
+    "pair": [0, 0, 3],
+    "answer": "osiem punktów"
+  },
+  {
+    "id": "s45",
+    "lang": "de",
+    "question": "Wie viele Leute kommen zu meiner Führung durch die Werkstätten?",
+    "pages": [
+      {
+        "title": "Ablauf",
+        "facts": [
+          "Nach dem Mittagessen gibt es genau drei Rundgänge.",
+          "Der Empfang zählt Anmeldungen und Begleitpersonen zusammen."
+        ]
+      },
+      {
+        "title": "Einweisung",
+        "facts": ["Am Tor übergebe ich die Gruppe an die Kollegin aus der Ausstellung."]
+      },
+      {
+        "title": "Besuchertage",
+        "facts": [
+          "Bei den Werkstattführungen übernehme ich die zweite von drei Gruppen am Nachmittag.",
+          "Hinter der Werkhalle endet jede Führung am Tor."
+        ]
+      }
+    ],
+    "updates": [
+      "Zur mittleren der drei Nachmittagsführungen sind es jetzt sechzehn Personen.",
+      "Der letzte Vormittagsrundgang ist mit sieben Gästen heute der kleinste.",
+      "Für den letzten Nachmittagsrundgang hat der Empfang neun Personen gezählt.",
+      "Die erste Gruppe nach dem Essen umfasst zwölf Personen."
+    ],
+    "pair": [2, 0, 0],
+    "answer": "sechzehn Personen"
+  },
+  {
+    "id": "s46",
+    "lang": "sv",
+    "question": "Vem ska möta mig med den hyrda cykeln när jag kommer fram?",
+    "pages": [
+      {
+        "title": "Långhelgen",
+        "facts": [
+          "Den cykel jag hyrt för helgen heter Sländans vila i uthyrarnas pärm.",
+          "Jag anländer på torsdagskvällen med bussen."
+        ]
+      },
+      {
+        "title": "Matlag",
+        "facts": [
+          "Vi delar på frukostbestyren.",
+          "Min vän tar med en extra kastrull.",
+          "På morgonen äter vi i trädgården om det är uppehåll."
+        ]
+      }
+    ],
+    "updates": [
+      "Uthyrarna har strukit torsdagens överlämning av Sländans vila eftersom den som skulle möta mig fått förhinder.",
+      "I morse stod det i beskedet att Vilna Tälm skulle möta mig med Sländans vila på torsdag.",
+      "För cykeln Sländans vinge sköter Jorik Näver överlämningen.",
+      "Uthyrarna söker en ersättare som kan lämna över Sländans vila."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s47",
+    "lang": "zh",
+    "question": "我给妹妹绣的那幅画，边上要留多宽？",
+    "pages": [
+      {
+        "title": "给妹妹的礼物",
+        "facts": ["我准备用一块旧麻布绣一幅夜景送给妹妹。"]
+      },
+      {
+        "title": "装裱课",
+        "facts": [
+          "我在课上只用布面装裱。",
+          "老师给每幅绣品起了一个英文名写在示范册里。",
+          "我给妹妹绣的那幅画在装裱课上叫 Indigo Ferry。"
+        ]
+      },
+      {
+        "title": "工具箱",
+        "facts": ["我习惯在剪布前用粉笔画出四角。", "姐姐把薄木尺借给我用到结课。"]
+      }
+    ],
+    "updates": [
+      "Copper Kite 四边各留三厘米就够了。",
+      "老师把 Indigo Ferry 的绣框深度定为两厘米。",
+      "Indigo Nest 裁布时每边须留八厘米。",
+      "老师在示范册里的 Indigo Ferry 旁边写了新要求，四边各留五厘米。"
+    ],
+    "pair": [1, 2, 3],
+    "answer": "五厘米"
+  },
+  {
+    "id": "s48",
+    "lang": "nl",
+    "question": "Hoeveel meter van onze oude gordijnen is nog bruikbaar voor de tent?",
+    "pages": [
+      {
+        "title": "Overleg met de buurt",
+        "facts": [
+          "Een buurman heeft al houten stokken voor twee tenten gemaakt.",
+          "In de herfst bergen we alles op in de schuur."
+        ]
+      },
+      {
+        "title": "De speeltuin",
+        "facts": ["Voor de verkleedtenten verzamelen we grote lappen stof."]
+      },
+      {
+        "title": "Kleren voor de tent",
+        "facts": ["De eerste kist hoeden staat al bij de buurvrouw."]
+      },
+      {
+        "title": "Bij de naaister",
+        "facts": [
+          "Ik heb onze oude gordijnen voor de tent afgegeven met het label ST-3938-G.",
+          "Er ligt ook een rol canvas van de toneelgroep."
+        ]
+      }
+    ],
+    "updates": [
+      "Van ST-3857-L blijft er na het knippen vier meter over.",
+      "De zoom van ST-3938-G was op twee plekken los.",
+      "Na het wegsnijden van de slechte stukken is van ST-3938-G nog zes en een halve meter bruikbaar.",
+      "De naaister heeft drie meter bruikbaar doek gehaald uit ST-3938-C."
+    ],
+    "pair": [3, 0, 2],
+    "answer": "zes en een halve meter"
+  },
+  {
+    "id": "s49",
+    "lang": "en",
+    "question": "Which day am I reading my essay at the festival now?",
+    "pages": [
+      {
+        "title": "Joining in",
+        "facts": [
+          "I am also on the rota for the welcome desk on Friday.",
+          "My desk partner will do the introductions."
+        ]
+      },
+      {
+        "title": "First reading",
+        "facts": [
+          "The festival is trying out an outdoor stage this year.",
+          "I entered my essay about sharing a garden under the title The Spare Spade.",
+          "The festival gives each essayist ten minutes."
+        ]
+      }
+    ],
+    "updates": [
+      "The festival’s first programme put The Spare Spade in the Saturday reading.",
+      "The reading of The Spare Spade has been taken off Saturday’s programme while the organisers look for another slot.",
+      "The welcome desk team has kept its Friday shift.",
+      "An Extra Trowel has moved to Thursday’s reading."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s50",
+    "lang": "es",
+    "question": "¿En qué mesa me toca servir en la cena de la asociación?",
+    "pages": [
+      {
+        "title": "La asociación",
+        "facts": [
+          "El equipo de mi prima se reúne en el antiguo secadero.",
+          "Los invitados vienen de tres clubes del valle."
+        ]
+      },
+      {
+        "title": "La cena de otoño",
+        "facts": [
+          "Este año el comedor se organiza por equipos en vez de por familias.",
+          "En la cena de la asociación yo sirvo al equipo cuyo escudo tiene una luna encima de dos barcas."
+        ]
+      },
+      {
+        "title": "Turnos",
+        "facts": [
+          "Voy a servir los entrantes con mi prima.",
+          "Los escudos se bordaron a mano en los banderines."
+        ]
+      }
+    ],
+    "updates": [
+      "La mesa cinco es para el escudo del sol sobre dos barcas.",
+      "Para servir el postre cambiaremos de turno.",
+      "Los que llevan dos lunas sobre un barco cenan en la mesa siete.",
+      "El plano sitúa en la mesa nueve a los del par de botes bajo la luna."
+    ],
+    "pair": [1, 1, 3],
+    "answer": "mesa nueve"
+  },
+  {
+    "id": "s51",
+    "lang": "pl",
+    "question": "Kto będzie oceniał mój występ na przeglądzie gawędziarzy?",
+    "pages": [
+      {
+        "title": "Próby w domu",
+        "facts": [
+          "Na próbach mój występ mieści się w kwadransie.",
+          "Na finał szykuję inną historię.",
+          "Na pierwszą rundę planuję zabrać drewniany wiatraczek."
+        ]
+      },
+      {
+        "title": "Debiut na scenie",
+        "facts": [
+          "Na przegląd gawędziarzy zgłosiłam historię o młynie do konkursu debiutów.",
+          "Organizatorzy rozdzielili debiutantów między zieloną i srebrną salę."
+        ]
+      }
+    ],
+    "updates": [
+      "W konkursie debiutów w srebrnej sali jurorką będzie Polina Zwiduń.",
+      "W finale wszyscy wystąpią w dużej sali.",
+      "Debiuty w zielonej sali oceni Idalia Wiernot.",
+      "Konkurs mistrzów poprowadzi Kornel Wietnik."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s52",
+    "lang": "tr",
+    "question": "Yeğenimle izleyeceğimiz kukla oyunu hangi salona taşındı?",
+    "pages": [
+      {
+        "title": "Gönüllülük",
+        "facts": ["Festivalin son günü afişleri toplama işini ben aldım."]
+      },
+      {
+        "title": "Bahar şenliği",
+        "facts": [
+          "Yeğenimle izleyeceğimiz kukla oyununun biletinde Fransızca “Le renard et les sept lunes” yazıyor.",
+          "Cumartesi gündüz gösterilerine fuayeden giriliyor."
+        ]
+      },
+      {
+        "title": "Evde kuklalar",
+        "facts": ["Eski eldivenlerden iki el kuklası yaptık."]
+      },
+      {
+        "title": "Şenlikten dönüş",
+        "facts": ["Eve dönmeden önce yeğenimi meydandaki maket sergisine götüreceğim."]
+      }
+    ],
+    "updates": [
+      "Denizci Tilki için ayrılan yeni yer Çatı Salonu.",
+      "Gezici kukla ekibi yarın iki oyun sahneleyecek.",
+      "Bir Tilki ve Üç Yıldız gösterisi için Zemin Salonu hazırlandı.",
+      "Yedi Ay ve Kurt oyunu Mercan Salonu’na alındı.",
+      "Tilki ve Yedi Ay artık Sedef Salonu’nda oynanacak."
+    ],
+    "pair": [1, 0, 4],
+    "answer": "Sedef Salonu"
+  },
+  {
+    "id": "s53",
+    "lang": "de",
+    "question": "Wie groß soll die Karte auf der Rückseite unseres Naturführers werden?",
+    "pages": [
+      {
+        "title": "Aufteilung",
+        "facts": [
+          "Das Bild vom alten Wehr steht im Innenteil.",
+          "Für die Einleitung ist nur eine Seite frei.",
+          "Für die Zeichnungen am Rand nutzen wir nur eine Druckfarbe."
+        ]
+      },
+      {
+        "title": "Zeichenmaterial",
+        "facts": ["Für die Reinzeichnung nehme ich wasserfeste Tusche."]
+      },
+      {
+        "title": "Redaktion des Naturführers",
+        "facts": [
+          "Ich zeichne die Wege im Auenwald und meine Schwester schreibt über die Moose.",
+          "Die Karte für die Rückseite unseres Naturführers steht im Satzplan als Grüner Bogen."
+        ]
+      }
+    ],
+    "updates": [
+      "Bei „Grüner Bogen“ bekommt die Legende eine Breite von drei Zentimetern.",
+      "Die Karte Stille Furt wird auf 11 mal 7 Zentimeter verkleinert.",
+      "Für „Grüner Bogen“ steht in der Satzprobe als Endformat 14 mal 10 Zentimeter.",
+      "Für das Motiv „Blauer Bogen“ auf der Rückseite bleiben 9 mal 6 Zentimeter."
+    ],
+    "pair": [2, 1, 2],
+    "answer": "14 mal 10 Zentimeter"
+  },
+  {
+    "id": "s54",
+    "lang": "pl",
+    "question": "Ile krzeseł mam ustawić na spotkanie mojej grupy czytelniczej?",
+    "pages": [
+      {
+        "title": "Sprawy organizacyjne",
+        "facts": ["W tym miesiącu odpowiadam za ustawienie krzeseł."]
+      },
+      {
+        "title": "Na półce",
+        "facts": [
+          "Zaczynamy teraz antologię opowiadań o podróżach.",
+          "Biblioteka zgodziła się zostawić egzemplarz w czytelni."
+        ]
+      },
+      {
+        "title": "Wieczory w bibliotece",
+        "facts": [
+          "Moja grupa czytelnicza to Wydry z drugiej filii biblioteki.",
+          "W holu mamy wspólny wieszak na płaszcze."
+        ]
+      }
+    ],
+    "updates": [
+      "Wydry z filii nr 2 poprosiły też o dzbanek wody.",
+      "W sali na dole stoją trzy stoliki.",
+      "Borsuki z drugiej filii poprosiły o czternaście krzeseł.",
+      "Dla Wydr z pierwszej filii wystarczy osiem miejsc.",
+      "Na spotkanie Wydr z filii nr 2 trzeba ustawić jedenaście krzeseł."
+    ],
+    "pair": [2, 0, 4],
+    "answer": "jedenaście krzeseł"
+  },
+  {
+    "id": "s55",
+    "lang": "it",
+    "question": "Che numero ha la camera che mi hanno assegnato al ritiro di scrittura?",
+    "pages": [
+      {
+        "title": "Il ritiro al mulino",
+        "facts": [
+          "Io e mia cugina abbiamo prenotato due camere singole per il ritiro di scrittura con un’unica pratica RM-7703.",
+          "Restiamo entrambe per tutto il fine settimana."
+        ]
+      },
+      {
+        "title": "In viaggio",
+        "facts": ["Mia cugina arriverà al mulino per conto suo."]
+      },
+      {
+        "title": "La lezione del mattino",
+        "facts": [
+          "Leggerò un racconto sui cantieri navali.",
+          "Ho promesso di portare le copie per gli altri partecipanti."
+        ]
+      }
+    ],
+    "updates": [
+      "Per la pratica RM-7037 è pronta la singola numero 11.",
+      "Le assegnazioni per il ritiro resteranno valide per entrambe le notti.",
+      "La seconda singola confermata per il ritiro sotto la pratica RM-7703 è la 35.",
+      "Il mulino ha confermato la camera 21 come prima singola della pratica RM-7703.",
+      "In tutte le stanze ci sono asciugamani."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s56",
+    "lang": "nl",
+    "question": "Hoe laat komt de piano die ik van mijn tante heb gekregen hier aan?",
+    "pages": [
+      {
+        "title": "De eerste les",
+        "facts": ["Mijn tante heeft het schrift met haar oude vingeroefeningen teruggevonden."]
+      },
+      {
+        "title": "Op het werk",
+        "facts": [
+          "Ik mag op de dag van de verhuizing thuiswerken.",
+          "Mijn collega neemt het ochtendoverleg over."
+        ]
+      },
+      {
+        "title": "Van mijn tante",
+        "facts": [
+          "Het vervoer van de piano die ik van mijn tante heb gekregen staat op werkbon VP-1937.",
+          "De bijpassende kruk heb ik al meegenomen."
+        ]
+      },
+      {
+        "title": "Ruimte maken",
+        "facts": ["De boekenkast staat nu tegen de andere wand."]
+      }
+    ],
+    "updates": [
+      "De verhuizers beginnen morgen om half negen aan hun eerste klus aan de rand van het dorp.",
+      "Mijn collega schuift het teamoverleg een uur op.",
+      "Voor VP-1973 verwacht de chauffeur om kwart voor elf op de bestemming te zijn.",
+      "Mijn tante heeft de buren verteld dat de verhuiswagen eraan komt.",
+      "Voor het vervoer van het harmonium op werkbon VP-1920 is een extra deken bijgeschreven.",
+      "De pianostemmer kan hier overmorgen om twee uur zijn."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s57",
+    "lang": "ja",
+    "question": "保育園の森歩きで、うちの子はどの目印のところに並ぶの？",
+    "pages": [
+      {
+        "title": "森歩きの準備",
+        "facts": [
+          "子どもの小さなリュックには着替えが入っている。",
+          "保育園の森歩きでうちの子がつける班の絵は、どんぐりを二つ抱えたリスだ。"
+        ]
+      },
+      {
+        "title": "週末の散歩",
+        "facts": ["家族で歩くときは池の先でお弁当にする。", "橋の手前に子ども用のベンチがある。"]
+      }
+    ],
+    "updates": [
+      "木の実を一つ持ったリスの子は赤い旗の前に並びます。",
+      "付き添いの大人は園庭の隅にお集まりください。",
+      "二つのどんぐりを抱えたウサギの絵の子は風車の前です。",
+      "どんぐりを二個持った子リスの絵なら、丸太のアーチの下に並んでください。",
+      "雨のときは門の内側に目印を移します。",
+      "持ち物に名前をつけてください。"
+    ],
+    "pair": [0, 1, 3],
+    "answer": "丸太のアーチの下"
+  },
+  {
+    "id": "s58",
+    "lang": "en",
+    "question": "Which rack do I return my borrowed boat to?",
+    "pages": [
+      {
+        "title": "Club repairs",
+        "facts": ["We leave the shorter paddles on the hooks inside until the new stand is ready."]
+      },
+      {
+        "title": "The quiet inlet",
+        "facts": [
+          "The last buoy before the inlet is painted with a white ring.",
+          "We practise our turns there on weekday evenings."
+        ]
+      },
+      {
+        "title": "Paddling at the reed beds",
+        "facts": [
+          "I have the west clubhouse’s loan boat marked GK-781 for the season.",
+          "The boathouses at the two ends of the lake keep separate inventories."
+        ]
+      }
+    ],
+    "updates": [
+      "The east clubhouse has put loan boat GK-781 on rack seven for all returns.",
+      "Both boathouses are taking boats back until the end of the afternoon.",
+      "The west clubhouse has spare straps for GK-781 at the drying rail.",
+      "At the west clubhouse the new return rack for GK-718 is number four.",
+      "The practice group is meeting beside the reed screen."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s59",
+    "lang": "it",
+    "question": "Dove devo portare le torte per la gara del rione?",
+    "pages": [
+      {
+        "title": "In cucina",
+        "facts": [
+          "Per la gara porto due torte di mele.",
+          "Ho preso in prestito una campana di vetro.",
+          "Mi resta da ricopiare la ricetta per il quaderno del rione."
+        ]
+      },
+      {
+        "title": "La gara di dolci",
+        "facts": [
+          "Il mio gruppo per la gara del rione è registrato come Mestoli Allegri.",
+          "Un altro gruppo si occupa della merenda dei bambini."
+        ]
+      }
+    ],
+    "updates": [
+      "Il primo avviso indicava il portico del mercato per le consegne dei Mestoli Allegri.",
+      "Per la merenda dei bambini si consegna tutto in palestra.",
+      "I Mestoli Rossi devono lasciare i vassoi alla vecchia pesa.",
+      "Il comitato ha annullato la consegna al portico per i Mestoli Allegri e deve ancora trovare un altro posto."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "s60",
+    "lang": "de",
+    "question": "Wie viele unserer Hefte für die Puppenbühne waren falsch gefaltet?",
+    "pages": [
+      {
+        "title": "Die Musterablage",
+        "facts": ["Für die nächste Besprechung legen wir von jedem Heft ein gutes Exemplar zurück."]
+      },
+      {
+        "title": "Die kleine Druckerei",
+        "facts": [
+          "Wir prüfen die Falzung von Hand, bevor eine Auflage das Haus verlässt.",
+          "Das Programmheft für die Puppenbühne läuft bei uns unter dem Auftrag D5019.",
+          "Die zweite Schicht übernimmt die Schachteln."
+        ]
+      },
+      {
+        "title": "Abholungen",
+        "facts": ["Die Kundschaft holt kleine Auflagen direkt bei mir ab."]
+      }
+    ],
+    "updates": [
+      "Bei D5019 fehlen noch zwei Versandkartons.",
+      "Bei D5008 gingen acht Hefte mit einem falschen Falz zurück an die Maschine.",
+      "Die Kontrolle hat bei D5019 dreizehn falsch gefaltete Hefte in der Auflage von vierhundert Stück gefunden.",
+      "Die Spätschicht macht heute früher Schluss.",
+      "Die Druckerei hat elf falsch gefaltete Hefte aus dem Auftrag D5018 aussortiert."
+    ],
+    "pair": [1, 1, 2],
+    "answer": "dreizehn"
+  }
+]

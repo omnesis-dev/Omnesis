@@ -21,6 +21,7 @@
 import { NotFoundError } from "../http/errors.js";
 import { KnowledgeQueryService } from "./knowledge/query-service.js";
 import { mountKnowledgeAdminRoutes } from "./knowledge/admin-routes.js";
+import { mountInspectionRoutes, type BrainInspection } from "./knowledge/inspection-routes.js";
 import { mountCognitionInterestAdminRoutes } from "./admin-http-interest-routes.js";
 import { mountCognitionObservationAdminRoutes } from "./admin-http-observation-routes.js";
 import { mountCognitionListAdminRoutes } from "./admin-http-list-routes.js";
@@ -77,6 +78,8 @@ export interface MountBrainAdminRoutesOpts {
   transcriptsDir?: string | undefined;
   clock?: (() => number) | undefined;
   getStatus?: (() => BriefsFeatureStatus) | undefined;
+  /** Owner-only snapshots use the live chat service and portal session. */
+  inspection?: BrainInspection;
   /**
    * The sweep service. Omitted by storage-only tests and by any composition
    * that has no config directory — the authoring routes then simply are not
@@ -135,7 +138,10 @@ export function mountBrainAdminRoutes(
     opts.io,
   );
   const context = { app, query, requireActive, requireVisible, now };
-  mountKnowledgeAdminRoutes(app, new KnowledgeQueryService(opts.db, opts.io), requireVisible);
+  const knowledge = new KnowledgeQueryService(opts.db, opts.io);
+  // Keep inspection separate from /knowledge/:id. Its route names are valid wiki IDs.
+  if (opts.inspection) mountInspectionRoutes(app, knowledge, opts.inspection, requireVisible, now);
+  mountKnowledgeAdminRoutes(app, knowledge, requireVisible);
 
   // One probe per mount, so the cache is shared across every caller rather
   // than per-request — two portal tabs must not each pay for the scan.

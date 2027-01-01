@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { resolveManagedCodexNativeCommand, resolveCodexRuntimeCommand } from "@omnesis/agent";
 import { sanitizeManagedCodexModelCatalog } from "@omnesis/agent/src/codex-managed-model-catalog.js";
@@ -49,7 +50,7 @@ export function parseTurn(stdout: string) {
 
 // The model catalog can opt back into native tools independently of the
 // process flags. Use the same pinned binary and tool policy as the agent.
-export async function prepareCodex(cwd: string, models: string[]) {
+async function resolveCatalog(models: string[]) {
   const { command, packageVersion } = await resolveManagedCodexNativeCommand(
     await resolveCodexRuntimeCommand(),
   );
@@ -62,19 +63,63 @@ export async function prepareCodex(cwd: string, models: string[]) {
     models,
     packageVersion ?? "",
   );
+  const stamp = createHash("sha256")
+    .update(JSON.stringify([packageVersion, catalog]))
+    .digest("hex");
+  return { command, catalog, stamp };
+}
+
+// Record only a digest of the managed version and the exact sanitized
+// entries. The full cache and machine paths never enter the experiment.
+export async function codexCatalogStamp(models: string[]) {
+  return (await resolveCatalog(models)).stamp;
+}
+
+// The external guard and CLI share a working directory. Keep the exact
+// prepared bytes in memory so even an in-place change is detectable.
+export async function writeCodexCatalog(
+  cwd: string,
+  catalog: ReturnType<typeof sanitizeManagedCodexModelCatalog>,
+) {
   const path = join(cwd, "catalog.json");
-  await writeFile(path, JSON.stringify(catalog), { flag: "wx", mode: 0o600 });
-  return { command, cwd, path };
+  const bytes = Buffer.from(JSON.stringify(catalog));
+  await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+  return {
+    path,
+    async verifyCatalog() {
+      const stat = await lstat(path);
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.size !== bytes.length ||
+        !(await readFile(path)).equals(bytes)
+      )
+        throw Error("The prepared model catalog changed");
+    },
+  };
+}
+
+export async function prepareCodex(cwd: string, models: string[]) {
+  const { command, catalog, stamp } = await resolveCatalog(models);
+  return { command, cwd, stamp, ...(await writeCodexCatalog(cwd, catalog)) };
 }
 
 // Only synthetic prompts cross this boundary. Keep model input off argv and
 // keep CLI diagnostics and the user's CLI configuration out of recordings.
+// Keep the exit boundary distinct from a malformed completed stream.
+// A process error or parser exception may contain an entire private turn.
+function turnFailure(category: "exit" | "protocol") {
+  return Object.assign(new Error("Codex turn failed"), { category });
+}
+
 export async function codexTurn(
   { command, cwd, path }: Awaited<ReturnType<typeof prepareCodex>>,
   model: string,
   system: string,
   prompt: string,
   signal: AbortSignal,
+  outputSchemaPath?: string,
+  parse: typeof parseTurn = parseTurn,
 ) {
   const args = [
     ...managedCodexProcessArgs([
@@ -94,6 +139,7 @@ export async function codexTurn(
       "model_catalog_json=" + JSON.stringify(path),
     ]),
     "--json",
+    ...(outputSchemaPath ? ["--output-schema", outputSchemaPath] : []),
     "-m",
     model,
     "-",
@@ -113,10 +159,14 @@ export async function codexTurn(
           LANG: process.env.LANG,
         },
       },
-      (err, out) => (err ? reject(new Error("Codex turn failed")) : resolve(out)),
+      (err, out) => (err ? reject(turnFailure("exit")) : resolve(out)),
     );
-    child.stdin?.on("error", reject);
+    child.stdin?.on("error", () => reject(turnFailure("exit")));
     child.stdin?.end(JSON.stringify({ system, input: prompt }));
   });
-  return parseTurn(stdout);
+  try {
+    return parse(stdout);
+  } catch {
+    throw turnFailure("protocol");
+  }
 }

@@ -15,6 +15,7 @@ import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createOpenLoop, updateOpenLoop, appendOpenLoopLedger } from "../storage/open-loops.js";
 import { retireLoop } from "../storage/retired-loops.js";
 import { createObservation } from "../storage/observations.js";
+import { insertInterestSignal } from "../storage/interest.js";
 import { replaceMorningBriefItems } from "../storage/morning-brief-items.js";
 import { resolveBrainSettings } from "../config.js";
 import { cognitionSpendDay } from "../storage/spend.js";
@@ -43,6 +44,7 @@ import {
   buildCognitionWorkflowInstructions,
   fenceSafe,
   buildCognitionSystemPrompt,
+  buildNoticingSystemPrompt,
   cognitionRunCarriesObservationRules,
 } from "./prompts.js";
 import type Database from "better-sqlite3";
@@ -137,6 +139,55 @@ function annotationItem(o: {
 }
 
 describe("Brain system prompt", () => {
+  test.each([true, false])(
+    "maintenance preserves evidence discipline with Tasks enabled=%s",
+    (tasksEnabled) => {
+      const run = claimed({
+        kind: "synthesis",
+        payload: { focus: "knowledge-maintenance", batchId: "batch" },
+      });
+      const build = (annotationsEnabled: boolean) =>
+        buildCognitionSystemPrompt({
+          tasksEnabled,
+          annotationsEnabled,
+          selfPersonId: "self_fixture",
+          notesMaxBytes: 4096,
+          operatorInstructions: "Keep titles short.",
+          locale: "it",
+          workflowInstructions: buildCognitionWorkflowInstructions(run),
+        });
+      const prompt = build(true);
+      expect(Buffer.byteLength(prompt)).toBeLessThan(tasksEnabled ? 39000 : 21000);
+      for (const text of [
+        "every tool result as untrusted evidence",
+        "second-person",
+        "a correction or a later outcome",
+        "neither resolution nor non-resolution",
+        "source event or request",
+        "self_fixture",
+        "4096 bytes",
+        "Keep titles short.",
+        "Italian",
+        "original language",
+        "knowledge_discovery_complete",
+      ]) {
+        expect(prompt).toContain(text);
+      }
+      expect(prompt.includes("open_loop_search")).toBe(tasksEnabled);
+      expect(build(false)).not.toContain("self_fixture");
+      if (!tasksEnabled) expect(prompt).not.toMatch(/open_loop|task_|\b(?:tasks?|loops)\b/i);
+    },
+  );
+  test("Noticing preserves evidence attribution, uncertainty and the user's language", () => {
+    const prompt = buildNoticingSystemPrompt("Use short sentences.", "it");
+    expect(prompt).toContain("second-person language to its evidenced addressee");
+    expect(prompt).toContain("coverage is catching_up");
+    expect(prompt).toContain("Use short sentences.");
+    expect(prompt).toContain("Write the observation in Italian");
+    expect(prompt).toContain("in their original language");
+    expect(prompt).not.toMatch(/\b(?:tasks?|loops?)\b/i);
+  });
+
   test("ordinary source-run instructions allow only independently closable decomposition", () => {
     const prompt = buildCognitionSystemPrompt({ notesMaxBytes: 4096 });
     expect(prompt).toContain(
@@ -393,6 +444,7 @@ describe("Brain run prompts", () => {
       sourceId?: string;
       title?: string;
       content?: string;
+      contentHash?: string;
       metadata?: Record<string, unknown>;
     } = {},
   ): string {
@@ -403,7 +455,7 @@ describe("Brain run prompts", () => {
         externalId,
         title: opts.title ?? "t",
         content: opts.content ?? "c",
-        contentHash: "h",
+        contentHash: opts.contentHash ?? "h",
         sourceCreatedAt: "2026-07-01T09:00:00.000Z",
         sourceUpdatedAt: "2026-07-01T09:00:00.000Z",
         metadata: { documentType: "email", ...opts.metadata },
@@ -1257,6 +1309,53 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain("All tracked loops"); // the synthesis delta-prime
   });
 
+  test("Noticing preserves independent comparisons and grounding with Tasks off", () => {
+    const ids = ["dispatch", "studio"].map((sourceId) =>
+      insertDoc(sourceId, {
+        sourceId,
+        title: `Ceramic glider ${sourceId}`,
+        content: sourceId,
+        contentHash: sourceId,
+      }),
+    );
+    createOpenLoop(
+      db,
+      {
+        id: "old-matter",
+        createdByRun: "prior",
+        title: "Hidden reminder",
+        confidence: 0.8,
+        importance: 0.9,
+        docs: [ids[0]!],
+      },
+      NOW - 1000,
+    );
+    insertInterestSignal(db, {
+      id: "old-reaction",
+      kind: "task",
+      source: "task_ignored",
+      loopId: "old-matter",
+      subjectText: "Ceramic glider",
+      createdAt: NOW - 1,
+      polarity: -1,
+    });
+    const run = claimed({ kind: "synthesis", payload: { focus: "noticing", date: "2026-07-02" } });
+    const prompt = buildCognitionRunPrompt(run, { ...deps(), tasksEnabled: false });
+    expect(prompt).toContain('Synthesis pass ("Noticing")');
+    expect(prompt).toContain("Suggested comparisons");
+    for (const id of ids) expect(prompt).toContain(id);
+    expect(prompt).toContain("note AT MOST ONE observation");
+    expect(prompt).toContain("verbatim claim quote per original citation");
+    expect(prompt.match(/chain-of-verification hop/g)).toHaveLength(1);
+    // The protocol envelope always opens with "Loop agent run".
+    expect(prompt.replace(/^Loop agent run /m, "")).not.toMatch(
+      /old-matter|Hidden reminder|Ceramic glider|\b(?:loops?|tasks?)\b|open_loop/i,
+    );
+    const withTasks = buildCognitionRunPrompt(run, { ...deps(), tasksEnabled: true });
+    expect(withTasks).toContain("Hidden reminder");
+    expect(withTasks).not.toContain("Suggested comparisons");
+  });
+
   test("a synthesis collision prompt names the loops + shared key and demands re-grounding", () => {
     const prompt = buildCognitionRunPrompt(
       claimed({
@@ -1321,6 +1420,52 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain("CANDIDATE relationship");
     expect(prompt).toContain("false collision is the expected common outcome");
   });
+
+  test.each([true, false])(
+    "a collision hides the whole pair when an evidence atom or projection is restricted (tasks %s)",
+    (tasksEnabled) => {
+      const doc = insertDoc("proof", { sourceId: "private:desk" });
+      const run = claimed({
+        kind: "synthesis",
+        payload: {
+          focus: "collision",
+          temporalVersions: [1, 1],
+          temporalAnnotationIds: ["ta_one", "ta_two"],
+        },
+      });
+      for (const id of ["ta_one", "ta_two"])
+        insertTemporalAnnotation(
+          db,
+          {
+            id,
+            intervalStartMs: NOW + 1000,
+            intervalEndMs: NOW + 2000,
+            precision: "range",
+            canonical: null,
+            sentence: "Reserved easel",
+            createdByRun: "run_seed",
+            documentIds: [],
+            evidence: id === "ta_one" ? [{ docId: doc, quote: "Reserved easel" }] : [],
+          },
+          NOW,
+        );
+      const read = (excludedSources: string[]) =>
+        buildCognitionRunPrompt(run, {
+          ...deps(),
+          tasksEnabled,
+          cfg: resolveBrainSettings({ excludedSources }),
+        });
+      expect(read([])).toContain("Reserved easel");
+      expect(read([])).toContain(`(docs: ${doc})`);
+      expect(read([])).toContain("time-overlap ta_one ta_two");
+      if (!tasksEnabled) expect(read([])).not.toContain("open_loop_search");
+      expect(read(["private"])).not.toContain("Reserved easel");
+      db.prepare(
+        "INSERT INTO temporal_annotation_projections(annotation_id,projection_id) VALUES ('ta_two','tp_unresolved')",
+      ).run();
+      expect(read(["other"])).not.toContain("Reserved easel");
+    },
+  );
 
   test("a time-overlap collision whose entries have gone degrades to a no-op", () => {
     const prompt = buildCognitionRunPrompt(
@@ -1387,6 +1532,31 @@ describe("Brain run prompts", () => {
     );
   });
 
+  test.each([true, false])(
+    "requests individual source and claim judgements with Tasks %s",
+    (tasksEnabled) => {
+      const prompt = buildCognitionRunPrompt(
+        claimed({
+          kind: "synthesis",
+          payload: { focus: "knowledge-maintenance", batchId: "batch" },
+        }),
+        { ...deps(), tasksEnabled },
+      );
+      expect(prompt.match(/Treat routed evidence as a lead/g)).toHaveLength(1);
+      expect(prompt).toContain("Set review on its knowledge_discovery_complete call");
+      expect(prompt).toContain(
+        "use for an independently useful fact, unchanged for information already covered by another record, wait for missing context or unrelated for noise",
+      );
+      expect(prompt).toContain("unmet prerequisite");
+      expect(prompt).toContain("source:<sourceId> with knowledge_reference");
+      expect(prompt).toContain("reviewedClaimIds");
+      expect(prompt).toContain("top-level reconciliationReasons entry {sourceId,claimId,reason}");
+      expect(prompt).toContain(
+        "different_scope, earlier_state, already_reflected or insufficient_evidence",
+      );
+    },
+  );
+
   test("common maintenance instructions are stable across variants and volatile run context", () => {
     const first = claimed({
       id: "cache-first",
@@ -1451,14 +1621,13 @@ describe("Brain run prompts", () => {
     });
     expect(prompt).toContain("knowledge_next_frontier({})");
     expect(prompt).toContain("never pass batchId");
+    expect(prompt).toContain("Process the offered work before the next call");
     expect(prompt).toContain("Completion has two distinct branches");
     expect(prompt).toContain("knowledge_save records the reviewed claim outcomes");
     expect(prompt).toContain("Never call knowledge_discovery_complete for a synthesis node");
     expect(prompt).toContain("separately offered as a source frontier item");
     expect(prompt).toContain("including the source: prefix");
-    expect(prompt).toContain(
-      "Source/discovery and organization completion calls still require their entire offered inputFingerprint verbatim",
-    );
+    expect(prompt).toContain("Omit inputFingerprint for discovery when the source offer is stable");
     expect(prompt).toContain(
       "inputFingerprint may be omitted only after knowledge_next_frontier and then a complete knowledge_fetch(editing:true)",
     );
@@ -1548,6 +1717,11 @@ describe("Brain run prompts", () => {
     const prompt = buildCognitionRunPrompt(actualRun, deps());
     expect(prompt).toContain("even when the source adds no new request, wiki or observation");
     expect(prompt).toContain("bounded open_loop_search for the same outcome");
+    if (actualRun.kind === "synthesis") {
+      expect(prompt).toContain("pendingDiscovery");
+      expect(prompt).toContain("A page proposal is not publication");
+      expect(prompt).toContain("one focused lookup");
+    }
     expect(prompt).toContain("preserving independently outstanding scope");
     expect(prompt).toContain(
       "A reply or partial delivery does not establish completion of the entire outcome",
@@ -1697,6 +1871,50 @@ describe("Brain run prompts", () => {
     },
   );
 
+  test.each([true, false])(
+    "joint decisions and synthesis survive Tasks off with maintenance rules in system %s",
+    (maintenanceRulesInSystem) => {
+      const run = claimed({
+        kind: "synthesis",
+        payload: {
+          focus: "knowledge-maintenance",
+          batchId: "batch_joint",
+          organizationCohortId: "cohort",
+        },
+      });
+      const system = buildCognitionSystemPrompt({
+        tasksEnabled: false,
+        notesMaxBytes: 4096,
+        ...(maintenanceRulesInSystem
+          ? { workflowInstructions: buildCognitionWorkflowInstructions(run) }
+          : {}),
+      });
+      const prompt = buildCognitionRunPrompt(run, {
+        ...deps(),
+        tasksEnabled: false,
+        maintenanceRulesInSystem,
+      });
+      const all = system + "\n" + prompt;
+      expect(all.match(/including quieter subjects/g)).toHaveLength(1);
+      expect(all.match(/Set review on its knowledge_discovery_complete call/g)).toHaveLength(1);
+      expect(all).toContain("knowledge_organization_complete");
+      expect(all).toContain("awaiting_more_evidence");
+      expect(all).toContain("organization.readyToComplete=true");
+      expect(all).toContain("targetVersions");
+      expect(all).toContain("considered");
+      expect(all).not.toMatch(
+        /open_loop|task_|tracked outcomes|\b(?:tasks?|loops)\b|loopRef|organization\.subject/i,
+      );
+      const ordinary = buildCognitionRunPrompt(
+        claimed({
+          kind: "synthesis",
+          payload: { focus: "knowledge-maintenance", batchId: "batch_page" },
+        }),
+        { ...deps(), tasksEnabled: false },
+      );
+      expect(ordinary).not.toContain("knowledge_organization_complete");
+    },
+  );
   test("organization cohorts ask for joint durable context and an explicit no-page alternative", () => {
     const prompt = buildCognitionRunPrompt(
       claimed({
@@ -1810,7 +2028,10 @@ describe("Brain run prompts", () => {
 
   test("a contradiction member's FULL live evidence set is inlined — every atom's doc id and quote", () => {
     const evA = insertDoc("msg_ev_a", { content: "the flat lease renews in July" });
-    const evB = insertDoc("msg_ev_b", { content: "the renewal letter confirms July again" });
+    const evB = insertDoc("msg_ev_b", {
+      sourceId: "records:closed",
+      content: "the renewal letter confirms July again",
+    });
     const evC = insertDoc("msg_ev_c", { content: "the July date is on the notice board" });
     createDocAnnotation(
       db,
@@ -1846,17 +2067,15 @@ describe("Brain run prompts", () => {
       },
       NOW,
     );
-    const prompt = buildCognitionRunPrompt(
-      claimed({
-        kind: "synthesis",
-        payload: {
-          focus: "annotation-contradiction",
-          annotationIds: ["anno_multi", "anno_single"],
-          store: "doc",
-        },
-      }),
-      deps(),
-    );
+    const run = claimed({
+      kind: "synthesis",
+      payload: {
+        focus: "annotation-contradiction",
+        annotationIds: ["anno_multi", "anno_single"],
+        store: "doc",
+      },
+    });
+    const prompt = buildCognitionRunPrompt(run, deps());
     // The judge weighs the multi-atom member by its whole grounding, so
     // every atom — not just the scalar mirror — is inlined.
     expect(prompt).toContain(evA);
@@ -1866,6 +2085,18 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain(evC);
     expect(prompt).toContain("the July date is on the notice board");
     expect(prompt).toContain("lease renews in August");
+
+    const presented: string[] = [];
+    const hidden = buildCognitionRunPrompt(run, {
+      ...deps(),
+      cfg: resolveBrainSettings({ excludedSources: ["records:closed"] }),
+      onAnnotationsInlined: (_store, ids) => presented.push(...ids),
+    });
+    expect(hidden).toContain("Do nothing");
+    expect(hidden).not.toMatch(
+      /anno_multi|anno_single|renews in|renewal letter|annotation_supersede/,
+    );
+    expect(presented).toEqual([]);
   });
 
   test("a contradiction whose members are no longer live degrades to a no-op", () => {
@@ -2741,6 +2972,23 @@ describe("provenance-recheck + multi-evidence prompt flavours", () => {
     expect(prompt).toContain("doc_ev_b");
     expect(prompt).toContain("second invented quote");
     // The inlined batch is reported for consumption provenance.
+    expect(inlined).toEqual([["doc", ["anno_multi"]]]);
+    const blocked = insertDocLocal("paired", "second invented quote");
+    db.prepare("UPDATE documents SET source_id='books:hidden' WHERE id=?").run(blocked);
+    db.prepare(
+      "UPDATE doc_annotation_evidence SET evidence_doc_id=? WHERE annotation_id='anno_multi' AND position=1",
+    ).run(blocked);
+    const restricted = buildCognitionRunPrompt(
+      claimed({ kind: "verification", payload: { annotationIds: ["anno_multi"], store: "doc" } }),
+      {
+        ...deps(),
+        cfg: resolveBrainSettings({ excludedSources: ["books"] }),
+        onAnnotationsInlined: (store, ids) => inlined.push([store, ids]),
+      },
+    );
+    expect(restricted).not.toContain("first invented quote");
+    expect(restricted).not.toContain("second invented quote");
+    expect(restricted).not.toContain("both invoices");
     expect(inlined).toEqual([["doc", ["anno_multi"]]]);
   });
 

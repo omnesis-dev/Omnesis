@@ -25,6 +25,7 @@ import { cognitionSpendDay } from "../storage/spend.js";
 import {
   buildSourceDeltaPrime,
   buildDueSoonDeltaPrime,
+  readDueSoonDeltaPrime,
   buildSynthesisDeltaPrime,
 } from "./delta-prime.js";
 import type Database from "better-sqlite3";
@@ -233,6 +234,42 @@ describe("delta-prime builders", () => {
     expect(prime).toContain('source "source-empty"');
     // Both sections render "(none)".
     expect(prime.match(/- \(none\)/g)?.length).toBe(2);
+  });
+
+  test("earliest deadlines survive recent updates and overdue backlogs and omitted due rows remain counted", () => {
+    const doc = insertDoc("due-pressure", "source-x");
+    for (let i = 0; i < 100; i++)
+      seedLoop({ id: `loop_${i}`, title: "Routine work", docs: [doc], importance: 1 });
+    seedLoop({
+      id: "loop_today",
+      title: "Reserve microscope",
+      docs: [doc],
+      importance: 0.1,
+      deadline: { date: cognitionSpendDay(NOW) },
+    });
+    const read = () =>
+      readDueSoonDeltaPrime(db, {
+        now: NOW,
+        cfg: cfgWith({ primeMaxLoops: 1, primeMaxDecisions: 0 }),
+      });
+    expect(read()).toMatchObject({
+      dueLoopCount: 1,
+      omittedDueCount: 0,
+      text: expect.stringContaining("loop_today"),
+    });
+    seedLoop({
+      id: "loop_old",
+      title: "Older work",
+      docs: [doc],
+      importance: 1,
+      deadline: { date: cognitionSpendDay(NOW - DAY) },
+    });
+    expect(read()).toMatchObject({
+      dueLoopCount: 2,
+      omittedDueCount: 1,
+      text: expect.stringContaining("loop_today"),
+    });
+    expect(read().text).toContain("1 additional due");
   });
 
   test("the due-soon prime includes a due-in-3-days loop and excludes a due-in-60-days one", () => {

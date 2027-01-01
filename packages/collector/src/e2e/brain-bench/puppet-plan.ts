@@ -154,7 +154,9 @@ export function readRunContext(prompt: string): RunContext | null {
   const base = { runId: env.runId, kind: env.kind, attempt: env.attempt, prompt };
   if (
     env.kind === "synthesis" &&
-    prompt.includes("Maintain the evidence-backed synthesis graph for this batch.")
+    (prompt.includes("Maintain the evidence-backed synthesis graph for this batch.") ||
+      // Tasks-off rules may be entirely in the system message.
+      /^Batch: \S+\. Request its current frontier with knowledge_next_frontier\.$/m.test(prompt))
   )
     return { ...base, flavour: "synthesis.knowledge", subject: null, detail: null };
 
@@ -189,7 +191,11 @@ export function readRunContext(prompt: string): RunContext | null {
   }
   const decay = m(/no new data has touched open loop (\S+) for a while/);
   if (decay) return { ...base, flavour: "time_based.decay", subject: decay[1]!, detail: null };
-  const decayGone = m(/This is a decay status-check on (?:open )?loop (\S+)/);
+  // The missing-loop prompt puts punctuation immediately after the id.
+  // Bind each form to the gateway's delimiter rather than trimming the id.
+  const decayGone =
+    m(/This is a decay status-check on open loop (\S+), but that loop no longer exists/) ??
+    m(/This is a decay status-check on loop (\S+) \("/);
   if (decayGone)
     return { ...base, flavour: "time_based.decay.gone", subject: decayGone[1]!, detail: null };
 
@@ -324,6 +330,8 @@ export interface PuppetBehavior {
 
 /** The behavior table a bench hands the puppet. */
 export interface PuppetBehaviors {
+  /** Hold a particular reply while the test changes a clock or input. */
+  beforeReply?: (runId: string | null, turn: NextTurn) => void | Promise<void>;
   /** Stateful protocols derive their next deterministic tool call from actual prior tool results. */
   dynamic?: (ctx: RunContext, steps: readonly ToolStep[]) => NextTurn | null;
   behaviors?: readonly PuppetBehavior[];

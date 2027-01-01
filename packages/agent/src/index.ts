@@ -30,14 +30,23 @@ export {
   type AgentTurnOutcome,
 } from "./turn-outcome.js";
 
+export { fitToolResultForModel } from "./tool-result-budget.js";
 export {
   serializeToolResultForModel,
+  visibleUnopenedHits,
   type ToolResultSerializationOptions,
 } from "./tool-result-text.js";
-export { annotateLocalTimes, instantSafeEnd, withoutCutInstantAtEnd } from "./local-times.js";
+export {
+  annotateLocalTimes,
+  instantSafeEnd,
+  isAnnotatableInstant,
+  withoutCutInstantAtEnd,
+} from "./local-times.js";
 
 export {
   DEFAULT_MAX_TOOL_ITERATIONS,
+  dispatchContext,
+  type DispatchGuard,
   type ChatBackend,
   type ChatMessage,
   type AssistantPart,
@@ -301,6 +310,7 @@ export {
   UnsupportedSearchFilterError,
 } from "./tools/types.js";
 export type {
+  CitationSourceRead,
   SearchPort,
   SearchPortInput,
   SearchPortFilters,
@@ -356,6 +366,7 @@ export type {
   EntityContextSeed,
   EntityContextSeedKind,
 } from "./tools/types.js";
+export { ownerRecallCitations } from "./tools/annotate-many.js";
 export { CitationReads } from "./tools/citation-reads.js";
 export { captionText, isFromCaption, withoutCaptionLabel } from "./tools/caption.js";
 

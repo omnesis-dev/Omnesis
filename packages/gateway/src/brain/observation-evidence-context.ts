@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { containsNormalized } from "./quote-match.js";
+import { uniqueQuotePassage } from "./quote-match.js";
+import { selectedPassage } from "./verification-evidence.js";
+import { isCognitionAuthoredDocument } from "./cognition-authored.js";
 import { isKnowledgeEvidenceReadable } from "./knowledge/storage-source-fence.js";
-import { OPEN_LOOP_DOCUMENT_TYPE, OPEN_LOOP_SOURCE_ID } from "./open-loop-source/source-meta.js";
-import { KNOWLEDGE_DOCUMENT_TYPE, KNOWLEDGE_SOURCE_ID } from "./knowledge/source-meta.js";
 import { KnowledgeStorageError } from "./knowledge/types.js";
 import type Database from "better-sqlite3";
 
@@ -30,7 +30,7 @@ export function observationEvidenceContext(
   const ids = [...new Set(sourceIds)];
   if (!ids.length && !additionalEvidence.length) return null;
   if (
-    ids.length > 32 ||
+    ids.length > 100 ||
     quotes.length > 98 ||
     additionalEvidence.length > 16 ||
     additionalEvidence.reduce((n, item) => n + item.ref.length + item.text.length, 0) > 24_000 ||
@@ -47,13 +47,19 @@ export function observationEvidenceContext(
       .all()
       .map((row) => row.name),
   );
-  const metadata = ["title", "source_created_at", "source_updated_at", "source_id"]
+  const metadata = ["content_hash", "title", "source_created_at", "source_updated_at", "source_id"]
     .map((name) => (columns.has(name) ? name : `NULL AS ${name}`))
     .join(",");
   const documentType = columns.has("metadata")
     ? "json_extract(metadata, '$.documentType')"
     : "NULL";
-  const sources = ids.map((id) => {
+  const harness = columns.has("metadata") ? "json_extract(metadata,'$.extra.harness')" : "NULL";
+  if (quotes.some((q) => !ids.includes(q.evidenceDocId)))
+    throw new KnowledgeStorageError(
+      "reference_invalid",
+      "Observation passage is not part of the cited evidence",
+    );
+  const sources = ids.flatMap((id) => {
     if (!isKnowledgeEvidenceReadable(db, id))
       throw new KnowledgeStorageError("reference_invalid", "Observation evidence is unavailable");
     const row = db
@@ -65,44 +71,79 @@ export function observationEvidenceContext(
           source_created_at: string | null;
           source_updated_at: string | null;
           source_id: string | null;
+          content_hash: string | null;
           document_type: string | null;
+          harness: string | null;
         }
-      >(`SELECT content,${metadata},${documentType} AS document_type FROM documents WHERE id=?`)
+      >(
+        `SELECT content,${metadata},${documentType} AS document_type,${harness} AS harness FROM documents WHERE id=?`,
+      )
       .get(id);
-    if (
-      !row ||
-      [KNOWLEDGE_SOURCE_ID, OPEN_LOOP_SOURCE_ID].includes(row.source_id ?? "") ||
-      [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE].includes(row?.document_type ?? "")
-    )
+    if (!row || row.harness || isCognitionAuthoredDocument(row.source_id, row.document_type))
       throw new KnowledgeStorageError(
         "reference_invalid",
         "Observation verification requires original source documents",
       );
     const text = row.content ?? "";
-    const limit = Math.floor(48_000 / ids.length);
-    const truncated = text.length > limit;
-    const passages = truncated
-      ? [text.slice(0, Math.floor(limit / 2)), text.slice(-Math.floor(limit / 2))]
-      : [];
-    const selectedQuotes = quotes
-      .filter(
-        (quote) => quote.evidenceDocId === id && containsNormalized(text, quote.evidenceQuote),
-      )
-      .map((quote) => quote.evidenceQuote);
-    return {
+    const heading = {
       id,
-      authority: truncated ? "selected_quote" : "whole_source",
       title: row.title?.slice(0, 500) ?? null,
       titleTruncated: (row.title?.length ?? 0) > 500,
       sourceCreatedAt: row.source_created_at,
       sourceUpdatedAt: row.source_updated_at,
-      selectedQuotes: [...passages, ...selectedQuotes],
-      text: truncated
-        ? "The first two selectedQuotes are the source head and tail, in that order; any following quotes were separately selected from the source. These excerpts are not contiguous. Omitted passages cannot establish absence."
-        : text,
-      truncated,
     };
+    const selected = quotes.filter((q) => q.evidenceDocId === id);
+    if (selected.length) {
+      // Each saved quote gets an independent handle. The framing can
+      // qualify its meaning without supplying a substitute witness.
+      const used = new Set<string>();
+      return selected.flatMap(({ evidenceQuote }) => {
+        const chosen = uniqueQuotePassage(text, evidenceQuote, row.content_hash ?? undefined);
+        if (!chosen)
+          throw new KnowledgeStorageError(
+            "reference_invalid",
+            "Observation needs one unambiguous original passage",
+          );
+        const key = `${chosen.start}:${chosen.end}`;
+        if (used.has(key)) return [];
+        used.add(key);
+        const frame = selectedPassage(chosen.quote, text, chosen.start);
+        return {
+          ...heading,
+          authority: "selected_quote",
+          text: frame.text,
+          truncated: frame.truncated,
+          selectedQuotes: [chosen.quote],
+        };
+      });
+    }
+    const limit = Math.floor(48_000 / ids.length);
+    const truncated = text.length > limit;
+    return [
+      {
+        ...heading,
+        authority: truncated ? "selected_quote" : "whole_source",
+        selectedQuotes: truncated
+          ? [text.slice(0, Math.floor(limit / 2)), text.slice(-Math.floor(limit / 2))]
+          : [],
+        text: truncated
+          ? "These are the source head and tail, in that order. The excerpts are not contiguous. Omitted passages cannot establish absence."
+          : text,
+        truncated,
+      },
+    ];
   });
+  const frame = (references: typeof sources, verifiedReferences: typeof additionalEvidence) =>
+    JSON.stringify({
+      sources: references,
+      verifiedReferences,
+      limitation:
+        "Source timestamps describe records, not automatically event times. Omitted passages cannot establish absence. For selected_quote, only selectedQuotes supply witnesses. Surrounding material constrains meaning. Distinct events require evidence of the relationship asserted between them.",
+    });
+  const parts = [
+    ...sources.map((s) => frame([s], [])),
+    ...additionalEvidence.map((e) => frame([], [e])),
+  ];
   return {
     claim: JSON.stringify({
       observation: observation.summary,
@@ -114,11 +155,6 @@ export function observationEvidenceContext(
       windowStart: observation.windowStart ?? null,
       relevantUntil: observation.relevantUntil ?? null,
     }),
-    evidence: JSON.stringify({
-      sources,
-      verifiedReferences: additionalEvidence,
-      limitation:
-        "Source timestamps describe records, not automatically event times. Omitted passages cannot establish absence. For truncated sources, only selectedQuotes authorize factual witnesses; surrounding metadata and omission markers do not. Distinct events require evidence of the relationship asserted between them.",
-    }),
+    evidence: parts.length === 1 ? parts[0]! : JSON.stringify({ evidenceParts: parts }),
   };
 }

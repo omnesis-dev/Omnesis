@@ -8,9 +8,11 @@ import { useState } from "preact/hooks";
 import { PrivacyPolicyDiff } from "./policies/policy.js";
 
 /** The extra snapshot is comparison context, never a thirty-first visible entry. */
-export function knowledgeHistoryComparisons(history) {
+export function knowledgeHistoryComparisons(history, target = null) {
   const byRevision = new Map(history.map((revision) => [revision.revision, revision]));
-  return history.slice(0, 30).map((revision) => ({
+  // A retained predecessor is never a substitute for a missing target.
+  const visible = target == null ? history.slice(0, 30) : [byRevision.get(target)].filter(Boolean);
+  return visible.map((revision) => ({
     revision,
     previous: revision.previousRevision === 0 ? null : byRevision.get(revision.previousRevision),
   }));
@@ -20,7 +22,7 @@ export function knowledgeRevisionText(revision) {
   return revision ? `# ${revision.title ?? ""}\n\n${revision.markdown ?? revision.plainText ?? ""}` : "";
 }
 
-export function KnowledgeHistoryRevision({ revision, previous }) {
+export function KnowledgeHistoryRevision({ revision, previous, focused = false }) {
   const [page, setPage] = useState(0);
   const placementStatus = revision.diff?.placementAssessment?.status;
   const placementLabel = placementStatus === "integrated" ? t("brain.library.connected")
@@ -52,5 +54,10 @@ export function KnowledgeHistoryRevision({ revision, previous }) {
               label=${t("brain.library.changesIn", { value: formatNumber(revision.revision) })}
             />`}
     </div>
+    ${focused && html`<details open=${previous === undefined}>
+      <summary>${t("brain.library.rawMarkdown")}</summary>
+      <strong>${revision.title}</strong>
+      <pre class="kn-code kn-raw-content"><code>${revision.markdown ?? revision.plainText ?? ""}</code></pre>
+    </details>`}
   </section>`;
 }

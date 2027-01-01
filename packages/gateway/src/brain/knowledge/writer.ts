@@ -3,6 +3,10 @@
 
 /** Leaf mutations shared by the worker and in-process test gate. */
 import { enqueueCognitionRun, type EnqueueCognitionRunInput } from "../storage/run-queue.js";
+import { publishKnowledgeCues } from "./cue-index.js";
+import { reconsiderReplyProfile } from "./reply-profile-review.js";
+import { discardSupersededRoutes } from "./route-retention.js";
+import { continueRouteOutcomes } from "./route-outcomes.js";
 import { recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
 import { admitCanonicalMaintenance } from "./canonical-admission.js";
@@ -29,7 +33,7 @@ import { advanceKnowledgeOwnerSync } from "./owner-sync.js";
 import { setKnowledgeLink } from "./links.js";
 import { retireKnowledgeWikiPage } from "./wiki-retirement.js";
 import { exemptUnreadableClaims } from "./unreadable-support.js";
-import { saveOwnedKnowledgeNode } from "./owner-adapters.js";
+import { projectLoop, saveProjectedOwner } from "./loop-projection.js";
 import { attemptLegacyOwnerConversion } from "./owner-conversion.js";
 import {
   saveKnowledgeNode,
@@ -49,6 +53,7 @@ import {
   appendKnowledgeBatchWork,
   promoteBlockingKnowledgeBatches,
   setKnowledgeFrontierOutcome,
+  countKnowledgeOffers,
   settleKnowledgeFrontier,
   finishKnowledgeBatch,
   type CreateKnowledgeBatch,
@@ -111,6 +116,10 @@ export const knowledgeWriterHandlers = {
   "knowledge.queueProjectionCleanup": queueKnowledgeProjectionCleanup,
   "knowledge.ackProjectionCleanup": ackKnowledgeProjectionCleanup,
   "knowledge.refreshWork": refreshKnowledgeWork,
+  "knowledge.publishCues": publishKnowledgeCues,
+  "knowledge.reconsiderReplyProfile": reconsiderReplyProfile,
+  "knowledge.discardSupersededRoutes": discardSupersededRoutes,
+  "knowledge.continueRouteOutcomes": continueRouteOutcomes,
   "knowledge.discoveryTargets": recordKnowledgeDiscoveryTargets,
   "knowledge.publishCandidate": publishKnowledgeCandidate,
   "knowledge.decision": recordKnowledgeDecision,
@@ -120,7 +129,8 @@ export const knowledgeWriterHandlers = {
   "knowledge.adoptWork": appendKnowledgeBatchWork,
   "knowledge.promoteBlockingBatches": promoteBlockingKnowledgeBatches,
   "knowledge.convertOwner": attemptLegacyOwnerConversion,
-  "knowledge.saveOwned": saveOwnedKnowledgeNode,
+  "knowledge.saveOwned": saveProjectedOwner,
+  "knowledge.projectLoop": projectLoop,
   "knowledge.checkpoint": setKnowledgeCheckpoint,
   "knowledge.scheduleReview": scheduleKnowledgeReview,
   "knowledge.abandonBatch": abandonOrganizationBatch,
@@ -136,6 +146,7 @@ export const knowledgeWriterHandlers = {
   "knowledge.startBatch": startKnowledgeBatch,
   "knowledge.appendFrontier": appendKnowledgeFrontier,
   "knowledge.frontierOutcome": setKnowledgeFrontierOutcome,
+  "knowledge.countOffers": countKnowledgeOffers,
   "knowledge.exemptUnreadableClaims": exemptUnreadableClaims,
   "knowledge.finishBatch": finishKnowledgeBatch,
   "knowledge.settleFrontier": settleKnowledgeFrontier,
@@ -177,6 +188,11 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.queueProjectionCleanup": (...args) => call("knowledge.queueProjectionCleanup", args),
     "knowledge.ackProjectionCleanup": (...args) => call("knowledge.ackProjectionCleanup", args),
     "knowledge.refreshWork": (...args) => call("knowledge.refreshWork", args),
+    "knowledge.publishCues": (...args) => call("knowledge.publishCues", args),
+    "knowledge.reconsiderReplyProfile": (...args) => call("knowledge.reconsiderReplyProfile", args),
+    "knowledge.discardSupersededRoutes": (...args) =>
+      call("knowledge.discardSupersededRoutes", args),
+    "knowledge.continueRouteOutcomes": (...args) => call("knowledge.continueRouteOutcomes", args),
     "knowledge.discoveryTargets": (...args) => call("knowledge.discoveryTargets", args),
     "knowledge.publishCandidate": (...args) => call("knowledge.publishCandidate", args),
     "knowledge.decision": (...args) => call("knowledge.decision", args),
@@ -187,6 +203,7 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.promoteBlockingBatches": (...args) => call("knowledge.promoteBlockingBatches", args),
     "knowledge.convertOwner": (...args) => call("knowledge.convertOwner", args),
     "knowledge.saveOwned": (...args) => call("knowledge.saveOwned", args),
+    "knowledge.projectLoop": (...args) => call("knowledge.projectLoop", args),
     "knowledge.checkpoint": (...args) => call("knowledge.checkpoint", args),
     "knowledge.scheduleReview": (...args) => call("knowledge.scheduleReview", args),
     "knowledge.abandonBatch": (...args) => call("knowledge.abandonBatch", args),
@@ -205,6 +222,7 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.startBatch": (...args) => call("knowledge.startBatch", args),
     "knowledge.appendFrontier": (...args) => call("knowledge.appendFrontier", args),
     "knowledge.frontierOutcome": (...args) => call("knowledge.frontierOutcome", args),
+    "knowledge.countOffers": (...args) => call("knowledge.countOffers", args),
     "knowledge.exemptUnreadableClaims": (...args) => call("knowledge.exemptUnreadableClaims", args),
     "knowledge.finishBatch": (...args) => call("knowledge.finishBatch", args),
     "knowledge.settleFrontier": (...args) => call("knowledge.settleFrontier", args),
@@ -229,6 +247,10 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
       queueKnowledgeProjectionCleanup(db, ...args),
     "knowledge.ackProjectionCleanup": async (...args) => ackKnowledgeProjectionCleanup(db, ...args),
     "knowledge.refreshWork": async (...args) => refreshKnowledgeWork(db, ...args),
+    "knowledge.publishCues": async (...args) => publishKnowledgeCues(db, ...args),
+    "knowledge.reconsiderReplyProfile": async (...args) => reconsiderReplyProfile(db, ...args),
+    "knowledge.discardSupersededRoutes": async (...args) => discardSupersededRoutes(db, ...args),
+    "knowledge.continueRouteOutcomes": async (...args) => continueRouteOutcomes(db, ...args),
     "knowledge.discoveryTargets": async (...args) => recordKnowledgeDiscoveryTargets(db, ...args),
     "knowledge.publishCandidate": async (...args) => publishKnowledgeCandidate(db, ...args),
     "knowledge.decision": async (...args) => recordKnowledgeDecision(db, ...args),
@@ -239,7 +261,8 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
     "knowledge.promoteBlockingBatches": async (...args) =>
       promoteBlockingKnowledgeBatches(db, ...args),
     "knowledge.convertOwner": async (...args) => attemptLegacyOwnerConversion(db, ...args),
-    "knowledge.saveOwned": async (...args) => saveOwnedKnowledgeNode(db, ...args),
+    "knowledge.saveOwned": async (...args) => saveProjectedOwner(db, ...args),
+    "knowledge.projectLoop": async (...args) => projectLoop(db, ...args),
     "knowledge.checkpoint": async (...args) => setKnowledgeCheckpoint(db, ...args),
     "knowledge.scheduleReview": async (...args) => scheduleKnowledgeReview(db, ...args),
     "knowledge.abandonBatch": async (...args) => abandonOrganizationBatch(db, ...args),
@@ -261,6 +284,7 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
     "knowledge.startBatch": async (...args) => startKnowledgeBatch(db, ...args),
     "knowledge.appendFrontier": async (...args) => appendKnowledgeFrontier(db, ...args),
     "knowledge.frontierOutcome": async (...args) => setKnowledgeFrontierOutcome(db, ...args),
+    "knowledge.countOffers": async (...args) => countKnowledgeOffers(db, ...args),
     "knowledge.exemptUnreadableClaims": async (...args) => exemptUnreadableClaims(db, ...args),
     "knowledge.finishBatch": async (...args) => finishKnowledgeBatch(db, ...args),
     "knowledge.settleFrontier": async (...args) => settleKnowledgeFrontier(db, ...args),

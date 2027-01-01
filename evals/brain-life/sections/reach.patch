@@ -1,0 +1,184 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-types.ts b/packages/gateway/src/brain/knowledge/orientation-types.ts
+index 122733c..1badfc8 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-types.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-types.ts
+@@ -25,4 +25,13 @@ export interface OwnerOrientationRequest {
+   /** An eligible owner transport can validate exact bodies on the document port. */
+   proposeExcerpts?: boolean;
++  /** Disposable in-process replay only. Observe qualified premises before selection. */
++  reach?: (
++    gate: string,
++    page?: {
++      pageId: string;
++      title: string;
++      candidates: { doc: string; claimId: string; section: string; claim: string; body: string }[];
++    },
++  ) => void;
+ }
+
+diff --git a/packages/gateway/src/brain/knowledge/orientation-wiki.ts b/packages/gateway/src/brain/knowledge/orientation-wiki.ts
+index 5ee370f..2a1c6f7 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-wiki.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-wiki.ts
+@@ -185,12 +185,16 @@ export function wikiCandidates(
+     // proof budget, including claims under headings and every rival.
+     subject(id: string, title: string) {
+-      if (!w.proposeExcerpts || !groups.some((p) => p.id === id && p.cued)) return [];
++      const reject = (reason: string) => {
++        w.reach?.(reason);
++        return [];
++      };
++      if (!w.proposeExcerpts || !groups.some((p) => p.id === id && p.cued)) return reject("cue");
+       check();
+       const n = db
+         .prepare<[string]>("SELECT 1 FROM knowledge_claims WHERE node_id=? LIMIT 17")
+         .all(id).length;
+-      if (n < 2 || n > 16) return [];
++      if (n < 2 || n > 16) return reject("page-size");
+       const all = claims.all(id, id, w.now, w.now, 16);
+-      if (all.length !== n) return [];
++      if (all.length !== n) return reject("claim-policy");
+       const refs = new Map<string, string>();
+       for (const claim of all) {
+@@ -203,5 +207,5 @@ export function wikiCandidates(
+           proof.ref !== "source:" + proof.id
+         )
+-          return [];
++          return reject("dependency");
+         refs.set("wiki:" + id + "#claim:" + claim.id, proof.id);
+       }
+@@ -210,19 +214,43 @@ export function wikiCandidates(
+       for (const [ref, doc] of refs) {
+         const row = originals.get(doc);
+-        if (!row || isBrainExcludedSource(w.excludedSources, row.source)) return [];
++        if (!row || isBrainExcludedSource(w.excludedSources, row.source)) return reject("source");
+         const at = Date.parse(row.created ?? "");
+-        if (!Number.isFinite(at) || at >= w.weekStart) return [];
++        if (!Number.isFinite(at) || at >= w.weekStart) return reject("age");
+         group.set(ref, { at, docs: [doc] });
+       }
+       const facts: OrientationCandidate[] = [];
+       const shortOriginals =
+-        n > 2 ? new Map([...refs.values()].map((doc) => ["source:" + doc, ""])) : undefined;
++        n > 2 || w.reach
++          ? new Map([...refs.values()].map((doc) => ["source:" + doc, ""]))
++          : undefined;
+       append(facts, id, group, "fact", title, shortOriginals);
+-      if (
+-        facts.length !== n ||
+-        pagesNamedIn(db, w.query, check).some((p) => p.ref !== "wiki:" + id)
+-      )
+-        return [];
+-      if (shortOriginals) {
++      if (facts.length !== n) return reject("support");
++      if (pagesNamedIn(db, w.query, check).some((p) => p.ref !== "wiki:" + id))
++        return reject("rival");
++      if (w.reach && shortOriginals) {
++        if ([...shortOriginals.values()].some((body) => !body)) return reject("full-text");
++        const topic = "recorded · " + title;
++        const root = "wiki:" + id + "#claim:";
++        const candidates = facts.map((fact) => {
++          const ref = fact.refs[1]!;
++          const label = fact.status;
++          if (
++            !fact.subject?.startsWith(root) ||
++            !ref.startsWith("source:") ||
++            !label ||
++            !(label === topic || label.startsWith(topic + " / "))
++          )
++            throw Error("Unexpected qualified text");
++          return {
++            doc: ref.slice(7),
++            claimId: fact.subject.slice(root.length),
++            section: label.slice(topic.length + 3),
++            claim: fact.text,
++            body: shortOriginals.get(ref)!,
++          };
++        });
++        w.reach("eligible", { pageId: id, title, candidates });
++      }
++      if (shortOriginals && n > 2) {
+         // A detail omitted in the summary can still identify the
+         // relevant original. Keep these words local to this comparison.
+diff --git a/packages/gateway/src/brain/knowledge/overview-originals.ts b/packages/gateway/src/brain/knowledge/overview-originals.ts
+index 3ff1646..40cf786 100644
+--- a/packages/gateway/src/brain/knowledge/overview-originals.ts
++++ b/packages/gateway/src/brain/knowledge/overview-originals.ts
+@@ -10,5 +10,5 @@ import {
+   words,
+ } from "./orientation-openings.js";
+-import type { OrientationCandidate } from "./orientation-types.js";
++import type { OrientationCandidate, OwnerOrientationRequest } from "./orientation-types.js";
+
+ function phrase(s: string) {
+@@ -29,5 +29,10 @@ export function overviewOriginals(
+   subject: (id: string, title: string) => OrientationCandidate[],
+   current: readonly OrientationCandidate[],
++  reach?: OwnerOrientationRequest["reach"],
+ ) {
++  const reject = (gate: string) => {
++    reach?.(gate);
++    return undefined;
++  };
+   if (
+     question.length > 480 ||
+@@ -42,5 +47,5 @@ export function overviewOriginals(
+       ?.some((t) => relativeDay.test(t.replace(/['’]s$/u, "")))
+   )
+-    return;
++    return reject("qualifier");
+   const text = " " + phrase(question) + " ";
+   // A second subject can rule out a choice even when its own
+@@ -50,17 +55,14 @@ export function overviewOriginals(
+     return candidate && text.includes(" " + candidate + " ");
+   });
+-  if (named.length !== 1) return;
++  if (named.length !== 1) return reject(named.length ? "ambiguous" : "unnamed");
+   const [ref, title] = named[0]!;
+-  if (title.length < 7 || title.length > 120) return;
++  if (title.length < 7 || title.length > 120) return reject("title");
+   const query = words(question);
+   const name = words(title);
+-  if (
+-    !name.size ||
+-    query.size < 3 ||
+-    current.some((c) => c.refs.includes(ref) || common(query, words(c.text)) >= 2)
+-  )
+-    return;
++  if (!name.size || query.size < 3) return reject("terms");
++  if (current.some((c) => c.refs.includes(ref) || common(query, words(c.text)) >= 2))
++    return reject("competing-current");
+   const other = new Set([...query].filter((t) => !name.has(t)));
+-  if (!other.size) return;
++  if (!other.size) return reject("subject-only");
+   const rows = subject(ref.slice(5), title);
+   if (rows.length > 2) return cover(rows, question, other);
+diff --git a/packages/gateway/src/brain/knowledge/owner-orientation.ts b/packages/gateway/src/brain/knowledge/owner-orientation.ts
+index 0cd69e7..b9254ab 100644
+--- a/packages/gateway/src/brain/knowledge/owner-orientation.ts
++++ b/packages/gateway/src/brain/knowledge/owner-orientation.ts
+@@ -28,4 +28,5 @@ export function captureOwnerOrientation(
+   excerpts?: HighlightContext;
+ } {
++  if (request.reach && !db.memory) throw Error("Expected a disposable study database");
+   return db.transaction(() =>
+     withKnowledgeLookups(db, () => {
+@@ -79,7 +80,17 @@ export function captureOwnerOrientation(
+       validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
+       const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
++      if (!shown) request.reach?.("transport");
++      else if (rendered.ambiguousBooking) request.reach?.("booking");
++      else if (proposals.length) request.reach?.("highlight");
++      else if (!shown.size) request.reach?.("directory");
+       if (!proposals.length && !rendered.ambiguousBooking) {
+         if (shown?.size && wiki.subject) {
+-          const ids = overviewOriginals(shown, request.query, wiki.subject, candidates);
++          const ids = overviewOriginals(
++            shown,
++            request.query,
++            wiki.subject,
++            candidates,
++            request.reach,
++          );
+           if (ids) {
+             const records = liveOriginals(db, ids);

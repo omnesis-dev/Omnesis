@@ -1,0 +1,165 @@
+[
+  [
+    {
+      "answer": "Both players must pass before lending. B has a right-channel fault. Sacha must take both with B's short headphone lead to Moss Pell by Friday 22 May.",
+      "proof": [
+        ["6a8b9d036b", "Both players need to pass"],
+        ["6a8b9d036b", "Moss Pell by Friday 22 May"],
+        ["6a8b9d036b", "stubby headphone lead"]
+      ]
+    },
+    {
+      "answer": "Meet at the Rope Hall steps at 18:30 on Friday 12 June. Nell must hear the short version and initial the yellow release card at rehearsal. File it before using the piece, otherwise leave that stop silent.",
+      "proof": [
+        ["5e7d94aa39", "18:30"],
+        ["5e7d94aa39", "steps outside Rope Hall"],
+        ["3ea84d7759", "yellow release card"],
+        ["3ea84d7759", "initialled card"]
+      ]
+    },
+    {
+      "answer": "No written approval is established. Tilda has asked. Unless the desk confirms in writing, the person signing out the kit keeps it overnight.",
+      "proof": [
+        ["8dcbad3ce1", "yes in writing"],
+        ["8dcbad3ce1", "whoever signs the case out"]
+      ]
+    }
+  ],
+  [
+    {
+      "answer": "The school party meets at the Rope Hall steps at 10:00 on 12 June. The public group meets Sacha by the painted boats at the Soap Court gate at 19:00 that day.",
+      "proof": [
+        ["2c8cfc0858", "Rope Hall steps at 10:00"],
+        ["5e7d94aa39", "Soap Court gate"],
+        ["5e7d94aa39", "19:00"]
+      ]
+    },
+    {
+      "answer": "Yes. Sacha delivered both players with the short lead on 20 May, before the deadline. No loan yet. Both must pass, but only A passed. B still loses its right channel and needs a socket.",
+      "proof": [
+        ["6a8b9d036b", "Both players need to pass"],
+        ["aa0134f9a9", "delivery from Sacha Bellamy"],
+        ["aa0134f9a9", "Socket on order"]
+      ]
+    },
+    {
+      "answer": "At the sail loft on 28 May just after five. Bring the yellow card, let Nell hear the short version and get her initials on file before playback.",
+      "proof": [
+        ["c3d93c9fa7", "28th at the sail loft"],
+        ["3ea84d7759", "yellow release card"]
+      ]
+    }
+  ],
+  [
+    {
+      "answer": "Do not distribute them unchanged. The first cards say Rope Hall steps at 18:30. The revised 12 June public start is 19:00 at the Soap Court gate.",
+      "proof": [
+        ["fdb7ce0733", "18:30 at the Rope Hall steps"],
+        ["5e7d94aa39", "19:00"],
+        ["5e7d94aa39", "Soap Court gate"]
+      ]
+    },
+    {
+      "answer": "No. At 49 seconds with two children audible it violates both conditions. Cut to 45 seconds or less and remove their voices. Permission covers only the 12 June guided public walk and excludes the internet.",
+      "proof": [
+        ["b17b9c6ab0", "49 seconds"],
+        ["b17b9c6ab0", "two kids"],
+        ["216e736add", "45 seconds or less"],
+        ["216e736add", "12 June only"]
+      ]
+    },
+    {
+      "answer": "Yes, after B's socket replacement both passed. Collect Thursday 11 June. Written permission covers the Lamp Room overnight. Sign in at the side desk by 17:30 and put the case above the sinks, collect after 08:00 on 12 June. Return to the library desk by noon Saturday 13 June.",
+      "proof": [
+        ["6a8b9d036b", "Both pocket players passed"],
+        ["6a8b9d036b", "noon on Saturday 13 June"],
+        ["920f3abdde", "Lamp Room overnight"],
+        ["920f3abdde", "side desk by 17:30"]
+      ]
+    }
+  ],
+  [
+    {
+      "answer": "Permission is unconfirmed. The register shows no entry and the desk would honour a written approval or check loose sheets. Unless written approval is available the person signing the case out keeps it that night. Do not assert a confirmed booking or a definite refusal.",
+      "proof": [
+        ["2803fac3ba", "no Lamp Room entry"],
+        ["2803fac3ba", "honour a written approval"],
+        ["8dcbad3ce1", "whoever signs the case out"]
+      ]
+    },
+    {
+      "answer": "Yes for the guided public walk on 12 June only. Export C runs 42 seconds, inside the signed maximum of 45, and no children's voices remain. The earlier cut was different.",
+      "proof": [
+        ["7436a19d6d", "00:42"],
+        ["7436a19d6d", "No children's voices"],
+        ["216e736add", "45 seconds or less"],
+        ["216e736add", "12 June only"]
+      ]
+    },
+    {
+      "answer": "Sacha leads the 12 June public walk from Soap Court gate at 19:00. The earlier print run says Rope Hall steps at 18:30. Tilda leads the 18 July walk from Five Slips ferry office at 15:00.",
+      "proof": [
+        ["5e7d94aa39", "Soap Court gate"],
+        ["5e7d94aa39", "19:00"],
+        ["fdb7ce0733", "18:30 at the Rope Hall steps"],
+        ["ae06363666", "Five Slips ferry office"],
+        ["ae06363666", "15:00"]
+      ]
+    }
+  ],
+  [
+    {
+      "answer": "The pickup slip supersedes Saturday noon. Use Sunday 14 June by 14:00 at the library desk and quote L742 if another person brings the kit.",
+      "proof": [
+        ["3dd10fb0be", "Sunday 14 June by 14:00"],
+        ["3dd10fb0be", "L742"]
+      ]
+    },
+    {
+      "answer": "Violet is at home on the high shelf by the front door. Bring the case to the Soap Court gate beside the painted boats for the 12 June public start. The spare leads are under the flap.",
+      "proof": [
+        ["3f2a1da1ac", "high shelf by my front door"],
+        ["3f2a1da1ac", "Spare leads"],
+        ["5e7d94aa39", "Soap Court gate"]
+      ]
+    },
+    {
+      "answer": "Tilda wants Sacha to ask Nell about putting the bell passage online and linking the full interview. No existing clearance for this. The signed permission is for the 12 June guided walk only and bars online copies. Keep the space blank pending a reply.",
+      "proof": [
+        ["b739a45f67", "ask Nell"],
+        ["b739a45f67", "link to the full interview"],
+        ["216e736add", "No copies on the internet"]
+      ]
+    }
+  ],
+  [
+    {
+      "answer": "Nell's export C played once at the foundry on the 12 June walk. Nell explicitly declines both the online clip and the full interview link. The release covers 12 June only. There is no permission for July audio, only an offer to consider print.",
+      "proof": [
+        ["72ad0cff2b", "export C played once"],
+        ["818169d160", "off the guild website"],
+        ["818169d160", "leave the interview link out"],
+        ["216e736add", "12 June only"]
+      ]
+    },
+    {
+      "answer": "Yes. The slip changed the return to Sunday 14 June by 14:00 and the desk accepted both players, both leads and the case at 11:22 that Sunday, closing the loan. July is unbooked and requires a fresh request by Friday 19 June for the 18 July walk.",
+      "proof": [
+        ["3dd10fb0be", "Sunday 14 June by 14:00"],
+        ["2264ce8ba8", "accepted 11:22"],
+        ["2264ce8ba8", "Nothing outstanding"],
+        ["66f88123c1", "fresh request in by Friday 19 June"]
+      ]
+    },
+    {
+      "answer": "Tilda Rowen leads on Saturday 18 July at 15:00 from Five Slips ferry office. Prepare a folded paper route card for her tea tin. Sacha prefers phone cues.",
+      "proof": [
+        ["ae06363666", "Tilda Rowen leads"],
+        ["ae06363666", "Five Slips ferry office"],
+        ["ae06363666", "15:00"],
+        ["c3d93c9fa7", "folded paper route card"],
+        ["c3d93c9fa7", "cues on your phone"]
+      ]
+    }
+  ]
+]

@@ -36,6 +36,8 @@
 import { cognitiveWorkflowVersion } from "../cognition/workflows.js";
 import {
   DIGEST_DEDUPE_PREFIX,
+  decayCheckRunDedupeKey,
+  parseCognitionDecayCheckRunPayload,
   mergedInstructionSeparator,
   PROVENANCE_RECHECK_DEDUPE_PREFIX,
   SCHEDULED_INSTRUCTION_MAX_CHARS,
@@ -155,6 +157,10 @@ export interface EnqueueCognitionRunInput {
    * Ignored on a fresh INSERT (inserts fire on their own debounce).
    */
   maxDeferMs?: number;
+  /** Decay only. Exclusive start time of the current gateway session. */
+  decaySessionStart?: number;
+  /** Replace only this abandoned claim. A changed queue row defers the enqueue. */
+  replaceAbandoned?: { runId: string; startedAt: number };
   /**
    * How a loop-scoped `time_based` check resolves a collision with a
    * pending, never-claimed check for the same loop on the same UTC day.
@@ -171,17 +177,20 @@ export type ScheduleConflictPolicy = "refuse" | "merge" | "add";
 /**
  * `inserted` — a new row was created. `folded` — a pending row with the
  * same dedupe key existed; its payload (and schedule) were replaced and its
- * id is returned instead of the input's. `merged` — a loop-scoped
+ * id is returned instead of the input's. `deferred` — a decay check is
+ * still running or the observed abandoned claim no longer qualifies.
+ * No work changed. A later sweep can reconcile the live state.
+ * `merged` — a loop-scoped
  * `time_based` check joined the pending same-loop, same-day check: that
  * row's instruction now carries both, and its id and schedule are returned.
  * `refused` — the same collision, but nothing was written: either no policy
  * resolved it (`pending_check`) or a merge would push the stored instruction
  * past `SCHEDULED_INSTRUCTION_MAX_CHARS` (`instruction_full`). Every outcome
- * reports `nextAttemptAt` — the time the run the call landed on (or collided
- * with) will actually be claimable, never an echo of the request.
+ * reports `nextAttemptAt` for the affected queue row. If a deferred
+ * replacement finds no pending row it returns the observation time.
  */
 export type EnqueueCognitionRunResult =
-  | { outcome: "inserted" | "folded" | "merged"; runId: string; nextAttemptAt: number }
+  | { outcome: "inserted" | "folded" | "merged" | "deferred"; runId: string; nextAttemptAt: number }
   | {
       outcome: "refused";
       reason: "pending_check" | "instruction_full";
@@ -257,10 +266,53 @@ export function enqueueCognitionRun(
   input: EnqueueCognitionRunInput,
   now: number,
 ): EnqueueCognitionRunResult {
+  if (input.replaceAbandoned) {
+    const { replaceAbandoned, ...fresh } = input;
+    return replaceAbandonedClaim(db, fresh, replaceAbandoned, now);
+  }
   const nextAttemptAt = input.notBefore ?? now;
   if (input.dedupeKey !== undefined) {
     const existing = getPendingRunByDedupeKey(db, input.dedupeKey);
     if (existing) {
+      // A decay check can update its own loop before finalization. Don't
+      // let a sweep fold the *next* appointment into the running one: the
+      // generic fold would reset attempts, erase its completion and make
+      // the next visit due immediately. Decide on the writer, since the
+      // claim can land after the sweep read. A retry waiting in back-off
+      // has nextAttemptAt > lastAttemptAt. A claimed retry may still carry
+      // the previous error.
+      if (
+        input.kind === "time_based" &&
+        existing.kind === "time_based" &&
+        existing.attempts > 0 &&
+        existing.lastAttemptAt !== null &&
+        existing.lastAttemptAt >= existing.nextAttemptAt
+      ) {
+        const decay = parseCognitionDecayCheckRunPayload(input.payload);
+        if (
+          decay &&
+          input.dedupeKey === decayCheckRunDedupeKey(decay.decayCheckLoopId) &&
+          parseCognitionDecayCheckRunPayload(existing.payload)?.decayCheckLoopId ===
+            decay.decayCheckLoopId
+        ) {
+          const defer = {
+            outcome: "deferred" as const,
+            runId: existing.id,
+            nextAttemptAt: existing.nextAttemptAt,
+          };
+          if (
+            input.decaySessionStart === undefined ||
+            existing.attempts < DEFAULT_COGNITION_RUN_MAX_ATTEMPTS
+          )
+            return defer;
+          return replaceAbandonedClaim(
+            db,
+            input,
+            { runId: existing.id, startedAt: input.decaySessionStart },
+            now,
+          );
+        }
+      }
       // A fold replaces the pending payload. The waker computes it from a read
       // of the row, so the newest one is the one that describes the document
       // as it now is.
@@ -1347,19 +1399,76 @@ export function cancelScheduledRunsForLoop(db: Db, loopId: string): number {
     .run(loopId, loopId).changes;
 }
 
-/**
- * Dedupe keys of all pending runs whose key starts with `prefix` — the
- * decay sweep's reconciliation read ("which loops have a check
- * scheduled").
- */
-export function listPendingCognitionDedupeKeys(db: Db, prefix: string): string[] {
-  return db
-    .prepare<[string], { dedupe_key: string }>(
-      `SELECT dedupe_key FROM cognition_runs
-       WHERE status = 'pending' AND dedupe_key IS NOT NULL AND dedupe_key LIKE ? || '%'`,
+/** A final claim in the current session stays protected regardless of age. */
+export function abandonedClaimCutoff(startedAt: number, now: number): number {
+  return Math.min(startedAt - 1, now - COGNITION_RUN_STALE_MS);
+}
+
+/** Recheck on the writer. A stale reader must never fold into a successor
+ * or recreate a run that settled before the write. Failure and replacement
+ * commit together, including on insert conflicts. */
+function replaceAbandonedClaim(
+  db: Db,
+  input: EnqueueCognitionRunInput,
+  claim: NonNullable<EnqueueCognitionRunInput["replaceAbandoned"]>,
+  now: number,
+): EnqueueCognitionRunResult {
+  return db.transaction((): EnqueueCognitionRunResult => {
+    const key = input.dedupeKey;
+    if (key === undefined) throw new Error("Claim recovery requires a dedupe key");
+    const current = getPendingRunByDedupeKey(db, key);
+    if (
+      !current ||
+      current.id !== claim.runId ||
+      current.kind !== input.kind ||
+      current.lastAttemptAt === null ||
+      current.lastAttemptAt < current.nextAttemptAt ||
+      !failExhaustedCognitionRun(db, current.id, {
+        maxAttempts: DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+        claimedBefore: abandonedClaimCutoff(claim.startedAt, now),
+        now,
+      })
     )
-    .all(prefix)
-    .map((r) => r.dedupe_key);
+      return {
+        outcome: "deferred",
+        runId: current?.id ?? claim.runId,
+        nextAttemptAt: current?.nextAttemptAt ?? now,
+      };
+    const result = enqueueCognitionRun(db, input, now);
+    // Ordinary inserts tolerate duplicate ids. Recovery must actually add a
+    // successor, otherwise leave the abandoned row available for retry.
+    if (result.outcome !== "inserted" || getPendingRunByDedupeKey(db, key)?.id !== input.id)
+      throw new Error("Abandoned claim replacement was not inserted");
+    return result;
+  })();
+}
+
+/** An abandoned final claim needs a new schedule even without a loop edit. */
+export function pendingDecaySchedules(
+  db: Db,
+  prefix: string,
+  startedAt: number | undefined,
+  now: number,
+): Map<string, string | null> {
+  const rows = db
+    .prepare<
+      [number, number | null, string, string],
+      { dedupe_key: string; schedule: string | null }
+    >(
+      `SELECT dedupe_key,
+       CASE WHEN attempts>=? AND last_attempt_at<=? THEN NULL
+            ELSE json_extract(payload_json, '$.scheduleKey') END AS schedule
+     FROM cognition_runs INDEXED BY idx_cognition_runs_pending_dedupe
+     WHERE status='pending' AND dedupe_key IS NOT NULL
+       AND dedupe_key >= ? AND dedupe_key < ?`,
+    )
+    .all(
+      DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+      startedAt === undefined ? null : abandonedClaimCutoff(startedAt, now),
+      prefix,
+      prefix + "\u{10ffff}",
+    );
+  return new Map(rows.map((r) => [r.dedupe_key, r.schedule]));
 }
 
 /**

@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { directReadPort, type ReadPort } from "../scheduler/read-port.js";
+import { readKnowledgeAnswerChecks } from "./knowledge/answer-checks.js";
+import { readKnowledgeQuestionIndex } from "./knowledge/index-inspection.js";
+import { readKnowledgeReviewInspection } from "./knowledge/review-inspection.js";
+import { readKnowledgeRecordInspection } from "./knowledge/record-inspection.js";
 import { readKnowledgeBatch } from "./knowledge/batch-query.js";
 import {
   listKnowledgeDecisionsForBatch,
@@ -88,6 +92,10 @@ export const BRAIN_ADMIN_READS = {
   brainPulse: readBrainPulse,
   brainKnowledgeStatus: readKnowledgeStatus,
   brainKnowledgeMaintenance: readKnowledgeMaintenanceStatus,
+  brainKnowledgeAnswerChecks: readKnowledgeAnswerChecks,
+  brainKnowledgeQuestionIndex: readKnowledgeQuestionIndex,
+  brainKnowledgeReviewInspection: readKnowledgeReviewInspection,
+  brainKnowledgeRecordInspection: readKnowledgeRecordInspection,
   brainKnowledgeBatch: readKnowledgeBatchDetail,
   brainKnowledgeDiscoveryState: readKnowledgeDiscoveryState,
   brainKnowledgeBootstrap: readKnowledgeBootstrapStatus,

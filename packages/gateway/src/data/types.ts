@@ -121,6 +121,8 @@ export interface ListedDocumentRow {
   contentHash: string;
   metadata: string; // JSON
   sourceCreatedAt: string;
+  /** ID lookups also return the bounded, source-reported update time when available. */
+  sourceUpdatedAt?: string;
   updatedAt: string;
 }
 

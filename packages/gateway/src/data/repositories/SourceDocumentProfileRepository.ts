@@ -34,6 +34,7 @@
  */
 
 import { createLogger } from "@omnesis/core";
+import { markReplyProfileChange } from "../../brain/knowledge/reply-profile-change.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 import type { Db } from "../types.js";
 
@@ -112,12 +113,17 @@ export function upsertSourceDocumentProfiles(
   let stored = 0;
   db.transaction(() => {
     for (const entry of entries) {
-      stored += insert.run(
+      const reply = entry.profile.messageReply;
+      const previous = reply && getSourceDocumentProfile(db, entry.sourceType)?.messageReply;
+      const applied = insert.run(
         entry.sourceType,
         JSON.stringify(entry.profile),
         entry.outputRevision ?? 0,
         publishedAt,
       ).changes;
+      stored += applied;
+      if (applied && reply)
+        markReplyProfileChange(db, entry.sourceType, previous, reply, publishedAt);
     }
   })();
 

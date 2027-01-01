@@ -4,13 +4,31 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { createLogger } from "@omnesis/core";
+import { resolveBrainSettings } from "../config.js";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
+import { createBriefsStorageTables } from "../storage/schema.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { KnowledgeEngine } from "./engine.js";
 import { SOURCE_READ_PROGRESS_CHARS } from "./engine-frontier.js";
+import { FrontierEditingReceipts } from "./frontier-editing-receipts.js";
 import { createKnowledgeTables } from "./schema.js";
-import { withKnowledgeSourceReadReceipts } from "./source-read-receipts.js";
-import type { ToolHandle } from "@omnesis/agent";
+import { registerKnowledgeEvidence, saveKnowledgeNode } from "./storage.js";
+import { recordSourceUse, usedPageSources } from "./source-use.js";
+import { KnowledgeService } from "./service.js";
+import { buildKnowledgeTools } from "./tools.js";
+import { createKnowledgeWorkTables } from "./work-schema.js";
+import { directKnowledgeGate } from "./writer.js";
+import {
+  createKnowledgeSourceReadGuard,
+  withKnowledgeSourceReadReceipts,
+} from "./source-read-receipts.js";
+import type { ToolContext, ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 
 let db: Database.Database;
+
 const body = "A complete source body with a final sentence.";
 const context = { sessionId: "test", messageId: "test" };
 const completion = { id: "source:doc", inputFingerprint: "fp", phases: [] };
@@ -23,11 +41,18 @@ beforeEach(() => {
 afterEach(() => db.close());
 function fixture(
   options: {
+    requireObservationReads?: boolean;
+    excluded?: string[];
     truncated?: boolean;
     sourceRevision?: () => string;
+    stamp?: () => string;
     fetch?: () => Promise<ToolResult>;
     reference?: string;
     referenceResult?: ToolResult;
+    proposal?: ToolResult | Promise<ToolResult>;
+    recorded?: string[];
+    extraTools?: ToolHandle[];
+    organization?: { sourceIds: string[]; readyToComplete: boolean };
   } = {},
 ) {
   const settled = vi.fn(async (): Promise<ToolResult> => ({
@@ -42,9 +67,11 @@ function fixture(
         kind: "structured",
         resultType: "frontier",
         data: {
+          ...(options.organization ? { organization: options.organization } : {}),
           items: [
             {
               ...completion,
+              inputFingerprint: options.stamp?.() ?? completion.inputFingerprint,
               source: {
                 id: "doc",
                 contentHash: "v1",
@@ -71,18 +98,497 @@ function fixture(
           },
         },
     ],
+    [
+      "knowledge_propose_page",
+      async (_args, ctx) => {
+        const result = await options.proposal;
+        recordSourceUse(ctx)?.(options.recorded ?? ["doc"]);
+        return result ?? { kind: "error" as const, code: "conflict", message: "declined" };
+      },
+    ],
     ["knowledge_discovery_complete", settled],
+    ["observation_note", settled],
   ];
-  const tools = withKnowledgeSourceReadReceipts(
-    db,
-    definitions.map(([name, invoke]) => ({ name, description: name, schema: z.unknown(), invoke })),
-  );
+  const guard = createKnowledgeSourceReadGuard(db, {
+    requireObservationReads: options.requireObservationReads === true,
+    sourceFence: createBrainSourceFence(db, () => options.excluded ?? []),
+  });
+  const tools = guard.wrap([
+    ...(options.extraTools ?? []),
+    ...definitions.map(([name, invoke]) => ({
+      name,
+      mutates: name === "knowledge_propose_page",
+      description: name,
+      schema: z.unknown(),
+      invoke,
+    })),
+  ]);
   return {
     settled,
-    invoke: (name: string, args: unknown = {}) =>
-      tools.find((t) => t.name === name)!.invoke(args, context),
+    routeRevision: guard.routeRevision,
+    invoke: (name: string, args: unknown = {}, delivery: Partial<ToolContext> = {}) =>
+      tools.find((t) => t.name === name)!.invoke(args, { ...context, ...delivery }),
   };
 }
+function pageFixture() {
+  createBriefsStorageTables(db);
+  createKnowledgeWorkTables(db);
+  db.exec("INSERT INTO documents VALUES('other','Registration opens at noon.','v2')");
+  const service = new KnowledgeService({
+    db,
+    log: createLogger("knowledge-edit-test"),
+    clock: () => 10,
+    getSettings: () => resolveBrainSettings(),
+    writeGate: directKnowledgeGate(db),
+    tasksEnabled: () => true,
+  });
+  const read = async (runId = "run") => {
+    const run = fixture({ truncated: false, extraTools: buildKnowledgeTools(service, { runId }) });
+    await run.invoke("knowledge_next_frontier");
+    return run;
+  };
+  return { service, read };
+}
+it("credits a page proposal only in the run that created it", async () => {
+  const { read } = pageFixture();
+  const propose = async (runId: string, evidenceVersions: Record<string, string>) => {
+    const { invoke } = await read(runId);
+    await invoke("knowledge_list", { kind: "wiki" });
+    await invoke("knowledge_candidates");
+    const result = await invoke("knowledge_propose_page", {
+      identityKey: "workshop",
+      title: "Workshop",
+      scope: "Workshop requirements",
+      evidenceVersions,
+    });
+    expect(result).toMatchObject({ kind: "structured", data: { evidenceIds: ["doc"] } });
+    return invoke("knowledge_discovery_complete", { ...completion, review: "use" });
+  };
+  expect(await propose("first", { doc: "v1" })).toMatchObject({ kind: "structured" });
+  expect(await propose("second", { other: "v2" })).toMatchObject({ code: "source_use_required" });
+  expect(await propose("third", { doc: "v1" })).toMatchObject({ code: "source_use_required" });
+});
+it.each(["knowledge_save", "knowledge_edit"])(
+  "%s leaves an untouched claim's source review open",
+  async (tool) => {
+    const { service, read } = pageFixture();
+    const node = {
+      id: "workshop",
+      title: "Workshop requirements",
+      kind: "wiki" as const,
+      markdown:
+        '<claim id="c" refs="source:doc">A complete source body.</claim>\n<claim id="r" refs="source:other">Registration opens.</claim>',
+      inputVersions: { "source:doc": "v1", "source:other": "v2" },
+    };
+    await service.save({ ...node, expectedRevision: 0 });
+    const { invoke } = await read();
+    await invoke("knowledge_fetch", { id: node.id, editing: true });
+    const edit = {
+      op: "replace_text",
+      old: "Registration opens.",
+      new: "Registration opens at noon.",
+    };
+    const change =
+      tool === "knowledge_save"
+        ? { ...node, expectedRevision: 1 }
+        : { id: node.id, edits: [edit], inputVersions: node.inputVersions };
+    const result = await invoke(tool, { node: change });
+    expect(result).toMatchObject({ kind: "structured", data: { node: { revision: 2 } } });
+    expect(result).not.toHaveProperty("data.pendingDiscovery");
+    expect(
+      await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+    ).toMatchObject({ code: "source_use_required" });
+  },
+);
+it("accepts the sources of a saved wiki edit even though the tool omits its markdown", async () => {
+  const { service, read } = pageFixture();
+  await service.save({
+    id: "workshop",
+    title: "Workshop requirements",
+    kind: "wiki",
+    expectedRevision: 0,
+    markdown: '<claim id="c" refs="source:doc">A complete source body.</claim>',
+    inputVersions: { "source:doc": "v1" },
+  });
+  const { invoke, settled } = await read();
+  expect(await invoke("knowledge_fetch", { id: "workshop", editing: true })).toMatchObject({
+    kind: "structured",
+  });
+  const complete = () => invoke("knowledge_discovery_complete", { ...completion, review: "use" });
+  expect(await complete()).toMatchObject({ code: "source_use_required" });
+  const edit = (old: string) =>
+    invoke("knowledge_edit", {
+      node: {
+        id: "workshop",
+        inputVersions: { "source:doc": "v1" },
+        edits: [{ op: "replace_text", old, new: body }],
+      },
+    });
+  expect(await edit("Missing passage")).toMatchObject({ kind: "error" });
+  expect(await complete()).toMatchObject({ code: "source_use_required" });
+  const result = await edit("A complete source body.");
+  expect(result, JSON.stringify(result)).toMatchObject({
+    kind: "structured",
+    data: { node: { revision: 2 }, pendingDiscovery: [{ id: "source:doc" }] },
+  });
+  expect(result).not.toHaveProperty("data.node.markdown");
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(settled).toHaveBeenCalledTimes(1);
+});
+it("requires an action only for an explicit standalone use, after current delivery", async () => {
+  const { invoke, settled } = fixture({ truncated: false });
+  const intent = { ...completion, review: "use" };
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+  expect(settled).not.toHaveBeenCalled();
+  await invoke("knowledge_propose_page", {});
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+  expect(
+    await invoke("knowledge_discovery_complete", { ...intent, targets: ["wiki"] }),
+  ).toMatchObject({ kind: "structured" });
+  for (const review of [undefined, "unchanged", "wait", "unrelated"]) {
+    expect(await invoke("knowledge_discovery_complete", { ...completion, review })).toMatchObject({
+      kind: "structured",
+    });
+  }
+  expect(settled).toHaveBeenCalledTimes(5);
+});
+const terminal = {
+  kind: "structured",
+  resultType: "knowledge_discovery_complete",
+  data: { id: "source:doc", settled: true, reviewedPhases: [], targetsRequested: 0 },
+} as const;
+
+it("distinguishes routing from a recorded action and refuses relabelling a settled offer", async () => {
+  const { invoke, settled } = fixture({ truncated: false });
+  await invoke("knowledge_next_frontier");
+  const routed = { ...terminal, data: { ...terminal.data, targetsRequested: 1 } };
+  settled.mockResolvedValue(routed);
+  expect(
+    await invoke("knowledge_discovery_complete", {
+      id: completion.id,
+      review: "unchanged",
+      targets: ["wiki"],
+    }),
+  ).toEqual({
+    ...routed,
+    data: {
+      ...routed.data,
+      recordedAction: false,
+      nextAction: expect.stringContaining("knowledge_next_frontier({})"),
+    },
+  });
+  for (const args of [{ id: completion.id }, completion]) {
+    expect(await invoke("knowledge_discovery_complete", { ...args, review: "use" })).toMatchObject({
+      kind: "error",
+      code: "revision_conflict",
+      message: expect.stringContaining("already settled"),
+    });
+  }
+  expect(settled).toHaveBeenCalledOnce();
+  db.exec("UPDATE documents SET content_hash='v2'");
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "source_read_required",
+  });
+});
+
+it("reports an accepted action only for its source and keeps a joint decision separate", async () => {
+  const { invoke, settled } = fixture({
+    truncated: false,
+    organization: { sourceIds: ["doc"], readyToComplete: false },
+    proposal: { kind: "structured", resultType: "knowledge_propose_page", data: {} },
+  });
+  settled.mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_propose_page")).toMatchObject({
+    data: { pendingDiscovery: [{ id: "source:doc", jointDecisionPending: true }] },
+  });
+  expect(settled).not.toHaveBeenCalled();
+  expect(await invoke("knowledge_discovery_complete", { ...completion, review: "use" })).toEqual({
+    ...terminal,
+    data: {
+      ...terminal.data,
+      recordedAction: true,
+      jointDecisionPending: true,
+      nextAction: expect.stringMatching(/knowledge_next_frontier.*joint decision.*done=true/),
+    },
+  });
+});
+
+it("does not treat a refusal, a legacy result or a different offer as a terminal receipt", async () => {
+  let stamp = "first";
+  const { invoke, settled } = fixture({ truncated: false, stamp: () => stamp });
+  const complete = () =>
+    invoke("knowledge_discovery_complete", { id: completion.id, inputFingerprint: stamp });
+  await invoke("knowledge_next_frontier");
+  const refusal = { kind: "error", code: "claim_invalid", message: "missing phase" } as const;
+  settled.mockResolvedValueOnce(refusal);
+  expect(await complete()).toEqual(refusal);
+  const legacy = { kind: "structured", resultType: terminal.resultType, data: undefined } as const;
+  settled.mockResolvedValueOnce(legacy);
+  expect(await complete()).toEqual(legacy);
+  settled.mockResolvedValue(terminal);
+  expect(await complete()).toMatchObject({ data: { settled: true } });
+  stamp = "next";
+  await invoke("knowledge_next_frontier");
+  expect(await complete()).toMatchObject({ data: { settled: true } });
+  expect(settled).toHaveBeenCalledTimes(4);
+});
+
+it("cannot attach a late settlement to a replacement offer or reuse one across erasure", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const pending = Promise.withResolvers<ToolResult>();
+  const { invoke, settled } = fixture({ truncated: false });
+  settled.mockImplementationOnce(() => pending.promise).mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  const write = invoke("knowledge_discovery_complete", completion);
+  await invoke("knowledge_next_frontier");
+  pending.resolve(terminal);
+  expect(await write).toEqual(terminal);
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    data: { settled: true, recordedAction: false },
+  });
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await invoke("knowledge_reference");
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "revision_conflict",
+    message: expect.stringContaining("access changed"),
+  });
+  expect(settled).toHaveBeenCalledTimes(2);
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    data: { settled: true, recordedAction: false },
+  });
+});
+
+it("accepts an action naming this source only after its read and invalidates that receipt on erasure", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const { invoke } = fixture({
+    truncated: false,
+    proposal: {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { status: "proposed", evidenceIds: ["doc"] },
+    },
+  });
+  const intent = { ...completion, review: "use" };
+  await invoke("knowledge_propose_page");
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+  await invoke("knowledge_propose_page");
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    kind: "structured",
+  });
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+});
+it.each([
+  { ids: ["doc"], ready: false, ok: true },
+  { ids: ["doc"], ready: true, ok: false },
+  { ids: ["other"], ready: false, ok: false },
+])(
+  "defers to an outstanding joint decision only for its own sources ($ids, ready $ready)",
+  async ({ ids, ready, ok }) => {
+    const { invoke } = fixture({
+      truncated: false,
+      organization: { sourceIds: ids, readyToComplete: ready },
+    });
+    await invoke("knowledge_next_frontier");
+    const result = await invoke("knowledge_discovery_complete", { ...completion, review: "use" });
+    expect(result.kind).toBe(ok ? "structured" : "error");
+  },
+);
+it("does not accept an unrelated action or transfer a prior generation to an edited source", async () => {
+  let revision = "v1";
+  const { invoke } = fixture({
+    truncated: false,
+    sourceRevision: () => revision,
+    proposal: {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { status: "proposed", evidenceIds: ["doc"] },
+    },
+  });
+  const intent = { ...completion, review: "use" };
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  revision = "v2";
+  db.prepare("UPDATE documents SET content_hash='v2'").run();
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_read_required",
+  });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+});
+it.each(["excluded", "revised", "erased", "replaced", "settled"] as const)(
+  "keeps a committed write but withholds advice if the source was %s during the call",
+  async (change) => {
+    db.exec(`
+      ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'files:archive';
+      CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL);
+      INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)`);
+    const excluded: string[] = [];
+    const proposal = Promise.withResolvers<ToolResult>();
+    const { invoke, settled } = fixture({ truncated: false, excluded, proposal: proposal.promise });
+    settled.mockResolvedValue(terminal);
+    await invoke("knowledge_next_frontier");
+    const pending = invoke("knowledge_propose_page");
+    if (change === "excluded") excluded.push("files");
+    if (change === "revised") db.exec("UPDATE documents SET content_hash='v2'");
+    if (change === "erased")
+      db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    if (change === "replaced") await invoke("knowledge_next_frontier");
+    if (change === "settled") await invoke("knowledge_discovery_complete", completion);
+    const accepted = {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { status: "proposed" },
+    } as const;
+    proposal.resolve(accepted);
+    expect(await pending).toEqual(accepted);
+  },
+);
+
+it("does not turn a declined proposal into a recorded action or a discovery reminder", async () => {
+  const refusal = {
+    kind: "structured",
+    resultType: "record.not_saved",
+    data: { reason: "declined" },
+  } as const;
+  const { invoke } = fixture({ truncated: false, proposal: refusal });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_propose_page")).toEqual(refusal);
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+});
+
+it("includes the unresolved source once even when a loop result has no top-level document list", async () => {
+  const { invoke, settled } = fixture({
+    truncated: false,
+    extraTools: [
+      {
+        name: "open_loop_create",
+        schema: z.unknown(),
+        description: "test",
+        mutates: true,
+        async invoke(_, ctx) {
+          recordSourceUse(ctx)?.(["doc", "doc", "other"]);
+          return {
+            kind: "structured",
+            resultType: "open_loop.created",
+            data: { loop: { id: "one" } },
+          };
+        },
+      },
+    ],
+  });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("open_loop_create")).toMatchObject({
+    data: { loop: { id: "one" }, pendingDiscovery: [{ id: "source:doc" }] },
+  });
+  expect(settled).not.toHaveBeenCalled();
+});
+
+it("preserves the actual action and its receipt when the pending list would not fit", async () => {
+  const proposal = {
+    kind: "structured",
+    resultType: "knowledge_propose_page",
+    data: { status: "proposed" },
+  } as const;
+  const { invoke, settled } = fixture({ truncated: false, proposal });
+  settled.mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  const limit = JSON.stringify(proposal.data).length;
+  expect(
+    await invoke(
+      "knowledge_propose_page",
+      {},
+      { structuredReadDelivery: { maxCharacters: limit, stage: vi.fn() } },
+    ),
+  ).toEqual(proposal);
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ data: { recordedAction: true, settled: true } });
+});
+
+it("does not backdate a concurrent first read to an in-flight proposal", async () => {
+  const proposal = Promise.withResolvers<ToolResult>();
+  const { invoke, settled } = fixture({ truncated: false, proposal: proposal.promise });
+  const write = invoke("knowledge_propose_page");
+  await invoke("knowledge_next_frontier");
+  proposal.resolve({
+    kind: "structured",
+    resultType: "knowledge_propose_page",
+    data: { status: "proposed", evidenceIds: ["doc"] },
+  });
+  await write;
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+  expect(settled).not.toHaveBeenCalled();
+});
+it("ignores unrelated writes, including plausible evidence in a tool response", async () => {
+  const { invoke, settled } = fixture({
+    truncated: false,
+    recorded: ["unrelated"],
+    proposal: {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { evidenceIds: ["doc"] },
+    },
+  });
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+  expect(settled).not.toHaveBeenCalled();
+});
+it("credits quoted originals and version repairs only on the matching revision", () => {
+  db.exec("INSERT INTO documents VALUES('other','Registration opens at noon.','v1')");
+  const evidence = registerKnowledgeEvidence(
+    db,
+    { documentId: "doc", contentHash: "v1", quote: "complete source body" },
+    10,
+  );
+  const ref = "source:doc#evidence:" + evidence.id;
+  const node = {
+    id: "workshop",
+    title: "Workshop",
+    kind: "wiki" as const,
+    markdown: `<claim id="c" refs="${ref}">source:spurious</claim>\n<claim id="r" refs="source:other">Registration opens.</claim>`,
+  };
+  const save = (expectedRevision: number, version: string) =>
+    saveKnowledgeNode(
+      db,
+      { ...node, expectedRevision, inputVersions: { [ref]: "v1", "source:other": version } },
+      10 + expectedRevision,
+    );
+  const first = save(0, "v1");
+  expect(usedPageSources(db, first.node).sort()).toEqual(["doc", "other"]);
+  db.exec("UPDATE documents SET content_hash='v2' WHERE id='other'");
+  const second = save(1, "v2");
+  expect(usedPageSources(db, first.node)).toEqual([]);
+  expect(usedPageSources(db, second.node)).toEqual(["other"]);
+});
+
 function fetched(content: string): ToolResult {
   return {
     kind: "document.batch",
@@ -118,6 +624,43 @@ it.each(["offer", "reference"])("accepts a complete %s at the offered generation
     kind: "structured",
   });
 });
+it.each(["knowledge_next_frontier", "knowledge_reference"])(
+  "requires actual delivery before a %s grants source or offer authority",
+  async (name) => {
+    const f = fixture({
+      truncated: name !== "knowledge_next_frontier",
+      requireObservationReads: true,
+    });
+    if (name === "knowledge_reference") await f.invoke("knowledge_next_frontier");
+    const staged: Array<{ data: object; commit: () => void }> = [];
+    const result = await f.invoke(
+      name,
+      {},
+      {
+        structuredReadDelivery: {
+          maxCharacters: 45_000,
+          stage: (data, commit) => staged.push({ data, commit }),
+        },
+      },
+    );
+    if (result.kind !== "structured") throw new Error("Expected a structured read");
+    if (name === "knowledge_next_frontier")
+      expect(result.data).toMatchObject({ items: [{ sourceRead: { status: "complete" } }] });
+    expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+      code: name === "knowledge_next_frontier" ? "revision_conflict" : "source_read_required",
+    });
+    expect(await f.invoke("observation_note", { citations: ["doc"] })).toMatchObject({
+      code: "source_read_required",
+    });
+    for (const { data, commit } of staged) {
+      expect(data).toBe(result.data);
+      commit();
+    }
+    expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+      kind: "structured",
+    });
+  },
+);
 it.each(["partial", "failed", "changed", "withdrawn", "unrequested"])(
   "does not bless a %s fetch",
   async (mode) => {
@@ -150,6 +693,171 @@ it("does not count a selected evidence passage as reading the whole source", asy
     code: "source_read_required",
   });
 });
+it("fills an omitted stamp from one delivered offer only after a complete read", async () => {
+  const f = fixture();
+  const input = {
+    id: "source:doc",
+    phases: ["interpretation"],
+    review: "wait",
+    targets: ["board"],
+  };
+  const complete = () => f.invoke("knowledge_discovery_complete", input);
+  const pending: Array<() => void> = [];
+  await f.invoke(
+    "knowledge_next_frontier",
+    {},
+    {
+      structuredReadDelivery: {
+        maxCharacters: 40_000,
+        stage: (_data, commit) => pending.push(commit),
+      },
+    },
+  );
+  expect(await complete()).toMatchObject({ code: "revision_conflict" });
+  for (const commit of pending) commit();
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+  await f.invoke("knowledge_reference");
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledWith({ ...input, inputFingerprint: "fp" }, expect.anything());
+  expect(input).not.toHaveProperty("inputFingerprint");
+  for (const inputFingerprint of ["", "mistyped", null, 42]) {
+    expect(
+      await f.invoke("knowledge_discovery_complete", { ...input, inputFingerprint }),
+    ).toMatchObject({ code: "revision_conflict" });
+  }
+  expect(
+    await f.invoke("knowledge_discovery_complete", { id: input.id, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+  expect(f.settled).toHaveBeenCalledTimes(1);
+  db.exec("UPDATE documents SET content_hash='v2'");
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+});
+it("requires an explicit stamp after differing offers, even when the first comes back", async () => {
+  let stamp = "first";
+  const f = fixture({ truncated: false, stamp: () => stamp });
+  const complete = () => f.invoke("knowledge_discovery_complete", { id: "source:doc" });
+  for (const [index, value] of ["first", "first", "second", "second", "first"].entries()) {
+    stamp = value;
+    expect(await f.invoke("knowledge_next_frontier")).toMatchObject({
+      data: { items: [{ sourceRead: { omitFingerprint: index < 2 } }] },
+    });
+    await complete();
+  }
+  expect(f.settled).toHaveBeenCalledTimes(2);
+  expect(await complete()).toMatchObject({ code: "revision_conflict" });
+  expect(
+    await f.invoke("knowledge_discovery_complete", { id: "source:doc", inputFingerprint: "first" }),
+  ).toMatchObject({ kind: "structured" });
+});
+it("requires a fresh offer across an erasure even with another complete same-version read", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const f = fixture({ truncated: false });
+  await f.invoke("knowledge_next_frontier");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await f.invoke("knowledge_reference");
+  expect(await f.invoke("knowledge_discovery_complete", { id: "source:doc" })).toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(f.settled).not.toHaveBeenCalled();
+});
+it("allows omission for unchanged inputs only after renewed delivery and discards prior actions", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const { invoke, settled } = fixture({
+    truncated: false,
+    proposal: { kind: "structured", resultType: "knowledge_propose_page", data: {} },
+  });
+  settled.mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  const commits: Array<() => void> = [];
+  const renewed = await invoke(
+    "knowledge_next_frontier",
+    {},
+    {
+      structuredReadDelivery: {
+        maxCharacters: 45_000,
+        stage: (_data, commit) => commits.push(commit),
+      },
+    },
+  );
+  expect(renewed).toMatchObject({
+    data: { items: [{ sourceRead: { status: "complete", omitFingerprint: true } }] },
+  });
+  const input = { id: completion.id, review: "unchanged" };
+  const complete = (extra = {}) => invoke("knowledge_discovery_complete", { ...input, ...extra });
+  expect(await complete()).toMatchObject({ code: "revision_conflict" });
+  for (const commit of commits) commit();
+  expect(await complete({ review: "use" })).toMatchObject({ code: "source_use_required" });
+  expect(await complete({ inputFingerprint: "mistyped" })).toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(await complete()).toMatchObject({ data: { settled: true, recordedAction: false } });
+  expect(settled).toHaveBeenCalledOnce();
+  expect(settled).toHaveBeenCalledWith({ ...input, inputFingerprint: "fp" }, expect.anything());
+});
+it("still needs a complete current read when a renewed unchanged offer is truncated", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const f = fixture();
+  await f.invoke("knowledge_next_frontier");
+  await f.invoke("knowledge_reference");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  expect(await f.invoke("knowledge_next_frontier")).toMatchObject({
+    data: { items: [{ sourceRead: { status: "required", omitFingerprint: true } }] },
+  });
+  const complete = () => f.invoke("knowledge_discovery_complete", { id: completion.id });
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+  await f.invoke("knowledge_reference");
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledOnce();
+});
+it("bounds repeated identical stamp mistakes even when the same offer is refreshed", async () => {
+  const f = fixture({ truncated: false, stamp: () => "a".repeat(64) });
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await f.invoke("knowledge_next_frontier");
+    const result = await f.invoke("knowledge_discovery_complete", {
+      id: completion.id,
+      inputFingerprint: "b".repeat(66),
+    });
+    expect(result).toMatchObject({
+      code: attempt === 4 ? "tool_iteration_cap" : "revision_conflict",
+    });
+  }
+  expect(f.settled).not.toHaveBeenCalled();
+});
+it("does not accumulate stamp mistakes across changes of value, offer or privacy generation", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  let stamp = "first";
+  const f = fixture({ truncated: false, stamp: () => stamp });
+  const refuse = async (inputFingerprint: string) => {
+    await f.invoke("knowledge_next_frontier");
+    for (let attempt = 0; attempt < 3; attempt++)
+      expect(
+        await f.invoke("knowledge_discovery_complete", { id: completion.id, inputFingerprint }),
+      ).toMatchObject({ code: "revision_conflict" });
+  };
+  await refuse("wrong");
+  await refuse("different");
+  stamp = "second";
+  await refuse("different");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await refuse("different");
+  expect(await f.invoke("knowledge_discovery_complete", { id: completion.id })).toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(
+    await f.invoke("knowledge_discovery_complete", { id: completion.id, inputFingerprint: stamp }),
+  ).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledOnce();
+});
 it("requires its own offered snapshot and does not inherit predecessor read receipts", async () => {
   const predecessor = fixture({ truncated: false });
   await predecessor.invoke("knowledge_next_frontier");
@@ -177,7 +885,11 @@ it.each([
     expect(result).toMatchObject({
       kind: "error",
       code: "revision_conflict",
-      message: expect.stringContaining("copy its exact offered id and inputFingerprint"),
+      message: expect.stringContaining(
+        input.id === "source:doc"
+          ? "omit inputFingerprint"
+          : "copy its exact offered id and inputFingerprint",
+      ),
     });
     expect(result).not.toMatchObject({ code: "source_read_required" });
     expect(f.settled).not.toHaveBeenCalled();
@@ -245,6 +957,284 @@ function fetchedPage(offset: number, end: number, text = body): ToolResult {
     ],
   };
 }
+it("a result returned under the wrong request cannot authorize either document", async () => {
+  const whole = fetched(body);
+  if (whole.kind !== "document.batch") throw new Error("Expected a document");
+  const f = fixture({
+    fetch: async () => ({
+      kind: "document.batch",
+      items: [{ kind: "error", code: "missing", message: "First result missing" }, ...whole.items],
+    }),
+  });
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc" }, { documentId: "other" }] });
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+});
+
+it("counts only delivered fetch positions, even for pages of the same document", async () => {
+  const first = fetchedPage(0, 12);
+  const second = fetchedPage(12, body.length);
+  const whole = fetched(body);
+  if (
+    first.kind !== "document.batch" ||
+    second.kind !== "document.batch" ||
+    whole.kind !== "document.batch"
+  )
+    throw new Error("Expected document pages");
+  const f = fixture({
+    fetch: async () => ({
+      kind: "document.batch",
+      items: [...first.items, ...second.items, ...whole.items],
+    }),
+  });
+  const staged = new Map<number, () => void>();
+  await f.invoke(
+    "fetch_many",
+    { documents: Array(3).fill({ documentId: "doc" }) },
+    {
+      deliverDocumentRead: (id, commit, index) => {
+        expect(id).toBe("doc");
+        staged.set(index!, commit);
+      },
+    },
+  );
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+  staged.get(0)!();
+  expect(await progress(f)).toEqual({ status: "partial", nextOffset: 12 });
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "source_read_required",
+  });
+  staged.get(1)!();
+  expect(await progress(f)).toEqual({ status: "complete" });
+});
+
+it("does not resurrect a staged whole read after a privacy reset", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const f = fixture();
+  const staged: Array<() => void> = [];
+  await f.invoke(
+    "fetch_many",
+    { documents: [{ documentId: "doc" }] },
+    {
+      deliverDocumentRead: (_, commit) => staged.push(commit),
+    },
+  );
+  expect(staged).toHaveLength(1);
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+  staged[0]!();
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+});
+it("qualifies a routed claim only after every page of its long original was delivered in this attempt", async () => {
+  const text = "Workshop arrangements. ".repeat(3200);
+  db.prepare("UPDATE documents SET content=?").run(text);
+  let page = fetchedPage(0, 32_000, text);
+  const f = fixture({ fetch: () => Promise.resolve(page) });
+  const routes = new FrontierEditingReceipts(() => decisionPayloadErasureGeneration(db));
+  const note = { claimId: "lighting", sourceId: "doc", reason: "different_scope" } as const;
+  const offer = {
+    id: "workshop",
+    inputFingerprint: "workshop-fp",
+    pendingClaimIds: ["lighting"],
+    inputVersions: { "source:doc": "v1" },
+    depth: 1,
+    reconciliation: [{ ...note, reason: "open_question" }],
+  };
+  routes.offered([offer]);
+  const explain = (read = f.routeRevision) =>
+    routes.routeReads(offer.id, offer.inputFingerprint, [note], read);
+  const args = { documents: [{ documentId: "doc" }] };
+  await f.invoke("fetch_many", args);
+  page = fetchedPage(64_000, text.length, text);
+  await f.invoke("fetch_many", args);
+  page = fetchedPage(32_000, 64_000, text);
+  const staged: Array<() => void> = [];
+  await f.invoke("fetch_many", args, {
+    deliverDocumentRead: (_, commit) => staged.push(commit),
+  });
+  expect(() => explain()).toThrow("fetch_many");
+  staged[0]!();
+  expect(explain()).toEqual([{ ...note, sourceRevision: "v1" }]);
+  expect(() => explain(fixture().routeRevision)).toThrow("fetch_many");
+  expect(() => explain(fixture().routeRevision)).toThrowError(
+    expect.objectContaining({ code: "reconciliation_read_required" }),
+  );
+  const read = vi.fn(f.routeRevision);
+  expect(() => routes.routeReads(offer.id, "other", [note], read)).toThrow("offered");
+  expect(() =>
+    routes.routeReads(offer.id, offer.inputFingerprint, [{ ...note, claimId: "other" }], read),
+  ).toThrow("offered");
+  routes.offered([{ ...offer, reconciliation: [] }]);
+  expect(() => explain(read)).toThrowError(
+    expect.objectContaining({
+      code: "reconciliation_not_offered",
+      message: expect.stringContaining("inputVersions"),
+    }),
+  );
+  routes.offered([offer]);
+  expect(read).not.toHaveBeenCalled();
+  db.prepare("UPDATE documents SET content_hash='v2'").run();
+  expect(() => explain()).toThrow("fetch_many");
+  page = fetched(text);
+  await f.invoke("fetch_many", args);
+  expect(() => explain()).toThrow("source changed");
+});
+
+it("reserves reconciliation for explicit reads and rechecks source, revision and privacy without loading the body", async () => {
+  db.exec(`
+    ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'files:archive';
+    CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL);
+    INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)`);
+  const excluded: string[] = [];
+  const f = fixture({ truncated: false, excluded });
+  await f.invoke("knowledge_next_frontier");
+  expect(f.routeRevision("doc")).toBeUndefined();
+  await f.invoke("knowledge_reference");
+  await f.invoke("knowledge_next_frontier");
+  const spy = vi.spyOn(db, "prepare");
+  try {
+    expect(f.routeRevision("doc")).toBe("v1");
+    excluded.push("files");
+    expect(f.routeRevision("doc")).toBeUndefined();
+    excluded.pop();
+    db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    expect(f.routeRevision("doc")).toBeUndefined();
+    expect(spy.mock.calls.some(([sql]) => sql.includes("SELECT content,"))).toBe(false);
+  } finally {
+    spy.mockRestore();
+  }
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
+  expect(f.routeRevision("doc")).toBe("v1");
+  db.exec(
+    "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('doc','v1',0,1,2)",
+  );
+  expect(f.routeRevision("doc")).toBeUndefined();
+});
+
+it("requires the delivered offer and rechecks reconciliation after async review before handing off an edit", async () => {
+  createBriefsStorageTables(db);
+  createKnowledgeWorkTables(db);
+  db.exec(`
+    INSERT INTO documents VALUES('base','The workshop permits a small audience.','prev');
+    INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+      VALUES('batch','run','seed','routine','running',1,1);
+    CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL);
+    INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)`);
+  const log = createLogger("knowledge-routing-test");
+  const deps = {
+    db,
+    log,
+    clock: () => 10,
+    getSettings: () => resolveBrainSettings(),
+    writeGate: directKnowledgeGate(db),
+  };
+  const service = new KnowledgeService({ ...deps, tasksEnabled: () => true });
+  const saved = await service.save({
+    id: "workshop",
+    title: "Workshop capacity",
+    kind: "wiki",
+    expectedRevision: 0,
+    markdown:
+      '<claim id="capacity" refs="source:base">The workshop permits a small audience.</claim>',
+    inputVersions: { "source:base": "prev" },
+  });
+  const engine = new KnowledgeEngine({
+    ...deps,
+    service,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  const version = { depth: 1, inputFingerprint: "offer", inputVersions: { "source:doc": "v1" } };
+  vi.spyOn(engine, "next").mockResolvedValue({
+    batchId: "batch",
+    done: false,
+    items: [
+      {
+        ...version,
+        id: "workshop",
+        pendingClaimIds: ["capacity"],
+        reconciliation: [{ sourceId: "doc", claimId: "capacity", reason: "open_question" }],
+      },
+    ],
+  });
+  const preflight = vi.spyOn(engine, "preflightSaveNode").mockReturnValue({
+    ...version,
+    batchId: "batch",
+    nodeId: "workshop",
+    status: "offered",
+    resultRevision: null,
+    attempts: 1,
+  });
+  const handoff = vi.spyOn(engine, "saveNode").mockResolvedValue(saved);
+  const dependencyReceipts = new KnowledgeDependencyReceipts();
+  const guard = createKnowledgeSourceReadGuard(db);
+  const tools = guard.wrap([
+    ...buildKnowledgeTools(service, {
+      runId: "run",
+      batchId: "batch",
+      engine,
+      dependencyReceipts,
+      routeReadRevision: guard.routeRevision,
+    }),
+    {
+      name: "fetch_many",
+      description: "fixture",
+      schema: z.unknown(),
+      invoke: () => Promise.resolve(fetched(body)),
+    },
+  ]);
+  const invoke = (name: string, args: unknown = {}, ctx: ToolContext = context) =>
+    tools.find((t) => t.name === name)!.invoke(args, ctx);
+  const note = { claimId: "capacity", sourceId: "doc", reason: "different_scope" };
+  const edit = () =>
+    invoke("knowledge_edit", {
+      node: { id: "workshop", edits: [] },
+      reviewedClaimIds: ["capacity"],
+      inputFingerprint: "offer",
+      reconciliationReasons: [note],
+    });
+  const staged: Array<{ data: object; commit: () => void }> = [];
+  const frontier = await invoke(
+    "knowledge_next_frontier",
+    {},
+    {
+      ...context,
+      structuredReadDelivery: {
+        maxCharacters: 45_000,
+        stage: (data, commit) => staged.push({ data, commit }),
+      },
+    },
+  );
+  if (frontier.kind !== "structured") throw new Error("Expected an offer");
+  const read = async () => {
+    await invoke("knowledge_fetch", { id: "workshop", editing: true });
+    await invoke("fetch_many", { documents: [{ documentId: "doc" }] });
+    expect(dependencyReceipts.hasRead("source:doc")).toBe(false);
+  };
+  await read();
+  expect(await edit()).toMatchObject({
+    code: "revision_conflict",
+    message: expect.stringContaining("No matching offered revision"),
+  });
+  expect(preflight).not.toHaveBeenCalled();
+  for (const { data, commit } of staged) {
+    expect(data).toBe(frontier.data);
+    commit();
+  }
+  const pending = edit();
+  expect(preflight).toHaveBeenCalledOnce();
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  expect(await pending).toMatchObject({
+    code: "revision_conflict",
+    message: expect.stringContaining("Evidence access changed"),
+  });
+  expect(handoff).not.toHaveBeenCalled();
+  await invoke("knowledge_next_frontier");
+  await read();
+  expect(await edit()).toMatchObject({ kind: "structured" });
+  expect(handoff.mock.calls[0]?.at(-1)).toEqual([{ ...note, sourceRevision: "v1" }]);
+});
+
 it("accepts exact adjacent pages without requiring a second whole-document read", async () => {
   let result = fetchedPage(0, 12);
   const f = fixture({ fetch: async () => result });
@@ -313,19 +1303,31 @@ it.each([
   if (mode === "privacy-during") during = true;
   await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
   expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
-    code: "source_read_required",
+    code: mode.startsWith("privacy-") ? "revision_conflict" : "source_read_required",
   });
   expect(f.settled).not.toHaveBeenCalled();
 });
-it("does not carry full-read authority across privacy erasure even when body/version are restored", async () => {
+it("sends an explicit stamp straight back to the frontier after erasure even if the body is restored", async () => {
   db.exec(
     "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
   );
-  const f = fixture({ truncated: false });
+  const options = { truncated: false };
+  const f = fixture(options);
   await f.invoke("knowledge_next_frontier");
   db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  options.truncated = true;
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "revision_conflict",
+    message: expect.stringContaining("knowledge_next_frontier"),
+  });
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
   expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
     code: "source_read_required",
+  });
+  expect(f.settled).not.toHaveBeenCalled();
+  await f.invoke("knowledge_reference");
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    kind: "structured",
   });
 });
 
@@ -381,6 +1383,33 @@ async function progress(f: ReturnType<typeof fixture>) {
     })
     .parse(result.data).items[0]!.sourceRead;
 }
+it("checks truncated offers without materializing bodies, reserving inline proof for exact text", async () => {
+  const materialize = vi.fn((): string => body);
+  db.function("read_body", materialize);
+  db.exec(`ALTER TABLE documents RENAME TO originals;
+    CREATE VIEW documents AS SELECT id,read_body() AS content,content_hash FROM originals`);
+  const f = fixture();
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "source_read_required",
+  });
+  db.exec(`INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation)
+    VALUES('doc','v1',0,1,2)`);
+  expect(await progress(f)).toEqual({ status: "unavailable" });
+  const sourceRevision = () => "v1:knowledge:2";
+  expect(await progress(fixture({ sourceRevision }))).toEqual({
+    status: "required",
+    nextOffset: 0,
+  });
+  expect(materialize).not.toHaveBeenCalled();
+
+  const whole = fixture({ truncated: false, sourceRevision });
+  materialize.mockReturnValueOnce("A different body.");
+  expect(await progress(whole)).toEqual({ status: "required", nextOffset: 0 });
+  expect(await progress(whole)).toEqual({ status: "complete" });
+  expect(materialize).toHaveBeenCalledTimes(2);
+});
+
 it("reports exact source read progress without treating deferred references as reads", async () => {
   let page = fetchedPage(0, 12);
   const f = fixture({
@@ -418,6 +1447,71 @@ it("does not advertise whole read progress across privacy erasure", async () => 
 it("keeps read-progress overhead within the engine frontier reservation", () => {
   for (const status of ["required", "partial", "complete", "unavailable"])
     expect(
-      JSON.stringify({ sourceRead: { status, nextOffset: Number.MAX_SAFE_INTEGER } }).length,
+      JSON.stringify({
+        sourceRead: { status, nextOffset: Number.MAX_SAFE_INTEGER, omitFingerprint: false },
+      }).length,
     ).toBeLessThanOrEqual(SOURCE_READ_PROGRESS_CHARS);
+});
+
+it("reflection requires all current sources in this attempt, without widening maintenance", async () => {
+  const f = fixture({ requireObservationReads: true });
+  const args = { citations: ["doc"] };
+  const denied = { kind: "error", code: "source_read_required" };
+  expect(await f.invoke("observation_note", args)).toMatchObject(denied);
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
+  expect(await f.invoke("observation_note", { citations: ["doc", "missing"] })).toMatchObject(
+    denied,
+  );
+  expect(await f.invoke("observation_note", args)).toMatchObject({ kind: "structured" });
+  expect(
+    await fixture({ requireObservationReads: true }).invoke("observation_note", args),
+  ).toMatchObject(denied);
+  db.prepare("UPDATE documents SET content_hash='v2'").run();
+  expect(await f.invoke("observation_note", args)).toMatchObject(denied);
+  expect(f.settled).toHaveBeenCalledOnce();
+  expect(await fixture().invoke("observation_note", args)).toMatchObject({ kind: "structured" });
+});
+
+it("allows fetch validation to reject an oversized list without reading bodies", async () => {
+  const [wrapped] = withKnowledgeSourceReadReceipts(
+    db,
+    [
+      {
+        name: "fetch_many",
+        description: "fixture",
+        schema: z.object({ documents: z.array(z.object({ documentId: z.string() })).max(1) }),
+        async invoke() {
+          return { kind: "error", code: "invalid_args", message: "too many" };
+        },
+      },
+    ],
+    { requireObservationReads: true },
+  );
+  const spy = vi.spyOn(db, "prepare");
+  try {
+    expect(
+      await wrapped!.invoke(
+        { documents: Array.from({ length: 17 }, () => ({ documentId: "doc" })) },
+        context,
+      ),
+    ).toMatchObject({ code: "invalid_args" });
+    expect(spy.mock.calls.filter(([sql]) => sql.includes("SELECT content,"))).toHaveLength(0);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("takes at most one before and one after snapshot per distinct requested document", async () => {
+  const single = fetched(body);
+  if (single.kind !== "document.batch") throw Error("Invalid fixture");
+  const f = fixture({
+    fetch: async () => ({ ...single, items: [...single.items, ...single.items] }),
+  });
+  const spy = vi.spyOn(db, "prepare");
+  try {
+    await f.invoke("fetch_many", { documents: [{ documentId: "doc" }, { documentId: "doc" }] });
+    expect(spy.mock.calls.filter(([sql]) => sql.includes("SELECT content,"))).toHaveLength(2);
+  } finally {
+    spy.mockRestore();
+  }
 });

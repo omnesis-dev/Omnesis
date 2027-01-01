@@ -109,6 +109,7 @@ function collisionTask(opts: {
   enabled?: () => boolean;
   loops?: () => boolean;
   contradictions?: () => boolean;
+  getExcludedSources?: () => readonly string[];
   maxPerSweep?: number;
   clock?: () => number;
 }): PeriodicTask<unknown, { idle: boolean }> {
@@ -136,6 +137,7 @@ function collisionTask(opts: {
       getCollisionEnabled: opts.loops ?? (() => true),
       getCollisionMaxPerSweep: () => opts.maxPerSweep ?? 3,
       getCollisionTimeHorizonDays: () => 45,
+      getExcludedSources: opts.getExcludedSources ?? (() => []),
       getAnnotationContradictionsEnabled: opts.contradictions ?? (() => true),
       getAnnotationContradictionsMaxPerSweep: () => 2,
       collisionReads: opts.reads,
@@ -151,6 +153,7 @@ function collisionTask(opts: {
 
 const loopCandidate = { loopIds: ["X1", "X2"], matchedBy: ["doc:doc-port"], score: 0.5 };
 const temporalCandidate = {
+  temporalVersions: [1, 1] as [number, number],
   temporalAnnotationIds: ["ta-a", "ta-b"],
   matchedBy: ["time-overlap:2026-07-10..2026-07-10"],
 };
@@ -193,6 +196,7 @@ describe("the collision sweep task", () => {
         {
           focus: "collision",
           temporalAnnotationIds: ["ta-a", "ta-b"],
+          temporalVersions: [1, 1],
           matchedBy: ["time-overlap:2026-07-10..2026-07-10"],
         },
         {
@@ -226,6 +230,50 @@ describe("the collision sweep task", () => {
       "read contradictions max=2",
       "enqueue synthesis:anno-contradiction:da-1,da-2",
     ]);
+  });
+
+  test("the temporal reader distinguishes this session's start from the sweep clock", async () => {
+    const reads = stubReads({});
+    let now = NOW;
+    const task = collisionTask({ reads, clock: () => now });
+    now += 2 * HOUR;
+    await task.run(undefined, taskCtx);
+    expect(reads.collisionTemporalCandidates).toHaveBeenCalledWith(
+      expect.objectContaining({ startedAt: NOW, now }),
+    );
+  });
+
+  test("a scope change while selecting restarts on the worker before advancing the marker", async () => {
+    const hidden: string[] = [];
+    const reads = stubReads();
+    const allowed = { ...contradictionCandidate, annotationIds: ["open-a", "open-b"] };
+    reads.collisionAnnotationContradictions
+      .mockImplementationOnce(async () => {
+        hidden.push("archive");
+        return [contradictionCandidate];
+      })
+      .mockResolvedValueOnce([allowed]);
+    const task = collisionTask({ reads, loops: () => false, getExcludedSources: () => hidden });
+    await task.run(undefined, taskCtx);
+    expect(synthesisRuns()).toHaveLength(0);
+    expect(getCognitionEngineState(db, COGNITION_COLLISION_LAST_RUN_KEY)).toBeNull();
+    await task.run(undefined, taskCtx);
+    expect(reads.collisionAnnotationContradictions).toHaveBeenNthCalledWith(1, {
+      max: 2,
+      excludedSources: [],
+    });
+    expect(reads.collisionAnnotationContradictions).toHaveBeenNthCalledWith(2, {
+      max: 2,
+      excludedSources: ["archive"],
+    });
+    expect(synthesisRuns().map((r) => r.payload)).toEqual([
+      {
+        focus: "annotation-contradiction",
+        store: "doc",
+        annotationIds: allowed.annotationIds,
+      },
+    ]);
+    expect(prepared.filter((sql) => SELECTION_TABLES.test(sql))).toEqual([]);
   });
 
   test("loop joins at the cap leave no read for the temporal arm", async () => {

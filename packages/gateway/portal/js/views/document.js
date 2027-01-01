@@ -4,6 +4,7 @@
 import { PageState } from "../components/page-state.js";
 import { Loading } from "../components/loading.js";
 import { html } from "htm/preact";
+import { brainRecordPath } from "../lib/brain-sections.js";
 import { useState, useEffect, useMemo } from "preact/hooks";
 import {
   getDocument,
@@ -105,7 +106,7 @@ function DocumentBody({ doc, itemId }) {
   return html`<${DocumentItems} documentId=${doc.id} content=${content} segments=${segments} itemId=${itemId} itemNoun=${doc.itemNoun} />`;
 }
 
-export function DocumentView({ id, itemId = null }) {
+export function DocumentView({ id, itemId = null, brain = false }) {
   const [doc, setDoc] = useState(null);
   const [resolvedPeople, setResolvedPeople] = useState(null);
   const [attachmentChildren, setAttachmentChildren] = useState([]);
@@ -255,6 +256,7 @@ export function DocumentView({ id, itemId = null }) {
             ${t("content.document.whoCanRead")}
           </a>`}
           <${CopyButton} value=${doc.id} label=${t("content.document.idLabel")} />
+          ${brain && !isInternal && html`<a class="doc-toolbar-btn" href=${brainRecordPath(doc.id)}>${t("brain.record.open")}</a>`}
           ${manageHref
             ? html`<a
                 class="doc-toolbar-btn"

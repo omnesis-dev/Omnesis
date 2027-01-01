@@ -13,15 +13,22 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { getDocumentTitlesAndSources } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { Scheduler } from "../../scheduler/scheduler.js";
+import { PreemptBuffer } from "../../scheduler/preempt.js";
 import { IoTaskRunner } from "../../scheduler/runners/io.js";
 import { ioGateFromScheduler, IoOps } from "../../scheduler/io-ops.js";
 import { createOpenLoop } from "../storage/open-loops.js";
+import { createPersonAnnotation } from "../storage/person-annotations.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { directReadPort } from "../../scheduler/read-port.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
-import { KNOWLEDGE_CONTEXT_READS, type KnowledgeContextReads } from "./context-reads.js";
+import {
+  KNOWLEDGE_CONTEXT_READS,
+  readOwnerProfile,
+  type KnowledgeContextReads,
+} from "./context-reads.js";
 import {
   isKnowledgeDocumentReadable,
   knowledgeDocumentsReadable,
@@ -306,6 +313,14 @@ it("fences every hit on the worker exactly as the per-hit rule does on a direct 
   expect(verdict("missing", KNOWLEDGE_SOURCE_ID)).toBe(false);
   expect(verdict("missing", undefined)).toBe(false);
 
+  // Task and brief links use the live document row. Duplicate and missing
+  // IDs must keep the same projection across the 500-ID chunk boundary.
+  const ids = refs.map((ref) => ref.documentId);
+  const repeated = Array.from({ length: Math.ceil(501 / ids.length) }, () => ids).flat();
+  expect(new Set(getDocumentTitlesAndSources(db, repeated).keys())).toEqual(
+    new Set(ids.filter((id) => perHitReadable(id))),
+  );
+
   expect(await worker.knowledgeDocumentsReadable(refs)).toEqual(expected);
   expect(knowledgeDocumentsReadable(db, refs)).toEqual(expected);
   expect(refs.map((ref) => isKnowledgeDocumentReadable(db, ref.documentId, ref.sourceId))).toEqual(
@@ -315,6 +330,58 @@ it("fences every hit on the worker exactly as the per-hit rule does on a direct 
 
 it("answers an empty batch without a read", async () => {
   expect(await worker.knowledgeDocumentsReadable([])).toEqual([]);
+});
+
+it("ranks live owner facts on a user-priority reader, bounded by the active profile budget", async () => {
+  expect(IoOps.get("io.knowledgeOwnerProfile")).toMatchObject({ runner: "io", priority: "user" });
+  db.exec(
+    "INSERT INTO people (id,canonical_name,source,is_self,first_seen,last_seen,created_at,updated_at) VALUES ('owner','Synthetic owner','test',1,'2026-01-01','2026-01-01','2026-01-01','2026-01-01')",
+  );
+  for (const [i, topic] of ["tapestry", "joinery"].entries()) {
+    insertDocument(topic, "source-" + topic, topic, "{}");
+    createPersonAnnotation(
+      db,
+      {
+        id: "fact-" + topic,
+        personId: "owner",
+        claimType: "interest",
+        claimText: "Attends the " + topic + " workshop.",
+        evidenceDocId: topic,
+        evidenceQuote: "The workshop moved to Friday.",
+        confidence: 0.85,
+        claimBasis: "quoted",
+        createdByRun: "test",
+      },
+      100 + i,
+    );
+  }
+  const budget = { maxFacts: 1, maxCharacters: 500 };
+  const read = (maxCharacters = 500) =>
+    readOwnerProfile(
+      worker,
+      "tapestry",
+      { ...budget, maxCharacters },
+      new AbortController().signal,
+    );
+  const profile = await read();
+  expect(profile).toContain("tapestry");
+  expect(profile).not.toContain("joinery");
+  expect(await read(12)).toBe("");
+
+  // Cancellation reaches requests that are still waiting to start on the worker.
+  const canceled = new PreemptBuffer();
+  canceled.requestYield();
+  expect(await worker.knowledgeOwnerProfile("tapestry", budget, canceled.share())).toBe("");
+  const controller = new AbortController();
+  const pending = readOwnerProfile(worker, "tapestry", budget, controller.signal);
+  controller.abort();
+  expect(await pending).toBe("");
+  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('source-tapestry',1)");
+  const afterRemoval = await read();
+  expect(afterRemoval).not.toContain("tapestry");
+  expect(afterRemoval).toContain("joinery");
+  db.exec("UPDATE person_annotations SET invalidated_at=200 WHERE id='fact-joinery'");
+  expect(await read()).toBe("");
 });
 
 it("renders a prompt's maintained pages on the worker exactly as on a direct handle", async () => {

@@ -18,7 +18,16 @@ import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { createOpenLoop, updateOpenLoop } from "../storage/open-loops.js";
 import { createObservation, transitionObservation } from "../storage/observations.js";
-import { listCognitionRuns } from "../storage/run-queue.js";
+import {
+  claimDueCognitionRuns,
+  COGNITION_RUN_STALE_MS,
+  completeCognitionRun,
+  DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+  enqueueCognitionRun,
+  failCognitionRun,
+  getCognitionRun,
+  listCognitionRuns,
+} from "../storage/run-queue.js";
 import {
   synthesisCollisionDedupeKey,
   synthesisAnnotationContradictionDedupeKey,
@@ -79,15 +88,21 @@ function loop(db: Db, id: string, opts: LoopOpts = {}): void {
 }
 
 /** Record a settled (completed, no-observation) collision-judge run for a loop set. */
-function markJudged(db: Db, loopIds: string[], completedAt: number): void {
+function markJudged(
+  db: Db,
+  loopIds: string[],
+  completedAt: number,
+  temporalVersions?: number[],
+): void {
   db.prepare(
     `INSERT INTO cognition_runs
-       (id, kind, dedupe_key, status, next_attempt_at, enqueued_at, completed_at)
-     VALUES (?, 'synthesis', ?, 'completed', 0, 0, ?)`,
+       (id, kind, dedupe_key, status, next_attempt_at, enqueued_at, completed_at,payload_json)
+     VALUES (?, 'synthesis', ?, 'completed', 0, 0, ?,?)`,
   ).run(
     `run_${randomUUID()}`,
     synthesisCollisionDedupeKey(collisionDedupeSuffix(loopIds)),
     completedAt,
+    JSON.stringify({ temporalVersions }),
   );
 }
 
@@ -397,7 +412,10 @@ describe("findTemporalAnnotationCollisionCandidates", () => {
     temporalAnnotation(db, "ta_a", NOW + 5 * DAY, NOW + 6 * DAY);
     temporalAnnotation(db, "ta_b", NOW + 5 * DAY, NOW + 6 * DAY);
     expect(findTemporalAnnotationCollisionCandidates(db, opts)).toHaveLength(1);
+    // Legacy completed turns did not always see the flagged pair.
     markJudged(db, ["ta_a", "ta_b"], NOW + 1000);
+    expect(findTemporalAnnotationCollisionCandidates(db, opts)).toHaveLength(1);
+    markJudged(db, ["ta_a", "ta_b"], NOW + 3000, [1, 1]);
     expect(findTemporalAnnotationCollisionCandidates(db, opts)).toHaveLength(0);
     // Touching one annotation re-opens the question.
     updateTemporalAnnotation(db, "ta_a", { sentence: "retimed thing" }, NOW + 2000);
@@ -408,7 +426,7 @@ describe("findTemporalAnnotationCollisionCandidates", () => {
     // Judged pair overlaps soonest; the fresh pair sits later in the window.
     temporalAnnotation(db, "ta_j1", NOW + 2 * DAY, NOW + 3 * DAY);
     temporalAnnotation(db, "ta_j2", NOW + 2 * DAY, NOW + 3 * DAY);
-    markJudged(db, ["ta_j1", "ta_j2"], NOW + 1000);
+    markJudged(db, ["ta_j1", "ta_j2"], NOW + 1000, [1, 1]);
     temporalAnnotation(db, "ta_f1", NOW + 20 * DAY, NOW + 21 * DAY);
     temporalAnnotation(db, "ta_f2", NOW + 20 * DAY, NOW + 21 * DAY);
     // The settled pair is excluded inside the query, so even limit 1 finds
@@ -440,6 +458,152 @@ describe("runCollisionSweepPass with temporal annotation candidates", () => {
     db.close();
     cleanupDb(path);
   });
+
+  function interruptedPair() {
+    temporalAnnotation(db, "ta_a", NOW + 5 * DAY, NOW + 6 * DAY);
+    temporalAnnotation(db, "ta_b", NOW + 5 * DAY, NOW + 6 * DAY);
+    const opts = { now: NOW, limit: 1, horizonDays: 60 };
+    const [pair] = findTemporalAnnotationCollisionCandidates(db, opts);
+    const id = "run_interrupted";
+    const payload = { focus: "collision", ...pair };
+    const dedupeKey = synthesisCollisionDedupeKey("ta_a,ta_b");
+    enqueueCognitionRun(db, { id, kind: "synthesis", payload, dedupeKey }, NOW);
+    const cap = DEFAULT_COGNITION_RUN_MAX_ATTEMPTS;
+    let at = NOW;
+    for (let n = 1; n <= cap; n++) {
+      const [claim] = claimDueCognitionRuns(db, { now: at });
+      expect(claim).toMatchObject({ id, attempts: n });
+      if (n === cap) break;
+      failCognitionRun(db, id, {
+        terminal: false,
+        errorMessage: "Retry",
+        now: at,
+        nextAttemptAt: at + 1000,
+      });
+      at += 1000;
+    }
+    const now = at + COGNITION_RUN_STALE_MS;
+    const startedAt = at + 1;
+    const deps = {
+      db,
+      startedAt,
+      writeGate: directWriteGate(db),
+      clock: () => now,
+      getCadenceHours: () => 24,
+      getMaxPerSweep: () => 1,
+      getSelfPersonId: () => null,
+      getTimeHorizonDays: () => 60,
+      log,
+      idGen: () => "successor",
+    };
+    return { id, at, now, payload, opts: { ...opts, now, startedAt }, deps };
+  }
+
+  test("replaces a previous session's lost final claim exactly once, after the stale interval", async () => {
+    const { id, at, now, payload, opts, deps } = interruptedPair();
+    const candidates = findTemporalAnnotationCollisionCandidates;
+    expect(claimDueCognitionRuns(db, { now })).toEqual([]);
+    expect(candidates(db, { ...opts, now: now - 1 })).toEqual([]);
+    expect(candidates(db, { ...opts, startedAt: at, now: now + DAY })).toEqual([]);
+    expect(candidates(db, { now, limit: 1, horizonDays: 60 })).toEqual([]);
+    expect(candidates(db, opts)).toHaveLength(1);
+    const end = NOW + 6 * DAY;
+    expect(candidates(db, { ...opts, now: end })).toHaveLength(1);
+    expect(candidates(db, { ...opts, now: end + 1 })).toEqual([]);
+    // A duplicate run id must roll back retirement and leave the pass due.
+    await expect(runCollisionSweepPass({ ...deps, idGen: () => "interrupted" })).rejects.toThrow(
+      "replacement was not inserted",
+    );
+    expect(getCognitionRun(db, id)?.status).toBe("pending");
+    expect(await runCollisionSweepPass(deps)).toEqual({ fired: true, enqueued: 1 });
+    expect(getCognitionRun(db, id)).toMatchObject({ status: "failed", completedAt: now });
+    const successor = getCognitionRun(db, "run_successor");
+    expect(successor).toMatchObject({ status: "pending", attempts: 0 });
+    expect(successor?.payload).toEqual(payload);
+    expect(await runCollisionSweepPass({ ...deps, clock: () => now + DAY })).toEqual({
+      fired: true,
+      enqueued: 0,
+    });
+    expect(claimDueCognitionRuns(db, { now: now + DAY })).toMatchObject([
+      { id: "run_successor", attempts: 1 },
+    ]);
+    expect(candidates(db, { ...opts, now: now + DAY })).toEqual([]);
+  });
+
+  test("a retry with attempts left keeps its backoff and leaves the slot for another pair", async () => {
+    const { id, at, now, deps } = interruptedPair();
+    failCognitionRun(db, id, {
+      terminal: false,
+      refundAttempt: true,
+      errorMessage: "Wait",
+      now: at,
+      nextAttemptAt: now + DAY,
+    });
+    const before = getCognitionRun(db, id);
+    temporalAnnotation(db, "ta_new_a", NOW + 8 * DAY, NOW + 9 * DAY);
+    temporalAnnotation(db, "ta_new_b", NOW + 8 * DAY, NOW + 9 * DAY);
+    expect(await runCollisionSweepPass(deps)).toEqual({ fired: true, enqueued: 1 });
+    expect(getCognitionRun(db, id)).toEqual(before);
+    expect(getCognitionRun(db, "run_successor")?.dedupeKey).toBe(
+      synthesisCollisionDedupeKey("ta_new_a,ta_new_b"),
+    );
+  });
+
+  test("a terminal failure spends only this pair's revision budget and frees the next sweep slot", () => {
+    const { id, at, opts } = interruptedPair();
+    failCognitionRun(db, id, {
+      terminal: true,
+      errorMessage: "Incomplete review",
+      now: at,
+      nextAttemptAt: at,
+    });
+    temporalAnnotation(db, "ta_next_a", NOW + 8 * DAY, NOW + 9 * DAY);
+    temporalAnnotation(db, "ta_next_b", NOW + 8 * DAY, NOW + 9 * DAY);
+    expect(findTemporalAnnotationCollisionCandidates(db, opts)[0]?.temporalAnnotationIds).toEqual([
+      "ta_next_a",
+      "ta_next_b",
+    ]);
+    updateTemporalAnnotation(db, "ta_b", { sentence: "Different appointment" }, at);
+    expect(findTemporalAnnotationCollisionCandidates(db, opts)[0]?.temporalAnnotationIds).toEqual([
+      "ta_a",
+      "ta_b",
+    ]);
+  });
+
+  test.each(["settles", "is reclaimed", "is replaced"])(
+    "a delayed sweep leaves the run alone if it %s before the write",
+    async (change) => {
+      const { id, now, deps } = interruptedPair();
+      const gate = deps.writeGate;
+      let before: ReturnType<typeof listCognitionRuns> | undefined;
+      const pass = await runCollisionSweepPass({
+        ...deps,
+        writeGate: {
+          ...gate,
+          async enqueueCognitionRun(input, at) {
+            if (change === "settles") completeCognitionRun(db, id, { usage: null, now });
+            else if (change === "is replaced")
+              await gate.enqueueCognitionRun({ ...input, id: "run_other" }, at);
+            else {
+              failCognitionRun(db, id, {
+                terminal: false,
+                errorMessage: "Wait",
+                refundAttempt: true,
+                now,
+                nextAttemptAt: now,
+              });
+              claimDueCognitionRuns(db, { now });
+            }
+            before = listCognitionRuns(db, { limit: 10 });
+            return gate.enqueueCognitionRun(input, at);
+          },
+        },
+      });
+      expect(before).toBeDefined();
+      expect(pass).toEqual({ fired: true, enqueued: 0 });
+      expect(listCognitionRuns(db, { limit: 10 })).toEqual(before);
+    },
+  );
 
   test("temporal annotation pairs fill the per-sweep budget left by the loop joins", async () => {
     // One loop-join candidate (shared doc) …
@@ -479,7 +643,30 @@ describe("runCollisionSweepPass with temporal annotation candidates", () => {
     expect(temporalAnnotationRun.dedupeKey).toBe(synthesisCollisionDedupeKey("ta_a,ta_b"));
   });
 
-  test("a full budget leaves no room for temporal annotation pairs", async () => {
+  test("a busy sweep reserves a time slot and still observes the total cap", async () => {
+    for (let i = 0; i < 3; i++) {
+      loop(db, `first_${i}`, { docs: [`doc_${i}`] });
+      loop(db, `second_${i}`, { docs: [`doc_${i}`] });
+    }
+    temporalAnnotation(db, "ta_a", NOW + DAY, NOW + 2 * DAY);
+    temporalAnnotation(db, "ta_b", NOW + DAY, NOW + 2 * DAY);
+    const out = await runCollisionSweepPass({
+      db,
+      writeGate: directWriteGate(db),
+      clock: () => NOW,
+      getCadenceHours: () => 24,
+      getMaxPerSweep: () => 3,
+      getSelfPersonId: () => null,
+      getTimeHorizonDays: () => 60,
+      log,
+    });
+    expect(out.enqueued).toBe(3);
+    expect(listCognitionRuns(db, { limit: 10 }).map((r) => r.dedupeKey)).toContain(
+      synthesisCollisionDedupeKey("ta_a,ta_b"),
+    );
+  });
+
+  test("a single slot gives loop joins priority in alternate cadence buckets", async () => {
     loop(db, "loop_a", { docs: ["doc_shared"] });
     loop(db, "loop_b", { docs: ["doc_shared"] });
     temporalAnnotation(db, "ta_a", NOW + 5 * DAY, NOW + 6 * DAY);
@@ -527,6 +714,7 @@ function docAnno(
     claimText: string;
     createdAt?: number;
     evidenceDocId?: string;
+    additionalEvidence?: { docId: string; quote: string }[];
   },
 ): void {
   const evidenceDocId = opts.evidenceDocId ?? "doc_ev";
@@ -538,6 +726,7 @@ function docAnno(
       docId: opts.docId,
       claimType: opts.claimType,
       claimText: opts.claimText,
+      ...(opts.additionalEvidence ? { additionalEvidence: opts.additionalEvidence } : {}),
       evidenceDocId,
       evidenceQuote: "an invented grounding quote",
       confidence: 0.7,
@@ -849,6 +1038,68 @@ describe("runCollisionSweepPass annotation-contradiction arm", () => {
     };
   }
 
+  test("an excluded secondary citation outside the member cap withholds the group without spending its slot", async () => {
+    seedEvidenceDoc(db, "archive");
+    db.prepare("UPDATE documents SET source_id='files:archived' WHERE id='archive'").run();
+    for (let i = 0; i < 10; i++)
+      docAnno(db, "item_" + i, {
+        docId: "bundle",
+        claimType: "status",
+        claimText: i % 2 ? "printed" : "pending",
+        createdAt: NOW + i,
+        ...(i === 0
+          ? { additionalEvidence: [{ docId: "archive", quote: "an invented grounding quote" }] }
+          : {}),
+      });
+    person(db, "reader");
+    for (const label of ["printed", "pending"])
+      personAnno(db, "reader_" + label, {
+        personId: "reader",
+        claimType: "status",
+        claimText: label,
+      });
+    const first = findAnnotationContradictionCandidates(db, {
+      max: 1,
+      excludedSources: ["files:unrelated"],
+    })[0]!;
+    expect(first.annotationIds).toHaveLength(8);
+    expect(first.annotationIds).not.toContain("item_0");
+    const pass = await runCollisionSweepPass(
+      deps(() => NOW + 10, {
+        getLoopCollisionsEnabled: () => false,
+        getAnnotationContradictionsEnabled: () => true,
+        getAnnotationContradictionsMaxPerSweep: () => 1,
+        getExcludedSources: () => ["files"],
+      }),
+    );
+    expect(pass.enqueued).toBe(1);
+    expect(listCognitionRuns(db, { limit: 10 })[0]?.payload).toEqual({
+      focus: "annotation-contradiction",
+      store: "person",
+      annotationIds: ["reader_pending", "reader_printed"],
+    });
+  });
+
+  test("a disabled task source cannot seed a person contradiction", async () => {
+    person(db, "reader");
+    for (const label of ["printed", "pending"])
+      personAnno(db, "reader_" + label, {
+        personId: "reader",
+        claimType: "status",
+        claimText: label,
+      });
+    db.prepare("UPDATE documents SET source_id='open-loops' WHERE id='doc_ev'").run();
+    const pass = await runCollisionSweepPass(
+      deps(() => NOW, {
+        tasksEnabled: () => false,
+        getLoopCollisionsEnabled: () => false,
+        getAnnotationContradictionsEnabled: () => true,
+      }),
+    );
+    expect(pass.enqueued).toBe(0);
+    expect(listCognitionRuns(db, { limit: 10 })).toHaveLength(0);
+  });
+
   test("knob-gated: no annotation runs unless the arm is enabled", async () => {
     docAnno(db, "anno_a", { docId: "doc_1", claimType: "status", claimText: "paid" });
     docAnno(db, "anno_b", { docId: "doc_1", claimType: "status", claimText: "unpaid" });
@@ -923,9 +1174,15 @@ describe("collision candidate selection reads only what it needs", () => {
   test("the temporal pairs are drawn from the window's entries, sought through the live end-time index", () => {
     const plan = db
       .prepare<number[], { detail: string }>(`EXPLAIN QUERY PLAN ${TEMPORAL_COLLISION_PAIRS_SQL}`)
-      .all(NOW, NOW + 60 * DAY, 35 * DAY, 3)
+      .all(NOW, NOW + 60 * DAY, 35 * DAY, NOW - COGNITION_RUN_STALE_MS, 3)
       .map((row) => row.detail);
     expect(plan).toContain("MATERIALIZE window_entries");
+    expect(plan).toContainEqual(
+      expect.stringContaining("SEARCH p USING INDEX idx_cognition_runs_pending_dedupe"),
+    );
+    expect(plan).toContainEqual(
+      expect.stringContaining("SEARCH r USING INDEX idx_cognition_runs_dedupe"),
+    );
     expect(plan).toContain(
       "SEARCH temporal_annotations USING INDEX idx_temporal_annotations_end (interval_end_ms>?)",
     );

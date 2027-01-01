@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { setLabFlag } from "../lab/store.js";
 import { createOpenLoop } from "../brain/storage/open-loops.js";
+import { captureAnnotationCheck } from "../brain/storage/annotation-check.js";
 import { createPersonAnnotation } from "../brain/storage/person-annotations.js";
 import { createGatewayPersonPort } from "../agent/ports.js";
 import { assemblePersonLookup } from "./person-lookup.js";
@@ -154,10 +155,20 @@ describe("assemblePersonLookup — golden equality with the person port", () => 
     });
   });
 
-  test.each([null, "verified", "unverified", "failed"] as const)(
-    "stable lookup includes memory proof state %s while hiding experimental connections",
-    (verificationState) => {
+  test.each([
+    [null, false, "unverified"],
+    ["verified", true, "verified"],
+    ["verified", false, "unverified"],
+    ["unverified", false, "unverified"],
+    ["failed", false, "failed"],
+  ] as const)(
+    "stable lookup state %s with receipt %s is %s and still hides experimental connections",
+    (verificationState, checked, expected) => {
       seedRichFixture();
+      db.prepare("UPDATE documents SET content = ? WHERE id = ?").run(
+        "Maya runs the reading group",
+        "doc-e-1",
+      );
       createPersonAnnotation(
         db,
         {
@@ -166,11 +177,13 @@ describe("assemblePersonLookup — golden equality with the person port", () => 
           claimType: "role",
           claimText: "runs the reading group",
           evidenceDocId: "doc-e-1",
-          evidenceQuote: "body",
+          evidenceQuote: "Maya runs the reading group",
           confidence: 0.8,
           createdByRun: "interactive_session",
           claimBasis: "quoted",
           verificationState,
+          lastVerifiedAt: verificationState === "verified" ? 3000 : null,
+          ...(checked ? { check: captureAnnotationCheck(db, ["doc-e-1"]) } : {}),
         },
         3000,
       );
@@ -181,7 +194,7 @@ describe("assemblePersonLookup — golden equality with the person port", () => 
         expect.objectContaining({
           claim: "runs the reading group",
           evidenceDocId: "doc-e-1",
-          verificationState: verificationState ?? "unverified",
+          verificationState: expected,
         }),
       ]);
       expect(result?.openLoops).toBeUndefined();

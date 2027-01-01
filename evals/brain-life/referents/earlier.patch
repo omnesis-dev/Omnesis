@@ -1,0 +1,99 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-briefs.ts b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+index 1d28bb49c..a555cabde 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-briefs.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+@@ -256,6 +256,7 @@ export function renderOrientationBriefs(
+     }
+   const chosen: typeof ranked = [];
+   let background: ReturnType<typeof earlierContext>;
++  let earlier: string[] | undefined;
+   const framing = BRIEF_HEADER;
+   const render = (relations?: string[]) =>
+     framing +
+@@ -264,7 +265,7 @@ export function renderOrientationBriefs(
+       date: localDay(w.now, w.timeZone),
+       Today: chosen.filter((x) => x.today).map((x) => x.line),
+       "This week": chosen.filter((x) => !x.today).map((x) => x.line),
+-      ...(background?.prior ? { Earlier: [background.prior.line] } : {}),
++      ...(earlier ? { Earlier: [earlier] } : {}),
+       ...(relations ? { Timing: relations } : {}),
+     });
+   const remaining = new Set(ranked);
+@@ -456,14 +457,16 @@ export function renderOrientationBriefs(
+       query,
+       w.query.slice(0, 1024),
+     );
+-    if (background?.prior && render().length > BRIEF_CHARACTERS - 24)
++    earlier = background?.prior?.line;
++    if (background?.prior && render().length > BRIEF_CHARACTERS - 24) {
+       background = { recent: background.recent };
++      earlier = undefined;
++    }
+   }
+   const briefs = {
+     today: chosen.filter((x) => x.today).map((x) => x.entry),
+     week: chosen.filter((x) => !x.today).map((x) => x.entry),
+   };
+-  if (!chosen.length) return { briefs, text: "", proposals: [] };
+   // Leave unavailable records as visible links. They must not spend
+   // any of the three reads before eligible originals get ranked.
+   const selected = w.proposeExcerpts
+@@ -484,13 +487,42 @@ export function renderOrientationBriefs(
+       ? [{ ...p, alternativeId: id }]
+       : [];
+   });
+-  // The optional calculation must never displace even one original.
+-  const earlier = background?.prior?.line;
++  let prior = background?.prior;
++  if (
++    w.proposeExcerpts &&
++    !prior &&
++    !proposals.length &&
++    !ambiguousBooking &&
++    chosen.length < 2 * SLOTS &&
++    w.query.length <= 1024
++  ) {
++    const match = w.compareEarlier?.(rows.map(({ entry }) => entry));
++    const row =
++      match?.kind === "fact"
++        ? rows.find(
++            (r) =>
++              r.entry === match &&
++              r.entry.refs.filter((ref) => ref.startsWith("source:")).length === 1,
++          )
++        : undefined;
++    if (row && independent(row)) {
++      earlier = row.line;
++      if (render().length <= BRIEF_CHARACTERS - 24) {
++        prior = row;
++        proposals.push({
++          line: row.line,
++          documentId: row.entry.refs.find((r) => r.startsWith("source:"))!.slice(7),
++          scheduled: false,
++        });
++      } else earlier = undefined;
++    }
++  }
++  if (!chosen.length && !earlier) return { briefs, text: "", proposals: [] };
+   // Only selected claims contribute a deadline. Several claims can cite
+   // the same source or use identifiers that are prefixes of one another.
+   const expiry = Math.min(
+     ...chosen.map((row) => row.entry.validUntil ?? Infinity),
+-    background?.prior?.entry.validUntil ?? Infinity,
++    prior?.entry.validUntil ?? Infinity,
+   );
+   const validity = {
+     ...(Number.isFinite(expiry) ? { validUntil: expiry } : {}),
+diff --git a/packages/gateway/src/brain/knowledge/orientation-types.ts b/packages/gateway/src/brain/knowledge/orientation-types.ts
+index e0facbdbd..f8dc55520 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-types.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-types.ts
+@@ -24,6 +24,8 @@ export interface OwnerOrientationRequest {
+   retainedOnly?: boolean;
+   /** An eligible owner transport can validate exact bodies on the document port. */
+   proposeExcerpts?: boolean;
++  /** Supplied only in the synthetic owner-turn experiment. */
++  compareEarlier?: (entries: OrientationCandidate[]) => OrientationCandidate | undefined;
+ }
+
+ /** Half-open calendar intervals in the caller's time zone. */

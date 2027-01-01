@@ -5,10 +5,86 @@ import { expect, it } from "vitest";
 import {
   fitCandidateDecisions,
   fitKnowledgeFrontierItem,
+  guideFrontier,
   knowledgeFrontierPreflight,
 } from "./engine-frontier.js";
 import { ROOT_NAVIGATION_RECOVERY_TASK } from "./navigation-recovery.js";
 
+it("keeps action hints within spare space and out of handoff and completed frontiers", () => {
+  const packet = {
+    batchId: "b",
+    done: false,
+    items: [
+      {
+        id: "source:private",
+        inputFingerprint: "sensitive",
+        inputVersions: {},
+        depth: 0,
+        pendingClaimIds: [],
+      },
+    ],
+  };
+  const full = guideFrontier(packet, 8192);
+  expect(full.nextAction).toContain("knowledge_discovery_complete");
+  expect(full.nextAction).not.toMatch(/private|sensitive|open_loop/);
+  expect(full.nextAction).toContain("knowledge_propose_page");
+  expect(full.nextAction).toContain("knowledge_save");
+  const withTasks = guideFrontier(packet, 8192, true);
+  expect(withTasks.nextAction).toContain("open_loop_create");
+  expect(withTasks.nextAction).toContain("empty search");
+  expect(withTasks.nextAction!.indexOf("open_loop_create")).toBeLessThan(
+    withTasks.nextAction!.indexOf("knowledge_discovery_complete"),
+  );
+  expect(
+    guideFrontier(
+      {
+        ...packet,
+        organization: {
+          id: "org",
+          inputFingerprint: "v",
+          sourceIds: ["private"],
+          readyToComplete: false,
+        },
+      },
+      8192,
+      true,
+    ).nextAction,
+  ).not.toContain("open_loop_create");
+  expect(full.items).toBe(packet.items);
+  const limit = JSON.stringify({
+    kind: "structured",
+    resultType: "knowledge_next_frontier",
+    data: full,
+  }).length;
+  expect(guideFrontier(packet, limit)).toEqual(full);
+  expect(guideFrontier(packet, limit - 1)).toBe(packet);
+  for (const special of [
+    { done: true },
+    { heldUntil: 123 },
+    { interrupted: true },
+    { items: [], continuation: true },
+  ]) {
+    const value = { ...packet, ...special };
+    expect(guideFrontier(value, 8192)).toBe(value);
+  }
+});
+it("points at the current obligation before the joint decision", () => {
+  const empty = {
+    batchId: "b",
+    done: false,
+    items: [],
+    organization: {
+      id: "org",
+      inputFingerprint: "fingerprint",
+      sourceIds: ["d"],
+      readyToComplete: true,
+    },
+  };
+  expect(guideFrontier(empty, 4096).nextAction).toContain("knowledge_organization_complete");
+  expect(
+    guideFrontier({ ...empty, candidateDecisions: [{ id: "c", revision: 1 }] }, 4096).nextAction,
+  ).toContain("knowledge_candidates");
+});
 it("fits candidate obligations into the complete frontier budget without discarding durable input", () => {
   const decisions = Array.from({ length: 20 }, (_, i) => ({
     id: `${i}`.padEnd(256, "x"),
@@ -64,4 +140,165 @@ it("keeps complete recovery pointers within a compact frontier budget", () => {
     candidates.slice(0, result.recoverableNavigation!.candidates.length),
   );
   expect(item.recoverableNavigation.candidates).toHaveLength(32);
+});
+
+it("retains advisory leads while compacting a long source and can drop them under a hard cap", () => {
+  const item = {
+    id: "source:letter",
+    inputVersions: { "source:letter": "v1" },
+    inputFingerprint: "fp",
+    depth: 0,
+    pendingClaimIds: [],
+    possibleReplies: [{ nodeId: "orchard", claimId: "arrival" }],
+    source: {
+      id: "letter",
+      title: "Orchard delivery",
+      contentHash: "v1",
+      sourceRevision: "v1",
+      sourceCreatedAt: null,
+      sourceUpdatedAt: null,
+      content: "b".repeat(10000),
+    },
+  };
+  const compact = fitKnowledgeFrontierItem(item, 3000, true)!;
+  expect(compact.source?.contentTruncated).toBe(true);
+  expect(compact.possibleReplies).toEqual(item.possibleReplies);
+  expect(compact.fetchRequired?.id).toBe("letter");
+  const smaller = fitKnowledgeFrontierItem(item, JSON.stringify(compact).length - 1, true)!;
+  expect(smaller.fetchRequired?.id).toBe("letter");
+  expect(smaller.possibleReplies).toBeUndefined();
+  expect(item.possibleReplies).toHaveLength(1);
+});
+
+it("prioritizes matching pending claims without adding claims or multiplying ids", () => {
+  const hint = (claimId: string, sourceId: string) => ({
+    claimId,
+    sourceId,
+    reason: "subject_update",
+  });
+  const item = {
+    id: "station",
+    depth: 1,
+    inputFingerprint: "fp",
+    inputVersions: {},
+    pendingClaimIds: ["a", "b", "c", "y", "z"],
+    reconciliation: [
+      hint("z", "alert"),
+      hint("z", "second"),
+      hint("y", "alert"),
+      hint("settled", "hidden"),
+    ],
+  };
+  const full = fitKnowledgeFrontierItem(item, 4096, true)!;
+  expect(full.pendingClaimIds).toEqual(["z", "y", "a", "b", "c"]);
+  expect(full.reconciliation).toEqual([
+    hint("z", "alert"),
+    hint("y", "alert"),
+    hint("z", "second"),
+  ]);
+  expect(item.pendingClaimIds).toEqual(["a", "b", "c", "y", "z"]);
+  expect(item.reconciliation).toHaveLength(4);
+});
+
+it("keeps one lead per claim before extra evidence and never lists hints outside the visible prefix", () => {
+  const ids = Array.from({ length: 1024 }, (_, n) => String(n).padStart(4, "0").padEnd(110, "x"));
+  const hints = [1023, 1023, 1022, 1021].map((n, i) => ({
+    claimId: ids[n]!,
+    sourceId: "record-" + i,
+    reason: "open_question",
+  }));
+  const item = {
+    id: "long",
+    depth: 1,
+    inputFingerprint: "fp",
+    inputVersions: { large: "x".repeat(8000) },
+    pendingClaimIds: ids,
+    reconciliation: hints,
+    fetchRequired: {
+      id: "long",
+      kind: "wiki",
+      title: "Storage",
+      revision: 7,
+      instruction: "Read the page.",
+    },
+  };
+  const compact = fitKnowledgeFrontierItem(item, 4096, true)!;
+  expect(compact.fetchRequired).toEqual(item.fetchRequired);
+  expect(compact.pendingClaimIds.slice(0, 3)).toEqual([ids[1023], ids[1022], ids[1021]]);
+  expect(compact).toMatchObject({ pendingClaimCount: 1024, pendingClaimIdsOmitted: true });
+  expect(compact.reconciliation).toEqual([hints[0], hints[2], hints[3], hints[1]]);
+  // Fit the exact descriptor again as the decorated tool does.
+  const cap = JSON.stringify({
+    ...compact,
+    pendingClaimIds: compact.pendingClaimIds.slice(0, 2),
+    reconciliation: [hints[0], hints[2]],
+  }).length;
+  const smaller = fitKnowledgeFrontierItem(compact, cap, true)!;
+  expect(JSON.stringify(smaller).length).toBeLessThanOrEqual(cap);
+  expect(smaller).toMatchObject({
+    pendingClaimCount: 1024,
+    pendingClaimIdsOmitted: true,
+    fetchRequired: item.fetchRequired,
+  });
+  expect(smaller.reconciliation).toEqual([hints[0], hints[2]]);
+  expect(smaller.pendingClaimIds).toEqual([ids[1023], ids[1022]]);
+  const last = fitKnowledgeFrontierItem(smaller, cap - 1, true)!;
+  expect(last.reconciliation).toEqual([hints[0]]);
+  expect(last.pendingClaimIds[0]).toBe(ids[1023]);
+  const tiny = JSON.stringify({
+    ...last,
+    reconciliation: undefined,
+    pendingClaimIds: [ids[1023]],
+  }).length;
+  expect(fitKnowledgeFrontierItem(last, tiny, true)).toMatchObject({
+    pendingClaimIds: [ids[1023]],
+    pendingClaimCount: 1024,
+  });
+  expect(fitKnowledgeFrontierItem(last, tiny - 1, true)).toBeNull();
+  expect(fitKnowledgeFrontierItem(item, 4096, false)).toBeNull();
+  expect(item.reconciliation).toEqual(hints);
+});
+
+it("retains a matching lead when the complete claim list is cheaper than omission metadata", () => {
+  const lead = { sourceId: "reply", claimId: "z", reason: "open_question" };
+  const item = {
+    id: "page",
+    inputFingerprint: "fp",
+    depth: 1,
+    inputVersions: { long: "x".repeat(8000) },
+    pendingClaimIds: ["a", "z"],
+    reconciliation: [lead, { ...lead, sourceId: "other" }],
+  };
+  const descriptor = fitKnowledgeFrontierItem(item, 4096, true)!;
+  const cap = JSON.stringify({ ...descriptor, reconciliation: [lead] }).length;
+  const fitted = fitKnowledgeFrontierItem(item, cap, true)!;
+  expect(fitted.pendingClaimIds).toEqual(["z", "a"]);
+  expect(fitted.pendingClaimIdsOmitted).toBeUndefined();
+  expect(fitted.pendingClaimCount).toBeUndefined();
+  expect(fitted.reconciliation).toEqual([lead]);
+  expect(JSON.stringify(fitted).length).toBe(cap);
+});
+
+it("asks for shared context beyond independent actions only on the appropriate frontier", () => {
+  const joint = {
+    batchId: "b",
+    done: false,
+    items: [
+      { id: "source:a", inputFingerprint: "fg", inputVersions: {}, depth: 0, pendingClaimIds: [] },
+    ],
+    organization: {
+      id: "org",
+      inputFingerprint: "v",
+      sourceIds: ["a", "b"],
+      readyToComplete: false,
+    },
+  };
+  const disabled = guideFrontier(joint, 4096).nextAction;
+  expect(disabled).toContain("roles, timing, place and conditions");
+  expect(disabled).not.toMatch(/task|loop/iu);
+  const enabled = guideFrontier(joint, 4096, true).nextAction;
+  expect(enabled).toContain("Target a task only for an actual change or gap");
+  expect(enabled).toContain("Shared wording alone is insufficient");
+  expect(enabled).toContain("knowledge_discovery_complete");
+  expect(guideFrontier(joint, 120, true)).toBe(joint);
 });

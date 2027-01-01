@@ -1,0 +1,85 @@
+diff --git a/packages/gateway/src/brain/knowledge/page-directory.ts b/packages/gateway/src/brain/knowledge/page-directory.ts
+--- a/packages/gateway/src/brain/knowledge/page-directory.ts
++++ b/packages/gateway/src/brain/knowledge/page-directory.ts
+@@ -290,0 +291,10 @@ export function rankPageCues(
++  return shortlist(db, message, named, check).map((p) => p.id);
++}
++
++function shortlist(
++  db: Database.Database,
++  message: string,
++  named: readonly MaintainedPage[],
++  check?: () => void,
++  compare = false,
++) {
+@@ -300,0 +311,8 @@ export function rankPageCues(
++  // A Japanese particle can co-occur with almost any subject. In a small
++  // library, the posting limit cannot remove it. Keep the normal rank,
++  // then ask which leads have support independent of short hiragana.
++  // Use the very same terms and posting lists in both rankings.
++  const weak = new Set(
++    compare ? terms.filter((term) => /^\p{Script=Hiragana}{1,2}$/u.test(term)) : [],
++  );
++  const rescore = weak.size > 0 && terms.length - weak.size >= 2;
+@@ -302 +320,4 @@ export function rankPageCues(
+-  const scores = new Map<string, { score: number; count: number; identifier: boolean }>();
++  const scores = new Map<
++    string,
++    { score: number; count: number; identifier: boolean; independent: number; weight: number }
++  >();
+@@ -312 +333,7 @@ export function rankPageCues(
+-      const hit = scores.get(id) ?? { score: 0, count: 0, identifier: false };
++      const hit = scores.get(id) ?? {
++        score: 0,
++        count: 0,
++        identifier: false,
++        independent: 0,
++        weight: 0,
++      };
+@@ -315 +342,6 @@ export function rankPageCues(
+-      hit.score += identifier ? 12 : 1 / Math.sqrt(rows.length);
++      const weight = identifier ? 12 : 1 / Math.sqrt(rows.length);
++      hit.score += weight;
++      if (rescore && !weak.has(term)) {
++        hit.independent++;
++        hit.weight += weight;
++      }
+@@ -358 +390,8 @@ export function rankPageCues(
+-    .map(([id]) => id);
++    .map(([id, s]) => ({
++      id,
++      alternate: !rescore
++        ? undefined
++        : s.identifier || exact.has(id) || (s.independent >= 2 && s.weight >= 1)
++          ? s.weight
++          : 0,
++    }));
+@@ -370 +409,2 @@ export function suggestedPages(
+-  const ids = rankPageCues(db, message, named, check);
++  const candidates = shortlist(db, message, named, check, true);
++  const ids = candidates.map((p) => p.id);
+@@ -387,7 +427,17 @@ export function suggestedPages(
+-  return rows
+-    .filter((_, i) => readable[i])
+-    .slice(0, Math.min(2, Math.max(0, NAMED_PAGE_LIMIT - named.length)))
+-    .map((row) => ({
+-      ref: `wiki:${row.id}`,
+-      title: row.title.replace(/\s+/g, " ").trim(),
+-    }));
++  const visible = rows.filter((_, i) => readable[i]);
++  let choices = visible;
++  if (visible.length && candidates[0]?.alternate !== undefined) {
++    const weights = new Map(candidates.map((c) => [c.id, c.alternate!]));
++    const supported = visible
++      .filter((p) => weights.get(p.id)! > 0)
++      .sort((a, b) => weights.get(b.id)! - weights.get(a.id)! || a.id.localeCompare(b.id))
++      .slice(0, 2);
++    // When the leading interpretation disappears but another remains,
++    // keep both. Short kana can also be meaningful words or names.
++    const first = visible[0]!;
++    choices = supported.length && !supported.includes(first) ? [first, supported[0]!] : supported;
++  }
++  return choices.slice(0, Math.min(2, Math.max(0, NAMED_PAGE_LIMIT - named.length))).map((row) => ({
++    ref: `wiki:${row.id}`,
++    title: row.title.replace(/\s+/g, " ").trim(),
++  }));

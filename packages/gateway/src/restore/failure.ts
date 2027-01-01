@@ -52,6 +52,7 @@ const messages = new Map<string, RestoreFailureCode>([
   ["The backup database schema is incomplete", "incomplete-schema"],
   ["The backup database is damaged", "integrity"],
   ["Unsupported backup schema", "schema-version"],
+  ["The backup database columns need a reviewed migration", "schema-version"],
   ["Restore requires a backup compatible with this gateway database schema", "schema-version"],
   ["The restored database does not satisfy its storage constraints", "storage-constraints"],
   ["The backup database encryption scope is invalid", "entry-scope"],

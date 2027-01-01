@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { namesCalendarDate } from "./calendar-cues.js";
 import { KnowledgeStorageError } from "./types.js";
 import type { ParsedClaimMarkup } from "./claims.js";
 import type Database from "better-sqlite3";
@@ -24,49 +25,7 @@ export const COPIED_TITLE_SIMILARITY = 0.8;
 /** Cited documents whose titles are compared, per save. */
 const MAX_TITLE_SOURCES = 64;
 
-// Month names in the languages a library is commonly written in, including
-// unaccented spellings. A month only dates a heading next to a day or a year.
-const MONTHS = [
-  // English, with abbreviations
-  "january|february|march|april|may|june|july|august|september|october|november|december",
-  "jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec",
-  // French
-  "janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre",
-  // German
-  "januar|februar|märz|maerz|juni|juli|oktober|dezember",
-  // Spanish
-  "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre",
-  // Italian
-  "gennaio|febbraio|aprile|maggio|giugno|luglio|settembre|ottobre|dicembre",
-  // Portuguese
-  "janeiro|fevereiro|março|marco|maio|junho|julho|setembro|outubro|dezembro",
-  // Dutch
-  "januari|februari|maart|mei|augustus",
-].join("|");
-const DAY = String.raw`\d{1,2}(?:st|nd|rd|th|er|e)?\.?`;
-const DATE_PATTERNS = [
-  // 7 September, 21–24 August, 1er août, 7. September, 7 de septiembre
-  new RegExp(
-    String.raw`(?<![\p{L}\p{N}])${DAY}(?:\s*[-–—]\s*${DAY})?\s+(?:de\s+)?(?:${MONTHS})(?!\p{L})`,
-    "iu",
-  ),
-  // September 7, Aug 24th
-  new RegExp(
-    String.raw`(?<!\p{L})(?:${MONTHS})\.?\s+\d{1,2}(?:st|nd|rd|th)?(?![\p{L}\p{N}])`,
-    "iu",
-  ),
-  // August 2026, agosto de 2026
-  new RegExp(String.raw`(?<!\p{L})(?:${MONTHS})\.?\s+(?:de\s+)?\d{4}(?!\p{N})`, "iu"),
-  // 2026-09-07
-  /(?<!\p{N})\d{4}-\d{1,2}-\d{1,2}(?!\p{N})/u,
-  // 07/09/2026, 7.9.26
-  /(?<!\p{N})\d{1,2}[./]\d{1,2}[./](?:\d{4}|\d{2})(?!\p{N})/u,
-];
-
-/** Whether a heading names a calendar date (a day, a day range or a month of a year). */
-export function headingNamesDate(heading: string): boolean {
-  return DATE_PATTERNS.some((pattern) => pattern.test(heading));
-}
+export const headingNamesDate = namesCalendarDate;
 
 export interface WikiSectionShape {
   /** Section headings (levels 2–6), in page order. */

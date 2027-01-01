@@ -10,6 +10,14 @@ import { validateKnowledgeDependencies } from "./storage-validation.js";
 import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
 import type Database from "better-sqlite3";
 
+export function assertRootBudget(input: SaveKnowledgeNodeInput) {
+  if (input.kind === "root" && input.markdown.length > Math.min(input.rootMaxChars ?? 8000, 32000))
+    throw new KnowledgeStorageError(
+      "claim_invalid",
+      `Root wiki uses ${input.markdown.length} characters; allowed budget is ${Math.min(input.rootMaxChars ?? 8000, 32000)} characters including claim markup. Compact until it fits.`,
+    );
+}
+
 /** Shared by cheap admission and the final writer transaction. */
 export function assertKnowledgeSaveIdentity(db: Database.Database, input: SaveKnowledgeNodeInput) {
   const existing = readKnowledgeNodeRow(db, input.id);
@@ -50,6 +58,7 @@ export function assertKnowledgeSavePreflight(
   db.transaction(() => {
     assertKnowledgeRunFence(db, fence);
     assertKnowledgeSaveIdentity(db, input);
+    assertRootBudget(input);
     const parsed = parseClaimMarkup(input.markdown);
     assertKnowledgeMarkdown(input.kind, parsed.text);
     validateKnowledgeDependencies(db, input, parsed.claims);

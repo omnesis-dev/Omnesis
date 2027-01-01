@@ -105,6 +105,7 @@ import { mountLoopRoutes } from "./brain/http.js";
 import { mountTaskRoutes } from "./brain/tasks/http.js";
 import { getNoteRuns } from "./brain/note-agent/storage.js";
 import { resolveBrainSettings } from "./brain/config.js";
+import { prepareDecisionPayloadErasureReader } from "./brain/decision-payload.js";
 import { mountBrainAdminRoutes } from "./brain/admin-http.js";
 import { mountCognitionRoutes } from "./http/routes/cognition.js";
 import { mountTemporalRoutes } from "./http/routes/temporal.js";
@@ -232,6 +233,7 @@ import {
 } from "./sources/agent-conversations/index.js";
 import { mountSearchRoutes } from "./http/routes/search.js";
 import { createGatewaySearchPort } from "./agent/ports.js";
+import { deviceToolCaller } from "./agent/device-caller.js";
 import {
   mountAgentRoutes,
   withCallerResolver,
@@ -2511,9 +2513,8 @@ export function createServer(
 
   /**
    * Which agent integration a paired device is, read from the device's own
-   * declared capability. Shared by the routes that need to know who is asking:
-   * the subscription routes, to aim a wake, and the agent routes, to decide
-   * which audience a session's tools answer.
+   * declared capability. Subscription delivery needs a named harness.
+   * Agent tools also distinguish an unknown device from the operator.
    */
   const harnessOf = (deviceId: string): string | null =>
     getDevice(db, deviceId as DeviceId)?.capabilities?.agentIntegration?.harness ?? null;
@@ -2524,7 +2525,10 @@ export function createServer(
       disabledReason: opts?.agentDisabledReason,
       agentConfig: opts?.agentConfig,
     },
-    harnessOf,
+    (deviceId) => {
+      const caller = deviceToolCaller(getDevice(db, deviceId as DeviceId));
+      return caller.kind === "integration" ? caller.slug : null;
+    },
   );
   // An injected `deviceAnswerScope` (a test double) takes precedence.
   agentDeps.deviceAnswerScope ??= (deviceId, tokenId) =>
@@ -3102,6 +3106,25 @@ export function createServer(
     db,
     writeGate: w,
     getStatus: opts?.getBriefsStatus,
+    inspection: {
+      getAgent: () => agentDeps.agentService,
+      erasureGeneration: prepareDecisionPayloadErasureReader(db),
+      options: () => ({
+        settings: resolveBrainSettings((opts?.configStore?.get() ?? opts?.config)?.brain),
+        tasksEnabled: labFeatureEnabled(db, "tasks"),
+      }),
+      isOperator: (auth, cookie) => {
+        const sessionId = getSessionCookie(cookie, cookieName);
+        const session = sessionId ? lookupSession(db, sessionId).info : null;
+        return Boolean(
+          session?.scopes.includes(SCOPE_ADMIN) &&
+          session.tokenId === auth.tokenId &&
+          session.credentialDeviceId === auth.credentialDeviceId &&
+          isTokenActive(db, session.tokenId, session.credentialDeviceId) &&
+          deviceToolCaller(getDevice(db, session.credentialDeviceId)).kind === "operator",
+        );
+      },
+    },
     transcriptsDir: opts?.configDir ? cognitionTranscriptsDir(opts.configDir) : undefined,
     clock: opts?.briefsClock,
     activity: opts?.cognitionActivity,

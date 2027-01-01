@@ -155,6 +155,7 @@ function buildApp(
     heartbeatMs?: number;
     answerService?: AnswerService;
     harnessOf?: (deviceId: string) => string | null;
+    portalCredential?: string;
     conversationReadState?: ConversationReadStatePort;
     deviceAnswerScope?: (deviceId: string, tokenId: string) => DeviceAnswerScope;
     conversationSearch?: ConversationSearch;
@@ -172,8 +173,14 @@ function buildApp(
   app.use("*", async (c, next) => {
     const tokenId = (c.req.header("x-test-token") ?? "tokenA") as TokenId;
     c.set("auth", {
-      authMethod: "bearer",
-      deviceId: "test-device" as DeviceId,
+      ...(extraDeps?.portalCredential
+        ? {
+            authMethod: "portal-session" as const,
+            deviceId: null,
+            credentialDeviceId: extraDeps.portalCredential as DeviceId,
+            csrfToken: "csrf",
+          }
+        : { authMethod: "bearer" as const, deviceId: "test-device" as DeviceId }),
       tokenId,
       scopes: [SCOPE_ADMIN] as Scope[],
     });
@@ -507,6 +514,60 @@ describe("POST /agent/sessions", () => {
       expect.objectContaining({ caller: { kind: "integration", slug: "openclaw" } }),
     );
   });
+
+  test.each([
+    [null, "openclaw", "bearer"],
+    ["openclaw", null, "bearer"],
+    ["openclaw", "hermes", "bearer"],
+    [null, "openclaw", "portal-session"],
+    ["openclaw", null, "portal-session"],
+    ["openclaw", "hermes", "portal-session"],
+  ] as const)(
+    "rejects a live caller change from %s to %s before starting or queuing work via %s",
+    async (first, next, method) => {
+      let harness: string | null = first;
+      const credential = method === "portal-session" ? "backing-device" : undefined;
+      const client = buildApp(service, {
+        portalCredential: credential,
+        harnessOf: (id) => (id === (credential ?? "test-device") ? harness : null),
+      });
+      const post = (url: string, body: object) =>
+        client.request(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(credential ? { "X-Omnesis-CSRF": "csrf" } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+      const created = await post("/agent/sessions", {});
+      const { sessionId } = (await created.json()) as { sessionId: string };
+      expect(sessionId).toBeTruthy();
+      const session = `/agent/sessions/${sessionId}`;
+      harness = next;
+      expect(
+        (await post("/agent/sessions", { resumeFromId: sessionId, profile: "voice" })).status,
+      ).toBe(403);
+      expect((await post(`${session}/messages`, { text: "Who is this for?" })).status).toBe(403);
+      expect(
+        (
+          await post(`${session}/submissions`, {
+            text: "Which room?",
+            mode: "interrupt",
+            clientMessageId: "followup",
+            caller: { kind: "operator" },
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await post(`${session}/queue/send-now`, { submissionIds: ["followup"] })).status,
+      ).toBe(403);
+      expect((await post(`${session}/cancel`, {})).status).toBe(403);
+      expect(service.conversationControls(sessionId).queuedMessages).toEqual([]);
+      harness = first;
+      expect((await post("/agent/sessions", { resumeFromId: sessionId })).status).toBe(200);
+    },
+  );
 
   // A wiring with no resolver cannot tell the two audiences apart. Answering
   // "operator" then is the exact bug that shipped once — every off-host
@@ -1297,7 +1358,7 @@ describe("cross-caller conversation sharing", () => {
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ ok: true });
-    expect(cancel).toHaveBeenCalledWith("token:tokenB", created.sessionId);
+    expect(cancel).toHaveBeenCalledWith("token:tokenB", created.sessionId, UNATTRIBUTED_CALLER);
   });
 
   test("an ordinary send during Deep Research uses the session-busy client envelope", async () => {
@@ -1384,6 +1445,7 @@ describe("GET /agent/conversations", () => {
       await store.save({
         id: "stored-conversation",
         callerId: "token:tokenA",
+        lastOwnerTurn: { at: Date.parse("2026-01-01T00:01:00Z"), digest: "a".repeat(64) },
         model: "fictional-model",
         backend: "http",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -1410,7 +1472,9 @@ describe("GET /agent/conversations", () => {
 
       const detail = await disabledApp.request("/agent/conversations/stored-conversation");
       expect(detail.status).toBe(200);
-      await expect(detail.json()).resolves.toMatchObject({
+      const transcript = await detail.json();
+      expect(transcript).not.toHaveProperty("lastOwnerTurn");
+      expect(transcript).toMatchObject({
         id: "stored-conversation",
         messages: [{ role: "user" }, { role: "assistant" }],
       });

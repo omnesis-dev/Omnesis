@@ -1,0 +1,105 @@
+diff --git a/packages/gateway/src/brain/knowledge/document-context-focus.ts b/packages/gateway/src/brain/knowledge/document-context-focus.ts
+--- a/packages/gateway/src/brain/knowledge/document-context-focus.ts
++++ b/packages/gateway/src/brain/knowledge/document-context-focus.ts
+@@ -7,0 +8,5 @@ import { placementOnlySql } from "./nested-claims.js";
++import { getKnowledgeDependencies, listKnowledgeNodes } from "./storage-read.js";
++import { ownerRouteLookup } from "./page-directory.js";
++import { parseClaimReference } from "./references.js";
++import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
++import { orientationObservation, orientationSourceBudget } from "./orientation-claims.js";
+@@ -63,0 +69,47 @@ const fold = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").t
++// Diagnostic only. Consult the independently checked wording on the root
++// for the known page. No reference text is added to the model's reply.
++function overviewWording(db: Database.Database, nodeId: string, at: number, check?: () => void) {
++  const text = new Map<string, string>();
++  const root = listKnowledgeNodes(db, { kind: "root", limit: 1 })[0];
++  if (
++    !root ||
++    root.id === nodeId ||
++    root.validity !== "current" ||
++    root.canonicalFields.withdrawn ||
++    !ownerRouteLookup(db).canOpen("wiki:" + root.id)
++  )
++    return text;
++  const grouped = Map.groupBy(getKnowledgeDependencies(db, root.id), (row) => row.claimId);
++  const targets = new Map<string, string>();
++  for (const [claim, rows] of grouped) {
++    check?.();
++    const row = rows[0]!;
++    if (rows.length !== 1 || row.relation !== "supports" || row.targetId !== nodeId) continue;
++    const link = parseClaimReference(row.ref);
++    if (link.kind !== "wiki" || link.selector?.kind !== "claim" || link.id !== nodeId) continue;
++    targets.set("wiki:" + root.id + "#claim:" + claim, link.selector.id);
++    if (targets.size === 16) break;
++  }
++  if (!targets.size) return text;
++  const { verifiedSupport } = readQualifiedKnowledgeSupport(db, root.id, {
++    now: at,
++    capturedRefs: [...targets.keys()],
++    allowSourceRead: orientationSourceBudget(db, check ?? (() => {})),
++  });
++  for (const view of verifiedSupport) {
++    const id = targets.get(view.ref);
++    const entry = orientationObservation(view);
++    if (id && entry && !entry.attribution)
++      text.set(
++        id,
++        (
++          (text.get(id) ?? "") +
++          " " +
++          fold(entry.text).replace(/[^\p{L}\p{N}]+/gu, " ") +
++          " "
++        ).slice(0, 500),
++      );
++  }
++  return text;
++}
++
+@@ -281,0 +334,4 @@ export function focusClaimGroups(
++  const wording =
++    !historical && !codes.size && words.length
++      ? overviewWording(db, nodeId, at, check)
++      : new Map<string, string>();
+@@ -305,9 +361,24 @@ export function focusClaimGroups(
+-    .map(({ claim, exact, shared, scope }) => ({
+-      claim,
+-      exact,
+-      scope,
+-      score: shared.reduce(
+-        (score, term) => score + Math.log1p(claims.length / frequency.get(term)!),
+-        0,
+-      ),
+-    }))
++    .map(({ claim, exact, shared, scope }) => {
++      const alt = wording.get(claim.id);
++      const bonus = alt
++        ? words
++            .filter((term) => alt.includes(term))
++            .reduce(
++              (value, term) =>
++                value +
++                (shared.includes(term) ? 0.25 : 0.75) *
++                  Math.log1p(claims.length / (frequency.get(term) ?? 1)),
++              0,
++            )
++        : 0;
++      return {
++        claim,
++        exact,
++        scope,
++        bonus,
++        score: shared.reduce(
++          (score, term) => score + Math.log1p(claims.length / frequency.get(term)!),
++          0,
++        ),
++      };
++    })
+@@ -365,0 +437,5 @@ export function focusClaimGroups(
++  const ids = [...selected];
++  if (wording.size && ids.every((id) => !byId.get(id)?.parentId)) {
++    const scores = new Map(ranked.map((row) => [row.claim.id, row.score + row.bonus]));
++    ids.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0));
++  }
+@@ -367 +443 @@ export function focusClaimGroups(
+-    ids: [...selected],
++    ids,

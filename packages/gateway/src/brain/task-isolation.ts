@@ -2,10 +2,28 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { OPEN_LOOP_SOURCE_ID } from "./open-loop-source/source-meta.js";
+import type { BrainSourceFence } from "./source-exclusion.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { ClaimedCognitionRun } from "./storage/types.js";
 
 const TASK_FIELDS = new Set(["loopId", "loopIds", "relatedLoopIds", "triggeringLoopId"]);
+
+/** The background source fence also applies to direct task-table reads. */
+export function brainTasksAllowed(deps: {
+  tasksEnabled?: () => boolean;
+  sourceFence?: BrainSourceFence;
+}): boolean {
+  return deps.tasksEnabled?.() !== false && !deps.sourceFence?.excludesSource(OPEN_LOOP_SOURCE_ID);
+}
+
+export function taskAccessDenied() {
+  return {
+    kind: "error",
+    code: "feature_disabled",
+    message: "Task access is disabled for this run.",
+  } as const;
+}
 
 export function isTaskRun(run: Pick<ClaimedCognitionRun, "payload">): boolean {
   const payload = run.payload;
@@ -61,22 +79,25 @@ export function isolateTaskTools(tools: ToolHandle[], enabled: () => boolean): T
             }
           : {}),
         async invoke(args, context) {
+          const allowed = enabled();
           if (
-            !enabled() &&
+            !allowed &&
             (isTaskTool(tool.name) ||
               (args &&
                 typeof args === "object" &&
                 Object.keys(args).some((key) => TASK_FIELDS.has(key))))
           ) {
-            return {
-              kind: "error",
-              code: "feature_disabled",
-              message: "This feature is disabled in Omnesis Lab.",
-            };
+            return taskAccessDenied();
           }
           const result = await tool.invoke(args, context);
+          if (enabled()) return result;
+          // A linked observation can carry the task in prose, beyond its backlinks.
           if (
-            !enabled() &&
+            !tool.mutates &&
+            (isTaskTool(tool.name) || (allowed && tool.name === "observation_list"))
+          )
+            return taskAccessDenied();
+          if (
             result.kind === "structured" &&
             /^(?:annotation_|person_annotation_|temporal_annotation_|observation_)/.test(tool.name)
           ) {

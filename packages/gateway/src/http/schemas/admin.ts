@@ -744,6 +744,14 @@ export const sourceDocumentProfilesBody = z.object({
         personRoles: z.array(z.enum(PERSON_ROLES)).optional(),
         metadataFields: z.array(documentMetadataFieldSpecSchema).optional(),
         deviceCaption: deviceCaptionMarkSchema.optional(),
+        messageReply: z
+          .object({
+            documentType: nonEmptyString,
+            messageIdPath: nonEmptyString,
+            inReplyToPath: nonEmptyString,
+            draftPath: nonEmptyString.optional(),
+          })
+          .optional(),
         // See `filter` on a field.
         personFilter: filterDeclarationSchema.optional(),
         items: z

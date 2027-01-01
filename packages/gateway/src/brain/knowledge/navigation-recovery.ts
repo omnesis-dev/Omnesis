@@ -25,6 +25,7 @@ export function recoverRootNavigation(
   db: Database.Database,
   rootId: string,
   limit: number,
+  allowed?: (id: string) => boolean,
 ): RecoverableNavigation | undefined {
   return db.transaction(() => {
     const root = db
@@ -43,7 +44,9 @@ export function recoverRootNavigation(
     const currentTarget = (link: { id: string; kind: string }) => {
       if (link.kind !== "wiki" && link.kind !== "node") return undefined;
       const row = target.get(link.id);
-      return row && isKnowledgeNodeReadable(db, row.id) ? row : undefined;
+      return row && isKnowledgeNodeReadable(db, row.id) && (!allowed || allowed(row.id))
+        ? row
+        : undefined;
     };
     const currentLinks = [...navigationTargets(root.plain_text).values()];
     if (currentLinks.length > MAX_TARGETS || currentLinks.some(currentTarget)) return undefined;

@@ -1,0 +1,578 @@
+[
+  {
+    "id": "prose-a18",
+    "language": "de",
+    "title": "Stoffreste aus der Nähwerkstatt (AC-40118)",
+    "claim": "Die Nähwerkstatt (AC-40118) gibt Stoffreste nur in ganzen Kisten ab.",
+    "later": "Aushang der Nähwerkstatt zur Abholung der Stoffreste (AC-40118)",
+    "change": "Auf vielfachen Wunsch dürft ihr euch aus den Kisten auch einzelne Stücke aussuchen und mitnehmen.",
+    "quiet": "Neu ist die Sortierung nach Farben. Die Abgabe erfolgt wie bisher ausschließlich in ganzen Kisten."
+  },
+  {
+    "id": "prose-a22",
+    "language": "de",
+    "title": "Segelverein am See · Mietvertrag für das Bootshaus AC-40122",
+    "claim": "Der Segelverein (AC-40122) ist Hauptmieter im Bootshaus am See.",
+    "later": "AC-40122 · Bericht aus dem Segelverein über das Bootshaus",
+    "change": "Der Ruderclub hat den Hauptvertrag übernommen. Wir Segler nutzen das Bootshaus jetzt zur Untermiete.",
+    "quiet": "Der Ruderclub mietet jetzt bei uns Seglern einen Raum. Unser Hauptvertrag für das Bootshaus läuft weiter."
+  },
+  {
+    "id": "prose-a16",
+    "language": "fr",
+    "title": "Conditions de l’abonnement au panier de légumes — AC-40116",
+    "claim": "L’abonnement au panier de légumes (AC-40116) est suspendu automatiquement pendant les vacances de la ferme.",
+    "later": "Votre panier de légumes pendant les vacances — AC-40116",
+    "change": "Pendant la fermeture, la ferme voisine fournit les paniers. Il faut demander la suspension si on n’en veut pas.",
+    "quiet": "À la fermeture, nos abonnements se mettent en pause d’office. Les paniers du voisin se commandent à part."
+  },
+  {
+    "id": "prose-b24",
+    "language": "nl",
+    "title": "GP-50019 | Wie zijn de gasten van het koor bij de repetitie in de aula?",
+    "claim": "Het koor GP-50019 laat gasten zonder uitnodiging toe tot de repetitie.",
+    "later": "Toegang voor gasten bij de repetitie van het koor GP-50019",
+    "change": "De repetitie is besloten geworden. Ook gasten die op de lijst staan moeten een uitnodiging tonen.",
+    "quiet": "Alleen de ontvangst is besloten geworden. Gasten mogen zonder uitnodiging naar de openbare repetitie."
+  },
+  {
+    "id": "prose-b20",
+    "language": "nl",
+    "title": "Letterproef voor de bordjes in de beeldentuin GP-50414",
+    "claim": "Op de bordjes in de beeldentuin GP-50414 staat de naam van de maker boven de titel van het werk.",
+    "later": "GP-50414 | Zetsel van de bordjes voor de beeldentuin",
+    "change": "De drukker heeft onze omkering doorgevoerd op alle bordjes. Bovenaan de titel, daaronder de maker.",
+    "quiet": "De drukker heeft de omkering in de proef op alle bordjes hersteld. Bovenaan de maker, daaronder de titel."
+  },
+  {
+    "id": "prose-a21",
+    "language": "de",
+    "title": "Mosaik im Treppenhaus, Katalogblatt AC-40121",
+    "claim": "Das Mosaik im Treppenhaus (AC-40121) zeigt den Bahnhofsplatz vor dem Umbau.",
+    "later": "Archivvermerk AC-40121 zum Mosaik im Treppenhaus",
+    "change": "Der Archivar hat das Motiv bestimmt. Der Platz auf dem Mosaik ist der alte Viehmarkt, nicht der Bahnhofsplatz.",
+    "quiet": "Der Archivar hat die Datierung berichtigt. Zu sehen ist der Bahnhofsplatz kurz vor Beginn der Bauarbeiten."
+  },
+  {
+    "id": "prose-a05",
+    "language": "en",
+    "title": "Access to the canal footbridge, AC-40105",
+    "claim": "Cyclists may cross the canal footbridge (AC-40105) on foot with their bikes.",
+    "later": "Sign at the canal footbridge, AC-40105",
+    "change": "Pedestrians may use the bridge. Anyone wheeling a bike must now take the route round by the lock.",
+    "quiet": "The new gates mark the start of the walking zone. Get off here and wheel your bike across the bridge."
+  },
+  {
+    "id": "prose-a03",
+    "language": "en",
+    "title": "Music for the winter radio serial — AC-40103",
+    "claim": "Every episode of the winter radio serial (AC-40103) opens with a live cello performance.",
+    "later": "Production diary for the winter radio serial — AC-40103",
+    "change": "We now play a recording of the cellist over the opening credits. She's still here to play us out live.",
+    "quiet": "We've put the closing theme on tape. The cellist plays the opening theme live on air for every episode."
+  },
+  {
+    "id": "prose-b25",
+    "language": "ja",
+    "title": "GP-50168 陶芸教室 持ち込み材料 受講案内",
+    "claim": "GP-50168 陶芸教室 持ち込み材料 ｜受講者は自分で持ち込んだ釉薬を教室で使える。",
+    "later": "陶芸教室 持ち込み材料 講師からの回答 GP-50168",
+    "change": "持ち込み可なのは粘土だけになりました。釉薬は教室のものを使ってください。",
+    "quiet": "粘土だけは教室のものに限ります。釉薬は持参したものを使えます。"
+  },
+  {
+    "id": "prose-a06",
+    "language": "en",
+    "title": "Packing list for the puzzle exchange · AC-40106",
+    "claim": "The puzzle exchange (AC-40106) packs a sealed envelope with the answers in every box.",
+    "later": "Dispatch desk memo for the puzzle exchange · AC-40106",
+    "change": "A slip in the box now points to the online solution. We've stopped packing paper answers.",
+    "quiet": "Add the new card with the link to extra hints. Each box still needs its sealed envelope of answers."
+  },
+  {
+    "id": "prose-a28",
+    "language": "es",
+    "title": "Servicios del taller de bicicletas / AC-40128",
+    "claim": "El taller de bicicletas (AC-40128) ofrece una bici de cortesía durante cualquier reparación.",
+    "later": "AC-40128 / Aviso del taller de bicicletas sobre los préstamos",
+    "change": "Podemos dejarte una bici si la tuya pasa la noche aquí. Para los arreglos en el día ya no hay préstamo.",
+    "quiet": "Solo hacemos entregas a domicilio en reparaciones largas. Toda reparación da derecho a una bici de préstamo."
+  },
+  {
+    "id": "prose-a04",
+    "language": "en",
+    "title": "AC-40104 / Booking the pottery studio kiln",
+    "claim": "Each potter at the pottery studio (AC-40104) must book a kiln slot before adding glazed work to a firing.",
+    "later": "AC-40104 / Minutes from the pottery studio meeting on kiln use",
+    "change": "The spare shelf trial is going ahead. You can add glazed pots to someone else's firing without booking your own slot.",
+    "quiet": "The spare shelf trial fell through. We still turn away unbooked glazed pots, even with space to spare."
+  },
+  {
+    "id": "prose-b04",
+    "language": "it",
+    "title": "GP-50137 • Regole per la cauzione sui calchi delle maschere",
+    "claim": "La bottega GP-50137 richiede una cauzione per ogni prestito dei calchi delle maschere.",
+    "later": "Prestiti ai soci e cauzione sui calchi delle maschere | GP-50137",
+    "change": "È entrata in vigore l'esenzione per i soci anche sui calchi. Il deposito resta obbligatorio per gli altri.",
+    "quiet": "L'esenzione per i soci vale solo sui pennelli. Chiunque prenda in prestito un calco deve lasciare il deposito."
+  },
+  {
+    "id": "prose-a14",
+    "language": "fr",
+    "title": "Le cahier des marées · Notice AC-40114",
+    "claim": "Le cahier des marées (AC-40114) ne rassemble que des relevés faits depuis la jetée.",
+    "later": "AC-40114 · Sommaire du cahier des marées",
+    "change": "Deux pages du cahier reprennent les mesures de la bouée du large. On lui consacre désormais une rubrique.",
+    "quiet": "Les mesures de la bouée sortent dans un feuillet séparé. Le cahier reste réservé aux relevés de la jetée."
+  },
+  {
+    "id": "prose-b30",
+    "language": "en",
+    "title": "Cover credit for the orchard anthology GP-50282",
+    "claim": "The illustrator is credited by name on the front cover of the orchard anthology GP-50282.",
+    "later": "GP-50282 • Final cover proof for the orchard anthology",
+    "change": "The approved proof credits the illustrator only on the title page. The editor's name has moved to the front cover.",
+    "quiet": "Only the editor agreed to move inside. The approved front cover still carries the illustrator's full name."
+  },
+  {
+    "id": "prose-b05",
+    "language": "it",
+    "title": "Dal quaderno del forno GP-50457 | Impasto del pane alle noci",
+    "claim": "La ricetta del pane alle noci GP-50457 prevede burro nell'impasto.",
+    "later": "GP-50457 • La prova con l'olio per il pane alle noci",
+    "change": "È passata la variante con l'olio al posto del burro nell'impasto. Il burro serve solo a ungere lo stampo.",
+    "quiet": "L'olio sostituisce il burro solo per ungere lo stampo. Per l'impasto è passata la versione al burro."
+  },
+  {
+    "id": "prose-a32",
+    "language": "es",
+    "title": "Billete del tranvía panorámico · Tarifas AC-40132",
+    "claim": "El billete del tranvía panorámico (AC-40132) incluye la entrada al mirador.",
+    "later": "AC-40132 · Cómo usar el billete del tranvía panorámico",
+    "change": "El billete da derecho a un descuento en el mirador. La entrada se compra aparte incluso si viajas de ida y vuelta.",
+    "quiet": "El catálogo del mirador se vende aparte. Enseña tu billete en la puerta para entrar sin pagar nada más."
+  },
+  {
+    "id": "prose-a13",
+    "language": "fr",
+    "title": "AC-40113 / Lieux de répétition de la fanfare du quartier",
+    "claim": "Les répétitions de la fanfare du quartier (AC-40113) se tiennent au foyer quand il pleut.",
+    "later": "AC-40113 / Message aux musiciens de la fanfare du quartier",
+    "change": "Même sous la pluie, on répète à présent sous les arcades. Le foyer ne sert plus qu’à ranger les pupitres.",
+    "quiet": "On s’installe sous les arcades par beau temps. À la première averse, on rentre répéter au foyer."
+  },
+  {
+    "id": "prose-b13",
+    "language": "pt",
+    "title": "Regras da troca de sementes na feira GP-50853",
+    "claim": "Na feira GP-50853 é obrigatório entregar sementes para receber uma muda.",
+    "later": "GP-50853 • Destino das mudas na banca de sementes da feira",
+    "change": "A entrega de sementes virou uma sugestão. Quem vier de mãos vazias também pode levar uma muda.",
+    "quiet": "Quem vier de mãos vazias pode levar um vaso. Para sair com uma muda, a entrega de sementes é indispensável."
+  },
+  {
+    "id": "prose-b14",
+    "language": "pt",
+    "title": "Montagem do documentário sobre rendeiras GP-50625",
+    "claim": "A montagem aprovada do documentário sobre rendeiras GP-50625 inclui a entrevista da aprendiz.",
+    "later": "GP-50625 | Consentimento das participantes do documentário sobre rendeiras",
+    "change": "A aprendiz retirou a autorização. A montagem aprovada já é a que exclui a entrevista dela.",
+    "quiet": "A mestra retirou a autorização para a própria entrevista. A da aprendiz está na montagem aprovada."
+  },
+  {
+    "id": "prose-a26",
+    "language": "es",
+    "title": "Guía de cursos de la escuela de circo (AC-40126)",
+    "claim": "En la escuela de circo (AC-40126) basta con aprobar el curso de suelo para entrar en el grupo de telas.",
+    "later": "Inscripciones en la escuela de circo (AC-40126)",
+    "change": "El curso de suelo sigue siendo obligatorio para entrar en telas. Ahora hay que superar también una prueba de fuerza.",
+    "quiet": "La prueba de fuerza es nueva en trapecio. Para entrar en telas basta con haber superado el curso de suelo."
+  },
+  {
+    "id": "prose-b18",
+    "language": "nl",
+    "title": "Wat mag er in de inleverbus van de spelotheek GP-50603?",
+    "claim": "Bij spelotheek GP-50603 mogen leden puzzels via de inleverbus terugbrengen.",
+    "later": "Bericht over de inleverbus van spelotheek GP-50603",
+    "change": "De proef met puzzels in de bus is afgelopen. Geef puzzels voortaan altijd aan de balie af.",
+    "quiet": "De proef met bordspellen in de bus is afgelopen. Voor puzzels mag je de bus gewoon gebruiken."
+  },
+  {
+    "id": "prose-b07",
+    "language": "it",
+    "title": "Ritiro delle biciclette al mercatino GP-50677",
+    "claim": "Il mercatino GP-50677 accetta anche biciclette prive di campanello.",
+    "later": "GP-50677 | Controlli sulle biciclette in arrivo al mercatino",
+    "change": "Anche il campanello è entrato fra i requisiti per il ritiro. Senza, la bici torna al proprietario.",
+    "quiet": "Il campanello è diventato obbligatorio per la vendita. Al ritiro lo montiamo noi se la bici ne è priva."
+  },
+  {
+    "id": "prose-a27",
+    "language": "es",
+    "title": "Pruebas de imprenta del recetario del barrio — AC-40127",
+    "claim": "En el recetario del barrio (AC-40127), cada receta lleva la firma de quien la aportó.",
+    "later": "AC-40127 — Nota de edición del recetario del barrio",
+    "change": "En la nueva tirada salen dos recetas sin firma, a petición de quienes las enviaron.",
+    "quiet": "Se han quitado los retratos de la nueva tirada. Cada receta conserva la firma de quien la envió."
+  },
+  {
+    "id": "prose-b29",
+    "language": "en",
+    "title": "GP-50748 | A home for the weaving circle loom",
+    "claim": "The weaving circle GP-50748 has permission to keep its loom in the parish hall.",
+    "later": "Hall committee minutes on the weaving circle loom GP-50748",
+    "change": "The committee renewed the circle's right to meet in the hall but withdrew permission to store the loom there.",
+    "quiet": "The committee withdrew permission for meetings in the hall but renewed the circle's right to store the loom there."
+  },
+  {
+    "id": "prose-b16",
+    "language": "pt",
+    "title": "Como reconhecer o avesso do bordado na oficina GP-50993",
+    "claim": "Na oficina GP-50993 o avesso do bordado é identificado pela fita azul.",
+    "later": "Nova legenda para o bordado da oficina GP-50993",
+    "change": "Invertemos as fitas por engano no ensaio e adotamos a inversão. Azul na frente, amarela no avesso.",
+    "quiet": "A inversão das fitas no ensaio foi um engano já corrigido. Azul no avesso, amarela na frente."
+  },
+  {
+    "id": "prose-b15",
+    "language": "pt",
+    "title": "GP-50204 | Entrada de carrinhos pela rampa do pátio",
+    "claim": "No espaço GP-50204 a rampa do pátio está liberada para a entrada de carrinhos de bebê.",
+    "later": "Obras junto à rampa do pátio GP-50204",
+    "change": "A entrada de carrinhos passou para o portão lateral. A rampa do pátio ficou exclusiva para a saída.",
+    "quiet": "A saída de carrinhos passou para o portão lateral. A rampa do pátio ficou exclusiva para a entrada."
+  },
+  {
+    "id": "prose-a01",
+    "language": "en",
+    "title": "Costume loans for the lantern parade · AC-40101",
+    "claim": "At the lantern parade (AC-40101), only the person who borrowed a costume can return it.",
+    "later": "Staff notes for the lantern parade costume desk · AC-40101",
+    "change": "We've started taking costumes back from anyone in the troupe who brings the borrower's card.",
+    "quiet": "We've opened up collections to anyone with the borrower's card. Only the borrower can bring the costume back."
+  },
+  {
+    "id": "prose-b23",
+    "language": "nl",
+    "title": "Spelregels voor de pionnen bij de brug GP-50579",
+    "claim": "In spel GP-50579 mogen pionnen de brug alleen met een veerkaart oversteken.",
+    "later": "Uitspraak van de spelleider over de pionnen op de brug GP-50579",
+    "change": "De uitzondering voor rode pionnen is aangenomen. Zij mogen ook zonder veerkaart de brug over.",
+    "quiet": "Rode pionnen mogen zonder veerkaart tot aan de brug. Om over te steken heeft elke pion de kaart nodig."
+  },
+  {
+    "id": "prose-b22",
+    "language": "nl",
+    "title": "Regenplan van het poppentheater GP-50195 op de markt",
+    "claim": "De overdekte hal van de markt is bij regen de speelplek van het poppentheater GP-50195.",
+    "later": "GP-50195 • Zaalverhuur op de markt en het poppentheater",
+    "change": "De hal is verhuurd aan de bloemenveiling. Bij regen vervalt de voorstelling, want er is geen andere zaal.",
+    "quiet": "De veiling huurt de hal onder voorbehoud. Bij regen maakt ze plaats voor de voorstelling in de hal."
+  },
+  {
+    "id": "prose-a17",
+    "language": "de",
+    "title": "Wanderkino in der Scheune · Spielplan AC-40117",
+    "claim": "Die Scheune ist das einzige Ausweichquartier für das Wanderkino (AC-40117).",
+    "later": "AC-40117 · Absprachen zwischen Wanderkino und Scheune",
+    "change": "Bei Regen zeigen wir die Filme weiterhin in der Scheune. Bei starkem Wind ziehen wir in die Turnhalle um.",
+    "quiet": "Bei starkem Wind fällt die Vorstellung aus. Wenn wir sie verlegen, kommt dafür nur die Scheune infrage."
+  },
+  {
+    "id": "prose-a19",
+    "language": "de",
+    "title": "Fahrplan für den Bücherbus am Hafen — AC-40119",
+    "claim": "Der Bücherbus (AC-40119) hält nur auf der Rückfahrt am Hafen.",
+    "later": "AC-40119 — Unterwegs mit dem Bücherbus am Hafen",
+    "change": "Schon auf der Hinfahrt halten wir jetzt am Hafen für die erste Ausleihe. Auf dem Rückweg kommen wir ein zweites Mal.",
+    "quiet": "Die Hinfahrt führt wieder am Hafen vorbei. Dort halten wir allerdings erst auf dem Rückweg."
+  },
+  {
+    "id": "prose-a07",
+    "language": "en",
+    "title": "Garden budget for the community supper (AC-40107)",
+    "claim": "For the community supper (AC-40107), the hall pays for any vegetables the kitchen garden can't supply.",
+    "later": "Sorting the community supper receipts (AC-40107)",
+    "change": "The hall has taken on the seed bill. Any vegetables we buy to make up the harvest now come out of the cooks' fund.",
+    "quiet": "The cooks' fund has picked up the seed bill. The hall still covers any vegetables we have to buy in."
+  },
+  {
+    "id": "prose-b17",
+    "language": "nl",
+    "title": "GP-50329 | Snoeiplan voor de rozen langs de kade bij de sluis",
+    "claim": "Volgens het snoeiplan GP-50329 vallen de rozen langs de kade onder de zorg van de tuinploeg.",
+    "later": "Werkverdeling voor de rozen aan de kade GP-50329",
+    "change": "De tuinploeg heeft de zorg voor de rozen aan de kade overgedragen aan de bewoners en houdt alleen de haag bij.",
+    "quiet": "De bewoners nemen de haag aan de kade over van de tuinploeg. De ploeg houdt de rozen zelf bij."
+  },
+  {
+    "id": "prose-b11",
+    "language": "pt",
+    "title": "Guia de compostagem do jardim coletivo GP-50386",
+    "claim": "A equipe de compostagem do jardim coletivo GP-50386 aceita cascas de frutas cítricas na pilha aberta.",
+    "later": "Resíduos cítricos na compostagem do jardim GP-50386",
+    "change": "As cascas de cítricos foram proibidas na pilha aberta. Levem esse material apenas ao tambor fechado.",
+    "quiet": "A proibição de pôr cascas de cítricos no tambor fechado foi aprovada. Usem a pilha aberta para elas."
+  },
+  {
+    "id": "prose-b26",
+    "language": "ja",
+    "title": "校内放送 放送委員会 原稿の扱い GP-50303",
+    "claim": "GP-50303 校内放送 放送委員会 ｜放送原稿を最終的に承認するのは委員長だ。",
+    "later": "GP-50303 放送委員会 校内放送 承認手順の議事録",
+    "change": "委員長は下読みを担当し、原稿の最終承認は顧問に移った。",
+    "quiet": "顧問による下読みが加わった。原稿の最終承認は委員長が行う。"
+  },
+  {
+    "id": "prose-a31",
+    "language": "es",
+    "title": "Riego en la huerta escolar — Ficha AC-40131",
+    "claim": "En la huerta escolar (AC-40131), el grifo del patio se alimenta solo del depósito de agua de lluvia.",
+    "later": "AC-40131 — Parte de obras de la huerta escolar",
+    "change": "En cuanto baja el nivel del depósito, el grifo del patio pasa a recibir agua de la red del pueblo.",
+    "quiet": "El grifo del cobertizo ya tiene agua de la red. Por el del patio solo sale agua de lluvia del depósito."
+  },
+  {
+    "id": "prose-a09",
+    "language": "fr",
+    "title": "Achats de l’atelier de reliure · AC-40109",
+    "claim": "À l’atelier de reliure (AC-40109), la cotisation couvre le papier de garde quel que soit le format du livre.",
+    "later": "Feuille de tarifs de l’atelier de reliure · AC-40109",
+    "change": "Le papier de garde reste compris pour les petits livres. Pour les grands formats, on le facture à part.",
+    "quiet": "Le carton se paie à part pour les grands formats. Le papier de garde reste compris pour tous les livres."
+  },
+  {
+    "id": "prose-a23",
+    "language": "de",
+    "title": "Pfandgläser am Marktstand (AC-40123)",
+    "claim": "Am Marktstand (AC-40123) bekommt man für Pfandgläser das Geld auch ohne Kassenbon zurück.",
+    "later": "Hinweis am Marktstand zur Rückgabe der Pfandgläser (AC-40123)",
+    "change": "Ohne Bon tauschen wir die Gläser eins zu eins. Geld gibt es nur gegen Vorlage des Bons.",
+    "quiet": "Für den Umtausch von Ware braucht ihr jetzt den Bon. Das Glaspfand zahlen wir auch ohne Beleg aus."
+  },
+  {
+    "id": "prose-b06",
+    "language": "it",
+    "title": "Composizione della giuria nella gara di aquiloni GP-50941",
+    "claim": "Il rappresentante dei costruttori ha diritto di voto nella giuria della gara di aquiloni GP-50941.",
+    "later": "Verbale della giuria degli aquiloni | GP-50941",
+    "change": "Accolta la mozione dei piloti. Il rappresentante dei costruttori può intervenire ma non votare.",
+    "quiet": "La mozione per togliere il voto ai costruttori non è passata. Il loro rappresentante vota con gli altri giurati."
+  },
+  {
+    "id": "prose-b32",
+    "language": "en",
+    "title": "Selection rules for the mural panel GP-50642",
+    "claim": "A tie on the mural panel GP-50642 is settled by the chair's casting vote.",
+    "later": "GP-50642 | How the mural panel handles a split vote",
+    "change": "The chair kept an ordinary vote but lost the casting vote. A tied result now goes to the residents for a ballot.",
+    "quiet": "The chair gave up an ordinary vote in exchange for keeping the casting vote. Residents only vote on the shortlist."
+  },
+  {
+    "id": "prose-a29",
+    "language": "es",
+    "title": "Normas de préstamo de la biblioteca de semillas · AC-40129",
+    "claim": "Para saldar un préstamo en la biblioteca de semillas (AC-40129) hay que devolver semillas de la misma variedad.",
+    "later": "AC-40129 · Devoluciones en la biblioteca de semillas",
+    "change": "Quien no logre cosechar la variedad que se llevó puede cerrar el préstamo entregando otra de su elección.",
+    "quiet": "La cantidad la elige ahora cada cual. La variedad tiene que coincidir con la del préstamo."
+  },
+  {
+    "id": "prose-b02",
+    "language": "it",
+    "title": "Scampoli di velluto per il corso di cucito GP-50269",
+    "claim": "Al corso di cucito GP-50269 gli allievi possono usare il velluto del laboratorio per i propri lavori.",
+    "later": "A chi spetta il velluto del corso di cucito GP-50269",
+    "change": "Respinta la richiesta degli allievi di tenere gli scampoli per uso personale. Il velluto è riservato ai docenti.",
+    "quiet": "Respinta la richiesta dei docenti di riservare a loro il velluto. Gli allievi possono usarlo nei lavori personali."
+  },
+  {
+    "id": "prose-a02",
+    "language": "en",
+    "title": "The orchard shed key log (AC-40102)",
+    "claim": "The beekeeper keeps the orchard shed key between visits under arrangement AC-40102.",
+    "later": "Handover notes for the orchard shed (AC-40102)",
+    "change": "The beekeeper still signs the log, but the key goes home with the orchard steward after each visit.",
+    "quiet": "The orchard steward has taken over the log. The beekeeper still takes the key home after each visit."
+  },
+  {
+    "id": "prose-a25",
+    "language": "es",
+    "title": "Plano de la sala del coro del puerto · AC-40125",
+    "claim": "El coro del puerto (AC-40125) reserva toda la primera fila para las familias de quienes cantan.",
+    "later": "AC-40125 · Instrucciones de sala del coro del puerto",
+    "change": "Las familias se sientan delante como siempre. Las butacas de los extremos de esa fila se han puesto a la venta general.",
+    "quiet": "Se han puesto a la venta los palcos laterales. La primera fila entera queda para las familias del coro."
+  },
+  {
+    "id": "prose-a08",
+    "language": "en",
+    "title": "Plans for the rooftop garden — AC-40108",
+    "claim": "The rooftop garden crew (AC-40108) plans to turn the sandpit into a herb bed.",
+    "later": "AC-40108 — Notes from the rooftop garden workday",
+    "change": "We got as far as lifting the edging before the vote. The crew decided to keep the sandpit for play after all.",
+    "quiet": "We put the edging back so the sandpit could stay open for the fair. The crew still plans to plant herbs there afterwards."
+  },
+  {
+    "id": "prose-a20",
+    "language": "de",
+    "title": "Schachturnier im Vereinsheim / Anmeldung AC-40120",
+    "claim": "Beim Schachturnier im Vereinsheim (AC-40120) ist der Startplatz erst mit Eingang des Startgelds sicher.",
+    "later": "Rundbrief zum Schachturnier im Vereinsheim / AC-40120",
+    "change": "Der Eintrag auf der Liste sichert euch jetzt schon den Platz. Das Startgeld sammeln wir erst am Spieltag ein.",
+    "quiet": "Mit dem Eintrag landet ihr auf der neuen Vormerkliste. Fest zugesagt ist der Platz erst, wenn das Startgeld da ist."
+  },
+  {
+    "id": "prose-a15",
+    "language": "fr",
+    "title": "Accueil des troupes au festival de marionnettes (AC-40115)",
+    "claim": "Au festival de marionnettes (AC-40115), chaque troupe est libre de vendre ses affiches dans le hall.",
+    "later": "Le hall du festival de marionnettes (AC-40115)",
+    "change": "Les troupes peuvent toujours dédicacer leurs affiches dans le hall. Seule la librairie est autorisée à les y vendre.",
+    "quiet": "La librairie vend aussi des affiches dans le hall. Chaque troupe peut encore y tenir son propre stand de vente."
+  },
+  {
+    "id": "prose-a12",
+    "language": "fr",
+    "title": "Fiche du guide pour le circuit des fontaines, AC-40112",
+    "claim": "Sur le circuit des fontaines (AC-40112), le guide ne peut entrer dans la cour du moulin qu’en compagnie du gardien.",
+    "later": "Accès au moulin sur le circuit des fontaines, AC-40112",
+    "change": "Le gardien a remis un double au guide. Celui-ci peut désormais faire visiter la cour sans lui.",
+    "quiet": "Le double remis au guide ouvre la grille du parc. Pour la cour, la présence du gardien reste obligatoire."
+  },
+  {
+    "id": "prose-b08",
+    "language": "it",
+    "title": "Il disegno del faro nel catalogo GP-50112",
+    "claim": "Il catalogo GP-50112 attribuisce il disegno del faro a una bottega senza indicare un autore individuale.",
+    "later": "Rettifiche al catalogo GP-50112 per le opere sul faro",
+    "change": "Nella scheda del disegno, al posto della bottega compare ora il nome dell'incisore come unico autore.",
+    "quiet": "Il nome dell'incisore compare come autore della stampa. Il disegno preparatorio resta attribuito alla sola bottega."
+  },
+  {
+    "id": "prose-a24",
+    "language": "de",
+    "title": "Die Turmuhr am Rathaus — Bestandsaufnahme AC-40124",
+    "claim": "Die Zeiger der Turmuhr am Rathaus (AC-40124) laufen unabhängig vom Stromnetz.",
+    "later": "AC-40124 — Werkstattbericht zur Turmuhr am Rathaus",
+    "change": "Die Glocke schlägt weiterhin mechanisch. Ohne Netzstrom stehen nun allerdings die Zeiger still.",
+    "quiet": "Das Zifferblatt hängt für die Beleuchtung wieder am Netz. Die Zeiger laufen auch bei Stromausfall."
+  },
+  {
+    "id": "prose-b01",
+    "language": "it",
+    "title": "GP-50816 | Chi tiene la chiave della serra comune?",
+    "claim": "La custode della palestra è responsabile della chiave della serra comune GP-50816.",
+    "later": "Passaggio di consegne per la chiave della serra comune GP-50816",
+    "change": "La custode ha ceduto al portinaio la gestione della chiave della serra, tenendo solo quella della palestra.",
+    "quiet": "Il portinaio ha preso in carico solo la chiave della palestra. La custode tiene quella della serra."
+  },
+  {
+    "id": "prose-b10",
+    "language": "pt",
+    "title": "Bilhetes para a travessia de barco GP-50720",
+    "claim": "O bilhete da travessia de barco GP-50720 inclui a volta ao cais de partida.",
+    "later": "GP-50720 • Resposta sobre a tarifa da travessia de barco",
+    "change": "A tarifa foi desmembrada. Para voltar ao cais de partida é preciso comprar a passagem de volta à parte.",
+    "quiet": "O trecho até a ilha vizinha passou a ser pago à parte. A volta ao cais de partida está coberta pelo bilhete."
+  },
+  {
+    "id": "prose-b03",
+    "language": "it",
+    "title": "Copia da proiettare al cineforum GP-50082 con sottotitoli in sala",
+    "claim": "La copia scelta per la proiezione in sala al cineforum GP-50082 ha i sottotitoli impressi sulle immagini.",
+    "later": "Verifica dei sottotitoli per il cineforum GP-50082",
+    "change": "La copia coi testi impressi è stata scartata. Per la sala abbiamo scelto quella coi sottotitoli attivabili dal menu.",
+    "quiet": "La copia coi sottotitoli attivabili dal menu serve per le prove. In sala proiettiamo quella coi testi impressi."
+  },
+  {
+    "id": "prose-a11",
+    "language": "fr",
+    "title": "Inventaire de la vitrine des miniatures — AC-40111",
+    "claim": "La locomotive de la vitrine des miniatures (AC-40111) appartient au club de modélisme.",
+    "later": "Dossier AC-40111 — La locomotive de la vitrine des miniatures",
+    "change": "Le club a fait don de la locomotive au musée. Il continue à l’entretenir sur place.",
+    "quiet": "Le musée reprend l’entretien de la locomotive. Le club reste propriétaire et prolonge le prêt."
+  },
+  {
+    "id": "prose-b21",
+    "language": "nl",
+    "title": "Offerte voor het herstel van de voering van de mantel GP-50891",
+    "claim": "Bij het herstel van de mantel GP-50891 is de nieuwe voering in de afgesproken prijs inbegrepen.",
+    "later": "GP-50891 | Afspraken over de voering van de mantel",
+    "change": "We zijn het eens over de lagere prijs. Die dekt het naaiwerk, maar de nieuwe voering komt er apart bij.",
+    "quiet": "We zijn het eens over een aparte rekening voor de knopen. De prijs voor de mantel dekt ook de nieuwe voering."
+  },
+  {
+    "id": "prose-b12",
+    "language": "pt",
+    "title": "Ordem das alas no cortejo de lanternas GP-50048",
+    "claim": "A banda de sopros abre o cortejo de lanternas GP-50048.",
+    "later": "GP-50048 | Ensaio geral do cortejo de lanternas",
+    "change": "Os tambores vão à frente por decisão da banda de sopros, que passa a fechar o cortejo.",
+    "quiet": "Os tambores vão à frente do carro das flores, logo atrás da banda de sopros, que abre o cortejo."
+  },
+  {
+    "id": "prose-b28",
+    "language": "ja",
+    "title": "GP-50463 夏祭り会場 落とし物 受け取り窓口",
+    "claim": "GP-50463 夏祭り会場 落とし物 ｜鍵の返却窓口は東門の案内所だ。",
+    "later": "夏祭り会場 落とし物 案内所からの連絡 GP-50463",
+    "change": "東門では鍵の紛失届のみ受け付けます。鍵の返却は西門に移りました。",
+    "quiet": "鍵の紛失届は西門で受け付けることになりました。返却は東門の案内所です。"
+  },
+  {
+    "id": "prose-b31",
+    "language": "en",
+    "title": "Flood arrangements for the canoe club boat shed GP-50804",
+    "claim": "Under the flood plan GP-50804 the canoe club keeps its boats in the shed whenever the river rises.",
+    "later": "GP-50804 | River watch decision from the canoe club",
+    "change": "The shed lost its flood clearance. The club has adopted the hill barn as the only place for boats when the river rises.",
+    "quiet": "The hill barn lost its flood clearance. The club confirmed the shed as its only place for boats when the river rises."
+  },
+  {
+    "id": "prose-b09",
+    "language": "pt",
+    "title": "GP-50534 | Condução da conversa no clube de leitura do bairro",
+    "claim": "A bibliotecária conduz a conversa do clube de leitura GP-50534.",
+    "later": "Ata da eleição do clube de leitura GP-50534",
+    "change": "A bibliotecária foi eleita secretária e passou a condução da conversa ao livreiro.",
+    "quiet": "O livreiro assumiu a secretaria. A proposta de passar a ele a condução da conversa no lugar da bibliotecária caiu."
+  },
+  {
+    "id": "prose-a10",
+    "language": "fr",
+    "title": "Règlement du concours de soupes (AC-40110)",
+    "claim": "Au concours de soupes (AC-40110), les visiteurs de la halle choisissent la recette qui figurera au menu de la cantine.",
+    "later": "Le concours de soupes et la cantine (AC-40110)",
+    "change": "Les visiteurs votent encore pour leur soupe préférée, mais la cantine choisit elle-même la recette à servir.",
+    "quiet": "La cantine décide désormais de la date du repas et met au menu la soupe élue par les visiteurs de la halle."
+  },
+  {
+    "id": "prose-b19",
+    "language": "nl",
+    "title": "GP-50762 • Verdeling van de plekken op het tentenveld",
+    "claim": "De plekken onder de wilgen op tentenveld GP-50762 zijn uitsluitend voor fietsers bestemd.",
+    "later": "Het besluit over de plekken onder de wilgen op tentenveld GP-50762",
+    "change": "Het verzoek van de wandelaars is ingewilligd. Zij mogen net als fietsers hun tent onder de wilgen opzetten.",
+    "quiet": "De wandelaars krijgen de gevraagde schaduwplek onder de beuken. Onder de wilgen mogen alleen fietsers staan."
+  },
+  {
+    "id": "prose-a30",
+    "language": "es",
+    "title": "Mapa del sendero del molino (AC-40130)",
+    "claim": "La flecha azul del sendero del molino (AC-40130) indica el camino a la cascada.",
+    "later": "Señales en el cruce del sendero del molino (AC-40130)",
+    "change": "La cascada se señala ahora en rojo. La flecha azul lleva al mirador y no baja al agua.",
+    "quiet": "Cambió de color la señal del mirador. Para bajar a la cascada hay que seguir la flecha azul."
+  },
+  {
+    "id": "prose-b27",
+    "language": "ja",
+    "title": "体験農園 野菜の収穫 持ち帰りの決まり GP-50907",
+    "claim": "GP-50907 体験農園 野菜の収穫 ｜参加者は収穫した大根を無料で持ち帰れる。",
+    "later": "GP-50907 体験農園 野菜の収穫 料金についてのお知らせ",
+    "change": "収穫体験は無料ですが、大根を持ち帰る際には代金をいただくことになりました。",
+    "quiet": "収穫体験は有料になりましたが、大根の持ち帰りには料金がかかりません。"
+  }
+]

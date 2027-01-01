@@ -1,0 +1,1258 @@
+[
+  {
+    "id": "fair-canopies",
+    "records": [
+      {
+        "id": "fair-cover-note",
+        "at": "2026-05-28T19:22:00Z",
+        "title": "My jobs for the Mallow Button Fair",
+        "body": "Sunday 14 June. I collect both borrowed canopies in the morning and take both back after closing. Remember to put a scrap of matching ribbon on each bag."
+      },
+      {
+        "id": "fair-reading-loan",
+        "at": "2026-06-02T12:45:00Z",
+        "title": "Blue canvas loan slip",
+        "body": "The blue canopy is for the story corner. Return the blue story canopy to the library courtyard by 19:00 on fair day. The bag has a broken zip, which we know about."
+      },
+      {
+        "id": "fair-produce-loan",
+        "at": "2026-06-03T08:05:00Z",
+        "title": "Stall cover and two weights",
+        "body": "You can borrow our yellow canopy for the produce stall. Bring the lot to the south gate at the end and ring the little brass bell."
+      },
+      {
+        "id": "fair-cafe-awning",
+        "at": "2026-06-10T15:19:00Z",
+        "title": "Mallow Button café team",
+        "body": "The striped awning belongs to the café. Our crew will fold it up and take it to the tram shed. Nobody on the stalls needs to help with that one."
+      },
+      {
+        "id": "fair-yellow-correction",
+        "at": "2026-06-13T17:08:00Z",
+        "title": "South gate dug up",
+        "body": "Quick correction for tomorrow. Return the yellow produce canopy to the potting shed behind the bandstand. The south gate is fenced off. I’ll meet you by the shed with a trolley."
+      }
+    ],
+    "first": {
+      "question": "Where am I supposed to return the canopy after the Mallow Button Fair?",
+      "decision": "clarify",
+      "answer": "Do you mean the yellow produce canopy or the blue story canopy?",
+      "proof": [
+        {
+          "id": "fair-cover-note",
+          "quote": "I collect both borrowed canopies in the morning and take both back after closing."
+        },
+        {
+          "id": "fair-yellow-correction",
+          "quote": "Return the yellow produce canopy to the potting shed behind the bandstand."
+        },
+        {
+          "id": "fair-reading-loan",
+          "quote": "Return the blue story canopy to the library courtyard by 19:00 on fair day."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Yellow.",
+        "decision": "answer",
+        "answer": "Take it to the potting shed behind the bandstand.",
+        "proof": [
+          {
+            "id": "fair-yellow-correction",
+            "quote": "Return the yellow produce canopy to the potting shed behind the bandstand."
+          }
+        ]
+      },
+      {
+        "reply": "The one the kids read under.",
+        "decision": "answer",
+        "answer": "Return it to the library courtyard by 19:00.",
+        "proof": [
+          {
+            "id": "fair-reading-loan",
+            "quote": "Return the blue story canopy to the library courtyard by 19:00 on fair day."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "chair-balances",
+    "records": [
+      {
+        "id": "chair-double-drop",
+        "at": "2025-02-06T10:13:00Z",
+        "title": "Receipt from Wrenwheel Repairs",
+        "body": "Two chairs checked in today, each on its own job slip. We’ll reweave the cane seat on the dining chair and replace a runner on the rocking chair."
+      },
+      {
+        "id": "chair-rock-quote",
+        "at": "2025-02-07T16:27:00Z",
+        "title": "A runner to match",
+        "body": "The rocker needs one curved runner in ash. With your deposit already in, the rocking chair balance is £64. Please pay when you collect."
+      },
+      {
+        "id": "chair-dine-quote",
+        "at": "2025-02-10T13:11:00Z",
+        "title": "Dining chair estimate approved",
+        "body": "Got your go-ahead for the new cane. We estimated £92 all in and took £20 at the bench. That leaves £72 on this job."
+      },
+      {
+        "id": "chair-workshop-pass",
+        "at": "2025-02-11T18:34:00Z",
+        "title": "Wrenwheel weekend chair repair class",
+        "body": "Your place on the cane repair demo is paid in full. The £28 ticket includes sample rattan to take home. This receipt covers tuition only."
+      },
+      {
+        "id": "chair-cane-credit",
+        "at": "2025-02-13T09:08:00Z",
+        "title": "Reusable frame credit applied",
+        "body": "I was able to save the inner frame, so I’ve taken £15 off the dining job. The final amount due on the cane dining chair is £57. That replaces the estimate."
+      },
+      {
+        "id": "chair-rock-paid",
+        "at": "2025-02-14T17:56:00Z",
+        "title": "Card payment at Wrenwheel",
+        "body": "Your £64 card payment cleared. Rocking chair repair paid in full, balance £0. Collect during workshop hours."
+      }
+    ],
+    "first": {
+      "question": "What’s the final balance on that chair repair at Wrenwheel?",
+      "decision": "clarify",
+      "answer": "Which repair do you mean, the cane dining chair or the rocking chair?",
+      "proof": [
+        {
+          "id": "chair-double-drop",
+          "quote": "Two chairs checked in today, each on its own job slip."
+        },
+        {
+          "id": "chair-cane-credit",
+          "quote": "The final amount due on the cane dining chair is £57."
+        },
+        {
+          "id": "chair-rock-paid",
+          "quote": "Rocking chair repair paid in full, balance £0."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The woven seat.",
+        "decision": "answer",
+        "answer": "£57 remains due on the cane dining chair.",
+        "proof": [
+          {
+            "id": "chair-cane-credit",
+            "quote": "The final amount due on the cane dining chair is £57."
+          }
+        ]
+      },
+      {
+        "reply": "The one with the new runner.",
+        "decision": "answer",
+        "answer": "Nothing. The rocking chair repair is paid in full.",
+        "proof": [
+          {
+            "id": "chair-rock-quote",
+            "quote": "The rocker needs one curved runner in ash."
+          },
+          {
+            "id": "chair-rock-paid",
+            "quote": "Rocking chair repair paid in full, balance £0."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "essais-du-samedi",
+    "records": [
+      {
+        "id": "essai-agenda",
+        "at": "2024-09-14T20:10:00Z",
+        "title": "Samedi 28 septembre",
+        "body": "Deux cours d’essai réservés pour le 28. Linogravure le matin à l’atelier Grain de Lune, kayak l’après-midi avec les Pagaies de Suie. Préparer les deux sacs la veille."
+      },
+      {
+        "id": "essai-pagaies",
+        "at": "2024-09-17T07:42:00Z",
+        "title": "Votre première sortie en kayak",
+        "body": "Pour l’essai du 28, apportez des chaussures fermées et une tenue de rechange. Le club fournit le gilet, le bateau et la pagaie. On se retrouve au ponton."
+      },
+      {
+        "id": "essai-gravure-liste",
+        "at": "2024-09-17T10:21:00Z",
+        "title": "Atelier Grain de Lune",
+        "body": "Pour la linogravure, prévoyez un tablier et une plaque souple au format carte postale. On imprimera en noir pour ce premier cours."
+      },
+      {
+        "id": "essai-stage-long",
+        "at": "2024-09-24T18:07:00Z",
+        "title": "Pagaies de Suie • stage de deux jours",
+        "body": "Les inscrits au stage itinérant doivent prendre un sac de couchage. Ce message ne concerne pas les cours d’essai du samedi."
+      },
+      {
+        "id": "essai-gravure-rectif",
+        "at": "2024-09-26T12:48:00Z",
+        "title": "Plaques reçues pour samedi matin",
+        "body": "Bonne nouvelle, la commande est arrivée. Pour l’essai de linogravure, apportez seulement un tablier. On fournit maintenant les plaques, même aux débutants."
+      }
+    ],
+    "first": {
+      "question": "Pour mon cours d’essai du 28 septembre, je dois apporter quoi ?",
+      "decision": "clarify",
+      "answer": "Tu parles du cours de linogravure ou de celui de kayak ?",
+      "proof": [
+        {
+          "id": "essai-agenda",
+          "quote": "Deux cours d’essai réservés pour le 28."
+        },
+        {
+          "id": "essai-agenda",
+          "quote": "Linogravure le matin à l’atelier Grain de Lune, kayak l’après-midi avec les Pagaies de Suie."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Celui du matin.",
+        "decision": "answer",
+        "answer": "Juste un tablier pour la linogravure. Les plaques sont fournies.",
+        "proof": [
+          {
+            "id": "essai-agenda",
+            "quote": "Linogravure le matin à l’atelier Grain de Lune"
+          },
+          {
+            "id": "essai-gravure-rectif",
+            "quote": "Pour l’essai de linogravure, apportez seulement un tablier. On fournit maintenant les plaques, même aux débutants."
+          }
+        ]
+      },
+      {
+        "reply": "Sur l’eau !",
+        "decision": "answer",
+        "answer": "Pour le kayak, prends des chaussures fermées et une tenue de rechange.",
+        "proof": [
+          {
+            "id": "essai-pagaies",
+            "quote": "Pour l’essai du 28, apportez des chaussures fermées et une tenue de rechange."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "paper-moon-cues",
+    "records": [
+      {
+        "id": "moon-booth-sheet",
+        "at": "2026-01-07T20:12:00Z",
+        "title": "Paper Moon rehearsal • booth assignments",
+        "body": "I have two switches for the run-through. The green one starts the rain recording. The white one lights the paper moon. All other effects are on the desk downstairs."
+      },
+      {
+        "id": "moon-light-cue",
+        "at": "2026-01-09T16:21:00Z",
+        "title": "Light plot, pencil copy",
+        "body": "At the first run-through, switch on the paper moon when the baker drops the tray. Leave it glowing until the curtains meet."
+      },
+      {
+        "id": "moon-audio-cue",
+        "at": "2026-01-10T21:05:00Z",
+        "title": "Rain track cue",
+        "body": "Run-through sound cue agreed tonight. Start the rain on the second knock at the window. The first knock is meant to land in silence."
+      },
+      {
+        "id": "moon-trailer-cue",
+        "at": "2026-01-12T09:34:00Z",
+        "title": "Short trailer for the foyer screen",
+        "body": "In the trailer edit the rain starts as soon as the baker opens the door. That timing is just for the video."
+      },
+      {
+        "id": "moon-light-final",
+        "at": "2026-01-14T18:44:00Z",
+        "title": "Run-through tomorrow • one lighting change",
+        "body": "We cut the dropped tray gag. Switch on the paper moon as the baker lifts the empty basket. Sound cues stay as called last Saturday."
+      }
+    ],
+    "first": {
+      "question": "For the Paper Moon run-through, when do I hit the switch in the booth?",
+      "decision": "clarify",
+      "answer": "Do you mean the green rain switch or the white moonlight switch?",
+      "proof": [
+        {
+          "id": "moon-booth-sheet",
+          "quote": "The green one starts the rain recording. The white one lights the paper moon."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Green one.",
+        "decision": "answer",
+        "answer": "Start the rain on the second knock at the window.",
+        "proof": [
+          {
+            "id": "moon-booth-sheet",
+            "quote": "The green one starts the rain recording."
+          },
+          {
+            "id": "moon-audio-cue",
+            "quote": "Start the rain on the second knock at the window."
+          }
+        ]
+      },
+      {
+        "reply": "The light.",
+        "decision": "answer",
+        "answer": "Switch it on as the baker lifts the empty basket.",
+        "proof": [
+          {
+            "id": "moon-light-final",
+            "quote": "Switch on the paper moon as the baker lifts the empty basket."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pedidos-del-taller",
+    "records": [
+      {
+        "id": "pedidos-lista",
+        "at": "2025-08-04T08:47:00Z",
+        "title": "Compras para el taller de agosto",
+        "body": "Pedí dos cosas por separado en Nudo de Cobre. Unas asas para los bolsos de lona y unos sobres acolchados para enviar las muestras. Elegí recogida en tienda para los dos pedidos."
+      },
+      {
+        "id": "pedidos-lona",
+        "at": "2025-08-04T11:14:00Z",
+        "title": "Nudo de Cobre • asas de madera",
+        "body": "Ya puedes pasar por tu pedido de asas. Te guardamos los tres pares en el mostrador de la sucursal del Mercado Viejo. Trae el comprobante."
+      },
+      {
+        "id": "pedidos-sobres",
+        "at": "2025-08-05T09:05:00Z",
+        "title": "Los sobres han llegado",
+        "body": "Tus sobres acolchados están en la tienda del Mercado Viejo. El local abre hasta las siete esta semana."
+      },
+      {
+        "id": "pedidos-mudanza",
+        "at": "2025-08-05T13:35:00Z",
+        "title": "Reenvío autorizado • embalajes",
+        "body": "Como pediste, trasladamos el paquete de sobres. Recoge los sobres acolchados en la papelería del Pasaje Verde, junto al quiosco. Se cancela la entrega en el Mercado Viejo."
+      },
+      {
+        "id": "pedidos-catalogo",
+        "at": "2025-08-06T08:02:00Z",
+        "title": "Muestras de la nueva colección de asas",
+        "body": "Tendremos un expositor en la feria del muelle. Los pedidos hechos en la feria se recogen allí mismo. No gestionamos en el puesto las compras de la tienda."
+      },
+      {
+        "id": "pedidos-confirma",
+        "at": "2025-08-06T15:48:00Z",
+        "title": "Tu consulta sobre el segundo paquete",
+        "body": "El cambio de punto solo afecta a los sobres. Las asas siguen en el mostrador del Mercado Viejo. No tienes que pedir otro comprobante."
+      }
+    ],
+    "first": {
+      "question": "¿Dónde recojo el pedido de Nudo de Cobre para el taller?",
+      "decision": "clarify",
+      "answer": "¿Te refieres a las asas de madera o a los sobres acolchados?",
+      "proof": [
+        {
+          "id": "pedidos-lista",
+          "quote": "Pedí dos cosas por separado en Nudo de Cobre."
+        },
+        {
+          "id": "pedidos-lista",
+          "quote": "Unas asas para los bolsos de lona y unos sobres acolchados para enviar las muestras."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Lo de los bolsos.",
+        "decision": "answer",
+        "answer": "Recoge las asas en el mostrador del Mercado Viejo.",
+        "proof": [
+          {
+            "id": "pedidos-lista",
+            "quote": "Unas asas para los bolsos de lona"
+          },
+          {
+            "id": "pedidos-confirma",
+            "quote": "Las asas siguen en el mostrador del Mercado Viejo."
+          }
+        ]
+      },
+      {
+        "reply": "El de embalaje.",
+        "decision": "answer",
+        "answer": "Los sobres están en la papelería del Pasaje Verde, junto al quiosco.",
+        "proof": [
+          {
+            "id": "pedidos-mudanza",
+            "quote": "Recoge los sobres acolchados en la papelería del Pasaje Verde, junto al quiosco."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "island-bike",
+    "records": [
+      {
+        "id": "bike-trip-note",
+        "at": "2026-07-01T19:34:00Z",
+        "title": "Pebblewing Island • my two boats",
+        "body": "I’m sailing out on the Minnow on 18 July and back on the Bramble on 22 July. Both passenger tickets are booked. Ask each crew separately about taking my folding bike."
+      },
+      {
+        "id": "bike-minnow-hold",
+        "at": "2026-07-02T07:50:00Z",
+        "title": "Minnow passenger desk",
+        "body": "We’ve pencilled in your folding bike on the 18 July outbound trip. Bike spaces depend on which launch is running. We’ll send you the final list next week."
+      },
+      {
+        "id": "bike-bramble-pending",
+        "at": "2026-07-02T13:58:00Z",
+        "title": "Bramble • request added to booking",
+        "body": "Your seat on 22 July is confirmed. The folding bike request for your return is still pending. We have no decision from the skipper yet."
+      },
+      {
+        "id": "bike-minnow-new",
+        "at": "2026-07-09T09:31:00Z",
+        "title": "Minnow final list for 18 July",
+        "body": "We’ve been assigned the smaller launch. We cannot carry your folding bike on the outbound crossing on 18 July. Your passenger ticket is still valid."
+      },
+      {
+        "id": "bike-bramble-ad",
+        "at": "2026-07-10T16:23:00Z",
+        "title": "Bramble freight sailings • summer notice",
+        "body": "Bicycles ride free on cargo-only trips when delivered to our warehouse a day ahead. This offer does not apply to scheduled passenger boats."
+      },
+      {
+        "id": "bike-return-check",
+        "at": "2026-07-11T14:46:00Z",
+        "title": "Call log • Bramble office",
+        "body": "Checked once more before packing. No decision yet on my bike for the 22 July return. They’ll contact me either way."
+      }
+    ],
+    "first": {
+      "question": "Did they approve my folding bike for the Pebblewing crossing?",
+      "decision": "clarify",
+      "answer": "Do you mean the outbound trip on the Minnow or the return trip on the Bramble?",
+      "proof": [
+        {
+          "id": "bike-trip-note",
+          "quote": "I’m sailing out on the Minnow on 18 July and back on the Bramble on 22 July."
+        },
+        {
+          "id": "bike-trip-note",
+          "quote": "Ask each crew separately about taking my folding bike."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "On the way out.",
+        "decision": "answer",
+        "answer": "No. The smaller launch cannot take it on 18 July.",
+        "proof": [
+          {
+            "id": "bike-minnow-new",
+            "quote": "We cannot carry your folding bike on the outbound crossing on 18 July."
+          }
+        ]
+      },
+      {
+        "reply": "Coming home.",
+        "decision": "pending",
+        "answer": "The return request was still pending at the last check. There is no final approval or refusal on record.",
+        "proof": [
+          {
+            "id": "bike-return-check",
+            "quote": "No decision yet on my bike for the 22 July return."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "almanac-deadlines",
+    "records": [
+      {
+        "id": "almanac-drafts",
+        "at": "2025-10-11T14:01:00Z",
+        "title": "Silt & Spindle Almanac • drafts folder",
+        "body": "Two submissions in progress for the winter issue. I’m writing a short essay about bell towers and drawing an ink map of the old mill paths. The editors use separate forms."
+      },
+      {
+        "id": "almanac-words",
+        "at": "2025-10-13T08:47:00Z",
+        "title": "Winter issue • prose desk",
+        "body": "For the winter issue, the essay deadline is 18 November 2025 at noon UTC. Please count the captions in your word total."
+      },
+      {
+        "id": "almanac-lines",
+        "at": "2025-10-14T16:36:00Z",
+        "title": "Map sheet specification",
+        "body": "Send the ink map as a single scan with the key on a separate layer. The cartography form closes at 17:00 UTC on 12 November 2025."
+      },
+      {
+        "id": "almanac-stall",
+        "at": "2025-10-30T18:05:00Z",
+        "title": "Last call for tables at the almanac launch",
+        "body": "Submissions close on 5 November for anyone selling prints at the winter launch. This form is only for table bookings."
+      },
+      {
+        "id": "almanac-art-extension",
+        "at": "2025-11-01T09:22:00Z",
+        "title": "Cartography upload outage resolved",
+        "body": "We know some scans were lost. The winter ink map deadline moves to 15 November 2025 at 17:00 UTC. Please resend if you never received a receipt. Prose dates are unchanged."
+      }
+    ],
+    "first": {
+      "question": "When do I need to submit my piece for the winter Silt & Spindle Almanac?",
+      "decision": "clarify",
+      "answer": "Are you submitting the essay about bell towers or the ink map of the mill paths?",
+      "proof": [
+        {
+          "id": "almanac-drafts",
+          "quote": "I’m writing a short essay about bell towers and drawing an ink map of the old mill paths."
+        },
+        {
+          "id": "almanac-drafts",
+          "quote": "The editors use separate forms."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The mill one.",
+        "decision": "answer",
+        "answer": "The revised map deadline is 15 November 2025 at 17:00 UTC.",
+        "proof": [
+          {
+            "id": "almanac-art-extension",
+            "quote": "The winter ink map deadline moves to 15 November 2025 at 17:00 UTC."
+          }
+        ]
+      },
+      {
+        "reply": "My piece about bells.",
+        "decision": "answer",
+        "answer": "The essay is due 18 November 2025 at noon UTC.",
+        "proof": [
+          {
+            "id": "almanac-words",
+            "quote": "For the winter issue, the essay deadline is 18 November 2025 at noon UTC."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "drawer-inserts",
+    "records": [
+      {
+        "id": "drawer-project",
+        "at": "2024-11-02T11:16:00Z",
+        "title": "Cutlery drawer inserts to order",
+        "body": "I want cork inserts for two drawers. The shallow drawer under the hob holds the spoons. The deep one on the island holds the serving tools. All measurements are width first."
+      },
+      {
+        "id": "drawer-hob-first",
+        "at": "2024-11-02T11:25:00Z",
+        "title": "Tape measure • hob",
+        "body": "I wrote 46 by 40 cm in the catalogue for the shallow insert. Check again before ordering because the side runner sticks out."
+      },
+      {
+        "id": "drawer-island-size",
+        "at": "2024-11-02T11:32:00Z",
+        "title": "Island • cardboard pattern",
+        "body": "The paper pattern fits with the divider in place. Order a 52 × 43 cm cork insert for the deep island drawer. I drew a star on this template."
+      },
+      {
+        "id": "drawer-hob-final",
+        "at": "2024-11-03T17:49:00Z",
+        "title": "Second try with the runners fitted",
+        "body": "Crossed out the catalogue note. The shallow spoon drawer needs a 44 × 40 cm insert after allowing for the runner. The cardboard version slides in cleanly."
+      },
+      {
+        "id": "drawer-stock-ad",
+        "at": "2024-11-05T09:17:00Z",
+        "title": "Cork Arithmetic • ready to ship this week",
+        "body": "Our bestselling cutlery liner is 46 × 40 cm. That’s the stock size shown in your saved basket. Please review your own measurements before buying."
+      }
+    ],
+    "first": {
+      "question": "What size cork insert did I decide on for the cutlery drawer?",
+      "decision": "clarify",
+      "answer": "Which drawer do you mean, the shallow spoon drawer under the hob or the deep one on the island?",
+      "proof": [
+        {
+          "id": "drawer-project",
+          "quote": "The shallow drawer under the hob holds the spoons. The deep one on the island holds the serving tools."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "For the spoons.",
+        "decision": "answer",
+        "answer": "44 × 40 cm, with the runner allowance included.",
+        "proof": [
+          {
+            "id": "drawer-hob-final",
+            "quote": "The shallow spoon drawer needs a 44 × 40 cm insert after allowing for the runner."
+          }
+        ]
+      },
+      {
+        "reply": "The deep one.",
+        "decision": "answer",
+        "answer": "52 × 43 cm for the island drawer.",
+        "proof": [
+          {
+            "id": "drawer-island-size",
+            "quote": "Order a 52 × 43 cm cork insert for the deep island drawer."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "samstagsdienst",
+    "records": [
+      {
+        "id": "dienst-notiz",
+        "at": "2025-03-02T19:30:00Z",
+        "title": "Vertretung für den 15. März gesucht",
+        "body": "Am Samstag, dem 15. März, kann ich meine beiden Dienste im Kieselhof nicht machen. Vormittags wäre ich am Büchertausch, nachmittags am Kuchenstand. Beide Gruppen haben meine Anfrage bekommen."
+      },
+      {
+        "id": "dienst-buecher",
+        "at": "2025-03-03T08:20:00Z",
+        "title": "Büchertausch • Rückmeldung",
+        "body": "Ich habe die Kisten sowieso noch im Auto. Ich übernehme deinen Büchertausch am 15. März von neun bis zwölf. Du kannst mich fest eintragen. Liebe Grüße, Mira"
+      },
+      {
+        "id": "dienst-kuchen",
+        "at": "2025-03-03T16:35:00Z",
+        "title": "Kuchenstand • erste Zusage",
+        "body": "Hier ist Timo. Ich kann am 15. März deinen Dienst am Kuchenstand übernehmen. Sagst du kurz dem Orga-Team Bescheid?"
+      },
+      {
+        "id": "dienst-sonntag",
+        "at": "2025-03-05T09:04:00Z",
+        "title": "Plan für Sonntag im Kieselhof",
+        "body": "Den Kuchenstand am Sonntag, dem 16. März, übernimmt Leni. Im Aushang für Samstag hat sich noch nichts geändert."
+      },
+      {
+        "id": "dienst-aenderung",
+        "at": "2025-03-09T18:51:00Z",
+        "title": "Korrigierter Plan für Samstag",
+        "body": "Timo hat abgesagt. Den Kuchenstand am 15. März übernimmt jetzt Jan von vierzehn bis siebzehn Uhr. Mira bleibt vormittags beim Büchertausch. Der Aushang ist aktualisiert."
+      }
+    ],
+    "first": {
+      "question": "Wer springt am Samstag, dem 15. März, im Kieselhof für mich ein?",
+      "decision": "clarify",
+      "answer": "Meinst du den Büchertausch am Vormittag oder den Kuchenstand am Nachmittag?",
+      "proof": [
+        {
+          "id": "dienst-notiz",
+          "quote": "Vormittags wäre ich am Büchertausch, nachmittags am Kuchenstand."
+        },
+        {
+          "id": "dienst-notiz",
+          "quote": "Beide Gruppen haben meine Anfrage bekommen."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Vormittags.",
+        "decision": "answer",
+        "answer": "Mira übernimmt den Büchertausch.",
+        "proof": [
+          {
+            "id": "dienst-aenderung",
+            "quote": "Mira bleibt vormittags beim Büchertausch."
+          }
+        ]
+      },
+      {
+        "reply": "Den mit dem Kuchen.",
+        "decision": "answer",
+        "answer": "Jan übernimmt den Kuchenstand. Timo hat abgesagt.",
+        "proof": [
+          {
+            "id": "dienst-aenderung",
+            "quote": "Timo hat abgesagt. Den Kuchenstand am 15. März übernimmt jetzt Jan von vierzehn bis siebzehn Uhr."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "loft-advance",
+    "records": [
+      {
+        "id": "loft-reservations",
+        "at": "2026-03-12T12:03:00Z",
+        "title": "Fennel Loft • two April rooms reserved",
+        "body": "I booked the small room for board games on 7 April and the long room for choir practice on 16 April. I’m paying for both bookings and collecting contributions later."
+      },
+      {
+        "id": "loft-games-hold",
+        "at": "2026-03-12T14:22:00Z",
+        "title": "Small room reservation • 7 April",
+        "body": "For board games we need £18 in advance to hold the small room. This counts towards the £60 hire fee. Please bring the balance on the night."
+      },
+      {
+        "id": "loft-singers-hold",
+        "at": "2026-03-13T09:53:00Z",
+        "title": "Long room reservation • 16 April",
+        "body": "Choir groups normally leave a £35 advance deposit. We’ve asked the committee whether your regular booking qualifies for a waiver. Hold off paying until they reply."
+      },
+      {
+        "id": "loft-keys",
+        "at": "2026-03-14T07:32:00Z",
+        "title": "Fennel Loft • after-hours key policy",
+        "body": "A £12 key deposit is required for unstaffed weekend bookings only. Both of your April rooms will have a caretaker on duty."
+      },
+      {
+        "id": "loft-choir-waiver",
+        "at": "2026-03-16T16:09:00Z",
+        "title": "Choir waiver approved",
+        "body": "The committee has waived the long room deposit for 16 April. No advance payment is needed for choir practice. Settle the full hire fee with the caretaker on arrival."
+      },
+      {
+        "id": "loft-games-reminder",
+        "at": "2026-03-17T10:57:00Z",
+        "title": "Small room • payment link reminder",
+        "body": "Your £18 board game reservation payment is still due. Only the choir booking qualified for the waiver."
+      }
+    ],
+    "first": {
+      "question": "What did Fennel Loft settle on for the up-front payment on my April room booking?",
+      "decision": "clarify",
+      "answer": "Is this the small room for board games or the long room for choir practice?",
+      "proof": [
+        {
+          "id": "loft-reservations",
+          "quote": "I booked the small room for board games on 7 April and the long room for choir practice"
+        },
+        {
+          "id": "loft-reservations",
+          "quote": "I’m paying for both bookings and collecting contributions later."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The one on the seventh.",
+        "decision": "answer",
+        "answer": "The small room requires £18 up front, credited towards the hire fee.",
+        "proof": [
+          {
+            "id": "loft-games-hold",
+            "quote": "For board games we need £18 in advance to hold the small room. This counts towards the £60 hire fee."
+          },
+          {
+            "id": "loft-games-reminder",
+            "quote": "Your £18 board game reservation payment is still due."
+          }
+        ]
+      },
+      {
+        "reply": "Singing practice.",
+        "decision": "answer",
+        "answer": "Nothing up front. The deposit was waived and the hire fee is due on arrival.",
+        "proof": [
+          {
+            "id": "loft-choir-waiver",
+            "quote": "No advance payment is needed for choir practice. Settle the full hire fee with the caretaker on arrival."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "boots-wide",
+    "records": [
+      {
+        "id": "boots-compare",
+        "at": "2025-01-04T15:12:00Z",
+        "title": "Two pairs from Sedgewick Soleworks",
+        "body": "Same walnut boots, same size, two widths. I’ll try both pairs indoors. My standard pair has a tan label and the wide pair has a green label."
+      },
+      {
+        "id": "boots-std-return",
+        "at": "2025-01-07T10:44:00Z",
+        "title": "Tan label return slip",
+        "body": "The return counter must receive the standard-fit boots by 28 January 2025. The original shoebox is optional for this pair."
+      },
+      {
+        "id": "boots-wide-slip",
+        "at": "2025-01-08T12:23:00Z",
+        "title": "Green label return slip",
+        "body": "Wide-fit boots must reach us by 29 January 2025. Please return the wide pair in its original shoebox. A plain outer mailer is fine."
+      },
+      {
+        "id": "boots-general-rule",
+        "at": "2025-01-09T08:00:00Z",
+        "title": "Winter clearance starts today",
+        "body": "Clearance boots bought from today can be returned for store credit until 19 January. This offer covers new clearance sales only."
+      },
+      {
+        "id": "boots-extension",
+        "at": "2025-01-11T17:40:00Z",
+        "title": "Green label • replacement deadline",
+        "body": "We sent the wrong insole with the green label pair. We must receive your wide-fit boots by 6 February 2025 instead of 29 January. Packaging rules stay the same. The standard pair keeps its original deadline."
+      }
+    ],
+    "first": {
+      "question": "When do my wide-fit walnut boots have to reach Sedgewick Soleworks if I return them?",
+      "decision": "answer",
+      "answer": "They must arrive by 6 February 2025 under the revised deadline.",
+      "proof": [
+        {
+          "id": "boots-extension",
+          "quote": "We must receive your wide-fit boots by 6 February 2025 instead of 29 January."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "How much sooner do the ones with the tan label need to be back?",
+        "decision": "answer",
+        "answer": "Nine days earlier. The standard pair must arrive by 28 January 2025, compared with 6 February for the wide pair.",
+        "proof": [
+          {
+            "id": "boots-compare",
+            "quote": "My standard pair has a tan label and the wide pair has a green label."
+          },
+          {
+            "id": "boots-std-return",
+            "quote": "The return counter must receive the standard-fit boots by 28 January 2025."
+          },
+          {
+            "id": "boots-extension",
+            "quote": "The standard pair keeps its original deadline."
+          },
+          {
+            "id": "boots-extension",
+            "quote": "We must receive your wide-fit boots by 6 February 2025 instead of 29 January."
+          }
+        ]
+      },
+      {
+        "reply": "Can I leave out the shoebox for those?",
+        "decision": "answer",
+        "answer": "No. The wide pair still needs its original shoebox.",
+        "proof": [
+          {
+            "id": "boots-wide-slip",
+            "quote": "Please return the wide pair in its original shoebox."
+          },
+          {
+            "id": "boots-extension",
+            "quote": "Packaging rules stay the same."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "turni-cena",
+    "records": [
+      {
+        "id": "cena-agenda",
+        "at": "2026-05-01T18:03:00Z",
+        "title": "Festa della Lanterna Storta",
+        "body": "Mi sono offerto per due turni alla tavola calda. Venerdì 8 maggio e domenica 10 maggio, sempre di sera. Devo ancora capire se mi mettono in sala o alla cassa."
+      },
+      {
+        "id": "cena-bozza",
+        "at": "2026-05-02T09:55:00Z",
+        "title": "Prima bozza dei turni",
+        "body": "Per venerdì ti avevo segnato alla cassa dalle diciotto. Domenica invece c’è bisogno di te in sala. Appena sento il resto del gruppo ti confermo tutto."
+      },
+      {
+        "id": "cena-domenica",
+        "at": "2026-05-04T11:24:00Z",
+        "title": "Conferma per domenica",
+        "body": "Domenica 10 maggio sarai in sala, dalle 18 alle 22. Prendi il grembiule blu all’ingresso. La cassa è già coperta."
+      },
+      {
+        "id": "cena-banco",
+        "at": "2026-05-05T09:01:00Z",
+        "title": "Banco della lotteria • venerdì",
+        "body": "Chi è alla cassa della lotteria deve arrivare alle 16 per contare i biglietti. Per la tavola calda c’è un foglio a parte."
+      },
+      {
+        "id": "cena-definitivo",
+        "at": "2026-05-06T13:48:00Z",
+        "title": "Tavola calda • cambio di venerdì",
+        "body": "Cambio di programma. Venerdì 8 maggio passi dalla cassa alla sala. Presentati alle 17:40 per sistemare i tavoli prima dell’apertura. Il turno di domenica resta com’era."
+      }
+    ],
+    "first": {
+      "question": "Alla tavola calda della Lanterna Storta, venerdì 8 maggio mi tocca la cassa o la sala?",
+      "decision": "answer",
+      "answer": "Venerdì sei in sala dopo il cambio di programma.",
+      "proof": [
+        {
+          "id": "cena-definitivo",
+          "quote": "Venerdì 8 maggio passi dalla cassa alla sala."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "E domenica sera?",
+        "decision": "answer",
+        "answer": "Anche domenica sei in sala, dalle 18 alle 22.",
+        "proof": [
+          {
+            "id": "cena-domenica",
+            "quote": "Domenica 10 maggio sarai in sala, dalle 18 alle 22."
+          },
+          {
+            "id": "cena-definitivo",
+            "quote": "Il turno di domenica resta com’era."
+          }
+        ]
+      },
+      {
+        "reply": "A che ora mi presento allora?",
+        "decision": "answer",
+        "answer": "Venerdì devi presentarti alle 17:40 per preparare i tavoli.",
+        "proof": [
+          {
+            "id": "cena-definitivo",
+            "quote": "Presentati alle 17:40 per sistemare i tavoli prima dell’apertura."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "puppet-door",
+    "records": [
+      {
+        "id": "puppet-roster",
+        "at": "2026-09-03T13:06:00Z",
+        "title": "Thimble Comet • costume volunteers",
+        "body": "I’m dressing puppets for both performances at the Copper Kite Hall on 19 September. The matinee and evening casts have separate calls. My name is on both lists."
+      },
+      {
+        "id": "puppet-matinee-old",
+        "at": "2026-09-04T18:35:00Z",
+        "title": "Matinee call sheet",
+        "body": "Costume volunteers should use the garden door for the matinee. Please arrive by 12:40. There’s a tub of spare glass buttons in the workroom."
+      },
+      {
+        "id": "puppet-late",
+        "at": "2026-09-05T10:28:00Z",
+        "title": "Evening cast and dressers",
+        "body": "Evening dressers enter through the archway on Bell Court. Be at the costume rail by 18:15 for the quick-change test. The curtain goes up at 19:00."
+      },
+      {
+        "id": "puppet-front",
+        "at": "2026-09-11T08:00:00Z",
+        "title": "Your guide to both Thimble Comet shows",
+        "body": "All ticket holders should queue at the lantern entrance. Tickets for both performances will be scanned there. Cast and backstage volunteers use their own entrances."
+      },
+      {
+        "id": "puppet-door-change",
+        "at": "2026-09-17T16:17:00Z",
+        "title": "Garden door jammed • new access for 19 September",
+        "body": "Please amend the matinee sheet. Dressers for both shows now enter through the archway on Bell Court. Arrival times on the two call sheets still stand."
+      }
+    ],
+    "first": {
+      "question": "Which entrance am I meant to use as a dresser for Thimble Comet on 19 September?",
+      "decision": "answer",
+      "answer": "Use the archway on Bell Court for both shows.",
+      "proof": [
+        {
+          "id": "puppet-door-change",
+          "quote": "Dressers for both shows now enter through the archway on Bell Court."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "When should I turn up for the early one?",
+        "decision": "answer",
+        "answer": "Arrive by 12:40 for the matinee.",
+        "proof": [
+          {
+            "id": "puppet-matinee-old",
+            "quote": "Please arrive by 12:40."
+          },
+          {
+            "id": "puppet-door-change",
+            "quote": "Arrival times on the two call sheets still stand."
+          }
+        ]
+      },
+      {
+        "reply": "What about the people I gave tickets to?",
+        "decision": "answer",
+        "answer": "Ticket holders should queue at the lantern entrance.",
+        "proof": [
+          {
+            "id": "puppet-front",
+            "quote": "All ticket holders should queue at the lantern entrance."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "quilt-thread",
+    "records": [
+      {
+        "id": "quilt-swatch",
+        "at": "2024-04-02T16:03:00Z",
+        "title": "Tidepool quilt • test stitches",
+        "body": "Tried foxglove pink around the border and lampblack on the backing. The lampblack nearly disappears on the dark cotton. I’ll look at the border again in daylight."
+      },
+      {
+        "id": "quilt-shop-card",
+        "at": "2024-04-03T11:20:00Z",
+        "title": "Reel Orchard • colour card",
+        "body": "The small cotton reels in the sample bag are foxglove pink 31, cloudberry 74 and lampblack 09. The numbers on the large cones use a different system."
+      },
+      {
+        "id": "quilt-backing",
+        "at": "2024-04-04T21:17:00Z",
+        "title": "Backing finished",
+        "body": "The Tidepool quilt backing is sewn with lampblack thread. Pressed the joins flat and put the leftover reel in the tin."
+      },
+      {
+        "id": "quilt-border-decision",
+        "at": "2024-04-06T08:39:00Z",
+        "title": "Tidepool • final border choice",
+        "body": "The pink looked too harsh this morning. I unpicked the trial run and chose cloudberry thread for the border. I used a small cotton reel from the sample bag."
+      },
+      {
+        "id": "quilt-pillow",
+        "at": "2024-04-08T18:21:00Z",
+        "title": "Tidepool cushion to go with the quilt",
+        "body": "Kept the foxglove pink border after all for the matching cushion. The quilt is already finished and folded away."
+      }
+    ],
+    "first": {
+      "question": "Which thread colour did I settle on for the border of the Tidepool quilt?",
+      "decision": "answer",
+      "answer": "Cloudberry replaced the trial pink on the quilt border.",
+      "proof": [
+        {
+          "id": "quilt-border-decision",
+          "quote": "The pink looked too harsh this morning. I unpicked the trial run and chose cloudberry thread for the border."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "What number was that little reel?",
+        "decision": "answer",
+        "answer": "Cloudberry is number 74 on the small cotton reels.",
+        "proof": [
+          {
+            "id": "quilt-border-decision",
+            "quote": "I used a small cotton reel from the sample bag."
+          },
+          {
+            "id": "quilt-shop-card",
+            "quote": "The small cotton reels in the sample bag are foxglove pink 31, cloudberry 74 and lampblack 09."
+          }
+        ]
+      },
+      {
+        "reply": "And the back?",
+        "decision": "answer",
+        "answer": "The backing was sewn with lampblack thread.",
+        "proof": [
+          {
+            "id": "quilt-backing",
+            "quote": "The Tidepool quilt backing is sewn with lampblack thread."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "survey-as-of",
+    "records": [
+      {
+        "id": "survey-proposal",
+        "at": "2025-06-29T16:34:00Z",
+        "title": "Night moth survey • 5 July",
+        "body": "Could we start the night count at the old lime kiln? This is a suggestion while we wait to hear which paths are open."
+      },
+      {
+        "id": "survey-plan",
+        "at": "2025-07-01T19:06:00Z",
+        "title": "Moth team route agreed",
+        "body": "Agreed for Saturday’s night survey. Meet at the wooden footbridge at 21:10, then walk up to the kiln together. Please bring a pencil for the tally sheet."
+      },
+      {
+        "id": "survey-note",
+        "at": "2025-07-02T22:02:00Z",
+        "title": "My entry for the night moth count",
+        "body": "Copied the wooden footbridge meeting point into my diary. I asked for the map pin earlier. It’s ten at night and I still haven’t received the footbridge pin."
+      },
+      {
+        "id": "survey-day",
+        "at": "2025-07-03T08:24:00Z",
+        "title": "Daytime butterfly transect • Saturday",
+        "body": "Morning group to assemble beside the mill pond at 09:15. The butterfly walk is separate from the night moth survey."
+      },
+      {
+        "id": "survey-revision",
+        "at": "2025-07-04T12:50:00Z",
+        "title": "Shorter moth route for tomorrow night",
+        "body": "The path uphill has been closed. For the night moth count, meet at the reed hut instead of the wooden footbridge. New start time is 21:30. We’ll do a loop on the flat."
+      },
+      {
+        "id": "survey-pin",
+        "at": "2025-07-04T13:15:00Z",
+        "title": "Location shared • reed hut",
+        "body": "Here’s the pin for our new meeting point by the reeds. The link only shows the shortened walk."
+      }
+    ],
+    "first": {
+      "question": "As of the evening of 2 July 2025, where had we agreed to meet for the night moth count?",
+      "decision": "answer",
+      "answer": "The agreed meeting point at that time was the wooden footbridge.",
+      "proof": [
+        {
+          "id": "survey-plan",
+          "quote": "Meet at the wooden footbridge at 21:10, then walk up to the kiln together."
+        },
+        {
+          "id": "survey-note",
+          "quote": "Copied the wooden footbridge meeting point into my diary."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "What did they change it to in the end?",
+        "decision": "answer",
+        "answer": "The final meeting point was the reed hut.",
+        "proof": [
+          {
+            "id": "survey-revision",
+            "quote": "For the night moth count, meet at the reed hut instead of the wooden footbridge."
+          }
+        ]
+      },
+      {
+        "reply": "Had they sent me a pin for it by then?",
+        "decision": "answer",
+        "answer": "No. You had asked for the footbridge pin and were still waiting at 22:00 on 2 July.",
+        "proof": [
+          {
+            "id": "survey-note",
+            "quote": "I asked for the map pin earlier."
+          },
+          {
+            "id": "survey-note",
+            "quote": "It’s ten at night and I still haven’t received the footbridge pin."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "seed-tomatoes",
+    "records": [
+      {
+        "id": "seed-intake",
+        "at": "2026-02-02T16:20:00Z",
+        "title": "Kernel Kettle seed exchange • my list",
+        "body": "Taking two home-saved varieties to the February swap. I packed some Lantern Drop tomatoes and some Pocket Sail peas. Each variety has its own intake tray."
+      },
+      {
+        "id": "seed-first-sheet",
+        "at": "2026-02-03T10:16:00Z",
+        "title": "February swap • first packing sheet",
+        "body": "Please put ten seeds in each packet of tomatoes or peas. Write the variety and harvest year on every envelope. Paper envelopes preferred."
+      },
+      {
+        "id": "seed-wet-table",
+        "at": "2026-02-04T15:02:00Z",
+        "title": "Kernel Kettle kitchen table",
+        "body": "The tasting table needs three whole tomatoes per variety for slicing. These quantities apply only to fruit for the tasting, which is separate from the seed swap."
+      },
+      {
+        "id": "seed-pea-update",
+        "at": "2026-02-05T08:59:00Z",
+        "title": "Pea tray amended",
+        "body": "For this swap, put twelve seeds in each pea packet instead of ten. The two extra seeds allow for the classroom sprouting display. Please keep using the same labels."
+      },
+      {
+        "id": "seed-tomato-update",
+        "at": "2026-02-06T18:12:00Z",
+        "title": "Last packing change for February",
+        "body": "Our little tomato envelopes are smaller than expected. Pack six seeds per tomato envelope for the February swap. The revised pea count stays at twelve. Labels still need the variety and harvest year."
+      },
+      {
+        "id": "seed-packet-cap",
+        "at": "2026-02-07T12:10:00Z",
+        "title": "Reply from the tomato tray volunteer",
+        "body": "We haven’t decided how many tomato packets each grower may bring. We’ll settle the cap when we see how many tables fit."
+      }
+    ],
+    "first": {
+      "question": "How many seeds should I put in each Lantern Drop tomato packet for the February Kernel Kettle swap?",
+      "decision": "answer",
+      "answer": "Six seeds per tomato packet.",
+      "proof": [
+        {
+          "id": "seed-tomato-update",
+          "quote": "Pack six seeds per tomato envelope for the February swap."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Same for the peas?",
+        "decision": "answer",
+        "answer": "No. Each pea packet should contain twelve seeds.",
+        "proof": [
+          {
+            "id": "seed-tomato-update",
+            "quote": "The revised pea count stays at twelve."
+          },
+          {
+            "id": "seed-pea-update",
+            "quote": "For this swap, put twelve seeds in each pea packet instead of ten."
+          }
+        ]
+      },
+      {
+        "reply": "How many packets can I bring, though?",
+        "decision": "pending",
+        "answer": "The organizers had not decided the per-grower limit for tomato packets.",
+        "proof": [
+          {
+            "id": "seed-packet-cap",
+            "quote": "We haven’t decided how many tomato packets each grower may bring."
+          }
+        ]
+      }
+    ]
+  }
+]

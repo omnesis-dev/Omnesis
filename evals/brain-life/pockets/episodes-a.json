@@ -1,0 +1,362 @@
+[
+  {
+    "id": "a01",
+    "language": "en",
+    "neutral": "Which preset do I pick for the weekly board export?",
+    "a": {
+      "title": "Lantern Grid",
+      "route": "The print shop has given me a regular Thursday shift checking proofs. I keep track of the pages waiting for corrections on a board called Lantern Grid. It's the first tab I open when I sit down at the light table.",
+      "about": "I use Lantern Grid to track proof corrections during my Thursday shifts at the print shop.",
+      "heading": "A readable copy for the handover",
+      "detail": "On Lantern Grid, use the Slate compact preset for the weekly export. It keeps the comments next to the row they belong to. The default chops off the last few letters of every name on a crowded board.",
+      "fact": "The weekly export from Lantern Grid uses the Slate compact preset.",
+      "value": "Slate compact",
+      "direct": "Which preset keeps the comments in place when I export Lantern Grid each week?",
+      "indirect": "What export preset should I use for the weekly copy of the board where I track proof corrections?",
+      "missing": "How long do we keep old weekly exports of the print shop proof board?"
+    },
+    "b": {
+      "title": "Kestrel Track",
+      "route": "I still help the puppet company between tours. My job is to match the scenery crates to the vans, and Kestrel Track is the board I use to shuffle those assignments when someone borrows a van.",
+      "about": "Kestrel Track is my board for assigning scenery crates to vans for the puppet company.",
+      "heading": "Take a look at the right margin",
+      "detail": "The new column on Kestrel Track makes the board quite a bit wider. For the weekly export please choose Wide ribbon from the presets menu. Check that the rightmost column has a border before sending the file on.",
+      "fact": "Wide ribbon is the preset to choose when exporting Kestrel Track each week.",
+      "value": "Wide ribbon",
+      "direct": "What was the name of the weekly export preset for Kestrel Track again?",
+      "indirect": "I'm sending out the weekly copy of the van and scenery board. Which export preset do I want?",
+      "missing": "Who gets the first copy of the weekly export from the puppet company's van board?"
+    },
+    "aside": "Bought a narrow board for the gap in the kitchen shelving. I tried to match the grain of the old wood, but the new piece looks quite a bit lighter in daylight."
+  },
+  {
+    "id": "a02",
+    "language": "en",
+    "neutral": "What time does the automatic watering start in summer?",
+    "a": {
+      "title": "Pearmain Steps",
+      "route": "My cousin and I finally have an allotment together. The strip we rent at Pearmain Steps is barely wider than a wheelbarrow, so we grow the climbing beans up a row of old poles along the fence.",
+      "about": "I share a narrow allotment at Pearmain Steps with my cousin, where we grow climbing beans.",
+      "heading": "Summer dial under the flap",
+      "detail": "The timer at Pearmain Steps is back on its summer cycle. The first water comes through at 05:40 each morning. If the little dial on the front is still spinning after breakfast, check for a split hose.",
+      "fact": "In summer the watering cycle at Pearmain Steps starts at 05:40 each morning.",
+      "value": "05:40",
+      "direct": "When does the water come on at Pearmain Steps in summer?",
+      "indirect": "How early does the summer timer start watering the allotment I share with my cousin?",
+      "missing": "How many minutes does the summer watering cycle run for on our bean allotment?"
+    },
+    "b": {
+      "title": "Spindle Yard",
+      "route": "Spindle Yard is what we've taken to calling the roof garden above our studio. I've been looking after the tubs of mint and lemon balm up there for the other tenants since we moved in.",
+      "about": "I tend the shared herb tubs at Spindle Yard, the garden on the studio roof.",
+      "heading": "After the change of controller",
+      "detail": "At Spindle Yard the automatic watering now starts at 19:15 in summer, once the worst of the heat has passed. The screen goes blank when the cover shuts. Lift it to see the programme again.",
+      "fact": "The controller at Spindle Yard starts the summer watering at 19:15.",
+      "value": "19:15",
+      "direct": "What time is the Spindle Yard controller set to start watering over the summer?",
+      "indirect": "When should I see the automatic watering kick in for the herbs on the studio roof in summer?",
+      "missing": "Where's the manual shutoff for the watering system up on the studio roof?"
+    },
+    "aside": "The wall clock in the kitchen loses a little time every day until it stops altogether. New batteries helped for one week last summer, then the minute hand started catching again."
+  },
+  {
+    "id": "a03",
+    "language": "en",
+    "neutral": "Where did the repair club move the box of spare screws?",
+    "a": {
+      "title": "Rivet Saturdays",
+      "route": "One weekend a month I set up the welcome table at Rivet Saturdays. It's the repair club in the old ferry office where people bring in battered kitchen equipment and stay to learn how to fix it.",
+      "about": "I welcome visitors at Rivet Saturdays, the monthly repair club in the old ferry office.",
+      "heading": "Please leave the bench clear",
+      "detail": "We nearly knocked the box of spare screws off the bench twice at Rivet Saturdays. We've moved it into the green drawer under the vice. Anything loose on the mat at closing time goes in the sorting tray.",
+      "fact": "Rivet Saturdays now keeps the box of spare screws in the green drawer under the vice.",
+      "value": "green drawer under the vice",
+      "direct": "Where's the spare screw box at Rivet Saturdays now?",
+      "indirect": "Someone at the old ferry office repair club needs the spare screws. Where did we move the box?",
+      "missing": "Does the repair club in the old ferry office lend out its tools between sessions?"
+    },
+    "b": {
+      "title": "Second Spring",
+      "route": "At Second Spring I usually spend Wednesday evenings getting old windup toys moving again. It's a tiny repair group in the back room of the bookshop. Half the fun is trying to work out what a toy used to do.",
+      "about": "Second Spring is the bookshop repair group where I work on windup toys on Wednesday evenings.",
+      "heading": "A home for the little parts",
+      "detail": "Quick note for the next Second Spring session. The box of spare screws has moved to the tin cabinet by the sink. A strip of felt glued to the lid should keep the different sizes apart when it's carried around.",
+      "fact": "At Second Spring the spare screw box is now in the tin cabinet by the sink.",
+      "value": "tin cabinet by the sink",
+      "direct": "Where do they keep the spare screws at Second Spring these days?",
+      "indirect": "At the Wednesday toy repair group, where should I look for the box of spare screws now?",
+      "missing": "Can I bring a guest along to a Wednesday toy repair evening at the bookshop?"
+    },
+    "aside": "The box from the hardware stall turned out to be all washers and no screws. I can still use a few on the loose cupboard handle, so I'm keeping it."
+  },
+  {
+    "id": "a04",
+    "language": "en",
+    "neutral": "What word should I put first in the subject line when I email my coursework?",
+    "a": {
+      "title": "Maple Bench Lab",
+      "route": "For two terms now I've been going to Maple Bench Lab, an evening class on making small pieces of furniture. I'm still working on the same little stool, but at least all four feet meet the floor.",
+      "about": "Maple Bench Lab is my evening furniture class, where I'm making a stool.",
+      "heading": "Getting work into the right folder",
+      "detail": "Coursework for Maple Bench Lab goes into a shared mailbox. Start the subject with FOAL and follow it with the exercise number. Without the first word the message sits in the general inbox until someone sorts it by hand.",
+      "fact": "The first word in the subject line of coursework emails for Maple Bench Lab must be FOAL.",
+      "value": "FOAL",
+      "direct": "Which word comes before the exercise number on a Maple Bench Lab coursework email?",
+      "indirect": "I'm sending in my coursework for the evening furniture class. What word goes at the start of the email subject?",
+      "missing": "What's the deadline for handing in the final project for my evening furniture class?"
+    },
+    "b": {
+      "title": "Folded Coast",
+      "route": "I use my long lunch break on Fridays for Folded Coast. It's a remote course in drawing maps by hand, and I've got into the habit of sketching the same stretch of waterfront from a different angle each week.",
+      "about": "On Friday lunch breaks I take Folded Coast, a remote course in hand-drawn maps.",
+      "heading": "Sorting out missing submissions",
+      "detail": "A few exercises for Folded Coast went astray last week. From now on the first word in the subject of every coursework email should be CRESCENT, in capitals. You can leave the rest of the subject up to your imagination.",
+      "fact": "Coursework emails for Folded Coast need a subject line beginning with CRESCENT.",
+      "value": "CRESCENT",
+      "direct": "How should the subject of a Folded Coast assignment email begin?",
+      "indirect": "For my Friday lunchtime map drawing course, which word has to come first in the subject when I email an exercise?",
+      "missing": "What file types does the hand-drawn maps course accept for scanned exercises?"
+    },
+    "aside": "A folding screen would make the spare room a better place to study in the evening. I've sketched a few ideas on the back of an old map to show the joiner."
+  },
+  {
+    "id": "a05",
+    "language": "en",
+    "neutral": "Where are we meeting before the next rehearsal?",
+    "a": {
+      "title": "Hush Parade",
+      "route": "Hush Parade puts on radio plays for a small live audience. I joined as a stand-in last winter and somehow became the regular sound effects person. I can make a whole rainstorm with a biscuit tin now.",
+      "about": "I make live sound effects for Hush Parade, the group that stages radio plays.",
+      "heading": "Getting everyone in together",
+      "detail": "For the next Hush Parade rehearsal let's gather at the compass mural in the arcade. The front desk won't let us wander in one by one while there's a reception on. Anyone arriving late should ring the bell twice.",
+      "fact": "Hush Parade will meet at the compass mural in the arcade before its next rehearsal.",
+      "value": "compass mural in the arcade",
+      "direct": "Where should I find the rest of Hush Parade before our next rehearsal?",
+      "indirect": "Where's the meeting point before the next rehearsal with the radio play group I do sound effects for?",
+      "missing": "How long have we got the room for at the next radio play rehearsal?"
+    },
+    "b": {
+      "title": "Little Masts",
+      "route": "The harbour choir finally talked me into joining the alto section. We're called Little Masts, a name that makes more sense when you see us lined up behind all those tall music stands.",
+      "about": "I sing alto with Little Masts, the harbour choir.",
+      "heading": "While the courtyard is dug up",
+      "detail": "Little Masts will get together by the east arch of the market before the next rehearsal. It's a short walk round the back from there. Please pass this on to anyone who missed the announcement.",
+      "fact": "The meeting point for the next Little Masts rehearsal is the east arch of the market.",
+      "value": "east arch of the market",
+      "direct": "Where did Little Masts decide to meet before the next rehearsal?",
+      "indirect": "Where am I meeting the harbour choir before we rehearse next time?",
+      "missing": "Which piece are we starting with at the harbour choir's next rehearsal?"
+    },
+    "aside": "The neighbour downstairs is rehearsing a little speech for a market traders' meeting. I offered to listen to a practice run and time it while the kettle boils."
+  },
+  {
+    "id": "a06",
+    "language": "en",
+    "neutral": "What's the word limit for my regular column?",
+    "a": {
+      "title": "The Quiet Mile",
+      "route": "I write a monthly column about walks you can do between trains. The Quiet Mile is the little passenger magazine that runs it. Readers keep sending me shortcuts to try next time I have a long connection.",
+      "about": "My column in The Quiet Mile covers short walks to fit between trains.",
+      "heading": "Room for a bigger illustration",
+      "detail": "With the illustration taking up more of the page in The Quiet Mile, regular columns now have a hard limit of 180 words. The caption is separate. Please give the artist a rough idea of the subject early on.",
+      "fact": "The Quiet Mile caps regular columns at 180 words, excluding the caption.",
+      "value": "180 words",
+      "direct": "How long can a regular column be in The Quiet Mile under the new layout?",
+      "indirect": "What's my word allowance for the column about walks between trains?",
+      "missing": "Which day of the month is the copy due for my walks between trains column?"
+    },
+    "b": {
+      "title": "Crumb Ledger",
+      "route": "Writing for Crumb Ledger gives me an excuse to experiment with yesterday's bread. In my regular column for this neighbourhood baking circular I try a new way to turn a stale loaf into supper.",
+      "about": "I contribute a column about cooking with stale bread to the local baking circular Crumb Ledger.",
+      "heading": "Copy desk reminders for contributors",
+      "detail": "Crumb Ledger can fit up to 250 words in each regular column. That's the limit even if another contributor comes in short. Send any suggestions for a pull quote along with the copy.",
+      "fact": "A regular column in Crumb Ledger may run to at most 250 words.",
+      "value": "250 words",
+      "direct": "What's the maximum word count for a regular Crumb Ledger column?",
+      "indirect": "How many words am I allowed for my stale bread column in the local baking circular?",
+      "missing": "Who do I send the photographs to for my column about using up old bread?"
+    },
+    "aside": "One column of the pantry inventory is too narrow to show long words when I print it. I'll move the count into the margin and try a landscape page next time."
+  },
+  {
+    "id": "a07",
+    "language": "fr",
+    "neutral": "Quel est le dernier jour pour s'inscrire à la sortie du dimanche ?",
+    "a": {
+      "title": "Les Roues de brume",
+      "route": "Depuis que je sais changer une chambre à air, je pars à vélo le dimanche avec Les Roues de brume. C'est le groupe qui longe le canal sans se presser. On s'arrête même pour regarder passer les péniches.",
+      "about": "Le dimanche, je pédale le long du canal avec Les Roues de brume.",
+      "heading": "Clôture des inscriptions pour le week-end",
+      "detail": "Les Roues de brume acceptent les inscriptions pour la sortie du dimanche jusqu'au jeudi soir inclus. Après ça, la liste part à l'impression. En cas de désistement, prévenir aussi la personne qui ouvre la marche.",
+      "fact": "Pour la sortie du dimanche avec Les Roues de brume, on peut s'inscrire jusqu'au jeudi soir inclus.",
+      "value": "jeudi soir",
+      "direct": "Jusqu'à quand peut-on s'inscrire pour dimanche avec Les Roues de brume ?",
+      "indirect": "Je voudrais refaire la balade à vélo le long du canal ce dimanche. Quand ferment les inscriptions ?",
+      "missing": "Combien de kilomètres fait la boucle du dimanche avec le groupe qui pédale le long du canal ?"
+    },
+    "b": {
+      "title": "Le Guet des saules",
+      "route": "J'ai toujours mes jumelles dans mon sac pour les dimanches que je passe avec Le Guet des saules. C'est un petit groupe qui recense les oiseaux des marais. Je note les espèces pendant que les autres les comptent.",
+      "about": "Avec Le Guet des saules, je participe le dimanche au comptage des oiseaux des marais.",
+      "heading": "Un siège pour chaque personne inscrite",
+      "detail": "Le Guet des saules doit confirmer le nombre de places dans le minibus bien à l'avance. Pour les sorties du dimanche, le formulaire ferme le mardi à midi. Il reste possible de céder sa place à quelqu'un de la liste d'attente.",
+      "fact": "Le Guet des saules clôt les inscriptions à ses sorties du dimanche le mardi à midi.",
+      "value": "mardi à midi",
+      "direct": "Pour le groupe Le Guet des saules, les inscriptions à la sortie du dimanche ferment quand exactement ?",
+      "indirect": "Quelle est la date limite d'inscription pour aller compter les oiseaux des marais dimanche ?",
+      "missing": "Où faut-il se retrouver pour le comptage des oiseaux des marais le dimanche ?"
+    },
+    "aside": "Le canal de droite de mon casque grésille au moindre mouvement du câble. J'ai inscrit la référence de la prise sur ma liste de courses pour le week-end."
+  },
+  {
+    "id": "a08",
+    "language": "fr",
+    "neutral": "Où est-ce que je dois rapporter les jeux empruntés ?",
+    "a": {
+      "title": "La Pioche bleue",
+      "route": "Pour les longues soirées au refuge, j'emprunte des jeux de cartes à La Pioche bleue. C'est une ludothèque ambulante qui s'arrête près de la gare. J'aime bien pouvoir choisir quelque chose qui tient dans une poche du sac.",
+      "about": "Je prends à La Pioche bleue les jeux de cartes que j'emporte au refuge.",
+      "heading": "Le nouveau point de retour",
+      "detail": "Les jeux prêtés par La Pioche bleue se rapportent désormais au kiosque des Tilleuls. Une caisse y est réservée aux retours. Merci de remettre la fiche de prêt dans la boîte avant de la déposer.",
+      "fact": "Les emprunts de La Pioche bleue se rendent au kiosque des Tilleuls.",
+      "value": "kiosque des Tilleuls",
+      "direct": "Où se trouve le nouveau point de retour de La Pioche bleue ?",
+      "indirect": "Je rentre du refuge. Où dois-je rendre les jeux de cartes que j'avais empruntés pour les soirées là-haut ?",
+      "missing": "Combien de jeux de cartes ai-je le droit d'emprunter à la fois pour mes séjours au refuge ?"
+    },
+    "b": {
+      "title": "La Cour des géants",
+      "route": "Depuis trois étés, je m'occupe des animations pour les repas de notre immeuble. Je passe par La Cour des géants pour emprunter de grands jeux en bois qu'on peut installer sur les pavés entre les tables.",
+      "about": "J'emprunte à La Cour des géants les grands jeux en bois pour les repas de notre immeuble.",
+      "heading": "Après le dernier tour de jeu",
+      "detail": "Pour rendre les jeux de La Cour des géants, passez par la cour intérieure et déposez le tout à la loge du bâtiment nord. Si une pièce manque, un petit mot sur le couvercle évitera de remettre le jeu en circulation.",
+      "fact": "La Cour des géants demande de rapporter les jeux à la loge du bâtiment nord.",
+      "value": "loge du bâtiment nord",
+      "direct": "À quel endroit précis est-ce qu'on rend les jeux de La Cour des géants ?",
+      "indirect": "Où est-ce que je dépose les grands jeux en bois après le repas de l'immeuble ?",
+      "missing": "Faut-il une caution pour emprunter les grands jeux en bois de nos repas d'immeuble ?"
+    },
+    "aside": "Au retour de la gare, j'ai trouvé dans ma poche une carte à jouer toute délavée. Elle vient sans doute du vieux jeu incomplet qui cale le pied de la table de cuisine."
+  },
+  {
+    "id": "a09",
+    "language": "fr",
+    "neutral": "Dans quel format faut-il enregistrer la copie de consultation des scans ?",
+    "a": {
+      "title": "Mémoire des cintres",
+      "route": "Deux matinées par mois, je numérise des patrons de costumes pour Mémoire des cintres. C'est l'atelier où les couturières du théâtre municipal ont entrepris de classer les modèles qui s'empilaient dans leurs armoires.",
+      "about": "Je numérise les patrons de costumes du théâtre municipal pour Mémoire des cintres.",
+      "heading": "Deux versions pour chaque feuille",
+      "detail": "Pour Mémoire des cintres, gardez le scan d'origine dans le dossier de travail. La copie de consultation doit être au format PNG pour que les traits fins restent bien nets. Un essai à fort grossissement permet de repérer les bavures.",
+      "fact": "Mémoire des cintres demande une copie de consultation des scans au format PNG.",
+      "value": "PNG",
+      "direct": "Quel format est demandé pour la version de consultation des scans de Mémoire des cintres ?",
+      "indirect": "Pour les patrons de costumes que je numérise au théâtre, en quel format dois-je enregistrer la copie de consultation ?",
+      "missing": "Quelle résolution faut-il choisir pour scanner les patrons de costumes du théâtre ?"
+    },
+    "b": {
+      "title": "Cartons de traverse",
+      "route": "Mon père a gardé les menus de tous les wagons-restaurants où il a travaillé. Je les scanne petit à petit pour Cartons de traverse, une collection de documents sur les repas servis dans les trains.",
+      "about": "Je scanne les menus de wagons-restaurants de mon père pour la collection Cartons de traverse.",
+      "heading": "Un seul fichier à feuilleter",
+      "detail": "Cartons de traverse a changé de liseuse. Pour la consultation, rassemblez les scans des deux faces dans un seul fichier PDF, le recto en premier. La couverture sert de vignette sur la page d'accueil.",
+      "fact": "Pour Cartons de traverse, la copie de consultation réunit les scans dans un fichier PDF.",
+      "value": "PDF",
+      "direct": "Quel format de fichier faut-il fournir pour consulter les scans dans Cartons de traverse ?",
+      "indirect": "Je reprends les scans des menus de train de mon père. Quel format faut-il pour la copie de consultation ?",
+      "missing": "Comment dois-je nommer les fichiers des menus de train de mon père quand aucune date ne figure dessus ?"
+    },
+    "aside": "J'ai gardé une copie du menu de la fête de quartier pour retrouver les proportions du gâteau. La recette écrite au recto est presque effacée à force de plier la feuille."
+  },
+  {
+    "id": "a10",
+    "language": "de",
+    "neutral": "Wie hoch ist die Temperatur beim Glasurbrand?",
+    "a": {
+      "title": "Kleine Drehscheibe",
+      "route": "Ich belege jetzt schon den zweiten Aufbaukurs in der Töpferschule Kleine Drehscheibe. Mein großes Ziel ist ein Satz Espressotassen, die endlich alle ineinanderpassen. Bisher klappt das immerhin bei zwei von sechs.",
+      "about": "In der Töpferschule Kleine Drehscheibe übe ich im Aufbaukurs, stapelbare Espressotassen zu drehen.",
+      "heading": "Notiz am Ofenregler",
+      "detail": "Für die aktuelle Tonmasse hat die Kleine Drehscheibe den Glasurbrand auf 1220 Grad eingestellt. Die Proben auf dem obersten Brett zeigen, wie die Farben dabei ausfallen. Bitte jede Probe wieder an ihren Platz legen.",
+      "fact": "Die Kleine Drehscheibe brennt die Glasur auf der aktuellen Tonmasse bei 1220 Grad.",
+      "value": "1220 Grad",
+      "direct": "Bei welcher Temperatur macht die Kleine Drehscheibe zurzeit den Glasurbrand?",
+      "indirect": "Wie heiß wird der Ofen beim Glasurbrand in meinem Aufbaukurs mit den stapelbaren Espressotassen?",
+      "missing": "Was kostet ein Kilo Ton in dem Aufbaukurs, in dem ich die Espressotassen drehe?"
+    },
+    "b": {
+      "title": "Bunte Dachspatzen",
+      "route": "Für die Gartengruppe Bunte Dachspatzen forme ich in der kalten Jahreszeit kleine Vögel aus Ton. Wir stecken sie im Frühling auf die Stäbe zwischen den Stauden, damit man die frisch gesetzten Pflanzen wiederfindet.",
+      "about": "Für die Gartengruppe Bunte Dachspatzen mache ich Tonvögel als Markierungen im Staudenbeet.",
+      "heading": "Ergebnis der letzten Brennprobe",
+      "detail": "Das Werkstattheft für Bunte Dachspatzen liegt wieder neben dem Ofen. Beim Glasurbrand bleiben wir nach der letzten Probe bei 1050 Grad. Die glänzende Schicht hatte bei dieser Temperatur keine Blasen mehr.",
+      "fact": "Für das Projekt Bunte Dachspatzen bleibt es beim Glasurbrand bei 1050 Grad.",
+      "value": "1050 Grad",
+      "direct": "Welche Temperatur steht für den Glasurbrand bei Bunte Dachspatzen fest?",
+      "indirect": "Wie hoch ist die Temperatur beim Glasurbrand für die kleinen Tonvögel im Staudenbeet?",
+      "missing": "Wann kann ich die fertig gebrannten Tonvögel für die Gartengruppe abholen?"
+    },
+    "aside": "Der kleine Ofen im Ferienhaus zeigt die Temperatur nur noch an, wenn man gegen die Scheibe klopft. Beim nächsten Besuch nehme ich ein Backofenthermometer mit."
+  },
+  {
+    "id": "a11",
+    "language": "de",
+    "neutral": "Welche Trikotfarbe tragen wir bei Auswärtsspielen?",
+    "a": {
+      "title": "Die Deichlichter",
+      "route": "Nach Feierabend spiele ich in der Betriebsliga Volleyball. Unsere Mannschaft heißt Die Deichlichter, und seit dieser Saison übernehme ich beim Training oft das Zuspiel. Die langen Ballwechsel gefallen mir am besten.",
+      "about": "Die Deichlichter sind meine Volleyballmannschaft in der Betriebsliga.",
+      "heading": "Ein Satz Trikots für die ganze Hinrunde",
+      "detail": "Die Deichlichter haben sich für die Auswärtsspiele auf Trikots in Petrol geeinigt. Der neue Stoff fällt etwas dunkler aus als das Muster. Die weißen Nummern lassen sich darauf auch von der Tribüne aus gut erkennen.",
+      "fact": "Die Deichlichter tragen bei Auswärtsspielen Trikots in Petrol.",
+      "value": "Petrol",
+      "direct": "In welcher Trikotfarbe treten Die Deichlichter auswärts an?",
+      "indirect": "Welche Farbe hat das Auswärtstrikot meiner Volleyballmannschaft in der Betriebsliga?",
+      "missing": "Wer kümmert sich in unserer Volleyballmannschaft aus der Betriebsliga um die Fahrt zum nächsten Auswärtsspiel?"
+    },
+    "b": {
+      "title": "Krumme Bande",
+      "route": "Mein Hallenhockeyteam heißt Krumme Bande. Ich stehe dort jeden Sonntagabend im Tor und komme beim Aufwärmen manchmal noch in den Genuss der Musik vom Tanzverein, mit dem wir uns die Halle teilen.",
+      "about": "Krumme Bande heißt das Hallenhockeyteam, bei dem ich sonntagabends im Tor stehe.",
+      "heading": "Was in die Reisetasche gehört",
+      "detail": "Für die Mannschaft Krumme Bande gilt ab sofort auch bei Freundschaftsspielen die neue Farbregel. Auswärts spielen alle in Sonnengelb, zu Hause bleibt es beim alten Streifenmuster. Das gilt jeweils für den kompletten Trikotsatz.",
+      "fact": "Das Team Krumme Bande spielt auswärts in Sonnengelb, auch bei Freundschaftsspielen.",
+      "value": "Sonnengelb",
+      "direct": "Welche Farbe hat das Auswärtstrikot der Mannschaft Krumme Bande?",
+      "indirect": "In welcher Farbe läuft mein Hallenhockeyteam auswärts auf?",
+      "missing": "Wann beginnt das nächste Auswärtsspiel von dem Hallenhockeyteam, bei dem ich im Tor stehe?"
+    },
+    "aside": "Beim Sortieren ist mir ein altes Radtrikot mit einem Loch am Ärmel in die Hände gefallen. Im Nähkasten war sogar noch ein Rest Garn in genau der richtigen Farbe."
+  },
+  {
+    "id": "a12",
+    "language": "de",
+    "neutral": "Auf welchen Status stelle ich einen Auftrag, wenn die Freigabe noch fehlt?",
+    "a": {
+      "title": "Faden und Feld",
+      "route": "Ein paar Stunden pro Woche helfe ich im Stickatelier bei der Auftragsplanung aus. Unter dem Namen Faden und Feld läuft dort die interne Anwendung, in der ich jedem Auftrag eine Maschine und einen Zeitslot zuordne.",
+      "about": "Mit Faden und Feld plane ich im Stickatelier, wann welcher Auftrag an die Maschine kommt.",
+      "heading": "Damit der Platz im Kalender frei bleibt",
+      "detail": "In Faden und Feld gibt es jetzt einen eigenen Status für Aufträge, deren Freigabe noch aussteht. Bitte wählt dafür Rückmeldung offen im Menü neben dem Datum. Der Eintrag lässt sich dann verschieben, ohne gleich einen festen Termin zu blockieren.",
+      "fact": "In Faden und Feld bekommen Aufträge ohne Freigabe den Status Rückmeldung offen.",
+      "value": "Rückmeldung offen",
+      "direct": "Welchen Status wähle ich in Faden und Feld, solange ein Auftrag noch nicht freigegeben ist?",
+      "indirect": "Wie markiere ich bei der Maschinenplanung im Stickatelier einen Auftrag, für den mir noch die Freigabe fehlt?",
+      "missing": "Kann ich in der Planungssoftware vom Stickatelier einen Auftrag auf zwei Maschinen verteilen?"
+    },
+    "b": {
+      "title": "Bühnenpost Nord",
+      "route": "Beim freien Theaterverbund bin ich für die Übersetzungen der Programmhefte zuständig. Ich verteile die Texte über unser Auftragsportal Bühnenpost Nord an die verschiedenen Sprachgruppen und springe selbst ein, wenn es eng wird.",
+      "about": "Über Bühnenpost Nord verteile ich Übersetzungsaufträge für die Programmhefte des Theaterverbunds.",
+      "heading": "Ein neuer Filter im Auftragsportal",
+      "detail": "Ein Auftrag wartet noch auf Freigabe? In Bühnenpost Nord gehört er dann in den Status Zur Prüfung. Seit dem letzten Update lässt sich die Liste nach diesem Eintrag filtern, auch wenn noch niemand für die Bearbeitung eingetragen ist.",
+      "fact": "Bühnenpost Nord führt Aufträge, die noch auf Freigabe warten, unter dem Status Zur Prüfung.",
+      "value": "Zur Prüfung",
+      "direct": "Wie heißt der Status für Aufträge vor der Freigabe in Bühnenpost Nord?",
+      "indirect": "Welcher Status passt im Portal für die Übersetzungen der Programmhefte, wenn die Freigabe noch aussteht?",
+      "missing": "Wer darf im Portal für die Programmheftübersetzungen einen schon verteilten Auftrag zurückziehen?"
+    },
+    "aside": "Der Auftrag für die neuen Namensschilder am Briefkasten ist endlich raus. Bei der Freigabe der Druckansicht habe ich noch einen vertauschten Buchstaben entdeckt."
+  }
+]

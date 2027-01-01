@@ -22,7 +22,7 @@
  *
  * Sweeps are gated on the decay dirty-mark, never kick-chained: every
  * loop mutation bumps `decay_dirty_version`, and the sweep does zero
- * work while the version it last completed against still matches. The
+ * work while the version and scheduling policy still match. The
  * version is read BEFORE the scan and recorded after — a mutation
  * landing mid-sweep leaves dirty > swept, so the next tick sweeps
  * again (the DirtyMarks OCC shape).
@@ -35,18 +35,20 @@ import {
 } from "../run-payloads.js";
 import {
   COGNITION_DECAY_SWEPT_VERSION_KEY,
+  getCognitionEngineState,
   readCognitionDecayDirtyVersion,
   readCognitionDecaySweptVersion,
 } from "../storage/engine-state.js";
 import { listDecayCandidateLoops, type DecayCandidateLoop } from "../storage/open-loops.js";
 import { deadlineDueDay } from "../deadlines.js";
-import { listPendingCognitionDedupeKeys } from "../storage/run-queue.js";
+import { pendingDecaySchedules } from "../storage/run-queue.js";
 import type Database from "better-sqlite3";
 import type { Logger } from "@omnesis/core";
 import type { EnqueueCognitionRunInput, EnqueueCognitionRunResult } from "../storage/run-queue.js";
 import type { Clock } from "../storage/types.js";
 
 type Db = Database.Database;
+const DECAY_POLICY_KEY = "decay_schedule_policy";
 
 export interface DecayBackoffConfig {
   /** Delay before a fresh (or freshly reinforced) UNDATED loop's first check. */
@@ -131,6 +133,9 @@ export interface DecaySweepDeps {
   getBackoff: () => DecayBackoffConfig;
   log: Logger;
   idGen?: () => string;
+  startedAt?: number;
+  /** One boot check, then another when every prior claim has aged out. */
+  inspectPriorClaims?: boolean;
 }
 
 export interface DecaySweepPassResult {
@@ -145,46 +150,82 @@ export interface DecaySweepPassResult {
 /** One dirty-gated pass. Called from the rhythm task each tick. */
 export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySweepPassResult> {
   const dirtyVersion = readCognitionDecayDirtyVersion(deps.db);
-  if (dirtyVersion === readCognitionDecaySweptVersion(deps.db)) {
+  const cfg = deps.getBackoff();
+  const policy = JSON.stringify([
+    cfg.backoffBaseMs,
+    cfg.backoffCapMs,
+    cfg.datedFloorMs,
+    cfg.datedFraction,
+  ]);
+  const priorPolicy = getCognitionEngineState(deps.db, DECAY_POLICY_KEY);
+  const policyChanged = policy !== priorPolicy;
+  const clean = !policyChanged && dirtyVersion === readCognitionDecaySweptVersion(deps.db);
+  if (clean && !deps.inspectPriorClaims) {
     return { swept: false, scheduled: 0, cancelled: 0 };
   }
 
+  // A crash after the first changed schedule must force reconciliation
+  // even if the operator restores the old policy before the next tick.
+  // Publish a matching policy only after every replacement has settled.
+  if (policyChanged && priorPolicy)
+    await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, "");
+
   const now = deps.clock();
   const idGen = deps.idGen ?? (() => crypto.randomUUID());
-  const cfg = deps.getBackoff();
+  const pending = pendingDecaySchedules(deps.db, DECAY_CHECK_DEDUPE_PREFIX, deps.startedAt, now);
+  if (clean && ![...pending.values()].includes(null))
+    return { swept: false, scheduled: 0, cancelled: 0 };
   const loops = listDecayCandidateLoops(deps.db);
 
   let scheduled = 0;
+  let deferred = false;
   for (const loop of loops) {
-    const payload: CognitionDecayCheckRunPayload = { decayCheckLoopId: loop.id };
-    await deps.writeGate.enqueueCognitionRun(
+    // A global dirty tick is not evidence of a change to this loop. Folding an
+    // unchanged row would push dated work forward and erase its retry count.
+    const dedupeKey = decayCheckRunDedupeKey(loop.id);
+    const scheduleKey = JSON.stringify([
+      loop.lastUpdate,
+      loop.decayCheckCount,
+      loop.importance,
+      deadlineDueDay(loop.deadline),
+      policy,
+    ]);
+    const existing = pending.get(dedupeKey);
+    pending.delete(dedupeKey);
+    if (existing === scheduleKey) continue;
+    const payload: CognitionDecayCheckRunPayload = { decayCheckLoopId: loop.id, scheduleKey };
+    const result = await deps.writeGate.enqueueCognitionRun(
       {
         id: `run_${idGen()}`,
         kind: "time_based",
         payload,
         notBefore: nextDecayCheckAt(loop, cfg, now),
-        dedupeKey: decayCheckRunDedupeKey(loop.id),
+        dedupeKey,
+        ...(deps.startedAt !== undefined ? { decaySessionStart: deps.startedAt } : {}),
       },
       now,
     );
-    scheduled += 1;
+    if (result.outcome === "deferred") deferred = true;
+    else scheduled += 1;
   }
 
   // Retract pending checks for loops that are no longer open (closed or
   // deleted) — the run would only burn a model call to
   // discover there is nothing to check. A check already claimed is left to
   // settle: it may be the very run that closed its loop.
-  const eligibleKeys = new Set(loops.map((l) => decayCheckRunDedupeKey(l.id)));
-  const staleKeys = listPendingCognitionDedupeKeys(deps.db, DECAY_CHECK_DEDUPE_PREFIX).filter(
-    (key) => !eligibleKeys.has(key),
-  );
+  const staleKeys = [...pending.keys()];
   const cancelled =
     staleKeys.length > 0 ? await deps.writeGate.retractUnclaimedCognitionRuns(staleKeys) : 0;
 
-  await deps.writeGate.setCognitionEngineState(
-    COGNITION_DECAY_SWEPT_VERSION_KEY,
-    String(dirtyVersion),
-  );
+  // Leave this generation outstanding across restarts until the claim
+  // settles. Other loops already match by key.
+  if (!deferred) {
+    if (policyChanged) await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, policy);
+    await deps.writeGate.setCognitionEngineState(
+      COGNITION_DECAY_SWEPT_VERSION_KEY,
+      String(dirtyVersion),
+    );
+  }
   if (scheduled > 0 || cancelled > 0) {
     deps.log.info(`decay sweep: ${scheduled} check(s) scheduled, ${cancelled} retracted`);
   }

@@ -33,6 +33,7 @@ import {
   pruneClosedObservations,
   recordObservationClaims,
   recordObservationScores,
+  staleObservationIds,
   setObservationUserAction,
   transitionObservation,
   type CreateObservationInput,
@@ -124,6 +125,27 @@ describe("observation repository", () => {
     db.close();
     for (const suffix of ["", "-wal", "-shm", "-journal"])
       if (existsSync(path + suffix)) unlinkSync(path + suffix);
+  });
+
+  test("legacy coverage survives until a later document change, including a correction that leaves the quote intact", () => {
+    upsertDocuments(db, [doc("a", "The drawing needs a frame.")]);
+    const stamp = (at: number) =>
+      db
+        .prepare("UPDATE knowledge_source_revisions SET updated_at=? WHERE document_id=?")
+        .run(at, docA);
+    stamp(T0 - 1);
+    const old = note("older", {
+      citations: [docA],
+      claims: [{ docId: docA, quote: "needs a frame", verification: "unverified" }],
+    });
+    db.prepare(
+      "UPDATE observation_citations SET source_generation=NULL WHERE observation_id=?",
+    ).run(old.id);
+    expect(staleObservationIds(db, [old]).size).toBe(0);
+    upsertDocuments(db, [doc("a", "The drawing needs a frame. The studio will supply it.")]);
+    stamp(T0 + 1);
+    const latest = note("latest", { citations: [docA] }, T0 + 1);
+    expect([...staleObservationIds(db, [old, latest])]).toEqual([old.id]);
   });
 
   describe("create and read", () => {

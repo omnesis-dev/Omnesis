@@ -22,6 +22,9 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { pendingRemovalClause } from "../knowledge/storage-source-fence.js";
+import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { persistOutcomeAssessment } from "../knowledge/outcome-assessment.js";
 import {
   isKnowledgeOwnerReadable,
@@ -36,6 +39,10 @@ import {
 import { getDocAnnotation } from "./annotations.js";
 import { getPersonAnnotation } from "./person-annotations.js";
 import { transitionObservation } from "./observations.js";
+import {
+  temporalObservationCurrent,
+  type TemporalObservationPair,
+} from "./temporal-observation.js";
 import { enqueueCognitionRun } from "./run-queue.js";
 import type Database from "better-sqlite3";
 
@@ -84,6 +91,10 @@ export interface ConsumptionEdgeInput {
 export interface ConsumptionDependencyContext {
   /** Trusted loop snapshot for asynchronous outcome judgments. */
   outcomeFence?: OutcomeWriteFence;
+  /** Noticing captures every original citation before asynchronous scoring. */
+  observationSources?: readonly { id: string; sourceId: string; revision: string }[];
+  /** Two exact annotations and the original chosen to support each one. */
+  temporalPair?: TemporalObservationPair;
   priors: readonly {
     priorStore: ConsumptionPriorStore;
     priorAnnotationId: string;
@@ -148,6 +159,42 @@ export function mutateWithConsumptionDependencies<T>(
   mutate: () => T,
 ): ConsumptionMutationResult<T> {
   const txn = db.transaction((): ConsumptionMutationResult<T> => {
+    if (context.observationSources || context.temporalPair) {
+      // The note schema permits up to 100 citations including unquoted
+      // originals. Seek each document, generation and tombstone by key.
+      const sources = context.observationSources;
+      if (
+        dependentKind !== "observation" ||
+        !sources?.length ||
+        sources.length > 100 ||
+        (context.temporalPair &&
+          !temporalObservationCurrent(db, context.temporalPair, sources, now))
+      )
+        return { ok: false, dead: [], conflict: "evidence_changed" };
+      const current = db.prepare<
+        [string, string],
+        { revision: string; kind: string | null; harness: string | null }
+      >(
+        `SELECT ${knowledgeSourceRevisionSql()} AS revision, json_extract(d.metadata, '$.documentType') AS kind,
+            json_extract(d.metadata, '$.extra.harness') AS harness FROM documents d
+          WHERE d.id=? AND d.source_id=?
+          AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)
+          ${pendingRemovalClause(db)}`,
+      );
+      if (
+        sources.some(({ id, sourceId, revision }) => {
+          // Classification may change without changing the quoted bytes.
+          const row = current.get(id, sourceId);
+          return (
+            !row ||
+            row.revision !== revision ||
+            !!row.harness ||
+            isCognitionAuthoredDocument(sourceId, row.kind)
+          );
+        })
+      )
+        return { ok: false, dead: [], conflict: "evidence_changed" };
+    }
     if (context.outcomeFence) {
       if (dependentKind !== "loop") return { ok: false, dead: [], conflict: "outcome_changed" };
       const conflict = outcomeWriteConflict(db, dependentId, context.outcomeFence);

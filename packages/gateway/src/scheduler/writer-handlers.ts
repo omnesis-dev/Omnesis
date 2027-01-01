@@ -699,6 +699,7 @@ import {
   setObservationUserAction,
   pruneClosedObservations,
   replaceMorningBriefItems,
+  prepareMorningDelivery,
   markMorningBriefSent,
   writeCognitionNotes,
   appendCognitionNotes,
@@ -2212,7 +2213,7 @@ export const writerHandlers = {
     now: number,
   ) =>
     mutateWithConsumptionDependencies(db, dependencies, "observation", input.id, now, () =>
-      createObservation(db, input, now),
+      createObservation(db, input, now, dependencies.temporalPair),
     ),
   "cognition.observationTransition": (
     db: Db,
@@ -2300,9 +2301,14 @@ export const writerHandlers = {
     runId: string,
     observationIds: readonly string[],
   ): boolean => replaceMorningBriefItems(db, day, runId, observationIds),
+  "cognition.morningDelivery": (
+    db: Db,
+    input: Parameters<typeof prepareMorningDelivery>[1],
+    now: number,
+  ) => prepareMorningDelivery(db, input, now),
   "cognition.morningBriefSent": (
     db: Db,
-    input: { day: string; runId: string; conversationId: string; messageId: string },
+    input: Parameters<typeof markMorningBriefSent>[1],
     now: number,
   ) => markMorningBriefSent(db, input, now),
   "cognition.notesWrite": (db: Db, content: string, opts: { maxBytes: number; now: number }) =>
@@ -2845,8 +2851,8 @@ export const writerYieldableHandlers = {
    * mistaken for a finished one. A preempted document comes back carrying
    * how far it got and resumes there; a crashed one comes back carrying
    * nothing and is redone from the delete, which is idempotent.
-   * `markLinkStatsDirty` fires per document so the link-stats refresh
-   * picks up partial progress.
+   * Each chunk that changes links marks the graph dirty in the same
+   * transaction so readers see partial progress before a yield.
    */
   "links.upsertExtractedLinksBatch": (
     db: Db,

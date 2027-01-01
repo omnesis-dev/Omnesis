@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { searchModelContextResult } from "./test-fixtures/search-model-context.js";
 import {
@@ -13,6 +13,7 @@ import {
   supportsAdaptiveThinking,
   type AnthropicClientLike,
 } from "./anthropic-backend.js";
+import { dispatchContext } from "./backend.js";
 import type {
   MessageCountTokensParams,
   MessageCreateParamsStreaming,
@@ -187,7 +188,7 @@ function outputUsageStream(
 }
 
 // Build a synthetic tool-use stream that calls `toolName` with `args` then stops.
-function toolUseStream(toolName: string, args: unknown): RawMessageStreamEvent[] {
+function toolUseStream(toolName: string, args: unknown, index = 0): RawMessageStreamEvent[] {
   const argsJson = JSON.stringify(args);
   return [
     {
@@ -214,10 +215,10 @@ function toolUseStream(toolName: string, args: unknown): RawMessageStreamEvent[]
     },
     {
       type: "content_block_start",
-      index: 0,
+      index,
       content_block: {
         type: "tool_use",
-        id: "toolu_1",
+        id: "toolu_" + (index + 1),
         name: toolName,
         input: {},
         caller: { type: "code" },
@@ -227,10 +228,10 @@ function toolUseStream(toolName: string, args: unknown): RawMessageStreamEvent[]
     },
     {
       type: "content_block_delta",
-      index: 0,
+      index,
       delta: { type: "input_json_delta", partial_json: argsJson },
     },
-    { type: "content_block_stop", index: 0 },
+    { type: "content_block_stop", index },
     {
       type: "message_delta",
       delta: { stop_reason: "tool_use", stop_sequence: null },
@@ -402,6 +403,611 @@ function redactedThinkingThenToolUseStream(
 }
 
 describe("AnthropicBackend", () => {
+  it.each(["replaced", "omitted", "uncounted", "moving", "over limit", "incomplete", "canceled"])(
+    "measures source passages but confirms only the complete generation (%s)",
+    async (mode) => {
+      const stream = textOnlyStream(["ok"]);
+      if (mode === "incomplete") stream.pop();
+      const late = mode === "uncounted" || mode === "moving";
+      const { client, countCalls, calls } = stubClient(
+        [stream],
+        [30, mode === "over limit" || mode === "moving" ? 5001 : 40],
+      );
+      const backend = new AnthropicBackend({
+        apiKey: "test",
+        model: "claude-test",
+        client,
+        modelLimits: { maxInputTokens: 5000 },
+        contextSafetyMarginTokens: 0,
+      });
+      const controller = new AbortController();
+      const measured = vi.fn();
+      const generated = vi.fn();
+      const input = baseInput({
+        caller: { kind: "operator" },
+        [dispatchContext]: {
+          read: () => ({ systemPrompt: "base", userMessage: "question" }),
+          sourcePassages: () => {
+            if (!countCalls.length) return { section: "previous", confirm: measured };
+            if (mode === "omitted") return;
+            if (countCalls.length === 1) return { section: "replacement", confirm: measured };
+            return { section: late ? "late" : "replacement", confirm: generated };
+          },
+        },
+      });
+      for await (const event of backend.runTurn(input, controller.signal)) {
+        if (event.type === "agent.text.delta") {
+          expect(generated).not.toHaveBeenCalled();
+          if (mode === "canceled") controller.abort();
+        }
+      }
+      expect(countCalls).toHaveLength(2);
+      expect(countCalls[0]?.system).toMatchObject([{ text: "base\n\nprevious" }]);
+      expect(countCalls[1]?.system).toMatchObject([
+        { text: mode === "omitted" ? "base" : "base\n\nreplacement" },
+      ]);
+      expect(calls).toHaveLength(mode === "over limit" ? 0 : 1);
+      if (calls.length)
+        expect(calls[0]?.system).toMatchObject([
+          {
+            text: mode === "omitted" || late ? "base" : "base\n\nreplacement",
+          },
+        ]);
+      expect(JSON.stringify([calls, countCalls])).not.toMatch(
+        /confirm|sourcePassages|dispatchContext/,
+      );
+      expect(measured).not.toHaveBeenCalled();
+      expect(generated).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
+    },
+  );
+
+  it.each([true, false])(
+    "confirms structured data only on a complete continuation (complete=%s)",
+    async (complete) => {
+      const continuation = textOnlyStream(["done"]);
+      if (!complete) continuation.pop();
+      const { client } = stubClient([toolUseStream("read", { query: "index" }), continuation]);
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        const data = { items: [] };
+        if (ctx.structuredReadDelivery) ctx.structuredReadDelivery.stage(data, delivered);
+        else delivered();
+        return { kind: "structured", resultType: "read", data };
+      });
+      const results = [];
+      for await (const event of backend.runTurn(
+        baseInput({ caller: { kind: "operator" }, tools: [tool] }),
+      )) {
+        if (event.type === "agent.tool.result") results.push(delivered.mock.calls.length);
+      }
+      expect(results).toEqual([0]);
+      expect(delivered).toHaveBeenCalledTimes(complete ? 1 : 0);
+    },
+  );
+
+  it.each(["complete", "message", "block", "tool"])(
+    "requires a complete continuation after the first confirmed passage (%s)",
+    async (ending) => {
+      const continuation =
+        ending === "tool" ? toolUseStream("check", { query: "again" }) : textOnlyStream(["done"]);
+      if (ending === "message" || ending === "tool") continuation.pop();
+      const { client } = stubClient([
+        toolUseStream("check", { query: "fixture" }),
+        continuation.filter((e) => ending !== "block" || e.type !== "content_block_stop"),
+      ]);
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      const order: string[] = [];
+      const tool = fakeToolHandle("check", (_, ctx) => {
+        order.push("tool");
+        ctx.deliverDocumentRead!("document", () => order.push("explicit"));
+        return {
+          kind: "document",
+          ref: { documentId: "document", sourceId: "studio", sourceType: "fixture" },
+          document: { id: "document", content: "complete document" },
+        };
+      });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            tools: [tool],
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "base", userMessage: "question" }),
+              sourcePassages: () => ({ section: "passage", confirm: () => order.push("passage") }),
+            },
+          }),
+        ),
+      );
+      expect(order).toEqual(
+        ending === "complete" ? ["passage", "tool", "explicit"] : ["passage", "tool"],
+      );
+      expect(events.at(-1)?.payload).toMatchObject(
+        ending === "complete"
+          ? { stopReason: "end_turn" }
+          : { stopReason: "error", failure: { code: "anthropic_stream_error" } },
+      );
+    },
+  );
+
+  it.each([false, true])(
+    "revalidates only the original overview across a count wait (restored after count=%s)",
+    async (restored) => {
+      const { client, countCalls, calls } = stubClient([textOnlyStream(["ok"])], [40, 60]);
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      let visible = false;
+      const versions: number[] = [];
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              refresh: async () => {
+                await Promise.resolve();
+                versions.push(countCalls.length);
+                visible = !restored || countCalls.length > 0;
+              },
+              read: () => ({
+                systemPrompt: visible ? "original overview" : "bare",
+                userMessage: "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      expect(versions).toContain(0);
+      expect(versions).toContain(1);
+      expect(countCalls).toHaveLength(restored ? 2 : 1);
+      expect(countCalls.at(-1)?.system).toEqual(calls[0]?.system);
+      expect(calls[0]?.system).toMatchObject([{ text: "original overview" }]);
+    },
+  );
+
+  it("prevents SDK retries of private request bodies without changing ordinary retries", async () => {
+    const { client } = stubClient([textOnlyStream(["ok"]), textOnlyStream(["ok"])], [30, 30]);
+    const count = vi.spyOn(client.messages, "countTokens");
+    const create = vi.spyOn(client.messages, "create");
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    const context = {
+      read: () => ({ systemPrompt: "current", userMessage: "current question" }),
+      guardStart: () => () => true,
+    };
+    await Array.fromAsync(backend.runTurn(baseInput({ [dispatchContext]: context })));
+    await Array.fromAsync(backend.runTurn(baseInput()));
+    for (const calls of [count.mock.calls, create.mock.calls]) {
+      expect(calls).toHaveLength(2);
+      expect(calls[0]![1]).toStrictEqual({ signal: undefined, maxRetries: 0 });
+      expect(calls[1]![1]).not.toHaveProperty("maxRetries");
+      expect(Object.getOwnPropertySymbols(calls[0]![0])).toEqual([]);
+    }
+  });
+
+  describe("SDK transport", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    function endpoint(url: string | URL | Request) {
+      return (url instanceof Request ? url.url : String(url)).endsWith("/count_tokens")
+        ? "count"
+        : "generate";
+    }
+
+    // Exercise SDK serialization, asynchronous request preparation and SSE parsing.
+    // Only the final fetch is replaced. Never capture authentication headers.
+    function scriptedSdk(scripts: RawMessageStreamEvent[][], redirect = false) {
+      const sent: { endpoint: string; redirect: RequestInit["redirect"]; body: string }[] = [];
+      vi.stubEnv("ANTHROPIC_BASE_URL", "https://example.invalid");
+      vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", undefined);
+      vi.stubEnv("ANTHROPIC_LOG", "off");
+      vi.stubGlobal("fetch", async (url: URL | string | Request, init?: RequestInit) => {
+        const method = endpoint(url);
+        sent.push({ endpoint: method, redirect: init?.redirect, body: String(init?.body) });
+        // Fetch in error mode rejects before replaying a 307/308 body.
+        if (redirect && init?.redirect === "error") throw new TypeError("redirect rejected");
+        if (method === "count") return Response.json({ input_tokens: 30 });
+        const events = scripts.shift();
+        if (!events) throw new Error("script exhausted");
+        return new Response(
+          events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      });
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test" });
+      return { backend, sent };
+    }
+
+    it.each([
+      { stage: "count", plan: ["count"] },
+      { stage: "recount", plan: ["count", "count"] },
+      { stage: "generation", plan: ["count", "generate"] },
+      { stage: "tool count", plan: ["count", "generate", "count"] },
+      { stage: "tool continuation", plan: ["count", "generate", "count", "generate"] },
+    ])("stops a revoked $stage after serialization and before fetch", async ({ stage, plan }) => {
+      const { backend, sent } = scriptedSdk([
+        toolUseStream("read", { query: "fixture" }),
+        textOnlyStream(["done"]),
+      ]);
+      const { default: Anthropic } = await import("@anthropic-ai/sdk");
+      const build = Anthropic.prototype.buildRequest;
+      let revision = 0;
+      let withheld = "";
+      const built: string[] = [];
+      vi.spyOn(Anthropic.prototype, "buildRequest").mockImplementation(async function (
+        this: InstanceType<typeof Anthropic>,
+        ...args
+      ) {
+        const result = await build.call(this, ...args);
+        // Revoke exactly once. A fallback generation after a denied count
+        // would acquire a new stamp and be visible on the wire.
+        built.push(endpoint(result.url));
+        if (built.length === plan.length) {
+          withheld = String(result.req.body);
+          revision++;
+        }
+        return result;
+      });
+      const confirm = vi.fn();
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        ctx.deliverDocumentRead!("document", delivered);
+        return {
+          kind: "document",
+          ref: { documentId: "document", sourceId: "studio", sourceType: "fixture" },
+          document: { id: "document", content: "original text" },
+        };
+      });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            tools: [tool],
+            [dispatchContext]: {
+              guardStart() {
+                const admitted = revision;
+                return () => revision === admitted;
+              },
+              read: () => ({
+                systemPrompt: stage === "recount" && sent.length ? "updated" : "initial",
+                userMessage: "question",
+              }),
+              sourcePassages: () => ({ section: "private passage", confirm }),
+            },
+          }),
+        ),
+      );
+      expect(built).toEqual(plan);
+      expect(withheld).toContain("private passage");
+      if (stage === "recount") expect(withheld).toContain("updated");
+      if (stage.startsWith("tool")) expect(withheld).toContain("original text");
+      expect(sent.map((request) => request.endpoint)).toEqual(plan.slice(0, -1));
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      expect(JSON.stringify(events)).not.toContain("private passage");
+      expect(confirm).toHaveBeenCalledTimes(stage.startsWith("tool") ? 1 : 0);
+      expect(delivered).not.toHaveBeenCalled();
+    });
+
+    it("isolates simultaneous permissions on one backend and preserves ordinary fetch", async () => {
+      const { backend, sent } = scriptedSdk([textOnlyStream(["first"]), textOnlyStream(["ok"])]);
+      await Array.fromAsync(backend.runTurn(baseInput()));
+      expect(sent.map((call) => call.redirect)).toEqual([undefined, undefined]);
+      sent.length = 0;
+      const timeline: string[] = [];
+      const run = (name: string, allowed: boolean) =>
+        Array.fromAsync(
+          backend.runTurn(
+            baseInput({
+              sessionId: name,
+              [dispatchContext]: {
+                read: () => ({ systemPrompt: name, userMessage: "question" }),
+                guardStart() {
+                  timeline.push(name);
+                  return () => {
+                    timeline.push("checked");
+                    return allowed;
+                  };
+                },
+              },
+            }),
+          ),
+        );
+      const [withheld, delivered] = await Promise.all([
+        run("withdrawn", false),
+        run("valid", true),
+      ]);
+      expect(timeline.slice(0, 2)).toEqual(["withdrawn", "valid"]);
+      expect(withheld.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      expect(delivered.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      expect(sent.map((call) => call.endpoint)).toEqual(["count", "generate"]);
+      for (const call of sent) {
+        expect(call.body).toContain("valid");
+        expect(call.body).not.toMatch(/withdrawn|dispatchContext|guardStart/);
+        expect(call.redirect).toBe("error");
+      }
+    });
+
+    it("binds fresh permission for a changed recount and the eventual generation", async () => {
+      const { backend, sent } = scriptedSdk([textOnlyStream(["ok"])]);
+      const observed: number[] = [];
+      let updated = false;
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              refresh: async () => {
+                updated = sent.length > 0;
+              },
+              guardStart() {
+                const start = sent.length;
+                return Object.assign(() => start === sent.length, {
+                  onDispatch: () => observed.push(start),
+                });
+              },
+              read: () => ({
+                systemPrompt: updated ? "updated" : "initial",
+                userMessage: "hi",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(sent.map((call) => call.endpoint)).toEqual(["count", "count", "generate"]);
+      expect(observed).toEqual([2]);
+      expect(sent.map((call) => call.body.includes("updated"))).toEqual([false, true, true]);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    });
+
+    it.each(["snapshot", "read", "revocation", "check"])(
+      "fails closed at the injected boundary on a permission failure during %s",
+      async (phase) => {
+        const { client, calls, countCalls } = stubClient([textOnlyStream(["unexpected"])], [30]);
+        const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+        let revision = 0;
+        const events = await Array.fromAsync(
+          backend.runTurn(
+            baseInput({
+              [dispatchContext]: {
+                guardStart() {
+                  if (phase === "snapshot") throw new Error("private detail");
+                  const admitted = revision;
+                  return () => {
+                    if (phase === "check") throw new Error("private detail");
+                    return admitted === revision;
+                  };
+                },
+                read() {
+                  if (phase === "read") throw new Error("private detail");
+                  if (phase === "revocation") revision++;
+                  return { systemPrompt: "private detail", userMessage: "hi" };
+                },
+              },
+            }),
+          ),
+        );
+        expect(countCalls).toHaveLength(0);
+        expect(calls).toHaveLength(0);
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+        expect(JSON.stringify(events)).not.toContain("private detail");
+      },
+    );
+
+    it("rejects redirects for both count and generation, including after count failure", async () => {
+      const { backend, sent } = scriptedSdk([textOnlyStream(["unexpected"])], true);
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "private label", userMessage: "question" }),
+              guardStart: () => () => true,
+            },
+          }),
+        ),
+      );
+      expect(sent).toMatchObject([
+        { endpoint: "count", redirect: "error" },
+        { endpoint: "generate", redirect: "error" },
+      ]);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+      expect(JSON.stringify(events)).not.toContain("private label");
+    });
+  });
+
+  it.each(["system", "note", "still large", "moving"] as const)(
+    "checks an over-limit count against the prompt that would actually be sent (%s)",
+    async (change) => {
+      const tooLarge = change === "still large";
+      const { client, countCalls, calls } = stubClient(tooLarge ? [] : [textOnlyStream(["ok"])], [
+        5001,
+        tooLarge || change === "moving" ? 5001 : 40,
+      ]);
+      const backend = new AnthropicBackend({
+        apiKey: "test",
+        model: "claude-test",
+        client,
+        modelLimits: { maxInputTokens: 5000 },
+        contextSafetyMarginTokens: 0,
+      });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({
+                systemPrompt:
+                  change === "moving"
+                    ? `revision ${countCalls.length}`
+                    : change !== "note" && !countCalls.length
+                      ? "withdrawn"
+                      : "current",
+                userMessage:
+                  change === "note" && !countCalls.length ? "question with hint" : "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(countCalls).toHaveLength(2);
+      expect(countCalls[1]).toMatchObject({
+        system: [{ text: change === "moving" ? "revision 1" : "current" }],
+        messages: [{ content: [{ text: "question" }] }],
+      });
+      expect(calls).toHaveLength(tooLarge ? 0 : 1);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: tooLarge ? "error" : "end_turn" });
+      if (!tooLarge)
+        expect(calls[0]).toMatchObject({
+          system: [{ text: change === "moving" ? "revision 2" : "current" }],
+          messages: [{ content: [{ text: "question" }] }],
+        });
+    },
+  );
+
+  it("withdraws optional context between counting tokens and issuing the model request", async () => {
+    const { client, countCalls, calls } = stubClient([textOnlyStream(["ok"])], [30]);
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    const events = await Array.fromAsync(
+      backend.runTurn(
+        baseInput({
+          userMessage: "queued",
+          systemPrompt: "queued",
+          [dispatchContext]: {
+            read: () =>
+              countCalls.length
+                ? { systemPrompt: "safe", userMessage: "question" }
+                : { systemPrompt: "fresh", userMessage: "question with hint" },
+          },
+        }),
+      ),
+    );
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    expect(countCalls[0]).toMatchObject({
+      system: [{ text: "fresh" }],
+      messages: [{ content: [{ text: "question with hint" }] }],
+    });
+    expect(calls[0]).toMatchObject({
+      system: [{ text: "safe" }],
+      messages: [{ content: [{ text: "question", cache_control: { type: "ephemeral" } }] }],
+    });
+    expect(JSON.stringify(calls)).not.toMatch(/queued|dispatchContext|hint/);
+  });
+  it("commits only delivered reads in tool and item order, even when the last call finishes first", async () => {
+    const delivered: string[] = [];
+    const doc = (id: string) => ({
+      kind: "document" as const,
+      ref: { documentId: id, sourceId: "studio", sourceType: "fixture" },
+      document: { id, content: "Patterns" },
+    });
+    const batch: ToolHandle = {
+      name: "batch",
+      description: "Read samples",
+      schema: z.object({}),
+      async invoke(_, ctx) {
+        await Promise.resolve();
+        for (const index of [5, 4, 3, 2, 1, 0]) {
+          const commit = () => delivered.push("batch" + index);
+          if (ctx.deliverDocumentRead) ctx.deliverDocumentRead("cloth", commit, index);
+          else commit();
+        }
+        return {
+          kind: "document.batch",
+          items: [
+            doc("cloth"),
+            { kind: "error", code: "omitted", message: "Trimmed" },
+            doc("cloth"),
+            doc("wood"),
+            { ...doc("cloth"), document: doc("wood").document },
+          ],
+        };
+      },
+    };
+    const single = fakeToolHandle("single", (_, ctx) => {
+      const commit = () => delivered.push("single");
+      if (ctx.deliverDocumentRead) ctx.deliverDocumentRead("card", commit);
+      else commit();
+      return doc("card");
+    });
+    const first = toolUseStream("batch", {});
+    first.splice(-2, 0, ...toolUseStream("single", {}, 1).slice(1, -2));
+    const { client } = stubClient([first, textOnlyStream(["Ready."])]);
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    for await (const event of backend.runTurn(baseInput({ tools: [batch, single] }))) {
+      if (event.type === "agent.tool.result") expect(delivered).toEqual([]);
+    }
+    expect(delivered).toEqual(["batch0", "batch2", "single"]);
+  });
+
+  it.each([1, 2])(
+    "rejects a truncated citation continuation missing %i terminal events",
+    async (missing) => {
+      const citation = { documentId: "d", quote: "opening at dawn" };
+      const { client } = stubClient([
+        toolUseStream("search", {}),
+        toolUseStream("annotate_many", {
+          annotations: [citation],
+          finalAnswer: "Unsent answer.",
+        }).slice(0, -missing),
+      ]);
+      const hit: ToolResult = { kind: "search.results", query: "day", durationMs: 1, results: [] };
+      const tool: ToolHandle = {
+        ...fakeToolHandle("annotate_many", () => hit),
+        canFinishWithCitations: () => true,
+      };
+      const invoke = vi.spyOn(tool, "invoke");
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      const events: AgentEvent[] = [];
+      for await (const e of backend.runTurn(
+        baseInput({
+          tools: [fakeToolHandle("search", () => hit), tool],
+          caller: { kind: "operator" },
+        }),
+      ))
+        events.push(e);
+      expect(invoke).not.toHaveBeenCalled();
+      expect(events.at(-1)).toMatchObject({
+        type: "agent.message.end",
+        payload: { stopReason: "error" },
+      });
+      expect(JSON.stringify(events)).not.toContain("Unsent answer.");
+    },
+  );
+  it("can deliver a single verified batch and its answer without a second provider call", async () => {
+    const citation = { documentId: "d", quote: "opens at dawn" };
+    const { client, calls } = stubClient([
+      toolUseStream("annotate_many", { annotations: [citation], finalAnswer: "At dawn." }),
+    ]);
+    const tool: ToolHandle = {
+      ...fakeToolHandle("annotate_many", (args) => {
+        expect(args).toEqual({ annotations: [citation] });
+        return {
+          kind: "annotate.batch",
+          items: [
+            {
+              kind: "annotate.recorded",
+              ...citation,
+              ref: { documentId: "d", sourceId: "files:a", sourceType: "files" },
+            },
+          ],
+        };
+      }),
+      canFinishWithCitations: () => true,
+    };
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    const events: AgentEvent[] = [];
+    for await (const e of backend.runTurn(
+      baseInput({ tools: [tool], caller: { kind: "operator" } }),
+    ))
+      events.push(e);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tools?.[0]).toMatchObject({
+      input_schema: { properties: { finalAnswer: { type: "string" } } },
+    });
+    expect(events.slice(-3)).toMatchObject([
+      { type: "agent.tool.result" },
+      { type: "agent.text.delta", payload: { delta: "At dawn." } },
+      { type: "agent.message.end", payload: { stopReason: "end_turn" } },
+    ]);
+    expect(JSON.stringify(events.slice(0, -2))).not.toContain("At dawn.");
+  });
   it("drops hostile provider metadata from the log line instead of truncating it", () => {
     const metadata = anthropicErrorMetadata({
       status: 400,

@@ -29,6 +29,7 @@ import {
   transitionObservation,
 } from "../storage/observations.js";
 import { readCognitionNotes } from "../storage/notes.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
 import {
   claimDueCognitionRuns,
   completeCognitionRun,
@@ -962,6 +963,45 @@ describe("Brain tools", () => {
     });
   });
 
+  test("the task source fence covers lexical results, retired tasks, details and summaries", async () => {
+    const id = await createLoop({ title: "Renew the workshop permit" });
+    const retired = await createLoop({ title: "Renew the parking permit" });
+    await findTool(tools, "open_loop_update").invoke({ id: retired, state: "done" }, CTX);
+    createObservation(
+      db,
+      { id: "obs", summary: "Permit requested", relatedLoopIds: [id], createdByRun: "seed" },
+      nowMs,
+    );
+    let excluded: string[] = [];
+    let searches = 0;
+    const background = buildTools({
+      sourceFence: createBrainSourceFence(db, () => excluded),
+      tasksEnabled: () => true,
+      searchPort: {
+        search({ query }) {
+          searches++;
+          excluded = ["open-loops"];
+          return Promise.resolve({ query, durationMs: 0, results: [] });
+        },
+      },
+    });
+    const search = () => findTool(background, "open_loop_search").invoke({ query: "permit" }, CTX);
+    const fetch = findTool(background, "open_loop_fetch");
+    // Access changes while semantic search runs, after the lexical lookup.
+    expect(await search()).toMatchObject({ kind: "error" });
+    expect(await search()).toMatchObject({ kind: "error" });
+    expect(searches).toBe(1);
+    expect(await fetch.invoke({ id }, CTX)).toMatchObject({ kind: "error" });
+    expect(fetch.summarize?.({ id })).toBe("");
+    expect(await findTool(background, "observation_list").invoke({}, CTX)).toMatchObject({
+      data: { observations: [] },
+    });
+    excluded = [];
+    expect(await fetch.invoke({ id }, CTX)).toMatchObject({
+      data: { title: "Renew the workshop permit" },
+    });
+  });
+
   test("open_loop_fetch returns the full ledger; unknown ids are clean errors", async () => {
     const loopId = await createLoop();
     await findTool(tools, "open_loop_ledger_append").invoke({ id: loopId, note: "n1" }, CTX);
@@ -1614,6 +1654,46 @@ describe("Brain tools", () => {
     }
   });
 
+  test("hides a grounded time entry from task views, summaries, overlap probes and mutations when its source is excluded", async () => {
+    upsertDocuments(db, [sourceDoc("time", "Private delivery window")]);
+    const loop = await createLoop();
+    const first = await findTool(tools, "temporal_annotation_add").invoke(
+      { when: "2026-08-14", sentence: "Private delivery window", loopIds: [loop] },
+      CTX,
+    );
+    const annotationId = structured(first).data.id as string;
+    db.prepare(
+      "INSERT INTO temporal_annotation_evidence(annotation_id,position,document_id,quote) VALUES(?,0,?,?)",
+    ).run(annotationId, docIdByExternal(db, "time"), "Private delivery window");
+    let excluded = ["gmail-test"];
+    const background = buildTools({ sourceFence: createBrainSourceFence(db, () => excluded) });
+    const fetch = () => findTool(background, "open_loop_fetch").invoke({ id: loop }, CTX);
+    expect(structured(await fetch()).data.temporalAnnotations).toEqual([]);
+    const search = structured(
+      await findTool(background, "open_loop_search").invoke({ query: "venue" }, CTX),
+    );
+    expect(search.data.loops).toMatchObject([{ id: loop, temporalAnnotations: [] }]);
+    for (const name of ["temporal_annotation_update", "temporal_annotation_delete"]) {
+      const entry = findTool(background, name);
+      expect(entry.summarize?.({ annotationId })).not.toContain("Private delivery window");
+      expect(
+        await entry.invoke(
+          { annotationId, ...(name.endsWith("update") ? { sentence: "Moved" } : {}) },
+          CTX,
+        ),
+      ).toMatchObject({ kind: "error", code: "not_found" });
+    }
+    const added = await findTool(background, "temporal_annotation_add").invoke(
+      { when: "2026-08-14", sentence: "Independent event" },
+      CTX,
+    );
+    expect(structured(added).resultType).toBe("temporal_annotation.added");
+    excluded = [];
+    expect(structured(await fetch()).data.temporalAnnotations).toMatchObject([
+      { id: annotationId, sentence: "Private delivery window" },
+    ]);
+  });
+
   test("temporal_annotation_add refuses with overlap candidates, then honours force", async () => {
     const first = await findTool(tools, "temporal_annotation_add").invoke(
       { when: "2026-08-14", sentence: "Ferry to the island departs", kind: "event" },
@@ -1772,6 +1852,50 @@ describe("Brain tools", () => {
         .pluck()
         .all(annotationId),
     ).toEqual([projectionId]);
+
+    // The linked projection can disappear during a slow verifier call.
+    const quote = "The planning session starts at 09:00 UTC on 14 August 2026.";
+    upsertDocuments(db, [sourceDoc("revised-time", quote)]);
+    const evidence = { docId: docIdByExternal(db, "revised-time")!, quote };
+    for (const update of [true, false]) {
+      let present = true;
+      const afterReview = buildTools({
+        temporalPort: {
+          query(input, signal) {
+            if (present) return temporalPort.query(input, signal);
+            return temporalPort.query({ ...input, entityIds: ["missing"] }, signal);
+          },
+        },
+        getEntailmentVerifier: () =>
+          Promise.resolve({
+            verify() {
+              present = false;
+              return Promise.resolve({ label: "entailment" as const });
+            },
+            dispose() {},
+          }),
+      });
+      const action = update ? "temporal_annotation_update" : "temporal_annotation_add";
+      const result = await findTool(afterReview, action).invoke(
+        {
+          ...(update ? { annotationId } : { force: true }),
+          when: "2026-08-14T09:00:00.000Z",
+          sentence: "Planning session",
+          projectionIds: [projectionId],
+          evidence,
+        },
+        CTX,
+      );
+      expect(present).toBe(false);
+      expect(result).toMatchObject({
+        kind: "error",
+        code: "invalid_args",
+        message: expect.stringContaining("non-overlapping"),
+      });
+      expect(db.prepare("SELECT id,revision FROM temporal_annotations").all()).toEqual([
+        { id: annotationId, revision: 1 },
+      ]);
+    }
 
     const moved = await findTool(projectionAwareTools, "temporal_annotation_update").invoke(
       {

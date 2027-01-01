@@ -74,6 +74,13 @@ describe("Codex inference through the Brain engine", () => {
     const diagnostics = JSON.stringify(
       calls.map((call) => ({ tool: call.tool, result: call.result })),
     );
+    // The exact frontier must have been delivered before its read
+    // receipt can authorize discovery in this same attempt.
+    expect(run).toMatchObject({ status: "completed", attempts: 1 });
+    expect(
+      calls.filter((event) => event.tool === "knowledge_discovery_complete"),
+      diagnostics,
+    ).toMatchObject([{ args: { id: "source:" + docId }, result: { kind: "structured" } }]);
     const observations = await bench.obs.observationsMatching("codex-bench-");
     expect(
       observations.map((observation) => observation.summary),

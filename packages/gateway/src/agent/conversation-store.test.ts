@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as core from "@omnesis/core";
 
+import { ManagedTextFiles } from "../managed-text-files.js";
 import { FsConversationStore, deriveTitle, type ConversationRecord } from "./conversation-store.js";
 import {
   originIsPermanent,
@@ -98,6 +99,40 @@ describe("FsConversationStore", () => {
       }
     },
   );
+
+  it("revalidates a guarded message after staging bytes and before replacing the previous transcript", async () => {
+    const store = fresh();
+    const dir = join(dirs[0]!, "conversations");
+    await store.save(rec({ title: "Original" }));
+    const index = await readFile(join(dir, ".summary-index.v4"), "utf8");
+    let withdrawn = false;
+    const save = ManagedTextFiles.prototype.publishProtected;
+    const staged = vi
+      .spyOn(ManagedTextFiles.prototype, "publishProtected")
+      .mockImplementationOnce(async function (
+        this: ManagedTextFiles,
+        ...args: Parameters<typeof save>
+      ) {
+        const written = await save.apply(this, args);
+        withdrawn = true;
+        return written;
+      });
+    try {
+      await expect(
+        store.save(rec({ title: "Out of date" }), () => {
+          if (withdrawn) throw new Error("The observation was withdrawn");
+        }),
+      ).rejects.toThrow("withdrawn");
+    } finally {
+      staged.mockRestore();
+    }
+    expect((await store.load("s_one"))?.title).toBe("Original");
+    expect(await readFile(join(dir, ".summary-index.v4"), "utf8")).toBe(index);
+    expect((await readdir(dir)).sort()).toEqual([".summary-index.v4", "s_one.json"]);
+    await store.save(rec({ title: "Revised" }), () => {});
+    expect((await store.load("s_one"))?.title).toBe("Revised");
+    await store.close();
+  });
 
   it("Windows private publication failure preserves the previous transcript and summary", async () => {
     const dir = tmpDir();
@@ -747,6 +782,25 @@ describe("FsConversationStore summary index", () => {
     expect((await s.list()).map((c) => c.id)).toEqual(["s_ok"]);
     expect((await s.list()).map((c) => c.id)).toEqual(["s_ok"]);
     expect(reads).toEqual(["s_broken"]);
+  });
+
+  it("distinguishes an absent file, invalid content, and an incomplete scan on strict reads", async () => {
+    const dir = dirFor();
+    const s = new FsConversationStore(dir);
+    const strict = { requireReadable: true };
+    await expect(s.load("s_missing", strict)).resolves.toBeNull();
+    await s.save(record("s_ok"));
+    const file = join(dir, "s_other.json");
+    await writeFile(file, "{bad", "utf8");
+    await expect(s.load("s_other")).resolves.toBeNull();
+    await expect(s.load("s_other", strict)).rejects.toThrow("Invalid conversation record");
+    await writeFile(file, JSON.stringify(record("s_ok")), "utf8");
+    await expect(s.load("s_other", strict)).rejects.toThrow("Invalid conversation record");
+    await writeFile(file, JSON.stringify(record("s_other")), "utf8");
+    const target = s as unknown as { readForIndex(id: string): Promise<unknown> };
+    vi.spyOn(target, "readForIndex").mockResolvedValueOnce({ kind: "unreadable" });
+    await expect(s.list(strict)).rejects.toThrow("Incomplete conversation list");
+    expect((await s.list(strict)).map((row) => row.id).sort()).toEqual(["s_ok", "s_other"]);
   });
 
   it("rereads a transcript replaced while the listing was reading it", async () => {

@@ -352,7 +352,7 @@ describe("closed annotation diagnostics", () => {
       failure: "candidate_identity",
     });
     expect(
-      assess({ ...value, assertions: [{ ...negative, evidenceQuotes: Array(9).fill("x") }] }),
+      assess({ ...value, assertions: [{ ...negative, evidenceQuotes: Array(10).fill("x") }] }),
     ).toEqual({ failure: "assessment_shape" });
   });
 
@@ -480,4 +480,41 @@ describe("closed annotation diagnostics", () => {
     expect(annotationAssessmentFailure(error)).toBeUndefined();
     expect(annotationAssessmentFailure({ annotationFailure: "coverage" })).toBeUndefined();
   });
+});
+
+it("requires a distinct attributable assertion quote from every joint part", () => {
+  const partA = "The mosaic is green",
+    partB = "the plinth is square";
+  const parts = (...evidenceParts: string[]) => JSON.stringify({ evidenceParts });
+  const valid = response([row(partA, "a1"), row(partB, "a2")]);
+  expect(parse(valid, claim, parts(partA, partB))).toBe("entailment");
+  const partial = response([row()]);
+  partial.assertions[0]!.evidenceQuotes = [partA];
+  expect(parse(partial, claim, parts(partA, partB))).toBeNull();
+  expect(parse(partial, claim, parts(partA, partA))).toBeNull();
+  expect(
+    parse(
+      {
+        ...partial,
+        placementSupport: {
+          verdict: "supported",
+          reason: "Only placement",
+          evidenceQuotes: [partB],
+        },
+      },
+      claim,
+      parts(partA, partB),
+    ),
+  ).toBeNull();
+  expect(parse(valid, claim, parts(partA, partB + " (" + partA + ")"))).toBeNull();
+  valid.assertions[1]!.verdict = "unsupported";
+  expect(parse(valid, claim, parts(partA, partB))).toBe("neutral");
+});
+
+it("supports one primary citation and eight additional atoms on one assertion", () => {
+  const evidenceParts = Array.from({ length: 9 }, (_, i) => "Station " + i + " is ready.");
+  const value = response([{ ...row(), evidenceQuotes: evidenceParts }]);
+  expect(parse(value, claim, JSON.stringify({ evidenceParts }))).toBe("entailment");
+  value.assertions[0]!.evidenceQuotes = evidenceParts.slice(0, 8);
+  expect(parse(value, claim, JSON.stringify({ evidenceParts }))).toBeNull();
 });

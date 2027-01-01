@@ -37,6 +37,8 @@ import {
   type ConversationStore,
   type ConversationSummary,
 } from "./conversation-store.js";
+import { ownerTurnReceipt, type OwnerTurnReceipt } from "./conversation-owner-turn.js";
+import { allDailyBriefs, archiveDailyBrief, replaceDailyBrief } from "./daily-brief-history.js";
 import {
   createVoiceSession,
   voiceTranscriptModelNote,
@@ -44,6 +46,11 @@ import {
   type VoiceAgentSession,
   type ConversationTurnReceipt,
 } from "./voice-session.js";
+import { recallTool } from "./knowledge-recall.js";
+import { ReturningEvidence } from "./returning-evidence.js";
+import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import { previewBrainContext, type BrainContextPreview } from "./brain-context-preview.js";
+import { BrainTurnInspector, type BrainTurnInspection } from "./brain-turn-inspection.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
 import { withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
 import { withLabTools, type LabEnabled } from "./lab-tools.js";
@@ -68,10 +75,12 @@ import {
   buildEvidencePacket,
   type DeepResearchResult,
 } from "./deep-research.js";
+import type { RelatedOriginals } from "../brain/knowledge/related-originals.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 import type { ConversationRetentionCandidate } from "./conversation-retention.js";
 import type { HistoryCleanupOutcome } from "../storage/history-cleanup-types.js";
 import type { NoteHandoff } from "../brain/note-agent/handoffs.js";
+import type { MorningBriefAppendInput } from "../brain/observations/morning-brief.js";
 export type { VoiceAgentSession, VoiceTurnResult } from "./voice-session.js";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -82,6 +91,7 @@ import {
   InferenceUrlPolicyError,
   experimentalVisible,
   hostTimeZone,
+  normalizeTimeZone,
   makeEvent,
   type AgentConversationTerminalFailure,
   type AgentEvent,
@@ -97,6 +107,7 @@ import {
 import {
   AgentSession,
   CitationReads,
+  ownerRecallCitations,
   buildBuiltinTools,
   CITATION_TOOL_NAMES,
   selectDocumentCitationTools,
@@ -106,6 +117,7 @@ import {
   selectSubagentTools,
   PlanStore,
   SubagentPortError,
+  UNATTRIBUTED_CALLER,
   UnknownSpecialistError,
   type ChatBackend,
   type ChatMessage,
@@ -163,7 +175,7 @@ export type AgentPromptProfile = "interactive" | "answer" | "voice";
 /**
  * Per-session context the prompt builder needs but cannot derive from the
  * profile alone. Grows as the prompt learns more about who is on the other
- * end; today it carries only where they are.
+ * end and which tools this surface offers.
  */
 export interface AgentPromptContext {
   /**
@@ -172,6 +184,24 @@ export interface AgentPromptContext {
    */
   timeZone?: string;
   locale?: SupportedLocale;
+  ownerRecall?: boolean;
+  /** Only a positively identified attended owner gets the live prompt tail. */
+  refreshOwnerDate?: boolean;
+  refreshOwnerOrientation?: boolean;
+}
+
+/** Admins share transcripts, but a live turn must keep the audience of
+ * its tools. Two devices can both speak for the operator, or for the
+ * same integration. A transport lacking attribution speaks for neither. */
+function requireSameAudience(session: ToolCaller | undefined, caller: ToolCaller): void {
+  const current = session ?? UNATTRIBUTED_CALLER;
+  if (
+    current.kind !== caller.kind ||
+    (current.kind === "integration" &&
+      caller.kind === "integration" &&
+      current.slug !== caller.slug)
+  )
+    throw new AgentError("forbidden", "This conversation is active for a different audience.");
 }
 export const MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS = 200_000;
 const MAX_ACTIVE_TURN_REPLAY_EVENTS = 256;
@@ -222,7 +252,7 @@ function isEvictableLiveProgress(event: WsEvent): boolean {
 
 const log = createLogger("gateway").child("agent");
 
-export interface AgentServiceDeps {
+export interface AgentServiceDeps extends TurnContextReads {
   /** Live persisted Lab gates. Omitted by standalone hosts that own their registry. */
   labEnabled?: LabEnabled;
   /**
@@ -237,11 +267,8 @@ export interface AgentServiceDeps {
   ports: ToolPorts;
   /** Fixed for this service; changing the config requires a restart. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
-  /**
-   * A model-only note for a conversation turn whose message names maintained
-   * pages, telling the agent to open them first; empty when none is named.
-   */
-  namedPagesNote?: (message: string) => string;
+  /** Bounded structural pointers for interactive owner recall. */
+  relatedOriginals?: RelatedOriginals;
   /**
    * Sub-agent orchestration config. When omitted, the `spawn_subagent`
    * tool is not wired — a plain agent with no nesting. When present, the
@@ -340,6 +367,8 @@ export interface AgentServiceDeps {
    * conversation.
    */
   onTurnComplete?: (sessionId: string) => void;
+  /** A removal must reach any searchable copy before the receipt is cleared. */
+  refreshAfterRedaction?: (record: ConversationRecord) => Promise<void>;
   /** Index a persisted conversation and return only its user-authored evidence. */
   ensureConversationEvidence?: (sessionId: string) => Promise<ConversationMemoryEvidence | null>;
   /**
@@ -406,10 +435,18 @@ export type AgentEventListener = (seq: number, event: WsEvent) => void;
 export interface RealtimeAgentSession {
   sessionId: string;
   context: ReturnType<AgentSession["modelContextSnapshot"]>;
+  /** The provider snapshots tools at setup. Reopen when that manifest expires. */
+  expired: AbortSignal;
   run(text: string, backend: ChatBackend, signal: AbortSignal): Promise<void>;
   subscribe(listener: (event: AgentEvent) => void): () => void;
   cancel(): void;
   close(): Promise<void>;
+}
+
+interface RealtimeOwner {
+  features: string;
+  expiry: AbortController;
+  deferredRelease?: () => void;
 }
 
 export interface CreateSessionResult {
@@ -457,9 +494,9 @@ export interface CreateSessionResult {
 
 export interface CreateSessionOptions {
   /**
-   * Resume an existing conversation by id. Any admin-scope caller may
-   * resume any conversation; doing so transfers live ownership to the
-   * resuming caller for per-caller cap accounting and SSE routing.
+   * Resume a shared conversation by id. A live session or pending queue
+   * keeps its audience across devices and transfers caller bookkeeping
+   * only after that check.
    */
   resumeFromId?: string;
   /**
@@ -810,18 +847,29 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 /** The fixed title of the standing Morning brief conversation. */
 export const MORNING_BRIEF_TITLE = "Morning brief";
 
-/** What a morning brief reads after a source it drew on was deleted. */
+/** What a morning brief reads after an observation was erased. */
 export const MORNING_BRIEF_REDACTED_TEXT =
-  "This morning brief was removed because a source it drew on was deleted.";
+  "This morning brief was removed because an observation used to prepare it was erased.";
 
 /** Caller the Morning brief conversation is created under; any operator caller resumes it. */
 export const MORNING_BRIEF_CALLER_ID = "brain:morning-brief";
 
+/** Keep the reader paired with the prompt it replaces across queued Lab and
+ * voice profile swaps. A cached root must never accompany a second live one. */
+interface ChatPrompt {
+  timeZone?: string;
+  systemPrompt: string;
+  turnReads: TurnContextReads;
+}
+
 /** Bookkeeping for one live in-memory session held by {@link AgentService}. */
 interface LiveSessionEntry {
+  /** A watch opening has only a read-only tool set until a person resumes it. */
+  unattended?: boolean;
   /** Controls safe for unrelated transcript saves; tentative mutations never escape their transaction. */
   committedControls?: ConversationControlState;
   session: AgentSession;
+  turnReads: TurnContextReads;
   locale?: SupportedLocale;
   callerId: CallerId;
   lastActive: number;
@@ -839,7 +887,7 @@ interface LiveSessionEntry {
    * is resolved at resume time (the thunk is async); the swap itself
    * is applied synchronously right before the next turn starts.
    */
-  pendingProfileSwap?: { profile: "interactive" | "voice"; systemPrompt: string };
+  pendingProfileSwap?: { profile: "interactive" | "voice" } & ChatPrompt;
   /**
    * Metadata mirrored into each save. `createdAt`/`model`/`backend`
    * are written once on createSession; `pinned` is seeded from the
@@ -856,6 +904,7 @@ interface LiveSessionEntry {
     terminalFailure?: AgentConversationTerminalFailure;
     /** Durable marker for a partial latest answer, outside model-visible history. */
     lastTurnFailure?: AgentTerminalFailure;
+    lastOwnerTurn?: OwnerTurnReceipt;
     /** Present on agent-opened threads; mirrored into every save. */
     origin?: ConversationOrigin;
     /** Fixed title (agent-opened threads); absent = derive from messages. */
@@ -878,7 +927,10 @@ export class AgentService {
   readonly useBrainKnowledgeMode: AgentKnowledgeMode;
   private readonly knowledgeReads: boolean;
   private readonly citationReads = new CitationReads();
-  private readonly namedPagesNote: AgentServiceDeps["namedPagesNote"];
+  private readonly returningEvidence = new ReturningEvidence();
+  private readonly turnReads: TurnContextReads;
+  private readonly relatedOriginals?: RelatedOriginals;
+  private readonly recallSearch: ToolPorts["search"];
   private readonly documentPort: DocumentPort;
   private readonly searchRecordPort: ToolPorts["record"];
   private readonly systemPrompt:
@@ -899,6 +951,7 @@ export class AgentService {
   private readonly recordSpend: AgentSpendRecorder | undefined;
   private readonly ensureConversationEvidence: AgentServiceDeps["ensureConversationEvidence"];
   private readonly onTurnComplete: ((sessionId: string) => void) | undefined;
+  private readonly refreshAfterRedaction: AgentServiceDeps["refreshAfterRedaction"];
   private readonly onSessionClose: ((sessionId: string) => void | Promise<void>) | undefined;
   private readonly onConversationDeleted: ((sessionId: string) => Promise<unknown>) | undefined;
   private readonly onConversationRetained: ((sessionId: string) => Promise<boolean>) | undefined;
@@ -958,7 +1011,7 @@ export class AgentService {
   private readonly listeners = new Map<CallerId, Set<AgentEventListener>>();
   /** How to end each listener's stream when this service is disposed. */
   private readonly listenerEnds = new Map<AgentEventListener, () => void>();
-  private readonly realtimeOwners = new Map<string, symbol>();
+  private readonly realtimeOwners = new Map<string, RealtimeOwner>();
   private readonly voiceOwners = new Map<string, symbol>();
   private readonly voiceSubmissionIds = new Map<string, Set<string>>();
   private readonly voiceMutationBatches = new Map<
@@ -1019,6 +1072,7 @@ export class AgentService {
   }
 
   private readonly labEnabled: LabEnabled;
+  private readonly brainInspection = new BrainTurnInspector();
 
   private activeTools(): readonly ToolHandle[] {
     return withLabTools(this.tools, this.labEnabled);
@@ -1027,6 +1081,34 @@ export class AgentService {
   /** Whether documents can be described pictures and a search can ask for pictures. */
   imageUnderstandingEnabled(): boolean {
     return this.labEnabled("imageUnderstanding");
+  }
+
+  /** Only for a verified owner. A Lab change invalidates a pending preview
+   * even if the same features are switched back on before the read ends. */
+  previewBrainContext(timeZone: string, signal: AbortSignal): Promise<BrainContextPreview> {
+    const generation = this.labRefreshGeneration;
+    return previewBrainContext(
+      this.turnReads,
+      this.labEnabled,
+      timeZone,
+      signal,
+      () => !this.disposing && !this.refreshingLab && generation === this.labRefreshGeneration,
+    );
+  }
+
+  /** Only called by an authenticated owner holding the inspection open. */
+  inspectNextBrainContext(
+    portalKey: string,
+    signal: AbortSignal,
+    authorized: () => boolean,
+  ): Promise<BrainTurnInspection> {
+    return this.brainInspection.wait(
+      portalKey,
+      signal,
+      () => !this.disposing && !this.refreshingLab && authorized(),
+      this.turnReads,
+      this.labEnabled,
+    );
   }
 
   private taskContext: TaskContextProvider | null = null;
@@ -1145,11 +1227,20 @@ export class AgentService {
         ...(deps.subagents.deepResearch ? { caps: deps.subagents.deepResearch } : {}),
       });
     }
-    this.namedPagesNote = deps.namedPagesNote;
+    this.relatedOriginals = deps.relatedOriginals;
     this.useBrainKnowledgeMode = deps.useBrainKnowledgeMode ?? "check_stale_claims";
     this.knowledgeReads = this.useBrainKnowledgeMode !== "off";
+    this.turnReads = {
+      contextErasureGeneration: deps.contextErasureGeneration,
+      contextDispatchStamp: deps.contextDispatchStamp,
+      profileSection: deps.profileSection,
+      ownerClock: deps.ownerClock,
+      ownerOrientation: this.knowledgeReads ? deps.ownerOrientation : undefined,
+      namedPagesNote: this.knowledgeReads ? deps.namedPagesNote : undefined,
+    };
     const tools = buildBuiltinTools({
       citationReads: this.citationReads,
+      checkOwnerQuotes: () => this.knowledgeReads && this.labEnabled("brain"),
       ports: { ...deps.ports, ...(subagentPort ? { subagent: subagentPort } : {}) },
       planStore: this.planStore,
       experimental: experimentalVisible(),
@@ -1157,6 +1248,7 @@ export class AgentService {
     });
     this.tools = this.knowledgeReads ? tools : withoutKnowledgeReadTools(tools);
     this.documentPort = deps.ports.document;
+    this.recallSearch = deps.ports.search;
     this.searchRecordPort = deps.ports.record;
     this.systemPrompt = deps.systemPrompt;
     this.externalAnswerScope = deps.externalAnswerScope;
@@ -1170,6 +1262,7 @@ export class AgentService {
     this.store = deps.store;
     this.recordSpend = deps.recordSpend;
     this.onTurnComplete = deps.onTurnComplete;
+    this.refreshAfterRedaction = deps.refreshAfterRedaction;
     this.ensureConversationEvidence = deps.ensureConversationEvidence;
     this.onSessionClose = deps.onSessionClose;
     this.onConversationDeleted = deps.onConversationDeleted;
@@ -1302,6 +1395,9 @@ export class AgentService {
       }
       const live = this.sessions.get(opts.resumeFromId);
       if (live) {
+        if (opts.caller) requireSameAudience(live.session.caller, opts.caller);
+        if (live.unattended && live.meta.notificationSatisfied)
+          throw new AgentError("session_busy", "the conversation is still opening");
         if (this.realtimeOwners.has(opts.resumeFromId) || this.voiceOwners.has(opts.resumeFromId)) {
           if (opts.profile !== undefined && opts.profile !== live.promptProfile)
             throw new AgentError("session_busy", "conversation is in a voice call");
@@ -1320,20 +1416,37 @@ export class AgentService {
         // open in the app must stop speaking TTS prose, and a Siri
         // follow-up into an app-resumed conversation must start. No
         // profile requested ⇒ the session keeps its current profile.
-        const requested = opts.profile;
+        // A different device may resume an existing chat across a civil-day
+        // boundary. Rebuild its date, brief reader and tool zone together.
+        // Without an explicit valid zone, preserve a pending change.
+        const zone = normalizeTimeZone(opts.timeZone);
+        const previousZone = live.pendingProfileSwap?.timeZone ?? live.session.timeZone;
+        const changedZone = zone !== undefined && zone !== previousZone;
+        const requested =
+          opts.profile ??
+          (live.unattended || changedZone
+            ? (live.pendingProfileSwap?.profile ?? live.promptProfile)
+            : undefined);
         if (
           requested !== undefined &&
-          (requested !== live.promptProfile || live.pendingProfileSwap !== undefined)
+          (live.unattended ||
+            changedZone ||
+            requested !== live.promptProfile ||
+            live.pendingProfileSwap !== undefined)
         ) {
           // A pending swap can carry updated Lab instructions for this same
           // profile. Rebuild the latest requested profile rather than dropping
           // that update when a caller cancels a queued voice/profile switch.
-          const prompt = await this.resolveChatPrompt(requested, {
-            timeZone: live.session.timeZone,
-            ...(live.locale ? { locale: live.locale } : {}),
-          });
+          const prompt = await this.resolveChatPrompt(
+            requested,
+            {
+              timeZone: zone ?? previousZone,
+              ...(live.locale ? { locale: live.locale } : {}),
+            },
+            live.session.caller,
+          );
           if (live.session.busy || this.deepResearchActive.has(opts.resumeFromId)) {
-            live.pendingProfileSwap = { profile: requested, systemPrompt: prompt };
+            live.pendingProfileSwap = { profile: requested, ...prompt };
           } else {
             this.applyProfileSwap(opts.resumeFromId, live, requested, prompt);
           }
@@ -1404,6 +1517,7 @@ export class AgentService {
     let resumedTerminalFailure: AgentConversationTerminalFailure | undefined;
     let resumedLastTurnFailure: AgentTerminalFailure | undefined;
     let resumedControls: ConversationControlState | undefined;
+    let lastOwnerTurn: OwnerTurnReceipt | undefined;
 
     if (opts.resumeFromId) {
       // Resume from disk — any admin caller can pick up any prior
@@ -1430,7 +1544,28 @@ export class AgentService {
       resumedOrigin = normalized.origin;
       resumedTerminalFailure = normalized.terminalFailure;
       resumedLastTurnFailure = normalized.lastTurnFailure;
+      if (
+        normalized.lastOwnerTurn &&
+        !normalized.lastTurnFailure &&
+        !normalized.terminalFailure &&
+        normalized.lastOwnerTurn.at <= Date.parse(normalized.updatedAt)
+      )
+        lastOwnerTurn = normalized.lastOwnerTurn;
       resumedControls = restoreConversationControls(normalized.controls);
+      if (resumedControls.submissions.some((item) => item.status === "queued")) {
+        if (resumedControls.queuedFor) {
+          requireSameAudience(resumedControls.queuedFor, opts.caller ?? UNATTRIBUTED_CALLER);
+        } else {
+          // Older transcripts recorded only a transport id, which cannot
+          // establish who a device speaks for. Preserve the text for retry.
+          for (const item of resumedControls.submissions) {
+            if (item.status !== "queued") continue;
+            item.status = "failed";
+            item.error =
+              "The saved message has no verified audience. Review it before sending again.";
+          }
+        }
+      }
     } else {
       sessionId = this.sessionIdGen();
       createdAt = new Date().toISOString();
@@ -1444,6 +1579,7 @@ export class AgentService {
     };
     let backend: ChatBackend;
     let systemPrompt: string;
+    let turnReads: TurnContextReads;
     let tools: readonly ToolHandle[];
     // The switchable chat profile: interactive or voice.
     let chatProfile: "interactive" | "voice";
@@ -1458,10 +1594,11 @@ export class AgentService {
       }
       backend = agentBackend;
       chatProfile = opts.profile ?? "interactive";
-      systemPrompt = await this.resolveChatPrompt(chatProfile, promptContext);
-      const latestBrief = latestDailyBrief(resumedOrigin);
-      if (latestBrief && this.dailyBriefContext)
-        systemPrompt = `${systemPrompt}\n\n${this.dailyBriefContext(latestBrief)}`;
+      ({ systemPrompt, turnReads } = await this.resolveChatPrompt(
+        chatProfile,
+        promptContext,
+        opts.unattended ? undefined : opts.caller,
+      ));
       tools = opts.unattended
         ? // An unattended turn reads the corpus with nobody watching the
           // stream, and the documents it was pointed at can be authored by
@@ -1472,21 +1609,14 @@ export class AgentService {
           // rather than relying on the model to decline. A human resuming
           // the thread later gets the ordinary toolset back.
           selectSubagentTools(this.activeTools())
-        : this.buildInteractiveTools(sessionId, chatProfile, resumedOrigin?.kind);
+        : this.buildInteractiveTools(sessionId, chatProfile, opts.caller, resumedOrigin?.kind);
     }
     const session = new AgentSession({
       sessionId,
       backend,
       tools: [...tools],
-      systemPrompt,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      ...this.chatSessionContext(sessionId, systemPrompt, resumedOrigin),
       initialHistory,
-      ...(resumedOrigin?.kind === "daily_brief"
-        ? {
-            historyView: (history: ReadonlyArray<ChatMessage>) =>
-              this.dailyBriefView(sessionId, history),
-          }
-        : {}),
       timeZone: opts.timeZone,
       ...(opts.locale ? { locale: opts.locale } : {}),
       caller: opts.caller,
@@ -1498,12 +1628,15 @@ export class AgentService {
       pinned: resumedPinned,
       ...(resumedTerminalFailure ? { terminalFailure: resumedTerminalFailure } : {}),
       ...(resumedLastTurnFailure ? { lastTurnFailure: resumedLastTurnFailure } : {}),
+      ...(lastOwnerTurn ? { lastOwnerTurn } : {}),
       ...(resumedControls ? { controls: resumedControls } : {}),
       ...(resumedOrigin ? { origin: resumedOrigin, fixedTitle: resumedTitle } : {}),
     };
     this.attachSessionEvents(sessionId, session);
     this.sessions.set(sessionId, {
       session,
+      turnReads,
+      unattended: opts.unattended,
       ...(opts.locale ? { locale: opts.locale } : {}),
       callerId,
       lastActive: Date.now(),
@@ -1557,6 +1690,27 @@ export class AgentService {
     };
   }
 
+  // New and resumed profiles share the same history boundary. Changing
+  // zones or Lab settings must never bring older Morning briefs back.
+  private chatSessionContext(sessionId: string, base: string, origin?: ConversationOrigin) {
+    const latest = latestDailyBrief(origin);
+    return {
+      systemPrompt: base,
+      // Keep the live brief inside the same optional boundary as a
+      // session's task or note. History keeps its original cutoff.
+      systemPromptSection: () =>
+        latest && this.dailyBriefContext
+          ? this.dailyBriefContext(latest)
+          : this.originPromptSection(sessionId),
+      ...(origin?.kind === "daily_brief"
+        ? {
+            historyView: (history: ReadonlyArray<ChatMessage>) =>
+              this.dailyBriefView(sessionId, history),
+          }
+        : {}),
+    };
+  }
+
   /**
    * The system-prompt section a session's origin adds to each turn, built
    * when the turn starts so it reflects the current state. Only a
@@ -1605,31 +1759,74 @@ export class AgentService {
   }
 
   private labRefreshGeneration = 0;
+  private refreshingLab = false;
 
-  /** Refresh live conversations without interrupting an admitted turn. */
+  private realtimeFeatures(): string {
+    return [this.labEnabled("brain"), this.labEnabled("tasks"), this.labEnabled("watches")].join(
+      "/",
+    );
+  }
+
+  /** Text turns can adopt new tools on the next turn. A live provider cannot. */
   async refreshLabFeatures(): Promise<void> {
+    this.brainInspection.cancel();
+    // A new grant cannot revive hints from before an opt-out, even
+    // if no owner chat took place while the feature was disabled.
+    this.returningEvidence.clear();
     const generation = ++this.labRefreshGeneration;
+    this.refreshingLab = true;
+    try {
+      if (this.realtimeOwners.size) {
+        const features = this.realtimeFeatures();
+        for (const owner of this.realtimeOwners.values()) {
+          if (owner.features !== features) owner.expiry.abort();
+        }
+      }
+      await this.refreshLivePrompts(generation);
+    } finally {
+      // Keep queued text behind the lease until the replacement prompt is
+      // ready. A newer refresh takes responsibility for any pending release.
+      if (generation === this.labRefreshGeneration) {
+        this.refreshingLab = false;
+        for (const owner of this.realtimeOwners.values()) owner.deferredRelease?.();
+      }
+    }
+  }
+
+  private async refreshLivePrompts(generation: number): Promise<void> {
     for (const [sessionId, entry] of this.sessions) {
+      // Never promote an automatic opening into an interactive turn while
+      // changing Lab settings. A resume builds the latest prompt and tools.
+      if (entry.unattended) continue;
       // A resume can select a different profile while its prompt is loading.
       // Refresh that latest choice, rather than restoring the earlier one.
       for (;;) {
         const profile = entry.pendingProfileSwap?.profile ?? entry.promptProfile;
-        const systemPrompt = await this.resolveChatPrompt(profile, {
-          timeZone: entry.session.timeZone,
-          ...(entry.locale ? { locale: entry.locale } : {}),
-        });
+        const timeZone = entry.pendingProfileSwap?.timeZone ?? entry.session.timeZone;
+        const prompt = await this.resolveChatPrompt(
+          profile,
+          {
+            timeZone,
+            ...(entry.locale ? { locale: entry.locale } : {}),
+          },
+          entry.session.caller,
+        );
         if (generation !== this.labRefreshGeneration) return;
         if (this.sessions.get(sessionId) !== entry) break;
-        if ((entry.pendingProfileSwap?.profile ?? entry.promptProfile) !== profile) continue;
+        if (
+          (entry.pendingProfileSwap?.profile ?? entry.promptProfile) !== profile ||
+          (entry.pendingProfileSwap?.timeZone ?? entry.session.timeZone) !== timeZone
+        )
+          continue;
         if (
           entry.session.busy ||
           this.deepResearchActive.has(sessionId) ||
           this.realtimeOwners.has(sessionId) ||
           this.voiceOwners.has(sessionId)
         ) {
-          entry.pendingProfileSwap = { profile, systemPrompt };
+          entry.pendingProfileSwap = { profile, ...prompt };
         } else {
-          this.applyProfileSwap(sessionId, entry, profile, systemPrompt);
+          this.applyProfileSwap(sessionId, entry, profile, prompt);
         }
         break;
       }
@@ -1645,17 +1842,32 @@ export class AgentService {
   private async resolveChatPrompt(
     profile: "interactive" | "voice",
     context: AgentPromptContext,
-  ): Promise<string> {
+    caller: ToolCaller | undefined,
+  ): Promise<ChatPrompt> {
     for (;;) {
       const generation = this.labRefreshGeneration;
+      const owner = caller?.kind === "operator";
+      const refreshOwnerDate = owner && !!this.turnReads.ownerClock;
+      const refreshOwnerOrientation = owner && !!this.turnReads.ownerOrientation;
       const base =
         typeof this.systemPrompt === "function"
-          ? await this.systemPrompt(profile, context)
+          ? await this.systemPrompt(profile, {
+              ...context,
+              ...(this.offersRecall(caller) ? { ownerRecall: true } : {}),
+              ...(refreshOwnerDate ? { refreshOwnerDate } : {}),
+              ...(refreshOwnerOrientation ? { refreshOwnerOrientation } : {}),
+            })
           : this.systemPrompt;
       // A profile request may predate a concurrent Lab toggle. Never install
       // the old product instructions after that toggle's refresh completed.
       if (generation === this.labRefreshGeneration)
-        return composeAgentPromptForProfile(base, profile);
+        return {
+          systemPrompt: composeAgentPromptForProfile(base, profile),
+          timeZone: context.timeZone,
+          turnReads: refreshOwnerOrientation
+            ? this.turnReads
+            : { ...this.turnReads, ownerOrientation: undefined },
+        };
     }
   }
 
@@ -1725,9 +1937,19 @@ export class AgentService {
     this.planStore.forgetSession(sessionId);
   }
 
+  private offersRecall(caller: ToolCaller | undefined): boolean {
+    return (
+      caller?.kind === "operator" &&
+      this.knowledgeReads &&
+      this.labEnabled("brain") &&
+      this.documentPort.supportsKnowledgeAliases === true
+    );
+  }
+
   private buildInteractiveTools(
     sessionId: string,
     profile: "interactive" | "voice",
+    caller: ToolCaller | undefined,
     originKind?: string,
   ): readonly ToolHandle[] {
     const evidenceTools: ToolHandle[] = [];
@@ -1757,6 +1979,51 @@ export class AgentService {
       ...this.buildOwnerTools(`interactive_${sessionId}`, taskTools, evidenceTools),
       ...(profile === "interactive" ? [this.controls.clarificationTool(sessionId)] : []),
     ];
+
+    const fetchMany = base.find((tool) => tool.name === "fetch_many");
+    if (fetchMany && this.offersRecall(caller)) {
+      // Only owner chat exposes the transport shortcut. The normal citation
+      // validator still owns every quotation and version check.
+      const citations = base.findIndex((t) => t.name === "annotate_many");
+      const recheck = this.recallSearch.originalsCurrent;
+      if (profile === "interactive" && originKind !== "watch_firing" && citations >= 0 && recheck) {
+        const hints = ownerRecallCitations(() => this.imageUnderstandingEnabled());
+        base[citations] = {
+          ...base[citations]!,
+          description: hints.description,
+          get schema() {
+            return hints.schema;
+          },
+          canFinishWithCitations: (turn, originals) =>
+            this.offersRecall(caller) &&
+            !this.voiceMutationBatches.has(sessionId) &&
+            !this.deepResearchActive.has(sessionId) &&
+            (!originals.length ||
+              recheck(
+                originals.map(({ documentId, sourceId }) => ({
+                  documentId,
+                  sourceId,
+                  ...this.citationReads.deliveredSource(turn, documentId),
+                })),
+              )),
+        };
+      }
+      base.push(
+        ...withLabTools(
+          [
+            recallTool(
+              this.recallSearch,
+              fetchMany,
+              () => this.labEnabled("brain"),
+              this.relatedOriginals,
+              this.turnReads.ownerClock ?? Date.now,
+              this.citationReads,
+            ),
+          ],
+          this.labEnabled,
+        ),
+      );
+    }
 
     // A voice answer is spoken, never rendered, so the Timeline the citation
     // tools populate has no viewer. Withholding them removes several model
@@ -1822,7 +2089,33 @@ export class AgentService {
       }
       if (event.type === "agent.message.end") {
         const live = this.sessions.get(sessionId);
-        if (live) {
+        if (live?.session === session) {
+          // The terminal observer sees committed history before another send
+          // can begin. Never infer authorship from a later save or resumer.
+          const previous = live.meta.lastOwnerTurn;
+          delete live.meta.lastOwnerTurn;
+          if (
+            this.store &&
+            session.caller?.kind === "operator" &&
+            !live.unattended &&
+            !live.meta.origin &&
+            event.payload.stopReason === "end_turn" &&
+            !event.payload.failure
+          ) {
+            try {
+              if (this.labEnabled("brain"))
+                live.meta.lastOwnerTurn = ownerTurnReceipt(
+                  sessionId,
+                  live.meta.createdAt,
+                  slimPersistedHistory(session.historySnapshot()),
+                  Date.now(),
+                  previous,
+                );
+            } catch {
+              // This optional hint must never disrupt terminal delivery.
+              log.warn("Owner retrieval feedback unavailable");
+            }
+          }
           if (
             event.payload.failure?.code === "context_window_exceeded" &&
             !live.meta.terminalFailure
@@ -1901,25 +2194,34 @@ export class AgentService {
     sessionId: string,
     entry: LiveSessionEntry,
     profile: "interactive" | "voice",
-    systemPrompt: string,
+    prompt: ChatPrompt,
   ): void {
     const backend = this.backendFactory("agent");
     if (!backend) throw new AgentError("agent_unconfigured", "no agent model is assigned");
     const session = new AgentSession({
       sessionId,
       backend,
-      tools: [...this.buildInteractiveTools(sessionId, profile, entry.meta.origin?.kind)],
-      systemPrompt,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      tools: [
+        ...this.buildInteractiveTools(
+          sessionId,
+          profile,
+          entry.session.caller,
+          entry.meta.origin?.kind,
+        ),
+      ],
+      ...this.chatSessionContext(sessionId, prompt.systemPrompt, entry.meta.origin),
       initialHistory: entry.session.historySnapshot(),
-      timeZone: entry.session.timeZone,
+      timeZone: prompt.timeZone,
+      ...(entry.locale ? { locale: entry.locale } : {}),
       caller: entry.session.caller,
     });
     this.attachSessionEvents(sessionId, session);
     entry.session = session;
+    entry.turnReads = prompt.turnReads;
     entry.meta.model = backend.model;
     entry.meta.backend = backend.name;
     entry.promptProfile = profile;
+    delete entry.unattended;
     delete entry.pendingProfileSwap;
     log.info(`session ${sessionId} switched to the ${profile} prompt profile`);
   }
@@ -2073,6 +2375,7 @@ export class AgentService {
       );
     }
     this.answerDeleteLocks.add(id);
+    this.returningEvidence.clear();
     this.conversationDeletionTombstones.add(id);
     const existedLive = this.sessions.has(id);
     let deleted = false;
@@ -2270,12 +2573,9 @@ export class AgentService {
    * The thread's origin records where each brief sits, which is what scopes
    * a reply's model context to the latest day.
    */
-  async appendMorningBrief(input: {
-    day: string;
-    runId: string;
-    text: string;
-    notify: boolean;
-  }): Promise<{ conversationId: string; messageId: string }> {
+  async appendMorningBrief(
+    input: MorningBriefAppendInput,
+  ): Promise<{ conversationId: string; messageId: string }> {
     this.assertConversationAdmission();
     if (!this.store) {
       throw new AgentError("agent_unconfigured", "no conversation store configured");
@@ -2285,14 +2585,25 @@ export class AgentService {
     return run;
   }
 
-  private async appendMorningBriefUnlocked(input: {
-    day: string;
-    runId: string;
-    text: string;
-    notify: boolean;
-  }): Promise<{ conversationId: string; messageId: string }> {
+  /** A prepared send may have failed before its transcript was published. */
+  async publishedMorningBriefs(conversationId: string): Promise<ReadonlyMap<string, string>> {
     this.assertConversationAdmission();
-    const existing = (await this.store!.list()).find(
+    const record = await this.store?.load(conversationId, { requireReadable: true });
+    const published = new Map<string, string>();
+    if (record?.origin?.kind === "daily_brief") {
+      for (const ref of allDailyBriefs(record)) {
+        if (record.messages[ref.messageIndex]?.role === "assistant")
+          published.set(ref.day, ref.messageId);
+      }
+    }
+    return published;
+  }
+
+  private async appendMorningBriefUnlocked(
+    input: MorningBriefAppendInput,
+  ): Promise<{ conversationId: string; messageId: string }> {
+    this.assertConversationAdmission();
+    const existing = (await this.store!.list({ requireReadable: true })).find(
       (summary) => summary.origin?.kind === "daily_brief",
     );
     const id = existing?.id ?? this.sessionIdGen();
@@ -2303,79 +2614,109 @@ export class AgentService {
     if (!written.appended) return { conversationId: id, messageId };
     try {
       const arrival = await this.readState?.agentContentArrived(id, { messageId });
-      if (input.notify && arrival?.notify)
-        this.notifyConversationUnread(id, MORNING_BRIEF_TITLE, input.text);
+      if (input.notify && arrival?.notify) {
+        if (input.checkCalendar) await input.checkCalendar();
+        input.assertCurrent?.();
+        if (input.notify) this.notifyConversationUnread(id, MORNING_BRIEF_TITLE, input.text);
+      }
     } catch (err) {
-      log.warn(`read-state update failed for the morning brief: ${(err as Error).message ?? err}`);
+      log.warn(`morning brief read-state or notification failed: ${(err as Error).message ?? err}`);
     }
     log.info(`morning brief for ${input.day} appended to conversation ${id}`);
     return { conversationId: id, messageId };
+  }
+
+  /** A voice or research session can still hold a stale copy of this
+   * conversation between turns and later save it over the edit. */
+  private async releaseMorningBriefSession(id: string): Promise<void> {
+    const live = this.sessions.get(id);
+    if (!live) return;
+    if (!live.session.busy && !this.unsaved.has(id) && !this.conversationPersistenceCounts.has(id))
+      await this.evictSession(id);
+    if (this.sessions.has(id))
+      throw new AgentError("session_busy", "the Morning brief conversation is in use");
   }
 
   private async writeMorningBrief(
     id: string,
     exists: boolean,
     messageId: string,
-    input: { day: string; runId: string; text: string },
+    input: MorningBriefAppendInput,
   ): Promise<{ messageId: string; appended: boolean }> {
     const store = this.store!;
-    // A day already in the thread is never appended again: a morning run that
-    // stopped between appending and recording the send finds its message here.
-    const stored = exists ? await store.load(id) : null;
-    const already =
-      stored?.origin?.kind === "daily_brief"
-        ? stored.origin.briefs.find((ref) => ref.day === input.day)
-        : undefined;
-    if (already) return { messageId: already.messageId, appended: false };
-    const live = this.sessions.get(id);
-    if (live) {
-      if (live.session.busy || this.unsaved.has(id) || this.conversationPersistenceCounts.has(id)) {
-        throw new AgentError(
-          "session_busy",
-          "the Morning brief conversation is in the middle of a turn",
-        );
-      }
-      await this.evictSession(id);
-    }
-    const now = new Date().toISOString();
-    await this.enqueueConversationMutation(id, async () => {
+    await this.releaseMorningBriefSession(id);
+    return this.enqueueConversationMutation(id, async () => {
+      // Check the day on the same version we are about to extend. A listed
+      // thread that becomes unreadable must never start a new history.
       const record = exists ? await store.load(id) : null;
+      if (exists && (record?.id !== id || record.origin?.kind !== "daily_brief"))
+        throw new AgentError(
+          "agent_unavailable",
+          "The Morning brief conversation could not be loaded.",
+        );
+      const priorBriefs = record?.origin?.kind === "daily_brief" ? record.origin.briefs : [];
+      const already = record && allDailyBriefs(record).find((ref) => ref.day === input.day);
+      if (already) {
+        if (record?.messages[already.messageIndex]?.role !== "assistant")
+          throw new AgentError("agent_unavailable", "The stored Morning brief is incomplete.");
+        return { messageId: already.messageId, appended: false };
+      }
+      // Preserve pending text after a restart without submitting it in a
+      // new day's context.
+      const controls = record?.controls && restoreConversationControls(record.controls);
+      if (controls) {
+        for (const item of controls.submissions) {
+          if (item.status !== "queued") continue;
+          item.status = "failed";
+          item.error = "A new Morning brief arrived. Review your message before sending it again.";
+        }
+        delete controls.queuedFor;
+      }
+      const now = new Date().toISOString();
       const messages: ChatMessage[] = [
         ...(record?.messages ?? []),
         { role: "assistant", parts: [{ kind: "text", text: input.text }] },
       ];
-      const priorBriefs = record?.origin?.kind === "daily_brief" ? record.origin.briefs : [];
+      const briefs = [
+        ...priorBriefs,
+        { day: input.day, messageIndex: messages.length - 1, messageId, sentAt: now },
+      ];
+      for (const ref of briefs.slice(0, -DAILY_BRIEF_REF_LIMIT))
+        archiveDailyBrief(messages[ref.messageIndex], ref);
       const origin: DailyBriefConversationOrigin = {
         kind: "daily_brief",
         runId: input.runId,
-        briefs: [
-          ...priorBriefs,
-          { day: input.day, messageIndex: messages.length - 1, messageId, sentAt: now },
-        ].slice(-DAILY_BRIEF_REF_LIMIT),
+        briefs: briefs.slice(-DAILY_BRIEF_REF_LIMIT),
       };
       const backend = record ? null : this.backendFactory("agent");
+      await input.prepare?.({ conversationId: id, messageId });
       // A new day is a fresh model context, so an earlier context-exhaustion
       // lock no longer applies; the thread is never left read-only.
-      await store.save({
-        id,
-        callerId: record?.callerId ?? MORNING_BRIEF_CALLER_ID,
-        model: record?.model ?? backend?.model ?? "",
-        backend: record?.backend ?? backend?.name ?? "",
-        createdAt: record?.createdAt ?? now,
-        updatedAt: now,
-        title: MORNING_BRIEF_TITLE,
-        pinned: record ? record.pinned : true,
-        origin,
-        messages,
-      });
+      await store.save(
+        {
+          id,
+          callerId: record?.callerId ?? MORNING_BRIEF_CALLER_ID,
+          model: record?.model ?? backend?.model ?? "",
+          backend: record?.backend ?? backend?.name ?? "",
+          createdAt: record?.createdAt ?? now,
+          updatedAt: now,
+          title: MORNING_BRIEF_TITLE,
+          pinned: record ? record.pinned : true,
+          ...(controls ? { controls } : {}),
+          origin,
+          messages,
+        },
+        input.assertCurrent,
+        input.checkCalendar,
+      );
+      return { messageId, appended: true };
     });
-    return { messageId, appended: true };
   }
 
   /**
-   * Replace one morning brief's text with a notice, because a source it drew
-   * on was deleted. The stored transcript and the conversation's searchable
-   * copy both lose the text; the thread and the brief's place in it stay.
+   * Replace one morning brief's text with a notice after an observation
+   * is erased. Refresh the searchable copy after saving the transcript.
+   * Keep the thread and the brief's place in it.
    * Returns false when the brief is not in the thread.
    */
   async redactMorningBrief(conversationId: string, messageId: string): Promise<boolean> {
@@ -2383,41 +2724,24 @@ export class AgentService {
     if (!this.store) return false;
     const store = this.store;
     const redacted = await this.withResumeGate(conversationId, async () => {
-      const live = this.sessions.get(conversationId);
-      if (live) {
-        if (
-          live.session.busy ||
-          this.unsaved.has(conversationId) ||
-          this.conversationPersistenceCounts.has(conversationId)
-        )
-          throw new AgentError("session_busy", "the Morning brief conversation is in a turn");
-        await this.evictSession(conversationId);
-      }
+      await this.releaseMorningBriefSession(conversationId);
       return this.enqueueConversationMutation(conversationId, async () => {
-        const record = await store.load(conversationId);
+        const record = await store.load(conversationId, { requireReadable: true });
         if (record?.origin?.kind !== "daily_brief") return false;
-        const ref = record.origin.briefs.find((brief) => brief.messageId === messageId);
+        const ref = allDailyBriefs(record).find((brief) => brief.messageId === messageId);
         const message = ref ? record.messages[ref.messageIndex] : undefined;
         if (!ref || !message || message.role !== "assistant") return false;
         const messages = [...record.messages];
-        messages[ref.messageIndex] = {
-          role: "assistant",
-          parts: [{ kind: "text", text: MORNING_BRIEF_REDACTED_TEXT }],
-        };
-        await store.save({ ...record, messages, updatedAt: new Date().toISOString() });
+        messages[ref.messageIndex] = replaceDailyBrief(message, MORNING_BRIEF_REDACTED_TEXT);
+        const edited = { ...record, messages, updatedAt: new Date().toISOString() };
+        await store.save(edited);
+        // Keep the retry record if indexing failed. A later pass must check
+        // the projection even if the notice was already saved on disk.
+        await this.refreshAfterRedaction?.(edited);
         return true;
       });
     });
-    if (redacted) {
-      try {
-        this.onTurnComplete?.(conversationId);
-      } catch (err) {
-        log.warn(
-          `re-indexing ${conversationId} after a redaction failed: ${(err as Error).message ?? err}`,
-        );
-      }
-      log.info(`morning brief ${messageId} redacted after a source it cited was deleted`);
-    }
+    if (redacted) log.info(`morning brief ${messageId} redacted after an observation was erased`);
     return redacted;
   }
 
@@ -2775,6 +3099,8 @@ export class AgentService {
     sessionId: string,
     text: string,
     opts: {
+      /** Supplied at authenticated transport boundaries, never from JSON. */
+      caller?: ToolCaller;
       deepResearch?: boolean;
       notifyAfterMs?: number;
       acceptedSubmission?: boolean;
@@ -2798,6 +3124,7 @@ export class AgentService {
       throw new AgentError("session_busy", "conversation already has a deletion in progress");
     }
     const entry = this.requireSession(sessionId);
+    if (opts.caller) requireSameAudience(entry.session.caller, opts.caller);
     if (entry.meta.terminalFailure) {
       throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
     }
@@ -2819,7 +3146,7 @@ export class AgentService {
     // below refuses busy sessions anyway).
     if (entry.pendingProfileSwap && !entry.session.busy) {
       const swap = entry.pendingProfileSwap;
-      this.applyProfileSwap(sessionId, entry, swap.profile, swap.systemPrompt);
+      this.applyProfileSwap(sessionId, entry, swap.profile, swap);
     }
     // Explicit-only Deep Research entry. The loop runs ONLY when the
     // caller set the per-message flag (no implicit auto-gating). When the
@@ -3353,7 +3680,7 @@ export class AgentService {
       spendMechanism?: string;
       modelNote?: string;
       backend?: ChatBackend;
-      owner?: symbol;
+      owner?: RealtimeOwner;
       submissionIds?: string[];
     } = {},
   ): { messageId: string; userMessageId: string; completion: Promise<void> } {
@@ -3368,8 +3695,7 @@ export class AgentService {
     if (entry.session.busy || this.deepResearchActive.has(sessionId)) {
       throw new AgentError("session_busy", "session is busy; cancel the in-flight turn first");
     }
-    // Any admin caller can drive a shared conversation. Ownership only feeds
-    // cap accounting and persistence telemetry.
+    // A device change within the same audience updates bookkeeping only.
     entry.callerId = callerId;
     entry.meta.model = opts.backend?.model ?? entry.session.model;
     entry.meta.backend = opts.backend?.name ?? entry.session.backendName;
@@ -3404,6 +3730,31 @@ export class AgentService {
           })
         : undefined;
 
+    // A live shortcut or inspection cannot follow the conversation into
+    // background work, a voice profile or a different caller's turn.
+    const attended = () =>
+      this.sessions.get(sessionId) === entry &&
+      entry.callerId === callerId &&
+      entry.promptProfile === "interactive" &&
+      !entry.unattended &&
+      !entry.meta.origin &&
+      !this.voiceMutationBatches.has(sessionId) &&
+      !this.deepResearchActive.has(sessionId);
+    const returning =
+      !opts.backend &&
+      !opts.owner &&
+      entry.session.supportsSourcePassages &&
+      entry.turnReads.ownerOrientation?.originalFence
+        ? this.returningEvidence.begin({
+            callerId,
+            text,
+            reads: entry.turnReads,
+            timeZone: entry.session.timeZone,
+            documents: this.documentPort,
+            citations: this.citationReads,
+            allowed: () => attended() && this.offersRecall(entry.session.caller),
+          })
+        : undefined;
     const replayGeneration = this.nextActiveTurnReplayGeneration++;
     this.activeTurnReplays.set(sessionId, {
       generation: replayGeneration,
@@ -3412,21 +3763,33 @@ export class AgentService {
     });
     let started: ReturnType<AgentSession["send"]>;
     try {
-      // A hint only: a failure to name pages must never fail the user's send.
-      let modelNote = opts.modelNote ?? "";
-      try {
-        const namedNote = this.namedPagesNote?.(text) ?? "";
-        if (namedNote) modelNote = [modelNote, namedNote].filter(Boolean).join("\n\n");
-      } catch (err) {
-        log.warn(
-          `named pages note failed for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
       started = entry.session.send(text, {
         signal: opts.signal,
         ...(opts.backend ? { backend: opts.backend } : {}),
         submissionIds: opts.submissionIds,
-        ...(modelNote ? { modelNote } : {}),
+        modelNote: opts.modelNote,
+        prepareContext: prepareTurnContext(
+          entry.turnReads,
+          entry.unattended ? undefined : entry.session.caller,
+          text,
+          this.labEnabled,
+          entry.session.timeZone,
+          returning,
+          opts.submissionIds &&
+            this.brainInspection.start(
+              entry,
+              callerId,
+              opts.submissionIds,
+              entry.session.timeZone,
+              () =>
+                !opts.backend &&
+                !opts.owner &&
+                !opts.modelNote &&
+                attended() &&
+                entry.session.caller?.kind === "operator" &&
+                !this.answerDeleteLocks.has(sessionId),
+            ),
+        ),
       });
     } catch (err) {
       if (this.activeTurnReplays.get(sessionId)?.generation === replayGeneration) {
@@ -3435,6 +3798,25 @@ export class AgentService {
       unsubscribeSpend?.();
       throw err;
     }
+    // Tool events follow the asynchronous context preparation. An older
+    // turn may still be persisting when the next turn starts.
+    const unsubscribeEvidence = returning
+      ? entry.session.subscribe((event) => {
+          if (
+            event.type !== "agent.error" &&
+            event.type !== "agent.message.end" &&
+            event.type !== "agent.citation" &&
+            event.type !== "agent.tool.result"
+          )
+            return;
+          if (
+            event.payload.sessionId !== sessionId ||
+            (event.payload.messageId !== undefined && event.payload.messageId !== started.messageId)
+          )
+            return;
+          returning.observe(event);
+        })
+      : undefined;
     const completion = started.completion.then(
       () => this.persistAndNotify(sessionId, started.messageId),
       async (err) => {
@@ -3460,6 +3842,8 @@ export class AgentService {
     // passes the rejection through so callers still observe the failure.
     // Persistence already happened in the branches above.
     const settled = completion.finally(() => {
+      unsubscribeEvidence?.();
+      this.citationReads.forgetTurn({ sessionId, messageId: started.messageId });
       // The durable transcript is authoritative once the parent turn settles.
       // Child lifecycle cards are intentionally transient and must not leak
       // into a later turn that happens to reuse this session.
@@ -3853,16 +4237,27 @@ export class AgentService {
     const parent = this.sessions.get(input.sessionId);
     const parentZone = parent?.session.timeZone;
     const parentProfile = parent?.promptProfile ?? "voice";
-    const finalPrompt = await this.resolveChatPrompt(parentProfile, { timeZone: parentZone });
+    const attendedCaller = parent?.unattended ? undefined : parent?.session.caller;
+    const finalPrompt = await this.resolveChatPrompt(
+      parentProfile,
+      { timeZone: parentZone },
+      attendedCaller,
+    );
     const finalizer = new AgentSession({
       // Keep the parent session id in tool context, so normal annotate_many
       // events and their durable Timeline records belong to the parent turn.
       sessionId: input.sessionId,
       backend,
       tools: [
-        ...this.buildInteractiveTools(input.sessionId, parentProfile, parent?.meta.origin?.kind),
+        ...this.buildInteractiveTools(
+          input.sessionId,
+          parentProfile,
+          parent?.session.caller,
+          parent?.meta.origin?.kind,
+        ),
       ],
-      systemPrompt: finalPrompt,
+      systemPrompt: finalPrompt.systemPrompt,
+      systemPromptSection: () => this.originPromptSection(input.sessionId),
       timeZone: parentZone,
       caller: parent?.session.caller,
     });
@@ -3885,9 +4280,23 @@ export class AgentService {
       pendingEvents.push(event);
     });
     try {
-      await finalizer.send(buildEvidencePacket(input.query, input.result.findings), {
+      const turn = finalizer.send(buildEvidencePacket(input.query, input.result.findings), {
         signal: input.signal,
-      }).completion;
+        // Focus on the owner's question, never on the private research packet.
+        prepareContext: prepareTurnContext(
+          { ...finalPrompt.turnReads, namedPagesNote: undefined },
+          attendedCaller,
+          input.query,
+          this.labEnabled,
+          finalizer.timeZone,
+        ),
+      });
+      await turn.completion.finally(() =>
+        this.citationReads.forgetTurn({
+          sessionId: input.sessionId,
+          messageId: turn.messageId,
+        }),
+      );
       if (!input.isCurrent()) {
         return {
           sessionId: input.sessionId,
@@ -4075,6 +4484,7 @@ export class AgentService {
       };
     } finally {
       unsubscribe();
+      this.brainInspection.settled(entry, submissionIds);
       if (mutationBatch && this.voiceMutationBatches.get(id) === mutationBatch)
         this.voiceMutationBatches.delete(id);
       for (const key of submissionIds) this.voiceSubmissionIds.get(id)?.delete(key);
@@ -4097,6 +4507,10 @@ export class AgentService {
     const { sessionId, entry, owner } = await this.withResumeGate(
       options.conversationId ?? "__realtime_create__",
       async () => {
+        // A warm conversation may still hold the previous manifest while
+        // its replacement is being built. Never stamp it with the new flags.
+        if (this.refreshingLab) throw new AgentError("session_busy", "conversation is busy");
+        const features = this.realtimeFeatures();
         let created: CreateSessionResult;
         try {
           created = await this.createSessionUnlocked(callerId, {
@@ -4115,6 +4529,8 @@ export class AgentService {
         }
         const sessionId = created.sessionId;
         const entry = this.requireSession(sessionId);
+        if (features !== this.realtimeFeatures())
+          throw new AgentError("session_expired", "voice call ended");
         if (
           entry.session.busy ||
           this.deepResearchActive.has(sessionId) ||
@@ -4127,7 +4543,10 @@ export class AgentService {
           throw new AgentError("session_busy", "conversation is busy");
         if (entry.meta.terminalFailure)
           throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
-        const owner = Symbol("realtime");
+        const owner: RealtimeOwner = {
+          features,
+          expiry: new AbortController(),
+        };
         this.realtimeOwners.set(sessionId, owner);
         return { sessionId, entry, owner };
       },
@@ -4149,6 +4568,10 @@ export class AgentService {
       resolveReleased = resolve;
     });
     const release = () => {
+      if (this.refreshingLab && owner.expiry.signal.aborted) {
+        owner.deferredRelease = release;
+        return;
+      }
       unsubscribeFailure();
       resolveReleased();
       if (this.realtimeOwners.get(sessionId) === owner) {
@@ -4156,9 +4579,31 @@ export class AgentService {
         this.controls.kick(sessionId);
       }
     };
-    return {
+    let context: RealtimeAgentSession["context"];
+    try {
+      // The transport opens before there is a transcript. Only standing
+      // facts belong in that snapshot. Spoken turns use their own query.
+      const prepare = prepareTurnContext(
+        { ...entry.turnReads, namedPagesNote: undefined, ownerOrientation: undefined },
+        entry.session.caller,
+        "",
+        this.labEnabled,
+        entry.session.timeZone,
+      );
+      const standing = prepare ? await prepare(owner.expiry.signal) : undefined;
+      owner.expiry.signal.throwIfAborted();
+      if (this.disposing || this.sessions.get(sessionId) !== entry)
+        throw new AgentError("session_busy", "voice call ended");
+      context = entry.session.modelContextSnapshot(standing?.systemPromptSection);
+    } catch (error) {
+      release();
+      if (owner.expiry.signal.aborted) throw new AgentError("session_expired", "voice call ended");
+      throw error;
+    }
+    const lease: RealtimeAgentSession = {
       sessionId,
-      context: entry.session.modelContextSnapshot(),
+      context,
+      expired: owner.expiry.signal,
       subscribe: (listener) => entry.session.subscribe(listener),
       run: async (text, backend, signal) => {
         if (closed || signal.aborted || this.disposing)
@@ -4214,6 +4659,8 @@ export class AgentService {
         return released;
       },
     };
+    lease.expired.addEventListener("abort", () => void lease.close(), { once: true });
+    return lease;
   }
 
   conversationControls(sessionId: string) {
@@ -4224,11 +4671,18 @@ export class AgentService {
     return this.sessions.has(sessionId) ? this.controls.snapshot(sessionId) : null;
   }
 
-  async submitMessage(callerId: CallerId, sessionId: string, input: SubmissionInput) {
+  async submitMessage(
+    callerId: CallerId,
+    sessionId: string,
+    input: SubmissionInput,
+    caller?: ToolCaller,
+    portalKey?: string,
+  ) {
     this.assertConversationAdmission();
     if (this.realtimeOwners.has(sessionId) && input.mode === "interrupt")
       throw new AgentError("session_busy", "End the voice call before sending a message now.");
     const entry = this.requireSession(sessionId);
+    if (caller) requireSameAudience(entry.session.caller, caller);
     if (this.disposing || this.answerDeleteLocks.has(sessionId)) {
       throw new AgentError("session_busy", "The conversation is closing. Try again shortly.");
     }
@@ -4236,10 +4690,31 @@ export class AgentService {
       throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
     entry.callerId = callerId;
     this.touch(sessionId);
-    return this.controls.submit(sessionId, input, callerId);
+    const receipt =
+      portalKey &&
+      caller?.kind === "operator" &&
+      !input.deepResearch &&
+      input.spokenContext === undefined &&
+      !entry.unattended &&
+      !entry.meta.origin &&
+      entry.promptProfile === "interactive"
+        ? this.brainInspection.admission(portalKey, entry, callerId, input.clientMessageId)
+        : undefined;
+    if (!receipt) return this.controls.submit(sessionId, input, callerId);
+    try {
+      return await this.controls.submit(sessionId, input, callerId, { receipt });
+    } catch (error) {
+      receipt("failed");
+      throw error;
+    }
   }
 
-  async sendQueuedNow(callerId: CallerId, sessionId: string, submissionIds: string[]) {
+  async sendQueuedNow(
+    callerId: CallerId,
+    sessionId: string,
+    submissionIds: string[],
+    caller?: ToolCaller,
+  ) {
     this.assertConversationAdmission();
     if (this.realtimeOwners.has(sessionId))
       throw new AgentError(
@@ -4247,6 +4722,7 @@ export class AgentService {
         "End the voice call before sending queued messages now.",
       );
     const entry = this.requireSession(sessionId);
+    if (caller) requireSameAudience(entry.session.caller, caller);
     if (this.disposing || this.answerDeleteLocks.has(sessionId))
       throw new AgentError("session_busy", "The conversation is closing. Try again shortly.");
     if (entry.meta.terminalFailure)
@@ -4256,8 +4732,10 @@ export class AgentService {
     return this.controls.sendNow(sessionId, submissionIds);
   }
 
-  cancelSession(callerId: CallerId, sessionId: string): { ok: true } {
+  cancelSession(callerId: CallerId, sessionId: string, caller?: ToolCaller): { ok: true } {
     const entry = this.requireSession(sessionId);
+    if (caller) requireSameAudience(entry.session.caller, caller);
+    this.brainInspection.interrupt(entry);
     entry.callerId = callerId;
     entry.session.cancel("user");
     this.deepResearchAborts.get(sessionId)?.abort();
@@ -4458,6 +4936,7 @@ export class AgentService {
       controls?: ConversationControlState;
       terminalFailure?: AgentConversationTerminalFailure;
       lastTurnFailure?: AgentTerminalFailure;
+      lastOwnerTurn?: OwnerTurnReceipt;
       origin?: ConversationOrigin;
       fixedTitle?: string;
       notificationSatisfied?: boolean;
@@ -4492,6 +4971,7 @@ export class AgentService {
       ...(meta.controls ? { controls: structuredClone(meta.controls) } : {}),
       ...(meta.terminalFailure ? { terminalFailure: meta.terminalFailure } : {}),
       ...(meta.lastTurnFailure ? { lastTurnFailure: meta.lastTurnFailure } : {}),
+      ...(meta.lastOwnerTurn ? { lastOwnerTurn: meta.lastOwnerTurn } : {}),
       ...(meta.origin ? { origin: meta.origin } : {}),
       messages,
     };
@@ -4549,6 +5029,7 @@ export class AgentService {
    * otherwise done its work.
    */
   private async forgetReadState(conversationIds: readonly string[]): Promise<void> {
+    if (conversationIds.length) this.returningEvidence.clear();
     if (!this.readState || conversationIds.length === 0) return;
     try {
       await this.readState.forget(conversationIds);
@@ -4569,9 +5050,15 @@ export class AgentService {
       // Resolve inside the persistence tail: a transcript captured before an acceptance
       // must not overwrite it, and a failed control proposal must never leak through it.
       const controls = controlsWrite ?? entry?.committedControls;
+      const savedControls = controls && structuredClone(controls);
+      if (savedControls && entry) {
+        if (savedControls.submissions.some((item) => item.status === "queued"))
+          savedControls.queuedFor = entry.session.caller ?? UNATTRIBUTED_CALLER;
+        else delete savedControls.queuedFor;
+      }
       await this.store!.save({
         ...record,
-        ...(controls ? { controls: structuredClone(controls) } : {}),
+        ...(savedControls ? { controls: savedControls } : {}),
       });
       if (controlsWrite && entry) entry.committedControls = structuredClone(controlsWrite);
     });
@@ -4718,6 +5205,7 @@ export class AgentService {
     this.subagentService?.forgetTree(sessionId);
     this.sessionDepth.delete(sessionId);
     this.activeTurnReplays.delete(sessionId);
+    this.brainInspection.cancel(entry);
     this.sessions.delete(sessionId);
     this.unsaved.delete(sessionId);
     this.planStore.forgetSession(sessionId);
@@ -4740,6 +5228,7 @@ export class AgentService {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposing = true;
+    this.brainInspection.cancel();
     let resolve!: () => void;
     let reject!: (error: unknown) => void;
     this.disposal = new Promise<void>((done, fail) => {

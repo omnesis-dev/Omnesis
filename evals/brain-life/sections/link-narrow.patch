@@ -1,0 +1,30 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-root.ts b/packages/gateway/src/brain/knowledge/orientation-root.ts
+index b39a184e1..4536b67d6 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-root.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-root.ts
+@@ -41 +41,2 @@ function overviewPlan(
+-  const canFocus = clues.size >= 2 || [...clues].some(isDistinctRoutingReference);
++  const tickets = [...clues].filter(isDistinctRoutingReference);
++  const canFocus = clues.size >= 2 || tickets.length > 0;
+@@ -77,2 +78,2 @@ function overviewPlan(
+-    const shared =
+-      !nested && canFocus ? routingTerms(claim.text).filter((term) => clues.has(term)) : [];
++    const terms = !nested && canFocus ? routingTerms(claim.text) : [];
++    const shared = terms.filter((term) => clues.has(term));
+@@ -84 +85,15 @@ function overviewPlan(
+-    eligible.push({ claim, via, score, single: support.length === 1 ? support[0] : undefined });
++    // A fragment can rank a page well without identifying a premise.
++    // Narrow only when the question covers a substantial share of this
++    // observation or names its one distinctive reference. A different
++    // ticket, or a comparison across tickets, still needs a broader read.
++    const narrow = tickets.length
++      ? tickets.length === 1 &&
++        shared.includes(tickets[0]!) &&
++        terms.filter(isDistinctRoutingReference).length === 1
++      : shared.length * 3 >= terms.length;
++    eligible.push({
++      claim,
++      via,
++      score,
++      single: narrow && support.length === 1 ? support[0] : undefined,
++    });

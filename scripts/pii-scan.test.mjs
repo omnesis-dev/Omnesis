@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it, expect } from "vitest";
+import { addLargeGitIndex } from "./test-fixtures/large-git-index.mjs";
 import {
   scanText,
   staleAllowlistEntries,
@@ -597,17 +598,11 @@ describe("--all", () => {
     expect(status).toBe(0);
   });
 
-  it("reads a file list longer than a megabyte", () => {
+  it("reads the last tracked path verbatim beyond a MiB of earlier names", () => {
     const { status, out } = scanRepo((root, git) => {
-      writeFileSync(join(root, "notes.md"), "Nothing personal here.\n");
+      writeFileSync(join(root, "zéro.md"), "Final note.\n");
       git("add", "-A");
-      const blob = execFileSync("git", ["rev-parse", ":notes.md"], { cwd: root, encoding: "utf8" });
-      // Listed but absent from the working tree, so only their names cost anything.
-      const entries = Array.from(
-        { length: 6000 },
-        (_, i) => `100644 ${blob.trim()}\t${"a".repeat(200)}-${i}.md\n`,
-      );
-      execFileSync("git", ["update-index", "--index-info"], { cwd: root, input: entries.join("") });
+      addLargeGitIndex(root);
     });
     expect(out).toContain("scanned 1 tracked files");
     expect(status).toBe(0);

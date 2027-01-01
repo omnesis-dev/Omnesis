@@ -10,14 +10,26 @@ import {
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { getKnowledgeNode } from "./storage.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
-import { knowledgeReviewSignals, decideKnowledgeReview } from "./review-policy.js";
+import { pendingReplyProfile } from "./reply-profile-change.js";
+import {
+  knowledgeReviewSignals,
+  decideKnowledgeReview,
+  mandatoryKnowledgeReview,
+} from "./review-policy.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
 import { judgeKnowledge } from "./decision.js";
 import { KnowledgeStorageError } from "./types.js";
-import { LEGACY_OWNER_TABLES, legacyOwnerConversionFingerprint } from "./owner-conversion.js";
+import { LEGACY_OWNER_TABLES } from "./owner-conversion.js";
+import { readKnowledgeCollectionRevision } from "./reconciliation.js";
+import type { KnowledgeOwnerKind } from "./owner-adapters.js";
 import type { KnowledgeEngineDeps } from "./engine.js";
 
 export class KnowledgeUpkeep {
+  private readonly emptyCollections = new Map<
+    KnowledgeOwnerKind,
+    { revision: number; at: number }
+  >();
+
   constructor(
     private readonly deps: KnowledgeEngineDeps,
     private readonly id: (prefix: string) => string,
@@ -94,14 +106,20 @@ export class KnowledgeUpkeep {
    * fingerprint changes, so an unconvertible owner costs no writer work per pass.
    */
   async convert(): Promise<void> {
-    const limit = Math.max(
-      1,
-      Math.floor(this.deps.getSettings().knowledge.bootstrapBatchSize / LEGACY_OWNER_TABLES.length),
-    );
+    const { bootstrapBatchSize, routineDelayMs } = this.deps.getSettings().knowledge;
+    const limit = Math.max(1, Math.floor(bootstrapBatchSize / LEGACY_OWNER_TABLES.length));
     const now = this.deps.clock();
+    const reads = knowledgeSelectionReads(this.deps);
     let converted = 0;
     const deferred = new Map<string, number>();
     for (const [kind, table] of LEGACY_OWNER_TABLES) {
+      // Sample before the read. An insert during the scan or checkpoint
+      // must wake even a collection that just reported itself empty.
+      const revision = readKnowledgeCollectionRevision(this.deps.db, kind);
+      const empty = this.emptyCollections.get(kind);
+      if (empty?.revision === revision && now >= empty.at && now - empty.at < routineDelayMs)
+        continue;
+      this.emptyCollections.delete(kind);
       if (
         !this.deps.db
           .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
@@ -115,40 +133,26 @@ export class KnowledgeUpkeep {
         )
         .get(key);
       const after = checkpoint ? (JSON.parse(checkpoint.value_json) as string) : "";
-      const rows = this.deps.db
-        .prepare<
-          [string, string, number],
-          { id: string; retryAt: number | null; fingerprint: string | null }
-        >(
-          `SELECT o.id,d.retry_at AS retryAt,d.input_fingerprint AS fingerprint FROM ${table} o
-          LEFT JOIN knowledge_conversion_deferrals d ON d.kind=? AND d.owner_id=o.id
-          WHERE o.id>? AND NOT EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id) AND NOT EXISTS(SELECT 1 FROM knowledge_node_tombstones t WHERE t.id=o.id) ORDER BY o.id LIMIT ?`,
-        )
-        .all(kind, after, limit);
-      for (const row of rows) {
-        if (
-          row.retryAt !== null &&
-          row.retryAt > now &&
-          legacyOwnerConversionFingerprint(this.deps.db, kind, row.id) === row.fingerprint
-        )
-          continue;
+      const page = await reads.knowledgeLegacyOwnerPage(kind, after, limit, now);
+      for (const id of page.ids) {
         const attempt = await this.deps.writeGate["knowledge.convertOwner"](
           kind,
-          row.id,
+          id,
           this.deps.clock(),
         );
         if (attempt.outcome === "converted") converted++;
         else deferred.set(attempt.reason, (deferred.get(attempt.reason) ?? 0) + 1);
       }
-      // A completed scan wraps for newly created legacy owners whose IDs sort earlier.
-      await this.deps.writeGate["knowledge.checkpoint"](
-        {
-          id: key,
-          value: rows.length === limit ? rows.at(-1)!.id : "",
-          expectedRevision: checkpoint?.revision ?? 0,
-        },
-        this.deps.clock(),
-      );
+      // Report actual attempts, persist the first cursor and every move,
+      // including the wrap to the beginning after a full page.
+      if (!checkpoint || page.next !== after || page.ids.length)
+        await this.deps.writeGate["knowledge.checkpoint"](
+          { id: key, value: page.next, expectedRevision: checkpoint?.revision ?? 0 },
+          this.deps.clock(),
+        );
+      // An empty suffix says nothing about earlier ids. A deferred owner
+      // can become eligible on evidence or time alone, so never rest it.
+      if (!after && page.empty) this.emptyCollections.set(kind, { revision, at: now });
     }
     if (deferred.size) {
       const reasons = [...deferred].map(([reason, count]) => `${reason} ${count}`).join(", ");
@@ -161,6 +165,23 @@ export class KnowledgeUpkeep {
   async organization(): Promise<void> {
     const cfg = this.deps.getSettings().knowledge;
     const now = this.deps.clock();
+    // At most one changed declaration per tick. Existing admission limits,
+    // budget and visibility still govern every accelerated review.
+    const change = pendingReplyProfile(this.deps.db);
+    if (change) {
+      const budget = () =>
+        cognitionBudgetVerdict(this.deps.db, this.deps.getSettings().budget, this.deps.clock());
+      if (budget().exhausted) return;
+      const excluded = [...this.deps.getSettings().excludedSources];
+      const proposal = await knowledgeSelectionReads(this.deps).knowledgeReplyProfileReview(
+        change,
+        excluded,
+      );
+      const live = this.deps.getSettings().excludedSources;
+      if (budget().exhausted) return;
+      if (excluded.length === live.length && excluded.every((s, i) => live[i] === s))
+        await this.deps.writeGate["knowledge.reconsiderReplyProfile"](proposal, excluded);
+    }
     const admissions = await knowledgeSelectionReads(this.deps).knowledgeOrganizationAdmissions({
       now,
       limit: cfg.maxReviewsPerTick,
@@ -209,22 +230,24 @@ export class KnowledgeUpkeep {
     for (const row of rows) {
       if (cognitionBudgetVerdict(this.deps.db, this.deps.getSettings().budget, now).exhausted)
         return;
-      const payloadGeneration = decisionPayloadErasureGeneration(this.deps.db);
       const node = getKnowledgeNode(this.deps.db, row.id);
       if (!node) continue;
       if (isHistoricalKnowledgeOwner(this.deps.db, node, now)) continue;
       const signals = knowledgeReviewSignals(this.deps.db, node, now);
       const policyReview = row.policy_review === 1 || row.proof_policy_review === 1;
-      const score = policyReview
-        ? null
-        : await judgeKnowledge(this.deps.decisions, "review", signals, {
-            nodeId: node.id,
-            payloadCapture:
-              (await knowledgeSelectionReads(this.deps).knowledgeDecisionPayloadSubjects(
-                { nodeIds: [node.id], nodeRevisions: { [node.id]: node.revision } },
-                payloadGeneration,
-              )) ?? undefined,
-          });
+      // Only discretionary reviews justify capturing a payload and judging it.
+      const mandatory = mandatoryKnowledgeReview(signals, cfg);
+      const score =
+        policyReview || mandatory
+          ? null
+          : await judgeKnowledge(this.deps.decisions, "review", signals, {
+              nodeId: node.id,
+              payloadCapture:
+                (await knowledgeSelectionReads(this.deps).knowledgeDecisionPayloadSubjects(
+                  { nodeIds: [node.id], nodeRevisions: { [node.id]: node.revision } },
+                  decisionPayloadErasureGeneration(this.deps.db),
+                )) ?? undefined,
+            });
       const schedule = policyReview
         ? {
             decision: "now" as const,
@@ -234,7 +257,8 @@ export class KnowledgeUpkeep {
                 ? "verifier_policy_revalidation"
                 : "outcome_policy_revalidation",
           }
-        : decideKnowledgeReview(signals, score, cfg, this.deps.getSettings().thresholds);
+        : (mandatory ??
+          decideKnowledgeReview(signals, score, cfg, this.deps.getSettings().thresholds));
       await this.deps.writeGate["knowledge.scheduleReview"](
         {
           id: node.id,

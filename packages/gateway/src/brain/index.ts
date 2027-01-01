@@ -104,6 +104,7 @@ export {
   type ObservationTransition,
   type PruneObservationsResult,
 } from "./storage/observations.js";
+export { prepareMorningDelivery } from "./storage/morning-delivery.js";
 export {
   replaceMorningBriefItems,
   markMorningBriefSent,

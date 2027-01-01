@@ -1,0 +1,626 @@
+[
+  {
+    "id": "t01",
+    "language": "en",
+    "activities": [
+      [
+        {
+          "title": "Owl auditions",
+          "body": "Apparently I can do a wood pigeon and a kettle coming to the boil. The search for a convincing owl for the puppet show continues."
+        },
+        {
+          "title": "The moon gets a promotion",
+          "body": "We've given the moon a speaking part in the little play. Six words in all, and two of them are 'oh'."
+        },
+        {
+          "title": "A dab of paste",
+          "body": "For the very last scene I put GOOD NIGHT on our front window in little paper letters. Reads perfectly from the garden and backwards from the sofa. I've only tacked them on."
+        },
+        {
+          "title": "A play in a week",
+          "body": "This year's winter puppet show is going to be about a dormouse who can't remember which tree he lives in. We get to host it this time."
+        }
+      ],
+      [
+        {
+          "title": "Result of the dunk test",
+          "body": "The fat batch kept its crunch down to the last sip of tea. The thin ones went straight to the bottom like little coins."
+        },
+        {
+          "title": "Biscuit tin archaeology",
+          "body": "The round tin does have a lid. It was underneath the square tin with a very old shopping list sandwiched in between."
+        },
+        {
+          "title": "Second go at the oat biscuits",
+          "body": "Rubbed the butter in by hand and left some of the oats whole. Bit craggier along the edges, which is what I remember."
+        },
+        {
+          "title": "Back of the flour bag",
+          "body": "Found my missing biscuit recipe! I'd cut it out and tucked it into the page about making gravy for reasons lost to history."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Winter show running order",
+      "body": "A little change for the finale. We'll bring the whole audience into our front room for that bit, with the children on the rug nearest the glass."
+    },
+    "quiet": {
+      "title": "Winter show running order",
+      "body": "A little change for the finale. We'll bring the whole audience up to our flower bed for that bit, with the children on the grass nearest the glass."
+    },
+    "earlier": 2,
+    "insight": "Rearrange the loose letters so GOOD NIGHT reads correctly from inside before the finale. The new audience will see the sofa side of the glass. The flower bed is on the garden side where the words already read correctly."
+  },
+  {
+    "id": "t02",
+    "language": "de",
+    "activities": [
+      [
+        {
+          "title": "Wohin beim Abendessen?",
+          "body": "Für das angefangene Puzzle suche ich eine feste Unterlage, mindestens 68 mal 47 Zentimeter. Dann kann ich das ganze Ding zum Essen vom Tisch heben und unters Sofa schieben."
+        },
+        {
+          "title": "Eine Ecke zu viel",
+          "body": "Das vermeintliche fünfte Eckteil ist ein Stück vom Kirchturm. Mit der Lupe sieht man sogar die winzige Wetterfahne."
+        },
+        {
+          "title": "Blaue Stunde",
+          "body": "Wir haben die Himmelsteile in drei Müslischalen sortiert. Nach einer Stunde sah das Blau in allen drei Schalen wieder genau gleich aus."
+        },
+        {
+          "title": "Winterhafen",
+          "body": "Das Puzzle aus dem Tauschregal hat tausend Teile und einen herrlich schiefen Leuchtturm. Auf dem Deckel klebt noch ein Stück Lametta."
+        }
+      ],
+      [
+        {
+          "title": "Zugabe auf Wunsch",
+          "body": "Beim Kaffeenachmittag soll ich das kurze Stück mit dem Kuckuck noch mal spielen. Ausgerechnet das, bei dem mir immer der Hocker wegrutscht."
+        },
+        {
+          "title": "Linke Hand allein",
+          "body": "Zehn Minuten nur die Begleitung am Klavier geübt. Dabei laut die Wochentage aufgesagt, um nicht dauernd auf die Tasten zu starren."
+        },
+        {
+          "title": "Deckel zu",
+          "body": "Mit geschlossenem Deckel klingt das alte Klavier im kleinen Zimmer viel runder. Vom Flur aus hört man dafür jedes Knarzen vom Pedal."
+        },
+        {
+          "title": "Wieder am Klavier",
+          "body": "Die Noten vom letzten Winter lagen tatsächlich noch aufgeschlagen da. Ich bin bei genau derselben Stelle hängen geblieben wie damals."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Abbau der Fotoausstellung",
+      "body": "Die Bilder im Hausflur sind abgehängt. Bis morgen Mittag stehen die steifen, glatten Platten aus Graupappe zum Mitnehmen an der Garderobe, alle 75 mal 55 Zentimeter groß."
+    },
+    "quiet": {
+      "title": "Abbau der Fotoausstellung",
+      "body": "Die Bilder im Hausflur sind abgehängt. Bis morgen Mittag liegen die kleinen Messinghaken zum Mitnehmen an der Garderobe, immer zehn Stück zusammen in einer Tüte."
+    },
+    "earlier": 0,
+    "insight": "Pick up a display board by noon tomorrow for moving the unfinished puzzle off the dining table. Its rigid 75 by 55 cm surface covers the required 68 by 47 cm. The bags of brass hooks offer no such surface."
+  },
+  {
+    "id": "t03",
+    "language": "it",
+    "activities": [
+      [
+        {
+          "title": "Due verdi",
+          "body": "Sulla ciotola di prova lo smalto salvia sembra grigio, quello che sul barattolo chiamano muschio è proprio il verde che immaginavo."
+        },
+        {
+          "title": "Il corso del sabato",
+          "body": "Alla prossima lezione di ceramica ci fanno usare il tornio grande. Mi sono messa in coppia con la ragazza che fa solo tazzine senza manico."
+        },
+        {
+          "title": "Impronte",
+          "body": "Sul fondo del vaso ho premuto una foglia di alloro. È venuta così bene che mi spiace quasi metterci sopra qualcosa."
+        },
+        {
+          "title": "Ritiro del piatto coi limoni",
+          "body": "Il primo mercoledì dopo la pausa invernale posso passare al laboratorio di ceramica solo fra le 17 e le 18. Per chi non riesce a ritirare il pezzo nell'orario di apertura, il custode lo tiene da parte fino alle 20 se lo avvisi il giorno prima."
+        }
+      ],
+      [
+        {
+          "title": "Il trucco del cucchiaino",
+          "body": "Per togliere il kiwi dallo stampino basta girarci intorno col dorso del cucchiaino. Così i fiorellini della macedonia restano interi."
+        },
+        {
+          "title": "Prova generale della merenda",
+          "body": "La prima macedonia a forma di prato era un po' spoglia. Al secondo giro ho fatto i sassi con gli acini d'uva tagliati a metà."
+        },
+        {
+          "title": "Scatola dei biscotti",
+          "body": "Ho recuperato gli stampini piccoli a fiore, compreso quello a cinque petali con una tacca sul bordo. Da anni credevo di averlo prestato."
+        },
+        {
+          "title": "Idee per la merenda di fine anno",
+          "body": "Nel gruppo c'è già chi porta la focaccia e chi si occupa dei dolci. Io mi sono offerta di inventarmi qualcosa con la frutta."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Avviso del laboratorio di ceramica",
+      "body": "Dalla riapertura dopo le feste il mercoledì lo sportello per la consegna dei pezzi cotti farà orario continuato dalle 10 alle 16, anche durante la pausa pranzo."
+    },
+    "quiet": {
+      "title": "Avviso del laboratorio di ceramica",
+      "body": "Dalla riapertura dopo le feste il mercoledì lo sportello per la consegna dei pezzi cotti farà orario continuato dalle 13 alle 19, anche durante la pausa pranzo."
+    },
+    "earlier": 3,
+    "insight": "Ask the caretaker by Tuesday to hold the lemon plate for Wednesday evening. The only available pickup hour, 17–18, falls after the new 16 closing time. With the 13–19 schedule that hour is within normal service."
+  },
+  {
+    "id": "t04",
+    "language": "pt",
+    "activities": [
+      [
+        {
+          "title": "Toalhas da varanda",
+          "body": "A de quadradinhos cobre a mesa comprida inteira se a gente deixar as pontas bem curtinhas. Ficou com cara de café de roça."
+        },
+        {
+          "title": "Minha linha na lista",
+          "body": "No café de domingo a ideia é ter uma receita de cada, sem repetir. Marquei bolo de fubá com goiabada e deixei torta de palmito como segunda opção."
+        },
+        {
+          "title": "Teste dos bancos",
+          "body": "Cabem quatro de cada lado na varanda e ainda sobra uma pontinha pra apoiar a garrafa térmica. O banco azul voltou da oficina sem aquele balanço."
+        },
+        {
+          "title": "Domingo de quintal aberto",
+          "body": "A turma da horta topou fazer o café de fim de ano aqui em casa. Quero juntar as mesas na varanda pra ninguém ficar comendo de pé."
+        }
+      ],
+      [
+        {
+          "title": "A gaveta volta a correr",
+          "body": "Passei um restinho de vela nas laterais da gaveta de linhas. Até o último centímetro agora vai embora com um dedo só."
+        },
+        {
+          "title": "Uma cor por fileira",
+          "body": "Separei os carretéis de bordado pelo tom, só os verdes ocuparam uma fileira inteira. O verde ervilha tem três nomes diferentes nas etiquetas."
+        },
+        {
+          "title": "Caixa de costura",
+          "body": "A tampa de madeira virou bandejinha pros botões enquanto arrumo a cômoda. Achei dois em forma de morango que eu nem lembrava que tinha."
+        },
+        {
+          "title": "Meu canto de bordado",
+          "body": "Resolvi trazer a cômoda pequena pro lado da poltrona. Chega de procurar a linha certa no fundo daquele saco enorme toda vez que sento pra bordar."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Recado no grupo da horta",
+      "body": "Gente, troquei o que vou levar pro café de domingo. Vou fazer aquele bolo de fubá com cubinhos de goiabada que fica com uma casquinha bem fina por cima."
+    },
+    "quiet": {
+      "title": "Recado no grupo da horta",
+      "body": "Gente, troquei o que vou levar pro café de domingo. Vou fazer aqueles biscoitinhos de nata com raspas de laranja que ficam com uma casquinha bem fina por cima."
+    },
+    "earlier": 1,
+    "insight": "Tell the group you'll switch your contribution to the heart of palm pie and update the list. Someone else has chosen the same cornmeal and guava cake and the table is meant to have no repeats. Orange biscuits leave your original dish unique."
+  },
+  {
+    "id": "t05",
+    "language": "en",
+    "activities": [
+      [
+        {
+          "title": "Clue three has fans",
+          "body": "Tried out the riddle about the sock drawer on the two upstairs. They laughed in exactly the right place, a first for my poetry."
+        },
+        {
+          "title": "The birthday detective kit",
+          "body": "One stubby pencil, one tiny notebook and a magnifying glass made from the bottom of a jam jar. The pencil has its own little felt holster."
+        },
+        {
+          "title": "Rules of the hunt",
+          "body": "We've agreed the grown-ups get one hint apiece to give out. Last time we practically marched the birthday detective from clue to clue."
+        },
+        {
+          "title": "Last hiding place",
+          "body": "For the birthday hunt on the first Sunday after the holidays I've taped the prize envelope underneath the low walnut chest on the landing. I've drawn its three funny feet on the final clue card."
+        }
+      ],
+      [
+        {
+          "title": "A decent squeak",
+          "body": "My first batch of homemade curds squeaks when you bite into it. I went round the kitchen grinning like I'd just won a medal."
+        },
+        {
+          "title": "Notes from the cheese club",
+          "body": "The trick with the muslin is to fold it on the diagonal so the bundle hangs evenly. Our tutor tied hers up in about four seconds flat."
+        },
+        {
+          "title": "Wooden spoon tally",
+          "body": "Found a long enough spoon for the big stockpot tucked behind the rolling pins. It still has a faint purple stripe from the plum jam."
+        },
+        {
+          "title": "Something for the winter evenings",
+          "body": "I've put my name down for the beginners' cheesemaking group. The first evening is all about curds and the second one is a tasting."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Furniture exchange pickup",
+      "body": "They've split our collection over the first weekend back and the following week. The three-legged storage box between the bedrooms goes before breakfast on Saturday and the tall pine wardrobe goes on Tuesday."
+    },
+    "quiet": {
+      "title": "Furniture exchange pickup",
+      "body": "They've split our collection over the first weekend back and the following week. The tall pine wardrobe goes before breakfast on Saturday and the three-legged storage box between the bedrooms goes on Tuesday."
+    },
+    "earlier": 3,
+    "insight": "Before Saturday's pickup, move the prize envelope to a new hiding place and redraw the final clue to match. The pictured chest will be gone by Sunday's hunt. A Tuesday pickup leaves it in place through the game."
+  },
+  {
+    "id": "t06",
+    "language": "de",
+    "activities": [
+      [
+        {
+          "title": "Wörter aus der Küche",
+          "body": "Im kleinen Rezeptheft dürfen die alten Ausdrücke bleiben. Hinten kommt ein Verzeichnis rein, damit auch jemand mit einer Handvoll und einer Messerspitze etwas anfangen kann."
+        },
+        {
+          "title": "Kleine Randnotizen",
+          "body": "Die Küchentricks im Heft stehen auf den rechten Seiten in schmalen Kästchen. Die Schrift fängt nur drei Millimeter vom linken Blattrand an, so passt der längste Tipp gerade noch rein."
+        },
+        {
+          "title": "Titelbild im Kasten",
+          "body": "Auf dem Foto für unser Rezeptheft sieht man einen Kochlöffel mit Brandfleck und drei Kleckse Teig. Das gestellte Bild mit der blanken Schüssel hat keine Stimme bekommen."
+        },
+        {
+          "title": "Ein Heft für die Hausgemeinschaft",
+          "body": "Aus der gemeinsamen Winterküche sind zwölf Rezepte zusammengekommen. Ich mache den Satz, die anderen lesen reihum die Mengenangaben gegen."
+        }
+      ],
+      [
+        {
+          "title": "Fund im Wäschekorb",
+          "body": "Der verschollene gelbe Streifen hing innen im Kissenbezug. Damit ist die Regenbogenfolge für den Flickenteppich wieder komplett."
+        },
+        {
+          "title": "Die ersten Runden",
+          "body": "Der geflochtene Teppich fängt an wie eine Lakritzschnecke. Ich habe die Mitte zweimal aufgemacht, bis sie endlich flach auf dem Boden lag."
+        },
+        {
+          "title": "Streifen schneiden",
+          "body": "Aus einem alten Bettbezug bekommt man erstaunlich viel Stoff für so einen kleinen Badvorleger. Die breite Naht habe ich ganz rausgetrennt."
+        },
+        {
+          "title": "Etwas Farbe fürs Bad",
+          "body": "Im Handarbeitskreis flechten wir diesen Winter Teppiche aus alter Bettwäsche. Ich will einen runden vor die Wanne legen, am liebsten knallbunt."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Neues aus der Druckwerkstatt",
+      "body": "Unser Rezeptheft bekommt jetzt eine Drahtspirale. Dafür wird am linken Rand jedes Blatts ein zwölf Millimeter breiter Streifen gelocht, der Einband bleibt dunkelrot."
+    },
+    "quiet": {
+      "title": "Neues aus der Druckwerkstatt",
+      "body": "Unser Rezeptheft bekommt jetzt einen cremefarbenen Faden. Dafür wird jedes Blatt genau in der Mitte gefalzt und direkt im Falz vernäht, der Einband bleibt dunkelrot."
+    },
+    "earlier": 1,
+    "insight": "Reflow the kitchen tip boxes on the right-hand pages before printing, keeping their text outside the 12 mm punch strip. The current 3 mm inset would put words in the spiral holes. Sewing along the fold takes no strip out of the page."
+  },
+  {
+    "id": "t07",
+    "language": "it",
+    "activities": [
+      [
+        {
+          "title": "Il rumore della redazione",
+          "body": "Per il racconto da ascoltare in cuffia mi mancano dieci secondi di battitura, con quel campanellino e il ritorno del carrello a fine riga. Con la tastiera del computer esce una tristezza."
+        },
+        {
+          "title": "Una porta da romanzo",
+          "body": "Il cigolio della credenza rallentato un pochino è diventato il portone del castello. Non vedo l'ora di farlo sentire a chi conosce bene la mia cucina."
+        },
+        {
+          "title": "Voci di corridoio",
+          "body": "Abbiamo registrato le parti dei due messaggeri nel ripostiglio, fra i cappotti. A sentirli sembrano proprio due che si stanno confidando un segreto."
+        },
+        {
+          "title": "Storie da passeggio",
+          "body": "Quest'inverno col gruppo di lettura facciamo dei racconti sonori da ascoltare a spasso. A me è toccata la storia del cronista che si perde in un castello."
+        }
+      ],
+      [
+        {
+          "title": "Spinette nuove",
+          "body": "È spuntata una coroncina di puntini rossi in cima al cactus tondo. Nella foto di una settimana fa non ce n'era neanche uno."
+        },
+        {
+          "title": "Sul davanzale",
+          "body": "Ho messo i tre vasi bassi davanti e le piante alte dietro, come per la foto di classe. Da fuori si vedono persino i sassolini a righe."
+        },
+        {
+          "title": "Questione di nomi",
+          "body": "Nel quaderno delle piante grasse ho disegnato le spine a uncino accanto al nome di quella piccola. Continuavo a scambiarla con la sorella più alta."
+        },
+        {
+          "title": "Regali con le spine",
+          "body": "Dallo scambio in cortile sono tornata con cinque cactus in altrettante tazze da caffè scompagnate. Sto cercando di capire che varietà sono."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Oggetti in prestito per la vetrina",
+      "body": "È arrivata in sede una vecchia macchina da scrivere tutta di ferro, ancora perfettamente funzionante. Fino a stasera si può provare, poi va in vetrina per tutto l'inverno."
+    },
+    "quiet": {
+      "title": "Oggetti in prestito per la vetrina",
+      "body": "È arrivato in sede un vecchio stereoscopio tutto di legno, ancora perfettamente funzionante. Fino a stasera si può provare, poi va in vetrina per tutto l'inverno."
+    },
+    "earlier": 0,
+    "insight": "Visit before the typewriter goes behind glass tonight and record a line of typing through the bell and carriage return. The working typewriter can supply the missing newsroom sound. A stereoscope cannot produce that sequence."
+  },
+  {
+    "id": "t08",
+    "language": "pt",
+    "activities": [
+      [
+        {
+          "title": "Modelo da oficina",
+          "body": "O marcador de livro com a lua na ponta ganhou por um voto do modelo de peixe. Vou levar os dois de amostra porque ainda sou do time do peixe."
+        },
+        {
+          "title": "Sábado na biblioteca",
+          "body": "Liberaram a sala do fundo pra nossa oficina. As mesas são daquelas redondas, boas pra todo mundo ver quando eu mostrar o nó de correr."
+        },
+        {
+          "title": "Inventário da caixa de miçangas",
+          "body": "Tenho quinze argolinhas de latão. Na turma de iniciantes cada pessoa vai usar duas, uma em cada ponta do cordão do marcador. Meu exemplar pra demonstração já está montado."
+        },
+        {
+          "title": "Oficina de férias",
+          "body": "A biblioteca me chamou pra ensinar a fazer os marcadores de cordão que dei de lembrança no clube de leitura. A primeira turma vai ser pequena."
+        }
+      ],
+      [
+        {
+          "title": "Pêssego ou manga?",
+          "body": "O picolé de manga soltou inteiro da forminha, o de pêssego ficou com a pontinha presa. O júri aqui de casa achou graça em comer a ponta de colher."
+        },
+        {
+          "title": "Rodada sem açúcar",
+          "body": "Dessa vez bati só a fruta com um pinguinho de água. A cor do picolé saiu muito mais bonita que a da versão com iogurte."
+        },
+        {
+          "title": "Espaço no congelador",
+          "body": "Mudei os cubos de gelo pra um pote alto. Agora as forminhas de picolé ficam em pé na gaveta de cima sem uma escorregar em cima da outra."
+        },
+        {
+          "title": "Sobremesa de verão",
+          "body": "Reapareceu a coleção de forminhas de picolé da época do apartamento antigo. Tem foguete, estrela e um bicho que talvez seja um jacaré."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Fechou a turma de sábado",
+      "body": "Acabamos de encerrar as inscrições na biblioteca. Com as duas pessoas que chegaram pelo clube de leitura, são oito participantes pra sua oficina."
+    },
+    "quiet": {
+      "title": "Fechou a turma de sábado",
+      "body": "Acabamos de encerrar as inscrições na biblioteca. Com as duas pessoas que chegaram pelo clube de leitura, são seis participantes pra sua oficina."
+    },
+    "earlier": 2,
+    "insight": "Get one more brass ring before Saturday. Eight makers need sixteen and there are fifteen loose rings, with the demo already assembled. Six makers use only twelve."
+  },
+  {
+    "id": "t09",
+    "language": "en",
+    "activities": [
+      [
+        {
+          "title": "A very small dragon",
+          "body": "The dragon in the old puppet collection has a tail made out of a single green shoelace. It took me longer to draw than the entire head."
+        },
+        {
+          "title": "Mystery costumes",
+          "body": "Six of the glove puppets in my little illustrated catalogue still have no play title under them. The person who sewed their costumes could match them up, but I haven't seen her in years."
+        },
+        {
+          "title": "How big is a giant?",
+          "body": "I've settled on drawing every puppet at half size, even the giant. His hat just squeaks onto the page if I turn the sketchbook sideways."
+        },
+        {
+          "title": "Theatre cupboard clear-out",
+          "body": "We found two trunks of old glove puppets at the hall. I'm making a picture catalogue at home before the collection goes back on display."
+        }
+      ],
+      [
+        {
+          "title": "Another tall one",
+          "body": "The bowl on the kitchen ledge is pulling ahead in our winter bulb race. The tallest shoot is up to the bottom of the blue stripe on the jug."
+        },
+        {
+          "title": "A little gravel",
+          "body": "Gave the bulbs in the blue bowl a layer of pale gravel to match the ones in the green bowl. It looks like a pair of miniature beaches now."
+        },
+        {
+          "title": "The official measuring stick",
+          "body": "We marked a wooden spoon in centimetres and stuck it in the compost. The line for ten is a bit wobbly but the committee of two has approved it."
+        },
+        {
+          "title": "Race to the first flower",
+          "body": "Two bowls of paperwhites, one on the desk and one in the kitchen. We each get to pick a winner and the loser makes pancakes."
+        }
+      ]
+    ],
+    "now": {
+      "title": "One more for Sunday tea",
+      "body": "Guess who's coming round with the old theatre crowd after all! The lady who stitched those tiny jackets and breeches for the miniature stage is in town for the weekend."
+    },
+    "quiet": {
+      "title": "One more for Sunday tea",
+      "body": "Guess who's coming round with the old theatre crowd after all! The lady who planted those lovely climbing roses by the stage door is in town for the weekend."
+    },
+    "earlier": 1,
+    "insight": "Have the six unlabelled puppet drawings out for Sunday tea and ask the visiting costume maker which play each belonged to. The gardener's visit brings no known connection to the costumes or their provenance."
+  },
+  {
+    "id": "t10",
+    "language": "de",
+    "activities": [
+      [
+        {
+          "title": "Getrocknet",
+          "body": "Das Tuch für den Tausch hängt jetzt glatt über der Stuhllehne. Der zweite Druck ist ein bisschen blasser geworden, sieht fast wie ein Schatten aus."
+        },
+        {
+          "title": "Rotkohl als Stempel",
+          "body": "Ein kleiner halber Rotkohl ergibt auf Stoff gedruckt eine ziemlich überzeugende Rose. Die erste Probe auf dem alten Bettlaken darf an die Küchenwand."
+        },
+        {
+          "title": "Ein Hoch auf Leinen",
+          "body": "Aus dem Rest vom Vorhang bekomme ich genau zwei Geschirrtücher. Eins bleibt hier und eins nehme ich zum Tauschnachmittag mit."
+        },
+        {
+          "title": "Mein Erkennungszeichen",
+          "body": "Auch auf das Geschirrtuch für die Tauschrunde kommt mein übliches gesticktes Kürzel in die obere Ecke. Die beiden roten Buchstaben kennt inzwischen die ganze Nähgruppe."
+        }
+      ],
+      [
+        {
+          "title": "Klangprobe im Flur",
+          "body": "Die kleine Holzbahn klingt auf dem Dielenboden wie ein echter Güterzug. Auf dem Filz im Wohnzimmer hört man bloß noch die Räder an den Weichen."
+        },
+        {
+          "title": "Ein Zug voller Nüsse",
+          "body": "In jeden offenen Waggon passen genau drei Haselnüsse. Mit vier kullert in der ersten Kurve immer eine hinter den Schrank."
+        },
+        {
+          "title": "Brücke mit Aussicht",
+          "body": "Wir haben den höchsten Punkt der Eisenbahn zum Aussichtspunkt erklärt und ein winziges Holzbänkchen für die wartenden Fahrgäste hingestellt."
+        },
+        {
+          "title": "Schienen unterm Dach",
+          "body": "Die Holzeisenbahn von früher ist wieder da. Für die freien Tage wollen wir eine Strecke bauen, die einmal um den ganzen Wohnzimmertisch führt."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Neue Idee für die Tauschrunde",
+      "body": "Die fertigen Tücher hängen wir diesmal alle nebeneinander auf. Vor dem Ziehen der Lose darf die Runde raten, wer welches Stück gemacht hat. Die Namen verraten wir erst danach."
+    },
+    "quiet": {
+      "title": "Neue Idee für die Tauschrunde",
+      "body": "Die fertigen Tücher hängen wir diesmal alle nebeneinander auf. Vor dem Ziehen der Lose stellt die Kursleiterin jedes Stück zusammen mit dem Namen der Person vor, die es gemacht hat."
+    },
+    "earlier": 3,
+    "insight": "Leave the familiar red initials off until after the guessing round, or cover them temporarily if already stitched. The group would instantly recognise the maker. A named introduction before the draw makes the signature harmless."
+  },
+  {
+    "id": "t11",
+    "language": "it",
+    "activities": [
+      [
+        {
+          "title": "Dodici secondi di neve",
+          "body": "Ho accorciato la ripresa del pupazzo in cortile. Si vede ancora benissimo il momento in cui il naso di carota cade nella tasca del cappotto."
+        },
+        {
+          "title": "La prova sul muro",
+          "body": "Proiettando il filmato dell'anno sulla parete della sala il gatto sembra grande come una tigre. Sul portatile non mi ero accorta di tutti quei baffi bianchi."
+        },
+        {
+          "title": "Passaggi da un mese all'altro",
+          "body": "Nel montaggio del nostro anno in cortile ho tolto i cartelli con i mesi. Adesso è solo la voce fuori campo a dire quando siamo, anche nei quattro pezzi girati sotto lo stesso portico."
+        },
+        {
+          "title": "Serata del condominio",
+          "body": "Sto mettendo insieme un anno di piccoli video fatti dai vicini, uno per ogni mese. Li faremo vedere nella sala comune alla festa d'inverno."
+        }
+      ],
+      [
+        {
+          "title": "La prova della matita",
+          "body": "La matita corta entra nella taschina del grembiule e non scappa neanche quando mi chino per aprire il cassetto in basso. Quella lunga spunta un po' troppo."
+        },
+        {
+          "title": "Vecchia camicia a quadri",
+          "body": "Ho ricavato due tasche uguali dalle maniche e ho tenuto i polsini per fare le asole dei canovacci. Del colletto ancora non so che fare."
+        },
+        {
+          "title": "Un cartamodello sul pavimento",
+          "body": "Ho ricalcato il grembiule preferito sulla carta da pacchi. Il gatto ha dato il suo contributo con due impronte proprio in mezzo alla pettorina."
+        },
+        {
+          "title": "Cucito di recupero",
+          "body": "Quest'anno al corso si parte da un indumento che non si usa più. Io porto la camicia a quadri e provo a farla diventare un grembiule da cucina."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Cambio di programma per la festa",
+      "body": "Il filmato dei vicini passerà a ciclo continuo sulla parete grande durante la cena, senza audio per lasciare che la gente chiacchieri ai tavoli."
+    },
+    "quiet": {
+      "title": "Cambio di programma per la festa",
+      "body": "Il filmato dei vicini passerà due volte sulla parete grande subito dopo la cena, con l'audio diffuso dalle due casse ai lati della sala."
+    },
+    "earlier": 2,
+    "insight": "Restore the month cards or add a month label to each clip before exporting the silent loop. The narration is now the only time cue, especially under the identical arcade. The screenings with speakers retain that cue."
+  },
+  {
+    "id": "t12",
+    "language": "pt",
+    "activities": [
+      [
+        {
+          "title": "Uma viagem só para isto",
+          "body": "Tenho de devolver o rolo de papel de cenário ao salão da associação até ao fim da semana. São quase dois metros de comprimento e ia ter de lá ir de propósito só para o entregar."
+        },
+        {
+          "title": "O mar lá de casa",
+          "body": "Pintámos as ondas do cenário com uma esponja da loiça cortada ao meio. A parte mais bonita ficou mesmo no sítio onde entra o barco de cartão."
+        },
+        {
+          "title": "Gaivotas em série",
+          "body": "A malta do teatro deixou cá o molde de uma gaivota em voo. Ao fim da quinta já consigo desenhar o bico sem seguir o contorno."
+        },
+        {
+          "title": "Um porto na garagem",
+          "body": "Este ano fiquei com a pintura do cenário da peça de inverno. Arredei as bicicletas para o canto e tenho uma parede inteira para experimentar os azuis."
+        }
+      ],
+      [
+        {
+          "title": "A colher fica de pé",
+          "body": "A segunda fornada de marmelada ficou tão rija que a colher se aguenta em pé no meio da tigela. Ao menos sai direitinha às fatias."
+        },
+        {
+          "title": "Taças do armário de cima",
+          "body": "Para a marmelada usei as tigelas de vidro canelado. Vistas de baixo parecem pequenas flores cor de cobre."
+        },
+        {
+          "title": "O caderno das compotas",
+          "body": "A receita dos marmelos estava escondida entre a geleia de maçã e o doce de abóbora. Tinha uma nódoa redonda mesmo em cima da palavra canela."
+        },
+        {
+          "title": "Colheita tardia",
+          "body": "Trouxe do pomar comunitário um cesto de marmelos tortos e muito cheirosos. Desta vez quero fazer marmelada que se possa cortar com a faca."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Mudança na volta de amanhã",
+      "body": "Amanhã passo por tua casa a seguir ao almoço e daí vou direto ao salão da associação buscar as mesas. Levo a carrinha comprida com a caixa vazia."
+    },
+    "quiet": {
+      "title": "Mudança na volta de amanhã",
+      "body": "Amanhã passo por tua casa a seguir ao almoço e daí vou direto ao pavilhão da escola buscar as mesas. Levo a carrinha comprida com a caixa vazia."
+    },
+    "earlier": 0,
+    "insight": "Arrange to hand over the two-metre scenery roll tomorrow after lunch so the visitor can return it in the empty long van and save a dedicated trip. The school pavilion is a different destination with no indicated stop at the association hall."
+  }
+]

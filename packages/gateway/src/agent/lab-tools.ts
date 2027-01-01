@@ -7,6 +7,7 @@ import type { LabFeatureId } from "../lab/store.js";
 export type LabEnabled = (id: LabFeatureId) => boolean;
 
 function featuresForTool(name: string): readonly LabFeatureId[] {
+  if (name.startsWith("knowledge_")) return ["brain"];
   if (name.startsWith("task_")) return ["tasks"];
   if (name.startsWith("watch_") || name === "watches_list") return ["watches"];
   if (

@@ -543,6 +543,11 @@ const USER_IO_READS: ReadonlySet<string> = new Set([
   "io.documentAccessAudit",
   "io.knowledgeRootContext",
   "io.knowledgePageDirectory",
+  "io.knowledgePageNote",
+  "io.knowledgeRelatedOriginals",
+  "io.knowledgeOwnerProfile",
+  "io.knowledgeOwnerOrientation",
+  "io.resolvedTaskMatches",
 ]);
 
 const COMPUTE_OP_DEFS: readonly IoOpDef[] = [

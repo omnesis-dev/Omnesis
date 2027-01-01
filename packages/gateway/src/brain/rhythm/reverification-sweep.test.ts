@@ -195,7 +195,7 @@ describe("runReverificationSweepPass", () => {
     expect(getCognitionEngineState(db, COGNITION_REVERIFICATION_LAST_RUN_KEY)).toBe(String(NOW));
   });
 
-  test("annotations about or resting on an excluded source are left as they are", async () => {
+  test.each(["full", "legacy"])("skip excluded evidence (%s)", async (mode) => {
     const insertDoc = db.prepare(
       `INSERT INTO documents (id, provider_id, source_id, external_id, title, content, content_hash,
          metadata, source_created_at, source_updated_at, ingested_at, updated_at)
@@ -238,6 +238,15 @@ describe("runReverificationSweepPass", () => {
       },
       NOW - 50 * DAY,
     );
+    // Older records may have only the scalar primary displayed by the prompt.
+    if (mode === "legacy") {
+      db.prepare("DELETE FROM doc_annotation_evidence WHERE annotation_id = ?").run(
+        "anno_from_session",
+      );
+      db.prepare("DELETE FROM person_annotation_evidence WHERE annotation_id = ?").run(
+        "panno_session",
+      );
+    }
     const result = await runReverificationSweepPass({
       ...deps(),
       getExcludedSources: () => ["codex"],

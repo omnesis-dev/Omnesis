@@ -21,6 +21,7 @@ import {
 import { ProviderId, SourceId } from "@omnesis/types";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
 import { createObservationScorer, type ObservationScorerDeps } from "./noting.js";
 import { DEFAULT_SALIENCE_THRESHOLDS } from "./salience.js";
 import type { CognitionDecisionRecord } from "../storage/decisions.js";
@@ -217,11 +218,70 @@ describe("createObservationScorer", () => {
     await score(input());
     expect(lookup).toHaveBeenCalledExactlyOnceWith({
       text: "The parking permit expires tonight.\nA fine applies tomorrow.",
+      includeTasks: true,
     });
     expect((requests[0]!.state as { owner_interest?: unknown }).owner_interest).toEqual(
       ownerInterest,
     );
   });
+
+  test.each(["Lab disabled", "task source excluded"])(
+    "%s keeps task reactions out of the note decision",
+    async (policy) => {
+      const { decision, requests } = scripted({ consequence: 2, timing: 1, already_known: 0 });
+      const lookup = vi.fn(async () => null);
+      const score = createObservationScorer(
+        {
+          ...deps(decision),
+          interest: { lookup },
+          tasksEnabled: () => policy !== "Lab disabled",
+          sourceFence: createBrainSourceFence(db, () =>
+            policy === "task source excluded" ? ["open-loops"] : [],
+          ),
+        },
+        "run_note",
+      );
+      await score(input());
+      expect(lookup).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ includeTasks: false }),
+      );
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  test.each(["citation", "task access", "removed document", "erasure"])(
+    "a change to %s while looking up interest prevents a new decision",
+    async (change) => {
+      const { decision, requests } = scripted({ consequence: 2, timing: 1, already_known: 0 });
+      const excluded: string[] = [];
+      const lookup = vi.fn(async () => {
+        if (change === "citation") excluded.push("mail-fixture");
+        if (change === "task access") excluded.push("open-loops");
+        if (change === "removed document")
+          db.prepare(
+            `INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+             SELECT provider_id,source_id,external_id,stream_id,? FROM documents WHERE id=?`,
+          ).run(NOTED_AT, docId);
+        if (change === "erasure")
+          db.exec(`INSERT INTO removed_sources(id,removed_at) VALUES('mail-fixture',1);
+                   DELETE FROM removed_sources WHERE id='mail-fixture'`);
+        return null;
+      });
+      const score = createObservationScorer(
+        {
+          ...deps(decision),
+          interest: { lookup },
+          sourceFence: createBrainSourceFence(db, () => excluded),
+        },
+        "run_note",
+      );
+      expect(await score(input())).toEqual({ scores: null, wouldPushAt: null });
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(requests).toEqual([]);
+      expect(decisions).toEqual([]);
+      expect(recordSpend).not.toHaveBeenCalled();
+    },
+  );
 
   test("a ledger with nothing similar leaves the request without owner_interest", async () => {
     const lookup = vi.fn(async () => null);

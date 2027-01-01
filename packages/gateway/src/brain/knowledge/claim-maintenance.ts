@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
+import { recordRouteOutcomes } from "./route-outcomes.js";
+import { assertRouteReviewComplete, type RouteVersions } from "./route-pages.js";
+import {
+  KnowledgeStorageError,
+  type SaveKnowledgeNodeInput,
+  type KnowledgeDependency,
+} from "./types.js";
 import type Database from "better-sqlite3";
 
 export interface ClaimMaintenanceIdentity {
@@ -82,6 +88,7 @@ export function recordAcceptedClaimMaintenance(
   db: Database.Database,
   input: SaveKnowledgeNodeInput,
   previousDependencies: ReadonlyMap<string, string>,
+  versions?: RouteVersions,
 ): void {
   if (!input.maintenance) return;
   const identity = { ...input.maintenance, nodeId: input.id };
@@ -136,6 +143,7 @@ export function recordAcceptedClaimMaintenance(
         `INSERT INTO knowledge_claim_outcomes(batch_id,node_id,input_fingerprint,claim_id,input_claim_revision,result_claim_revision,status)
       VALUES(?,?,?,?,0,?,'changed')`,
       ).run(identity.batchId, identity.nodeId, identity.inputFingerprint, id, revision);
+  recordRouteOutcomes(db, input, acceptedRevision, versions);
   // A page write cannot silently refresh an untouched eligible assertion merely
   // because the caller supplied a new document-wide input-version map: a claim
   // still pending whose recorded versions this write moved is stale until it
@@ -160,6 +168,7 @@ export function settleClaimMaintenance(
   input: ClaimMaintenanceIdentity & { status: string; resultRevision?: number },
 ): void {
   if (["offered", "pending", "deferred"].includes(input.status)) return;
+  assertRouteReviewComplete(db, input.nodeId);
   const pending = pendingMaintenanceClaimIds(db, input);
   if (!pending.length) return;
   if (input.status !== "skipped" && input.resultRevision !== undefined)
@@ -175,4 +184,66 @@ export function settleClaimMaintenance(
     input.nodeId,
     input.inputFingerprint,
   );
+}
+
+/** A precise new reply can start a smaller review on a current page. A
+ * review seed, unscoped selection, competing assignment, truncated match
+ * or prior unfinished frontier keeps the ordinary whole-page semantics.
+ * This only narrows initial obligations. It cannot settle any pending row. */
+export function routedClaimScope(
+  db: Database.Database,
+  batchId: string,
+  nodeId: string,
+  revision: number,
+  arrivals: readonly string[],
+  versions: Readonly<Record<string, string | number>>,
+  dependencies: readonly KnowledgeDependency[],
+): string[] | undefined {
+  if (!arrivals.length || arrivals.length > 16) return;
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM knowledge_frontier WHERE batch_id=? AND node_id=? AND status IN ('pending','offered','deferred') LIMIT 1",
+      )
+      .get(batchId, nodeId)
+  )
+    return;
+  const hints = db.prepare<
+    [string, string | number, string],
+    { claimId: string; reason: string; revision: number; disposition: string | null }
+  >(
+    "SELECT claim_id claimId,reason,node_revision revision,disposition FROM knowledge_routing_hints WHERE source_id=? AND source_revision=? AND node_id=? LIMIT 4",
+  );
+  const selected = new Set<string>();
+  for (const id of arrivals) {
+    const sourceRevision = versions["source:" + id];
+    if (sourceRevision === undefined) return;
+    const rows = hints.all(id, sourceRevision, nodeId);
+    // The matcher keeps at most four claims per source. At that cap there
+    // could be another relevant assertion just below the cutoff.
+    if (!rows.length || rows.length === 4) return;
+    for (const row of rows) {
+      if (
+        row.revision !== revision ||
+        row.disposition !== null ||
+        (row.reason !== "open_question" && row.reason !== "linked_evidence")
+      )
+        return;
+      selected.add(row.claimId);
+    }
+  }
+  const claims = db
+    .prepare<[string], { id: string; parent: string | null; verification: string }>(
+      "SELECT id,parent_id parent,verification FROM knowledge_claims WHERE node_id=? LIMIT 1025",
+    )
+    .all(nodeId);
+  // Nested claims depend on their enclosing conditions. Review those
+  // pages together, even if only the inner statement matched.
+  if (claims.length > 1024 || claims.some((c) => c.parent !== null)) return;
+  const ids = new Set(claims.map((c) => c.id));
+  for (const id of selected) if (!ids.has(id)) return;
+  for (const c of claims) if (c.verification === "stale") selected.add(c.id);
+  for (const dep of dependencies)
+    if (versions[dep.ref] !== dep.inputVersion) selected.add(dep.claimId);
+  return [...selected];
 }

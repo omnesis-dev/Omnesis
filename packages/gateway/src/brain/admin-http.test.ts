@@ -931,6 +931,45 @@ describe("GET /admin/brain/runs", () => {
 });
 
 describe("GET /admin/brain/knowledge/:id", () => {
+  test("a match can open its exact revision and predecessor outside the latest history window", async () => {
+    const path = "/admin/brain/knowledge/wiki_program/history";
+    for (let revision = 1; revision <= 35; revision++) {
+      saveKnowledgeNode(
+        db,
+        {
+          id: "wiki_program",
+          kind: "wiki",
+          title: "Workshop program",
+          expectedRevision: revision - 1,
+          inputVersions: {},
+          markdown: `<claim id="duration" refs="">Workshop duration is ${revision} hours.</claim>`,
+        },
+        revision,
+      );
+    }
+    const history = async (suffix: string) => {
+      const response = await get(path + suffix);
+      expect(response.status).toBe(200);
+      const { items } = (await response.json()) as { items: { revision: number }[] };
+      return items.map(({ revision }) => revision);
+    };
+    const current = await history("");
+    expect(current).toHaveLength(31);
+    expect(current[0]).toBe(35);
+    expect(current).not.toContain(2);
+    expect(await history("?beforeRevision=3")).toEqual([2, 1]);
+    expect(await history("?beforeRevision=21")).toEqual([20, 19]);
+    expect(await history("?beforeRevision=1")).toEqual([]);
+    for (const value of ["", "0", "-4", "2.1", "3junk", "9007199254740992", "3&beforeRevision=4"]) {
+      expect((await get(`${path}?beforeRevision=${value}`)).status, value).toBe(400);
+    }
+    expect((await get(`${path}?beforeRevision=3`, READ_TOKEN)).status).toBe(403);
+    db.prepare(
+      "INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('wiki_program',40)",
+    ).run();
+    expect((await get(`${path}?beforeRevision=3`)).status).toBe(404);
+  });
+
   test("a stale page names the changed source documents behind it", async () => {
     seedDocument("doc_agenda", { title: "Workshop agenda", sourceId: "notes:test-account" });
     saveKnowledgeNode(
@@ -2313,11 +2352,14 @@ describe("GET /admin/brain/loops/:id — scheduled runs", () => {
 });
 
 describe("read-only guarantee", () => {
-  test("adds no mutation route under /admin/brain beyond the sanctioned notes wipe", () => {
-    // The cognition debug surface is read-only, and its few mutating routes
-    // are each a deliberate exception rather than a drift. Listed explicitly
-    // so a new one has to be argued for here before it can exist:
+  test("allows only the documented non-GET routes under /admin/brain", () => {
+    // List every non-GET route explicitly. The inspection requests never
+    // modify the Brain or run inference. The other three can change state.
     //
+    //   inspection/question-index and inspection/record-inspection keep
+    //     private searches and references out of URLs and access logs.
+    //   inspection/chat-context/next registers a single ephemeral waiter
+    //     on this owner session. It has no durable history.
     //   clock          — the virtual clock, test/demo compositions only
     //   notes/wipe     — the V1-sanctioned agent-notes wipe
     //   bootstrap/start — the operator's decision to begin the backfill. It
@@ -2325,7 +2367,7 @@ describe("read-only guarantee", () => {
     //                     that a human said go, which is exactly the consent
     //                     this surface previously assumed from a model
     //                     assignment.
-    const mutating = app.routes
+    const nonGet = app.routes
       .filter(
         (r) =>
           r.path.startsWith("/admin/brain") &&
@@ -2335,9 +2377,12 @@ describe("read-only guarantee", () => {
           r.method !== "HEAD",
       )
       .map((r) => `${r.method} ${r.path}`);
-    expect([...new Set(mutating)].sort()).toEqual([
+    expect([...new Set(nonGet)].sort()).toEqual([
       "POST /admin/brain/bootstrap/start",
       "POST /admin/brain/clock",
+      "POST /admin/brain/inspection/chat-context/next",
+      "POST /admin/brain/inspection/question-index",
+      "POST /admin/brain/inspection/record-inspection",
       "POST /admin/brain/notes/wipe",
     ]);
   });

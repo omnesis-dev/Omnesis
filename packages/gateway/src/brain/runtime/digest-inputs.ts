@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { readSourceFacts } from "../../source-frontiers/facts.js";
 import { excludedDocumentIds, isBrainExcludedSource } from "../source-exclusion.js";
 import { latestSentMorningBrief, listMorningBriefItems } from "../storage/morning-brief-items.js";
 import { getObservation } from "../storage/observations.js";
-import { readDueSoonDeltaPrime } from "./delta-prime.js";
+import { morningTaskFilter, readDueSoonDeltaPrime, type MorningTaskChange } from "./delta-prime.js";
 import { renderDigestHorizonLines, type DigestHorizon } from "./digest-horizon.js";
 import type { ResolvedBrainSettings } from "../config.js";
 import type { TaskEvent } from "../storage/types.js";
@@ -70,7 +70,12 @@ const RECENT_TASK_EVENTS_MAX = 2000;
  * the last brief was sent (or the last day, before the first brief), newest
  * first, leaving out any the user has since undone.
  */
-export function renderAutoAppliedTaskLines(db: Database.Database, now: number): string[] {
+export function renderAutoAppliedTaskLines(
+  db: Database.Database,
+  now: number,
+  onDisplay?: (change: MorningTaskChange) => void,
+  excluded: readonly string[] = [],
+): string[] {
   const since = latestSentMorningBrief(db)?.sentAt ?? now - 86_400_000;
   const undone = new Set<number>();
   const applied: Array<{ seq: number; loopId: string; event: TaskEvent }> = [];
@@ -89,13 +94,21 @@ export function renderAutoAppliedTaskLines(db: Database.Database, now: number): 
     else if (event.kind === "auto_applied" || event.kind === "auto_accepted")
       applied.push({ seq: row.seq, loopId: row.loop_id, event });
   }
-  const title = db.prepare<[string], { title: string }>(
-    `SELECT title FROM open_loops WHERE id = ? AND ${knowledgeOwnerReadPredicate(db, "open_loops.id")}`,
+  const filter = morningTaskFilter(db, excluded);
+  const title = db.prepare<[string, ...string[]], { title: string }>(
+    `SELECT title FROM open_loops WHERE id = ? AND ${filter.sql}`,
   );
-  const lines = applied.flatMap(({ seq, loopId, event }) => {
-    if (undone.has(seq)) return [];
-    const task = title.get(loopId)?.title;
-    if (task === undefined) return [];
+  const lines: string[] = [];
+  let omitted = 0;
+  for (const { seq, loopId, event } of applied) {
+    if (undone.has(seq)) continue;
+    const task = title.get(loopId, ...filter.params)?.title;
+    if (task === undefined) continue;
+    if (lines.length === AUTO_APPLIED_LINES_MAX) {
+      omitted++;
+      continue;
+    }
+    onDisplay?.({ seq, title: task, throughSeq: rows[0]!.seq });
     const verb =
       event.kind === "auto_accepted"
         ? "Added"
@@ -104,14 +117,10 @@ export function renderAutoAppliedTaskLines(db: Database.Database, now: number): 
           : event.change?.kind === "strike"
             ? "Struck"
             : "Updated";
-    return [`- ${verb}: ${task}${event.note ? ` — ${event.note}` : ""}`];
-  });
-  return lines.length > AUTO_APPLIED_LINES_MAX
-    ? [
-        ...lines.slice(0, AUTO_APPLIED_LINES_MAX),
-        `- … and ${lines.length - AUTO_APPLIED_LINES_MAX} more`,
-      ]
-    : lines;
+    lines.push(`- ${verb}: ${task}${event.note ? ` — ${event.note}` : ""}`);
+  }
+  if (omitted) lines.push(`- … and ${omitted} more`);
+  return lines;
 }
 
 /** One line per source whose newest data may be missing from today's brief. */
@@ -126,8 +135,12 @@ export function renderSourcesBehindLines(
       [
         `- ${fact.sourceId}`,
         fact.paused ? "paused by the user" : null,
-        fact.through === null ? "not read yet" : `current through ${iso(fact.through)}`,
-        fact.notRead ? `could not read: ${fact.notRead.join(", ")}` : null,
+        fact.everythingThrough
+          ? `current through ${fact.everythingThrough}`
+          : fact.lastReadStarted
+            ? `last read started ${fact.lastReadStarted}`
+            : "coverage unknown",
+        fact.notRead?.length ? "partial read" : null,
         fact.waitingOnDevice ? `${fact.waitingOnDevice} items still on the device` : null,
       ]
         .filter(Boolean)
@@ -151,16 +164,28 @@ export function readDigestInputs(
   tasksEnabled = true,
 ) {
   const horizonLines = renderDigestHorizonLines(horizon);
+  if (horizon.truncated || horizon.omittedCount) {
+    horizonLines.push(
+      `Partial calendar: ${horizon.items.length} shown, ${horizon.omittedCount ?? 0} omitted from display${horizon.truncated ? ", further pages unread" : ""}. Use temporal_query for the rest. Never infer free time from this selection.`,
+    );
+  }
   const itemLines = renderMorningBriefItemLines(db, day, cfg.excludedSources, tasksEnabled);
-  const prime = tasksEnabled
+  const showLoops =
+    tasksEnabled && !isBrainExcludedSource(cfg.excludedSources, OPEN_LOOP_SOURCE_ID);
+  const prime = showLoops
     ? readDueSoonDeltaPrime(db, { now, cfg })
-    : { text: "", dueLoopCount: 0 };
+    : { text: "", dueLoopCount: 0, taskLines: undefined };
+  const autoApplied: MorningTaskChange[] = [];
+  const autoAppliedLines = showLoops
+    ? renderAutoAppliedTaskLines(db, now, (change) => autoApplied.push(change), cfg.excludedSources)
+    : [];
   return {
     horizonLines,
     itemLines,
     deltaPrime: prime.text,
-    autoAppliedLines: tasksEnabled ? renderAutoAppliedTaskLines(db, now) : [],
+    taskLines: prime.taskLines && { ...prime.taskLines, autoApplied },
+    autoAppliedLines,
     behindLines: renderSourcesBehindLines(db, now, cfg.excludedSources),
-    hasInputs: horizonLines.length > 0 || itemLines.length > 0 || prime.dueLoopCount > 0,
+    hasInputs: horizon.items.length > 0 || itemLines.length > 0 || prime.dueLoopCount > 0,
   };
 }

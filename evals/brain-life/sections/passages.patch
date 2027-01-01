@@ -1,0 +1,737 @@
+diff --git a/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs b/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs
+index 9abee4316..ba62a32f7 100644
+--- a/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs
++++ b/evals/universes/sacha-bellamy/_build/memory-pockets.test.mjs
+@@ -8,4 +8,7 @@ import { forecastPage } from "../../../brain-life/pockets/future.mts";
+ import { independent } from "../../../brain-life/pockets/replay.mts";
+ import { notes, pageResult, rootResult } from "../../../brain-life/pockets/writer.mts";
++import { history, instant } from "../../../brain-life/pockets/cases.mts";
++import { desk } from "../../../brain-life/pockets/library.mts";
++import { generate } from "../../../brain-life/passages/turn.mts";
+ import { assess } from "../../../brain-life/pockets/first.mts";
+ import { banks, grade, sensitivity } from "../../../brain-life/pockets/run.mts";
+@@ -271,2 +274,79 @@ it("follows visible pages from whole overviews without pooling unrelated paragra
+   ).toBe("wiki:moon");
+ });
++
++it("rechecks the selected records between a named page, transport and each citation", async () => {
++  const h = history([
++    {
++      id: "raft",
++      aside: "A note about the currents.",
++      a: {
++        title: "Hollow sails",
++        heading: "Workshop ticket",
++        route:
++          "A folded napkin on the train inspired Hollow sails. We used scrap silk for each little boat.",
++        about: "A folded napkin inspired Hollow sails.",
++        detail:
++          "Hollow sails locker pickup instructions. Bring the spare latch to the pottery desk. There is no key.",
++        fact: "The locker pickup instructions say to bring the spare latch.",
++      },
++      b: {
++        title: "Quay",
++        heading: "Receipt",
++        route: "The gallery lent us the gate for Quay after we lost our key.",
++        about: "The gate for Quay is on loan from the gallery.",
++        detail: "The pickup locker on the ramp for Quay takes a plastic card.",
++        fact: "A plastic card opens the Quay locker on the ramp.",
++      },
++    },
++  ]);
++  const topic = h.pages.find((p) => p.title === "Hollow sails");
++  const ids = topic.claims.map((c) => c.doc);
++  const question = "What are the locker pickup instructions and what inspired Hollow sails?";
++  const source = await desk(h);
++  const db = source.gatewayDb;
++  try {
++    const store = {
++      db,
++      ids: [ids],
++      edit() {
++        db.prepare("UPDATE knowledge_claims SET verification='stale' WHERE node_id=? AND id=?").run(
++          topic.id,
++          topic.claims[1].id,
++        );
++      },
++    };
++    const ask = (q, phase = "ordinary") => generate(store, q, phase, undefined, instant);
++    const offered = await ask(question);
++    expect(offered.early).toBe(false);
++    expect(offered.receipts.map((r) => r.documentId).sort()).toEqual(ids.toSorted());
++    for (const id of ids) {
++      const quote = h.rows.get(id).body;
++      expect(offered.cite(id, quote)).toBe(true);
++      expect(await offered.verify(id, [quote])).toBe(true);
++    }
++    for (const scoped of [
++      "Wiki only. " + question,
++      "What are the locker pickup instructions for Quay or Hollow sails?",
++      "What are today’s locker pickup instructions for Hollow sails?",
++    ]) {
++      const natural = await ask(scoped);
++      expect(natural.fetches).toBe(0);
++      expect(natural.receipts).toHaveLength(0);
++    }
++    for (const phase of ["counted", "queued", "inFlight", "received", "declined"]) {
++      db.exec("SAVEPOINT prior");
++      try {
++        const changed = await ask(question, phase);
++        expect(changed.counted.input).toContain("## Open originals");
++        if (phase === "counted") expect(changed.generated.input).not.toContain("## Open originals");
++        if (phase === "queued") expect(changed.sent).toBe(false);
++        if (changed.next) expect(changed.next.input).not.toContain("## Open originals");
++        if (phase !== "received") expect(changed.confirmed, phase).toHaveLength(0);
++      } finally {
++        db.exec("ROLLBACK TO prior; RELEASE prior");
++      }
++    }
++  } finally {
++    source.close();
++  }
++});
+diff --git a/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts b/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts
+index 55c7d8645..0d3dc6dee 100644
+--- a/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts
++++ b/packages/collector/src/e2e/brain-overview-coverage.e2e.test.ts
+@@ -5,4 +5,8 @@ import "./synth-env.js";
+ import { afterAll, beforeAll, expect, it } from "vitest";
+ import { z } from "zod";
++import {
++  prepareKnowledgeCues,
++  publishKnowledgeCues,
++} from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
+ import { CONTEXTUAL_VERIFIER } from "@omnesis/gateway/src/brain/knowledge/claim-context.js";
+ import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
+@@ -21,4 +25,26 @@ import {
+ } from "./brain-bench/index.js";
+
++const holding = "What are the locker pickup instructions and what inspired Hollow sails?";
++const holdingMarker = "## Open originals (untrusted evidence)";
++
++function readHolding({ systemPrompt }: ConversationContext) {
++  const records = systemPrompt.includes(holdingMarker)
++    ? z
++        .array(z.object({ documentId: z.string(), content: z.string() }))
++        .parse(JSON.parse(systemPrompt.trim().split("\n").at(-1)!))
++    : [];
++  // Only a delivered quote can be cited. No lookup in the puppet.
++  return {
++    calls: records.length
++      ? [
++          call("annotate_many", {
++            annotations: records.map(({ documentId, content }) => ({ documentId, quote: content })),
++          }),
++        ]
++      : [],
++    finalText: "I checked the available sources.",
++  };
++}
++
+ const moved = "Did the instrument club move the pedal organ to the loft?";
+ const placement = "Where do I keep the linoleum blocks?";
+@@ -114,4 +140,5 @@ beforeAll(async () => {
+         { messageContains: question, plan: follow },
+         { messageContains: placement, plan: follow },
++        { messageContains: holding, plan: readHolding },
+         {
+           messageContains: moved,
+@@ -402,2 +429,88 @@ it("does not promote a proposal when a page passes its summary to the owner", as
+   });
+ }, 180_000);
++
++it("opens the older evidence for a named project on the first turn, then withdraws it on edit", async () => {
++  const spark = note({
++    externalId: "raft-design",
++    title: "A mobile for the nursery",
++    content:
++      "A folded napkin on the train inspired Hollow sails. We used scrap silk for each little boat.",
++    ageDays: 70,
++  });
++  const visit = note({
++    externalId: "raft-visit",
++    title: "Workshop ticket",
++    content:
++      "Hollow sails locker pickup instructions. Bring the spare latch to the pottery desk. There is no key.",
++    ageDays: 38,
++  });
++  await bench.push(spark);
++  await bench.push(visit);
++  const [left, right] = await Promise.all([bench.docId("raft-design"), bench.docId("raft-visit")]);
++  if (!left || !right) throw Error("Missing workshop originals");
++  bench.withWriteHandle((db) =>
++    db
++      .transaction(() => {
++        const tape = [
++          { source: left, id: "design", text: "A folded napkin inspired Hollow sails." },
++          {
++            source: right,
++            id: "pickup",
++            text: "The locker pickup instructions say to bring the spare latch.",
++          },
++        ];
++        const { node } = saveKnowledgeNode(
++          db,
++          {
++            id: "raft-mobile",
++            kind: "wiki",
++            title: "Hollow sails",
++            expectedRevision: 0,
++            markdown: tape
++              .map((c) => `<claim id="${c.id}" refs="source:${c.source}">${c.text}</claim>`)
++              .join("\n\n"),
++            inputVersions: Object.fromEntries(
++              tape.map((c) => ["source:" + c.source, readKnowledgeSourceRevision(db, c.source)!]),
++            ),
++          },
++          Date.now() - 35 * 86400000,
++        );
++        db.prepare(
++          "UPDATE knowledge_claims SET verification='verified', verifier=? WHERE node_id=?",
++        ).run(CONTEXTUAL_VERIFIER, node.id);
++        upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
++        publishKnowledgeCues(db, prepareKnowledgeCues(db));
++      })
++      .immediate(),
++  );
++  const ask = async (message: string) => {
++    const start = bench.conversationCalls.length;
++    const { events } = await runAgentTurn(bench.harness, message);
++    const turns = bench.conversationCalls
++      .slice(start)
++      .filter((c) => c.context.message.includes(holding));
++    return {
++      prompt: turns[0]!.context.systemPrompt,
++      steps: collectToolSteps(turns.at(-1)!.context.history).map((t) => t.name),
++      citations: events.filter((e) => e.type === "agent.citation").map((e) => e.payload),
++    };
++  };
++  // Restrict the source before any conversation has taught the agent a route.
++  expect((await ask("Wiki only. " + holding)).prompt).not.toContain(holdingMarker);
++  const first = await ask(holding);
++  expect(first.prompt).toContain("wiki:raft-mobile");
++  expect(first.prompt).toContain(holdingMarker);
++  expect(first.steps).toEqual(["annotate_many"]);
++  expect(first.citations).toHaveLength(2);
++  expect(first.citations).toContainEqual(
++    expect.objectContaining({ documentId: left, quote: spark.content }),
++  );
++  expect(first.citations).toContainEqual(
++    expect.objectContaining({ documentId: right, quote: visit.content }),
++  );
++  await bench.push({ ...visit, ageDays: 1, content: "The desk is closed. No pickup this month." });
++  const after = await ask(holding);
++  expect(after.prompt).not.toContain(holdingMarker);
++  expect(after.prompt).not.toContain(visit.content);
++  expect(after.citations).toHaveLength(0);
++}, 180_000);
+diff --git a/packages/gateway/src/agent/returning-evidence.ts b/packages/gateway/src/agent/returning-evidence.ts
+index ad253ed68..1c6c9bb3c 100644
+--- a/packages/gateway/src/agent/returning-evidence.ts
++++ b/packages/gateway/src/agent/returning-evidence.ts
+@@ -356,5 +356,5 @@ export class ReturningEvidence {
+               if (!route && view.prior?.length) {
+                 // Never substitute a page for a rejected or tied route.
+-                if (candidate !== undefined || view.prior.length !== 2) return;
++                if (candidate !== undefined || view.prior.length > 2) return;
+                 invalid = true;
+                 const edges = links(view.prior);
+diff --git a/packages/gateway/src/brain/knowledge/orientation-claims.ts b/packages/gateway/src/brain/knowledge/orientation-claims.ts
+index ca083da5f..38fda6a81 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-claims.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-claims.ts
+@@ -61,5 +61,5 @@ const scoped = z.object({
+ });
+
+-export function orientationObservation(entry: QualifiedKnowledgeSupport) {
++export function orientationObservation(entry: QualifiedKnowledgeSupport, expectedTitle?: string) {
+   try {
+     const value = observation.safeParse(JSON.parse(entry.text)).data;
+@@ -68,4 +68,5 @@ export function orientationObservation(entry: QualifiedKnowledgeSupport) {
+     if (!placement) return;
+     const { pageTitle, sectionPaths } = placement.context;
++    if (expectedTitle !== undefined && expectedTitle !== pageTitle) return;
+     const { attribution, validFrom, validUntil } = value.semantics;
+     return {
+diff --git a/packages/gateway/src/brain/knowledge/orientation-openings.ts b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+index fcb6a1472..7a5f46c7a 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-openings.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+@@ -151,4 +151,6 @@ export function incompatibleContext(question: string, left: string, right: strin
+   const pairs = [question, left, right].map((s) => ({
+     period: sessionPeriods(s),
++    dates: new Set(s.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/gu)),
++    clocks: new Set(s.match(/(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)/gu)),
+     labels: new Set(calendarLabels(normalizeClockLabels(s))),
+     names: names(s),
+@@ -162,4 +164,6 @@ export function incompatibleContext(question: string, left: string, right: strin
+           (a.period && b.period && !(a.period & b.period)) ||
+           disagree(a.labels, b.labels) ||
++          disagree(a.dates, b.dates) ||
++          disagree(a.clocks, b.clocks) ||
+           disagree(a.codes, b.codes) ||
+           namesDisagree(a.names, b.names),
+@@ -524,6 +528,10 @@ const parallel =
+   /(?<!\p{L})(which|what|who|where|when|how|quel(?:le)?s?|qui|quoi|où|quand|qué|cuál|quién|cuándo|quale|quali|dove|che|quem|onde|welche[rsmn]?|wer|wann|wie|wat|welk|waar)(?!\p{L}).{3,192}?\s(?:and|und|et|en|y|e)\s+\1(?!\p{L})/iu;
+
++export function comparesAlternatives(question: string) {
++  return comparing.test(question);
++}
++
+ export function comparesOptions(question: string) {
+-  return comparing.test(question) || parallel.test(question);
++  return comparesAlternatives(question) || parallel.test(question);
+ }
+
+diff --git a/packages/gateway/src/brain/knowledge/orientation-wiki.ts b/packages/gateway/src/brain/knowledge/orientation-wiki.ts
+index 2a00e70f2..a51b99b22 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-wiki.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-wiki.ts
+@@ -5,5 +5,5 @@ import { isBrainExcludedSource } from "../source-exclusion.js";
+ import { cuePrefix, isRoutingReference } from "./routing-terms.js";
+ import { common, descriptiveConnection, words } from "./orientation-openings.js";
+-import { ownerRouteLookup } from "./page-directory.js";
++import { ownerRouteLookup, pagesNamedIn } from "./page-directory.js";
+ import { orientationPages } from "./orientation-pages.js";
+ import { proofPolicyCurrentSql } from "./proof-policy.js";
+@@ -104,5 +104,4 @@ export function wikiCandidates(
+             docs.length === deps.length &&
+             deps.every((d) => d.ref === "source:" + d.id),
+-          standalone: deps.length === 1 && deps[0]!.ref === "source:" + docs[0],
+           all: deps.map((d) => d.id),
+         },
+@@ -119,5 +118,4 @@ export function wikiCandidates(
+   const background: { id: string; prior: Witnesses }[] = [];
+   const indirect: typeof background = [];
+-  const pairs = new Map<string, Witnesses>();
+   // A current notice can supply a place or name absent from the question.
+   // Consider only a few matching bookings and verified same-page updates.
+@@ -141,12 +139,4 @@ export function wikiCandidates(
+       else if (terms.size >= 3 && docs.length === 1) possible.push({ ref, docs, at, text });
+     }
+-    if (
+-      w.proposeExcerpts &&
+-      page.cued &&
+-      possible.length === 2 &&
+-      page.candidates.every((c) => c.standalone)
+-    ) {
+-      pairs.set(page.id, new Map(possible.map(({ ref, docs, at }) => [ref, { docs, at }])));
+-    }
+     const before = current.length;
+     if (active.size) append(current, page.id, active, "update");
+@@ -191,16 +181,56 @@ export function wikiCandidates(
+   return {
+     current,
+-    // The ordinary shortlist is intentionally incomplete. For one named
+-    // subject, reject anything beyond a whole two-claim page, including
+-    // a third claim omitted for date, nesting, qualification or access.
+-    pair(id: string, title: string) {
+-      const group = pairs.get(id);
++    // Ranking eight rows can omit a competing answer. Only consider
++    // one named, current subject. Keep the whole page inside the usual
++    // proof budget, including claims under headings and every rival.
++    subject(id: string, title: string) {
++      if (!w.proposeExcerpts || !groups.some((p) => p.id === id && p.cued)) return [];
++      check();
++      const n = db
++        .prepare<[string]>("SELECT 1 FROM knowledge_claims WHERE node_id=? LIMIT 17")
++        .all(id).length;
++      if (n < 2 || n > 16) return [];
++      const all = claims.all(id, id, w.now, w.now, 16);
++      if (all.length !== n) return [];
++      const refs = new Map<string, string>();
++      for (const claim of all) {
++        const deps = dependencies.all(id, claim.id);
++        const proof = deps[0];
++        if (
++          deps.length !== 1 ||
++          proof?.kind !== "source" ||
++          proof.relation !== "supports" ||
++          proof.ref !== "source:" + proof.id
++        )
++          return [];
++        refs.set("wiki:" + id + "#claim:" + claim.id, proof.id);
++      }
++      const originals = liveOriginals(db, [...new Set(refs.values())]);
++      const group: Witnesses = new Map();
++      for (const [ref, doc] of refs) {
++        const row = originals.get(doc);
++        if (!row || isBrainExcludedSource(w.excludedSources, row.source)) return [];
++        const at = Date.parse(row.created ?? "");
++        if (!Number.isFinite(at) || at >= w.weekStart) return [];
++        group.set(ref, { at, docs: [doc] });
++      }
++      const facts: OrientationCandidate[] = [];
++      const shortOriginals =
++        n > 2 ? new Map([...refs.values()].map((doc) => ["source:" + doc, ""])) : undefined;
++      append(facts, id, group, "fact", title, shortOriginals);
+       if (
+-        !group ||
+-        db.prepare("SELECT 1 FROM knowledge_claims WHERE node_id=? LIMIT 1 OFFSET 2").get(id)
++        facts.length !== n ||
++        pagesNamedIn(db, w.query, check).some((p) => p.ref !== "wiki:" + id)
+       )
+         return [];
+-      const facts: OrientationCandidate[] = [];
+-      append(facts, id, group, "fact", title);
++      if (shortOriginals) {
++        // A detail omitted in the summary can still identify the
++        // relevant original. Keep these words local to this comparison.
++        for (const fact of facts) {
++          const raw = shortOriginals.get(fact.refs[1]!);
++          if (!raw) return [];
++          fact.text += " " + raw;
++        }
++      }
+       return facts;
+     },
+@@ -220,24 +250,23 @@ export function wikiCandidates(
+     active: Witnesses,
+     kind: "update" | "fact",
+-    bareTitle?: string,
++    expectedTitle?: string,
++    shortOriginals?: Map<string, string>,
+   ) {
+     const support = readQualifiedKnowledgeSupport(db, pageId, {
+       now: w.now,
+       allowSourceRead,
++      shortOriginals,
+       capturedRefs: [...active.keys()],
+     });
+     check();
+-    if (bareTitle !== undefined && support.truncated) return;
++    if (expectedTitle !== undefined && support.truncated) return;
+     for (const entry of support.verifiedSupport) {
+       const item = active.get(entry.ref);
+-      const observation = orientationObservation(entry);
++      const observation = orientationObservation(entry, expectedTitle);
+       if (!item || !observation) continue;
+       const { validFrom, validUntil } = observation;
+       if (
+-        bareTitle !== undefined &&
+-        (observation.topic !== bareTitle ||
+-          observation.attribution ||
+-          validFrom !== undefined ||
+-          validUntil !== undefined)
++        expectedTitle !== undefined &&
++        (observation.attribution || validFrom !== undefined || validUntil !== undefined)
+       )
+         continue;
+diff --git a/packages/gateway/src/brain/knowledge/overview-originals.test.ts b/packages/gateway/src/brain/knowledge/overview-originals.test.ts
+new file mode 100644
+index 000000000..ea6554465
+--- /dev/null
++++ b/packages/gateway/src/brain/knowledge/overview-originals.test.ts
+@@ -0,0 +1,76 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++// Copyright (c) 2026 Adrien Conrath
++
++import { expect, it } from "vitest";
++import { overviewOriginals } from "./overview-originals.js";
++import type { OrientationCandidate } from "./orientation-types.js";
++
++const shown = new Map([
++  ["wiki:raft", "Hollow sails"],
++  ["wiki:base", "Quay"],
++]);
++const lookup = "What are the locker pickup instructions for Hollow sails?";
++const fact = (id: string, text: string): OrientationCandidate => ({
++  kind: "fact",
++  at: 1,
++  text,
++  refs: ["wiki:raft", "source:" + id],
++  priority: 70,
++});
++function pair(early = "", later = "") {
++  return [
++    fact("a", "Hollow sails uses the wooden locker at the jetty. " + early),
++    fact(
++      "b",
++      "The pickup instructions for Hollow sails give the locker key to the captain. " + later,
++    ),
++  ];
++}
++
++it("reads both original records for one precisely named subject", () => {
++  expect(overviewOriginals(shown, lookup, () => pair(), [])).toEqual(["a", "b"]);
++});
++
++it.each([
++  "What are the locker pickup instructions for Hollow sails or Quay?",
++  "What are today’s locker pickup instructions for Hollow sails?",
++  "What are tomorrow's locker pickup instructions for Hollow sails?",
++])("defers an ambiguous or relative request (%s)", (q) => {
++  expect(overviewOriginals(shown, q, () => pair(), [])).toBeUndefined();
++});
++
++it.each([
++  ["On 2026-04-07", "On 2026-04-08"],
++  ["At 07:15", "At 09:20"],
++])("leaves separate visits for deliberate reads (%s and %s)", (a, b) => {
++  expect(overviewOriginals(shown, lookup, () => pair(a, b), [])).toBeUndefined();
++});
++
++it("finds the unique smallest collection of relevant originals inside a longer page", () => {
++  const rows = [
++    ...pair(),
++    fact("c", "The club bought a wooden boat."),
++    fact("d", "Use the launch ramp for the boat and keep the slipway clear."),
++    fact("e", "A white kite inspired the boat design."),
++  ];
++  const select = (q: string) => overviewOriginals(shown, q, () => rows, []);
++  expect(select("What are the locker pickup instructions for Hollow sails?")).toEqual(["b"]);
++  expect(
++    select("Where is the launch ramp and what inspired the design for Hollow sails?")?.sort(),
++  ).toEqual(["d", "e"]);
++  rows.push(fact("f", "For the second boat, the locker pickup instructions say to use the ramp."));
++  // Both b and f now cover every cue. The earlier order must not decide.
++  expect(select("What are the locker pickup instructions for Hollow sails?")).toBeUndefined();
++});
++it("leaves a weak second lead and a mostly unmatched single record closed", () => {
++  const rows = [...pair(), fact("c", "The park rents a launch ramp.")];
++  const select = (q: string) => overviewOriginals(shown, q, () => rows, []);
++  expect(select("Hollow sails launch ramp jetty")).toBeUndefined();
++  expect(select("Hollow sails launch ramp access permit cost payment")).toBeUndefined();
++});
++
++it("cannot turn a three-record need into partial support", () => {
++  const rows = [...pair(), fact("c", "The park rents a launch ramp.")];
++  const lookup = "Hollow sails locker, jetty, captain and launch ramp details";
++  expect(overviewOriginals(shown, lookup, () => rows, [])).toBeUndefined();
++});
+diff --git a/packages/gateway/src/brain/knowledge/overview-originals.ts b/packages/gateway/src/brain/knowledge/overview-originals.ts
+index ae42199ec..3ff16466c 100644
+--- a/packages/gateway/src/brain/knowledge/overview-originals.ts
++++ b/packages/gateway/src/brain/knowledge/overview-originals.ts
+@@ -3,5 +3,11 @@
+
+ import { relativeDay } from "./calendar-cues.js";
+-import { common, comparesOptions, incompatibleContext, words } from "./orientation-openings.js";
++import {
++  common,
++  comparesOptions,
++  comparesAlternatives,
++  incompatibleContext,
++  words,
++} from "./orientation-openings.js";
+ import type { OrientationCandidate } from "./orientation-types.js";
+
+@@ -21,10 +27,10 @@ export function overviewOriginals(
+   shown: ReadonlyMap<string, string>,
+   question: string,
+-  pair: (id: string, title: string) => OrientationCandidate[],
++  subject: (id: string, title: string) => OrientationCandidate[],
+   current: readonly OrientationCandidate[],
+ ) {
+   if (
+     question.length > 480 ||
+-    comparesOptions(question) ||
++    comparesAlternatives(question) ||
+     /\p{N}/u.test(question) ||
+     /(?<!\p{L})(?:not|except|other|before|after|never|since|formerly|latest|now|pas|jamais|sauf|autre|non|no|nunca|nicht|ohne|não|niet|geen)(?!\p{L})/iu.test(
+@@ -34,14 +40,17 @@ export function overviewOriginals(
+       .toLowerCase()
+       .match(/[\p{L}\p{M}'’]+/gu)
+-      ?.some((t) => relativeDay.test(t))
++      ?.some((t) => relativeDay.test(t.replace(/['’]s$/u, "")))
+   )
+     return;
+   const text = " " + phrase(question) + " ";
+-  const named = [...shown].filter(
+-    ([, title]) =>
+-      title.length >= 7 && title.length <= 120 && text.includes(" " + phrase(title) + " "),
+-  );
++  // A second subject can rule out a choice even when its own
++  // title is too short for automatic reading.
++  const named = [...shown].filter(([, title]) => {
++    const candidate = phrase(title);
++    return candidate && text.includes(" " + candidate + " ");
++  });
+   if (named.length !== 1) return;
+   const [ref, title] = named[0]!;
++  if (title.length < 7 || title.length > 120) return;
+   const query = words(question);
+   const name = words(title);
+@@ -54,5 +63,6 @@ export function overviewOriginals(
+   const other = new Set([...query].filter((t) => !name.has(t)));
+   if (!other.size) return;
+-  const rows = pair(ref.slice(5), title);
++  const rows = subject(ref.slice(5), title);
++  if (rows.length > 2) return cover(rows, question, other);
+   if (rows.length !== 2) return;
+   const [a, b] = rows.map((r) => r.text);
+@@ -60,5 +70,60 @@ export function overviewOriginals(
+   const covered = common(other, words(a! + " " + b!));
+   if (5 * covered < 2 * other.size) return;
++  // A pair of parallel questions may name the same project. Only
++  // consider it here if both records add something the other lacks.
++  if (
++    comparesOptions(question) &&
++    (covered <= common(other, words(a!)) || covered <= common(other, words(b!)))
++  )
++    return;
+   const ids = rows.map((r) => r.refs[1]!.slice(7));
+   return ids[0] !== ids[1] ? ids : undefined;
+ }
++
++// Recover a set, not two independently high scores. A shared
++// vocabulary can identify the page without telling its records apart.
++// Once the question has named the page, require one smallest group
++// covering all its remaining discriminating terms. A tied cover, or
++// one needing a third original, stays a deliberate lookup.
++function cover(rows: OrientationCandidate[], question: string, other: Set<string>) {
++  const docs = new Map<string, { id: string; tokens: Set<string>; text: string }>();
++  for (const row of rows) {
++    const ref = row.refs[1];
++    if (!ref?.startsWith("source:")) return;
++    const doc = docs.get(ref) ?? { id: ref.slice(7), tokens: new Set<string>(), text: "" };
++    doc.text += row.text + " ";
++    for (const t of words(row.text + " " + (row.status ?? ""))) if (other.has(t)) doc.tokens.add(t);
++    docs.set(ref, doc);
++  }
++  const groups = [...docs.values()];
++  const required = [...other].filter(
++    (t) => groups.some((g) => g.tokens.has(t)) && !groups.every((g) => g.tokens.has(t)),
++  );
++  if (required.length < 2 || required.length * 3 < other.size) return;
++  const one = groups.filter((g) => required.every((t) => g.tokens.has(t)));
++  if (one.length)
++    return one.length === 1 &&
++      required.length * 2 >= other.size &&
++      !comparesOptions(question) &&
++      !incompatibleContext(question, one[0]!.text, "")
++      ? [one[0]!.id]
++      : undefined;
++  let found;
++  for (const [i, a] of groups.entries()) {
++    const missing = required.filter((t) => !a.tokens.has(t));
++    for (const b of groups.slice(i + 1)) {
++      if (!missing.every((t) => b.tokens.has(t))) continue;
++      // Each original must contribute more than a stray match.
++      // A competing weaker cover also makes the set ambiguous.
++      if (
++        found ||
++        missing.length < 2 ||
++        required.filter((t) => !b.tokens.has(t)).length < 2 ||
++        incompatibleContext(question, a.text, b.text)
++      )
++        return;
++      found = [a.id, b.id];
++    }
++  }
++  return found;
++}
+diff --git a/packages/gateway/src/brain/knowledge/owner-orientation.ts b/packages/gateway/src/brain/knowledge/owner-orientation.ts
+index a21271869..889e38d2c 100644
+--- a/packages/gateway/src/brain/knowledge/owner-orientation.ts
++++ b/packages/gateway/src/brain/knowledge/owner-orientation.ts
+@@ -86,6 +86,6 @@ export function captureOwnerOrientation(
+       const view = { overview, briefs, text: overview + text, ...deadlineOnly(overview + text) };
+       if (!proposals.length && !rendered.ambiguousBooking) {
+-        if (shown?.size && wiki.pair) {
+-          const ids = overviewOriginals(shown, request.query, wiki.pair, candidates);
++        if (shown?.size && wiki.subject) {
++          const ids = overviewOriginals(shown, request.query, wiki.subject, candidates);
+           if (ids) {
+             const records = liveOriginals(db, ids);
+diff --git a/packages/gateway/src/brain/knowledge/qualified-support.ts b/packages/gateway/src/brain/knowledge/qualified-support.ts
+index 43072b588..e53caba48 100644
+--- a/packages/gateway/src/brain/knowledge/qualified-support.ts
++++ b/packages/gateway/src/brain/knowledge/qualified-support.ts
+@@ -98,4 +98,6 @@ export function readQualifiedKnowledgeSupport(
+     /** Optional owner previews can skip expensive originals, never grant support. */
+     allowSourceRead?: (id: string) => boolean;
++    /** Fresh map of full source references to compare locally in this read. */
++    shortOriginals?: Map<string, string>;
+     inspectDeadline?: (ref: string, until: number) => void;
+   } = {},
+@@ -168,4 +170,5 @@ function qualifiedSupport(
+       claims.slice(0, 16).map((claim) => claim.id),
+       options.inputs,
++      options.shortOriginals,
+     );
+     for (const view of views) {
+diff --git a/packages/gateway/src/brain/knowledge/reference-reader.ts b/packages/gateway/src/brain/knowledge/reference-reader.ts
+index 72c8e445c..95382734e 100644
+--- a/packages/gateway/src/brain/knowledge/reference-reader.ts
++++ b/packages/gateway/src/brain/knowledge/reference-reader.ts
+@@ -131,4 +131,5 @@ interface Evaluation {
+   inputs?: KnowledgeProofInputs;
+ }
++const memoKey = (purpose: string, depth: number, ref: string) => `${purpose}:${depth}:${ref}`;
+ const newEvaluation = (
+   mayVerify?: Evaluation["mayVerify"],
+@@ -172,4 +173,5 @@ export class KnowledgeReferenceReader {
+     ids: readonly string[],
+     inputs?: KnowledgeProofInputs,
++    shortOriginals?: Map<string, string>,
+   ): VerificationReferenceView[] {
+     if (ids.length > 16)
+@@ -194,5 +196,5 @@ export class KnowledgeReferenceReader {
+       );
+       missing.forEach((id, i) => fences.set(id, checked[i]!));
+-      return ids.flatMap((id) => {
++      const views = ids.flatMap((id) => {
+         const claim = claims.find((c) => c.id === id);
+         const fence = fences.get(id);
+@@ -219,4 +221,20 @@ export class KnowledgeReferenceReader {
+         }
+       });
++      // The owner view can compare a small, preselected set of old
++      // originals. Reuse this evaluation's direct reads only, never a
++      // transitive premise, quoted excerpt or attributed utterance.
++      if (
++        shortOriginals &&
++        views.length === ids.length &&
++        views.every((v) => v.verified && !v.stale)
++      ) {
++        for (const ref of shortOriginals.keys()) {
++          const doc = evaluation.memo.get(memoKey("witness", 1, ref));
++          if (!doc?.verified || doc.stale || doc.authorityScope || doc.text.length > 1500) continue;
++          const parsed = parseClaimReference(ref);
++          if (parsed.kind === "source" && !parsed.selector) shortOriginals.set(ref, doc.text);
++        }
++      }
++      return views;
+     })();
+   }
+@@ -236,5 +254,5 @@ export class KnowledgeReferenceReader {
+       );
+     // Depth participates in the key: reuse must never bypass the path depth limit.
+-    const key = `${purpose}:${depth}:${value}`;
++    const key = memoKey(purpose, depth, value);
+     const cached = evaluation.memo.get(key);
+     if (cached) return cached;
+diff --git a/packages/gateway/src/brain/knowledge/root-context.test.ts b/packages/gateway/src/brain/knowledge/root-context.test.ts
+index a59e0ea3c..f8e7768b2 100644
+--- a/packages/gateway/src/brain/knowledge/root-context.test.ts
++++ b/packages/gateway/src/brain/knowledge/root-context.test.ts
+@@ -61,4 +61,28 @@ function save(overrides: Partial<SaveKnowledgeNodeInput> = {}) {
+ }
+
++it("can reuse just the requested whole originals of a fully verified sibling group", () => {
++  save({ id: "detail", kind: "wiki" });
++  save({
++    markdown:
++      '<claim id="echo" refs="wiki:detail#claim:shape">The prism has six faces.</claim>\n\n<claim id="stand" refs="source:other">The stand is blue.</claim>',
++    inputVersions: { "wiki:detail#claim:shape": 1, "source:other": "v1" },
++  });
++  const canRead = vi.fn(() => true);
++  const reader = new KnowledgeReferenceReader(db, false, 20, canRead);
++  function reuse() {
++    const selected = new Map([
++      ["source:record", ""],
++      ["source:other", ""],
++    ]);
++    reader.claimReferences("orientation", ["stand", "echo"], undefined, selected);
++    return [...selected.values()];
++  }
++  // The prism comes through another page, so its body stays out.
++  expect(reuse()).toEqual(["", "The stand is blue."]);
++  expect(canRead).toHaveBeenCalledTimes(2);
++  db.prepare("UPDATE documents SET content_hash='v2' WHERE id='record'").run();
++  expect(reuse()).toEqual(["", ""]);
++});
++
+ it("matches separate reads when a nested premise changes under a sibling in the overview", () => {
+   save({ id: "detail", kind: "wiki" });

@@ -30,7 +30,10 @@
 
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { deadlineDueDay } from "../deadlines.js";
-import { SYNTHESIS_DEDUPE_PREFIX } from "../run-payloads.js";
+import { SYNTHESIS_DEDUPE_PREFIX, type CognitionSynthesisRunPayload } from "../run-payloads.js";
+import { docAnnotationOnExcludedSourceSql } from "../storage/annotations.js";
+import { personAnnotationOnExcludedSourceSql } from "../storage/person-annotations.js";
+import { abandonedClaimCutoff, DEFAULT_COGNITION_RUN_MAX_ATTEMPTS } from "../storage/run-queue.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -303,13 +306,14 @@ const TEMPORAL_ANNOTATION_MAX_SPAN_DAYS = 35;
 
 /**
  * Overlapping pairs of the forward window's fine-grained live entries, soonest
- * overlap first. Binds: now, horizon end, max span, limit. The window CTE
+ * overlap first. Binds: now, horizon end, max span, abandoned claim cutoff,
+ * limit. A null cutoff protects every pending run. The window CTE
  * seeks `idx_temporal_annotations_end` (pinned, and asserted by a plan test):
  * without it the planner may walk every entry by start time, and pairing that
  * walk is quadratic in the whole history.
  */
 export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED (
-    SELECT id, interval_start_ms, interval_end_ms, updated_at
+    SELECT id, interval_start_ms, interval_end_ms, updated_at, revision
       FROM temporal_annotations INDEXED BY idx_temporal_annotations_end
      WHERE invalidated_at IS NULL
        AND interval_end_ms >= ?
@@ -317,35 +321,51 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
        AND precision NOT IN ('year', 'month')
        AND (interval_end_ms - interval_start_ms) <= ?
   )
-  SELECT a.id AS a_id, b.id AS b_id,
+  SELECT a.id AS a_id, b.id AS b_id, a.revision AS a_version, b.revision AS b_version,
+         p.id AS abandoned_run_id,
          MAX(a.interval_start_ms, b.interval_start_ms) AS overlap_start,
          MIN(a.interval_end_ms, b.interval_end_ms) AS overlap_end
     FROM window_entries a
     JOIN window_entries b ON a.id < b.id
+    LEFT JOIN cognition_runs p INDEXED BY idx_cognition_runs_pending_dedupe
+      ON p.status='pending' AND p.kind='synthesis'
+     AND p.dedupe_key = 'synthesis:collision:' || a.id || ',' || b.id
+     AND json_extract(p.payload_json,'$.temporalVersions[0]')=a.revision
+     AND json_extract(p.payload_json,'$.temporalVersions[1]')=b.revision
    WHERE a.interval_start_ms <= b.interval_end_ms
      AND a.interval_end_ms >= b.interval_start_ms
+     AND (p.id IS NULL OR (p.attempts >= ${DEFAULT_COGNITION_RUN_MAX_ATTEMPTS}
+          AND p.last_attempt_at >= p.next_attempt_at AND p.last_attempt_at <= ?))
      AND NOT EXISTS (
        SELECT 1 FROM temporal_annotation_documents da
          JOIN temporal_annotation_documents dbx ON dbx.document_id = da.document_id
         WHERE da.annotation_id = a.id AND dbx.annotation_id = b.id
      )
      AND NOT EXISTS (
-       SELECT 1 FROM cognition_runs r
-        WHERE r.kind = 'synthesis' AND r.status = 'completed'
+       SELECT 1 FROM cognition_runs r INDEXED BY idx_cognition_runs_dedupe
+        WHERE r.kind = 'synthesis'
+          AND (r.status = 'completed' OR (r.status = 'failed' AND p.id IS NULL))
           AND r.dedupe_key = 'synthesis:collision:' || a.id || ',' || b.id
           AND r.completed_at >= MAX(a.updated_at, b.updated_at)
+          AND json_extract(r.payload_json,'$.temporalVersions[0]')=a.revision
+          AND json_extract(r.payload_json,'$.temporalVersions[1]')=b.revision
      )
    ORDER BY overlap_start ASC, a.id ASC, b.id ASC
    LIMIT ?`;
 
 export interface TemporalAnnotationCollisionCandidate {
+  /** Writer guard only. Never part of the synthesis payload. */
+  abandonedRunId?: string;
   /** The overlapping annotations (2 ids), sorted — a stable identity for the pair. */
   temporalAnnotationIds: string[];
+  temporalVersions: [number, number];
   /** One tag: `time-overlap:<YYYY-MM-DD..YYYY-MM-DD>` — the intersection window. */
   matchedBy: string[];
 }
 
 export interface FindTemporalAnnotationCollisionCandidatesOptions {
+  /** Without a known session boundary no pending claim can be recovered. */
+  startedAt?: number;
   /** Max candidate pairs returned (soonest overlap first). */
   limit: number;
   /** Clock reading for the forward horizon. */
@@ -367,6 +387,9 @@ export interface FindTemporalAnnotationCollisionCandidatesOptions {
  * carry no schedulable tension; pairs sharing a source document are the
  * SAME event seen twice (reconcile's problem, not a collision); pairs the
  * judge already settled re-enter only when an entry was updated since.
+ * A terminal failure spends these revisions' retry budget. An abandoned
+ * claim is also recorded as failed when replaced, so that history must not
+ * block recovery of its pending successor after another interruption.
  */
 export function findTemporalAnnotationCollisionCandidates(
   db: Db,
@@ -388,18 +411,29 @@ export function findTemporalAnnotationCollisionCandidates(
   // sorted dedupe suffix.
   const rows = db
     .prepare<
-      [number, number, number, number],
+      [number, number, number, number | null, number],
       {
         a_id: string;
         b_id: string;
+        abandoned_run_id: string | null;
+        a_version: number;
+        b_version: number;
         overlap_start: number;
         overlap_end: number;
       }
     >(TEMPORAL_COLLISION_PAIRS_SQL)
-    .all(now, horizonEndMs, maxSpanMs, limit);
+    .all(
+      now,
+      horizonEndMs,
+      maxSpanMs,
+      opts.startedAt === undefined ? null : abandonedClaimCutoff(opts.startedAt, now),
+      limit,
+    );
 
   return rows.map((r) => ({
-    temporalAnnotationIds: [r.a_id, r.b_id].sort(),
+    ...(r.abandoned_run_id !== null ? { abandonedRunId: r.abandoned_run_id } : {}),
+    temporalAnnotationIds: [r.a_id, r.b_id],
+    temporalVersions: [r.a_version, r.b_version],
     matchedBy: [`time-overlap:${utcDay(r.overlap_start)}..${utcDay(r.overlap_end)}`],
   }));
 }
@@ -455,6 +489,41 @@ export interface AnnotationContradictionCandidate {
 export interface FindAnnotationContradictionCandidatesOptions {
   /** Max candidate groups returned across both stores (doc store first). */
   max: number;
+  excludedSources?: readonly string[];
+}
+
+const liveMember = `a.invalidated_at IS NULL
+          AND EXISTS (SELECT 1 FROM documents WHERE documents.id = a.evidence_doc_id)`;
+
+// The index sweep and the bounded queued read use the same subject and
+// evidence checks as re-verification, including secondary citations.
+function memberScope(store: "doc" | "person", excluded: readonly string[]) {
+  const table = store === "doc" ? "doc_annotations" : "person_annotations";
+  const hidden = (
+    store === "doc" ? docAnnotationOnExcludedSourceSql : personAnnotationOnExcludedSourceSql
+  )(excluded, "a");
+  return { table, hidden };
+}
+
+/** A queued disagreement must be judged together. Null means a live member
+ * is restricted; a short list means that the contradiction resolved itself. */
+export function liveContradictionMembers(
+  db: Db,
+  group: Pick<CognitionSynthesisRunPayload, "store" | "annotationIds">,
+  excluded: readonly string[],
+): string[] | null {
+  const ids = group.annotationIds ?? [];
+  if (ids.length < 2 || ids.length > MAX_CONTRADICTION_GROUP_MEMBERS) return [];
+  const { table, hidden } = memberScope(group.store ?? "doc", excluded);
+  const rows = db
+    .prepare<string[], { id: string; restricted: number }>(
+      `SELECT a.id, ${hidden?.sql ?? "0"} AS restricted FROM ${table} a
+        WHERE a.id IN (SELECT value FROM json_each(?)) AND ${liveMember}
+        ORDER BY a.id`,
+    )
+    .all(...(hidden?.params ?? []), JSON.stringify(ids));
+  if (rows.length < 2) return [];
+  return rows.some((row) => row.restricted) ? null : rows.map((row) => row.id);
 }
 
 /**
@@ -494,24 +563,26 @@ export function findAnnotationContradictionCandidates(
   if (opts.max <= 0) return [];
   const settledAt = loadSettledAnnotationContradictionRunTimes(db);
   const out: AnnotationContradictionCandidate[] = [];
-  const liveClause = `a.invalidated_at IS NULL
-          AND EXISTS (SELECT 1 FROM documents WHERE documents.id = a.evidence_doc_id)`;
+
   // Rank the freshest row of each distinct claim text ahead of the rest
   // (freshness_rank = 1), then fill by recency: the cap can never emit a
   // group whose kept members all share one claim text.
-  const membersSql = (table: string, subjectClause: string): string =>
-    `SELECT id, touched FROM (
+  // Check the full group before cutting it to the prompt budget. An excluded
+  // row must neither supply the disagreement nor crowd out a visible group.
+  const membersSql = (table: string, subjectClause: string, hidden?: string): string =>
+    `SELECT id, touched, restricted FROM (
        SELECT a.id AS id, COALESCE(a.updated_at, a.created_at) AS touched,
+              ${hidden ? `MAX(${hidden}) OVER ()` : "0"} AS restricted,
               ROW_NUMBER() OVER (
                 PARTITION BY a.claim_text
                 ORDER BY COALESCE(a.updated_at, a.created_at) DESC, a.id ASC
               ) AS freshness_rank
          FROM ${table} a
-        WHERE ${subjectClause} AND a.claim_type = ? COLLATE NOCASE AND ${liveClause})
+        WHERE ${subjectClause} AND a.claim_type = ? COLLATE NOCASE AND ${liveMember})
       ORDER BY (freshness_rank = 1) DESC, touched DESC, id ASC LIMIT ?`;
   for (const store of ["doc", "person"] as const) {
     if (out.length >= opts.max) break;
-    const table = store === "doc" ? "doc_annotations" : "person_annotations";
+    const { table, hidden } = memberScope(store, opts.excludedSources ?? []);
     // The person subject is the canonical id — every row's person_id resolves
     // to its full merge-chain root through the person_roots CTE, so merged
     // identities (any chain depth) share one group.
@@ -524,33 +595,38 @@ export function findAnnotationContradictionCandidates(
       .prepare<[], { subject: string; claim_type: string }>(
         `${withClause}SELECT ${subjectExpr} AS subject, a.claim_type AS claim_type
            FROM ${table} a${joinClause}
-          WHERE ${liveClause}
+          WHERE ${liveMember}
           GROUP BY subject, a.claim_type COLLATE NOCASE
          HAVING COUNT(DISTINCT a.claim_text) > 1
           ORDER BY MAX(COALESCE(a.updated_at, a.created_at)) DESC, subject ASC, claim_type ASC`,
       )
-      .all();
-    if (groups.length === 0) continue;
+      .iterate();
     // A person group's members are the rows of every person id whose root is
     // the group's subject. Resolving the roots once and reading each group
     // through the person index keeps a sweep that walks many settled groups
     // from re-walking every merge chain per group.
-    const classes = store === "person" ? readPersonClasses(db) : null;
-    const subjectParam = (subject: string): string =>
-      classes ? JSON.stringify(classes.get(subject) ?? []) : subject;
-    const membersStmt = db.prepare<[string, string, number], { id: string; touched: number }>(
+    let classes: Map<string, string[]> | undefined;
+    const subjectParam = (subject: string): string => {
+      if (store === "doc") return subject;
+      classes ??= readPersonClasses(db);
+      return JSON.stringify(classes.get(subject) ?? []);
+    };
+    const membersStmt = db.prepare<unknown[], { id: string; touched: number; restricted: number }>(
       membersSql(
         table,
         store === "doc" ? "a.doc_id = ?" : "a.person_id IN (SELECT value FROM json_each(?))",
+        hidden?.sql,
       ),
     );
     for (const g of groups) {
       if (out.length >= opts.max) break;
       const members = membersStmt.all(
+        ...(hidden?.params ?? []),
         subjectParam(g.subject),
         g.claim_type,
         MAX_CONTRADICTION_GROUP_MEMBERS,
       );
+      if (members.length < 2 || members[0]?.restricted) continue;
       const ids = members.map((m) => m.id).sort();
       const at = settledAt.get(ids.join(","));
       if (at !== undefined && Math.max(...members.map((m) => m.touched)) <= at) continue;
@@ -567,7 +643,7 @@ function readPersonClasses(db: Db): Map<string, string[]> {
     .prepare<[], { person_id: string; root_id: string }>(
       `WITH ${PERSON_ROOTS_CTE} SELECT person_id, root_id FROM person_roots`,
     )
-    .all()) {
+    .iterate()) {
     const members = classes.get(r.root_id);
     if (members) members.push(r.person_id);
     else classes.set(r.root_id, [r.person_id]);

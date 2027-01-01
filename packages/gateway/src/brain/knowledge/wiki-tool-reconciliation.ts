@@ -7,6 +7,7 @@ import {
   readKnowledgeCollectionRevision,
   type KnowledgeReconciliationReceipt,
 } from "./reconciliation.js";
+import type { ToolContext } from "@omnesis/agent";
 import type { KnowledgeRunFence } from "./run-fence.js";
 import type Database from "better-sqlite3";
 
@@ -22,11 +23,23 @@ export class WikiToolReconciliation {
     private readonly run: KnowledgeRunFence,
   ) {}
 
-  read<T>(read: () => T, keys: (result: T) => string[]): T {
+  read<T extends object>(
+    read: () => T,
+    keys: (result: T) => string[],
+    delivery?: ToolContext["structuredReadDelivery"],
+  ): T {
     const revision = readKnowledgeCollectionRevision(this.db, "wiki");
     const result = read();
     assertKnowledgeReconciliation(this.db, { collection: "wiki", revision });
-    for (const key of keys(result)) this.reads.set(key, revision);
+    const observed = keys(result);
+    const remember = () => {
+      for (const key of observed) this.reads.set(key, revision);
+    };
+    if (delivery)
+      delivery.stage(result, () => {
+        if (revision === readKnowledgeCollectionRevision(this.db, "wiki")) remember();
+      });
+    else remember();
     return result;
   }
 

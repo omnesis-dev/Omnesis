@@ -1,0 +1,517 @@
+[
+  {
+    "title": "Hollow finches",
+    "asks": [
+      {
+        "q": "How did we put our maker’s mark on the birds for Hollow finches?",
+        "ids": [1],
+        "answer": "We pressed a split pea into each cheek.",
+        "quotes": ["Our little maker's mark is a split pea pressed into each cheek."]
+      },
+      {
+        "q": "What did the long whistle in Hollow finches sound like to the people in the pottery shed?",
+        "ids": [2],
+        "answer": "It sounded like a chair being dragged across tiles.",
+        "quotes": [
+          "The long one makes a rather grand noise like a chair being dragged across tiles."
+        ]
+      },
+      {
+        "q": "I want to make another batch of Hollow finches. How did we form the bodies, and which whistle did the shed keep as the pattern?",
+        "ids": [1, 2],
+        "answer": "We pinched two cups and joined their rims, using the stubby whistle with the square window as our pattern.",
+        "quotes": [
+          "We settled on pinching two cups and joining them at the rim.",
+          "We kept the stubby whistle with the square window as the pattern"
+        ]
+      },
+      {
+        "q": "I’m labelling the pocket for our Hollow finches pattern. What did the shed call that whistle by mistake, and what mark did Nelle sew on the pocket?",
+        "ids": [2, 3],
+        "answer": "They called it the sparrow, and Nelle sewed a red cross on the pocket.",
+        "quotes": [
+          "We kept the stubby whistle with the square window as the pattern and called it the sparrow by mistake.",
+          "The square-window whistle has a tiny chip under one wing so I've given it the corner by the hinge and sewn a red cross on that pocket."
+        ]
+      },
+      {
+        "q": "How thick was the packing felt Nelle used to make the six nests for Hollow finches?",
+        "ids": [],
+        "answer": "Nelle cut six holes in a slab of packing felt but didn’t give its thickness.",
+        "quotes": []
+      },
+      {
+        "q": "Who left the lump of clay in my soup bowl, and how many of the birds we made went to the theatre?",
+        "ids": [1, 3],
+        "answer": "My sister Nelle left the clay, and five birds went to the theatre.",
+        "quotes": [
+          "Hollow finches started with the lump of clay my sister Nelle left in my soup bowl.",
+          "The other five went to the theatre for the dawn chorus."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Roof garden bells",
+    "asks": [
+      {
+        "q": "Which flats could hear Roof garden bells at night when we were still using glass beads?",
+        "ids": [1],
+        "answer": "The noise reached the two flats by the bakery arch.",
+        "quotes": ["The two flats by the bakery arch kept hearing the glass beads at night."]
+      },
+      {
+        "q": "What did I give in exchange for the cups on the kiln slip for Roof garden bells?",
+        "ids": [2],
+        "answer": "I paid with a batch of onion tarts.",
+        "quotes": [
+          "Four flared cups in buff clay and one straight cup, all paid for in kind with a batch of onion tarts."
+        ]
+      },
+      {
+        "q": "For Roof garden bells, which cup did Nelle call the chimney pot and where did I hang it on the bean frame?",
+        "ids": [2, 3],
+        "answer": "It was the straight cup with a sooty green band around the lip, hung alone by the gate.",
+        "quotes": [
+          "We kept the straight cup plain inside. Nelle's name for that one is the chimney pot, on account of the band of sooty green around its lip.",
+          "I hung the four flared bells in pairs on the side facing the old pool and the straight one alone by the gate."
+        ]
+      },
+      {
+        "q": "I need to make replacement parts for Roof garden bells. What did we choose for the clappers, and what made a good sail for the bell by the gate?",
+        "ids": [1, 3],
+        "answer": "We agreed on little wooden clappers, and I used half a wooden saucer with the flat edge up as a sail.",
+        "quotes": [
+          "We agreed on little wooden clappers and a loop that gathers all the strings into one fist.",
+          "It needs a much broader sail to catch a breeze there. Half a wooden saucer does the trick, with the flat edge facing up."
+        ]
+      },
+      {
+        "q": "What temperature were the four buff clay cups fired at for Roof garden bells?",
+        "ids": [],
+        "answer": "The kiln slip lists the four flared cups in buff clay but gives no firing temperature.",
+        "quotes": []
+      },
+      {
+        "q": "Before I come down from the roof, what do I do with the loop we agreed on after the neighbours heard the glass beads at night?",
+        "ids": [1],
+        "answer": "I hook it up to gather all the strings together.",
+        "quotes": [
+          "We agreed on little wooden clappers and a loop that gathers all the strings into one fist. I hook the loop up whenever I leave the roof."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "玉ねぎの小さな舟",
+    "asks": [
+      {
+        "q": "玉ねぎの小さな舟で、父は玉ねぎを一枚ずつはがす前にどうしてたっけ？",
+        "ids": [1],
+        "answer": "鍋で蒸していたよ。",
+        "quotes": ["父は玉ねぎを鍋で蒸してから一枚ずつはがす係。"]
+      },
+      {
+        "q": "玉ねぎの小さな舟の具に、きのこを焼いた鍋の底のうまみをどうやって移したんだっけ？",
+        "ids": [2],
+        "answer": "少しのお湯でこそげて麦に混ぜたよ。",
+        "quotes": [
+          "きのこを焼いた鍋の底に残る香ばしいところも、少しのお湯でこそげて麦に混ぜてある。"
+        ]
+      },
+      {
+        "q": "玉ねぎの小さな舟をまた劇団に差し入れたいんだけど、器に使うのは外から何枚目で、中には何を詰めたんだっけ？",
+        "ids": [1, 2],
+        "answer": "外から三枚目と四枚目を使って、焼いたきのこと麦ごはんを詰めたよ。",
+        "quotes": [
+          "器にするのは縦に二つに割った玉ねぎの外から三枚目と四枚目に決まった。",
+          "差し入れの玉ねぎの小さな舟に詰めたのは、焼いたきのこと麦ごはんだよ。"
+        ]
+      },
+      {
+        "q": "玉ねぎの小さな舟をお重に並べるとき、山椒を振るのはどっちの列で、目印の旗は何色にするんだった？",
+        "ids": [3, 4],
+        "answer": "手前の列に山椒を振って、深緑の旗を目印にするよ。",
+        "quotes": [
+          "山椒を振った列だけ見分けられるように皿の縁に挟んだもの。お芝居の船にも似合ってたね。役者さんが黄緑の方を選んだので、うちの目印は深緑で統一した。",
+          "山椒を振るのは手前の列。"
+        ]
+      },
+      {
+        "q": "玉ねぎの小さな舟を運ぶとき、お重の底に敷く豆は何分ゆでるんだったかな？",
+        "ids": [],
+        "answer": "ゆでた豆を敷くとは書いてあるけど、ゆで時間までは残っていないよ。",
+        "quotes": []
+      },
+      {
+        "q": "楽屋に行く途中で丸盆を傾けてから使い始めたお重、底に残った豆は帰ってから父とどうやって食べてたっけ？",
+        "ids": [4],
+        "answer": "二人でつぶして朝のパンに塗っていたよ。",
+        "quotes": ["残った豆は帰ってから父と二人でつぶして朝のパンに塗るのが楽しみ。"]
+      }
+    ]
+  },
+  {
+    "title": "大根の白い太鼓",
+    "asks": [
+      {
+        "q": "大根の白い太鼓と名付けた父は、何を使ってお皿をたたいてお祭りのまねをしたの？",
+        "ids": [1],
+        "answer": "箸でたたいたよ。",
+        "quotes": ["父が箸でお皿をたたいてお祭りのまねを始めた。"]
+      },
+      {
+        "q": "大根の白い太鼓の中身に豆のあんを使うのをやめたのはどうして？",
+        "ids": [3],
+        "answer": "あんの色が白い大根に透けて、きれいな太鼓の皮に見えなかったからだよ。",
+        "quotes": ["豆のあんだと白い大根に色が透けて、きれいな太鼓の皮に見えなかった。"]
+      },
+      {
+        "q": "大根の白い太鼓を仕込むんだけど、大根のどの部分を使って、具は一つにどれくらい入れたらいい？",
+        "ids": [2, 3],
+        "answer": "葉に近い太い方だけを使って、具は取っ手の欠けた小さじで山盛り一杯ずつだよ。",
+        "quotes": [
+          "大根の白い太鼓は葉に近い太い方だけを使う。",
+          "取っ手の欠けた小さじで山盛り一杯が、うちの輪切りにちょうど収まる量だった。"
+        ]
+      },
+      {
+        "q": "大根の白い太鼓の飾りつけ、側面のにんじんはどう渡して、切れ端は丸盆の真ん中にどう飾ったっけ？",
+        "ids": [1, 4],
+        "answer": "細いにんじんを側面に斜めに渡して、切れ端で作った小さな花を真ん中に三つ並べたよ。",
+        "quotes": [
+          "細いにんじんを側面に斜めに渡したら",
+          "空いた真ん中にはにんじんの切れ端で作った小さな花が三つ並ぶ。"
+        ]
+      },
+      {
+        "q": "大根の白い太鼓の甘酢は、酢と砂糖をどんな割合で合わせてた？",
+        "ids": [],
+        "answer": "薄切りの大根を甘酢にくぐらせる手順はあるけど、酢と砂糖の割合は書いてないよ。",
+        "quotes": []
+      },
+      {
+        "q": "奥の席から白い皿が空っぽに見えたっていう料理の「赤い座布団」は何で、いつ重ねるの？",
+        "ids": [4],
+        "answer": "薄切りの赤かぶで、色が移らないように配る直前に重ねるよ。",
+        "quotes": [
+          "底に敷いた赤い座布団の正体は薄切りの赤かぶ。白い皿に白い太鼓だと、奥の席からは空っぽに見えると笑われたのがきっかけだった。かぶの色が移るので、重ねるのは配る直前がうちのやり方。"
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Het gele lint",
+    "asks": [
+      {
+        "q": "Waarom had ik voor Het gele lint juist de middelste baan vastgelegd?",
+        "ids": [1],
+        "answer": "Vanaf de galerij kon ik door de spiegeling van het dakraam de zwemmers in de buitenste banen niet zien.",
+        "quotes": [
+          "Vanaf de galerij valt de spiegeling van het dakraam precies over de twee buitenste banen en zie ik geen vin."
+        ]
+      },
+      {
+        "q": "Waar kwamen de klemmen voor de gele strook van Het gele lint vandaan?",
+        "ids": [2],
+        "answer": "Ze kwamen van de gordijnen uit de kleine zaal.",
+        "quotes": [
+          "De klemmen zijn van de gordijnen uit de kleine zaal en mogen gewoon blijven zitten."
+        ]
+      },
+      {
+        "q": "Bij Het gele lint begint een paar onder de boterbloem. Waar hangt die precies en welke kant zwemt dat paar op bij de start?",
+        "ids": [2, 3],
+        "answer": "De gele strook hangt aan de galerijleuning en dat paar zwemt als eerste schuin naar de overkant.",
+        "quotes": [
+          "Ik heb voor Het gele lint de gele strook nu op de leuning van de galerij gezet. Het rood van de oude strook viel weg tegen de bakstenen muur. Je zwemmers noemen het ding de boterbloem, hoorde ik.",
+          "Wie onder de gele strook begint, zwemt als eerste schuin naar de overkant."
+        ]
+      },
+      {
+        "q": "Ik wil de invaller het slot van Het gele lint laten oefenen. Waar hangt de tekening van de strik en wat doen de buitenste zwemmers daarin?",
+        "ids": [4, 5],
+        "answer": "De tekening hangt achter de klok in een doorzichtig hoesje en de buitenste zwemmers draaien elk een rondje om hun eigen maatje.",
+        "quotes": [
+          "De twee buitenste zwemmers draaien een rondje om hun eigen maatje",
+          "De tekening van de strik hangt nu achter de klok in een doorzichtig hoesje."
+        ]
+      },
+      {
+        "q": "Hoe lang is de gele strook aan de galerijleuning die we voor Het gele lint gebruiken?",
+        "ids": [],
+        "answer": "De badmeester vermeldt waar de strook hangt, maar geeft geen lengte op.",
+        "quotes": []
+      },
+      {
+        "q": "Toen Roos vanaf de galerij de tekens gaf en ik zelf meezwom, hoe hield ze de twee paren op de tekening uit elkaar zonder namen?",
+        "ids": [5],
+        "answer": "Ze gebruikte stippen en strepen voor de twee paren.",
+        "quotes": [
+          "Ik heb de namen vervangen door stippen en strepen voor de twee paren. Dat werkte ook toen je zelf meezwom en ik vanaf de galerij de tekens gaf."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "De blauwe loper",
+    "asks": [
+      {
+        "q": "Waarom kan ik in de baan die ik voor De blauwe loper heb gereserveerd zo makkelijk laatkomers opvangen?",
+        "ids": [1],
+        "answer": "De zijdeur zit daar, dus ik kan ze vanaf de kant opvangen zonder door de koffieclub te lopen.",
+        "quotes": [
+          "Daar zit de zijdeur en kan ik laatkomers vanaf de kant opvangen zonder dwars door de koffieclub te lopen."
+        ]
+      },
+      {
+        "q": "Voor wiens jassen zijn de haakjes achter de zijdeur weer vrij sinds de bezoekers van De blauwe loper de bank gebruiken?",
+        "ids": [2],
+        "answer": "Ze zijn weer vrij voor de jassen van de toneelgroep.",
+        "quotes": ["De haakjes achter de deur zijn weer vrij voor de jassen van de toneelgroep."]
+      },
+      {
+        "q": "Hoe leg ik iemand die voor het eerst naar De blauwe loper komt uit welke baan we gebruiken en wat ze daar het perron noemen?",
+        "ids": [1, 2],
+        "answer": "We zwemmen in de baan langs de ramen en het perron is het rijtje blauwe handdoeken op de bank langs die ramen.",
+        "quotes": [
+          "Voor de mensen die na hun dienst nog een paar baantjes willen trekken heb ik de baan langs de ramen gereserveerd.",
+          "De bezoekers leggen hun blauwe handdoeken nu op de bank langs de ramen. Dat rijtje noemen ze het perron."
+        ]
+      },
+      {
+        "q": "Ik wil de zwemtips bij De blauwe loper weer op dezelfde manier geven. Hoe zie ik aan de knijper wie een tip wil en waarop teken ik de beweging?",
+        "ids": [3, 4],
+        "answer": "Groen boven betekent dat iemand een tip wil en ik teken de beweging op de achterkant van een oud toegangskaartje.",
+        "quotes": [
+          "Groen boven betekent dat ik even meekijk naar je slag.",
+          "Voor de inloop teken ik nu per zwemmer één beweging op de achterkant van een oud toegangskaartje."
+        ]
+      },
+      {
+        "q": "Op welke avond van de week had ik de baan langs de ramen voor De blauwe loper gereserveerd?",
+        "ids": [],
+        "answer": "De reservering is voor zwemmers na hun dienst, maar de weekdag staat er niet bij.",
+        "quotes": []
+      },
+      {
+        "q": "Wie ruimt na het zwemmen met de late ploeg de blauwe pot met munt van het dak op, en waar gaat die naartoe?",
+        "ids": [5],
+        "answer": "Wie als laatste uit de kleedkamer komt, brengt de lege pot naar de keuken.",
+        "quotes": [
+          "Bij de zijdeur staat nu een blauwe pot met munt van het dak. Wie als laatste uit de kleedkamer komt, neemt de lege pot mee naar de keuken."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Le salon des bourrasques",
+    "asks": [
+      {
+        "q": "Dans Le salon des bourrasques, qu’est-ce que les gens croient que je fais quand je marche les mains dans le dos ?",
+        "ids": [1],
+        "answer": "Ils croient que je mesure le plancher pour y étaler ma toile.",
+        "quotes": [
+          "J'ai gardé ma démarche de bord de bassin, les mains dans le dos. Le public croit que je mesure le plancher pour y étaler ma toile."
+        ]
+      },
+      {
+        "q": "Pourquoi mon tablier n’a-t-il qu’une fausse poche à gauche dans Le salon des bourrasques ?",
+        "ids": [2],
+        "answer": "Le gros trousseau de clés qu’on y mettait cognait contre le pied de la table à chaque pas.",
+        "quotes": [
+          "À gauche j'ai cousu une fausse poche plate. Le gros trousseau de clés qu'on y mettait cognait à chaque pas contre le pied de la table."
+        ]
+      },
+      {
+        "q": "Pour refaire le coup de vent dans Le salon des bourrasques, à quel signal faut-il lancer la sardine et comment la faire bouger tout seul ?",
+        "ids": [3, 4],
+        "answer": "Au deuxième rebond du dé en bois sur la table, on tire à tour de rôle sur chaque bout de la bande de toile grise.",
+        "quotes": [
+          "En tirant sur chaque bout à tour de rôle, une seule personne donne l'impression que tout le linge du port se débat dans le vent.",
+          "La bande de toile grise s'appelle la sardine depuis que le chat de la salle a dormi dessus. Son départ tombe pile au deuxième rebond du dé en bois sur la table."
+        ]
+      },
+      {
+        "q": "On reprend Le salon des bourrasques. Quels oiseaux faut-il pour le premier appel et qu’a payé la troupe en échange du prêt ?",
+        "ids": [5, 6],
+        "answer": "Il faut les deux oiseaux les plus graves et la troupe a payé un sac de terre à l’atelier.",
+        "quotes": [
+          "Les deux plus graves font désormais le premier appel depuis les coulisses",
+          "Pour les reprises, la troupe a payé un sac de terre à l'atelier en échange du prêt"
+        ]
+      },
+      {
+        "q": "Dans Le salon des bourrasques, quel montant est en jeu pendant la dispute sur le prix des voiles ?",
+        "ids": [],
+        "answer": "Le mot de la costumière évoque la dispute sur le prix des voiles sans donner de montant.",
+        "quotes": []
+      },
+      {
+        "q": "Après la tournée, chez qui ai-je récupéré les deux sifflets de coulisse avant de remettre les oiseaux dans la boîte à biscuits ?",
+        "ids": [6],
+        "answer": "Je les ai récupérés chez le souffleur.",
+        "quotes": [
+          "J'ai récupéré les oiseaux du salon dans le panier et les deux sifflets de coulisse chez le souffleur."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Le dernier guichet",
+    "asks": [
+      {
+        "q": "Dans Le dernier guichet, pourquoi est-ce que je garde la cheffe de gare à la main droite ?",
+        "ids": [3],
+        "answer": "C’est elle qui manie le tampon et de l’autre main je rate le billet à tous les coups.",
+        "quotes": [
+          "La droite porte la cheffe de gare aux cheveux en ficelle. J'ai gardé à droite celle qui manie le tampon, sinon je rate le billet à tous les coups."
+        ]
+      },
+      {
+        "q": "Pour Le dernier guichet, où inscrit-on le nom de la destination la plus demandée par les enfants ?",
+        "ids": [7],
+        "answer": "On le peint à la craie sur le seau jaune, côté fontaine.",
+        "quotes": [
+          "Le nom qui revient le plus souvent est peint à la craie sur le seau jaune, côté fontaine."
+        ]
+      },
+      {
+        "q": "On remonte Le dernier guichet au marché. Quel comptoir les marchands nous prêtent-ils et qu’est-ce qu’on tend devant pour cacher mes pieds ?",
+        "ids": [1, 2],
+        "answer": "Ils nous prêtent le comptoir aux fleurs et on en couvre la façade avec le vieux drap bleu de papa.",
+        "quotes": [
+          "Les marchands ont accepté de nous prêter le comptoir aux fleurs quand les étals sont vides.",
+          "Le vieux drap bleu de papa couvre juste la façade du comptoir."
+        ]
+      },
+      {
+        "q": "Dans Le dernier guichet, comment mon frère fait-il le bruit du train de nuit et à quel signe dois-je faire tomber la casquette du facteur ?",
+        "ids": [5, 6],
+        "answer": "Il froisse un vieux sac à farine contre le bec de l’arrosoir et je lâche la casquette quand la vendeuse de fleurs pose son seau jaune à l’envers sur le bord.",
+        "quotes": [
+          "C'est mon frère qui lit les annonces dans un arrosoir vide derrière l'étal voisin. Pour annoncer le départ du train de nuit il froisse un vieux sac à farine contre le bec.",
+          "Le départ du train de nuit se joue donc au signe de la vendeuse de fleurs. Quand elle pose son seau jaune à l'envers sur le bord, je fais tomber la casquette du facteur et le rideau descend."
+        ]
+      },
+      {
+        "q": "Pour Le dernier guichet, quelle largeur ma sœur a-t-elle donnée aux deux fentes dans le drap bleu ?",
+        "ids": [],
+        "answer": "Ma sœur situe les deux fentes au niveau des genoux sans préciser leur largeur.",
+        "quotes": []
+      },
+      {
+        "q": "Pour remplacer le tampon qui faisait penser à des rondelles de saucisson, quelle forme donner au nouveau bouchon et sur quoi le monter ?",
+        "ids": [4],
+        "answer": "Il faut tailler le bouchon de liège en forme de poire et le monter sur une bobine de fil vide.",
+        "quotes": [
+          "Le tampon de la cheffe est un bouchon de liège taillé en forme de poire, monté sur une bobine de fil vide."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The long table",
+    "asks": [
+      {
+        "q": "At The long table, how long do the two folding chairs have to stay empty, even on pie night?",
+        "ids": [3],
+        "answer": "They stay empty until the theatre doors close.",
+        "quotes": ["Those two stay empty till the theatre doors close, even on pie night."]
+      },
+      {
+        "q": "Once we’ve paid for grain and oil at The long table, what’s the change in the mustard pot earmarked for?",
+        "ids": [9],
+        "answer": "It goes towards replacing the chipped blue bowls.",
+        "quotes": [
+          "Supper money buys the next lot of grain and oil first. Any change goes towards replacing the chipped blue bowls."
+        ]
+      },
+      {
+        "q": "I’m setting up The long table again. What pieces formed the table, and how did the caretaker fasten the block under the short leg?",
+        "ids": [1, 2],
+        "answer": "We used three trestles and a retired ironing board, with two leather straps holding the block in place.",
+        "quotes": [
+          "we made one crooked banquet table out of three trestles and a retired ironing board.",
+          "I fitted a block under the short leg to match the height of the trestles. The block stays on with two leather straps."
+        ]
+      },
+      {
+        "q": "I’m writing the serving notes for The long table. How full should a blue bowl of soup be, and how much do we set aside for the door crew?",
+        "ids": [5, 6],
+        "answer": "Leave a finger of space at the top of each bowl and reserve three scoops in the yellow jug for the two door staff to share.",
+        "quotes": [
+          "A full scoop holds just enough soup to leave a finger of space at the top of a blue bowl.",
+          "I put three scoops of barley soup in the yellow jug before we opened the doors. That's the standing share for the two people on the theatre door to split between them."
+        ]
+      },
+      {
+        "q": "How many wooden spoons did Dad’s soup get in total in the vote at The long table?",
+        "ids": [],
+        "answer": "Dad’s soup won by four wooden spoons, but the tally for his soup isn’t recorded.",
+        "quotes": []
+      },
+      {
+        "q": "On a new volunteer’s first night at the club supper, what do they collect while their partner washes up, and how do I file it in the green tea tin?",
+        "ids": [7, 8],
+        "answer": "They collect the stories behind the dishes, which I file on loose cards by the first ingredient each cook mentions.",
+        "quotes": [
+          "The newcomer collects the stories behind the dishes while an old hand washes up.",
+          "We now keep the dish stories on loose cards in a green tea tin, filed by the first ingredient the cook mentions."
+        ]
+      }
+    ]
+  },
+  {
+    "title": "The parlour relay",
+    "asks": [
+      {
+        "q": "The parlour relay is on again. How far from the starting knot should I put the brass tack for the window game?",
+        "ids": [4],
+        "answer": "It goes a forearm’s length from the starting knot.",
+        "quotes": ["I put the tack a forearm's length from the starting knot."]
+      },
+      {
+        "q": "If a team misses a stamp in The parlour relay, when are they allowed another go?",
+        "ids": [9],
+        "answer": "They can try again once everyone else in that corner has played.",
+        "quotes": [
+          "A team that misses a stamp gets another go once everyone else in that corner has played."
+        ]
+      },
+      {
+        "q": "For The parlour relay, how many scent matches earn Dad’s stamp, and which ink pad goes with his game?",
+        "ids": [6, 8],
+        "answer": "Two matches out of three earn his stamp, and he uses the brown pad.",
+        "quotes": [
+          "Dad's game is to match a little cloth bag to a sample on a tray by smell alone. He gives his stamp for two matches out of three.",
+          "Green belongs to the plait, violet to the tapping and brown to the little bags."
+        ]
+      },
+      {
+        "q": "We’ve got a late arrival for The parlour relay. Where’s the spare button kept, and who gets the player if two teams are short?",
+        "ids": [2, 3],
+        "answer": "The spare button hangs on its own string by the door, and the player joins the team with fewer games left to play.",
+        "quotes": [
+          "The fourth stays on its own string by the door for the late arrival.",
+          "When two teams need a fourth player, the angler now gives the next arrival the button of the team with fewer games left to play."
+        ]
+      },
+      {
+        "q": "How many pancakes do I allow per winner for the rooftop breakfast after The parlour relay?",
+        "ids": [],
+        "answer": "The prize is breakfast for four with pancakes, but there’s no count per person.",
+        "quotes": []
+      },
+      {
+        "q": "Where’s the cupboard that opens with my two-headed fish key, and where inside it do I put the scent bags now?",
+        "ids": [13, 14],
+        "answer": "It’s near the dry fountain entrance, and the bags go in a biscuit tin on the top shelf.",
+        "quotes": [
+          "The parlour relay has its own cupboard near the dry fountain entrance. I made a two-headed fish out of leftover clay and tied it to the key so I could tell it from my tea key in the dark.",
+          "I moved the scent bags into a biscuit tin on the top shelf after finding bits of fennel in the plait."
+        ]
+      }
+    ]
+  }
+]

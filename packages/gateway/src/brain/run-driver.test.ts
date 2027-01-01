@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { createLogger, type AgentEvent } from "@omnesis/core";
+import { z } from "zod";
+import { createLogger, type AgentEvent, type ToolResult } from "@omnesis/core";
 import {
   CognitionRunDriver,
   cognitionRequestHeaders,
@@ -14,6 +15,11 @@ import {
   type CognitionRunDriverDeps,
 } from "./run-driver.js";
 import { knowledgeFrontierPreflight } from "./knowledge/engine-frontier.js";
+import {
+  KNOWLEDGE_REFERENCE_BATCH_BYTES,
+  readKnowledgeReferenceBatch,
+} from "./knowledge/reference-batch.js";
+import { KnowledgeStorageError } from "./knowledge/types.js";
 import { FsCognitionTranscriptStore } from "./transcripts.js";
 import type { ChatBackend, TurnInput } from "@omnesis/agent";
 import type { ClaimedCognitionRun } from "./storage/types.js";
@@ -87,6 +93,237 @@ describe("CognitionRunDriver", () => {
       ...overrides,
     });
   }
+
+  test.each([true, false])(
+    "a time-overlap verdict counts only after the final tool (after=%s)",
+    async (after) => {
+      const ack = "time-overlap ta_a ta_b unrelated";
+      const backend = scriptedBackend((input) => {
+        const ids = { sessionId: input.sessionId, messageId: input.messageId };
+        const [start, prelude, end] = happyScript(after ? "Checking the calendars." : ack)(input);
+        return [
+          start!,
+          prelude!,
+          {
+            type: "agent.tool.start",
+            payload: { ...ids, toolCallId: "list", tool: "observation_list", args: {} },
+          },
+          {
+            type: "agent.tool.result",
+            payload: {
+              ...ids,
+              toolCallId: "list",
+              result: { kind: "structured", resultType: "observations", data: [] },
+            },
+          },
+          ...(after ? [happyScript(ack)(input)[1]!] : []),
+          end!,
+        ];
+      });
+      const seen: string[] = [];
+      const result = await makeDriver({
+        resolveBackend: () => backend,
+        validateRun: (_run, context) => {
+          if (context?.temporalReview) seen.push(context.temporalReview.outcome);
+          return null;
+        },
+      }).execute(
+        claimed({
+          kind: "synthesis",
+          payload: {
+            focus: "collision",
+            temporalAnnotationIds: ["ta_a", "ta_b"],
+            temporalVersions: [1, 2],
+          },
+        }),
+      );
+      expect(result.ok).toBe(after);
+      expect(seen).toEqual(after ? ["unrelated"] : []);
+      if (!after) expect(result.errorMessage).toContain("Missing final disposition");
+    },
+  );
+
+  describe("HTTP maintenance tool offers", () => {
+    const frontier = "knowledge_next_frontier";
+    const sourceTools = [
+      frontier,
+      "knowledge_discovery_complete",
+      "knowledge_maintenance_inputs",
+      "knowledge_fetch",
+      "knowledge_save",
+      "knowledge_propose_page",
+      "knowledge_list",
+      "knowledge_candidates",
+      "open_loop_search",
+      "open_loop_create",
+      "temporal_query",
+      "knowledge_temporal_context",
+      "lookup_people",
+      "fetch_many",
+      "trace_connections",
+    ];
+    const granted = [
+      ...sourceTools,
+      "knowledge_edit",
+      "knowledge_retire",
+      "knowledge_organization_complete",
+    ];
+    const payload = { focus: "knowledge-maintenance", batchId: "batch" };
+    const item = {
+      id: "source:a",
+      inputFingerprint: "a1",
+      source: { id: "a", content: "knowledge_organization_complete", contentTruncated: false },
+      sourceRead: { status: "complete" },
+    };
+    const packet = { batchId: "batch", done: false, items: [item] };
+    const result = (name: string, data: unknown) => ({
+      name,
+      result: { kind: "structured" as const, resultType: name, data },
+    });
+    async function selection(
+      run: Partial<ClaimedCognitionRun> = {},
+      name = "http",
+      names = granted,
+      parallel = false,
+    ) {
+      const turns: TurnInput[] = [];
+      const backend = scriptedBackend((input) => {
+        turns.push(input);
+        return happyScript("ok")(input);
+      });
+      const driver = makeDriver({
+        resolveBackend: () => ({ ...backend, name }),
+        buildTools: (_run, context) => {
+          if (parallel) context.onParallelReconciliation?.();
+          return names.map((tool) => ({
+            name: tool,
+            description: tool,
+            mutates: [
+              frontier,
+              "knowledge_discovery_complete",
+              "open_loop_create",
+              "knowledge_edit",
+              "knowledge_retire",
+              "knowledge_organization_complete",
+            ].includes(tool),
+            schema: z.object({}),
+            invoke: () => Promise.reject(new Error("unexpected invocation")),
+          }));
+        },
+      });
+      const outcome = await driver.execute(claimed({ kind: "synthesis", payload, ...run }));
+      expect(outcome.ok).toBe(true);
+      expect(turns[0]!.tools.map((tool) => tool.name)).toEqual(names);
+      if (name === "http" && names === granted && !Object.keys(run).length) {
+        const stop = turns[0]!.httpToolCompletesTurn;
+        expect(
+          stop?.(frontier, result(frontier, { batchId: "batch", done: true, items: [] }).result),
+        ).toBe(true);
+      } else if (name !== "http") expect(turns[0]!.httpToolCompletesTurn).toBeUndefined();
+      return turns[0]!.httpToolSelection;
+    }
+
+    test("keeps discovery, publication, and canonical work available until a read expands the offer", async () => {
+      const select = (await selection())!;
+      expect(select([])).toEqual(new Set([frontier]));
+      expect(select([result(frontier, packet)])).toEqual(new Set(sourceTools));
+      expect(select([result("knowledge_discovery_complete", undefined)])).toEqual(
+        new Set(sourceTools),
+      );
+      expect(select([result("knowledge_fetch", packet)])).toBeUndefined();
+    });
+
+    test("uses the tool builder's reconciliation signal for this turn only", async () => {
+      const parallel = (await selection({}, "http", granted, true))!;
+      expect(parallel([result(frontier, packet)])).toEqual(
+        new Set(sourceTools.filter((name) => name !== "open_loop_create")),
+      );
+      const exclusive = (await selection())!;
+      expect(exclusive([result(frontier, packet)])).toEqual(new Set(sourceTools));
+      expect(await selection({}, "scripted", granted, true)).toBeUndefined();
+    });
+
+    test("requires a fresh initial frontier and restores every operation for ambiguous input", async () => {
+      const select = (await selection())!;
+      for (const change of [
+        { batchId: "different" },
+        { done: true },
+        { items: [] },
+        { items: [item, { id: "wiki:a", node: {} }] },
+        { items: [{ ...item, id: "source:b" }] },
+        { items: [{ ...item, sourceRead: undefined }] },
+        { items: [{ ...item, sourceRead: { status: "unavailable" } }] },
+        { organization: { readyToComplete: false } },
+        { continuation: true },
+        { interrupted: true },
+        { heldUntil: 150 },
+      ])
+        expect(select([result(frontier, { ...packet, ...change })])).toBeUndefined();
+      expect(select([result(frontier, packet), result(frontier, packet)])).toBeUndefined();
+      expect(
+        select([
+          { name: frontier, result: { kind: "error", code: "revision_conflict", message: "" } },
+        ]),
+      ).toBeUndefined();
+      const joint = (await selection({ payload: { ...payload, organizationCohortId: "cohort" } }))!;
+      expect(joint([result(frontier, packet)])).toBeUndefined();
+      expect(
+        joint([
+          result(frontier, {
+            ...packet,
+            organization: { id: "different", inputFingerprint: "fp", readyToComplete: false },
+          }),
+        ]),
+      ).toBeUndefined();
+    });
+
+    test("includes joint completion from the first cohort offer and preserves root editing access", async () => {
+      const organization = {
+        id: "cohort",
+        inputFingerprint: "fp",
+        sourceIds: ["a"],
+        readyToComplete: false,
+      };
+      const joint = (await selection({
+        payload: { ...payload, organizationCohortId: organization.id },
+      }))!;
+      const expected = new Set([...sourceTools, "knowledge_organization_complete"]);
+      expect(joint([result(frontier, { ...packet, organization })])).toEqual(expected);
+      expect(
+        joint([
+          result(frontier, {
+            ...packet,
+            items: [],
+            organization: { ...organization, readyToComplete: true },
+          }),
+        ]),
+      ).toEqual(expected);
+      const root = (await selection({ payload: { ...payload, schedulingClass: "initial-root" } }))!;
+      const node = { id: "overview", kind: "root", revision: 1 };
+      const items = [{ id: node.id, inputFingerprint: "r1", node }];
+      expect(root([result(frontier, { ...packet, items })])).toEqual(new Set(sourceTools));
+      expect(root([result("knowledge_fetch", node)])).toEqual(
+        new Set([...sourceTools, "knowledge_edit"]),
+      );
+    });
+
+    test("leaves other backends, workflows and missing frontier authority alone", async () => {
+      expect(await selection({}, "scripted")).toBeUndefined();
+      expect(
+        await selection({ payload: { focus: "noticing", date: "2026-05-01" } }),
+      ).toBeUndefined();
+      expect(await selection({ payload: { focus: "knowledge-maintenance" } })).toBeUndefined();
+      expect(await selection({}, "http", ["knowledge_list"])).toBeUndefined();
+      expect(await selection({}, "http", [frontier, "knowledge_edit"])).toBeUndefined();
+      expect(await selection({ attempts: 2 })).toBeUndefined();
+      expect(
+        await selection({ payload: { ...payload, continuedFromRunId: "predecessor" } }),
+      ).toBeUndefined();
+      expect(
+        await selection({ payload: { ...payload, continuedByRunId: "successor" } }),
+      ).toBeUndefined();
+    });
+  });
 
   test.each([true, false])(
     "resolves an organization-only turn only when completion is ready (%s)",
@@ -164,6 +401,24 @@ describe("CognitionRunDriver", () => {
     );
     expect(outcome).toMatchObject({ ok: true, modelId: null, usage: null });
     expect(resolutions).toBe(0);
+  });
+
+  test("shutdown reaches preflight and stops the turn even if preflight would continue", async () => {
+    const controller = new AbortController();
+    let received: AbortSignal | undefined;
+    const driver = makeDriver({
+      preflight: async (_run, signal) => {
+        received = signal;
+        controller.abort(new Error("shutting down"));
+        return "continue";
+      },
+      resolveBackend: () => {
+        throw new Error("must not resolve");
+      },
+    });
+    const outcome = await driver.execute(claimed(), { signal: controller.signal });
+    expect(received).toBe(controller.signal);
+    expect(outcome).toMatchObject({ ok: false, modelId: null, errorMessage: "shutting down" });
   });
 
   test("defers incomplete deterministic inputs without a model attempt", async () => {
@@ -420,6 +675,19 @@ describe("CognitionRunDriver", () => {
         async *runTurn(input, signal) {
           yield happyScript("", { inputTokens: 10, outputTokens: 2 })(input)[0]!;
           yield {
+            type: "agent.usage.update",
+            payload: {
+              sessionId: input.sessionId,
+              messageId: input.messageId,
+              usage: {
+                inputTokens: 7,
+                cacheReadTokens: 2,
+                cacheCreationTokens: 1,
+                outputTokens: 2,
+              },
+            },
+          };
+          yield {
             type: "agent.tool.start",
             payload: {
               sessionId: input.sessionId,
@@ -453,11 +721,79 @@ describe("CognitionRunDriver", () => {
       );
       expect(outcome.ok).toBe(true);
       expect(continued).toBe(!confirmed);
+      const usage = {
+        promptTokens: 10,
+        completionTokens: 2,
+        cacheReadTokens: confirmed ? 2 : 0,
+        cacheCreationTokens: confirmed ? 1 : 0,
+      };
+      expect(outcome.usage).toMatchObject(usage);
       expect(transcripts.load(transcripts.list()[0]!.fileName)).toMatchObject({
         outcome: "completed",
+        usage,
       });
     },
   );
+
+  test("records an already committed HTTP sibling before stopping on a handoff", async () => {
+    let continued = false;
+    const backend: ChatBackend = {
+      name: "http",
+      model: "scripted-model",
+      async *runTurn(input, signal) {
+        const base = { sessionId: input.sessionId, messageId: input.messageId };
+        yield happyScript("", { inputTokens: 42, outputTokens: 5 })(input)[0]!;
+        for (const id of ["handoff", "reviews"])
+          yield {
+            type: "agent.tool.start",
+            payload: {
+              ...base,
+              toolCallId: id,
+              tool: id === "handoff" ? "open_loop_update" : "knowledge_discovery_complete",
+              args: {},
+            },
+          };
+        yield {
+          type: "agent.tool.result",
+          payload: {
+            ...base,
+            toolCallId: "handoff",
+            durationMs: 1,
+            result: { kind: "error", code: "maintenance_handoff", message: "Requeued" },
+          },
+        };
+        yield {
+          type: "agent.tool.result",
+          payload: {
+            ...base,
+            toolCallId: "reviews",
+            durationMs: 1,
+            result: {
+              kind: "structured",
+              resultType: "knowledge_discovery_complete",
+              data: { reviewed: 2 },
+            },
+          },
+        };
+        if (signal?.aborted) return;
+        continued = true;
+        yield happyScript("Unexpected continuation", { inputTokens: 60, outputTokens: 12 })(
+          input,
+        )[2]!;
+      },
+    };
+    const driver = makeDriver({ resolveBackend: () => backend, isRunHandedOff: () => true });
+    const outcome = await driver.execute(
+      claimed({ kind: "synthesis", payload: { focus: "knowledge-maintenance", batchId: "batch" } }),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(continued).toBe(false);
+    const events = transcripts.load(transcripts.list()[0]!.fileName)!.events;
+    expect(events.filter((e) => e.type === "agent.tool.result")).toMatchObject([
+      { payload: { toolCallId: "handoff", result: { code: "maintenance_handoff" } } },
+      { payload: { toolCallId: "reviews", result: { kind: "structured", data: { reviewed: 2 } } } },
+    ]);
+  });
 
   test("a canceled turn is not a completed run", async () => {
     const driver = makeDriver({
@@ -876,6 +1212,7 @@ describe("CognitionRunDriver", () => {
                 { documentId: "doc_whole" },
                 { documentId: "doc_paged" },
                 { documentId: "doc_missing" },
+                { documentId: "doc_different" },
               ],
             },
           },
@@ -901,6 +1238,11 @@ describe("CognitionRunDriver", () => {
                   document: { id: "doc_paged", contentRange: { truncated: true } },
                 },
                 { kind: "error", code: "not_found", message: "missing" },
+                {
+                  kind: "document",
+                  ref: ref("another"),
+                  document: { id: "another", content: "Misaligned batch" },
+                },
               ],
             },
           },
@@ -908,8 +1250,99 @@ describe("CognitionRunDriver", () => {
         yield happyScript("done")(input).at(-1)!;
       },
     };
-    const outcome = await makeDriver({ resolveBackend: () => backend }).execute(claimed());
+    const receipts: (ReadonlySet<string> | undefined)[] = [];
+    const outcome = await makeDriver({
+      resolveBackend: () => backend,
+      validateRun: (_run, context) => {
+        receipts.push(context.deliveredPages);
+        return null;
+      },
+    }).execute(claimed());
+    expect(receipts).toEqual([undefined]);
     expect(outcome.openedDocIds).toEqual(["doc_whole"]);
+  });
+
+  test("a full transcript of a cut fetch grants no bootstrap skip, including on retries", async () => {
+    const doc = (documentId: string, paged = false) => ({
+      kind: "document" as const,
+      ref: { documentId, sourceType: "notes", sourceId: "notes" },
+      document: {
+        id: documentId,
+        content: paged ? "First page" : "Whole document",
+        ...(paged ? { contentRange: { truncated: true } } : {}),
+      },
+    });
+    let deliverFirst = true;
+    const receipts: string[][] = [];
+    const backend: ChatBackend = {
+      name: "scripted",
+      model: "scripted-model",
+      async *runTurn(input) {
+        const ids = { sessionId: input.sessionId, messageId: input.messageId };
+        yield happyScript("")(input)[0]!;
+        for (const call of ["first", "cut"]) {
+          const base = { ...ids, toolCallId: call };
+          const args = {
+            documents:
+              call === "first"
+                ? [{ documentId: "paged" }, { documentId: "intact" }]
+                : [{ documentId: "paged" }],
+          };
+          yield { type: "agent.tool.start", payload: { ...base, tool: "fetch_many", args } };
+          const staged: Array<() => void> = [];
+          const result = await input.tools[0]!.invoke(args, {
+            ...ids,
+            deliverDocumentRead(id, commit, index) {
+              if (id === args.documents[index!]!.documentId) staged.push(commit);
+            },
+          });
+          yield { type: "agent.tool.result", payload: { ...base, result, durationMs: 0 } };
+          // Receipt confirmation follows publication on the next model response.
+          if (deliverFirst && call === "first") for (const commit of staged) commit();
+        }
+        yield happyScript("done")(input).at(-1)!;
+      },
+    };
+    const driver = makeDriver({
+      resolveBackend: () => backend,
+      validateRun: (_run, context) => {
+        receipts.push([...context.deliveredPages!]);
+        return null;
+      },
+      buildTools: () => [
+        {
+          name: "fetch_many",
+          description: "fetch",
+          schema: z.unknown(),
+          invoke(args) {
+            return Promise.resolve<ToolResult>({
+              kind: "document.batch",
+              items:
+                (args as { documents: unknown[] }).documents.length === 2
+                  ? [doc("paged", true), doc("intact")]
+                  : [doc("paged")],
+            });
+          },
+        },
+      ],
+    });
+    const first = await driver.execute(claimed({ kind: "bootstrap" }));
+    expect(first).toMatchObject({ ok: true, openedDocIds: ["intact"] });
+    const transcript = transcripts.load(transcripts.list()[0]!.fileName);
+    expect(transcript.events).toContainEqual(
+      expect.objectContaining({
+        type: "agent.tool.result",
+        payload: expect.objectContaining({
+          toolCallId: "cut",
+          result: { kind: "document.batch", items: [doc("paged")] },
+        }),
+      }),
+    );
+    deliverFirst = false;
+    const retry = await driver.execute(claimed({ kind: "bootstrap", attempts: 2 }));
+    expect(retry).toMatchObject({ ok: true, openedDocIds: [] });
+    // The first page was delivered. It is not a whole document for bootstrap.
+    expect(receipts).toEqual([["paged", "intact"], []]);
   });
 
   test("derives the handoff threshold from a reported limit, else the fallback", () => {
@@ -1039,6 +1472,94 @@ describe("CognitionRunDriver", () => {
       },
     });
   });
+
+  test.each([
+    "clean",
+    "no work",
+    "pending",
+    "failed",
+    "batch failure",
+    "reference failure",
+    "deferred reference",
+    "aborted",
+    "other run",
+  ] as const)(
+    "considers a durable early handoff only on a clean maintenance turn (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const driver = makeDriver({
+        resolveBackend: () =>
+          scriptedBackend((input) => {
+            const events = happyScript("Short segment")(input);
+            if (mode === "no work") return events;
+            const ids = {
+              sessionId: input.sessionId,
+              messageId: input.messageId,
+              toolCallId: "piece",
+            };
+            const error = {
+              kind: "error" as const,
+              code: "refused",
+              message: "No matching revision",
+            };
+            const refs = ["source:first", "source:second"];
+            const batch = mode === "reference failure" || mode === "deferred reference";
+            let result: ToolResult;
+            if (mode === "failed") result = error;
+            else if (mode === "batch failure") result = { kind: "document.batch", items: [error] };
+            else {
+              const read = (ref: string) => {
+                if (mode === "reference failure" && ref === refs[1])
+                  throw new KnowledgeStorageError("reference_invalid", error.message);
+                // Two complete views fit separately, but not together.
+                const text =
+                  mode === "deferred reference"
+                    ? "a".repeat(KNOWLEDGE_REFERENCE_BATCH_BYTES / 2)
+                    : "First record.";
+                return { ref, text, revision: "v1", verified: true, stale: false };
+              };
+              result = {
+                kind: "structured",
+                resultType: "knowledge_reference",
+                data: batch ? readKnowledgeReferenceBatch(refs, read) : read(refs[0]!),
+              };
+            }
+            events.splice(1, 0, {
+              type: "agent.tool.start",
+              payload: {
+                ...ids,
+                ...(mode === "batch failure"
+                  ? { tool: "fetch_many", args: { documents: [{ documentId: "first" }] } }
+                  : { tool: "knowledge_reference", args: { ref: batch ? refs : refs[0] } }),
+              },
+            });
+            if (mode !== "pending")
+              events.splice(2, 0, {
+                type: "agent.tool.result",
+                payload: { ...ids, durationMs: 0, result },
+              });
+            return events;
+          }),
+        validateRun: () => {
+          if (mode === "aborted") controller.abort();
+          return { kind: "unfinished-maintenance", message: "Input versions remain" };
+        },
+      });
+      const run =
+        mode === "other run"
+          ? claimed()
+          : claimed({
+              kind: "synthesis",
+              payload: { focus: "knowledge-maintenance", batchId: "batch" },
+            });
+      const outcome = await driver.execute(run, { signal: controller.signal });
+      expect(outcome.ok).toBe(false);
+      expect(outcome.errorMessage).toBe("Input versions remain");
+      expect(outcome.unfinishedMaintenance).toBe(
+        mode === "clean" || mode === "deferred reference" ? true : undefined,
+      );
+    },
+  );
 
   test("fails closed when post-turn validation reports incomplete durable work", async () => {
     const driver = makeDriver({

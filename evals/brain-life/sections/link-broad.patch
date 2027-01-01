@@ -1,0 +1,63 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-root.ts b/packages/gateway/src/brain/knowledge/orientation-root.ts
+index 432bab5da..b39a184e1 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-root.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-root.ts
+@@ -42 +42,6 @@ function overviewPlan(
+-  const eligible: { claim: KnowledgeClaim; via: string[]; score: number }[] = [];
++  const eligible: {
++    claim: KnowledgeClaim;
++    via: string[];
++    score: number;
++    single?: KnowledgeDependency;
++  }[] = [];
+@@ -79 +84 @@ function overviewPlan(
+-    eligible.push({ claim, via, score });
++    eligible.push({ claim, via, score, single: support.length === 1 ? support[0] : undefined });
+@@ -81,0 +87,5 @@ function overviewPlan(
++  // Resolve ties before sampling. A page omitted from the sample can
++  // still be just as good a match as the first suggestion.
++  const firstMatch = eligible[0];
++  const match =
++    firstMatch?.score && firstMatch.score !== eligible[1]?.score ? firstMatch : undefined;
+@@ -88 +98 @@ function overviewPlan(
+-    return { inspect, ranked: eligible, sample: undefined };
++    return { inspect, ranked: eligible, sample: undefined, match };
+@@ -104 +114 @@ function overviewPlan(
+-  return { inspect: sample.map((row) => row.claim), ranked: sample, sample };
++  return { inspect: sample.map((row) => row.claim), ranked: sample, sample, match };
+@@ -144 +154,7 @@ export function ownerLifeOverview(
+-  const { inspect, ranked, sample } = overviewPlan(claims, dependencies, now, check, question);
++  const { inspect, ranked, sample, match } = overviewPlan(
++    claims,
++    dependencies,
++    now,
++    check,
++    question,
++  );
+@@ -247,0 +264 @@ export function ownerLifeOverview(
++  let related: readonly (typeof pages)[number][] = pages;
+@@ -258 +275,23 @@ export function ownerLifeOverview(
+-    if (mapped.length <= Math.min(maxChars, full.length + savings)) full = mapped;
++    if (mapped.length <= Math.min(maxChars, full.length + savings)) {
++      related = relatedPages;
++      full = mapped;
++    }
++  }
++  // Spend only spare room. A single visible, verified observation with
++  // a single premise can take the reader straight to that claim. A page
++  // lead remains useful on its own if we have to omit the selector.
++  if (match?.single && visible(match.claim) && related.length) {
++    const ref = parseClaimReference(match.single.ref);
++    if (
++      ref.kind === "wiki" &&
++      ref.selector?.kind === "claim" &&
++      related[0]!.ref === "wiki:" + ref.id
++    ) {
++      const first = {
++        ...related[0],
++        targetClaimId: ref.selector.id,
++        observedVersion: match.single.inputVersion,
++      };
++      const exact = render({ ...content, relatedPages: [first, ...related.slice(1)] });
++      if (exact.length <= maxChars) full = exact;
++    }

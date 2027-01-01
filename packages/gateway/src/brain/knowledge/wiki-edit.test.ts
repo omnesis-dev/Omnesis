@@ -482,3 +482,15 @@ describe("a sequence of edits", () => {
     expect(error.message).toContain("edits[1]");
   });
 });
+
+it("replaces exactly one tagged claim and rejects a missing id, renaming, sibling injection or a no-op", () => {
+  const old = '<claim id="a" refs="source:s">Text</claim>';
+  const child = '<claim id="b" refs="source:s">Text</claim>';
+  const body = '<claim id="outer" refs="source:s">Group: ' + old + child + "</claim>";
+  const replacement = old.replace("Text", "Revised");
+  const edit = { op: "replace_claim" as const, claimId: "a", markdown: replacement };
+  expect(apply(body, edit).markdown).toBe(body.replace(old, replacement));
+  expect(refusal(body, { ...edit, claimId: "unknown" }).code).toBe("edit_target_not_found");
+  for (const markdown of [child, replacement + child, old])
+    expect(refusal(body, { ...edit, markdown }).code).toBe("edit_invalid");
+});

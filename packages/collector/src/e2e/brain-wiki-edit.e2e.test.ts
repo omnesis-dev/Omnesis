@@ -156,14 +156,24 @@ const maintain = knowledgePuppet({
               placementAssessment,
               node: {
                 id: pageId,
-                expectedRevision: 1,
+                // Bind the edit to the complete editing read obtained in refusalArm.
                 edits: [
                   {
                     op: "replace_section",
                     heading: "Tools",
                     markdown: TOOLS_SECTION(supportId, ENRICHED_TOOLS),
                   },
-                  { op: "replace_text", old: OLD_LABEL, new: NEW_LABEL },
+                  {
+                    op: "replace_claim",
+                    claimId: "labels",
+                    markdown: [
+                      `<claim id="labels" refs="source:${sourceId}">`,
+                      "## Labels",
+                      "",
+                      NEW_LABEL,
+                      "</claim>",
+                    ].join("\n"),
+                  },
                 ],
               },
             }),
@@ -209,7 +219,18 @@ function refusalArm(item: PuppetKnowledgeItem, steps: readonly ToolStep[]) {
     name: "knowledge_edit",
     args: { ...base, node: { id: pageId, expectedRevision: 1, edits, ...extra } },
   });
-  if (refused.length === 0) return edit([{ op: "replace_text", old: OLD_LABEL, new: NEW_LABEL }]);
+  // The HTTP offer grows after a page read. A normal read exposes the edit
+  // tool but confers no editing receipt. Reach the real writer refusal.
+  if (refused.length === 0) {
+    if (
+      !steps.some(
+        (step) =>
+          step.name === "knowledge_fetch" && step.args?.id === pageId && !step.args?.editing,
+      )
+    )
+      return { kind: "tool" as const, name: "knowledge_fetch", args: { id: pageId } };
+    return edit([{ op: "replace_text", old: OLD_LABEL, new: NEW_LABEL }]);
+  }
   const since = steps.slice(steps.findLastIndex((step) => step.name === "knowledge_next_frontier"));
   if (!since.some((step) => step.name === "knowledge_list"))
     return { kind: "tool" as const, name: "knowledge_list", args: { kind: "wiki" } };
@@ -360,6 +381,41 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
 
   // Every refusal arm is a structured tool error, in order, then one edit lands.
   const tools = await bench.obs.executedTools(editRun!);
+  const reads = tools
+    .filter((step) => step.tool === "knowledge_fetch")
+    .map((step) => structuredData(step.result))
+    .filter((data) => data?.id === pageId && data.revision === 1);
+  expect(reads.length).toBeGreaterThanOrEqual(2);
+  for (const read of reads) {
+    expect(read).toHaveProperty("markdown", expect.stringContaining(OLD_LABEL));
+    expect(read).not.toHaveProperty("plainText");
+  }
+  const offered = tools
+    .filter((step) => step.tool === "knowledge_next_frontier")
+    .flatMap((step) => {
+      const items = structuredData(step.result)?.items;
+      if (!Array.isArray(items)) return [];
+      return items.flatMap((item) => {
+        const parsed = z
+          .object({
+            id: z.literal(pageId),
+            node: z.looseObject({ revision: z.literal(1), markdown: z.string() }),
+          })
+          .safeParse(item);
+        return parsed.success ? [parsed.data.node] : [];
+      });
+    });
+  expect(offered.length).toBeGreaterThan(0);
+  for (const node of offered) {
+    expect(node.markdown).toContain(OLD_LABEL);
+    expect(node).not.toHaveProperty("plainText");
+  }
+  const directory = tools.findLast((step) => step.tool === "knowledge_list");
+  expect(directory?.result).toMatchObject({
+    kind: "structured",
+    data: expect.arrayContaining([expect.objectContaining({ id: pageId, revision: 1 })]),
+  });
+  expect(JSON.stringify(directory?.result)).not.toContain(OLD_LABEL);
   const edits = tools.filter((step) => step.tool === "knowledge_edit");
   expect(edits.map((step) => (step.result?.kind === "error" ? step.result.code : "saved"))).toEqual(
     ["revision_conflict", "edit_target_not_found", "claim_invalid", "revision_conflict", "saved"],
@@ -409,7 +465,7 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
   // One content-free adoption line per write and refusal.
   const log = readFileSync(bench.harness.getGatewayLogPath(), "utf8");
   expect(log).toContain(
-    `Wiki write via knowledge_edit[replace_section,replace_text] on ${pageId}: r1→r2, ${original.length}→${edited(sourceId, supportId).length} chars`,
+    `Wiki write via knowledge_edit[replace_section,replace_claim] on ${pageId}: r1→r2, ${original.length}→${edited(sourceId, supportId).length} chars`,
   );
   expect(log).toContain(`Wiki edit refused on ${pageId} (edit_target_not_found): replace_section`);
   expect(log).toContain(`Wiki edit refused on ${pageId} (claim_invalid): delete_section`);

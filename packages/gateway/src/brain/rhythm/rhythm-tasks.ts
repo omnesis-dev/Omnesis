@@ -24,6 +24,7 @@ import { QueueTracker, StatelessTracker } from "../../background-jobs/trackers.j
 import { periodicJob } from "../../background-jobs/scheduler-job.js";
 import { runWithPriority } from "../../priority.js";
 import { systemClock, type Clock } from "../storage/types.js";
+import { COGNITION_RUN_STALE_MS } from "../storage/run-queue.js";
 import { runMergeAdjudicationEnqueuePass } from "../merge-adjudication.js";
 import { runTaskLapsePass, type TaskLapseWriteOps } from "../tasks/lapse-sweep.js";
 import { runDailyEnqueuePass, type DailyEnqueuerWriteOps } from "./daily-enqueuer.js";
@@ -52,6 +53,7 @@ import {
   type ReverificationSweepWriteOps,
 } from "./reverification-sweep.js";
 import { runSweepEnqueuePass } from "./sweep-enqueuer.js";
+import type { CognitionBudgetSettings } from "../cognition/budget.js";
 import type { CollisionSweepReads } from "./collision-sweep-reads.js";
 import type { PruneObservationsResult } from "../storage/observations.js";
 import type { TaskChecks } from "../tasks/task-checks.js";
@@ -117,6 +119,7 @@ export interface CognitionRhythmOpts {
   getSynthesisEnabled?: () => boolean;
   getSynthesisCadenceHours?: () => number;
   getSynthesisMaxPerDay?: () => number;
+  getSynthesisBudget?: () => CognitionBudgetSettings;
   getCollisionEnabled?: () => boolean;
   getCollisionCadenceHours?: () => number;
   getCollisionMaxPerSweep?: () => number;
@@ -284,6 +287,7 @@ export function createCognitionRhythmTasks(
     },
   };
 
+  let inspectOldClaimsAt = startedAt;
   const decayTask: PeriodicTask<unknown, IdleResult> = {
     name: "cognition.decaySweep",
     runner: "main",
@@ -298,8 +302,12 @@ export function createCognitionRhythmTasks(
       if (!opts.isEnabled() || opts.tasksEnabled?.() === false)
         return { kind: "done", value: { idle: true } };
       try {
+        const now = clock();
+        const inspectPriorClaims = now >= inspectOldClaimsAt;
         const result = await runWithPriority("background", () =>
           runDecaySweepPass({
+            startedAt,
+            inspectPriorClaims,
             db: opts.db,
             writeGate: opts.writeGate,
             clock,
@@ -308,6 +316,10 @@ export function createCognitionRhythmTasks(
             ...(opts.idGen ? { idGen: opts.idGen } : {}),
           }),
         );
+        if (inspectPriorClaims) {
+          const aged = startedAt + COGNITION_RUN_STALE_MS;
+          inspectOldClaimsAt = now < aged ? aged : Infinity;
+        }
         return { kind: "done", value: { idle: !result.swept } };
       } catch (err) {
         log.warn(`decay sweep failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -404,6 +416,7 @@ export function createCognitionRhythmTasks(
             clock,
             getCadenceHours: opts.getSynthesisCadenceHours ?? (() => 24),
             getMaxPerDay: opts.getSynthesisMaxPerDay ?? (() => 1),
+            ...(opts.getSynthesisBudget ? { budget: opts.getSynthesisBudget() } : {}),
             log,
             ...(opts.idGen ? { idGen: opts.idGen } : {}),
           }),
@@ -438,6 +451,7 @@ export function createCognitionRhythmTasks(
         const result = await runWithPriority("background", () =>
           runCollisionSweepPass({
             db: opts.db,
+            startedAt,
             ...(opts.collisionReads ? { reads: opts.collisionReads } : {}),
             writeGate: opts.writeGate,
             clock,
@@ -447,6 +461,7 @@ export function createCognitionRhythmTasks(
             getTimeHorizonDays: opts.getCollisionTimeHorizonDays ?? (() => 60),
             getLoopCollisionsEnabled: () => opts.getCollisionEnabled?.() ?? false,
             tasksEnabled: opts.tasksEnabled ?? (() => true),
+            ...(opts.getExcludedSources ? { getExcludedSources: opts.getExcludedSources } : {}),
             getAnnotationContradictionsEnabled: () =>
               opts.getAnnotationContradictionsEnabled?.() ?? false,
             getAnnotationContradictionsMaxPerSweep:

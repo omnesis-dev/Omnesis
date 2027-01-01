@@ -10,6 +10,7 @@ import {
   openSecretFileValueAsync,
   sealSecretFileValueAsync,
 } from "@omnesis/core";
+import { archivedBriefSchema, serializedConversation } from "../agent/daily-brief-history.js";
 import { parseConversationRecord, type ConversationRecord } from "../agent/conversation-store.js";
 import { streamRestoredEntry, type SealedRestoreEntry } from "./entry-stream.js";
 
@@ -23,7 +24,17 @@ const schema = z.object({
   title: z.string().max(4096),
   pinned: z.boolean().optional(),
   origin: z.unknown().optional(),
-  messages: z.array(chatMessageSchema).max(100_000),
+  // Only the local store can serialize an older brief's private identity.
+  // Validation still removes all other non-wire fields from the transcript.
+  messages: z
+    .array(
+      chatMessageSchema.and(
+        z.object({
+          archivedBrief: archivedBriefSchema.optional(),
+        }),
+      ),
+    )
+    .max(100_000),
 });
 
 export interface RestoredConversationOptions {
@@ -81,7 +92,7 @@ export async function restoreConversationHistory(
       "This conversation's origin needs a matching Omnesis version before it can be restored.",
     );
   options.signal.throwIfAborted();
-  const sealed = await sealSecretFileValueAsync(JSON.stringify(checked, null, 2), {
+  const sealed = await sealSecretFileValueAsync(serializedConversation(checked), {
     rootKey: options.targetRootKey,
     scope,
   });

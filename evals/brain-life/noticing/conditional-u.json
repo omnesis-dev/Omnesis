@@ -1,0 +1,626 @@
+[
+  {
+    "id": "u01",
+    "language": "fr",
+    "activities": [
+      [
+        {
+          "title": "La voix du crapaud",
+          "body": "Je tiens trois phrases avec cette grosse voix, après je me mets à rire. On a donc donné la tirade sur les roseaux à la libellule."
+        },
+        {
+          "title": "En sortant de la répétition",
+          "body": "La maîtresse trouve que le début est un peu long pour des petits. J’ai raccourci la scène où les canards discutent de la couleur des nénuphars."
+        },
+        {
+          "title": "Lettres découpées",
+          "body": "J’ai posé nos trois indices sur la vitre, lettre par lettre, avec des boulettes de pâte. Ça se lit à l’endroit quand on est dans la salle."
+        },
+        {
+          "title": "Petit théâtre du mercredi",
+          "body": "Pour la fin du spectacle, les enfants pourront faire coasser les marionnettes chacun leur tour. On a même une grenouille pour gaucher."
+        }
+      ],
+      [
+        {
+          "title": "Une tasse et demie",
+          "body": "J’ai trié les tessons à rayures pour le plateau du goûter. Le bout avec la petite ancre va pile au centre de la rosace."
+        },
+        {
+          "title": "Essai de joint",
+          "body": "Entre les carreaux bleu pâle, le gris ressort beaucoup trop. Sur mon échantillon ivoire on voit enfin les pétales."
+        },
+        {
+          "title": "Le fond du plateau",
+          "body": "J’ai décalqué le motif sur du papier de soie pour pouvoir le retourner. Le coup de la mine de crayon au dos marche encore mieux que dans mon souvenir."
+        },
+        {
+          "title": "Vaisselle ébréchée",
+          "body": "Au cours de mosaïque, tout le monde a vidé son placard. Je suis rentrée avec de quoi faire une mer entière en petits bouts de faïence."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Le groupe des petits",
+      "body": "Changement pour la séance de demain. Les enfants suivront la devinette depuis la cour, de l’autre côté de la baie, assis sur les tapis de gym."
+    },
+    "quiet": {
+      "title": "Le groupe des petits",
+      "body": "Changement pour la séance de demain. Les enfants suivront la devinette depuis le fond de la salle, près des banquettes, assis sur les tapis de gym."
+    },
+    "earlier": 2,
+    "insight": "Reposition the cardboard letters so all three clues read correctly from the courtyard, checking both letter shapes and order from outside. They currently face into the room. Children sitting at the back indoors would still see the intended side."
+  },
+  {
+    "id": "u02",
+    "language": "nl",
+    "activities": [
+      [
+        {
+          "title": "De twee blikjes",
+          "body": "Het gladde blik zit al in mijn tekentas voor de volgende les. Er zitten gewone kleurpotloden in. Mijn aquarelpotloden bewaar ik thuis in dat gedeukte blik met de twee zwaluwen."
+        },
+        {
+          "title": "Scheve dakgoot",
+          "body": "Op de tekening van de werkplaats helt de goot zo ver over dat de duif er bijna af glijdt. Toch maar laten staan, daar zit juist de vaart in."
+        },
+        {
+          "title": "Van de tekengroep",
+          "body": "Voor de les in de kas liggen er voor iedereen kwasten, papier en een plankje klaar. Je neemt je eigen potloden mee, ook als je er maar drie hebt."
+        },
+        {
+          "title": "Eerste schetsboek vol",
+          "body": "De laatste bladzijde heb ik bewaard voor alle koffiekopjes die ik dit seizoen getekend heb. Van bovenaf lijken het net fietsbelletjes."
+        }
+      ],
+      [
+        {
+          "title": "Ritsje",
+          "body": "Het hoesje voor mijn mondharmonica is af. De rits loopt zowaar in één keer door en de voering is van een oude geruite zakdoek."
+        },
+        {
+          "title": "Proeflap in de vensterbank",
+          "body": "Het blauwe garen op het paarse vilt zie je bij daglicht nauwelijks. Ik ga met okergeel langs de rand, met van die grote steken."
+        },
+        {
+          "title": "Spelden kwijt",
+          "body": "Eindelijk een speldenkussen gemaakt van de mouw van mijn oude trui. Mijn kleinzoon vindt dat het ding nog twee oren moet krijgen."
+        },
+        {
+          "title": "Naailes in het buurthuis",
+          "body": "We oefenen bochten door een slakkenhuis op een lapje te stikken. Dat van mij lijkt op een rol drop waar iemand op heeft gezeten."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Anders tekenen in de kas",
+      "body": "We beginnen morgen met de nerven van een groot blad. Daarna trekken we met een natte kwast de kleur uit onze potloodstrepen over de rest van het blad."
+    },
+    "quiet": {
+      "title": "Anders tekenen in de kas",
+      "body": "We beginnen morgen met de nerven van een groot blad. Daarna bouwen we met steeds fijnere laagjes kruisarcering de kleur van de rest van het blad op."
+    },
+    "earlier": 0,
+    "insight": "Put the dented tin with the swallows in the sketch bag before leaving. Only those watercolor pencils will release color into a wet brush. The ordinary pencils already packed in the smooth tin work for dry crosshatching."
+  },
+  {
+    "id": "u03",
+    "language": "en",
+    "activities": [
+      [
+        {
+          "title": "Listening table run-through",
+          "body": "The headphones have little cloth covers now. A couple of us tried sitting back to back and you really can listen to different tales without getting the plots tangled."
+        },
+        {
+          "title": "Foley cupboard",
+          "body": "We've got a different household noise on the end of each recording. The whole writing group swore the biscuit tin was a thunderstorm."
+        },
+        {
+          "title": "Five for the fair",
+          "body": "Each of us wrote one tiny seaside story and we got the same reader for all five. I love what she does with the gull who thinks he's a ferry."
+        },
+        {
+          "title": "Takes worth keeping",
+          "body": "I kept the reader's little 'a story by' and the author's name at the start of the sandcastle track. The other four go straight into the story."
+        }
+      ],
+      [
+        {
+          "title": "Pockets full of grit",
+          "body": "Got a lovely bit of frosted amber glass on the last sweep of the beach. It's just the size of a thumbnail and looks like a marmalade sweet."
+        },
+        {
+          "title": "Sorting tray",
+          "body": "The little drawers I got for my beach finds won't take the long pieces of driftwood. Those look rather grand standing in the old milk jug anyway."
+        },
+        {
+          "title": "Notes for the display",
+          "body": "I copied out the tides for each of our collecting walks in pencil. I'm leaving space for a rubbing of the most interesting shell from each outing."
+        },
+        {
+          "title": "A second pair of eyes",
+          "body": "My nephew can spot a striped pebble at twenty paces. We spent most of the walk comparing our best ones on the lid of the flask."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Twist for tomorrow's listening table",
+      "body": "The group wants to turn the five tales into a guessing game. After each one, visitors get to pick which of us wrote it from a row of little portraits."
+    },
+    "quiet": {
+      "title": "Twist for tomorrow's listening table",
+      "body": "The group wants to turn the five tales into a guessing game. After each one, visitors get to pick what made the final noise from a row of little drawings."
+    },
+    "earlier": 3,
+    "insight": "Make a playback copy of the sandcastle story that starts after the spoken author credit, or it gives away one answer before the story begins. The credit reveals nothing about the household object behind the closing sound."
+  },
+  {
+    "id": "u04",
+    "language": "es",
+    "activities": [
+      [
+        {
+          "title": "Pista del caracol",
+          "body": "En el juego de orientación, la pista que lleva al estanque ahora dice que hay que buscar una casa que anda. A mi sobrina le ha hecho mucha gracia."
+        },
+        {
+          "title": "Dos caminos",
+          "body": "Qué curioso lo del dibujo del parque. Al quitarle el color en el ordenador, la línea coral y la verde de los dos recorridos se ven del mismo gris. Hasta los puntitos coinciden."
+        },
+        {
+          "title": "Salida de reconocimiento",
+          "body": "Tardé un cuarto de hora en llegar al quiosco con el grupo de mayores. A la vuelta nos paramos a dibujar dónde queda el banco con forma de ola."
+        },
+        {
+          "title": "Mesa de bienvenida",
+          "body": "En la próxima jornada me toca explicar el juego a las parejas que llegan. Me he hecho una chuleta con las tres preguntas que siempre me dejan en blanco."
+        }
+      ],
+      [
+        {
+          "title": "Forro del cuaderno",
+          "body": "Rescaté un retal de tela de paraguas para las tapas del recetario. Las gotitas del dibujo han quedado del revés, como si lloviera hacia arriba."
+        },
+        {
+          "title": "Bizcocho de pera",
+          "body": "Al fin he pasado a limpio la receta que tenía escrita en tres papelitos. También he copiado el dibujo del molde con un mordisco en una esquina."
+        },
+        {
+          "title": "Para separar los capítulos",
+          "body": "Voy a coser una cinta de distinto color al principio de cada sección del recetario. Para las sopas he elegido la que parece un fideo."
+        },
+        {
+          "title": "Tarde de encuadernación",
+          "body": "Con los pliegos que sobraron del cursillo me sale un libro de cocina bastante hermoso. Lo quiero de los que se quedan abiertos sobre la mesa."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Reparto del plano",
+      "body": "Mañana prescindimos del proyector para la explicación del juego. En cuanto llegue el original, en conserjería van a sacar una fotocopia en blanco y negro para cada pareja."
+    },
+    "quiet": {
+      "title": "Reparto del plano",
+      "body": "Mañana prescindimos del proyector para la explicación del juego. En cuanto llegue el original, en conserjería van a sacar una copia a todo color para cada pareja."
+    },
+    "earlier": 1,
+    "insight": "Before handing over the original, give one route a distinct stroke such as a solid line and update its key. The identical dotted paths collapse to the same gray on monochrome copies. Color copies preserve the existing distinction."
+  },
+  {
+    "id": "u05",
+    "language": "en",
+    "activities": [
+      [
+        {
+          "title": "The last square inch",
+          "body": "There's room for a skinny bench under the window of my model chip shop. I put a lump of putty there to see if you'd still see the vinegar bottles from the front."
+        },
+        {
+          "title": "Show form",
+          "body": "I put my chip shop down as a solo build. The miniature club counts it as a joint entry if somebody else makes even one item in the scene. Donating materials doesn't count."
+        },
+        {
+          "title": "Tiny tiles",
+          "body": "I've drawn the grout lines on the kitchen wall with a very hard pencil. From a foot away the splashback looks just like the one I had in my first flat."
+        },
+        {
+          "title": "How small is a small chip?",
+          "body": "I spent a happy hour snipping the teeth off a yellow comb. One comb makes enough chips in this scale to feed a whole queue of dolls."
+        }
+      ],
+      [
+        {
+          "title": "Second verse at last",
+          "body": "We finally got through the round without the back row coming in early. Turns out the trick is to watch the tip of the conductor's elbow."
+        },
+        {
+          "title": "On biscuit duty",
+          "body": "The singers at the afternoon session got through all the ginger stars before we'd even put the kettle on. I'll take the big tin next time."
+        },
+        {
+          "title": "Draft running order",
+          "body": "I like the idea of opening with just the low voices behind the curtain. It sounded like a very tuneful ship coming into harbour when we tried it."
+        },
+        {
+          "title": "Song circle again",
+          "body": "Back in the village hall after a term in the little room upstairs. I forgot how the last chord hangs about for a moment when we all stop."
+        }
+      ]
+    ],
+    "now": {
+      "title": "A seat for two",
+      "body": "My sister came round with a little bench she'd made from wooden stirrers. I've glued it under the chip shop window with a folded newspaper on one end."
+    },
+    "quiet": {
+      "title": "A seat for two",
+      "body": "My sister came round with some wooden stirrers she'd saved. I made a little bench and glued it under the chip shop window with a folded newspaper on one end."
+    },
+    "earlier": 1,
+    "insight": "Change the miniature show form from solo to joint and include the sister because she built the bench now in the scene. If she only supplied stirrers, the maker built every item and the solo entry still fits."
+  },
+  {
+    "id": "u06",
+    "language": "fr",
+    "activities": [
+      [
+        {
+          "title": "La relève au stand",
+          "body": "Je tiendrai la table des graines jusqu’au début de la démonstration de bouturage. Après, c’est le monsieur aux dahlias qui prend ma place."
+        },
+        {
+          "title": "Dans la boîte à biscuits",
+          "body": "J’ai fini de répartir mes pois mouchetés dans de petites pochettes pour le troc. Douze graines par personne et une petite loupe dessinée à côté de l’année."
+        },
+        {
+          "title": "Drôles de noms",
+          "body": "On s’est bien amusés à retrouver le nom des courges du jardin partagé. La plus grosse porte le nom d’une minuscule cuillère à dessert."
+        },
+        {
+          "title": "Convention du troc",
+          "body": "Au troc, la légende peinte sur les bacs indique les couleurs des enveloppes, bleu pour les variétés grimpantes, ocre pour les naines. On a choisi ces deux couleurs pour que les gens puissent se servir tout seuls."
+        }
+      ],
+      [
+        {
+          "title": "Bruit de pluie",
+          "body": "Ça y est, je sais faire rouler les billes tout doucement dans le bâton de pluie. Pour le moment mon public se résume au chat, qui a l’air fasciné."
+        },
+        {
+          "title": "Goûter en musique",
+          "body": "La classe aimerait commencer par un orage et finir par du grand soleil. Je cherche dans mes tiroirs de quoi imiter une goutte qui tombe dans une flaque."
+        },
+        {
+          "title": "Maracas maison",
+          "body": "Les graines de courge dans les petites boîtes en fer donnent un son plus grave que le riz. On a gardé les deux versions pour l’atelier des enfants."
+        },
+        {
+          "title": "Retour à l’école",
+          "body": "Pour ma première intervention comme bénévole, j’ai proposé de faire un orchestre avec le contenu d’un placard de cuisine. Les passoires ont déjà des amateurs."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Le sachet retrouvé",
+      "body": "Je viens de retrouver le sachet d’origine des pois mouchetés que j’ai mis sous enveloppes bleues pour le troc de demain. D’après la fiche, ce sont des pois nains de trente centimètres qui se passent de rames."
+    },
+    "quiet": {
+      "title": "Le sachet retrouvé",
+      "body": "Je viens de retrouver le sachet d’origine des pois mouchetés que j’ai mis sous enveloppes bleues pour le troc de demain. D’après la fiche, ce sont des pois à rames qui grimpent à un bon mètre cinquante."
+    },
+    "earlier": 3,
+    "insight": "Use ochre envelopes for the dwarf peas at the swap because visitors rely on envelope color to choose plants. Climbing peas belong in blue. The packed batch should reflect the painted key."
+  },
+  {
+    "id": "u07",
+    "language": "es",
+    "activities": [
+      [
+        {
+          "title": "Orilla de espigas",
+          "body": "La cenefa de espigas solo casa al cerrar la vuelta si el total es múltiplo de doce. Me toca hacerla en cuanto pase del naranja al azul."
+        },
+        {
+          "title": "Un rato en el tren",
+          "body": "Me he llevado el tejido y he avanzado siete vueltas entre dos estaciones. Una niña del asiento de enfrente ha estado contando conmigo en voz baja."
+        },
+        {
+          "title": "La madeja del fondo",
+          "body": "He encontrado más lana de ese naranja que parece piel de mandarina. Al desenrollarla se nota un poco el rizo de la bufanda que deshice."
+        },
+        {
+          "title": "Vuelta al punto",
+          "body": "Me he apuntado al grupo de los jueves con un proyecto pequeño. Un cuello cerrado, de los que se ponen por la cabeza y se quedan en su sitio."
+        }
+      ],
+      [
+        {
+          "title": "Turno en la ludoteca",
+          "body": "Los peques me han enseñado otra manera de jugar al dominó de animales. El pulpo puede ir donde quiera porque tiene brazos para todos."
+        },
+        {
+          "title": "Dobles y mitades",
+          "body": "Hice otra tanda de fichas con dibujos de fruta para el rincón de mates. Las medias peras encajan de maravilla, las sandías parecen sonrisas."
+        },
+        {
+          "title": "Inventario de juegos",
+          "body": "Al cuento de los piratas le faltaba el dado de madera. Estaba en la caja de las canicas, envuelto en una banderita de papel."
+        },
+        {
+          "title": "Cartel para las familias",
+          "body": "En la ludoteca estrenamos una tarde de juegos sin tablero. Voy a dibujar las reglas de las palmas en tiras de papel como si fueran viñetas."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Antes de cambiar de ovillo",
+      "body": "Acabo de terminar los aumentos del cuello. He contado dos veces y me salen 160 puntos en la aguja circular. Esta tarde dejo la lana naranja y empiezo con la azul."
+    },
+    "quiet": {
+      "title": "Antes de cambiar de ovillo",
+      "body": "Acabo de terminar los aumentos del cuello. He contado dos veces y me salen 168 puntos en la aguja circular. Esta tarde dejo la lana naranja y empiezo con la azul."
+    },
+    "earlier": 0,
+    "insight": "Adjust the count before starting the border, for example by decreasing four stitches to 156 for 13 full repeats. With 160 there would be four stitches left over at the join. The alternative 168 gives 14 complete repeats."
+  },
+  {
+    "id": "u08",
+    "language": "nl",
+    "activities": [
+      [
+        {
+          "title": "Bankjes op de binnenplaats",
+          "body": "Na het molenbezoek gaan we buiten zitten om elkaars schetsen te bekijken. Er staan twee lange banken met een heerlijk brede leuning voor de boeken."
+        },
+        {
+          "title": "De wieken als een kruis",
+          "body": "Op de omslag van het clubblad komt een houtskoolschets van de molen. Ik heb vast twee uitsneden gemaakt, een met veel lucht en een met vooral riet."
+        },
+        {
+          "title": "Een tip van de molenaar",
+          "body": "Elke middag branden de lampjes in de maquette alleen van kwart over vier tot vijf voor half vijf. Dan kun je door de raampjes alle kamertjes zien. Juist die kamers wil ik met de groep schetsen."
+        },
+        {
+          "title": "Uitje met de club",
+          "body": "Bij de molen krijgen we met de tekenclub een eigen rondleiding. Je mag tijdens je tijdvak overal op de begane grond schetsen, ook in de zaal met de schaalmodellen."
+        }
+      ],
+      [
+        {
+          "title": "Deksel van de trommel",
+          "body": "Ik heb een vel bakpapier op maat geknipt om de lagen koekjes te scheiden. Het deksel gaat nu dicht zonder dat de bovenste rij in de chocolade zakt."
+        },
+        {
+          "title": "Nog één bakplaat",
+          "body": "De laatste lichting maantjes is wat dikker uitgevallen. Bij het proeven vonden de buren die juist het lekkerst, dus dat schrijf ik bij het recept."
+        },
+        {
+          "title": "Het schrift van oma",
+          "body": "Tussen de recepten zat nog een platgedrukt papieren vormpje. Het past precies om de onderkant van het kleinste glas uit mijn kast."
+        },
+        {
+          "title": "Bakmiddag bedacht",
+          "body": "Voor de koffietafel van de leeskring wil ik een schaal vol sterren en maantjes maken. De uitsteekvormpjes lagen zowaar nog bij elkaar in de la."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Indeling van de rondleidingen",
+      "body": "De molen heeft de groepen voor morgen opnieuw ingedeeld. Voor onze tekenclub staat er nu van 15.30 tot 16.10 op het kaartje, met de hele benedenverdieping voor onszelf."
+    },
+    "quiet": {
+      "title": "Indeling van de rondleidingen",
+      "body": "De molen heeft de groepen voor morgen opnieuw ingedeeld. Voor onze tekenclub staat er nu van 16.00 tot 16.40 op het kaartje, met de hele benedenverdieping voor onszelf."
+    },
+    "earlier": 2,
+    "insight": "Ask the mill to swap the sketch club into a later slot covering 16:15–16:25, or extend access until 16:25. The new tour ends five minutes before the model rooms light up. The 16:00–16:40 tour includes the entire display."
+  },
+  {
+    "id": "u09",
+    "language": "fr",
+    "activities": [
+      [
+        {
+          "title": "Coins transparents",
+          "body": "Je viens de fixer la page des rapaces dans le grand album. Il faut pencher la tête pour voir les petits reflets dorés sur les plumes du hibou."
+        },
+        {
+          "title": "Un mot au club",
+          "body": "Une fille du club me garde le pic vert qui manque à mon album jusqu’à la prochaine rencontre. En échange elle aimerait le martin-pêcheur, mais je tiens à garder mon seul exemplaire."
+        },
+        {
+          "title": "Oiseaux polyglottes",
+          "body": "Les grandes cartes de la première série ont le nom de l’oiseau en trois langues. J’ai découvert que le mot italien pour la huppe est presque un cri d’oiseau."
+        },
+        {
+          "title": "Retour des oiseaux",
+          "body": "Mon frère a retrouvé notre vieil album d’images et une poignée de pochettes encore fermées. On s’est dit qu’on allait en ouvrir une par jour comme au bon vieux temps."
+        }
+      ],
+      [
+        {
+          "title": "Le pont du milieu",
+          "body": "Enfin réussi à passer sous la petite arche avec mon bateau en papier. Il a suffi de plier le haut de la cabine, comme un chapeau qu’on enlève en entrant."
+        },
+        {
+          "title": "Une flaque dans la cour",
+          "body": "On a testé nos pliages dans deux bassines côte à côte. Les bateaux en papier épais restent bien droits mais ils avancent à une allure de sénateur."
+        },
+        {
+          "title": "Un pli de travers",
+          "body": "Ma première barque a la proue de biais. J’ai repris le dessin du manuel sur une grande feuille quadrillée pour repérer à quel moment ça dévie."
+        },
+        {
+          "title": "Défi du mercredi",
+          "body": "Avec les enfants de l’atelier origami on va faire un port miniature. Je m’occupe des embarcations et ils ont déjà attaqué les grues et les entrepôts."
+        }
+      ]
+    ],
+    "now": {
+      "title": "La pochette du jour",
+      "body": "À la veille de la rencontre du club, je suis tombée sur une mésange, une grive et un deuxième martin-pêcheur. Sur cette série le nom latin est imprimé en tout petit le long de la branche."
+    },
+    "quiet": {
+      "title": "La pochette du jour",
+      "body": "À la veille de la rencontre du club, je suis tombée sur une mésange, une grive et un deuxième rouge-gorge. Sur cette série le nom latin est imprimé en tout petit le long de la branche."
+    },
+    "earlier": 1,
+    "insight": "Bring the spare kingfisher to the next club meeting and trade it for the reserved green woodpecker while keeping the original. A spare robin does not match the offer, so there is no new trade to make."
+  },
+  {
+    "id": "u10",
+    "language": "en",
+    "activities": [
+      [
+        {
+          "title": "That number on the press",
+          "body": "The badge press at the craft room needs a paper disc 44 mm across. The 38 mm stamped on the handle is just the bit you see once the rim folds over."
+        },
+        {
+          "title": "Dogs at dusk",
+          "body": "I've given each dog in my drawings an enormous orange sunset behind its ears. They look like little saints, especially the one with a mouth full of socks."
+        },
+        {
+          "title": "Trial sheet",
+          "body": "The art room copier has a setting for actual size tucked away under the picture of a ruler. I drew a little measuring strip in the margin to check the print."
+        },
+        {
+          "title": "Stall at the pet show",
+          "body": "I've taken on the badge table for the junior art club. The kids want a whole litter of silly dogs to choose from and a mirror to try them on in."
+        }
+      ],
+      [
+        {
+          "title": "Window herbs",
+          "body": "The chives have come up in an almost perfect ring round the edge of the tub. My flatmate says it looks like a very small bald man."
+        },
+        {
+          "title": "Pot labels",
+          "body": "I've painted a sprig of each herb on a wooden spoon and stuck it in the right pot. I can finally tell which of the tiny green things is parsley from across the room."
+        },
+        {
+          "title": "All in a row",
+          "body": "The old tea tray is just wide enough for four little tubs on the sill. The fifth pot is getting a shelf of its own next to the cookbooks."
+        },
+        {
+          "title": "Kitchen garden of sorts",
+          "body": "A friend gave me a handful of herb cuttings after the garden club talk. I've been standing them in old spice jars while I watch for roots."
+        }
+      ]
+    ],
+    "now": {
+      "title": "First batch off the cutter",
+      "body": "I've settled on circles 38 mm across for the dog pictures and cut a dozen for tomorrow's badges. My favourite is the lanky one looking cross-eyed at a fly."
+    },
+    "quiet": {
+      "title": "First batch off the cutter",
+      "body": "I've settled on circles 44 mm across for the dog pictures and cut a dozen for tomorrow's badges. My favourite is the lanky one looking cross-eyed at a fly."
+    },
+    "earlier": 0,
+    "insight": "Cut fresh 44 mm discs before using the press, allowing 3 mm all around the visible 38 mm face for the fold. The 38 mm batch lacks that rim. The alternative batch already has the required diameter."
+  },
+  {
+    "id": "u11",
+    "language": "nl",
+    "activities": [
+      [
+        {
+          "title": "Laatste doorloop",
+          "body": "Bij de klompendans konden we voor het eerst de hele kring rond zonder dat er iemand de verkeerde kant op draaide. Het publiek mag straks de maat klappen."
+        },
+        {
+          "title": "Kleedkamerpraat",
+          "body": "Onze kostuums hangen nu per dans aan een rek. Aan de hangers voor de polka heb ik een wolkje wol geknoopt omdat alle jasjes zo op elkaar lijken."
+        },
+        {
+          "title": "Op de muur bij de ingang",
+          "body": "De kinderen wilden voor elke dans een losse poster met de passen. Onder die van de molenwals staat nu een keurig rijtje voeten met opvallend veel tenen."
+        },
+        {
+          "title": "Briefje voor de zaalploeg",
+          "body": "Op de lijst voor de belichting heb ik alleen bij nummer drie gezet dat de hele zaal blauw moet worden. Dat hoort bij de molenwals. De belichter werkt met nummers, hij kent de dansen niet."
+        }
+      ],
+      [
+        {
+          "title": "Tussen de boeken",
+          "body": "De eerste viooltjes zijn plat en droog uit de bloemenpers gekomen. Die ene met dat rare witte streepje bewaar ik voor de voorkant van mijn schrift."
+        },
+        {
+          "title": "Een strookje berm",
+          "body": "Van de wandeling heb ik alleen een paar losse blaadjes meegenomen. In het plakboek komt een potloodschets van de hele plant naast elk blad."
+        },
+        {
+          "title": "Plaats voor de datum",
+          "body": "Ik stempel voortaan onder aan de bladzijde in plaats van bovenaan. Zo passen de lange grassen zonder knik in het boek en blijft de datum goed leesbaar."
+        },
+        {
+          "title": "De oude pers",
+          "body": "Het ding stond nog vol vergeeld vloeipapier op zolder. Met twee nieuwe vleugelmoeren kan ik er weer een stapel bloemen in kwijt voor het zomerschrift."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Volgorde voor morgen",
+      "body": "De dansleiding heeft het middendeel van de voorstelling omgegooid. Op de nieuwe lijst staan achter elkaar de polka als tweede, de klompendans als derde en de molenwals als vierde."
+    },
+    "quiet": {
+      "title": "Volgorde voor morgen",
+      "body": "De dansleiding heeft het middendeel van de voorstelling omgegooid. Op de nieuwe lijst staan achter elkaar de polka als tweede, de molenwals als derde en de klompendans als vierde."
+    },
+    "earlier": 3,
+    "insight": "Move the blue lighting cue from number three to four on the crew sheet and give it to the lighting operator. They follow numbers alone, so otherwise the clog dance gets the waltz's lighting. If the waltz remains third, that cue stays correct."
+  },
+  {
+    "id": "u12",
+    "language": "es",
+    "activities": [
+      [
+        {
+          "title": "Las palabras de la abuela",
+          "body": "Para la merienda del taller he rescatado unos cuantos refranes de mi libreta. Me encantan los que empiezan hablando del tiempo y acaban con una sopa."
+        },
+        {
+          "title": "Tinta de dos colores",
+          "body": "Las tarjetas de la merienda ya están secas. He dibujado una tacita en una esquina de cada una para que se sepa de qué lado se leen."
+        },
+        {
+          "title": "Cómo romper el hielo",
+          "body": "Voy a dar a cada persona un trozo de refrán al llegar al taller. Tengo diez refranes partidos en dos. Cada cual tiene que encontrar a quien lleva la otra mitad y sentarse con su pareja."
+        },
+        {
+          "title": "La mesa larga",
+          "body": "Me estrenaré como animador en la merienda del taller de cuentos. Las mesas se pueden juntar en una sola y hay sillas de sobra en el patio."
+        }
+      ],
+      [
+        {
+          "title": "En el caballete",
+          "body": "He pintado la sombra de la jarra con una pizca de violeta y ahora parece que le da el sol de verdad. A ver qué dice el profe de acuarela."
+        },
+        {
+          "title": "Mi primera mancha",
+          "body": "El papel se ha ondulado un poco por el centro. La próxima vez lo voy a sujetar por los cuatro lados como hace mi compañero de mesa."
+        },
+        {
+          "title": "Una tarde de bodegones",
+          "body": "Nos han dejado escoger entre pintar fruta o cacharros. He traído una jarra con una mella en el pico que en casa usamos para los pinceles."
+        },
+        {
+          "title": "Estuche de viaje",
+          "body": "De la caja de acuarelas solo voy a llevar seis pastillas a clase. En el hueco que queda cabe una esponja pequeña y hasta un sacapuntas."
+        }
+      ]
+    ],
+    "now": {
+      "title": "Lista para la merienda",
+      "body": "Dos personas que estaban en duda se han apuntado esta mañana y ya se ha cerrado la lista. Mañana seremos diecinueve participantes, contando a los que organizamos."
+    },
+    "quiet": {
+      "title": "Lista para la merienda",
+      "body": "Dos personas que estaban en duda se han apuntado esta mañana y ya se ha cerrado la lista. Mañana seremos veinte participantes, contando a los que organizamos."
+    },
+    "earlier": 2,
+    "insight": "Prepare eight two-part sayings and split a ninth into three so all 19 people can find a complete saying and sit together. Dealing 19 of the existing halves strands someone. Twenty participants can use all ten pairs as planned."
+  }
+]

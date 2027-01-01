@@ -15,6 +15,7 @@ import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
+import { recordCognitionSpend, cognitionSpendDay } from "../storage/spend.js";
 import { listCognitionRuns } from "../storage/run-queue.js";
 import {
   getCognitionEngineState,
@@ -100,5 +101,46 @@ describe("runSynthesisEnqueuePass", () => {
     now = NOW + 48 * HOUR;
     expect((await runSynthesisEnqueuePass(deps)).fired).toBe(true);
     expect(synthRuns(db)).toHaveLength(2);
+  });
+
+  test("saves the last run for priority work and reconsiders when the budget rises", async () => {
+    const deps = {
+      db,
+      writeGate: directWriteGate(db),
+      clock: () => NOW,
+      getCadenceHours: () => 24,
+      getMaxPerDay: () => 1,
+      log,
+      budget: { dailyTokens: null, dailyRuns: 2 },
+    };
+    recordCognitionSpend(db, cognitionSpendDay(NOW), "knowledge-maintenance", "test", {
+      promptTokens: 100,
+      completionTokens: 20,
+    });
+    expect(await runSynthesisEnqueuePass(deps)).toEqual({ fired: false });
+    expect(getCognitionEngineState(db, COGNITION_SYNTHESIS_LAST_RUN_KEY)).toBeNull();
+    deps.budget.dailyRuns = 3;
+    expect(await runSynthesisEnqueuePass(deps)).toEqual({ fired: true });
+  });
+
+  test("repeated terminal failures back off one extra cadence and recover", async () => {
+    let at = NOW;
+    const deps = {
+      db,
+      writeGate: directWriteGate(db),
+      clock: () => at,
+      getCadenceHours: () => 24,
+      getMaxPerDay: () => 1,
+      log,
+      budget: { dailyTokens: null, dailyRuns: null },
+    };
+    for (let i = 0; i < 2; i++) {
+      expect(await runSynthesisEnqueuePass(deps)).toEqual({ fired: true });
+      db.prepare("UPDATE cognition_runs SET status='failed'").run();
+      at += 24 * HOUR;
+    }
+    expect(await runSynthesisEnqueuePass(deps)).toEqual({ fired: false });
+    at += 24 * HOUR;
+    expect(await runSynthesisEnqueuePass(deps)).toEqual({ fired: true });
   });
 });

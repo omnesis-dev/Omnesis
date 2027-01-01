@@ -1,0 +1,322 @@
+[
+  {
+    "id": "f01",
+    "language": "en",
+    "neutral": "What did we end up calling that shade of blue?",
+    "aside": "The little paint shop by the slipway has started putting a dab of the actual colour on the lid. Saves opening six tins to find the one blue that dries darker than it looks.",
+    "a": {
+      "title": "Orchard Without Walls",
+      "route": "First job in my own name since I left the scene shop! Orchard Without Walls is a play about two sisters trying to divide up a garden. I'm painting the set here in Brinwake, the little port I've made my home. I keep wanting to run the drawings past my old boss.",
+      "about": "Orchard Without Walls is my first set painting job under my own name since leaving the scene shop.",
+      "heading": "Paint book, final swatches",
+      "detail": "Orchard Without Walls. Call the blue Tin Whistle on the mix cards. I've struck out the pencil number on the back of the sample so anyone doing touch-ups can find it under the new name.",
+      "fact": "The mix cards for Orchard Without Walls give the blue the name Tin Whistle.",
+      "value": "Tin Whistle",
+      "direct": "What name did we give the blue for Orchard Without Walls?",
+      "indirect": "What did we call the blue on my first job under my own name?",
+      "qualified": "What made Orchard Without Walls a first for me, and what did we call the blue?",
+      "missing": "For Orchard Without Walls, what proportions of paint went into the final blue mix?"
+    },
+    "b": {
+      "title": "Pennywake",
+      "route": "My brother and I bought a scruffy little dinghy between us. He wanted to change the name, but Pennywake has been on the stern since we used to fish off the pier as kids. We agreed I'd do the painting if he'd sort out the oars.",
+      "about": "Pennywake is the dinghy my brother and I bought together. I took on the painting and he took the oars.",
+      "heading": "Note from the mixing bench",
+      "detail": "For Pennywake we finally went with Plum Shadow as the name for the blue. It's written on the strip of wood in the rack. Please put the strip back after you've checked the colour in daylight.",
+      "fact": "The blue used for Pennywake is listed on the sample strip as Plum Shadow.",
+      "value": "Plum Shadow",
+      "direct": "What's the name of the blue we picked for Pennywake?",
+      "indirect": "What did we call the blue for the dinghy I bought with my brother?",
+      "qualified": "Which part of Pennywake did my brother agree to sort out, and what name did we settle on for the blue?",
+      "missing": "What finish did we pick for the blue paint on the dinghy I own with my brother?"
+    }
+  },
+  {
+    "id": "f02",
+    "language": "pt",
+    "neutral": "Onde é que eu pego a chave mesmo?",
+    "aside": "Achei no bolso do casaco uma chave com uma etiqueta de papel toda molhada. Só dá pra ler a palavra fundo. Vou deixá-la na portaria do prédio, junto com o molho que apareceu no elevador.",
+    "a": {
+      "title": "Passo Miúdo",
+      "route": "Minha prima me desafiou a encarar uma atividade em que eu fosse mesmo principiante. Escolhi o sapateado. Já virei a pessoa que chega antes e abre a sala do Passo Miúdo, embora eu ainda tropece até na hora de fazer a fila.",
+      "about": "Entrei no Passo Miúdo por um desafio da minha prima. Estou começando no sapateado e abro a sala.",
+      "heading": "Recado pra quem abre o espaço",
+      "detail": "Pessoal do Passo Miúdo, a chave agora fica no balcão da chapelaria. É só mostrar o cartão do grupo e assinar o caderno. Confiram se o número na etiqueta bate com o da reserva.",
+      "fact": "A turma do Passo Miúdo retira a chave no balcão da chapelaria.",
+      "value": "no balcão da chapelaria",
+      "direct": "Onde ficou a chave da sala do Passo Miúdo pra eu pegar?",
+      "indirect": "Onde busco a chave pra abrir a sala daquela aula que topei por provocação da minha prima?",
+      "qualified": "Como foi que minha prima me fez entrar no Passo Miúdo e onde eu pego a chave da sala?",
+      "missing": "Onde tenho que devolver a chave da sala de sapateado se a aula acabar depois que fecharem o prédio?"
+    },
+    "b": {
+      "title": "Horta da Gralha",
+      "route": "De tanto ver o vento de Brinwake derrubar meus vasos da varanda, resolvi plantar em terra firme. Consegui um pedaço na Horta da Gralha. Me ofereci pra abrir o depósito de ferramentas porque gosto de mexer na terra antes do café.",
+      "about": "O vento derrubava meus vasos na varanda. Ganhei espaço na Horta da Gralha e me ofereci pra abrir o depósito.",
+      "heading": "Acesso às ferramentas de uso comum",
+      "detail": "Quem for abrir o depósito da Horta da Gralha deve buscar a chave na banca de flores junto ao arco. A pessoa que estiver atendendo registra a retirada numa folha presa atrás da porta.",
+      "fact": "A chave do depósito da Horta da Gralha é retirada na banca de flores junto ao arco.",
+      "value": "na banca de flores junto ao arco",
+      "direct": "Onde eu tenho que buscar a chave do depósito da Horta da Gralha?",
+      "indirect": "Onde pego a chave daquele lugar que arrumei depois que o vento fez meus vasos voarem?",
+      "qualified": "O que me fez desistir de plantar em casa e onde eu retiro a chave do depósito da Horta da Gralha?",
+      "missing": "Com quem fica a cópia da chave do depósito da Horta da Gralha caso o ponto de retirada esteja fechado?"
+    }
+  },
+  {
+    "id": "f03",
+    "language": "en",
+    "neutral": "How long can each recording be?",
+    "aside": "Cleared out the recorder bag. One blank card, a furry wind cover and a sheet full of timings for a sound check we never did. The short cable in the side pocket crackles if I bend it.",
+    "a": {
+      "title": "Topaz Atlas",
+      "route": "When the wardrobe department moved out, I saved a box of fabric scraps from the skip. Topaz Atlas is my way of putting the stories back with the swatches. I'm asking the dressers to tell me about the costumes they used to mend in the wings.",
+      "about": "I rescued scraps during the wardrobe move and started Topaz Atlas to pair swatches with dressers' stories.",
+      "heading": "Listening table upload instructions",
+      "detail": "The player for Topaz Atlas accepts a maximum of 48 seconds per recording. Trim any long pause at the start before you upload. The player introduces a pause of its own between tracks.",
+      "fact": "The player for Topaz Atlas allows a maximum of 48 seconds per recording.",
+      "value": "48 seconds",
+      "direct": "What's the limit on the length of a recording for Topaz Atlas?",
+      "indirect": "How long can each recording be for the project with the scraps I rescued when wardrobe moved out?",
+      "qualified": "Where did I get the fabric for Topaz Atlas and how long can a recording run?",
+      "missing": "How many recordings can I attach to a single swatch in Topaz Atlas?"
+    },
+    "b": {
+      "title": "Garnet Atlas",
+      "route": "I spent a whole ferry crossing arguing with a deckhand about whether we could hear one bird or two. That got me into Garnet Atlas, a sound map put together by people who walk the outer harbour. I've taken on the stretch past the old rope sheds.",
+      "about": "A debate with a deckhand on the ferry drew me into Garnet Atlas. I cover the stretch past the rope sheds.",
+      "heading": "From the audio editors",
+      "detail": "Thanks for sending in a test file for Garnet Atlas. We've set the upper limit at 75 seconds for each recording, including the fade. Anything longer gets sent back to the contributor for a shorter cut.",
+      "fact": "Garnet Atlas has a limit of 75 seconds per recording, including the fade.",
+      "value": "75 seconds",
+      "direct": "What's the longest recording I can send in for Garnet Atlas?",
+      "indirect": "What's the maximum clip length for the project I joined after arguing with the deckhand?",
+      "qualified": "Which stretch did I volunteer for on Garnet Atlas, and how long can I make each recording?",
+      "missing": "Which audio file format do I need for the sound map I joined after that ferry crossing?"
+    }
+  },
+  {
+    "id": "f04",
+    "language": "nl",
+    "neutral": "Welke voering is er ook alweer gekozen?",
+    "aside": "In de naaidoos ligt nog een rolletje blauw garen dat op de stof bijna zwart lijkt. Eerst een proefnaad maken op een restje voering, want met dat dunne spul trekt de onderdraad snel lussen.",
+    "a": {
+      "title": "Vlierpit",
+      "route": "Voor mijn eerste optreden met de buurtband wil ik eindelijk eens zonder die rammelende koffer op pad. Ik maak zelf een hoes voor mijn mandoline. Op het patroon heb ik Vlierpit geschreven, naar het deuntje dat ik als eerste uit mijn hoofd kon spelen.",
+      "about": "Vlierpit is de mandolinehoes die ik voor mijn eerste optreden met de buurtband maak ter vervanging van de rammelende koffer.",
+      "heading": "Aanpassing van het patroon",
+      "detail": "Bij Vlierpit is de keuze voor de voering gevallen op ongebleekt flanel. Knip de twee panden in dezelfde richting en laat langs de rits een extra strook vrij voor de bies.",
+      "fact": "Voor de voering van Vlierpit is ongebleekt flanel gekozen.",
+      "value": "ongebleekt flanel",
+      "direct": "Wat hadden we voor de voering van Vlierpit gekozen?",
+      "indirect": "Welke voering koos ik voor het naaiwerk dat af moet zijn als ik met de buurtband voor het eerst de planken op ga?",
+      "qualified": "Wat stoorde me aan mijn oude koffer en welke voering koos ik voor Vlierpit?",
+      "missing": "Hoe breed moet de strook voering langs de rits zijn van die hoes die ik voor mijn debuut bij de buurtband maak?"
+    },
+    "b": {
+      "title": "Windvanger",
+      "route": "Mijn buurvrouw heeft me leren fietsen met een volle bepakking. Als bedankje na al die slingerende rondjes over de kade naai ik nu een stel fietstassen voor haar. Windvanger heet het patroon dat we samen hebben getekend op de achterkant van een oud affiche.",
+      "about": "Ik maak de fietstassen van het patroon Windvanger voor de buurvrouw die me leerde fietsen met volle bepakking.",
+      "heading": "Aantekening bij de stoffenstalen",
+      "detail": "De voering voor Windvanger wordt okergele keperstof. De winkel heeft het juiste staal aan de binnenkant van de map geniet. De stof is breed genoeg om alle patroondelen naast elkaar te leggen.",
+      "fact": "Voor Windvanger wordt okergele keperstof als voering gebruikt.",
+      "value": "okergele keperstof",
+      "direct": "Welke stof hadden we als voering voor Windvanger uitgezocht?",
+      "indirect": "Welke voering had ik in gedachten voor het bedankje aan de buurvrouw die me met al die bagage leerde fietsen?",
+      "qualified": "Waarom maak ik Windvanger als bedankje en welke voering hadden we ervoor bedacht?",
+      "missing": "Hoeveel meter voering moet ik voor de twee tassen van Windvanger samen kopen?"
+    }
+  },
+  {
+    "id": "f05",
+    "language": "en",
+    "neutral": "Which bus stop am I meant to get off at?",
+    "aside": "The shelter outside the post office is gone but the bus still stops there. The driver said to stand beside the new timetable so they can see you past the delivery vans.",
+    "a": {
+      "title": "Low Rooks",
+      "route": "I missed singing with my old flatmate. We used to harmonise over the washing up and then barely saw each other once we moved out. We've both joined Low Rooks, a choir that learns everything by ear. I take the bus straight from the paint shop.",
+      "about": "I joined Low Rooks with my old flatmate because I missed singing together over the washing up.",
+      "heading": "Directions for new members",
+      "detail": "Coming to Low Rooks by bus? Get off at Tallow Row and cross by the fountain. Our room is up the outside stairs. There's a bell at the bottom if the gate is shut.",
+      "fact": "The bus stop for Low Rooks is Tallow Row.",
+      "value": "Tallow Row",
+      "direct": "Where do I get off the bus for Low Rooks?",
+      "indirect": "Which bus stop do I want for the group I joined with my old flatmate?",
+      "qualified": "What did my old flatmate and I used to do while we sang, and which bus stop do I need for Low Rooks?",
+      "missing": "Which bus should I catch from the paint shop to get to Low Rooks without changing?"
+    },
+    "b": {
+      "title": "Spare Chairs",
+      "route": "I felt rotten seeing all those seats go to waste when the little cinema closed. I put my hand up for Spare Chairs, a volunteer group that fixes up furniture for the island halls. I go by bus because the last ferry home won't take bikes.",
+      "about": "Wasted cinema seats prompted me to join Spare Chairs. I take the bus because the last ferry won't take bikes.",
+      "heading": "Directions from the workshop crew",
+      "detail": "For the Spare Chairs workshop, stay on the bus until Barley Arch. Take the lane with the cobbles. Walk right through the yard to the door with the big wooden handle and give it a good pull.",
+      "fact": "Volunteers going to the Spare Chairs workshop get off the bus at Barley Arch.",
+      "value": "Barley Arch",
+      "direct": "Which stop should I get off at for the Spare Chairs workshop?",
+      "indirect": "Where do I get off the bus for the group I joined after the cinema closed?",
+      "qualified": "Why don't I cycle to Spare Chairs and what's my stop on the bus?",
+      "missing": "How far is the walk from the bus stop to the workshop I started going to after the cinema shut?"
+    }
+  },
+  {
+    "id": "f06",
+    "language": "pt",
+    "neutral": "Quantos exemplares ficaram reservados pra nossa equipe?",
+    "aside": "A gráfica devolveu os originais numa caixa de papelão que cabia direitinho na cesta da bicicleta. Guardei a caixa pra levar uns exemplares do jornal do bairro pro pessoal da equipe de remo.",
+    "a": {
+      "title": "Caderno dos Quintais",
+      "route": "Minha tia me deu a pilha de receitas que anotou nas aulas de cozinha do cais. Chamei duas colegas pra fazer o Caderno dos Quintais com ela. É a primeira vez que minha tia topa ver o próprio nome na capa de uma publicação.",
+      "about": "O Caderno dos Quintais nasceu das receitas da minha tia, que aceitou pela primeira vez ter o nome na capa.",
+      "heading": "Separação das pilhas na encadernação",
+      "detail": "Do Caderno dos Quintais, separem 18 exemplares para a equipe que fez o livro. Amarrem essa pilha com barbante cru. Os demais podem seguir juntos para a mesa de distribuição.",
+      "fact": "A encadernação recebeu o pedido de separar 18 exemplares do Caderno dos Quintais para a equipe que fez o livro.",
+      "value": "18 exemplares",
+      "direct": "Quantos exemplares do Caderno dos Quintais devem ser separados pra nossa equipe?",
+      "indirect": "Quantos livros é pra deixar pro nosso grupo naquele projeto em que minha tia enfim aceitou assinar a capa?",
+      "qualified": "De onde vieram as receitas do Caderno dos Quintais e quantos exemplares a equipe ficou de receber?",
+      "missing": "Quem vai buscar na encadernação os exemplares da equipe do livro que minha tia aceitou assinar?"
+    },
+    "b": {
+      "title": "Caderno das Nuvens",
+      "route": "Uma ventania levou a tela do nosso teatrinho de rua e a gente acabou contando o fim da história só com gestos. Desenhei a sequência de memória. Daí saiu o Caderno das Nuvens, um livrinho que dá a impressão de movimento quando a gente folheia depressa.",
+      "about": "Desenhei o Caderno das Nuvens de memória depois que o vento levou a tela do nosso teatrinho de rua.",
+      "heading": "Bilhete da oficina de impressão",
+      "detail": "O lote do Caderno das Nuvens está pronto. Reservamos 26 exemplares para a equipe de criação, numa caixa marcada com um círculo. As provas de impressão vão num envelope à parte.",
+      "fact": "A oficina reservou 26 exemplares do Caderno das Nuvens para a equipe de criação.",
+      "value": "26 exemplares",
+      "direct": "Quantos exemplares do Caderno das Nuvens a oficina guardou pra equipe?",
+      "indirect": "Quantos livrinhos ficaram pra gente naquele trabalho que saiu da peça em que a tela foi pelos ares?",
+      "qualified": "Como terminamos a peça que inspirou o Caderno das Nuvens e quantas cópias ficaram reservadas pra equipe?",
+      "missing": "Quantas provas de impressão vêm no envelope que acompanha os exemplares do Caderno das Nuvens?"
+    }
+  },
+  {
+    "id": "f07",
+    "language": "en",
+    "neutral": "Which seeds did I settle on for the topping?",
+    "aside": "The seeds in the tall jar are for sowing, even though they're on the shelf with the baking supplies. I left a scrap of the original packet under the lid so I can tell the varieties apart.",
+    "a": {
+      "title": "Lantern Loaf",
+      "route": "I promised the night crew at the theatre a proper breakfast after they stayed late to rescue my rain-soaked scenery. Lantern Loaf is the big savoury bread I've been trying out for them. It took me three goes to get the middle to cook through.",
+      "about": "I'm making Lantern Loaf for the crew who rescued my scenery. It took three tries to bake it through.",
+      "heading": "Final scribbles on the recipe card",
+      "detail": "Lantern Loaf works best with toasted sunflower seeds on top. Brush the surface with water and press them in with a flat hand. If they sit loose they'll roll off as soon as the knife goes in.",
+      "fact": "The topping chosen for Lantern Loaf is toasted sunflower seeds.",
+      "value": "toasted sunflower seeds",
+      "direct": "Which seeds did I choose to put on top of Lantern Loaf?",
+      "indirect": "What seeds did I pick for the topping on the breakfast I'm making for the crew who saved my scenery?",
+      "qualified": "How many attempts did it take me to bake Lantern Loaf through and which seeds go on top?",
+      "missing": "How much of the seed topping do I need for a double batch of Lantern Loaf?"
+    },
+    "b": {
+      "title": "Pocket Moons",
+      "route": "I squashed a whole bag of fruit in my rucksack on my first long walk round the headland. Now I'm working on Pocket Moons, little crescent crackers I can pack in a flat tin with a bit of cheese. I want to do the full circuit again without the sticky mess.",
+      "about": "I came up with Pocket Moons for headland walks after squashing a bag of fruit in my rucksack.",
+      "heading": "Cracker tasting notes",
+      "detail": "Keep the black sesame seeds for the topping on Pocket Moons. The plain ones looked unfinished beside them. Scatter the seeds over the dough before cutting the crescents so the edges stay neat.",
+      "fact": "The chosen topping for Pocket Moons is black sesame seeds, scattered before cutting.",
+      "value": "black sesame seeds",
+      "direct": "What kind of seeds go on top of Pocket Moons?",
+      "indirect": "Which seeds did I pick for the topping on the snack I came up with after the squashed fruit incident?",
+      "qualified": "What went wrong on the walk that gave me the idea for Pocket Moons, and what seeds ended up on top?",
+      "missing": "What did I brush onto the crackers for my headland walks to get the seeds to stick?"
+    }
+  },
+  {
+    "id": "f08",
+    "language": "nl",
+    "neutral": "Wie neemt mijn tweede beurt ook alweer over?",
+    "aside": "Het rooster van de wasserette hangt weer aan het prikbord. De namen zijn goed leesbaar, maar iemand heeft de kolom met de beurten omgevouwen om ruimte te maken voor een briefje over een verloren sjaal.",
+    "a": {
+      "title": "Dwaallicht",
+      "route": "Ik draai mee bij Dwaallicht, de kleine filmclub in de oude visafslag. Ik wilde weleens leren hoe je zo'n projector bedient. Mijn tweede beurt moet ik afstaan omdat ik dan mijn broer van de boot ga halen met zijn stapel verhuisdozen.",
+      "about": "Bij Dwaallicht wil ik leren projecteren. Ik sta mijn tweede beurt af om mijn broer met zijn verhuisdozen op te halen.",
+      "heading": "Wijziging in het rooster van de cabine",
+      "detail": "De ruil voor Dwaallicht is rond. Je eerste beurt blijft staan en Nelle Vinkhout neemt je tweede beurt over. Ik heb het op de lijst in de cabine gezet, dus je hoeft zelf niets meer door te strepen.",
+      "fact": "Bij Dwaallicht neemt Nelle Vinkhout de tweede beurt over. De eerste blijft staan.",
+      "value": "Nelle Vinkhout",
+      "direct": "Wie valt er voor me in tijdens mijn tweede beurt bij Dwaallicht?",
+      "indirect": "Wie doet mijn tweede beurt als ik naar de haven moet om mijn broer te helpen sjouwen?",
+      "qualified": "Wat wilde ik bij Dwaallicht onder de knie krijgen en wie heeft mijn tweede beurt overgenomen?",
+      "missing": "Hoe laat begint de tweede beurt die ik heb afgestaan om mijn broer met de verhuizing te helpen?"
+    },
+    "b": {
+      "title": "Kopergroen",
+      "route": "Mijn stekjes hebben intussen alle vensterbanken in huis veroverd. Daarom help ik bij Kopergroen, de plantenruil op het plein. Voor mijn tweede beurt zoek ik iemand anders, want ik mag dan voor het eerst mee als jurylid bij de zandbouwwedstrijd.",
+      "about": "Ik help bij Kopergroen vanwege mijn vele stekjes. Ik zoek vervanging voor mijn tweede beurt omdat ik in de zandjury zit.",
+      "heading": "Bericht van de kraamploeg",
+      "detail": "Voor Kopergroen hebben we een oplossing gevonden. Jouw tweede beurt gaat naar Sef Klinkerbos. De nieuwe lijst ligt al bij de kassa en aan de indeling van de kramen verandert verder niets.",
+      "fact": "Bij Kopergroen gaat de tweede beurt naar Sef Klinkerbos. De kraamindeling blijft gelijk.",
+      "value": "Sef Klinkerbos",
+      "direct": "Wie heeft mijn tweede beurt bij Kopergroen gekregen?",
+      "indirect": "Wie valt er bij mijn tweede beurt in als ik voor het eerst zandkastelen mag beoordelen?",
+      "qualified": "Waarom ben ik bij Kopergroen gaan helpen en wie staat er nu voor mijn tweede beurt op de lijst?",
+      "missing": "Bij welke kraam staat mijn vervanger tijdens de tweede beurt van Kopergroen?"
+    }
+  },
+  {
+    "id": "f09",
+    "language": "pt",
+    "neutral": "Quantos pontos vale acertar de primeira?",
+    "aside": "A lousa do salão ficou cheia de riscos de giz depois da partida de duplas. Dá pra recuperar a pontuação de quase todo mundo, mas a última rodada sumiu atrás do desenho de um polvo.",
+    "a": {
+      "title": "Jogo do Varal",
+      "route": "Nas tardes em que chove, meus sobrinhos acabam brigando pra ver quem fica com os lápis bons. Inventei o Jogo do Varal pra gente desenhar em dupla e adivinhar o que a outra dupla pendurou no fio. Até eu entrei na disputa.",
+      "about": "Inventei o Jogo do Varal para desenhar em duplas com meus sobrinhos, que brigavam pelos lápis quando chovia.",
+      "heading": "Regra nova colada na tampa",
+      "detail": "No Jogo do Varal, a dupla que acertar na primeira tentativa ganha 7 pontos. Antes de anunciar o resultado, virem o cartão para conferir a resposta que está no verso.",
+      "fact": "Um acerto na primeira tentativa no Jogo do Varal rende 7 pontos à dupla.",
+      "value": "7 pontos",
+      "direct": "Quantos pontos a dupla ganha se acertar de primeira no Jogo do Varal?",
+      "indirect": "Quanto vale acertar de primeira naquela brincadeira que inventei por causa das brigas dos meus sobrinhos pelos lápis?",
+      "qualified": "O que meus sobrinhos disputavam antes de eu inventar o Jogo do Varal e quantos pontos dá um acerto de primeira?",
+      "missing": "Quantos pontos a dupla ainda pode ganhar na segunda tentativa no Jogo do Varal?"
+    },
+    "b": {
+      "title": "Jogo da Torre Torta",
+      "route": "Cansei de ver os visitantes do farol passarem direto pela sala de maquetes que levei meses pra pintar. Propus o Jogo da Torre Torta, uma caça a pistas que obriga a olhar de perto pra descobrir qual dos barquinhos sumiu de cada cena.",
+      "about": "Propus o Jogo da Torre Torta porque os visitantes do farol pulavam a sala de maquetes que pintei.",
+      "heading": "Instruções para a mesa de apuração",
+      "detail": "Na folha do Jogo da Torre Torta, marquem 4 pontos para quem der a resposta certa logo na primeira tentativa. Usem uma linha por participante e guardem as folhas na gaveta depois da soma.",
+      "fact": "No Jogo da Torre Torta, quem acerta na primeira tentativa recebe 4 pontos.",
+      "value": "4 pontos",
+      "direct": "Se eu acertar de primeira no Jogo da Torre Torta, quantos pontos eu levo?",
+      "indirect": "Quantos pontos vale acertar de primeira na atividade que criei pra fazer as pessoas olharem as maquetes que pintei?",
+      "qualified": "Por que eu sugeri o Jogo da Torre Torta ao pessoal do farol e quanto vale acertar de primeira?",
+      "missing": "Como se desempata a pontuação na caça a pistas que criei pra sala de maquetes do farol?"
+    }
+  },
+  {
+    "id": "f10",
+    "language": "en",
+    "neutral": "What's the central motif in the design?",
+    "aside": "The compass in the top drawer slips as soon as I try to draw a big circle. For now I've pinned a length of thread to the centre of the drawing board and tied a pencil to the loose end.",
+    "a": {
+      "title": "Night Parcel",
+      "route": "I've been putting off a leaving present for the sign painter who taught me to pull a straight line without a ruler. Finally settled on Night Parcel, a round mosaic for the top of her garden table. She's giving up the workshop to spend more time sailing.",
+      "about": "Night Parcel is my leaving gift for the sign painter who taught me to paint a straight line without a ruler.",
+      "heading": "Approved drawing for the tile cutter",
+      "detail": "The final drawing for Night Parcel has a moth with folded wings in the centre. Leave a slim gap all the way round it before starting the first ring of tiles. The border stays as drawn on the tracing.",
+      "fact": "The approved design for Night Parcel places a moth with folded wings in the centre.",
+      "value": "a moth with folded wings",
+      "direct": "What's going in the centre of the Night Parcel design?",
+      "indirect": "What goes in the middle of the present for the woman who taught me to paint straight lines freehand?",
+      "qualified": "Why is the recipient of Night Parcel leaving her workshop, and what did we put in the centre of the design?",
+      "missing": "What colour are the tiles in the first ring on the present for the sign painter who taught me to work freehand?"
+    },
+    "b": {
+      "title": "Borrowed Weather",
+      "route": "I kept drawing the same harbour view every time I opened my sketchbook. To shake the habit I joined a print exchange where we each pull a subject out of a hat. Borrowed Weather is my first linocut for the group. I gave myself a rule against drawing boats.",
+      "about": "I joined a print exchange to break my harbour sketch habit. Borrowed Weather is my first linocut for the group.",
+      "heading": "Changes after the first proof",
+      "detail": "For Borrowed Weather we agreed on a key with two teeth in the middle of the design. Turn it on its side so it reads clearly from a distance. Keep the outer edge of the block completely clear.",
+      "fact": "The design for Borrowed Weather has a key with two teeth in the middle, turned on its side.",
+      "value": "a key with two teeth",
+      "direct": "What did we agree should be in the middle of Borrowed Weather?",
+      "indirect": "What goes in the middle of the design I did to get out of my rut of sketching the port over and over?",
+      "qualified": "What did I ban myself from drawing for Borrowed Weather, and what did we choose for the middle of the design?",
+      "missing": "How wide should the blank margin be along the edge of the block for Borrowed Weather?"
+    }
+  }
+]

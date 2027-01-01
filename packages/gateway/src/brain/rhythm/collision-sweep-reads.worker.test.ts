@@ -94,6 +94,15 @@ describe.each(Object.keys(FIXTURES))("the %s fixture on the io worker", (name) =
     }
   });
 
+  it("withholds groups whose primary evidence source has been excluded", async () => {
+    expect(
+      await worker.collisionAnnotationContradictions({
+        max: 10,
+        excludedSources: ["source-notes"],
+      }),
+    ).toEqual([]);
+  });
+
   it("enqueues the same runs when the sweep reads through the worker", async () => {
     for (const arms of [
       { loops: true, contradictions: true, maxPerSweep: 3, contradictionsMax: 2 },

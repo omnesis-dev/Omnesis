@@ -1,0 +1,1278 @@
+[
+  {
+    "key": "d01",
+    "language": "en",
+    "skill": "party accounting",
+    "claim": "All three people on booking K6 got out at the pottery on the 13 November lunch run.",
+    "context": "Eastbell Fold lunch shuttle / 13 November / Return stops",
+    "yes": [
+      {
+        "before": "I put the lunch cards in a biscuit tin so the wind wouldn't take them. ",
+        "quote": "On the Eastbell Fold lunch shuttle back on 13 November, K6 was a party of three, two diners and the only helper carrying a red umbrella. Each of the diners wore a K6 band.",
+        "after": " The spare bands are in the lid."
+      },
+      {
+        "before": "Back door was sticking again. It opens if you pull the leather strap straight up. ",
+        "quote": "Eastbell Fold lunch return, 13 November. At the pottery I helped both diners wearing K6 down the steps. The helper with the red umbrella got out there too, just ahead of them.",
+        "after": " A butter dish rolled under my seat on the next bend."
+      }
+    ],
+    "no": [
+      {
+        "before": "I put the lunch cards in a biscuit tin so the wind wouldn't take them. ",
+        "quote": "On the Eastbell Fold lunch shuttle back on 13 November, K6 was a party of three, two diners and the only helper carrying a red umbrella. Each of the diners wore a K6 band.",
+        "after": " The spare bands are in the lid."
+      },
+      {
+        "before": "Back door was sticking again. It opens if you pull the leather strap straight up. ",
+        "quote": "Eastbell Fold lunch return, 13 November. At the pottery I helped both diners wearing K6 down the steps. The helper with the red umbrella had got out one stop ahead of them.",
+        "after": " A butter dish rolled under my seat on the next bend."
+      }
+    ],
+    "why": "The booking identifies the helper by the red umbrella. Only the first stop record places the helper at the pottery with the diners."
+  },
+  {
+    "key": "d02",
+    "language": "en",
+    "skill": "practice log",
+    "claim": "The 12 June heat shuttle at Ploverglass Court took two passengers home before the shade screens arrived.",
+    "context": "Ploverglass Court / Heat shuttle / 12 June",
+    "yes": [
+      {
+        "before": "I've kept the rehearsal sheets with the journey diaries. The entry for 11 June is a scene we acted out with neighbours playing the riders. ",
+        "quote": "On 12 June our Ploverglass Court heat shuttle took two passengers home. We were back with an empty van when the shade screens arrived.",
+        "after": " The paper is puckered where I set down my water bottle."
+      }
+    ],
+    "no": [
+      {
+        "before": "I've kept the rehearsal sheets with the journey diaries. The entry for 12 June is a scene we acted out with neighbours playing the riders. ",
+        "quote": "On 12 June our Ploverglass Court heat shuttle took two passengers home. We were back with an empty van when the shade screens arrived.",
+        "after": " The paper is puckered where I set down my water bottle."
+      }
+    ],
+    "why": "The rehearsal disclaimer covers the previous day in one diary and the reported passenger trip itself in the other."
+  },
+  {
+    "key": "d03",
+    "language": "en",
+    "skill": "amended assignment",
+    "claim": "The east allotments were assigned the van with a working tail lift for the 8 March soil deliveries.",
+    "context": "Thimblefen / 8 March soil deliveries / Vehicle assignments",
+    "yes": [
+      {
+        "before": "I copied the coloured magnets into my pocket book before anyone could borrow one for the kettle rota. ",
+        "quote": "For the 8 March soil deliveries at Thimblefen, we assigned the striped van to the east allotments and the plain van to the west allotments.",
+        "after": " My first pencil correction swapped the two vans. At the evening briefing we struck out that correction and kept the assignments as written above."
+      },
+      {
+        "before": "The folded sack behind the seat is there to stop the jack rattling. ",
+        "quote": "At Thimblefen on 8 March the striped van's tail lift worked throughout the soil deliveries. The plain van's lift was out of action all day.",
+        "after": " I left a loop of orange cord on the bad switch."
+      }
+    ],
+    "no": [
+      {
+        "before": "I copied the coloured magnets into my pocket book before anyone could borrow one for the kettle rota. ",
+        "quote": "For the 8 March soil deliveries at Thimblefen, we assigned the striped van to the east allotments and the plain van to the west allotments.",
+        "after": " My first pencil correction swapped the two vans. At the evening briefing we struck out the assignments as written above and kept that correction."
+      },
+      {
+        "before": "The folded sack behind the seat is there to stop the jack rattling. ",
+        "quote": "At Thimblefen on 8 March the striped van's tail lift worked throughout the soil deliveries. The plain van's lift was out of action all day.",
+        "after": " I left a loop of orange cord on the bad switch."
+      }
+    ],
+    "why": "The lift report identifies the striped van. Whether the east kept it turns on which version survived the evening briefing."
+  },
+  {
+    "key": "d04",
+    "language": "en",
+    "skill": "limited commitment",
+    "claim": "The Flickerwick drivers agreed to a trial of door pickups on the first two wet Mondays in May, for the outward trip only.",
+    "context": "Flickerwick reading bus / May pickup trial",
+    "yes": [
+      {
+        "before": "The walkers asked if we could keep their books dry too. I have a roll of waxed cloth in the shed. ",
+        "quote": "For the Flickerwick reading bus the drivers agreed to try collecting readers at their doors on the way out, on the first two rainy Mondays in May. Everyone comes back to the usual stop.",
+        "after": " I put a drop of blue ink beside each Monday in my diary."
+      }
+    ],
+    "no": [
+      {
+        "before": "The walkers asked if we could keep their books dry too. I have a roll of waxed cloth in the shed. ",
+        "quote": "For the Flickerwick reading bus the drivers agreed to try collecting readers at their doors on the way out, on the first two Mondays in May if it rains. Everyone comes back to the usual stop.",
+        "after": " I put a drop of blue ink beside each Monday in my diary."
+      }
+    ],
+    "why": "Counting qualifying wet Mondays can extend the trial beyond the second Monday of the month. A rain condition on two fixed Mondays cannot establish that commitment."
+  },
+  {
+    "key": "d05",
+    "language": "en",
+    "skill": "one-way clearance",
+    "claim": "The loaded rain-barrel cart had 5 cm of headroom in the outbound lane of the low arch on 21 April.",
+    "context": "Duncoil Gardens / Rain-barrel route / 21 April",
+    "yes": [
+      {
+        "before": "I tied a strip of rag to the highest hoop and checked with the long folding rule. ",
+        "quote": "On 21 April the Duncoil Gardens cart stood 176 cm high with the rain barrels aboard for the outward trip and 142 cm on the way back empty.",
+        "after": " Those heights include the knots in the rope."
+      },
+      {
+        "before": "My sketch runs from the shed at the foot of the paper to the plots at the top. ",
+        "quote": "Duncoil Gardens low arch, 21 April. Both lanes take our cart's width. Clear height was 181 cm on the lane out to the plots and 171 cm on the lane back to the shed.",
+        "after": " I drew the gutters twice as thick so the arrows would show."
+      }
+    ],
+    "no": [
+      {
+        "before": "I tied a strip of rag to the highest hoop and checked with the long folding rule. ",
+        "quote": "On 21 April the Duncoil Gardens cart stood 176 cm high with the rain barrels aboard for the outward trip and 142 cm on the way back empty.",
+        "after": " Those heights include the knots in the rope."
+      },
+      {
+        "before": "My sketch runs from the shed at the foot of the paper to the plots at the top. ",
+        "quote": "Duncoil Gardens low arch, 21 April. Both lanes take our cart's width. Clear height was 181 cm on the lane back to the shed and 171 cm on the lane out to the plots.",
+        "after": " I drew the gutters twice as thick so the arrows would show."
+      }
+    ],
+    "why": "Compare the laden height of 176 cm to the outbound lane. It has five centimetres to spare in one sketch and falls five short in the other."
+  },
+  {
+    "key": "d06",
+    "language": "en",
+    "skill": "handover scope",
+    "claim": "On 6 August the pool of volunteer drivers at Mallowquay received the gate keys for the evening round.",
+    "context": "Mallowquay / Evening rounds / Keys",
+    "yes": [
+      {
+        "before": "Two envelopes, one for each shift. I kept mixing up the brass keys because the teeth look alike. ",
+        "quote": "On 6 August I handed the Mallowquay volunteer drivers their sets of gate keys for the morning and evening rounds.",
+        "after": " I got ahead of myself there about the morning set. That envelope stayed here overnight with the tea money."
+      }
+    ],
+    "no": [
+      {
+        "before": "Two envelopes, one for each shift. I kept mixing up the brass keys because the teeth look alike. ",
+        "quote": "On 6 August I handed the Mallowquay volunteer drivers their sets of gate keys for the morning and evening rounds.",
+        "after": " I got ahead of myself there about the evening set. That envelope stayed here overnight with the tea money."
+      }
+    ],
+    "why": "The note retracts just one handover. Only a correction about the morning leaves the evening transfer intact."
+  },
+  {
+    "key": "d07",
+    "language": "fr",
+    "skill": "midnight transfer",
+    "claim": "Aux Prés-de-Lanterne, dans la nuit du 9 au 10 octobre, la navette est repartie douze minutes après la descente du groupe aux foulards jaunes du premier car.",
+    "context": "Prés-de-Lanterne / Navettes de nuit / Correspondances",
+    "yes": [
+      {
+        "before": "Le kiosque avait déjà fermé ses volets. J’ai déplié le banc en bois sous la marquise. ",
+        "quote": "Le 9 octobre à 23 h 54, le groupe aux foulards jaunes est descendu du premier car aux Prés-de-Lanterne pour attendre la navette de relève.",
+        "after": " Tout le monde a gardé son sac sur les genoux."
+      },
+      {
+        "before": "J’ai recopié les heures de la petite pendule au-dessus du volant avant de rentrer. ",
+        "quote": "Le 10 octobre, aux Prés-de-Lanterne, la navette de relève est arrivée à 0 h 02 et est repartie à 0 h 06 avec le groupe aux foulards jaunes.",
+        "after": " Le dernier foulard était noué à la poignée d’un panier."
+      }
+    ],
+    "no": [
+      {
+        "before": "Le kiosque avait déjà fermé ses volets. J’ai déplié le banc en bois sous la marquise. ",
+        "quote": "Le 9 octobre à 23 h 54, le groupe aux foulards jaunes est descendu du premier car aux Prés-de-Lanterne pour attendre la navette de relève.",
+        "after": " Tout le monde a gardé son sac sur les genoux."
+      },
+      {
+        "before": "J’ai recopié les heures de la petite pendule au-dessus du volant avant de rentrer. ",
+        "quote": "Le 10 octobre, aux Prés-de-Lanterne, la navette de relève est arrivée à 0 h 06 et est repartie à 0 h 10 avec le groupe aux foulards jaunes.",
+        "after": " Le dernier foulard était noué à la poignée d’un panier."
+      }
+    ],
+    "why": "The interval from leaving the first bus to the departure of the second spans midnight. In the second log only its arrival falls twelve minutes later."
+  },
+  {
+    "key": "d08",
+    "language": "fr",
+    "skill": "quoted proposal",
+    "claim": "Le conseil de la cour des Brindilles a adopté le détour par le lavoir pour les livraisons à vélo du mois de février.",
+    "context": "Cour des Brindilles / Décisions de voirie / Février",
+    "yes": [
+      {
+        "before": "J’ai rangé le cahier de séance dans le panier des cartes. La phrase entre guillemets sur le déneigement est celle d’une motion restée sans vote. ",
+        "quote": "« Le conseil de la cour des Brindilles adopte pour tout le mois de février le détour par le lavoir pour les livraisons à vélo. »",
+        "after": " J’ai laissé une marge pour le croquis du virage."
+      }
+    ],
+    "no": [
+      {
+        "before": "J’ai rangé le cahier de séance dans le panier des cartes. La phrase entre guillemets sur les livraisons est celle d’une motion restée sans vote. ",
+        "quote": "« Le conseil de la cour des Brindilles adopte pour tout le mois de février le détour par le lavoir pour les livraisons à vélo. »",
+        "after": " J’ai laissé une marge pour le croquis du virage."
+      }
+    ],
+    "why": "An unvoted motion about snow clearance leaves the recorded cycling decision intact. An unvoted delivery motion makes that same wording a proposal."
+  },
+  {
+    "key": "d09",
+    "language": "fr",
+    "skill": "delegated delivery",
+    "claim": "Le 5 juillet, les voisins du clos des Voliges ont eux-mêmes porté les réserves d’eau jusqu’aux étages.",
+    "context": "Clos des Voliges / Distribution d’eau du 5 juillet",
+    "yes": [
+      {
+        "before": "J’avais mis un trait de craie sur chaque bidon plein. Le dernier a laissé un rond blanc sur le paillasson. ",
+        "quote": "Le 5 juillet au clos des Voliges, les voisins ont fait décharger les réserves d’eau par les livreurs dans le hall, puis les ont montées eux-mêmes dans les étages.",
+        "after": " J’ai récupéré les sangles après le goûter."
+      }
+    ],
+    "no": [
+      {
+        "before": "J’avais mis un trait de craie sur chaque bidon plein. Le dernier a laissé un rond blanc sur le paillasson. ",
+        "quote": "Le 5 juillet au clos des Voliges, les voisins ont déchargé eux-mêmes les réserves d’eau dans le hall, puis les ont fait monter dans les étages par les livreurs.",
+        "after": " J’ai récupéré les sangles après le goûter."
+      }
+    ],
+    "why": "Unloading downstairs and carrying upstairs are separate jobs. The neighbours personally did the latter only in the first account."
+  },
+  {
+    "key": "d10",
+    "language": "fr",
+    "skill": "directional exception",
+    "claim": "Le 17 mai, les deux passagers de la fiche Épi pouvaient demander un arrêt au verger sur le trajet de retour.",
+    "context": "Minibus de Virebrume / 17 mai / Arrêts à la demande",
+    "yes": [
+      {
+        "before": "Sur le comptoir, j’ai laissé les fiches à sécher sous un vieux dictionnaire. ",
+        "quote": "Pour le minibus de Virebrume du 17 mai, j’ai remis une carte verte à chacun des deux passagers de la fiche Épi. Tous deux ont réservé l’aller et le retour.",
+        "after": " La dame au chapeau avait apporté sa propre pince."
+      },
+      {
+        "before": "J’ai retrouvé le feuillet plié dans la boîte à gants, avec deux petits plans au crayon. ",
+        "quote": "Minibus de Virebrume, 17 mai. À l’aller comme au retour, les titulaires d’une carte verte peuvent demander un arrêt au verger.",
+        "after": " Rectification en bas de page, de la main du responsable de ligne. La mention de l’aller est à rayer."
+      }
+    ],
+    "no": [
+      {
+        "before": "Sur le comptoir, j’ai laissé les fiches à sécher sous un vieux dictionnaire. ",
+        "quote": "Pour le minibus de Virebrume du 17 mai, j’ai remis une carte verte à chacun des deux passagers de la fiche Épi. Tous deux ont réservé l’aller et le retour.",
+        "after": " La dame au chapeau avait apporté sa propre pince."
+      },
+      {
+        "before": "J’ai retrouvé le feuillet plié dans la boîte à gants, avec deux petits plans au crayon. ",
+        "quote": "Minibus de Virebrume, 17 mai. À l’aller comme au retour, les titulaires d’une carte verte peuvent demander un arrêt au verger.",
+        "after": " Rectification en bas de page, de la main du responsable de ligne. La mention du retour est à rayer."
+      }
+    ],
+    "why": "Both booking holders have the required card. The corrected notice either retains or removes the right to request the stop on the return."
+  },
+  {
+    "key": "d11",
+    "language": "de",
+    "skill": "template boundary",
+    "claim": "Am 3. Dezember holte der Fahrdienst im Finkenbogen die letzte Besucherin der Wärmestube am Seiteneingang ab.",
+    "context": "Finkenbogen / Fahrdienst zur Wärmestube / 3. Dezember",
+    "yes": [
+      {
+        "before": "Auf meinem neuen Fahrtenblatt steht noch ein Beispiel aus dem alten Vordruck. Das ist der Absatz über die Hinfahrt. ",
+        "quote": "Rückfahrt am 3. Dezember im Finkenbogen. Wir vom Fahrdienst holten die letzte Besucherin der Wärmestube am Seiteneingang ab. Sie hatte eine kleine Laterne dabei.",
+        "after": " Die Durchschrift liegt im Fach unter dem Telefon."
+      }
+    ],
+    "no": [
+      {
+        "before": "Auf meinem neuen Fahrtenblatt steht noch ein Beispiel aus dem alten Vordruck. Das ist der Absatz über die Rückfahrt. ",
+        "quote": "Rückfahrt am 3. Dezember im Finkenbogen. Wir vom Fahrdienst holten die letzte Besucherin der Wärmestube am Seiteneingang ab. Sie hatte eine kleine Laterne dabei.",
+        "after": " Die Durchschrift liegt im Fach unter dem Telefon."
+      }
+    ],
+    "why": "Sample entries for the outward journey leave the return log usable. Sample entries for the return journey cannot document a pickup."
+  },
+  {
+    "key": "d12",
+    "language": "de",
+    "skill": "closure window",
+    "claim": "Die Umleitung am Schilfradsteg galt am 16. September für die zweite Fahrt des Erntebusses, aber noch nicht für die erste.",
+    "context": "Schilfradsteg / Erntebus / Umleitung am 16. September",
+    "yes": [
+      {
+        "before": "Die Zeiten auf den großen Schildern sind die Abfahrten am Hof. Ich habe mir für die Helfer die Durchfahrtszeiten einzeln aufgeschrieben. ",
+        "quote": "Am 16. September war der Erntebus auf der ersten Fahrt um 8.40 Uhr an der Abzweigung zum Schilfradsteg, auf der zweiten um 9.20 Uhr.",
+        "after": " Die dritte Fahrt habe ich vom Hof aus begleitet."
+      },
+      {
+        "before": "Der Zettel am Zaun war vom Regen fast durchsichtig. Ich habe den Wortlaut noch auf der Rückseite meiner Einkaufsliste. ",
+        "quote": "Am 16. September müssen alle Busse, die zwischen 9 und 10 Uhr an der Abzweigung zum Schilfradsteg eintreffen, die Umleitung über den Damm nehmen. Außerhalb dieser Stunde ist die Strecke frei.",
+        "after": " Die Pfeile lagen schon im Gras."
+      }
+    ],
+    "no": [
+      {
+        "before": "Die Zeiten auf den großen Schildern sind die Abfahrten am Hof. Ich habe mir für die Helfer die Durchfahrtszeiten einzeln aufgeschrieben. ",
+        "quote": "Am 16. September war der Erntebus auf der ersten Fahrt um 8.40 Uhr an der Abzweigung zum Schilfradsteg, auf der zweiten um 9.20 Uhr.",
+        "after": " Die dritte Fahrt habe ich vom Hof aus begleitet."
+      },
+      {
+        "before": "Der Zettel am Zaun war vom Regen fast durchsichtig. Ich habe den Wortlaut noch auf der Rückseite meiner Einkaufsliste. ",
+        "quote": "Am 16. September müssen alle Busse, die zwischen 9 und 10 Uhr am Hof abfahren, an der Abzweigung zum Schilfradsteg die Umleitung über den Damm nehmen. Außerhalb dieser Stunde ist die Strecke frei.",
+        "after": " Die Pfeile lagen schon im Gras."
+      }
+    ],
+    "why": "The observed times are at the junction. They separate the two trips under an arrival rule but give no departure time for the second bus."
+  },
+  {
+    "key": "d13",
+    "language": "de",
+    "skill": "individual allowance",
+    "claim": "Beim Einkaufsmobil am Kleeufer durfte am 28. Januar jeder der beiden Fahrgäste aus Haus Gelb einen eigenen Klappwagen mitnehmen.",
+    "context": "Kleeufer / Einkaufsmobil / Gepäck am 28. Januar",
+    "yes": [
+      {
+        "before": "Ich habe die hintere Bank ausgemessen und ein Stück Schnur in der richtigen Länge abgeschnitten. ",
+        "quote": "Für das Einkaufsmobil am Kleeufer am 28. Januar standen die beiden Fahrgäste aus Haus Gelb auf einer gemeinsamen Buchung. Wir erlaubten einen Klappwagen je Person, auch bei einer gemeinsamen Buchung.",
+        "after": " Die Schnur hängt an der Klinke."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ich habe die hintere Bank ausgemessen und ein Stück Schnur in der richtigen Länge abgeschnitten. ",
+        "quote": "Für das Einkaufsmobil am Kleeufer am 28. Januar standen die beiden Fahrgäste aus Haus Gelb auf einer gemeinsamen Buchung. Wir erlaubten einen Klappwagen je Buchung, auch bei einer Buchung für mehrere Personen.",
+        "after": " Die Schnur hängt an der Klinke."
+      }
+    ],
+    "why": "The pair shares one booking. A per-person allowance gives each a trolley, while a per-booking allowance gives them one between them."
+  },
+  {
+    "key": "d14",
+    "language": "es",
+    "skill": "withdrawn correction",
+    "claim": "El 22 de marzo las bicicletas de reparto del patio de la Nube entraron por la cancela del canal.",
+    "context": "Patio de la Nube / Reparto en bicicleta / 22 de marzo",
+    "yes": [
+      {
+        "before": "En el cuaderno de la portería hay un dibujo de las dos cancelas. Copié la primera anotación a lápiz mientras se secaban los guantes. ",
+        "quote": "El 22 de marzo las bicicletas de reparto del patio de la Nube entraron por la cancela del canal y salieron por la de los arcos.",
+        "after": " Luego intercambié la entrada y la salida en tinta azul. Tras mirar las fotos, taché la versión en tinta y dejé la de lápiz."
+      }
+    ],
+    "no": [
+      {
+        "before": "En el cuaderno de la portería hay un dibujo de las dos cancelas. Copié la primera anotación a lápiz mientras se secaban los guantes. ",
+        "quote": "El 22 de marzo las bicicletas de reparto del patio de la Nube entraron por la cancela del canal y salieron por la de los arcos.",
+        "after": " Luego intercambié la entrada y la salida en tinta azul. Tras mirar las fotos, taché la versión en lápiz y dejé la de tinta."
+      }
+    ],
+    "why": "The ink revision reverses the gates. The photo check either restores the pencil entry or confirms its reversal."
+  },
+  {
+    "key": "d15",
+    "language": "es",
+    "skill": "handoff identity",
+    "claim": "La furgoneta del turno de tarde llevó las mantas al refugio de la Loma de Papel el 4 de enero.",
+    "context": "Loma de Papel / Reparto de mantas del 4 de enero",
+    "yes": [
+      {
+        "before": "Preparé dos paquetes iguales por fuera con las últimas fundas de lona. Anoté el contenido antes de apretar los nudos. ",
+        "quote": "Reparto del 4 de enero para el refugio de la Loma de Papel. Todas las mantas iban en el bulto con el lazo de cuadros. El del lazo de rayas solo llevaba toallas.",
+        "after": " Los dos pesaban casi lo mismo."
+      },
+      {
+        "before": "Me quedé junto a la puerta de la cocina apuntando lo que llegaba. El timbre se oía hasta el fondo del patio. ",
+        "quote": "El 4 de enero la furgoneta del turno de tarde trajo al refugio de la Loma de Papel el bulto del lazo de cuadros. El de rayas llegó más tarde en un triciclo.",
+        "after": " Devolví las fundas el sábado."
+      }
+    ],
+    "no": [
+      {
+        "before": "Preparé dos paquetes iguales por fuera con las últimas fundas de lona. Anoté el contenido antes de apretar los nudos. ",
+        "quote": "Reparto del 4 de enero para el refugio de la Loma de Papel. Todas las mantas iban en el bulto con el lazo de cuadros. El del lazo de rayas solo llevaba toallas.",
+        "after": " Los dos pesaban casi lo mismo."
+      },
+      {
+        "before": "Me quedé junto a la puerta de la cocina apuntando lo que llegaba. El timbre se oía hasta el fondo del patio. ",
+        "quote": "El 4 de enero la furgoneta del turno de tarde trajo al refugio de la Loma de Papel el bulto del lazo de rayas. El de cuadros llegó más tarde en un triciclo.",
+        "after": " Devolví las fundas el sábado."
+      }
+    ],
+    "why": "The packing record locates every blanket in the checked bundle. The arrival record links that bundle either to the afternoon van or to the tricycle."
+  },
+  {
+    "key": "d16",
+    "language": "es",
+    "skill": "reported speech",
+    "claim": "El 18 de agosto el equipo de la plaza del Hilo confirmó que había trasladado el punto de recogida a la sombra del aljibe.",
+    "context": "Plaza del Hilo / Punto de recogida / 18 de agosto",
+    "yes": [
+      {
+        "before": "Pasé a limpio la llamada en dos columnas. La de la izquierda recoge las palabras del equipo y la de la derecha lo que yo pensaba pedirles que dijeran por la radio. Copio aquí la izquierda. ",
+        "quote": "«Hoy, 18 de agosto, desde el equipo de la plaza del Hilo confirmamos que ya hemos trasladado el punto de recogida a la sombra del aljibe».",
+        "after": " La letra del final se me torció con el traqueteo del autobús."
+      }
+    ],
+    "no": [
+      {
+        "before": "Pasé a limpio la llamada en dos columnas. La de la izquierda recoge las palabras del equipo y la de la derecha lo que yo pensaba pedirles que dijeran por la radio. Copio aquí la derecha. ",
+        "quote": "«Hoy, 18 de agosto, desde el equipo de la plaza del Hilo confirmamos que ya hemos trasladado el punto de recogida a la sombra del aljibe».",
+        "after": " La letra del final se me torció con el traqueteo del autobús."
+      }
+    ],
+    "why": "One column transcribes the team's words. The other contains an announcement the writer was considering asking the team to make."
+  },
+  {
+    "key": "e01",
+    "language": "en",
+    "skill": "sequence correction",
+    "claim": "The Salt Kites got both bridge tiles back before their first river draw in the Copper Shoals final on 6 April.",
+    "context": "Copper Shoals / 6 April final / Salt Kites",
+    "yes": [
+      {
+        "before": "I kept the practice game and the final on facing pages in the little blue book. ",
+        "quote": "On their opening turn in the Copper Shoals final on 6 April, the Salt Kites took back one bridge tile, traded a shell for their only other bridge tile, then drew their first river card.",
+        "after": " I got the order wrong in the practice game. The river draw there came between the two tiles."
+      }
+    ],
+    "no": [
+      {
+        "before": "I kept the practice game and the final on facing pages in the little blue book. ",
+        "quote": "On their opening turn in the Copper Shoals final on 6 April, the Salt Kites took back one bridge tile, traded a shell for their only other bridge tile, then drew their first river card.",
+        "after": " I got the order wrong in the final. The river draw there came between the two tiles."
+      }
+    ],
+    "why": "Only the correction to the final puts the first river draw between the two recoveries."
+  },
+  {
+    "key": "e02",
+    "language": "en",
+    "skill": "record eligibility",
+    "claim": "A junior beat the Mosswheel League's three-lap record for juniors by 0.2 seconds at the 19 October meet.",
+    "context": "Mosswheel League / Junior three-lap records",
+    "yes": [
+      {
+        "before": "I checked the old brass plaque against the register while we were laying out the cones. ",
+        "quote": "Going into the 19 October meet, the Mosswheel League record for the fastest three laps by a junior was 41.8 seconds.",
+        "after": " The plaque still has a little dent where the zero used to go."
+      },
+      {
+        "before": "We ran the short races first to get the younger skaters home in daylight. ",
+        "quote": "At the 19 October Mosswheel League meet the only junior three-lap runs clocked 41.6 and 41.9 seconds, in that order. Only the first run counted for league records.",
+        "after": " I put a strip of tape over the exhibition column before sending the sheet to the engraver."
+      }
+    ],
+    "no": [
+      {
+        "before": "I checked the old brass plaque against the register while we were laying out the cones. ",
+        "quote": "Going into the 19 October meet, the Mosswheel League record for the fastest three laps by a junior was 41.8 seconds.",
+        "after": " The plaque still has a little dent where the zero used to go."
+      },
+      {
+        "before": "We ran the short races first to get the younger skaters home in daylight. ",
+        "quote": "At the 19 October Mosswheel League meet the only junior three-lap runs clocked 41.6 and 41.9 seconds, in that order. Only the second run counted for league records.",
+        "after": " I put a strip of tape over the exhibition column before sending the sheet to the engraver."
+      }
+    ],
+    "why": "The previous mark was 41.8 seconds. Only 41.6 improves it by 0.2, and that run has to count."
+  },
+  {
+    "key": "e03",
+    "language": "en",
+    "skill": "speaker attribution",
+    "claim": "Referee Nella Brix said glare from the score board caused the stoppage in the Rook Hollow cup tie on 11 June.",
+    "context": "Rook Hollow / 11 June cup tie / Referee's account",
+    "yes": [
+      {
+        "before": "The secretary ran two remarks together when she typed up my shorthand. This is how her sheet reads. ",
+        "quote": "Nella Brix, referee for the Rook Hollow cup tie on 11 June, said play stopped because of glare from the score board. She also said the new white lines were too faint.",
+        "after": " We checked the tape at supper. It was the remark about the lines that came from the visiting captain alone."
+      }
+    ],
+    "no": [
+      {
+        "before": "The secretary ran two remarks together when she typed up my shorthand. This is how her sheet reads. ",
+        "quote": "Nella Brix, referee for the Rook Hollow cup tie on 11 June, said play stopped because of glare from the score board. She also said the new white lines were too faint.",
+        "after": " We checked the tape at supper. It was the remark about the glare that came from the visiting captain alone."
+      }
+    ],
+    "why": "The tape assigns one remark exclusively to the visiting captain. Which remark was reassigned determines whether the referee gave the explanation."
+  },
+  {
+    "key": "e04",
+    "language": "en",
+    "skill": "weather trigger",
+    "claim": "The Willow Brick bowls league's weather rule called for cancelling the afternoon pairs on the open greens on 8 May.",
+    "context": "Willow Brick bowls league / 8 May / Open greens",
+    "yes": [
+      {
+        "before": "I pinned the short version beside the tea urn so the steward could read it from the hatch. ",
+        "quote": "Under the Willow Brick bowls league's May rules, two consecutive thunder reports before noon mean the afternoon pairs on the open greens must be cancelled that day.",
+        "after": " There's a separate slip for the sheltered green."
+      },
+      {
+        "before": "The wind and thunder columns on the carbon copy were a mess. I transcribed them before returning the pad. ",
+        "quote": "The Willow Brick bowls league sheet for 8 May records thunder at 11.20 am and again at 11.40 am, with no report in between.",
+        "after": " I checked the originals again. Only the wind column in my transcription belongs to 7 May. That clears up my earlier note about both columns being a day out."
+      }
+    ],
+    "no": [
+      {
+        "before": "I pinned the short version beside the tea urn so the steward could read it from the hatch. ",
+        "quote": "Under the Willow Brick bowls league's May rules, two consecutive thunder reports before noon mean the afternoon pairs on the open greens must be cancelled that day.",
+        "after": " There's a separate slip for the sheltered green."
+      },
+      {
+        "before": "The wind and thunder columns on the carbon copy were a mess. I transcribed them before returning the pad. ",
+        "quote": "The Willow Brick bowls league sheet for 8 May records thunder at 11.20 am and again at 11.40 am, with no report in between.",
+        "after": " I checked the originals again. Only the thunder column in my transcription belongs to 7 May. That clears up my earlier note about both columns being a day out."
+      }
+    ],
+    "why": "Two consecutive reports before noon meet the rule. The final correction must leave the thunder observations on 8 May."
+  },
+  {
+    "key": "e05",
+    "language": "en",
+    "skill": "award coverage",
+    "claim": "Every table that finished all three maps without a hint received a lantern prize at Pebble Spire games night on 2 December.",
+    "context": "Pebble Spire games night / 2 December / Lantern prizes",
+    "yes": [
+      {
+        "before": "There was a puddle of candle wax on the prize list, so I copied out what I could before folding the tables. ",
+        "quote": "At Pebble Spire games night on 2 December, four tables finished all three maps without a hint. Each of those four took home a lantern prize.",
+        "after": " We wrapped the glass in the spare map sheets."
+      }
+    ],
+    "no": [
+      {
+        "before": "There was a puddle of candle wax on the prize list, so I copied out what I could before folding the tables. ",
+        "quote": "At Pebble Spire games night on 2 December, four tables finished all three maps without a hint. Each of the three lantern prizes went to a different one of those four.",
+        "after": " We wrapped the glass in the spare map sheets."
+      }
+    ],
+    "why": "Giving every prize to a qualifying table leaves one of the four out when there are only three prizes."
+  },
+  {
+    "key": "e06",
+    "language": "en",
+    "skill": "handover status",
+    "claim": "The second clock intended for the night ladder was handed to the Juniper Dice Club on 14 August.",
+    "context": "Juniper Dice Club / Night ladder equipment",
+    "yes": [
+      {
+        "before": "I tied string tags to the winders because the numbers under the felt are hard to read. ",
+        "quote": "The two clocks set aside for the Juniper Dice Club's night ladder carry tags D4 and D7. D7 is the second clock.",
+        "after": " The other pair goes back to the children's cupboard."
+      },
+      {
+        "before": "I found the folded slip in my coat after the hall emptied. The porter put the time beside each entry. ",
+        "quote": "On 14 August the Juniper Dice Club signed for clock D7 at the hatch and arranged to collect clock D4 the following morning.",
+        "after": " I left the empty carrying case behind the counter."
+      }
+    ],
+    "no": [
+      {
+        "before": "I tied string tags to the winders because the numbers under the felt are hard to read. ",
+        "quote": "The two clocks set aside for the Juniper Dice Club's night ladder carry tags D4 and D7. D7 is the second clock.",
+        "after": " The other pair goes back to the children's cupboard."
+      },
+      {
+        "before": "I found the folded slip in my coat after the hall emptied. The porter put the time beside each entry. ",
+        "quote": "On 14 August the Juniper Dice Club signed for clock D4 at the hatch and arranged to collect clock D7 the following morning.",
+        "after": " I left the empty carrying case behind the counter."
+      }
+    ],
+    "why": "The second clock is D7. The slip distinguishes a signed receipt on 14 August from a collection arranged for the next morning."
+  },
+  {
+    "key": "e07",
+    "language": "it",
+    "skill": "exception scope",
+    "claim": "Nella finale del 9 marzo della Coppa dei Sassi, una riserva poteva entrare prima dell'intervallo in caso di infortunio.",
+    "context": "Coppa dei Sassi / Finale del 9 marzo / Sostituzioni",
+    "yes": [
+      {
+        "before": "Ho ricopiato le due righe che avevamo appeso alla porta degli spogliatoi, accanto al disegno delle panchine. ",
+        "quote": "Per la finale del 9 marzo della Coppa dei Sassi le riserve potevano entrare soltanto dall'intervallo in poi. In caso di infortunio il cambio era ammesso anche nel primo tempo.",
+        "after": " La deroga per gli infortuni fu tolta dal foglio della semifinale e lasciata su quello della finale."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ho ricopiato le due righe che avevamo appeso alla porta degli spogliatoi, accanto al disegno delle panchine. ",
+        "quote": "Per la finale del 9 marzo della Coppa dei Sassi le riserve potevano entrare soltanto dall'intervallo in poi. In caso di infortunio il cambio era ammesso anche nel primo tempo.",
+        "after": " La deroga per gli infortuni fu tolta dal foglio della finale e lasciata su quello della semifinale."
+      }
+    ],
+    "why": "The injury exception must remain in force for the final for a first-half substitution to be permitted."
+  },
+  {
+    "key": "e08",
+    "language": "it",
+    "skill": "bib reassignment",
+    "claim": "Il 21 aprile Livia Nembri ha vinto il premio per la rimonta al Giro delle Sette Rive.",
+    "context": "Giro delle Sette Rive / Premi del 21 aprile",
+    "yes": [
+      {
+        "before": "Ai piedi del palco ho preso nota dei numeri, perché con tutta quella musica i nomi si capivano male. ",
+        "quote": "Al Giro delle Sette Rive del 21 aprile il premio per la rimonta è andato a chi ha corso con il pettorale 27.",
+        "after": " Il premio per il miglior esordio era una piccola ruota di legno."
+      },
+      {
+        "before": "Alla partenza si erano scucite due tasche e abbiamo dovuto spostare le spille di corsa. ",
+        "quote": "Al Giro delle Sette Rive del 21 aprile Livia Nembri si era iscritta con il 72 e Tea Brivola con il 27. Si sono scambiate i pettorali prima del via e hanno corso così.",
+        "after": " Ho riportato lo scambio anche sul retro della distinta."
+      }
+    ],
+    "no": [
+      {
+        "before": "Ai piedi del palco ho preso nota dei numeri, perché con tutta quella musica i nomi si capivano male. ",
+        "quote": "Al Giro delle Sette Rive del 21 aprile il premio per la rimonta è andato a chi ha corso con il pettorale 27.",
+        "after": " Il premio per il miglior esordio era una piccola ruota di legno."
+      },
+      {
+        "before": "Alla partenza si erano scucite due tasche e abbiamo dovuto spostare le spille di corsa. ",
+        "quote": "Al Giro delle Sette Rive del 21 aprile Livia Nembri si era iscritta con il 72 e Tea Brivola con il 27. Hanno corso con quei numeri e si sono scambiate i pettorali dopo l'arrivo.",
+        "after": " Ho riportato lo scambio anche sul retro della distinta."
+      }
+    ],
+    "why": "The award follows the number worn during the race. Livia wore 27 only if the swap occurred before the start."
+  },
+  {
+    "key": "e09",
+    "language": "it",
+    "skill": "correction chain",
+    "claim": "Nel quarto turno del torneo di Torri di Sughero del 5 maggio, al tavolo sei è rimasto un punto per parte.",
+    "context": "Torri di Sughero / Torneo del 5 maggio / Quarto turno",
+    "yes": [
+      {
+        "before": "Per il terzo turno ho soltanto i conti fatti a matita sul tovagliolo. Per il quarto ho trascritto il verbale. ",
+        "quote": "Al quarto turno del torneo di Torri di Sughero del 5 maggio il tavolo sei ha chiuso in parità, con un punto per parte.",
+        "after": " Con la prima rettifica il giudice ha annullato il pareggio del tavolo sei. Poi è arrivato il foglio firmato. Il pareggio da annullare era quello del tavolo sette, non del sei."
+      }
+    ],
+    "no": [
+      {
+        "before": "Per il terzo turno ho soltanto i conti fatti a matita sul tovagliolo. Per il quarto ho trascritto il verbale. ",
+        "quote": "Al quarto turno del torneo di Torri di Sughero del 5 maggio il tavolo sei ha chiuso in parità, con un punto per parte.",
+        "after": " Con la prima rettifica il giudice ha annullato il pareggio del tavolo sette. Poi è arrivato il foglio firmato. Il pareggio da annullare era quello del tavolo sei, non del sette."
+      }
+    ],
+    "why": "The signed amendment supersedes the initial correction. Voiding table seven preserves table six's draw, while voiding table six removes it."
+  },
+  {
+    "key": "e10",
+    "language": "it",
+    "skill": "aggregate threshold",
+    "claim": "Le Volpi di Gesso si sono qualificate direttamente per la finale del Trofeo dei Ponticelli del 12 giugno.",
+    "context": "Trofeo dei Ponticelli / 12 giugno / Accesso alla finale",
+    "yes": [
+      {
+        "before": "Sul retro del cartellone ho trovato il criterio che cercavamo mentre montavamo le piste per le biglie. ",
+        "quote": "Al Trofeo dei Ponticelli del 12 giugno si accede direttamente alla finale con almeno undici punti sommando le due manche. Con dieci si passa dallo spareggio.",
+        "after": " I punti del tiro di prova vanno segnati a parte."
+      },
+      {
+        "before": "Ho ripassato le cifre in penna perché il vento aveva riempito di sabbia le pieghe del foglio. ",
+        "quote": "Trofeo dei Ponticelli, 12 giugno. Le Volpi di Gesso hanno chiuso le due manche con sei e cinque punti rispettivamente, oltre a un punto nel tiro di prova.",
+        "after": " L'ultima biglia si è fermata proprio sul bordo della buca."
+      }
+    ],
+    "no": [
+      {
+        "before": "Sul retro del cartellone ho trovato il criterio che cercavamo mentre montavamo le piste per le biglie. ",
+        "quote": "Al Trofeo dei Ponticelli del 12 giugno si accede direttamente alla finale con almeno undici punti sommando le due manche. Con dieci si passa dallo spareggio.",
+        "after": " I punti del tiro di prova vanno segnati a parte."
+      },
+      {
+        "before": "Ho ripassato le cifre in penna perché il vento aveva riempito di sabbia le pieghe del foglio. ",
+        "quote": "Trofeo dei Ponticelli, 12 giugno. Le Volpi di Gesso hanno chiuso le due manche con sei e quattro punti rispettivamente, oltre a due punti nel tiro di prova.",
+        "after": " L'ultima biglia si è fermata proprio sul bordo della buca."
+      }
+    ],
+    "why": "Only the two heats count. Six plus five reaches eleven, while six plus four requires a playoff despite the same total including practice."
+  },
+  {
+    "key": "e11",
+    "language": "pt-BR",
+    "skill": "recap provenance",
+    "claim": "Na rodada de 3 de julho da Liga do Cata-Vento de Papel, árbitros voluntários apitaram as duas partidas da quadra azul.",
+    "context": "Liga do Cata-Vento de Papel / 3 de julho / Arbitragem",
+    "yes": [
+      {
+        "before": "O parágrafo sobre a quadra amarela foi inventado para a oficina de rádio. O da quadra azul saiu da súmula do dia. ",
+        "quote": "Na rodada de 3 de julho da Liga do Cata-Vento de Papel, a quadra azul recebeu dois jogos. Um árbitro voluntário apitou o primeiro e uma árbitra voluntária assumiu o segundo.",
+        "after": " Deixei uma pausa na gravação para o pessoal ler os placares."
+      }
+    ],
+    "no": [
+      {
+        "before": "O parágrafo sobre a quadra azul foi inventado para a oficina de rádio. O da quadra amarela saiu da súmula do dia. ",
+        "quote": "Na rodada de 3 de julho da Liga do Cata-Vento de Papel, a quadra azul recebeu dois jogos. Um árbitro voluntário apitou o primeiro e uma árbitra voluntária assumiu o segundo.",
+        "after": " Deixei uma pausa na gravação para o pessoal ler os placares."
+      }
+    ],
+    "why": "An account drawn from the match sheet supports both appointments. The radio workshop rehearsal alone cannot establish who actually refereed."
+  },
+  {
+    "key": "e12",
+    "language": "pt-BR",
+    "skill": "category and tie",
+    "claim": "Em 18 de setembro, as Garças de Giz igualaram o recorde do revezamento misto da Copa da Lua de Barro.",
+    "context": "Copa da Lua de Barro / Recordes do revezamento misto",
+    "yes": [
+      {
+        "before": "Fiquei encarregada de levar o caderno de marcas para a piscina e separei as páginas com fitas de duas cores. ",
+        "quote": "Na Copa da Lua de Barro, o recorde do revezamento misto era de 2min08s e o do revezamento aberto era de 2min06s na manhã de 18 de setembro, antes das provas.",
+        "after": " A folha das provas individuais ficou na prancheta do treinador."
+      },
+      {
+        "before": "Anotei os dois tempos com a caneta que a fiscal me emprestou depois da primeira largada. ",
+        "quote": "As Garças de Giz abriram as duas provas de revezamento da Copa da Lua de Barro em 18 de setembro. Seus tempos oficiais foram 2min08s no misto e 2min10s no aberto.",
+        "after": " A equipe saiu da água cantando o refrão da torcida."
+      }
+    ],
+    "no": [
+      {
+        "before": "Fiquei encarregada de levar o caderno de marcas para a piscina e separei as páginas com fitas de duas cores. ",
+        "quote": "Na Copa da Lua de Barro, o recorde do revezamento misto era de 2min08s e o do revezamento aberto era de 2min06s na manhã de 18 de setembro, antes das provas.",
+        "after": " A folha das provas individuais ficou na prancheta do treinador."
+      },
+      {
+        "before": "Anotei os dois tempos com a caneta que a fiscal me emprestou depois da primeira largada. ",
+        "quote": "As Garças de Giz abriram as duas provas de revezamento da Copa da Lua de Barro em 18 de setembro. Seus tempos oficiais foram 2min08s no aberto e 2min10s no misto.",
+        "after": " A equipe saiu da água cantando o refrão da torcida."
+      }
+    ],
+    "why": "The existing mixed relay mark was 2min08s. The team has to swim that time in the mixed event to tie it."
+  },
+  {
+    "key": "e13",
+    "language": "pt-BR",
+    "skill": "motion versus action",
+    "claim": "Em 7 de novembro, o Clube das Peças de Vento devolveu a taxa de inscrição às duas duplas que ficaram sem adversário.",
+    "context": "Clube das Peças de Vento / 7 de novembro / Inscrições",
+    "yes": [
+      {
+        "before": "Guardei os canhotos num envelope junto com a chave do armário onde ficam os tabuleiros dobráveis. ",
+        "quote": "Em 7 de novembro o Clube das Peças de Vento aprovou a devolução da taxa de inscrição às duas duplas que ficaram sem adversário. Na mesma noite, as duas receberam o dinheiro no caixa.",
+        "after": " Na reunião seguinte só faltava conferir o troco da cantina."
+      }
+    ],
+    "no": [
+      {
+        "before": "Guardei os canhotos num envelope junto com a chave do armário onde ficam os tabuleiros dobráveis. ",
+        "quote": "Em 7 de novembro o Clube das Peças de Vento aprovou a devolução da taxa de inscrição às duas duplas que ficaram sem adversário. Na mesma noite, as duas combinaram de buscar o dinheiro no caixa no sábado seguinte.",
+        "after": " Na reunião seguinte só faltava conferir o troco da cantina."
+      }
+    ],
+    "why": "Approving a refund and arranging a later pickup do not establish payment to both pairs on 7 November."
+  },
+  {
+    "key": "e14",
+    "language": "ja",
+    "skill": "draft scope",
+    "claim": "木の実坂の盤遊び会では、二月十日の大会で、初参加の人に限り最初の一手を一度だけやり直せた。",
+    "context": "木の実坂の盤遊び会／二月十日の大会／特別ルール",
+    "yes": [
+      {
+        "before": "大会報告の原稿が二本出てきた。持ち時間の案が見送りになったので、そちらの記事だけは使わなかった。 ",
+        "quote": "木の実坂の盤遊び会が二月十日に開いた大会では、初めて参加する人だけが、最初の一手に限って一度だけ指し直すことができた。",
+        "after": " 原稿は二枚とも茶色い封筒に入れて、会報の切り抜きと一緒にしまった。"
+      }
+    ],
+    "no": [
+      {
+        "before": "大会報告の原稿が二本出てきた。指し直しの案が見送りになったので、そちらの記事だけは使わなかった。 ",
+        "quote": "木の実坂の盤遊び会が二月十日に開いた大会では、初めて参加する人だけが、最初の一手に限って一度だけ指し直すことができた。",
+        "after": " 原稿は二枚とも茶色い封筒に入れて、会報の切り抜きと一緒にしまった。"
+      }
+    ],
+    "why": "The rejected proposal governs either the time limit or the opening move. A rejected takeback proposal cannot establish the tournament rule."
+  },
+  {
+    "key": "e15",
+    "language": "ja",
+    "skill": "fixture transfer",
+    "claim": "九月六日の星砂町リーグで、雨のため白帆組の試合会場が屋内練習場に変更された。",
+    "context": "星砂町リーグ／九月六日／白帆組の試合会場",
+    "yes": [
+      {
+        "before": "朝の組み合わせ表は水筒の下で少しにじんでいたので、掲示板を見て手帳に書き写した。 ",
+        "quote": "九月六日の星砂町リーグで、白帆組の試合は東コートの第二試合に組まれていた。西コートの第二試合は風笛組と青竹組の対戦だった。",
+        "after": " 受付の人が貸してくれた赤鉛筆は、弁当の注文表の横に返した。"
+      },
+      {
+        "before": "第一試合の片付けをしているときに場内放送が入った。聞き取れたところだけ余白に控えておいた。 ",
+        "quote": "九月六日の星砂町リーグでは、雨のため東コートの第二試合だけ会場が屋内練習場に変更された。西コートの試合はすべて予定どおりの場所で行われた。",
+        "after": " 館内に入る人のために、入り口に靴を入れる袋を並べた。"
+      }
+    ],
+    "no": [
+      {
+        "before": "朝の組み合わせ表は水筒の下で少しにじんでいたので、掲示板を見て手帳に書き写した。 ",
+        "quote": "九月六日の星砂町リーグで、白帆組の試合は西コートの第二試合に組まれていた。東コートの第二試合は風笛組と青竹組の対戦だった。",
+        "after": " 受付の人が貸してくれた赤鉛筆は、弁当の注文表の横に返した。"
+      },
+      {
+        "before": "第一試合の片付けをしているときに場内放送が入った。聞き取れたところだけ余白に控えておいた。 ",
+        "quote": "九月六日の星砂町リーグでは、雨のため東コートの第二試合だけ会場が屋内練習場に変更された。西コートの試合はすべて予定どおりの場所で行われた。",
+        "after": " 館内に入る人のために、入り口に靴を入れる袋を並べた。"
+      }
+    ],
+    "why": "Only the second match on the east court moved indoors. The fixture sheet places the team in that slot or on the unaffected west court."
+  },
+  {
+    "key": "e16",
+    "language": "ja",
+    "skill": "partial completion",
+    "claim": "十一月三日の雲梯谷カード会で、貸し出した得点札は閉会までに一枚残らず戻った。",
+    "context": "雲梯谷カード会／十一月三日／得点札の返却",
+    "yes": [
+      {
+        "before": "帰りのバスを待つ間に、道具係の帳面から得点札の欄を写した。参加賞のしおりの枚数は別の紙に書いてある。 ",
+        "quote": "十一月三日の雲梯谷カード会で貸し出した得点札は全部で三十枚。最後の卓を片付けた時点で二十八枚が戻り、残る二枚も閉会のあいさつが始まる前に返却された。",
+        "after": " 空き箱は次の会でも使えるように、ひもでまとめておいた。"
+      }
+    ],
+    "no": [
+      {
+        "before": "帰りのバスを待つ間に、道具係の帳面から得点札の欄を写した。参加賞のしおりの枚数は別の紙に書いてある。 ",
+        "quote": "十一月三日の雲梯谷カード会で貸し出した得点札は全部で三十枚。最後の卓を片付けた時点で二十八枚が戻り、残る二枚は閉会後、会場の鍵を返す直前に返却された。",
+        "after": " 空き箱は次の会でも使えるように、ひもでまとめておいた。"
+      }
+    ],
+    "why": "All thirty eventually came back. The last two must have been returned by closing for the stated deadline to hold."
+  },
+  {
+    "key": "f01",
+    "language": "en",
+    "skill": "correction scope",
+    "claim": "The printer’s charge to Folded Orchard for the April Maze Almanac reprint includes 24 extra plates.",
+    "context": "Folded Orchard / April Maze Almanac / Reprint costs",
+    "yes": [
+      {
+        "before": "Two figures on the yellow invoice got queried over lunch. The other one was the charge for twelve extra cartons. ",
+        "quote": "The printer’s invoice for Folded Orchard’s April Maze Almanac reprint includes a charge for 24 extra plates.",
+        "after": " The amended invoice cancels the carton charge entirely and leaves the plate charge alone. I filed both copies under the same brass clip."
+      }
+    ],
+    "no": [
+      {
+        "before": "Two figures on the yellow invoice got queried over lunch. The other one was the charge for twelve extra cartons. ",
+        "quote": "The printer’s invoice for Folded Orchard’s April Maze Almanac reprint includes a charge for 24 extra plates.",
+        "after": " The amended invoice cancels the plate charge entirely and leaves the carton charge alone. I filed both copies under the same brass clip."
+      }
+    ],
+    "why": "The final invoice retains the plates in one version and removes them in the other."
+  },
+  {
+    "key": "f02",
+    "language": "en",
+    "skill": "pen name and royalties",
+    "claim": "Tessa Marlow gets one third of the author royalties on the print edition of Knotted Weather.",
+    "context": "Knotted Weather / Print royalties",
+    "yes": [
+      {
+        "before": "I sorted out the bylines before we cut up the proofs for the window display. ",
+        "quote": "Tessa Marlow wrote the wind puzzles in Knotted Weather under the name Reed Bell. Her sister wrote the rain puzzles as Bell Reed.",
+        "after": " The cover will carry both pen names in a circle around the weather vane."
+      },
+      {
+        "before": "One last detail from the signed split sheet, which came folded inside a sample of the endpaper. ",
+        "quote": "For the print edition of Knotted Weather, two thirds of the author royalties go to Bell Reed and the balance goes to Reed Bell.",
+        "after": " The two contributors have a separate deal for the talking edition."
+      }
+    ],
+    "no": [
+      {
+        "before": "I sorted out the bylines before we cut up the proofs for the window display. ",
+        "quote": "Tessa Marlow wrote the wind puzzles in Knotted Weather under the name Bell Reed. Her sister wrote the rain puzzles as Reed Bell.",
+        "after": " The cover will carry both pen names in a circle around the weather vane."
+      },
+      {
+        "before": "One last detail from the signed split sheet, which came folded inside a sample of the endpaper. ",
+        "quote": "For the print edition of Knotted Weather, two thirds of the author royalties go to Bell Reed and the balance goes to Reed Bell.",
+        "after": " The two contributors have a separate deal for the talking edition."
+      }
+    ],
+    "why": "The balance is one third. Reversing the sisters’ pen names assigns Tessa the larger share."
+  },
+  {
+    "key": "f03",
+    "language": "en",
+    "skill": "draft versus decision",
+    "claim": "Thimble Atlas agreed to cover the illustrator’s travel to the October riddle fair up to 180 crowns.",
+    "context": "Thimble Atlas / October riddle fair / Travel",
+    "yes": [
+      {
+        "before": "In the envelope from the fair committee I found two almost identical slips. The one about lodging was a draft. This is the entry from the signed travel agreement. ",
+        "quote": "Thimble Atlas will reimburse the illustrator’s travel to the October riddle fair, with a ceiling of 180 crowns.",
+        "after": " I put a pencil star next to the bit about keeping the ferry tickets."
+      }
+    ],
+    "no": [
+      {
+        "before": "In the envelope from the fair committee I found two almost identical slips. The one about lodging was signed. This is the entry from the draft travel agreement. ",
+        "quote": "Thimble Atlas will reimburse the illustrator’s travel to the October riddle fair, with a ceiling of 180 crowns.",
+        "after": " I put a pencil star next to the bit about keeping the ferry tickets."
+      }
+    ],
+    "why": "Only the travel provision in the signed agreement establishes a commitment. Lodging is a separate item."
+  },
+  {
+    "key": "f04",
+    "language": "en",
+    "skill": "dispatch cutoff",
+    "claim": "The blue cartons of Foxglove Sums qualified for the 9 June island sailing.",
+    "context": "Foxglove Sums / Island distribution",
+    "yes": [
+      {
+        "before": "I pinned the sailing sheet beside the scales, since we keep mixing up the last time to weigh a parcel and the last time to hand it over. ",
+        "quote": "Every island consignment checked in at the quay by 14:00 on 8 June qualifies for the 9 June island sailing.",
+        "after": " There’s a separate sheet for the upriver run."
+      },
+      {
+        "before": "Two stamps on the same little ticket, one in violet and one in green. I copied the times before they faded. ",
+        "quote": "On 8 June the blue cartons of Foxglove Sums for the islands were weighed at 13:35 and checked in at the quay at 13:55.",
+        "after": " The ticket was still damp from the rain."
+      }
+    ],
+    "no": [
+      {
+        "before": "I pinned the sailing sheet beside the scales, since we keep mixing up the last time to weigh a parcel and the last time to hand it over. ",
+        "quote": "Every island consignment checked in at the quay by 14:00 on 8 June qualifies for the 9 June island sailing.",
+        "after": " There’s a separate sheet for the upriver run."
+      },
+      {
+        "before": "Two stamps on the same little ticket, one in violet and one in green. I copied the times before they faded. ",
+        "quote": "On 8 June the blue cartons of Foxglove Sums for the islands were weighed at 13:35 and checked in at the quay at 14:05.",
+        "after": " The ticket was still damp from the rain."
+      }
+    ],
+    "why": "The qualifying event is quay check-in, five minutes before or after the cutoff. Weighing alone does not establish eligibility."
+  },
+  {
+    "key": "f05",
+    "language": "en",
+    "skill": "attributed speech",
+    "claim": "Ivy Fen said the last two clues in Lantern Logic needed another test with beginners.",
+    "context": "Lantern Logic / Ivy Fen’s editorial feedback",
+    "yes": [
+      {
+        "before": "I wrote out the two comments from the editors’ walk home. One was about the counters. Here’s the other one as I first took it down. ",
+        "quote": "Ivy Fen, on Lantern Logic: “I think the last two clues need another test with beginners.”",
+        "after": " On replay it was Nella Moss talking about the counters. I’d given Ivy both lines."
+      }
+    ],
+    "no": [
+      {
+        "before": "I wrote out the two comments from the editors’ walk home. One was about the counters. Here’s the other one as I first took it down. ",
+        "quote": "Ivy Fen, on Lantern Logic: “I think the last two clues need another test with beginners.”",
+        "after": " On replay it was Nella Moss talking about the clues. I’d given Ivy both lines."
+      }
+    ],
+    "why": "The replay reassigns either the counters remark or the clues remark to Nella. Only the former leaves the clues with Ivy."
+  },
+  {
+    "key": "f06",
+    "language": "fr",
+    "skill": "eligible expense",
+    "claim": "L’aide du Cercle du Dé plié peut financer la gravure des neuf grilles du Cahier des brumes.",
+    "context": "Cahier des brumes / Dépenses admissibles",
+    "yes": [
+      {
+        "before": "J’ai recopié la clause qui nous a fait ressortir les vieux devis de l’atelier. ",
+        "quote": "La convention signée le 12 mars prévoit que l’aide du Cercle du Dé plié couvre tous les travaux de gravure commandés après cette date pour le Cahier des brumes.",
+        "after": " On garde les factures dans la chemise grise avec un bout du papier utilisé."
+      },
+      {
+        "before": "La graveuse m’a rendu le calque des petits phares ce matin. J’ai enfin retrouvé le double du bon dans le rouleau. ",
+        "quote": "Pour les neuf grilles du Cahier des brumes, la commande de gravure a été passée le 14 mars, après le devis du 10 mars.",
+        "after": " La livraison est prévue pour le dernier vendredi du mois."
+      }
+    ],
+    "no": [
+      {
+        "before": "J’ai recopié la clause qui nous a fait ressortir les vieux devis de l’atelier. ",
+        "quote": "La convention signée le 12 mars prévoit que l’aide du Cercle du Dé plié couvre tous les travaux de gravure commandés après cette date pour le Cahier des brumes.",
+        "after": " On garde les factures dans la chemise grise avec un bout du papier utilisé."
+      },
+      {
+        "before": "La graveuse m’a rendu le calque des petits phares ce matin. J’ai enfin retrouvé le double du bon dans le rouleau. ",
+        "quote": "Pour les neuf grilles du Cahier des brumes, la commande de gravure a été passée le 10 mars et l’acompte versé le 14 mars.",
+        "after": " La livraison est prévue pour le dernier vendredi du mois."
+      }
+    ],
+    "why": "The order date controls eligibility. A later deposit cannot move an earlier order past the signing date."
+  },
+  {
+    "key": "f07",
+    "language": "fr",
+    "skill": "correction of a correction",
+    "claim": "Pour les libraires, la remise sur Les Dominos muets est de 32 % à partir de vingt exemplaires.",
+    "context": "Les Dominos muets / Conditions de vente",
+    "yes": [
+      {
+        "before": "J’ai collé la fiche de départ sur la page de gauche. ",
+        "quote": "Pour Les Dominos muets, la remise accordée aux libraires est de 32 % dès vingt exemplaires.",
+        "after": " Le premier rectificatif de la diffusion, au crayon bleu, remplace vingt par trente. Le lendemain, la diffusion a retiré ce rectificatif et rétabli le seuil de la fiche de départ."
+      }
+    ],
+    "no": [
+      {
+        "before": "J’ai collé la fiche de départ sur la page de gauche. ",
+        "quote": "Pour Les Dominos muets, la remise accordée aux libraires est de 32 % dès vingt exemplaires.",
+        "after": " Le premier rectificatif de la diffusion, au crayon bleu, remplace vingt par trente. Le lendemain, la diffusion a confirmé ce rectificatif et rayé le seuil de la fiche de départ."
+      }
+    ],
+    "why": "Withdrawing the correction restores the original twenty-copy threshold. Confirming it leaves the threshold at thirty."
+  },
+  {
+    "key": "f08",
+    "language": "fr",
+    "skill": "editor identity",
+    "claim": "Maëlle Dorne a relu les solutions du supplément d’été des Charades du quai.",
+    "context": "Les Charades du quai / Supplément d’été / Relecture",
+    "yes": [
+      {
+        "before": "Au bouclage, on s’est aperçus que deux personnes signaient avec les mêmes initiales. ",
+        "quote": "Sur les épreuves du supplément d’été des Charades du quai, Maëlle Dorne signe MD dans un carré et Milo Darel signe MD dans un cercle.",
+        "after": " J’ai dessiné les deux marques en grand sur la couverture du dossier."
+      },
+      {
+        "before": "Le paquet était resté sous le massicot avec le ruban rouge des exemplaires de presse. ",
+        "quote": "La feuille de suivi du supplément d’été des Charades du quai confirme que MD dans un carré a relu les solutions et MD dans un cercle les indices.",
+        "after": " Les initiales sont bien plus lisibles sur le papier crème."
+      }
+    ],
+    "no": [
+      {
+        "before": "Au bouclage, on s’est aperçus que deux personnes signaient avec les mêmes initiales. ",
+        "quote": "Sur les épreuves du supplément d’été des Charades du quai, Maëlle Dorne signe MD dans un carré et Milo Darel signe MD dans un cercle.",
+        "after": " J’ai dessiné les deux marques en grand sur la couverture du dossier."
+      },
+      {
+        "before": "Le paquet était resté sous le massicot avec le ruban rouge des exemplaires de presse. ",
+        "quote": "La feuille de suivi du supplément d’été des Charades du quai confirme que MD dans un carré a relu les indices et MD dans un cercle les solutions.",
+        "after": " Les initiales sont bien plus lisibles sur le papier crème."
+      }
+    ],
+    "why": "The square identifies Maëlle. Which section bears the square determines whether she reviewed the solutions."
+  },
+  {
+    "key": "f09",
+    "language": "es",
+    "skill": "limited rights",
+    "claim": "La editorial Trenza de Tinta puede reproducir las cuatro pistas ilustradas de El faro torcido en la edición de bolsillo.",
+    "context": "El faro torcido / Derechos de reproducción",
+    "yes": [
+      {
+        "before": "La dibujante devolvió la carpeta con un pez de papel entre las hojas. En el permiso que firmó se lee lo siguiente. ",
+        "quote": "Como autora de las ilustraciones, autorizo a la editorial Trenza de Tinta a reproducir las cuatro pistas ilustradas de El faro torcido en la edición de bolsillo y la cubierta en la edición escolar.",
+        "after": " Las láminas originales se quedan en el taller."
+      }
+    ],
+    "no": [
+      {
+        "before": "La dibujante devolvió la carpeta con un pez de papel entre las hojas. En el permiso que firmó se lee lo siguiente. ",
+        "quote": "Como autora de las ilustraciones, autorizo a la editorial Trenza de Tinta a reproducir la cubierta de El faro torcido en la edición de bolsillo y las cuatro pistas ilustradas en la edición escolar.",
+        "after": " Las láminas originales se quedan en el taller."
+      }
+    ],
+    "why": "The permission attaches the illustrated clues to one edition and the cover to the other. Permission for the pocket cover does not include its clues."
+  },
+  {
+    "key": "f10",
+    "language": "es",
+    "skill": "receipt versus dispatch",
+    "claim": "El pliego de soluciones de La escalera de sal llegó a la imprenta a tiempo para la tirada del 18 de mayo.",
+    "context": "La escalera de sal / Tirada del 18 de mayo",
+    "yes": [
+      {
+        "before": "Le pedí a la encargada que me apuntara la hora límite en el reverso de una prueba. ",
+        "quote": "Para la tirada de La escalera de sal del 18 de mayo, todo pliego que llegue a la imprenta antes de las seis de la tarde del día 16 entra en plazo.",
+        "after": " A esa hora recogen la última bandeja del mostrador."
+      },
+      {
+        "before": "Copié el asiento del libro de entregas tal como aparecía antes del recuento. ",
+        "quote": "La imprenta recibió el pliego de soluciones de La escalera de sal el 16 de mayo a las cinco y cuarto de la tarde.",
+        "after": " Al cotejar las firmas vimos que la hora equivocada era la del pliego de pistas, anotado en el renglón de abajo."
+      }
+    ],
+    "no": [
+      {
+        "before": "Le pedí a la encargada que me apuntara la hora límite en el reverso de una prueba. ",
+        "quote": "Para la tirada de La escalera de sal del 18 de mayo, todo pliego que llegue a la imprenta antes de las seis de la tarde del día 16 entra en plazo.",
+        "after": " A esa hora recogen la última bandeja del mostrador."
+      },
+      {
+        "before": "Copié el asiento del libro de entregas tal como aparecía antes del recuento. ",
+        "quote": "La imprenta recibió el pliego de soluciones de La escalera de sal el 16 de mayo a las cinco y cuarto de la tarde.",
+        "after": " Al cotejar las firmas vimos que esa hora era la de salida del taller y que faltaba anotar la de llegada a la imprenta."
+      }
+    ],
+    "why": "A verified receipt at 17:15 meets the 18:00 cutoff. A dispatch time of 17:15 leaves arrival unestablished."
+  },
+  {
+    "key": "f11",
+    "language": "es",
+    "skill": "minimum purchase",
+    "claim": "La distribuidora Nudo de Papel se comprometió a comprar al menos 80 ejemplares del primer número de Sopas de luna.",
+    "context": "Sopas de luna / Distribución del primer número",
+    "yes": [
+      {
+        "before": "De la reunión del jueves salieron dos párrafos, uno para el acta y otro para discutir con la tesorera. Este es el que ambas partes firmaron. ",
+        "quote": "La distribuidora Nudo de Papel comprará un mínimo de ochenta ejemplares del primer número de Sopas de luna.",
+        "after": " El otro párrafo se refiere al coste de devolver las cajas vacías."
+      }
+    ],
+    "no": [
+      {
+        "before": "De la reunión del jueves salieron dos párrafos, uno para el acta y otro para discutir con la tesorera. Este es el que ambas partes dejaron pendiente. ",
+        "quote": "La distribuidora Nudo de Papel comprará un mínimo de ochenta ejemplares del primer número de Sopas de luna.",
+        "after": " El otro párrafo se refiere al coste de devolver las cajas vacías."
+      }
+    ],
+    "why": "The minimum purchase appears either in the signed clause or in the clause still awaiting agreement."
+  },
+  {
+    "key": "f12",
+    "language": "de",
+    "skill": "net saleable quantity",
+    "claim": "Für den Markt in Kieselwinkel blieben 102 verkäufliche Hefte von Rätsel im Schilf übrig.",
+    "context": "Rätsel im Schilf / Markt in Kieselwinkel",
+    "yes": [
+      {
+        "before": "Am Vormittag haben wir die Kisten für die einzelnen Stände mit bunten Bändern zugebunden. ",
+        "quote": "Für den Markt in Kieselwinkel haben wir genau sechs Kisten mit je zwanzig Heften von Rätsel im Schilf gepackt.",
+        "after": " Die Hefte liegen flach, damit die kleinen Drehscheiben auf der letzten Seite keinen Knick bekommen."
+      },
+      {
+        "before": "Nach dem Regenschauer haben wir die nassen Bänder gelöst und den ganzen Bestand auf dem langen Tisch ausgebreitet. ",
+        "quote": "In jeder Kiste von Rätsel im Schilf für den Markt in Kieselwinkel waren drei Hefte aufgequollen. Alle übrigen Hefte waren verkäuflich, die aufgequollenen mussten wir aussortieren.",
+        "after": " Die leeren Kisten trocknen im Hof."
+      }
+    ],
+    "no": [
+      {
+        "before": "Am Vormittag haben wir die Kisten für die einzelnen Stände mit bunten Bändern zugebunden. ",
+        "quote": "Für den Markt in Kieselwinkel haben wir genau sechs Kisten mit je zwanzig Heften von Rätsel im Schilf gepackt.",
+        "after": " Die Hefte liegen flach, damit die kleinen Drehscheiben auf der letzten Seite keinen Knick bekommen."
+      },
+      {
+        "before": "Nach dem Regenschauer haben wir die nassen Bänder gelöst und den ganzen Bestand auf dem langen Tisch ausgebreitet. ",
+        "quote": "In den Kisten von Rätsel im Schilf für den Markt in Kieselwinkel waren insgesamt drei Hefte aufgequollen. Alle übrigen Hefte waren verkäuflich, die aufgequollenen mussten wir aussortieren.",
+        "after": " Die leeren Kisten trocknen im Hof."
+      }
+    ],
+    "why": "Removing three from each of six boxes of twenty leaves 102. Removing three across the whole stock leaves 117."
+  },
+  {
+    "key": "f13",
+    "language": "de",
+    "skill": "reported recommendation",
+    "claim": "Jule Falden empfahl, das Zahlenlabyrinth im Winterheft der Knobelfähre auf zwei Seiten zu verteilen.",
+    "context": "Knobelfähre / Winterheft / Vorschläge von Jule Falden",
+    "yes": [
+      {
+        "before": "Bei der Durchsicht des Sitzungshefts habe ich zwei Randnotizen gefunden. Die zum Titelbild stammt aus unserem Rollenspiel für den Messestand. Die hier ist aus der Redaktionssitzung selbst. ",
+        "quote": "Jule Falden schlug vor, das Zahlenlabyrinth im Winterheft der Knobelfähre auf zwei Seiten zu verteilen.",
+        "after": " Neben dem Satz klebt ein schmaler Streifen kariertes Papier."
+      }
+    ],
+    "no": [
+      {
+        "before": "Bei der Durchsicht des Sitzungshefts habe ich zwei Randnotizen gefunden. Die zum Titelbild stammt aus der Redaktionssitzung selbst. Die hier ist aus unserem Rollenspiel für den Messestand. ",
+        "quote": "Jule Falden schlug vor, das Zahlenlabyrinth im Winterheft der Knobelfähre auf zwei Seiten zu verteilen.",
+        "after": " Neben dem Satz klebt ein schmaler Streifen kariertes Papier."
+      }
+    ],
+    "why": "The note reports either a real editorial recommendation or a scene played for the fair. The title illustration belongs to the other note."
+  },
+  {
+    "key": "f14",
+    "language": "de",
+    "skill": "conditional funding",
+    "claim": "Für den zweiten Band von Sieben Siebe liegen genug bezahlte Vorbestellungen vor, um den Druckkostenzuschuss der Werkstatt Faltmond zu bekommen.",
+    "context": "Sieben Siebe / Band zwei / Zuschuss der Werkstatt Faltmond",
+    "yes": [
+      {
+        "before": "Zum Glück lag die Zusage noch zwischen den alten Papiermustern. Ich habe den entscheidenden Satz ins Kassenbuch übertragen. ",
+        "quote": "Die Werkstatt Faltmond bezuschusst die Druckkosten für den zweiten Band von Sieben Siebe, sobald für diesen Band mindestens vierzig vollständig bezahlte Vorbestellungen vorliegen.",
+        "after": " Die Werkstatt möchte eine Liste ohne Namen sehen."
+      },
+      {
+        "before": "Beim Abgleich mit den Überweisungen habe ich jede Bestellung auf einem Papierstreifen abgestrichen. ",
+        "quote": "Für den zweiten Band von Sieben Siebe liegen 46 Vorbestellungen vor, davon sind sechs noch offen und alle anderen bezahlt.",
+        "after": " Für den ersten Band führen wir inzwischen eine eigene Liste im hinteren Fach."
+      }
+    ],
+    "no": [
+      {
+        "before": "Zum Glück lag die Zusage noch zwischen den alten Papiermustern. Ich habe den entscheidenden Satz ins Kassenbuch übertragen. ",
+        "quote": "Die Werkstatt Faltmond bezuschusst die Druckkosten für den zweiten Band von Sieben Siebe, sobald für diesen Band mindestens vierzig vollständig bezahlte Vorbestellungen vorliegen.",
+        "after": " Die Werkstatt möchte eine Liste ohne Namen sehen."
+      },
+      {
+        "before": "Beim Abgleich mit den Überweisungen habe ich jede Bestellung auf einem Papierstreifen abgestrichen. ",
+        "quote": "Für den zweiten Band von Sieben Siebe liegen 46 Vorbestellungen vor, davon sind sechs noch offen und eine weitere wurde erst zur Hälfte bezahlt. Alle übrigen sind bezahlt.",
+        "after": " Für den ersten Band führen wir inzwischen eine eigene Liste im hinteren Fach."
+      }
+    ],
+    "why": "Forty fully paid orders meet the threshold exactly. A half payment among those forty leaves only thirty-nine fully paid."
+  },
+  {
+    "key": "f15",
+    "language": "ja",
+    "skill": "editorial acceptance",
+    "claim": "『折り目の森』春号では、星砂ミノの迷路三作のうち二作の掲載が決まった。",
+    "context": "『折り目の森』春号の採用作品",
+    "yes": [
+      {
+        "before": "編集会議のあと、作者宛ての返事を二通書いた。片方は採用数が決まる前に用意した下書きで、こちらは決定後に送ったメールの控え。",
+        "quote": "星砂ミノ様、このたびは迷路を三作お送りいただき、ありがとうございました。うち二作を『折り目の森』春号に掲載することが決まりました。",
+        "after": "原画を返すときのために、大きな封筒を一枚とっておいた。"
+      }
+    ],
+    "no": [
+      {
+        "before": "編集会議のあと、作者宛ての返事を二通書いた。片方は決定後に送ったメールの控えで、こちらは採用数が決まる前に用意した下書き。",
+        "quote": "星砂ミノ様、このたびは迷路を三作お送りいただき、ありがとうございました。うち二作を『折り目の森』春号に掲載することが決まりました。",
+        "after": "原画を返すときのために、大きな封筒を一枚とっておいた。"
+      }
+    ],
+    "why": "Only the message sent after selection confirms two acceptances. A possible reply written before the count was settled does not."
+  },
+  {
+    "key": "f16",
+    "language": "ja",
+    "skill": "shipment identity",
+    "claim": "『からくり雲』六月号の定期購読者向けのなぞなぞカードは、六月四日の午前中に製本所に届いた。",
+    "context": "『からくり雲』六月号の定期購読者向け付録",
+    "yes": [
+      {
+        "before": "箱の色だけでは中身が分からないので、発送台帳に荷札の印も書き込んだ。",
+        "quote": "『からくり雲』六月号のなぞなぞカードは、定期購読者向けの分をすべて月印の箱に、書店向けの分をすべて星印の箱に詰めた。",
+        "after": "どちらも角が折れないように厚紙を一枚ずつ挟んである。"
+      },
+      {
+        "before": "製本所から受領票が二枚届いた。雨で端がにじんでいたので、読めるうちに日誌に写した。",
+        "quote": "『からくり雲』六月号のカードの箱は、月印が六月四日の午前十時に、星印が同日の午後二時に、それぞれ全数製本所に届いた。",
+        "after": "荷ほどきは昼休みと夕方の二回に分けて行ったそうだ。"
+      }
+    ],
+    "no": [
+      {
+        "before": "箱の色だけでは中身が分からないので、発送台帳に荷札の印も書き込んだ。",
+        "quote": "『からくり雲』六月号のなぞなぞカードは、定期購読者向けの分をすべて星印の箱に、書店向けの分をすべて月印の箱に詰めた。",
+        "after": "どちらも角が折れないように厚紙を一枚ずつ挟んである。"
+      },
+      {
+        "before": "製本所から受領票が二枚届いた。雨で端がにじんでいたので、読めるうちに日誌に写した。",
+        "quote": "『からくり雲』六月号のカードの箱は、月印が六月四日の午前十時に、星印が同日の午後二時に、それぞれ全数製本所に届いた。",
+        "after": "荷ほどきは昼休みと夕方の二回に分けて行ったそうだ。"
+      }
+    ],
+    "why": "Only the moon-marked cartons arrived in the morning. Switching the labels moves the subscribers’ cards to the afternoon delivery."
+  }
+]
