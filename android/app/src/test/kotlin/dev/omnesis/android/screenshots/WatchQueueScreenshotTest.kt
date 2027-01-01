@@ -40,6 +40,7 @@ import dev.omnesis.android.ui.watches.WatchDetailContent
 import dev.omnesis.android.ui.watches.WatchDetailUiState
 import dev.omnesis.android.ui.watches.WatchesContent
 import dev.omnesis.android.ui.watches.WatchesUiState
+import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -369,6 +370,8 @@ class WatchQueueScreenshotTest {
                 ),
             ),
             onOpenMenu = {}, onOpenExchange = { _, _ -> }, onRetry = {},
+            // A heading names its year only outside the current one, so the day is fixed.
+            today = { LocalDate.of(2026, 6, 30) },
         )
     }
 

@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "Connect your phone already opens a page about the app that leads to pairing it.",
-    "phones": "Nothing there suggests connecting a phone: the person is already on one.",
-    "linux-windows": "Connect your phone already opens pairing."
-  }
-}

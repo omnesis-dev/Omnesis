@@ -55,6 +55,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.DirectAuditEvent
 import dev.omnesis.android.ui.common.GatewayErrorView
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.serialization.json.JsonElement
 
@@ -136,6 +137,8 @@ fun DirectAuditDetailContent(
     onOpenPerson: (canonicalId: String, name: String?) -> Unit = { _, _ -> },
     onOpenUrl: (String) -> Unit = {},
     catalog: SourceCatalog = SourceCatalog(),
+    /** The day the transcript's headings count from. */
+    today: () -> LocalDate = LocalDate::now,
 ) {
     val c = OmTheme.colors
     var confirmDelete by remember { mutableStateOf(false) }
@@ -220,6 +223,7 @@ fun DirectAuditDetailContent(
                     onOpenPerson = onOpenPerson,
                     onOpenUrl = onOpenUrl,
                     catalog = catalog,
+                    currentDay = today(),
                 )
             }
         }
@@ -236,6 +240,7 @@ private fun DirectEventList(
     onOpenPerson: (canonicalId: String, name: String?) -> Unit,
     onOpenUrl: (String) -> Unit,
     catalog: SourceCatalog,
+    currentDay: LocalDate,
 ) {
     val context = LocalContext.current
     val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
@@ -291,7 +296,7 @@ private fun DirectEventList(
         // Calls group by local calendar day: the first day's heading is the
         // transcript's top date, and a later day interleaves its heading
         // before its first call.
-        directTranscriptDays(state.events, locale = locale).forEach { day ->
+        directTranscriptDays(state.events, currentDay, locale = locale).forEach { day ->
             item("day-${day.key}") { DirectTranscriptDayHeading(heading = day.heading) }
             items(day.events, key = { it.id }) { event ->
                 DirectEventRow(

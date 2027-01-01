@@ -405,11 +405,10 @@ internal data class DirectTranscriptDay(
 /** Group an already-oldest-first transcript by local calendar day without reordering it. */
 internal fun directTranscriptDays(
     events: List<DirectAuditEvent>,
-    nowMillis: Long = System.currentTimeMillis(),
+    today: LocalDate,
     zoneId: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
 ): List<DirectTranscriptDay> {
-    val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
     val grouped = linkedMapOf<String, Pair<String, MutableList<DirectAuditEvent>>>()
     events.forEach { event ->
         val date = event.createdAt.takeIf { it > 0 }
