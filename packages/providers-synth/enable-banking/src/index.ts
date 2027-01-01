@@ -55,8 +55,8 @@ export default defineProvider<Record<string, never>>({
   sources: rest.sources.map((s) => ({
     ...s,
     // The double drives its own cursor; the real source's decoder does not
-    // know it. Inheriting the declaration refuses that cursor on the next tick.
-    contract: undefined,
+    // know it, so only the output revision is inherited.
+    contract: { outputRevision: s.contract?.outputRevision },
     analyticsSchemas: allSchemas,
     async create({ sourceId, providerId }) {
       const accounts = accountRecords(selfAccount());
