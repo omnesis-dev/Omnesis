@@ -75,7 +75,8 @@ describe("F9: relay images are built only for a fully validated commit of main",
     const workflow = parse(readFileSync(".github/workflows/macos-desktop.yml", "utf8"));
     const diagnostic = workflow.jobs["external-ax-control"];
     expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
-    const intel = diagnostic.strategy.matrix.include.find((entry) => entry.arch === "x64");
+    // The x64 entry is added to the matrix expression only in the full sweeps this gate reads.
+    const intel = JSON.parse(/\{"arch":"x64"[^}]*\}/u.exec(diagnostic.strategy.matrix.include)[0]);
     expect("desktop / " + diagnostic.name.replace("${{ matrix.label }}", intel.label)).toBe(name);
   });
 

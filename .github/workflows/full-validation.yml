@@ -55,7 +55,8 @@ jobs:
   # they cover, never for a shared input: GitHub gives the repository only a
   # few macOS runners at a time, and main sweeps them twice daily. The one
   # exception is iOS, which also runs when the plan selects an iOS bundle for
-  # a gateway wire path the app decodes.
+  # a gateway wire path the app decodes. The desktop lane's x64 macOS job runs
+  # only in the sweeps (`desktop_x64`), never on a pull request.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -69,6 +70,7 @@ jobs:
       embedder: ${{ steps.scope.outputs.embedder }}
       node_macos: ${{ steps.scope.outputs.node_macos }}
       desktop: ${{ steps.scope.outputs.desktop }}
+      desktop_x64: ${{ steps.scope.outputs.desktop_x64 }}
       linux_desktop: ${{ steps.scope.outputs.linux_desktop }}
       windows_desktop: ${{ steps.scope.outputs.windows_desktop }}
       knip: ${{ steps.scope.outputs.knip }}
@@ -173,6 +175,7 @@ jobs:
     uses: ./.github/workflows/macos-desktop.yml
     with:
       target_sha: ${{ github.sha }}
+      include_x64: ${{ needs.scope.outputs.desktop_x64 == 'true' }}
 
   linux-desktop:
     needs: scope

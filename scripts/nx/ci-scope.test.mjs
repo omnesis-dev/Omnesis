@@ -5,6 +5,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { bundleTestArgs } from "./bundles.mjs";
 import { buildPlan, releasePlanning, workspaceProjects } from "./checks.mjs";
 import {
+  DESKTOP_X64,
   E2E_SHARDS,
   EMBEDDER_E2E,
   LANES,
@@ -211,6 +212,31 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
       expect(scope.scope).toBe("full");
       expect(lanesOf(scope)).toEqual([...linuxLanes, "apple", "desktop"].sort());
     }
+  });
+
+  test("the x64 macOS desktop job runs in the full sweeps only", async () => {
+    for (const event of ["schedule", "workflow_dispatch"]) {
+      const scope = await planScope(event, "all");
+      expect(scope.desktop).toBe("true");
+      expect(scope[DESKTOP_X64]).toBe("true");
+    }
+    for (const [event, lanes] of [
+      ["push", "all"],
+      ["workflow_dispatch", "linux"],
+    ])
+      expect((await planScope(event, lanes))[DESKTOP_X64]).toBe("false");
+    // A pull request that runs the desktop lane, narrowly or as a fallback, runs it on arm64 only.
+    const app = "desktop/src/Omnesis.Desktop.MacOS/Sources/OmnesisDesktop/OmnesisApp.swift";
+    for (const scope of [
+      await scopeOf([app]),
+      await scopeOf([".github/workflows/macos-desktop.yml"]),
+      pullRequestFullScope("boom", [app]),
+      pullRequestFullScope("boom", null),
+    ]) {
+      expect(scope.desktop).toBe("true");
+      expect(scope[DESKTOP_X64]).toBe("false");
+    }
+    expect(LANES).not.toContain(DESKTOP_X64);
   });
 
   test("the macOS lanes are exactly the lanes that take a macOS runner", () => {

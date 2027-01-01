@@ -181,7 +181,8 @@ transports only; see `TELEMETRY.md` and `docs/conventions.md`.
   for the paths they cover, never for a shared input: GitHub lends the
   repository a few macOS runners at a time. The one exception is iOS, which also
   runs when the plan selects an iOS bundle for a gateway wire path the app
-  decodes. Every push to `main` keeps its own Linux run. Full sweeps at
+  decodes. The macOS desktop lane runs on arm64 alone there; its x64 macOS job
+  runs only in the full sweeps. Every push to `main` keeps its own Linux run. Full sweeps at
   01:17 and 13:17 UTC include macOS; manual runs default to every lane. A lane a
   pull request skipped can redden the next full sweep if the change broke it. The
   pull request's run on its current head is the gate a change ships on. Before

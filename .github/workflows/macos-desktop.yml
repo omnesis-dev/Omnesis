@@ -7,7 +7,18 @@ on:
       target_sha:
         type: string
         required: true
+      # Whether to add the x64 jobs. full-validation passes its scope's `desktop_x64`,
+      # true only in the full sweeps: the x64 runner often loses its connection hours
+      # into a job, so pull requests run on arm64 alone.
+      include_x64:
+        type: boolean
+        required: true
   workflow_dispatch:
+    inputs:
+      include_x64:
+        description: Also run the x64 jobs
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -18,22 +29,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            os: macos-26
-            ui_tests: true
-            system_icons: true
-          # The Intel runner times out on its first UI query even for a plain AppKit
-          # window (the external AX control diagnostic below records it), so the
-          # XCUITest bundle runs on Apple silicon only; Intel still builds and runs
-          # every hosted test but the picture gallery.
-          # Its virtual display also cannot render system icons: each app or file-type
-          # icon request stalls for minutes and then fails. The app never waits for one,
-          # and the one hosted test that needs a finished render skips there.
-          - arch: x64
-            os: macos-26-intel
-            ui_tests: false
-            system_icons: false
+        # The x64 entry is added only when `include_x64` asks for it.
+        # The Intel runner times out on its first UI query even for a plain AppKit
+        # window (the external AX control diagnostic below records it), so the
+        # XCUITest bundle runs on Apple silicon only; Intel still builds and runs
+        # every hosted test but the picture gallery.
+        # Its virtual display also cannot render system icons: each app or file-type
+        # icon request stalls for minutes and then fails. The app never waits for one,
+        # and the one hosted test that needs a finished render skips there.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"arch":"arm64","os":"macos-26","ui_tests":true,"system_icons":true}',
+          inputs.include_x64 && ',{"arch":"x64","os":"macos-26-intel","ui_tests":false,"system_icons":false}' || '')) }}
     runs-on: ${{ matrix.os }}
     # A cold Intel build can spend 100 minutes on analytics and reach app assembly at 270 minutes.
     # A cold ARM build can spend 20 minutes on analytics and reach archiving at 90 minutes.
@@ -362,15 +369,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            os: macos-26
-            label: Apple silicon
-            artifact: arm64
-          - arch: x64
-            os: macos-26-intel
-            label: Intel
-            artifact: intel
+        # The x64 entry is added only when `include_x64` asks for it, as for native-desktop.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"arch":"arm64","os":"macos-26","label":"Apple silicon","artifact":"arm64"}',
+          inputs.include_x64 && ',{"arch":"x64","os":"macos-26-intel","label":"Intel","artifact":"intel"}' || '')) }}
     runs-on: ${{ matrix.os }}
     # Every step carries its own timeout, so on Intel an overrun fails that step, which
     # continue-on-error (the step's own, else the job's) absorbs. The step caps sum to 140 minutes; the Intel job cap sits
