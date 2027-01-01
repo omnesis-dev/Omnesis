@@ -7,7 +7,9 @@ import { getAnswerChecks } from "../api.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { brainRecordPath } from "../lib/brain-sections.js";
-import { LinkedText, RefLink } from "./brain-links.js";
+import { BrainExcerpt } from "./brain-excerpt.js";
+import { RefLink } from "./brain-links.js";
+import { useOriginalSources } from "./brain-originals.js";
 import { challengeLabel, InspectionPager, InspectionState, inspectionTime, Refresh, SnapshotTime, useInspection, ValidityDates } from "./brain-inspection.js";
 
 export function ReviewTiming({ node }) {
@@ -51,15 +53,18 @@ export function IndexStatus({ state, count }) {
 }
 
 export function CheckResults({ node, data, refresh, reload, onClaim, pager }) {
+  const claims = new Map(node.claims.map(claim => [claim.id, claim]));
+  const sources = useOriginalSources(node.revision === data?.revision && !data?.standaloneOnly ? data : null, snapshot =>
+    snapshot.checks.filter(check => check.sourceId && claims.has(check.claimId)).map(check => "source:" + check.sourceId));
   if (node.revision !== data?.revision) return html`<div class="bi-issue" role="alert">
     <p>${t("brain.inspect.changed")}</p>
     <button class="kn-button" type="button" onClick=${reload}>${t("brain.inspect.reload")}</button>
   </div>`;
-  const claims = new Map(node.claims.map(claim => [claim.id, claim]));
   return html`<div class="bi-content bi-checks">
     <div class="bi-tools"><h3>${t("brain.inspect.header")}</h3><${Refresh} onClick=${refresh} /></div>
     <${SnapshotTime} at=${data.asOf} />
     <p class="bi-caption">${t("brain.inspect.help")}</p>
+    ${data.standaloneOnly && html`<p class="bi-issue" role="status">${t("brain.inspect.standalone")}</p>`}
     ${data.mode !== "check_stale_claims" && html`<p class="bi-caution">${data.mode === "off"
       ? t("brain.inspect.off") : data.mode === "check_all_sources" ? t("brain.inspect.all") : t("brain.inspect.noAgent")}</p>`}
     ${data.applyingReview && html`<p class="bi-caution">${t("brain.inspect.processing")}</p>`}
@@ -74,20 +79,21 @@ export function CheckResults({ node, data, refresh, reload, onClaim, pager }) {
         return html`<li key=${claimId} data-result=${result}>
           <div class="bi-tools">
             <span class=${`brain-state brain-state--${tone}`}><span aria-hidden="true"></span>${checkLabel(result)}</span>
-            <button class="bi-link" type="button" onClick=${() => onClaim(claimId)}>${t("brain.inspect.view")}</button>
+            ${!data.standaloneOnly && html`<button class="bi-link" type="button" onClick=${() => onClaim(claimId)}>${t("brain.inspect.view")}</button>`}
           </div>
-          <p><${LinkedText} text=${claim.text} /></p>
+          <${BrainExcerpt} text=${claim.text} links=${!data.standaloneOnly} />
+          ${claim.attribution && html`<div class="bi-line"><span>${t("content.knowledge.claimFactAttributed")}</span><span>${claim.attribution}</span></div>`}
           <${ValidityDates} claim=${claim} />
-          ${reason && html`<p class="bi-caution">${challengeLabel(reason)}</p>`}
-          ${sourceId && html`<div class="bi-links">
-            <${RefLink} target=${"source:"+sourceId}>${t("brain.questions.untitled")}<//>
+          ${!data.standaloneOnly && reason && html`<p class="bi-caution">${challengeLabel(reason)}</p>`}
+          ${!data.standaloneOnly && sourceId && html`<div class="bi-links">
+            <${RefLink} target=${"source:"+sourceId} sources=${sources}>${t("brain.questions.untitled")}<//>
             <a href=${brainRecordPath(sourceId)}>${t("brain.record.inspect")}</a>
           </div>`}
         </li>`;
       })}
     </ul>
-    ${data.incomplete && html`<p class="bi-caption">${t("brain.inspect.more")}</p>`}
-    ${data.index.state !== "not_applicable" && html`<aside class="bi-index-note">
+    ${data.incomplete && !data.standaloneOnly && html`<p class="bi-caption">${t("brain.inspect.more")}</p>`}
+    ${!data.standaloneOnly && data.index.state !== "not_applicable" && html`<aside class="bi-index-note">
       <h3>${t("brain.inspect.index")}</h3>
       <p><${IndexStatus} state=${data.index.state} count=${data.index.cues} /></p>
       ${data.hasOpenQuestions && html`<p>${t("brain.inspect.hasQuestions")}</p>`}
@@ -96,10 +102,14 @@ export function CheckResults({ node, data, refresh, reload, onClaim, pager }) {
   </div>`;
 }
 
-export function AnswerChecks({ node, onClaim, reload }) {
+export function AnswerChecks({ node, onClaim, reload, onOverview }) {
   const [pages,setPages] = useState([]);
   const cursor = pages.at(-1);
   const state = useInspection(JSON.stringify([node.id,node.revision,cursor]), signal => getAnswerChecks(node.id, cursor, signal), true);
+  if (state.unavailable) return html`<div class="bi-issue" role="status">
+    <p>${t("brain.inspect.noLiveChecks")}</p>
+    <button class="kn-button" type="button" onClick=${onOverview}>${t("brain.library.overview")}</button>
+  </div>`;
   if (!state.data && !state.staleCursor) return html`<${InspectionState} state=${state} />`;
   const pager = html`<${InspectionPager} pages=${pages} move=${setPages} next=${state.data?.nextCursor} />`;
   return html`<${CheckResults} node=${node} data=${state.data} refresh=${state.refresh} reload=${reload} onClaim=${onClaim} pager=${pager} />`;

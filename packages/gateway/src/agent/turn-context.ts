@@ -153,13 +153,13 @@ export function erasureGeneration(reads: TurnContextReads): number {
   }
 }
 
-export function turnDeadline(signal: AbortSignal) {
+export function turnDeadline(signal: AbortSignal, timeoutMs = TURN_CONTEXT_MS) {
   const timeout = new AbortController();
   const stop = AbortSignal.any([signal, timeout.signal]);
   const expired = new Promise<undefined>((resolve) => {
     stop.addEventListener("abort", () => resolve(undefined), { once: true });
   });
-  const timer = setTimeout(() => timeout.abort(), TURN_CONTEXT_MS);
+  const timer = setTimeout(() => timeout.abort(), timeoutMs);
   return { stop, expired, clear: () => clearTimeout(timer) };
 }
 
@@ -229,9 +229,12 @@ export async function prepareOrientation(
     const expired = new Promise<undefined>((resolve) =>
       stop.addEventListener("abort", () => resolve(undefined), { once: true }),
     );
-    // At most 128 ms of settling across the entire check. The outer
-    // deadline also counts worker time and cancellation wins every race.
-    while (budget.reads < 4) {
+    // An inspector can wait out a burst of commits without holding up a
+    // message. Chat still gets four reads and at most 128 ms of settling.
+    // Both paths require an uninterrupted read within their outer deadline.
+    const maxReads = request.preview ? 8 : 4;
+    const maxSamples = request.preview ? 48 : 16;
+    while (budget.reads < maxReads) {
       if (stop.aborted || !permitted()) return;
       let version = source.dataVersion();
       if (!Number.isSafeInteger(version) || version < 0) return;
@@ -240,8 +243,8 @@ export async function prepareOrientation(
         // the last worker read for two consecutive quiet intervals, still
         // inside the original sample, read and wall-clock budgets.
         let quiet = 0;
-        while (quiet < (budget.reads === 3 ? 2 : 1)) {
-          if (budget.samples >= 16) return;
+        while (quiet < (budget.reads === maxReads - 1 ? 2 : 1)) {
+          if (budget.samples >= maxSamples) return;
           budget.samples++;
           await Promise.race([new Promise<void>((resolve) => setTimeout(resolve, 8)), expired]);
           if (stop.aborted || !permitted()) return;

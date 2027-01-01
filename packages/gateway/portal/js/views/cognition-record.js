@@ -9,6 +9,7 @@ import { formatNumber } from "../lib/locale-format.js";
 import { navigate } from "../lib/router.js";
 import { brainRecordPath } from "../lib/brain-sections.js";
 import { RefLink } from "./brain-links.js";
+import { useOriginalSources } from "./brain-originals.js";
 import { decisionLabel, InspectionState, inspectionTime, matchLabel, Refresh, SnapshotTime, useInspection } from "./brain-inspection.js";
 import { knowledgeHistoryPath, knowledgePath, kindLabel } from "./knowledge-reader.js";
 
@@ -129,9 +130,10 @@ function Targets({ rows }) {
 }
 
 export function RecordSnapshot({ data }) {
+  const sources = useOriginalSources(data, record => ["source:" + record.id]);
   return html`<article class="bi-focus bi-record">
     <div class="bi-tools"><h2>${data.title || t("brain.record.trace")}</h2>
-      <${RefLink} target=${"source:"+data.id}>${t("brain.record.read")}<//>
+      <${RefLink} target=${"source:"+data.id} sources=${sources}>${t("brain.record.read")}<//>
     </div>
     <${SnapshotTime} at=${data.asOf} />
     <p class="bi-caption">${t("brain.record.help")}</p>

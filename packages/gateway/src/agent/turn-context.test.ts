@@ -266,10 +266,72 @@ it.each(["abort", "timeout"])(
     const result = service.previewBrainContext("UTC", controller.signal);
     const signal = await started.promise;
     if (reason === "abort") controller.abort();
-    else await vi.advanceTimersByTimeAsync(200);
+    else await vi.advanceTimersByTimeAsync(2_000);
     expect(await result).toEqual({ status: "unavailable" });
     expect(signal.aborted).toBe(true);
     expect(read).not.toHaveBeenCalled();
+  },
+);
+
+it("returns one fresh preview after a queued reader and four overlapping commits", async () => {
+  vi.useFakeTimers();
+  const { reads, read, state } = orientationFixture();
+  const { service, inputs } = fixture(reads, true, () => true);
+  const schedule = vi.fn(async () => []);
+  const readerSlot = Promise.withResolvers<void>();
+  reads.ownerOrientation!.schedule = schedule;
+  read.mockImplementation(async ({ now, timeZone }) => {
+    const attempt = read.mock.calls.length;
+    if (attempt === 1) await readerSlot.promise;
+    if (attempt <= 4) state.version++;
+    const text = attempt <= 4 ? "outdated" : "newest";
+    return {
+      text,
+      highlights: "",
+      candidates: [],
+      preview: {
+        asOf: now,
+        timeZone,
+        date: "2031-03-09",
+        today: [],
+        week: [],
+        timing: [],
+        overview: { text },
+        directory: [],
+      },
+    };
+  });
+  // Keep the counter moving beyond chat's 128 ms quiet-window budget.
+  for (let ms = 354; ms < 530; ms += 8) setTimeout(() => state.version++, ms);
+  const preview = service.previewBrainContext("UTC", new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(350);
+  expect(read).toHaveBeenCalledTimes(1);
+  readerSlot.resolve();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(await preview).toMatchObject({ status: "ready", overview: { text: "newest" } });
+  expect(read).toHaveBeenCalledTimes(5);
+  expect(schedule).toHaveBeenCalledTimes(1);
+  expect(inputs).toEqual([]);
+});
+
+it.each(["busy", "erased", "aborted"] as const)(
+  "never publishes a pending preview if the store is %s while settling",
+  async (cause) => {
+    vi.useFakeTimers();
+    const { reads, read, state } = orientationFixture();
+    const { service } = fixture(reads, true, () => true);
+    const controller = new AbortController();
+    read.mockImplementation(async () => {
+      state.version++;
+      return "racing";
+    });
+    const preview = service.previewBrainContext("UTC", controller.signal);
+    await vi.advanceTimersByTimeAsync(4);
+    if (cause === "erased") state.erasures++;
+    if (cause === "aborted") controller.abort();
+    await vi.advanceTimersByTimeAsync(2_001);
+    expect(await preview).toEqual({ status: "unavailable" });
+    expect(read).toHaveBeenCalledTimes(cause === "busy" ? 8 : 1);
   },
 );
 
