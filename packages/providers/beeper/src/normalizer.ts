@@ -81,6 +81,22 @@ export const BEEPER_LID_PLATFORM = "beeper";
 /** Message types that are not something a person said in the chat. */
 const NON_CONTENT_TYPES = new Set(["NOTICE", "REACTION"]);
 
+/**
+ * The notice a bridge posts in place of a picture or video sent to be seen once,
+ * which the network gives to its own app alone.
+ */
+const SEEN_ONCE_NOTICE =
+  /^This ([a-z][a-z ]{0,30}) can only be (?:viewed|replayed) once\. Use the (\S.{0,40}?) app to view\.?$/i;
+
+/** `[photo that can only be viewed on Instagram]`, for a notice that stands for one. */
+function seenOncePlaceholder(message: BeeperMessage): string | undefined {
+  if (message.type !== "NOTICE") return undefined;
+  const match = SEEN_ONCE_NOTICE.exec(message.text?.trim() ?? "");
+  if (!match) return undefined;
+  const kind = match[1].toLowerCase();
+  return `[${kind === "image" ? "photo" : kind} that can only be viewed on ${match[2]}]`;
+}
+
 /** `linkedin`, `facebook-messenger`: the network as a tag a search can filter on. */
 export function networkTag(network: string | undefined): string | undefined {
   const tag = (network ?? "")
@@ -327,9 +343,13 @@ function reactionSummary(reactions: string[]): string {
   return ` _(reactions: ${parts.join(" ")})_`;
 }
 
-/** Whether a message is something a person said that is still there to read. */
+/**
+ * Whether a message is something a person sent that is still there to read, or
+ * the notice standing for a picture or video only the network's own app shows.
+ */
 export function isContent(message: BeeperMessage): boolean {
-  return !message.isDeleted && !message.isHidden && !NON_CONTENT_TYPES.has(message.type ?? "");
+  if (message.isDeleted || message.isHidden) return false;
+  return !NON_CONTENT_TYPES.has(message.type ?? "") || seenOncePlaceholder(message) !== undefined;
 }
 
 function compareMessages(a: BeeperMessage, b: BeeperMessage): number {
@@ -368,6 +388,8 @@ interface RenderedMessage {
   /** The name the line shows. */
   who: string;
   text: string;
+  /** What stands for a picture or video Beeper was not given. */
+  seenOnce?: string;
 }
 
 function renderedMessage(
@@ -375,14 +397,22 @@ function renderedMessage(
   message: BeeperMessage,
   people: Roster,
 ): RenderedMessage | null {
-  const text = messageText(message);
-  if (!text && message.attachments.length === 0) return null;
+  const seenOnce = seenOncePlaceholder(message);
+  // The notice's wording is the bridge's, not the sender's.
+  const text = seenOnce ? "" : messageText(message);
+  if (!text && !seenOnce && message.attachments.length === 0) return null;
   const who = message.isSender
     ? (people.selfName ?? "You")
     : (personName(message.senderName) ??
       (message.senderID ? people.names.get(message.senderID) : undefined) ??
       "Unknown");
-  return { message, itemId: beeperItemId(chat.id, message.id), who, text };
+  return {
+    message,
+    itemId: beeperItemId(chat.id, message.id),
+    who,
+    text,
+    ...(seenOnce ? { seenOnce } : {}),
+  };
 }
 
 /**
@@ -396,6 +426,7 @@ function writeMessage(w: ItemWriter, r: RenderedMessage): void {
   const { message, text } = r;
   w.append(`**${formatTime(message.time)}** ${r.who}: `);
   w.text(text);
+  if (r.seenOnce) w.append(r.seenOnce);
   message.attachments.forEach((attachment, index) => {
     const lead = text || index > 0 ? " " : "";
     w.append(`${lead}${attachmentPlaceholder(attachment)}`);
