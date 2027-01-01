@@ -170,7 +170,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         tapWay("Paste it yourself", showing: field)
         XCTAssertFalse(app.buttons["Open again"].exists, "two buttons open the page")
         reach(field)
-        tap(field, "the paste box")
+        retap(until: field, has: "hasKeyboardFocus == true", or: "the paste box never took the keyboard focus") {
+            tap(field, "the paste box")
+        }
         field.typeText(code)
         shoot("paste")
         field.typeText("\n")

@@ -64,7 +64,7 @@ final class MobileJourneyUITests: JourneyUITestCase {
         tap(app.buttons["pairing.moreOptions"], "the pairing options menu")
         tap(app.buttons["Paste JSON"], "the Paste JSON option")
         let field = app.textViews["pairing.pasteJSON.field"]
-        tap(field, "the pairing payload field")
+        focus(field, "the pairing payload field")
         field.typeText(payload)
         tap(app.buttons["pairing.pasteJSON.submit"], "the paste sheet's Pair button")
 
@@ -265,7 +265,7 @@ final class MobileJourneyUITests: JourneyUITestCase {
         try gateway.deleteAllConversations()
         try launchPaired()
         let composer = app.textFields["agentComposer"]
-        focus(composer)
+        focus(composer, "the Ask composer")
         composer.typeText(Self.agentQuestion)
         send(from: composer)
         XCTAssertTrue(

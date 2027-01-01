@@ -92,7 +92,7 @@ final class SourceFilterFolderGestureUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Journey folder 064"].waitForExistence(timeout: 20))
         attach("folder-keep-editing-retained")
         tap(front("Done"))
-        tap(search)
+        retap(until: search, has: "hasKeyboardFocus == true", or: "the folder search field never took the keyboard focus") { tap(search) }
         let first = app.buttons["Select Journey folder 042"]
         XCTAssertFalse(first.isHittable, "The distinct query result must not already be visible before typing")
         search.typeText("Journey folder 042")

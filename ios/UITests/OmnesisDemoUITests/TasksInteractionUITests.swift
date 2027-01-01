@@ -86,7 +86,7 @@ final class TasksInteractionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Done with a note"].waitForExistence(timeout: 5), "the composer did not open")
         let field = app.textFields["captureTranscript"].exists ? app.textFields["captureTranscript"] : app.textViews["captureTranscript"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
-        field.tap()
+        retap(until: field, has: "hasKeyboardFocus == true", or: "the note field never took the keyboard focus") { field.tap() }
         field.typeText("Signed at the club")
         app.buttons["captureDoneButton"].tap()
         XCTAssertTrue(wait { !self.app.staticTexts["Done with a note"].exists }, "the composer stayed open")
@@ -234,7 +234,7 @@ final class TasksInteractionUITests: XCTestCase {
         XCTAssertTrue(text(title).exists, "the composer does not name the task")
         let field = app.textFields["captureTranscript"].exists ? app.textFields["captureTranscript"] : app.textViews["captureTranscript"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
-        field.tap()
+        retap(until: field, has: "hasKeyboardFocus == true", or: "the note field never took the keyboard focus") { field.tap() }
         field.typeText("Maya needs it back by Saturday")
         app.buttons["captureDoneButton"].tap()
         XCTAssertTrue(wait { !self.app.staticTexts["Accept with a note"].exists }, "the composer stayed open")
@@ -428,7 +428,7 @@ final class TasksInteractionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["captureDoneButton"].isEnabled)
         keepScreenshot("tasks-tell-prefilled")
         let field = app.textFields["captureTranscript"]
-        field.tap()
+        retap(until: field, has: "hasKeyboardFocus == true", or: "the note field never took the keyboard focus") { field.tap() }
         field.typeText("Order the replacement lens.")
         XCTAssertTrue(app.buttons["captureDoneButton"].isEnabled)
         app.buttons["Cancel capture"].tap()
