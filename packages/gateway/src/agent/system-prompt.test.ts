@@ -105,6 +105,7 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).toContain("`unopened` hits with fetch_many before relying on them");
     expect(text).not.toContain("answer without another lookup");
     expect(text).toContain("Even verified statements cannot replace the corpus search");
+    expect(text).not.toContain("without fetching their original sources again");
     expect(text).toContain("Match the subject before giving a value");
     expect(text).toContain("Would a different choice change the answer?");
     expect(text).toContain("ask which one and stop");
