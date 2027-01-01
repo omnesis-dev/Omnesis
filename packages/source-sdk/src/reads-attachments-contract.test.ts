@@ -51,7 +51,9 @@ const packages = readdirSync(providersRoot)
       declares: text.some((t) => /\breadsAttachments:\s*true\b/.test(t)),
       savesPreviews: text.some((t) => /\battachmentPreviews:\s*true\b/.test(t)),
       makesPreviews: text.some((t) => /\bdocumentPreviews:\s*true\b/.test(t)),
-      handsOver: text.some((t) => /\breadAttachmentWithPicture\b|pictures\?\.consider\b/.test(t)),
+      handsOver: text.some((t) =>
+        /\breadAttachmentWithPicture\b|\bChatFileReader\b|pictures\?\.consider\b/.test(t),
+      ),
       readsContentAlone: text.some((t) => /\bsyncContent\b/.test(t)),
       declaresPasses: text.some((t) => /\bcontentPasses:/.test(t)),
     };

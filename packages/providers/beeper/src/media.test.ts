@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AudioUnreadableError, resolveAttachmentConfig } from "@omnesis/core";
+import { ChatFileStore } from "@omnesis/source-sdk";
 import { fakePictures } from "@omnesis/source-sdk/testing";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { BeeperClient } from "./client.js";
 import { MemoryTokens } from "./credentials.js";
-import { MediaStore } from "./media-store.js";
-import { BeeperMedia } from "./media.js";
+import { beeperFileReader } from "./media.js";
 import { BeeperSource } from "./source.js";
 import { FakeBeeper, LINKEDIN_ACCOUNT, MAYA, msg } from "./testing/fake-beeper.js";
 import { DEFAULT_TUNING } from "./types.js";
@@ -58,7 +58,7 @@ function setup(fake: FakeBeeper, opts: Setup = {}) {
     const client = new BeeperClient(new MemoryTokens({ accessToken: token }), {
       fetchImpl: fake.fetch,
     });
-    const store = new MediaStore(o.disk);
+    const store = new ChatFileStore("beeper", o.disk);
     const sourceId = SourceId("beeper:linkedin");
     return new BeeperSource({
       client,
@@ -70,8 +70,7 @@ function setup(fake: FakeBeeper, opts: Setup = {}) {
       ...(o.dataCutoff ? { dataCutoff: o.dataCutoff } : {}),
       media: {
         store,
-        reader: new BeeperMedia({
-          client,
+        reader: beeperFileReader({
           store,
           sourceId,
           attachmentConfig: resolveAttachmentConfig(
@@ -674,7 +673,7 @@ describe("Beeper media records", () => {
   test("one that cannot be read now fails the sync and is left as it is", async () => {
     const root = mkdtempSync(join(tmpdir(), "omnesis-beeper-media-"));
     dirs.push(root);
-    const store = new MediaStore({ stateDir: root, configDir: root });
+    const store = new ChatFileStore("beeper", { stateDir: root, configDir: root });
     // A directory where the record belongs: an I/O error, not a damaged file.
     await store.write(record("words"));
     const [name] = readdirSync(join(root, "media"));
@@ -682,7 +681,7 @@ describe("Beeper media records", () => {
     mkdirSync(join(root, "media", name!));
     await expect(store.read(CHAT, "2026-03-08")).rejects.toThrow();
     // Opening is tried again rather than failing until a restart.
-    const reopened = new MediaStore({ stateDir: root, configDir: root });
+    const reopened = new ChatFileStore("beeper", { stateDir: root, configDir: root });
     await expect(reopened.open()).rejects.toThrow();
     rmSync(join(root, "media", name!), { recursive: true });
     await expect(reopened.open()).resolves.toBeUndefined();

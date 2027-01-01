@@ -27,6 +27,7 @@ import {
   parseMessageHit,
   serverInfoSchema,
 } from "./types.js";
+import type { ChatFileDownload } from "@omnesis/source-sdk";
 import type { SyncRemediation } from "@omnesis/types";
 import type {
   BeeperAccount,
@@ -55,24 +56,6 @@ export const READ_PATHS: readonly RegExp[] = [
   /^\/v1\/messages\/search$/,
   /^\/v1\/assets\/serve$/,
 ];
-
-/**
- * What asking for one file came to.
- *
- * - `gone`      — Beeper has no such file, or cannot make sense of its address.
- * - `refused`   — this sign-in may not read files.
- * - `slow-down` — Beeper is rate limiting.
- * - `timed-out` — the file did not arrive within the time allowed.
- * - `failed`    — anything else, worth another try.
- */
-export type FileDownload =
-  | { kind: "data"; data: Uint8Array }
-  | { kind: "gone" }
-  | { kind: "too-large" }
-  | { kind: "refused" }
-  | { kind: "slow-down"; retryAfterMs: number }
-  | { kind: "timed-out" }
-  | { kind: "failed"; error: string };
 
 /** A token and the server it belongs to. */
 export interface BeeperCredential {
@@ -279,7 +262,7 @@ export class BeeperClient {
     fileUrl: string,
     limits: { maxBytes: number; timeoutMs: number },
     signal?: AbortSignal,
-  ): Promise<FileDownload> {
+  ): Promise<ChatFileDownload> {
     const deadline = AbortSignal.timeout(limits.timeoutMs);
     const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {

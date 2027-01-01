@@ -15,7 +15,8 @@
   "dependencies": {
     "@omnesis/types": "*",
     "@omnesis/config": "*",
-    "@omnesis/core": "*"
+    "@omnesis/core": "*",
+    "zod": "^4.0.0"
   },
   "files": [
     "dist"

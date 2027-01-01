@@ -65,7 +65,7 @@
     "filters": {}
   },
   "discord": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.channelId": 2
     }

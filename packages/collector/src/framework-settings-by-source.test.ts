@@ -57,7 +57,7 @@ const EXPECTED: Record<string, string[]> = {
   "claude-code": SCHEDULED,
   codex: SCHEDULED,
   coinbase: SCHEDULED,
-  discord: SCHEDULED,
+  discord: [...SCHEDULED, ...PICTURES],
   "enable-banking-accounts": SCHEDULED,
   github: SCHEDULED,
   "github-commits": SCHEDULED,

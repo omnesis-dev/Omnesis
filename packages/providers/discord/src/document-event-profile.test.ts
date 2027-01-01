@@ -60,7 +60,10 @@ describe("discord documentEventProfile", () => {
   });
 
   it("declares exactly the document types and roles the normalizer emits", () => {
-    expect(new Set(profile.documentTypes)).toEqual(new Set([doc.metadata.documentType]));
+    // The documents of files are of type "attachment"; media.test.ts reads some.
+    expect(new Set(profile.documentTypes)).toEqual(
+      new Set([doc.metadata.documentType, "attachment"]),
+    );
     const roles = new Set<PersonRole>(doc.metadata.people!.map((p) => p.role));
     expect(new Set(profile.personRoles)).toEqual(roles);
   });
