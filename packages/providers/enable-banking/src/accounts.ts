@@ -159,7 +159,7 @@ export class EnableBankingAccountsSource {
       this.migratedConsent = session.session_id;
     }
 
-    const from = withKnownWindow(cursor);
+    const from = withStatePerAccount(withKnownWindow(cursor), session);
     const phase = from?.phase ?? "accounts";
     switch (phase) {
       case "accounts":
@@ -227,7 +227,7 @@ export class EnableBankingAccountsSource {
     // the window has no watermark either way.
     const reached = (reach: "full" | "window"): EnableBankingCursor => ({
       ...cursor,
-      bootstrapReach: { ...(cursor.bootstrapReach ?? {}), [account.account_key]: reach },
+      bootstrapReach: { ...(cursor.bootstrapReach ?? {}), [stateKey(session, account)]: reach },
     });
 
     if (marker !== null) {
@@ -254,7 +254,11 @@ export class EnableBankingAccountsSource {
         `Bootstrap cache for ${this.accountId} account …${account.account_key.slice(-6)} belongs to a previous consent; falling back to ${FALLBACK_WINDOW_DAYS}d network fetch`,
       );
       invalidateBootstrapCache(cacheDir);
-      return this.bootstrapFromNetwork(session, withoutWindow(cursor), failed);
+      return this.bootstrapFromNetwork(
+        session,
+        { ...withoutWindow(cursor), ...givenUpState(cursor, stateKey(session, account)) },
+        failed,
+      );
     }
 
     // Stale cursor: it records the consent epoch it started draining, and a
@@ -271,7 +275,7 @@ export class EnableBankingAccountsSource {
       return this.bootstrapPage(session, {
         phase: "bootstrap",
         accountIndex: 0,
-        ...carriedState(cursor),
+        ...givenUpState(cursor, stateKey(session, account)),
       });
     }
 
@@ -295,7 +299,7 @@ export class EnableBankingAccountsSource {
     }
 
     const page = readBootstrapPage(cacheDir, pageIndex, this.configDir);
-    const processed = this.processPage(session, account, cursor, page.transactions);
+    const processed = this.processPage(session, account, cursor, page.transactions, true);
 
     const isLastPage = pageIndex + 1 >= totalPages;
     if (isLastPage) {
@@ -359,7 +363,7 @@ export class EnableBankingAccountsSource {
             phase: "bootstrap",
             accountIndex,
             bootstrapSessionId: cursor.bootstrapSessionId,
-            ...givenUpState(cursor, account),
+            ...givenUpState(cursor, stateKey(session, account), dateFrom),
           },
           err,
         );
@@ -368,7 +372,10 @@ export class EnableBankingAccountsSource {
       if (accountIndex + 1 >= session.accounts.length) {
         return {
           issues: [issue],
-          cursor: { phase: "balances", ...givenUpState(cursor, account) },
+          cursor: {
+            phase: "balances",
+            ...givenUpState(cursor, stateKey(session, account), dateFrom),
+          },
           hasMore: true,
         };
       }
@@ -380,7 +387,7 @@ export class EnableBankingAccountsSource {
             phase: "bootstrap",
             accountIndex: accountIndex + 1,
             bootstrapSessionId: cursor.bootstrapSessionId,
-            ...givenUpState(cursor, account),
+            ...givenUpState(cursor, stateKey(session, account), dateFrom),
           },
           failed + 1,
         ),
@@ -429,7 +436,7 @@ export class EnableBankingAccountsSource {
     dateFrom = "",
   ): Result {
     const accountIndex = cursor.accountIndex ?? 0;
-    const completed = this.completeWindow(cursor, account, processed, dateFrom);
+    const completed = this.completeWindow(cursor, stateKey(session, account), processed, dateFrom);
     const moreAccounts = accountIndex + 1 < session.accounts.length;
     return {
       ...this.transactionOutput(account, processed, completed.replacedKeys),
@@ -536,7 +543,10 @@ export class EnableBankingAccountsSource {
 
     const account = session.accounts[accountIndex];
     const today = utcDateOf(this.now());
-    const lastBookingDate = earlierDate(cursor.lastBookingDates?.[account.account_key], today);
+    const lastBookingDate = earlierDate(
+      cursor.lastBookingDates?.[stateKey(session, account)],
+      today,
+    );
     // Accounts first seen after bootstrap (e.g. added on re-consent) have no
     // watermark — use the 90-day fallback window rather than full history.
     const dateFrom = lastBookingDate
@@ -556,7 +566,7 @@ export class EnableBankingAccountsSource {
     // all — one that appeared in the session after bootstrap ran — is on the
     // fallback too, and is the case the recorded reach cannot answer, so the
     // watermark still decides it.
-    const reach = cursor.bootstrapReach?.[account.account_key];
+    const reach = cursor.bootstrapReach?.[stateKey(session, account)];
     const coverage =
       reach === "full"
         ? undefined
@@ -578,7 +588,7 @@ export class EnableBankingAccountsSource {
           dateFrom,
           {
             ...baseIncrementalCursor(cursor),
-            ...givenUpState(cursor, account),
+            ...givenUpState(cursor, stateKey(session, account), dateFrom),
             incStage: "transactions",
             incrementalAccountIndex: accountIndex,
           },
@@ -588,7 +598,10 @@ export class EnableBankingAccountsSource {
       // The watermark stays where it was, so the next sync asks for the whole
       // window again.
       const issue = this.transactionsIssue(session, account, err, failed);
-      const next = { ...baseIncrementalCursor(cursor), ...givenUpState(cursor, account) };
+      const next = {
+        ...baseIncrementalCursor(cursor),
+        ...givenUpState(cursor, stateKey(session, account), dateFrom),
+      };
       if (accountIndex + 1 >= session.accounts.length) {
         return { issues: [issue], cursor: next, hasMore: false };
       }
@@ -624,7 +637,7 @@ export class EnableBankingAccountsSource {
     }
 
     // Window complete for this account — promote the watermark.
-    const completed = this.completeWindow(cursor, account, processed, dateFrom);
+    const completed = this.completeWindow(cursor, stateKey(session, account), processed, dateFrom);
     const moreAccounts = accountIndex + 1 < session.accounts.length;
     return {
       ...this.transactionOutput(account, processed, completed.replacedKeys),
@@ -809,6 +822,7 @@ export class EnableBankingAccountsSource {
     account: StoredSessionAccount,
     cursor: EnableBankingCursor,
     transactions: Parameters<typeof processTransactionsPage>[0],
+    fromCache = false,
   ): ProcessedPage {
     const hashCounts = { ...(cursor.windowHashCounts ?? {}) };
     const processed = processTransactionsPage(transactions, {
@@ -832,11 +846,12 @@ export class EnableBankingAccountsSource {
       `entry_reference present on ${processed.entryRefPresent}/${processed.total} transactions for ${this.accountId}`,
     );
     const windowMaxBookingDate = laterDate(cursor.windowMaxBookingDate, processed.maxBookingDate);
-    const previous = cursor.recentSeen?.[account.account_key];
+    const key = stateKey(session, account);
+    const previous = cursor.recentSeen?.[key];
     let windowSeen = { ...(cursor.windowSeen ?? {}), ...processed.seen };
-    if (!previous && windowMaxBookingDate) {
-      // A first walk covers years and has nothing to compare against; only
-      // what the next window will list again is worth carrying.
+    if (fromCache && !previous && !cursor.unfinishedSeen?.[key] && windowMaxBookingDate) {
+      // Cached history covers years and there is nothing to compare it with;
+      // only what the next window will list again is worth carrying.
       windowSeen = seenSince(windowSeen, this.overlapStart(windowMaxBookingDate));
     }
     return {
@@ -865,15 +880,14 @@ export class EnableBankingAccountsSource {
   /**
    * Close an account's window: promote its watermark, and retire the rows the
    * bank now lists under another key. `dateFrom` is where the window began, or
-   * empty when it had no lower bound.
+   * empty when it had no lower bound; `key` is the account's `stateKey`.
    */
   private completeWindow(
     cursor: EnableBankingCursor,
-    account: StoredSessionAccount,
+    key: string,
     processed: ProcessedPage,
     dateFrom: string,
   ): { carried: ReturnType<typeof carriedState>; replacedKeys: string[] } {
-    const key = account.account_key;
     const carried = carriedState(cursor);
     // Never past today: a bank can book ahead, and a window starting from a
     // future date would skip everything booked before it.
@@ -970,18 +984,63 @@ function carriedState(cursor: EnableBankingCursor | null) {
   };
 }
 
-/** `carriedState` when the account's window is given up, with what it stored. */
-function givenUpState(cursor: EnableBankingCursor, account: StoredSessionAccount) {
+/**
+ * `carriedState` when an account's window is given up, with what it stored.
+ * Nothing booked before `dateFrom`, where the window began, is listed again.
+ */
+function givenUpState(cursor: EnableBankingCursor, key: string, dateFrom = "") {
   const carried = carriedState(cursor);
   const stored = cursor.windowSeen ?? {};
   if (Object.keys(stored).length === 0) return carried;
-  const key = account.account_key;
   return {
     ...carried,
     unfinishedSeen: {
       ...(carried.unfinishedSeen ?? {}),
-      [key]: { ...(carried.unfinishedSeen?.[key] ?? {}), ...stored },
+      [key]: seenSince({ ...(carried.unfinishedSeen?.[key] ?? {}), ...stored }, dateFrom),
     },
+  };
+}
+
+/**
+ * What the cursor's per-account state is filed under: the `account_key`, or
+ * the key and what tells the accounts apart where a connection has several
+ * under one. Their rows share the key, but each is read on its own, so one
+ * account's progress must never stand for another's.
+ */
+function stateKey(session: StoredSession, account: StoredSessionAccount): string {
+  const shared = session.accounts.some(
+    (other) => other !== account && other.account_key === account.account_key,
+  );
+  if (!shared) return account.account_key;
+  const { account_key, currency, name, product, cash_account_type } = account;
+  return JSON.stringify([account_key, currency, name, product, cash_account_type]);
+}
+
+/** Hand state filed under a key that accounts share to each of those accounts. */
+function withStatePerAccount(
+  cursor: EnableBankingCursor | null,
+  session: StoredSession,
+): EnableBankingCursor | null {
+  if (!cursor) return cursor;
+  const sharing = session.accounts
+    .map((account) => ({ shared: account.account_key, own: stateKey(session, account) }))
+    .filter(({ shared, own }) => own !== shared);
+  if (sharing.length === 0) return cursor;
+  const split = <T>(state: Record<string, T> | undefined): Record<string, T> | undefined => {
+    if (!state) return state;
+    const next = { ...state };
+    for (const { shared, own } of sharing) {
+      if (shared in state && !(own in state)) next[own] = state[shared];
+    }
+    for (const { shared } of sharing) delete next[shared];
+    return next;
+  };
+  return {
+    ...cursor,
+    lastBookingDates: split(cursor.lastBookingDates),
+    bootstrapReach: split(cursor.bootstrapReach),
+    recentSeen: split(cursor.recentSeen),
+    unfinishedSeen: split(cursor.unfinishedSeen),
   };
 }
 

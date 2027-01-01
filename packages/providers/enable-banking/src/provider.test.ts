@@ -1192,6 +1192,11 @@ describe("toStoredAccounts", () => {
       "EUR=hash-shared",
       "EUR=hash-shared:EUR",
     ]);
+    // Listed in the other order, each still continues its own history.
+    expect(keys([pot("n2", "Holiday"), pot("n1", "Everyday")], first)).toEqual([
+      "EUR=hash-shared:EUR",
+      "EUR=hash-shared",
+    ]);
   });
 
   test("an account listed twice is stored once", () => {

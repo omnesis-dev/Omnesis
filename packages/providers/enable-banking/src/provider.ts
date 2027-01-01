@@ -290,20 +290,21 @@ export function toStoredAccounts(
   // Keys already in use first, each given out once.
   const unclaimed = [...previous];
   const keys = new Map<StoredSessionAccount, string>();
-  const claim = (sameCurrency: (a: string | null, b: string | null) => boolean): void => {
+  const claim = (matches: (a: StoredSessionAccount, b: StoredSessionAccount) => boolean): void => {
     for (const { hash, account } of listed) {
       if (keys.has(account)) continue;
       const index = unclaimed.findIndex(
         (prior) =>
           (prior.account_key === hash || prior.account_key.startsWith(`${hash}:`)) &&
-          sameCurrency(prior.currency, account.currency),
+          matches(prior, account),
       );
       if (index >= 0) keys.set(account, unclaimed.splice(index, 1)[0].account_key);
     }
   };
-  claim((a, b) => a === b);
+  claim(isSameAccount);
+  claim((a, b) => a.currency === b.currency);
   // A bank may name the currency in one consent and not in the next.
-  claim((a, b) => a === null || b === null);
+  claim((a, b) => a.currency === null || b.currency === null);
 
   // A key whose account this consent leaves out still has that account's rows.
   const taken = new Set([...keys.values(), ...unclaimed.map((prior) => prior.account_key)]);
@@ -321,7 +322,7 @@ export function toStoredAccounts(
   };
 }
 
-/** Whether two entries with one hash are a single account listed twice. */
+/** Whether two entries with one hash describe a single account. */
 function isSameAccount(a: StoredSessionAccount, b: StoredSessionAccount): boolean {
   return (
     a.uid === b.uid ||

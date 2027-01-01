@@ -65,7 +65,9 @@ export interface EnableBankingContext {
  * Identity note: everything is keyed by `account_key` (Enable Banking's
  * `identification_hash`) — stable across sessions. The session-scoped `uid`
  * is looked up fresh from `session.json` on every page, so a re-consent
- * that replaces the session re-maps handles without touching identity.
+ * that replaces the session re-maps handles without touching identity. The
+ * per-account state below is filed under `stateKey`, which is the
+ * `account_key` unless several of the connection's accounts share one.
  */
 export interface EnableBankingCursor extends SyncCursor {
   phase: "accounts" | "bootstrap" | "balances" | "incremental";
@@ -114,20 +116,20 @@ export interface EnableBankingCursor extends SyncCursor {
    */
   windowFormerKeys?: Record<string, string>;
   /**
-   * Per-account (by account_key) the transactions a window stored before it was
+   * Per-account (by `stateKey`) the transactions a window stored before it was
    * given up, until a later window of that account completes.
    */
   unfinishedSeen?: Record<string, SeenTransactions>;
   /**
-   * Per-account (by account_key) the transactions listed by earlier windows
+   * Per-account (by `stateKey`) the transactions listed by earlier windows
    * that the next one covers again, so a transaction coming back under another
    * key replaces its row instead of adding one.
    */
   recentSeen?: Record<string, SeenTransactions>;
-  /** Per-account (by account_key) latest booking_date a completed window reached. */
+  /** Per-account (by `stateKey`) latest booking_date a completed window reached. */
   lastBookingDates?: Record<string, string>;
   /**
-   * Per-account (by account_key) how far back this account's history reached
+   * Per-account (by `stateKey`) how far back this account's history reached
    * when it was first walked.
    *
    * Recorded because the absence of a watermark does not distinguish the two

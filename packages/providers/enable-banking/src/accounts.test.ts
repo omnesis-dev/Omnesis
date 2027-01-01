@@ -1239,4 +1239,84 @@ describe("rows stored under another key", () => {
     expect([...applyTo(stored, second.pages).keys()]).toEqual(["after"]);
     expect(second.cursor?.unfinishedSeen).toBeUndefined();
   });
+
+  /** A client whose EUR account lists `pages` in turn; an error refuses that request. */
+  function listing(...pages: (EbTransaction[] | Error)[]): FakeClient {
+    let next = 0;
+    return new (class extends FakeClient {
+      override async getTransactions(uid: string): Promise<EbTransactionsPage> {
+        if (uid !== "uid-eur-1") return { transactions: [] };
+        const page = pages[next++];
+        if (page instanceof Error) throw page;
+        return { transactions: page, ...(next < pages.length ? { continuation_key: "ck" } : {}) };
+      }
+    })();
+  }
+
+  test("a first walk that starts over keeps and replaces rows from its whole window", async () => {
+    const dated = (reference: string, date: string, overrides: Partial<EbTransaction> = {}) =>
+      txn({ entry_reference: reference, booking_date: date, ...overrides });
+    const refused = new SyncError("unknown", "refused");
+
+    // Two purchases alike, one of them older than the next overlap.
+    const a = dated("a", "2026-05-20", { value_date: "2026-05-20" });
+    const b = dated("b", "2026-05-28", { value_date: "2026-05-20" });
+    client = listing([a], refused, [a, b]);
+    const kept = applyTo(new Map(), (await runTick(makeSource(), { phase: "bootstrap" })).pages);
+    expect([...kept.keys()].sort()).toEqual(["a", "b"]);
+
+    // References re-issued between the two attempts, recent and old alike.
+    client = listing([dated("x1", "2026-05-31"), dated("y1", "2026-05-10")], refused, [
+      dated("x2", "2026-05-31"),
+      dated("y2", "2026-05-10"),
+    ]);
+    const replaced = applyTo(
+      new Map(),
+      (await runTick(makeSource(), { phase: "bootstrap" })).pages,
+    );
+    expect([...replaced.keys()].sort()).toEqual(["x2", "y2"]);
+  });
+
+  test("accounts stored under one key each keep their own place", async () => {
+    const session = makeSession();
+    session.accounts[1].account_key = "hash-eur";
+    saveSession(ACCOUNT_ID, session, configDir);
+    let usdDown = true;
+    client = new (class extends FakeClient {
+      override async getTransactions(
+        uid: string,
+        params: GetTransactionsParams = {},
+      ): Promise<EbTransactionsPage> {
+        this.transactionsCalls.push({ uid, params });
+        if (uid === "uid-usd-1") {
+          if (usdDown) throw new SyncError("transient", "HTTP 503");
+          return {
+            transactions: [
+              txn({
+                entry_reference: null,
+                transaction_id: "T-usd",
+                booking_date: "2026-05-10",
+                transaction_amount: { currency: "USD", amount: "9.00" },
+              }),
+            ],
+          };
+        }
+        return { transactions: [txn({ booking_date: "2026-05-31" })] };
+      }
+    })();
+    const shared = { ...settled, lastBookingDates: { "hash-eur": "2026-05-01" } };
+    const first = await runTick(makeSource(), shared);
+
+    usdDown = false;
+    client.transactionsCalls = [];
+    const second = await runTick(makeSource(), first.cursor);
+    expect(client.transactionsCalls.map((c) => c.params.dateFrom)).toEqual([
+      "2026-05-24",
+      "2026-04-24",
+    ]);
+    // The EUR account having finished says nothing about the USD one's old rows.
+    const stored = applyTo(new Map([["T-usd", "2026-05-10"]]), second.pages);
+    expect(stored.has("T-usd")).toBe(false);
+    expect([...stored.values()].sort()).toEqual(["2026-05-10", "2026-05-31"]);
+  });
 });
