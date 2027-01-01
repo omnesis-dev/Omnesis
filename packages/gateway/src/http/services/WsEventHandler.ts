@@ -17,23 +17,22 @@ import {
   scopeSatisfies,
   trySourceId,
   writeScope,
+  type DeviceId,
   type SourceId,
 } from "@omnesis/types";
 import {
   getSource,
   isSourceMember,
-  listSourcesForMember,
   listSourceMembers,
 } from "../../data/repositories/SourceRepository.js";
 import { getDevice } from "../../data/repositories/DeviceRepository.js";
-import { deviceSupportsExistingSourceExecution } from "../../data/repositories/SourceMemberConfigContractRepository.js";
-import { labFeatureEnabled } from "../../lab/store.js";
+import { collectorSourcesSnapshot } from "../../collector-source-state.js";
 import { cursorDeviceFor } from "../../multi-device-mode.js";
 import { AgentError, type AgentService } from "../../agent/service.js";
 import { deviceToolCaller } from "../../agent/device-caller.js";
 import type { WireChallenge } from "@omnesis/source-sdk";
 import type Database from "better-sqlite3";
-import type { WsCommand, WsEvent } from "@omnesis/core";
+import type { WsCommand, WsEvent, WsRequestPayload } from "@omnesis/core";
 import type { WriteGate } from "../../write-gate.js";
 import type { SyncStatusRegistry } from "../../sync-status.js";
 import type { AuthFlowRegistry, AuthFlowEventType } from "../../auth-flows.js";
@@ -516,27 +515,12 @@ export class WsEventHandler {
     // Only collectors host pull sources and reconcile against this snapshot;
     // phones and the browser extension push their own and would just be
     // receiving a command they have no use for.
-    const device = getDevice(this.db, conn.deviceId);
-    if (device?.kind !== "collector") return;
+    const snapshot = collectorSourcesSnapshot(this.db, conn.deviceId);
+    if (!snapshot) return;
     // Ask before the snapshot: answering is cheap for the collector, while
     // applying the snapshot can start work that keeps it busy.
     this.collectorDescriptors?.prefetch(conn.deviceId);
-    // Sent even when the list is empty. The snapshot is the gateway's
-    // authoritative statement of what this device should host, and "nothing" is
-    // a legitimate statement: a collector whose last source was removed, or
-    // reassigned to another host, while it was offline learns it here and tears
-    // the instance down.
-    const sources = listSourcesForMember(this.db, conn.deviceId).filter((source) =>
-      deviceSupportsExistingSourceExecution(this.db, source, device),
-    );
-    const lab = labFeatureEnabled(this.db, "imageUnderstanding")
-      ? { lab: { imageUnderstanding: true } }
-      : {};
-    void this.wsServer
-      ?.sendCommand(conn.deviceId, "sources.snapshot", { sources, ...lab })
-      .catch(() => {
-        // Device may not handle the command; that's fine.
-      });
+    this.sendSnapshot(conn.deviceId, snapshot);
     // A unanimous repin can move shared values into member overlays. Refresh
     // connected siblings so every host receives its current effective config.
     const refreshed = new Set([conn.deviceId]);
@@ -545,17 +529,17 @@ export class WsEventHandler {
         if (refreshed.has(member.deviceId) || !this.wsServer?.isConnected(member.deviceId))
           continue;
         refreshed.add(member.deviceId);
-        const sibling = getDevice(this.db, member.deviceId);
-        if (sibling?.kind !== "collector") continue;
-        const memberSources = listSourcesForMember(this.db, member.deviceId).filter((source) =>
-          deviceSupportsExistingSourceExecution(this.db, source, sibling),
-        );
-        void this.wsServer
-          .sendCommand(member.deviceId, "sources.snapshot", { sources: memberSources, ...lab })
-          .catch(() => {});
+        const sibling = collectorSourcesSnapshot(this.db, member.deviceId);
+        if (sibling) this.sendSnapshot(member.deviceId, sibling);
       }
     }
   };
+
+  private sendSnapshot(deviceId: DeviceId, snapshot: WsRequestPayload<"sources.snapshot">): void {
+    void this.wsServer?.sendCommand(deviceId, "sources.snapshot", snapshot).catch(() => {
+      // The socket server sends it again while the collector stays connected.
+    });
+  }
 
   handleDisconnected = (conn: DeviceConnection): void => {
     this.collectorDescriptors?.onDisconnected(conn.deviceId);
