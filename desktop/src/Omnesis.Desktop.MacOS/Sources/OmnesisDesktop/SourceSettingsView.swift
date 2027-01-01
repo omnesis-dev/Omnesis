@@ -182,7 +182,7 @@ struct DesktopSourceSettingsView: View {
             Text(source.map(DesktopSourceText.stopping) ?? "")
         }
         .desktopPage(item: $movingHost, onDismiss: reloadAfterSetup) { host in
-            if let source = flow.snapshot?.source, let descriptor = flow.descriptor {
+            if let source, let descriptor = flow.descriptor {
                 SourceSetupView(flow: DesktopSourceFlow(descriptor: descriptor, api: flow.api, hostId: host.id, movingSource: source))
                     .environment(store)
             }
@@ -272,11 +272,12 @@ struct DesktopSourceSettingsView: View {
             if !recent.isEmpty { recentItems }
             if flow.snapshot == nil, flow.awaitsReconnection {
                 // The card above asks to reconnect the computer, and the settings open once it is back.
-                EmptyView()
+                computers(source)
             } else if flow.snapshot == nil, let openFailure {
                 DesktopStatusCard(kind: .failed, title: "Omnesis couldn’t open these settings", message: openFailure) {
                     DesktopActionButton(title: "Try Again", workingTitle: "Opening…", primary: true) { await load() }
                 }.accessibilityIdentifier("source-settings-unavailable")
+                if flow.lifecycle != nil { computers(source) }
             } else if flow.snapshot == nil {
                 DesktopLoadingRows(count: 2).accessibilityIdentifier("source-settings-loading")
             } else {

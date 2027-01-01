@@ -179,17 +179,18 @@ final class DesktopSourceSettingsFlow {
         try check(current)
         let policy = DesktopSourceActionPolicy(source: row, devices: roster)
         let members = policy.members
+        // What the library says about the source stands even when its settings can't open here, so it
+        // can still be moved to another computer or removed.
+        lifecycle = row
+        devices = roster
+        memberIds = members
         awaitsReconnection = requiredDeviceId.map(policy.disconnectedMembers.contains) ?? false
         if let requiredDeviceId, !policy.canRepair(requiredDeviceId) {
             throw DesktopAPIError.message(policy.settingsUnavailable)
         }
         let selected = selectedDeviceId
-        // Publish lifecycle authority even when this member cannot supply editable metadata.
         // Draft values remain intact until the complete selected-member load succeeds.
-        lifecycle = row
         omnesisSettings.canResync = DesktopSourceSettingsEditor.canResync(row)
-        devices = roster
-        memberIds = members
         // Collector settings come from the selected collector's own description of the source type; a
         // type no collector describes has none, and its state and lifecycle still load.
         // A companion app can have a catalog entry without running a collector. Asking a

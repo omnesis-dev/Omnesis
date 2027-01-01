@@ -1139,8 +1139,21 @@ final class DesktopSourceSetupTests: XCTestCase {
     }
 
     func testMoveOpensFromSourceSettingsAndBackDoesNotTransferOwnership() async throws {
+        try await checkMoveOpens()
+    }
+
+    func testASourceWhoseComputerIsGoneCanStillBeMovedHere() async throws {
+        let local = #"{"id":"local","name":"This Mac","kind":"collector","online":true}"#
+        let mustReconnect = #"{"id":"other","name":"Studio","kind":"collector","online":false,"needsPairing":true}"#
+        for roster in [local, "\(local),\(mustReconnect)"] {
+            try await checkMoveOpens(roster: #"{"items":[\#(roster)]}"#, focusDeviceId: "other", opensSettings: false)
+        }
+    }
+
+    /// Opens Move from the page of a source another computer collects, goes back, and changes nothing.
+    private func checkMoveOpens(roster: String? = nil, focusDeviceId: String? = nil, opensSettings: Bool = true) async throws {
         let source = #"{"id":"fixture-source","type":"invented","accountId":"example-account","enabled":true,"deviceId":"other","multiDeviceMode":"exclusive","config":{}}"#
-        let fixture = try fixture { request in
+        let answer: @Sendable (URLRequest) throws -> String = { request in
             XCTAssertEqual(request.httpMethod, "GET", "Opening and leaving setup must never change ownership")
             if request.url?.path == "/admin/sources/fixture-source" || request.url?.path == "/admin/sources/fixture-source/members/other" {
                 return #"{"source":\#(source),"revision":"\#(String(repeating: "a", count: 64))"}"#
@@ -1148,11 +1161,13 @@ final class DesktopSourceSetupTests: XCTestCase {
             if request.url?.path == "/admin/sources" { return #"{"items":[\#(source)]}"# }
             return #"{"items":[]}"#
         }
+        let fixture = try roster.map { try self.fixture(roster: $0, answer) } ?? self.fixture(answer)
         defer { fixture.close() }
         let store = DesktopStore.preview()
         store.api = fixture.api
         let flow = try DesktopSourceSettingsFlow(
-            source: decode(DesktopSource.self, source), descriptor: basicDescriptor(), api: fixture.api
+            source: decode(DesktopSource.self, source), descriptor: basicDescriptor(), api: fixture.api,
+            focusDeviceId: focusDeviceId
         )
         let context = try XCTUnwrap(store.apiContext)
         var failure: Error?
@@ -1162,6 +1177,7 @@ final class DesktopSourceSetupTests: XCTestCase {
                 action: "source-settings-move-local", destination: "Move Invented"
             )
         } catch { failure = error }
+        XCTAssertEqual(flow.snapshot != nil, opensSettings)
         // Returning from Move refreshes ownership. Retire that work before invalidating
         // the fixture session, including when the navigation assertion fails.
         store.api = nil

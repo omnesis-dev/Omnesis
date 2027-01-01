@@ -1,9 +1,0 @@
-{
-  "journeys": ["assistants/activity"],
-  "notNeeded": {
-    "portal": "Nothing a person sees changes: the Android screen takes the current day as a parameter so its screenshot can fix it.",
-    "ios": "Nothing a person sees changes: the Android screen takes the current day as a parameter so its screenshot can fix it.",
-    "macos": "Nothing a person sees changes: the Android screen takes the current day as a parameter so its screenshot can fix it.",
-    "linux-windows": "Nothing a person sees changes: the Android screen takes the current day as a parameter so its screenshot can fix it."
-  }
-}
