@@ -303,7 +303,7 @@ final class DesktopGallerySourceListTests: XCTestCase {
         try await photographNotes("recent-files", Gallery.recentChats("notes:local")) { page in
             try await page.choose("Recent Items", from: "source-actions-notes:local")
             try await page.shows("Saturday plan.pdf")
-            try await page.shows("+25")
+            try await page.shows("25 more attached files")
             try await page.hides("walk.jpg")
         }
         try await photographNotes("recent-unavailable", [
