@@ -85,11 +85,12 @@ final class JourneyTransportProbeTests: XCTestCase {
     }
 
     func testAnyAnswerEndsTheWait() throws {
-        WithholdingGateway.reset(status: 503)
-        try gateway().waitForTransport(budget: 30, attempt: 0.5)
+        // The reply comes a second late, past what a tight attempt would allow: a fresh
+        // test process on a loaded host can take that long over its first request. The
+        // attempt is the probe's real one, so a late answer still ends the wait at once.
+        WithholdingGateway.reset(status: 503, replyDelay: 1)
+        try gateway().waitForTransport(budget: 60, attempt: 15)
         XCTAssertEqual(WithholdingGateway.requests, 1)
-        // A fresh test process can take seconds over its first request, so only the absence
-        // of a retried probe is asserted, not how long the one probe took.
         XCTAssertFalse(logged.contains { $0.contains(" failed with ") }, "\(logged)")
     }
 
@@ -113,15 +114,17 @@ private final class WithholdingGateway: URLProtocol {
     private static var withholding = 0
     private static var status = 200
     private static var count = 0
+    private static var replyDelay: TimeInterval = 0
 
     static var requests: Int {
         lock.withLock { count }
     }
 
-    static func reset(withholding: Int = 0, status: Int = 200) {
+    static func reset(withholding: Int = 0, status: Int = 200, replyDelay: TimeInterval = 0) {
         lock.withLock {
             self.withholding = withholding
             self.status = status
+            self.replyDelay = replyDelay
             count = 0
         }
     }
@@ -138,9 +141,9 @@ private final class WithholdingGateway: URLProtocol {
     private var isStopped = false
 
     override func startLoading() {
-        let (withheld, status) = Self.lock.withLock {
+        let (withheld, status, replyDelay) = Self.lock.withLock {
             Self.count += 1
-            return (Self.count <= Self.withholding, Self.status)
+            return (Self.count <= Self.withholding, Self.status, Self.replyDelay)
         }
         if withheld {
             // The reply never comes; the loader reports the request's own timeout.
@@ -152,9 +155,13 @@ private final class WithholdingGateway: URLProtocol {
             return
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"ok":true}"#.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+        let client = client
+        DispatchQueue.global().asyncAfter(deadline: .now() + replyDelay) { [weak self] in
+            guard let self, !stopped.withLock({ self.isStopped }) else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"ok":true}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
     }
 
     override func stopLoading() {
