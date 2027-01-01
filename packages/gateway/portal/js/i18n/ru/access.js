@@ -491,6 +491,7 @@ export const access = {
   "access.devices.pair.integrationLabel": "На машине, где работает интеграция, обменяйте код на файл с токеном, который она читает:",
   "access.devices.pair.integrationNoCli": "Там нет Omnesis CLI? Используйте код напрямую и сохраните полученный токен:",
   "access.devices.pair.integrationRepairLevel": "Интеграция вернётся на уровень доступа «{name}».",
+  "access.devices.pair.integrationKeepsLevel": "Интеграция сохранит уровень доступа, который у неё уже есть.",
   "access.devices.pair.integrationNewLevel": "Её ответы используют уровень доступа «{name}».",
   "access.devices.pair.integrationNoLevel": "Её вопросы отклоняются, пока вы не выберете уровень доступа на её карточке.",
   "access.devices.pair.portalPrompt": "Откройте портал Omnesis на новом устройстве и вставьте код сопряжения, указанный выше, на экране входа:",

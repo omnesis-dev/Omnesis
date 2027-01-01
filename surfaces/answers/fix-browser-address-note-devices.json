@@ -1,0 +1,7 @@
+{
+  "journeys": ["devices"],
+  "notNeeded": {
+    "macos": "These apps make no code for an integration and say nothing about the access level one comes back on, so there is no sentence to correct.",
+    "linux-windows": "These apps make no code for an integration and say nothing about the access level one comes back on, so there is no sentence to correct."
+  }
+}

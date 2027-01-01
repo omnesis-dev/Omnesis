@@ -1,8 +1,0 @@
-{
-  "journeys": ["setup"],
-  "notNeeded": {
-    "android": "Only the iPhone app's list of pairing steps changed, for the code that connects another device. Joining or creating a library is as it was.",
-    "macos": "Only the iPhone app's list of pairing steps changed, for the code that connects another device. Joining or creating a library is as it was.",
-    "linux-windows": "Only the iPhone app's list of pairing steps changed, for the code that connects another device. Joining or creating a library is as it was."
-  }
-}

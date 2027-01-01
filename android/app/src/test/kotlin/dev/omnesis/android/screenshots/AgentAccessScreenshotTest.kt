@@ -26,6 +26,7 @@ import dev.omnesis.android.ui.devices.INTEGRATION_KIND
 import dev.omnesis.android.ui.devices.IntegrationAccess
 import dev.omnesis.android.ui.devices.IntegrationLevelRow
 import dev.omnesis.android.ui.devices.IntegrationPairFields
+import dev.omnesis.android.ui.devices.IntegrationAnswers
 import dev.omnesis.android.ui.devices.IntegrationRedeemSteps
 import org.junit.After
 import org.junit.Before
@@ -176,7 +177,7 @@ class AgentAccessScreenshotTest {
 
     @Test fun integrationCodeDark() = integration("integration_code", true) { redeem() }
     @Test fun integrationCodeLight() = integration("integration_code", false) { redeem() }
-    @Composable private fun redeem() = IntegrationRedeemSteps("https://omnesis.example.com", "FICTION-2486", fixtures.research.name, repaired = false)
+    @Composable private fun redeem() = IntegrationRedeemSteps("https://omnesis.example.com", "FICTION-2486", IntegrationAnswers.Chosen(fixtures.research.name))
 
     @Test fun integrationCardDark() = integration("integration_card", true) { card() }
     @Test fun integrationCardLight() = integration("integration_card", false) { card() }

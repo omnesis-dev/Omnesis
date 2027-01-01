@@ -100,7 +100,7 @@ fun PairDeviceContent(
     integrationAccess: IntegrationAccess? = null,
     /** The address this phone reaches the gateway at, for an integration the gateway offers no address for. */
     gatewayUrl: String? = null,
-    /** The access level an integration answers under once it redeems the code. */
+    /** The access level a new integration's code was made with. */
     levelName: String? = null,
     initialRequest: DevicePairingRequest = DevicePairingRequest("ios"),
 ) {
@@ -117,7 +117,7 @@ fun PairDeviceContent(
             onSelectAddress = onSelectAddress,
             expanded = expanded,
             gatewayUrl = gatewayUrl,
-            levelName = levelName,
+            answers = integrationAnswers(levelName, repairTarget?.accessLevelId, integrationAccess?.overview),
         )
     } else {
         if (repairTarget != null) {
@@ -237,16 +237,16 @@ private fun PairingResultContent(
     onSelectAddress: (String) -> Unit,
     expanded: Boolean,
     gatewayUrl: String?,
-    levelName: String?,
+    answers: IntegrationAnswers,
 ) = PairSheetColumn {
     val title = repairTarget?.let { stringResource(R.string.pair_repair_title, it.name) } ?: stringResource(R.string.pair_title)
     PageHeader(title) { PairingCode(pending) }
     if (kind == null) {
         PairingStepGroup(stringResource(R.string.pair_step_generic)) { AgentCopyRow("omnesis devices pair") }
     } else if (kind == INTEGRATION_KIND && gatewayUrl != null && integrationAddressUnknown(addressPlan, planError)) {
-        IntegrationRedeemSteps(gatewayUrl, pending.pairingCode, levelName, repaired = repairTarget != null)
+        IntegrationRedeemSteps(gatewayUrl, pending.pairingCode, answers)
     } else {
-        PairAddressed(pending, kind, addressPlan, planError, selectedUrl, qrPayload, qrError, onSelectAddress, repairTarget, expanded, levelName)
+        PairAddressed(pending, kind, addressPlan, planError, selectedUrl, qrPayload, qrError, onSelectAddress, repairTarget, expanded, answers)
     }
 }
 
@@ -304,7 +304,7 @@ private fun PairAddressed(
     onSelectAddress: (String) -> Unit,
     repairTarget: DeviceRecord?,
     expanded: Boolean,
-    levelName: String?,
+    answers: IntegrationAnswers,
 ) {
     val phone = DeviceKindMeta.usesQr(kind)
     if (planError != null) {
@@ -339,7 +339,7 @@ private fun PairAddressed(
                 agentConnectCommands(selected.gatewayUrl, pending.pairingCode, selected.certificatePin).forEach { AgentCopyRow(it) }
             }
             INTEGRATION_KIND -> IntegrationRedeemSteps(
-                selected.gatewayUrl, pending.pairingCode, levelName, repaired = repairTarget != null, pin = selected.certificatePin,
+                selected.gatewayUrl, pending.pairingCode, answers, pin = selected.certificatePin,
             )
             else -> PairingStepsView(pending, kind, selected)
         }

@@ -831,6 +831,70 @@ describe("browser extension pairing", () => {
     apiMocks.getAccessOverview.mockResolvedValue({ levels: [] });
   });
 
+  describe("an integration repaired from a link, before its access levels are read", () => {
+    const openRepair = async (accessLevelId: string | null) => {
+      apiMocks.listDevices.mockResolvedValue({
+        items: [{
+          id: "device_kd",
+          name: "Kitchen display",
+          kind: "integration",
+          online: false,
+          pairedAt: 1,
+          lastSeenAt: null,
+          revokedAt: null,
+          accessLevelId,
+          capabilities: {},
+        }],
+      });
+      let read!: (overview: unknown) => void;
+      let fail!: (error: Error) => void;
+      apiMocks.getAccessOverview.mockReturnValue(
+        new Promise((resolve, reject) => {
+          read = resolve;
+          fail = reject;
+        }),
+      );
+      apiMocks.pairDevice.mockResolvedValueOnce({ pairingCode: "ABCDEF0125", expiresAt: Date.now() + 60_000 });
+      await act(async () => {
+        render(h(DevicesView, { focusDeviceId: "device_kd", deviceActionRequest: "repair" }), host);
+      });
+      await vi.waitFor(() =>
+        expect(host.textContent).toContain("omnesis devices redeem ABCDEF0125"),
+      );
+      return { read, fail };
+    };
+    const REFUSED = "Its questions are refused until you choose its access level";
+    const KEEPS = "It keeps the access level it already has.";
+    afterEach(() => apiMocks.getAccessOverview.mockResolvedValue({ levels: [] }));
+
+    test("says it keeps its level, then names it once the levels are read", async () => {
+      const { read } = await openRepair("level-voice");
+      expect(host.textContent).toContain(KEEPS);
+      expect(host.textContent).not.toContain(REFUSED);
+      await act(async () => read(accessOverview()));
+      expect(host.textContent).toContain("It comes back on the access level “Voice answers”.");
+      expect(host.textContent).not.toContain(KEEPS);
+    });
+
+    test("never says its questions are refused because the levels could not be read", async () => {
+      const { fail } = await openRepair("level-voice");
+      await act(async () => fail(new Error("offline")));
+      expect(host.textContent).toContain(KEEPS);
+      expect(host.textContent).not.toContain(REFUSED);
+    });
+
+    test("says its questions are refused when its level is gone", async () => {
+      const { read } = await openRepair("level-gone");
+      await act(async () => read(accessOverview()));
+      expect(host.textContent).toContain(REFUSED);
+    });
+
+    test("says its questions are refused when it holds no level", async () => {
+      await openRepair(null);
+      expect(host.textContent).toContain(REFUSED);
+    });
+  });
+
   test("a refused pairing is explained on the pairing page, and stays until the request changes", async () => {
     apiMocks.getAccessOverview.mockResolvedValue(accessOverview());
     apiMocks.pairDevice.mockRejectedValue(

@@ -1009,6 +1009,7 @@
     <string name="access_integration_levels_failed">Die Zugriffsstufen konnten nicht geladen werden.</string>
     <string name="access_integration_only">Nur eine Integration wird einer Zugriffsstufe zugeordnet.</string>
     <string name="access_integration_refused">Die Fragen dieser Integration werden abgelehnt, bis Sie eine Zugriffsstufe wählen.</string>
+    <string name="access_pair_level_keeps">Sie behält die Zugriffsstufe, die sie schon hat.</string>
     <string name="access_pair_level_kept">Sie kommt auf der Zugriffsstufe „%1$s“ zurück.</string>
     <string name="access_pair_level_used">Ihre Antworten nutzen die Zugriffsstufe „%1$s“.</string>
     <string name="access_pair_name">Name</string>

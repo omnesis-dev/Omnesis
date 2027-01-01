@@ -997,6 +997,7 @@
     <string name="access_integration_levels_failed">无法加载访问级别。</string>
     <string name="access_integration_only">只有集成可以设置访问级别。</string>
     <string name="access_integration_refused">在你选择访问级别之前，此集成的问题会被拒绝。</string>
+    <string name="access_pair_level_keeps">它会保留已有的访问级别。</string>
     <string name="access_pair_level_kept">它将以访问级别“%1$s”恢复。</string>
     <string name="access_pair_level_used">其回答使用访问级别“%1$s”。</string>
     <string name="access_pair_name">名称</string>

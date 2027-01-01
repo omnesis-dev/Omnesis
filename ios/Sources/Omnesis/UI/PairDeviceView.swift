@@ -32,7 +32,7 @@ struct PairDeviceView: View {
 
     enum Phase: Equatable {
         case form
-        case paired(PendingPairing, kind: String, levelName: String?)
+        case paired(PendingPairing, kind: String, answers: IntegrationAnswers)
     }
 
     var body: some View {
@@ -62,14 +62,14 @@ struct PairDeviceView: View {
                     try await pair(request)
                 }
             }
-        case .paired(let pending, let kind, let levelName):
+        case .paired(let pending, let kind, let answers):
             PairingResultView(
                 pending: pending,
                 kind: kind,
                 client: store.admin,
                 repairDeviceName: repairTarget?.name,
                 gatewayURL: store.admin?.baseURL.absoluteString,
-                levelName: levelName
+                answers: answers
             )
         }
     }
@@ -84,10 +84,10 @@ struct PairDeviceView: View {
             stepUp: StepUpSystemBrowser.confirm
         )
         // A repaired integration comes back on the level it kept.
-        let kept = if let levelId = repairTarget?.accessLevelId {
-            await (try? store.access?.overview())?.levels.first { $0.id == levelId }?.name
-        } else { String?.none }
-        withAnimation { phase = .paired(pending, kind: request.kind, levelName: request.integrationLevel?.name ?? kept) }
+        let keptLevelId = repairTarget?.accessLevelId
+        let overview = keptLevelId == nil ? nil : try? await store.access?.overview()
+        let answers = IntegrationAnswers(chosen: request.integrationLevel, keptLevelId: keptLevelId, overview: overview)
+        withAnimation { phase = .paired(pending, kind: request.kind, answers: answers) }
     }
 }
 
@@ -246,8 +246,8 @@ struct PairingResultView: View {
     let repairDeviceName: String?
     /// The address this phone reaches the gateway at, for an integration's commands when the gateway offers none.
     let gatewayURL: String?
-    /// The access level an integration answers under.
-    let levelName: String?
+    /// What an integration's questions meet once it redeems the code.
+    let answers: IntegrationAnswers
 
     @State private var model: PairingAddressModel
     @State private var alternativesOpen: Bool
@@ -261,7 +261,7 @@ struct PairingResultView: View {
         client: (any PairingAddressProviding)? = nil,
         repairDeviceName: String? = nil,
         gatewayURL: String? = nil,
-        levelName: String? = nil,
+        answers: IntegrationAnswers = .refused,
         plan: PairingAddressPlan? = nil,
         initialPayload: String? = nil,
         expanded: Bool = false
@@ -271,7 +271,7 @@ struct PairingResultView: View {
         self.client = client
         self.repairDeviceName = repairDeviceName
         self.gatewayURL = gatewayURL
-        self.levelName = levelName
+        self.answers = answers
         _model = State(initialValue: PairingAddressModel(
             pairingCode: pending.pairingCode,
             encodesQr: DeviceKindMeta.usesQr(kind),
@@ -366,8 +366,7 @@ struct PairingResultView: View {
             IntegrationRedeemSteps(
                 gatewayURL: gatewayURL,
                 pairingCode: pending.pairingCode,
-                levelName: levelName,
-                repaired: repairDeviceName != nil,
+                answers: answers,
                 pin: pin
             )
         } else {

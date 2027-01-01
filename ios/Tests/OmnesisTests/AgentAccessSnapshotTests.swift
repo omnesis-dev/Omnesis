@@ -180,7 +180,7 @@ extension PreviewSnapshotTests {
                 pending: PreviewMocks.pendingPairing,
                 kind: "integration",
                 gatewayURL: "https://omnesis.example.com",
-                levelName: overview.levels[0].name,
+                answers: .chosen(level: overview.levels[0].name),
                 plan: PreviewMocks.pairingAddressPlanAgent
             )
         }

@@ -729,6 +729,21 @@ function answerLevelsOf(overview) {
   return accessLevels(overview).filter((level) => accessRules(level, overview).answer);
 }
 
+/**
+ * What an integration's questions meet once it redeems its code. Questions are
+ * refused on no level, and on one that is gone or cannot answer. Until the
+ * levels are read, a level it holds has no name to give.
+ */
+function integrationLevelNote({ accessLevelId, repair }, overview) {
+  if (!accessLevelId) return t("access.devices.pair.integrationNoLevel");
+  if (!overview) return t("access.devices.pair.integrationKeepsLevel");
+  const level = answerLevelsOf(overview).find((candidate) => candidate.id === accessLevelId);
+  if (!level) return t("access.devices.pair.integrationNoLevel");
+  return repair
+    ? t("access.devices.pair.integrationRepairLevel", { name: level.name })
+    : t("access.devices.pair.integrationNewLevel", { name: level.name });
+}
+
 const ACCESS_PATH = "/portal/settings/access";
 const DEVICES_PATH = "/portal/settings/devices";
 
@@ -1079,7 +1094,7 @@ export function BrowserCertificateNotice({ verdict }) {
  *   - cli            → `omnesis pair <code>`, with a raw curl as a no-CLI
  *                      fallback
  */
-export function PairInstructions({ pairResult }) {
+export function PairInstructions({ pairResult, accessOverview = null }) {
   const code = pairResult.pairingCode;
   const isAgent = pairResult.kind === "agent";
   const asks = !isPhoneKind(pairResult.kind) && pairResult.kind !== "browser";
@@ -1176,11 +1191,7 @@ export function PairInstructions({ pairResult }) {
           <p class="devices-pair-ext-note">${t("access.devices.pair.integrationNoCli")}</p>
           <${CopyBlock} text=${curl} title=${t("access.devices.pair.copyCommand")} />
         `}
-        <p class="devices-pair-ext-note">${pairResult.accessLevelName
-          ? pairResult.repair
-            ? t("access.devices.pair.integrationRepairLevel", { name: pairResult.accessLevelName })
-            : t("access.devices.pair.integrationNewLevel", { name: pairResult.accessLevelName })
-          : t("access.devices.pair.integrationNoLevel")}</p>
+        <p class="devices-pair-ext-note">${integrationLevelNote(pairResult, accessOverview)}</p>
       </div>
     `;
   }
@@ -1259,7 +1270,7 @@ function CommandAddress({ offered, selected, onChoose, isAgent }) {
 function PairPage({
   pairKind,
   onKindChange,
-  answerLevels = [],
+  accessOverview = null,
   pairLevelId = "",
   onPairLevelChange = () => {},
   pairName = "",
@@ -1329,7 +1340,7 @@ function PairPage({
           <label for="pair-level">${t("access.devices.pair.accessLevelLabel")}</label>
           <select id="pair-level" value=${pairLevelId} onChange=${(e) => onPairLevelChange(e.target.value)}>
             <option value="">${t("access.devices.pair.chooseLaterOption")}</option>
-            ${answerLevels.map((level) => html`<option key=${level.id} value=${level.id}>${level.name}</option>`)}
+            ${(accessOverview ? answerLevelsOf(accessOverview) : []).map((level) => html`<option key=${level.id} value=${level.id}>${level.name}</option>`)}
           </select>
           <p class="devices-muted devices-pair-level-note">
             ${t("access.devices.pair.levelNote")}${" "}
@@ -1357,7 +1368,7 @@ function PairPage({
                 <//>
                 <span class="devices-pair-expiry">${t("access.devices.pair.expiresIn", { sec: Math.max(0, Math.floor((pairResult.expiresAt - Date.now()) / 1000)) })}</span>
               </div>`}
-          <${PairInstructions} pairResult=${pairResult} />
+          <${PairInstructions} pairResult=${pairResult} accessOverview=${accessOverview} />
           <div class="devices-pair-actions">
             <button type="button" class="btn-secondary" onClick=${onClose}>${t("access.devices.pair.done")}</button>
           </div>
@@ -1652,11 +1663,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
       // iOS QR flow vs. the curl snippet.
       if (pairRequestGeneration.current === generation) {
         // A repaired integration comes back on the level it kept.
-        const kept =
-          target && accessOverview
-            ? answerLevelsOf(accessOverview).find((candidate) => candidate.id === target.accessLevelId)
-            : undefined;
-        setPairResult({ ...res, kind, repair: !!target, accessLevelName: (level ?? kept)?.name ?? null });
+        setPairResult({ ...res, kind, repair: !!target, accessLevelId: level?.id ?? target?.accessLevelId ?? null });
       }
     } catch (e) {
       if (pairRequestGeneration.current === generation) {
@@ -1908,7 +1915,7 @@ export function DevicesView({ pairKindRequest = null, focusDeviceId = null, devi
               setPairResult(null);
               setPairError(null);
             }}
-            answerLevels=${accessOverview ? answerLevelsOf(accessOverview) : []}
+            accessOverview=${accessOverview}
             pairLevelId=${pairLevelId}
             onPairLevelChange=${(levelId) => {
               setPairLevelId(levelId);

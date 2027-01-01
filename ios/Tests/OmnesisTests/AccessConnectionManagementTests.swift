@@ -57,6 +57,35 @@ final class AccessConnectionManagementTests: XCTestCase {
         .init(id: "p1", overview: overview, nowMillis: 100)
     }
 
+    func testAnIntegrationsCodeSaysWhatItsQuestionsMeet() {
+        func level(_ id: String, _ name: String, _ rule: AccessGrantRule) -> AccessLevelSummary {
+            .init(id: id, name: name, revision: 1, rules: [rule], connectionCount: 0, createdAt: 1, updatedAt: 1)
+        }
+        let voice = level(
+            "level-voice",
+            "Voice answers",
+            .answer(sources: .init(mode: .all, sourceIds: []), release: .unreviewed)
+        )
+        let read = AccessOverview(
+            principals: [],
+            sources: [],
+            policyFamilies: [],
+            levels: [voice, level("level-notes", "Notes", .notes)]
+        )
+        func answers(chosen: AccessLevelSummary? = nil, kept: String? = nil, _ overview: AccessOverview?) -> IntegrationAnswers {
+            .init(chosen: chosen, keptLevelId: kept, overview: overview)
+        }
+        XCTAssertEqual(answers(chosen: voice, nil), .chosen(level: "Voice answers"))
+        XCTAssertEqual(answers(kept: "level-voice", read), .kept(level: "Voice answers"))
+        // Levels that could not be read never turn into a refusal.
+        XCTAssertEqual(answers(kept: "level-voice", nil), .keptUnread)
+        XCTAssertEqual(answers(kept: "level-gone", read), .refused)
+        // A level without Answer refuses questions.
+        XCTAssertEqual(answers(kept: "level-notes", read), .refused)
+        XCTAssertEqual(answers(nil), .refused)
+        XCTAssertEqual(IntegrationAnswers.keptUnread.sentence, "It keeps the access level it already has.")
+    }
+
     func testAConnectionsStateComesFromItsSignIns() {
         XCTAssertEqual(detail(overview())?.state, .pending)
         XCTAssertEqual(detail(overview(credentials: [signIn("active")]))?.state, .active)

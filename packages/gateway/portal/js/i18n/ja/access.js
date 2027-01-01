@@ -476,6 +476,7 @@ export const access = {
   "access.devices.pair.integrationLabel": "連携を実行するマシンで、コードを引き換えて、連携が読み込むトークンファイルを作成します:",
   "access.devices.pair.integrationNoCli": "Omnesis CLIがない場合は、コードを直接引き換えて、返されたトークンを保管してください:",
   "access.devices.pair.integrationRepairLevel": "アクセスレベル「{name}」で復帰します。",
+  "access.devices.pair.integrationKeepsLevel": "現在のアクセスレベルをそのまま引き継ぎます。",
   "access.devices.pair.integrationNewLevel": "回答にはアクセスレベル「{name}」が使われます。",
   "access.devices.pair.integrationNoLevel": "カードでアクセスレベルを選ぶまで、質問は拒否されます。",
   "access.devices.pair.portalPrompt": "新しいデバイスでOmnesisポータルを開き、上のペアリングコードをログイン画面に貼り付けます:",

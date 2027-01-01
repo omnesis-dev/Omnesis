@@ -451,6 +451,20 @@ function declareChecks(setup: PairingSetup): void {
     );
   }, 60_000);
 
+  test.each(["portal", "browser"])(
+    "a %s is told of no certificate renewal, and of a browser warning only where one appears",
+    async (kind) => {
+      const usable = (await plan(kind)).addresses.filter((a) => a.usable);
+      for (const { gatewayUrl, summary } of usable) {
+        const { publiclyTrusted } = (await internet.meet(gatewayUrl))!;
+        expect(summary, gatewayUrl).not.toContain("renews its certificate");
+        expect(summary.includes("The browser may warn"), gatewayUrl).toBe(
+          kind === "portal" && !publiclyTrusted,
+        );
+      }
+    },
+  );
+
   /** Opens the connect dialog for agents running at `location`, at each address it lists. */
   async function agentInstructions(
     location: string,
