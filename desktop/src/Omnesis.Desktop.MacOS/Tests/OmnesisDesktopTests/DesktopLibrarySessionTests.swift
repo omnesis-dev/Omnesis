@@ -105,8 +105,8 @@ private final class LoopbackLibrary: @unchecked Sendable {
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
             let id = lock.withLock {
-                connections += 1
-                return connections
+                self.connections += 1
+                return self.connections
             }
             connection.start(queue: queue)
             receive(on: connection, id: id, buffer: Data())
@@ -133,7 +133,7 @@ private final class LoopbackLibrary: @unchecked Sendable {
             guard let self else { return }
             var buffer = buffer + (data ?? Data())
             while let request = Self.take(&buffer) {
-                lock.withLock { requests.append(Request(method: request.method, path: request.path, connection: id)) }
+                lock.withLock { self.requests.append(Request(method: request.method, path: request.path, connection: id)) }
                 if request.path == "/lost" {
                     connection.forceCancel()
                     return
