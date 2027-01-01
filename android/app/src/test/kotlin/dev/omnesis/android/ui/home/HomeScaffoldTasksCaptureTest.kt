@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -92,6 +91,7 @@ class HomeScaffoldTasksCaptureTest {
         compose.runOnUiThread { harness.nav.navigate("capture?surface=android-app") }
         harness.waitUntil { harness.currentRoute == CAPTURE_ROUTE }
         compose.onNode(hasSetTextAction()).performTextInput("Keep this unfinished note")
+        harness.waitUntil { draftIsShown() }
         val previousEntry = harness.nav.currentBackStackEntry!!.id
 
         compose.runOnUiThread { harness.captureLaunchBus.post(dev.omnesis.android.ui.capture.CaptureSurface.TILE) }
@@ -102,7 +102,8 @@ class HomeScaffoldTasksCaptureTest {
 
         compose.onNodeWithContentDescription("Cancel").performClick()
         harness.waitUntil { harness.nav.currentBackStackEntry?.id == previousEntry }
-        compose.onNode(hasSetTextAction()).assertTextContains("Keep this unfinished note")
+        // The navigation entry changes before the closed sheet's own empty field leaves the screen.
+        harness.waitUntil { draftIsShown() }
     }
 
     @Test
@@ -131,6 +132,12 @@ class HomeScaffoldTasksCaptureTest {
         assertTrue(compose.onAllNodes(hasText("Tell")).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasText("Send")).fetchSemanticsNodes().isEmpty())
     }
+
+    private fun draftIsShown(): Boolean =
+        compose
+            .onAllNodes(hasSetTextAction() and hasText("Keep this unfinished note"))
+            .fetchSemanticsNodes()
+            .size == 1
 
     private companion object {
         const val CAPTURE_ROUTE = "capture?surface={surface}"
