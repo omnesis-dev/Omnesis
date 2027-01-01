@@ -1043,7 +1043,7 @@ describe("settings while no library is open", () => {
     await ui.act("setup-settings");
     const { props } = ui.get("settings-nearby");
     expect(props).toMatchObject({ title: "Nearby connection", subtitle, status: { label } });
-    expect(props.status?.kind).toBe(nearby === "ready" ? "ready" : "off");
+    expect(props).toHaveProperty("status.kind", nearby === "ready" ? "ready" : "off");
   });
 
   it("has no nearby connection where the library is kept, or with an older service", async () => {

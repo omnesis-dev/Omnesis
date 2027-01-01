@@ -14,6 +14,11 @@ declare module "multicast-dns" {
       event: "response",
       handler: (packet: { answers: ResourceRecord[]; additionals: ResourceRecord[] }) => void,
     ): void;
+    on(
+      event: "query",
+      handler: (packet: { questions: Array<{ name: string; type: string }> }) => void,
+    ): void;
+    respond(response: { answers: ResourceRecord[] }): void;
     removeAllListeners(): void;
     query(
       query: { questions: Array<{ name: string; type: string }> },

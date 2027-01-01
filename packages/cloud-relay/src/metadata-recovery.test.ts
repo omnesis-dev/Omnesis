@@ -615,6 +615,31 @@ test("nearby dials cannot replace the saved fallback or an authenticated metadat
   }
 });
 
+test("a nearby impostor receives nothing and leaves the library's own route and answer unchanged", async () => {
+  const f = await fixture();
+  try {
+    const impostor = f.saved;
+    const learned = await discoverDirectCandidates(
+      f.binding,
+      "device-token",
+      AbortSignal.timeout(5000),
+      f.json,
+      [],
+      f.pin,
+      new NearbyDialOrder().next([], impostor),
+    );
+    expect(learned).toEqual(f.fresh);
+    expect(vi.mocked(connectOrigin).mock.calls.map((call) => call[6])).toEqual([
+      impostor[0]!.port,
+      undefined,
+    ]);
+    expect(f.rejectedBytes()).toBe(0);
+    expect(f.requests.map((request) => request.token)).toEqual(["Bearer device-token"]);
+  } finally {
+    await f.close();
+  }
+});
+
 test("a reachable nearby gateway refusing this role stays an authorization refusal", async () => {
   const f = await fixture();
   try {
