@@ -67,17 +67,21 @@ export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
 };
 
 /**
- * Revision 3 adds the owner’s invitation response. Every stored event already carries
- * the id of its calendar, so the calendar filter reads records of any
- * revision.
+ * Revision 3 adds the owner’s invitation response; revision 4 names an event's
+ * attached files in its text and writes a document for the content of each.
+ * Every stored event already carries the id of its calendar, so the calendar
+ * filter reads records of any revision.
  */
-export const OUTLOOK_CALENDAR_OUTPUT_REVISION = 3;
+export const OUTLOOK_CALENDAR_OUTPUT_REVISION = 4;
 
 /** Profile path of the calendar an Outlook event belongs to. */
 export const OUTLOOK_CALENDAR_FIELD = "extra.calendarId";
 
 export const outlookCalendarDocumentEventProfile: DocumentEventProfile = {
-  documentTypes: ["event"],
+  // One document per event, plus one per attached file whose text was read and
+  // per picture that holds none. The files of a recurring event have theirs
+  // under one of its occurrences.
+  documentTypes: ["event", "attachment"],
   // The organizer is recorded as the event's author, invitees as attendees,
   // and email addresses or phone numbers in the body as mentions.
   personRoles: ["author", "attendee", "mentioned"],

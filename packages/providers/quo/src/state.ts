@@ -59,6 +59,37 @@ const cursorSchema = z.object({
       recent: recentSchema.optional(),
     })
     .optional(),
+  /**
+   * Every text emitted that was created at or after this instant has had its
+   * files noted to be read. Absent when texts were emitted without.
+   */
+  filesFrom: instant.optional(),
+  /** A newest-first read in progress that only notes the files of texts already emitted. */
+  filesPass: z
+    .object({
+      /** The pass's inclusive lower bound, fixed when it starts. */
+      from: instant,
+      /** The next request's exclusive upper bound. */
+      before: instant.optional(),
+    })
+    .optional(),
+  /** The end of a cycle, when the files that are due are read. */
+  files: z
+    .object({
+      /** Files read this cycle. */
+      read: z.number().int().nonnegative(),
+      /**
+       * The texts the next call emits again with their files. Named before they
+       * are read, so a page that never reached the gateway is made again.
+       */
+      next: z.array(z.object({ id: z.string().min(1), day: z.string().min(1) })),
+    })
+    .optional(),
+  /**
+   * Since when Quo has refused the contact names of texts to emit again with
+   * their files. Absent while it gives them.
+   */
+  unnamedSince: instant.optional(),
 });
 export type QuoCursor = z.infer<typeof cursorSchema>;
 

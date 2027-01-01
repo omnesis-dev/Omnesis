@@ -9,7 +9,7 @@ Session mode requires `OMNESIS_EXPERIMENTAL=1` on both the gateway and the colle
 Create an internal app at https://api.slack.com/apps, open OAuth & Permissions,
 and add **user** scopes: `channels:read`, `channels:history`, `groups:read`,
 `groups:history`, `im:read`, `im:history`, `mpim:read`, `mpim:history`,
-`users:read`, `users:read.email`, `usergroups:read`. Install it in the workspace,
+`users:read`, `users:read.email`, `usergroups:read`, `files:read`. Install it in the workspace,
 then run `omnesis sources add slack` and supply the User OAuth Token.
 The account key is `<workspace-id>-<user-id>`; two users in one workspace remain
 separate. Tokens with write permissions should not be granted to this app.
@@ -47,7 +47,8 @@ The provider validates fields, rejects headers containing newlines, reports a
 workspace on a host other than `<name>.slack.com` or
 `<name>.enterprise.slack.com` as a failure while the others continue, prefers
 desktop per workspace/user, and validates both IDs using `auth.test`. Session requests go only to the validated workspace HTTPS host,
-never follow redirects, and carry the exact source User-Agent.
+and to `files.slack.com` for shared files, never follow redirects, and carry the
+exact source User-Agent.
 
 Every new sync cycle reruns collection. A resumed cycle after process restart
 also recollects. A failure other than a rate limit discards the in-memory
@@ -74,6 +75,21 @@ install, modify, or silently replace it. New sign-ins for **existing** accounts
 resume automatically. Connecting an entirely new workspace/user requires Add
 source again so the collector registers its new account row.
 
+## Shared files
+
+A message row keeps each file's id, type, size and `url_private`, which does not
+expire, so a file is downloaded without reading its day again. Downloads send the
+sign-in to `files.slack.com` alone and refuse redirects; a redirect or an HTML
+page means the token lacks `files:read`. A cycle reads files once its
+conversations are done, newest day first (`pending.files` in the cursor), and a
+message found with a file after the first import has it read at once. What was
+read is kept by the shared chat-file reader in `@omnesis/source-sdk`.
+
+Rows stored before files were read name a file and nothing else. Each indexed
+conversation is gone over once (`channels[id].files`): the id comes from the
+file's page address and `files.info` supplies the rest. Files of another
+organisation's shared channel whose details Slack withholds stay unread.
+
 ## Sync and reconciliation
 
 The default interval is 15 minutes. A conversation's first import starts at the
@@ -82,8 +98,7 @@ sees it, is paged by UTC day, and survives restarts. This is an import boundary,
 never a retention policy. A data cutoff applies from the start of its UTC day.
 Every conversation retains its newest Slack timestamp. Conversations come from
 `users.conversations`, so only the user's own are listed; archived ones are
-skipped. File names and links are indexed; file contents are not
-downloaded. A conversation's day longer than 200,000 characters continues in
+skipped. A conversation's day longer than 200,000 characters continues in
 further documents (`<id>#part-N`) instead of being cut. Every message is
 declared as an item of its day's document; a thread reply is filed under the
 UTC day it was written, with its root as its parent wherever that root lives.

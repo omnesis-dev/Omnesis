@@ -26,7 +26,7 @@ import {
   readAttachmentWithPicture,
   withDescribedPictures,
 } from "@omnesis/source-sdk";
-import { isAboutOneItem, type GraphClient } from "./graph-client.js";
+import { isAboutOneItem, type GraphClient, type GraphRequestOptions } from "./graph-client.js";
 import { FULL_SELECT } from "./outlook-types.js";
 import type {
   AttachmentInfo,
@@ -55,11 +55,11 @@ import type {
 const FILE_ATTACHMENT_TYPE = "#microsoft.graph.fileAttachment";
 const REFERENCE_ATTACHMENT_TYPE = "#microsoft.graph.referenceAttachment";
 
-function isFileAttachment(a: GraphAttachment): a is GraphFileAttachment {
+export function isFileAttachment(a: GraphAttachment): a is GraphFileAttachment {
   return a["@odata.type"] === FILE_ATTACHMENT_TYPE;
 }
 
-function isReferenceAttachment(a: GraphAttachment): a is GraphReferenceAttachment {
+export function isReferenceAttachment(a: GraphAttachment): a is GraphReferenceAttachment {
   return a["@odata.type"] === REFERENCE_ATTACHMENT_TYPE;
 }
 
@@ -75,25 +75,34 @@ export interface NormalizerDeps {
   graph: GraphClient;
 }
 
-/** Pages of one message's attachment list that are read; Graph gives ten a page unless asked otherwise. */
+/** Pages of one item's attachment list that are read; Graph gives ten a page unless asked otherwise. */
 export const MAX_ATTACHMENT_PAGES = 50;
 
-/** Every attachment a list names, over as many pages as Graph splits it into. */
-async function listAttachments(
-  graph: GraphClient,
-  messageId: string,
+/**
+ * Every attachment of a message or an event, by its path, over as many pages
+ * as Graph splits the list into.
+ */
+export async function listAttachments(
+  graph: Pick<GraphClient, "get">,
+  item: string,
   query = "",
+  options: GraphRequestOptions = {},
 ): Promise<GraphAttachment[]> {
   const attachments: GraphAttachment[] = [];
-  let next: string | undefined = `/me/messages/${messageId}/attachments${query}`;
+  let next: string | undefined = `${item}/attachments${query}`;
   for (let page = 0; next !== undefined; page++) {
     if (page >= MAX_ATTACHMENT_PAGES) {
       log.warn(
-        `Message ${messageId} lists more than ${MAX_ATTACHMENT_PAGES} pages of attachments; the rest are left out`,
+        `${item} lists more than ${MAX_ATTACHMENT_PAGES} pages of attachments; the rest are left out`,
       );
       break;
     }
-    const listed: GraphAttachmentListResponse = await graph.get<GraphAttachmentListResponse>(next);
+    const listed: GraphAttachmentListResponse = await graph.get<GraphAttachmentListResponse>(
+      next,
+      undefined,
+      undefined,
+      options,
+    );
     attachments.push(...listed.value);
     next = listed["@odata.nextLink"];
   }
@@ -113,7 +122,7 @@ export async function fetchAttachments(
 ): Promise<{ files: GraphFileAttachment[]; references: GraphReferenceAttachment[] }> {
   const files: GraphFileAttachment[] = [];
   const references: GraphReferenceAttachment[] = [];
-  for (const a of await listAttachments(graph, messageId)) {
+  for (const a of await listAttachments(graph, `/me/messages/${messageId}`)) {
     if (isFileAttachment(a)) files.push(a);
     else if (isReferenceAttachment(a)) references.push(a);
     // itemAttachment intentionally dropped here — see #22.
@@ -129,6 +138,17 @@ export function computeRelevanceScore(msg: GraphMessage): number {
   return Math.max(0, Math.min(1, score));
 }
 
+/** A file of a message or an event, with its bytes. */
+export interface OutlookFile {
+  name: string;
+  contentType: string;
+  size: number;
+  /** Whether the item's own body displays it. */
+  inline: boolean;
+  /** Its bytes, or null for more than the configured limit. */
+  data: () => Uint8Array | null;
+}
+
 /** An attachment that became a document. */
 interface OutlookAttachmentChild {
   filename: string;
@@ -136,9 +156,9 @@ interface OutlookAttachmentChild {
   sizeBytes: number;
 }
 
-/** What the files of a message came to. */
-interface ReadAttachments {
-  /** What the message's text says of each. */
+/** What the files of a message or an event came to. */
+export interface ReadAttachments {
+  /** What the item's text says of each, in the order given. */
   infos: AttachmentInfo[];
   read: (OutlookAttachmentChild & { extractionResult: ExtractionResult })[];
   /** Pictures that have a document though no text was read from them. */
@@ -148,15 +168,17 @@ interface ReadAttachments {
 }
 
 /**
- * Read the files of a message. Children are named after a file's name, size
+ * Read the files of the item whose document is `externalId`. Children are named after a file's name, size
  * and type (`deriveAttachmentStableId`), which stay the same from one sync to
  * the next; Graph's own attachment id serves only to ask for the file. With
  * `copyOnly`, pictures are handed over for their small copy and no text is read.
  */
-async function readAttachments(
-  msg: GraphMessage,
-  files: readonly GraphFileAttachment[],
-  deps: NormalizerDeps & { extractAttachment: AttachmentExtractFn },
+export async function readAttachments(
+  externalId: string,
+  files: readonly OutlookFile[],
+  deps: Pick<NormalizerDeps, "attachmentConfig" | "pictures"> & {
+    extractAttachment: AttachmentExtractFn;
+  },
   copyOnly: boolean,
 ): Promise<ReadAttachments> {
   const infos: AttachmentInfo[] = [];
@@ -181,7 +203,7 @@ async function readAttachments(
     }
 
     try {
-      const data = decodeBoundedBase64(att.contentBytes, deps.attachmentConfig.maxSizeBytes);
+      const data = att.data();
       if (!data) {
         failed++;
         infos.push({
@@ -199,15 +221,12 @@ async function readAttachments(
       const { result, describe } = await readAttachmentWithPicture(
         { extractAttachment: deps.extractAttachment, pictures: deps.pictures },
         {
-          externalId: attachmentDocumentIds(msg.id, attachmentId)[0]!,
+          externalId: attachmentDocumentIds(externalId, attachmentId)[0]!,
           data,
           mimeType: contentType,
           maxTextLength: deps.attachmentConfig.maxTextLength,
           copyOnly,
-          inline: isShownInline(
-            att.contentId ?? undefined,
-            msg.body?.contentType === "html" ? msg.body.content : undefined,
-          ),
+          inline: att.inline,
         },
       );
       if (describe) {
@@ -258,7 +277,7 @@ async function readAttachments(
       if (isTransientSyncError(err)) throw err;
       failed++;
       log.warn(
-        `Failed to extract attachment ${att.name} from ${msg.id}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to extract attachment ${att.name} from ${externalId}: ${err instanceof Error ? err.message : String(err)}`,
       );
       infos.push({
         filename: att.name,
@@ -272,9 +291,25 @@ async function readAttachments(
   return { infos, read, described, failed };
 }
 
-/** The documents of a message's attachments, hanging under the message's own. */
-function attachmentDocuments(
-  emailDoc: DocumentInput,
+/** The bytes a message's attachments came with, and which of them its body displays. */
+function messageFiles(
+  msg: GraphMessage,
+  files: readonly GraphFileAttachment[],
+  maxBytes: number,
+): OutlookFile[] {
+  const html = msg.body?.contentType === "html" ? msg.body.content : undefined;
+  return files.map(({ name, contentType, size, contentId, contentBytes }) => ({
+    name,
+    contentType,
+    size,
+    inline: isShownInline(contentId ?? undefined, html),
+    data: () => decodeBoundedBase64(contentBytes, maxBytes),
+  }));
+}
+
+/** The documents of an item's attachments, hanging under the item's own. */
+export function attachmentDocuments(
+  parentDoc: DocumentInput,
   { read, described }: Pick<ReadAttachments, "read" | "described">,
 ): DocumentInput[] {
   const documents: DocumentInput[] = [];
@@ -284,7 +319,7 @@ function attachmentDocuments(
     const seq = seqByBase.get(baseId) ?? 0;
     seqByBase.set(baseId, seq + 1);
     documents.push(
-      ...buildAttachmentDocuments(emailDoc, filename, extractionResult, {
+      ...buildAttachmentDocuments(parentDoc, filename, extractionResult, {
         mimeType,
         sizeBytes,
         seq,
@@ -294,9 +329,9 @@ function attachmentDocuments(
   return withDescribedPictures(
     documents,
     described.map(({ filename, ...meta }) =>
-      buildMediaAttachmentDocument(emailDoc, filename, {
+      buildMediaAttachmentDocument(parentDoc, filename, {
         ...meta,
-        description: describeMessagePicture(emailDoc, meta.mimeType),
+        description: describeMessagePicture(parentDoc, meta.mimeType),
       }),
     ),
   );
@@ -315,7 +350,11 @@ export async function readAttachmentsOfContent(
   content: ResyncContent,
   deps: NormalizerDeps & { extractAttachment: AttachmentExtractFn },
 ): Promise<{ documents: DocumentInput[]; seen: number; failed: number }> {
-  const listed = await listAttachments(deps.graph, id, `?$select=${ATTACHMENT_LIST_SELECT}`);
+  const listed = await listAttachments(
+    deps.graph,
+    `/me/messages/${id}`,
+    `?$select=${ATTACHMENT_LIST_SELECT}`,
+  );
   const wanted = listed
     .filter(isFileAttachment)
     .filter((att) => isFileOfContent(resolveEffectiveMimeType(att.name, att.contentType), content));
@@ -337,7 +376,12 @@ export async function readAttachmentsOfContent(
   if (files.length === 0) return { documents: [], seen, failed: seen };
   const msg = await deps.graph.get<GraphMessage>(`/me/messages/${id}?$select=${FULL_SELECT}`);
   if (msg.isDraft || !msg.receivedDateTime) return { documents: [], seen: 0, failed: 0 };
-  const read = await readAttachments(msg, files, deps, content === "pictures");
+  const read = await readAttachments(
+    msg.id,
+    messageFiles(msg, files, deps.attachmentConfig.maxSizeBytes),
+    deps,
+    content === "pictures",
+  );
   return {
     documents: attachmentDocuments(
       emailDocument(msg, msg.receivedDateTime, read.infos, deps),
@@ -382,7 +426,12 @@ export async function normalizeMessage(
         });
       }
 
-      const read = await readAttachments(msg, files, { ...deps, extractAttachment }, false);
+      const read = await readAttachments(
+        msg.id,
+        messageFiles(msg, files, deps.attachmentConfig.maxSizeBytes),
+        { ...deps, extractAttachment },
+        false,
+      );
       attachmentInfos.push(...read.infos);
       attachments = read;
     } catch (err) {

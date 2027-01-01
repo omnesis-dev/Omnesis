@@ -86,18 +86,13 @@ export function extractPropertyValue(property: PageProperty): unknown {
       return extractFormulaValue(property.formula);
 
     case "rollup":
-      return JSON.stringify(property.rollup);
+      return JSON.stringify(property.rollup, withoutSignedAddress);
 
     case "files":
+      // A file Notion hosts is given by name: its address differs on every
+      // read and is dead within the hour.
       return property.files
-        .map((f) => {
-          if (f.type === "external") return f.external.url;
-          if (f.type === "file") return f.file.url;
-          // Fallback: try both shapes
-          if ("external" in f) return (f as { external: { url: string } }).external.url;
-          if ("file" in f) return (f as { file: { url: string } }).file.url;
-          return null;
-        })
+        .map((f) => (f.type === "external" ? f.external.url : f.name))
         .filter(Boolean);
 
     case "unique_id": {
@@ -109,6 +104,15 @@ export function extractPropertyValue(property: PageProperty): unknown {
     default:
       return null;
   }
+}
+
+/**
+ * `JSON.stringify` replacer that leaves out the signed address of a file
+ * Notion hosts, which differs on every read. The file's name stays beside it.
+ */
+function withoutSignedAddress(_key: string, value: unknown): unknown {
+  const signed = typeof value === "object" && value !== null && "expiry_time" in value;
+  return signed ? undefined : value;
 }
 
 // ── Formula Helper ─────────────────────────────────────────────────────
@@ -205,6 +209,17 @@ export function summarizeProperties(page: PageObjectResponse): Record<string, st
 // ── Stringify Helper ───────────────────────────────────────────────────
 
 function stringifyValue(property: PageProperty): string {
+  if (property.type === "files") {
+    return property.files
+      .map((f) => {
+        if (f.type !== "external") return f.name;
+        const { url } = f.external;
+        return f.name && f.name !== url ? `[${f.name}](${url})` : url;
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+
   const value = extractPropertyValue(property);
   if (value == null) return "";
 

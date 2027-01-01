@@ -84,6 +84,7 @@ function graphServing(value: GraphEvent[]): CalendarGraphClientLike {
       }
       return { value, "@odata.deltaLink": DELTA_LINK } as CalendarDeltaResponse as T;
     },
+    getBytes: () => Promise.reject(new Error("no event here has a file")),
   };
 }
 

@@ -23,7 +23,8 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
  * the databases source owns those.
  */
 export const notionPagesDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["document"],
+  // An attachment is a file's text, or a line describing a picture without any.
+  documentTypes: ["document", "attachment"],
   personRoles: ["author", "mentioned"],
   metadataFields: [
     {
@@ -90,7 +91,8 @@ export const notionPagesDocumentProfile: DocumentEventProfile = {
  * document per row.
  */
 export const notionDatabasesDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["document"],
+  // An attachment is a file's text, or a line describing a picture without any.
+  documentTypes: ["document", "attachment"],
   personRoles: ["author", "mentioned"],
   metadataFields: [
     {

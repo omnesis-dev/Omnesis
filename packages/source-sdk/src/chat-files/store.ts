@@ -176,6 +176,30 @@ export class ChatFileStore {
     return { chatId: first.chatId, days };
   }
 
+  /**
+   * The chat-days to work on next, newest first and of any chat, until they
+   * hold `limit` files. At least one when any is due, however many files it
+   * holds.
+   */
+  dueDays(now: number, limit: number): Array<{ chatId: string; day: string }> {
+    const due = [...this.summaries.values()]
+      .map(({ chatId, day, pending }) => ({
+        chatId,
+        day,
+        count: pending.filter((p) => p.nextAttempt <= now).length,
+      }))
+      .filter((s) => s.count > 0)
+      .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+    const days: Array<{ chatId: string; day: string }> = [];
+    let files = 0;
+    for (const { chatId, day, count } of due) {
+      if (days.length > 0 && files + count > limit) break;
+      days.push({ chatId, day });
+      files += count;
+    }
+    return days;
+  }
+
   counts(): ChatFileCounts {
     const pendingErrors = new Map<string, number>();
     const voiceErrors = new Map<string, number>();

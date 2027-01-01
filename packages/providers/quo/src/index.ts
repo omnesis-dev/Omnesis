@@ -4,19 +4,20 @@
 /**
  * The Quo provider: a Quo (formerly OpenPhone) workspace read through Quo's
  * public API with one workspace API key. Two sources share the key:
- * quo-messages, one document per text message, and quo-calls, one document
- * per call with its summary, transcript and voicemail. Both cover every
- * number and both directions.
+ * quo-messages, one document per text message with the files sent with it, and
+ * quo-calls, one document per call with its summary, transcript and voicemail.
+ * Both cover every number and both directions.
  */
 
-import { readProviderAccountCredentials } from "@omnesis/core";
-import { config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
+import { readProviderAccountCredentials, resolveAttachmentConfig } from "@omnesis/core";
+import { ChatFileStore, config, defineProvider, readConnectionState } from "@omnesis/source-sdk";
 import { QuoClient } from "./client.js";
 import { quoCredentialsSpec } from "./credentials-spec.js";
 import { quoCallsDocumentProfile } from "./calls-profile.js";
 import { QuoCallsSource } from "./calls-source.js";
 import { quoCallsStateSpec } from "./calls-state.js";
 import { quoCallsIcon, quoIcon } from "./icons.js";
+import { DOWNLOAD_TIMEOUT_MS, quoFileReader } from "./media.js";
 import { QUO_MESSAGE_URL_PATTERN } from "./normalizer.js";
 import { quoDocumentProfile } from "./profile.js";
 import {
@@ -143,8 +144,12 @@ export default defineProvider<QuoContext>({
       id: "quo-messages",
       name: "Quo",
       description:
-        "Text messages from a Quo (formerly OpenPhone) workspace — every number, sent and received, one searchable document per message",
+        "Text messages from a Quo (formerly OpenPhone) workspace — every number, sent and received, one searchable document per message, with the pictures, files and recordings sent",
       unitName: "texts",
+      conversational: true,
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       icon: quoIcon,
       config: settings,
       multiDevice: { mode: "exclusive" },
@@ -156,22 +161,41 @@ export default defineProvider<QuoContext>({
       urlPatterns: [{ regex: QUO_MESSAGE_URL_PATTERN, idGroup: 1 }],
       contract: {
         apiVersion: 2,
-        outputRevision: 2,
+        // Revision 3 reads the files sent with texts.
+        outputRevision: 3,
         state: quoMessagesStateSpec,
         requires: ["state-envelope", "scoped-host", "typed-config"],
       },
       create(options, ctx) {
-        if (!options.host) {
+        const { host } = options;
+        if (!host) {
           return Promise.reject(new Error("Quo requires a source-scoped host"));
         }
+        const store = new ChatFileStore("quo-messages", host);
         const source = new QuoMessagesSource({
           client: ctx.client,
           providerId: options.providerId,
           sourceId: options.sourceId,
           organizationId: ctx.accountId,
-          host: options.host,
+          host,
           historyDays: Number(options.config?.historyDays ?? 180),
           dataCutoff: options.dataCutoff,
+          media: {
+            store,
+            reader: quoFileReader({
+              store,
+              sourceId: options.sourceId,
+              attachmentConfig: resolveAttachmentConfig(options.sourceConfig, {
+                defaultEnabled: true,
+                includeVideoTypes: host.includeVideoTypes,
+              }),
+              ...(host.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
+              ...(host.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+              ...(host.pictures ? { pictures: host.pictures } : {}),
+              now: () => host.now().getTime(),
+              downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS,
+            }),
+          },
         });
         return Promise.resolve({
           icon: quoIcon,

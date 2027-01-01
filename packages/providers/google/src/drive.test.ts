@@ -444,7 +444,7 @@ describe("GoogleDriveSource", () => {
 
       expect(result.documents[0].content).toContain("Plain text file content");
       expect(drive.files.get).toHaveBeenCalledWith(
-        { fileId: "file-1", alt: "media" },
+        { fileId: "file-1", alt: "media", supportsAllDrives: true },
         { responseType: "stream" },
       );
     });
@@ -623,7 +623,7 @@ describe("GoogleDriveSource", () => {
         expect.objectContaining({ maxTextLength: expect.any(Number) }),
       );
       expect(drive.files.get).toHaveBeenCalledWith(
-        { fileId: "pdf-1", alt: "media" },
+        { fileId: "pdf-1", alt: "media", supportsAllDrives: true },
         { responseType: "stream" },
       );
       const doc = result.documents[0];
@@ -957,7 +957,7 @@ describe("GoogleDriveSource", () => {
         expect(result.documents).toHaveLength(length === 32 ? 1 : 0);
         expect(extract).toHaveBeenCalledTimes(length === 32 ? 1 : 0);
         expect(drive.files.get).toHaveBeenCalledWith(
-          { fileId: "bounded-pdf", alt: "media" },
+          { fileId: "bounded-pdf", alt: "media", supportsAllDrives: true },
           { responseType: "stream" },
         );
       },
@@ -1070,7 +1070,7 @@ describe("GoogleDriveSource", () => {
       expect(result.documents[0].content).toContain("Plain text body");
       expect(extractAttachment).not.toHaveBeenCalled();
       expect(drive.files.get).toHaveBeenCalledWith(
-        { fileId: "txt-1", alt: "media" },
+        { fileId: "txt-1", alt: "media", supportsAllDrives: true },
         { responseType: "stream" },
       );
     });

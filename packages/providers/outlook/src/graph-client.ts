@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { setTimeout as delay } from "node:timers/promises";
 import { createLogger, retry } from "@omnesis/core";
 import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError, isTransientSyncError } from "@omnesis/types";
@@ -158,6 +159,23 @@ function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
+/** How long a Graph request may go on. */
+export interface GraphRequestOptions {
+  /** Ends the request, and the wait before it is sent again, when aborted. */
+  signal?: AbortSignal;
+  /** The longest one attempt may take, its body included. */
+  timeoutMs?: number;
+}
+
+/** The signal one attempt runs under; undefined when nothing limits it. */
+function attemptSignal({ signal, timeoutMs }: GraphRequestOptions): AbortSignal | undefined {
+  const limits = [
+    ...(signal ? [signal] : []),
+    ...(timeoutMs !== undefined ? [AbortSignal.timeout(timeoutMs)] : []),
+  ];
+  return limits.length > 1 ? AbortSignal.any(limits) : limits[0];
+}
+
 /**
  * Thin wrapper around fetch for Microsoft Graph API v1.0.
  *
@@ -174,6 +192,7 @@ export class GraphClient {
     path: string,
     params?: Record<string, string>,
     headers?: Record<string, string>,
+    options: GraphRequestOptions = {},
   ): Promise<T> {
     const url = new URL(resolveGraphUrl(path));
     if (params) {
@@ -183,7 +202,10 @@ export class GraphClient {
     }
     const urlString = url.toString();
 
-    return this.request(urlString, (res) => res.json() as Promise<T>, { headers });
+    return this.request(urlString, (res) => res.json() as Promise<T>, {
+      headers,
+      ...options,
+    });
   }
 
   /**
@@ -195,8 +217,16 @@ export class GraphClient {
    * redirected download; exceeding it cancels the body and returns null.
    */
   getBytes(path: string): Promise<Uint8Array>;
-  getBytes(path: string, maxBytes: number): Promise<Uint8Array | null>;
-  async getBytes(path: string, maxBytes?: number): Promise<Uint8Array | null> {
+  getBytes(
+    path: string,
+    maxBytes: number,
+    options?: GraphRequestOptions,
+  ): Promise<Uint8Array | null>;
+  async getBytes(
+    path: string,
+    maxBytes?: number,
+    options: GraphRequestOptions = {},
+  ): Promise<Uint8Array | null> {
     const urlString = resolveGraphUrl(path);
     return this.request(
       urlString,
@@ -212,23 +242,29 @@ export class GraphClient {
           throw new SyncError("transient", "Graph download body was interrupted", { cause: error });
         }
       },
-      { allowUnauthenticatedRedirect: true },
+      { allowUnauthenticatedRedirect: true, ...options },
     );
   }
 
   private async request<T>(
     urlString: string,
     parse: (res: Response) => Promise<T>,
-    opts: { allowUnauthenticatedRedirect?: boolean; headers?: Record<string, string> } = {},
+    opts: GraphRequestOptions & {
+      allowUnauthenticatedRedirect?: boolean;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<T> {
     return retry<T>(
       async () => {
+        opts.signal?.throwIfAborted();
+        const signal = attemptSignal(opts);
         const send = (token: string) =>
           fetchGraphResponse(urlString, {
             headers: {
               Authorization: `Bearer ${token}`,
               ...opts.headers,
             },
+            ...(signal ? { signal } : {}),
             redirect: opts.allowUnauthenticatedRedirect ? "manual" : "follow",
           });
         const token = await this.getAccessToken();
@@ -253,6 +289,7 @@ export class GraphClient {
 
           const redirected = await fetchGraphResponse(redirectUrl.toString(), {
             redirect: "follow",
+            ...(signal ? { signal } : {}),
           });
           if (redirected.ok) return parse(redirected);
           if (isTransientStatus(redirected.status)) {
@@ -288,6 +325,7 @@ export class GraphClient {
         // preserves the budget exactly.
         maxAttempts: MAX_RETRIES + 1,
         baseBackoffMs: BASE_BACKOFF_MS,
+        ...(opts.signal ? { sleep: (ms) => delay(ms, undefined, { signal: opts.signal }) } : {}),
         shouldRetry: (err) => err instanceof TransientGraphError,
         computeBackoff: (err, _attempt, defaultMs) =>
           err instanceof TransientGraphError && err.retryAfterMs !== undefined

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { google, type calendar_v3 } from "googleapis";
+import { google, type calendar_v3, type drive_v3 } from "googleapis";
 
 type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 import {
@@ -21,10 +21,23 @@ import {
 import { SourceId, ProviderId } from "@omnesis/types";
 import { CALENDAR_MAX_RESULTS } from "./constants.js";
 import { mapGoogleApiError } from "./api-error.js";
+import {
+  CalendarFiles,
+  eventFilesText,
+  type CalendarFilesPage,
+  type EventFilesState,
+} from "./calendar-files.js";
 import { GOOGLE_CALENDAR_EVENTS_TABLE, googleCalendarEventsSchema } from "./calendar-schema.js";
 import type {
+  AttachmentExtractFn,
+  AttachmentExtractionConfig,
+  AttachmentInfo,
+} from "@omnesis/core";
+import type {
   ReadCycle,
+  SourcePictures,
   SyncCursor,
+  SyncOptions,
   SyncResult,
   SyncFrontier,
   SyncProgress,
@@ -47,14 +60,15 @@ export function googleCalendarAppUrl(htmlLink: string | null | undefined): strin
   return `googlecalendar://event?eid=${match[1]}`;
 }
 
-export interface CalendarSyncCursor extends SyncCursor {
+export interface CalendarSyncCursor extends SyncCursor, EventFilesState {
   /** Map of calendarId -> syncToken for per-calendar sync. Persists across cycles. */
   calendarSyncTokens?: Record<string, string>;
   /**
    * Calendars left to process in the current sync cycle (FIFO). Set on the
    * first call of a cycle; emptied as each calendar finishes draining.
    * `undefined` means the previous cycle finished and the next call starts
-   * a fresh one.
+   * a fresh one; empty, every calendar is listed and the files attached to
+   * their events are being read.
    */
   pendingCalendars?: string[];
   /** When this cycle began and what it could not read; set while `pendingCalendars` is. */
@@ -160,6 +174,21 @@ export function isCalendarSyncCursor(v: unknown): v is CalendarSyncCursor {
 
 const validateCalendarSyncCursor = makeCursorValidator(isCalendarSyncCursor);
 
+/** A cursor without what {@link CalendarFilesPage.state} writes. */
+function withoutFiles(state: CalendarSyncCursor): CalendarSyncCursor {
+  const rest = { ...state };
+  for (const key of [
+    "files",
+    "filesListed",
+    "fileListing",
+    "filesRead",
+    "driveRefusal",
+  ] satisfies (keyof EventFilesState)[]) {
+    delete rest[key];
+  }
+  return rest;
+}
+
 /** One sync page, carrying both representations so `sync` and `syncStructured`
  * format the same fetch without a second API round-trip. */
 interface CalendarPage {
@@ -206,6 +235,20 @@ function calendarWriteFields(event: calendar_v3.Schema$Event): Record<string, un
   };
 }
 
+export interface GoogleCalendarSourceOptions {
+  /** Files attached to events are read when this enables it and `extractAttachment` is given. */
+  attachmentConfig?: AttachmentExtractionConfig;
+  extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
+  /**
+   * The client that reads Drive, when it is not the calendar's own. It throws
+   * for an account with no Drive connection.
+   */
+  driveAuth?: () => OAuth2Client;
+  now?: () => number;
+}
+
 /**
  * Google Calendar source.
  * Fetches calendar events, normalizing each into a Document AND a
@@ -218,8 +261,28 @@ export class GoogleCalendarSource {
   private calendar: calendar_v3.Calendar;
   private dataCutoff?: Date;
   private readonly accountId: string;
+  private readonly files?: CalendarFiles;
 
-  constructor(auth: OAuth2Client, accountId?: string, dataCutoff?: string) {
+  constructor(
+    auth: OAuth2Client,
+    accountId?: string,
+    dataCutoff?: string,
+    options: GoogleCalendarSourceOptions = {},
+  ) {
+    const { attachmentConfig, extractAttachment, driveAuth } = options;
+    if (attachmentConfig?.enabled && extractAttachment) {
+      this.files = new CalendarFiles({
+        attachmentConfig,
+        extractAttachment,
+        pictures: options.pictures,
+        now: options.now ?? Date.now,
+        calendar: () => this.calendar,
+        drive: () => this.driveClient(driveAuth?.() ?? auth),
+        indexes: (event) => this.occursAfterCutoff(event),
+        toDocument: (event, calendar, attachments) =>
+          this.normalizeEvent(event, calendar, attachments),
+      });
+    }
     this.calendar = google.calendar({ version: "v3", auth });
     this.accountId = accountId ?? "local";
     this.id = SourceId(accountId ? `google-calendar:${accountId}` : "google-calendar");
@@ -228,6 +291,10 @@ export class GoogleCalendarSource {
       this.dataCutoff = new Date(dataCutoff);
       log.info(`Data cutoff: ${dataCutoff}`);
     }
+  }
+
+  private driveClient(auth: OAuth2Client): drive_v3.Drive {
+    return google.drive({ version: "v3", auth });
   }
 
   /**
@@ -266,13 +333,13 @@ export class GoogleCalendarSource {
 
   /** Document-only view of a sync page (kept for callers/tests on the
    * unstructured contract). Delegates to `syncPage`. */
-  async sync(cursor: SyncCursor | null): Promise<SyncResult> {
+  async sync(cursor: SyncCursor | null, options: SyncOptions = {}): Promise<SyncResult> {
     // One typed boundary. The mapper returns an existing `SyncError`
     // unchanged, so the paths that already classify themselves are
     // unaffected; this is what stops an unclassified SDK throw — a transport
     // failure above all — reaching the collector as kind `unknown` with a
     // message that names neither the API nor the request.
-    const page = await this.syncPage(cursor).catch((error: unknown) => {
+    const page = await this.syncPage(cursor, options.signal).catch((error: unknown) => {
       throw mapGoogleApiError(error);
     });
     return {
@@ -292,8 +359,11 @@ export class GoogleCalendarSource {
    * tombstoned on the document side via `deletedExternalIds`; the runner now
    * forwards those in the structured branch too.
    */
-  async syncStructured(cursor: SyncCursor | null): Promise<StructuredSyncResult> {
-    const page = await this.syncPage(cursor);
+  async syncStructured(
+    cursor: SyncCursor | null,
+    options: SyncOptions = {},
+  ): Promise<StructuredSyncResult> {
+    const page = await this.syncPage(cursor, options.signal);
     const write: TableWrite = {
       tableName: GOOGLE_CALENDAR_EVENTS_TABLE,
       records: page.records,
@@ -334,8 +404,70 @@ export class GoogleCalendarSource {
     };
   }
 
-  private async syncPage(cursor: SyncCursor | null): Promise<CalendarPage> {
+  /**
+   * The bounds and expansion a calendar is listed with from its start: what a
+   * sync token is minted under, and what it goes on answering for.
+   */
+  private listParams(
+    expandsOccurrences: boolean,
+    window: { windowStart: string; windowEnd: string },
+  ): { singleEvents?: true; timeMin: string; timeMax?: string } {
+    // Occurrence expansion must be bounded. The token preserves these
+    // bounds; `windowRefreshAfter` periodically starts a new generation.
+    if (expandsOccurrences) {
+      return { singleEvents: true, timeMin: window.windowStart, timeMax: window.windowEnd };
+    }
+    // Preserve the pre-expansion bootstrap contract for a legacy token
+    // generation. This path intentionally emits no full snapshot.
+    if (this.dataCutoff) return { timeMin: this.dataCutoff.toISOString() };
+    const oneYearAgo = new Date();
+    oneYearAgo.setUTCFullYear(oneYearAgo.getUTCFullYear() - WINDOW_PAST_YEARS);
+    return { timeMin: oneYearAgo.toISOString() };
+  }
+
+  /**
+   * One page of the files attached to events, between the last calendar's page
+   * and the page that ends the cycle. Everything else the cursor holds waits.
+   */
+  private async filesPage(
+    state: CalendarSyncCursor,
+    files: CalendarFilesPage,
+    signal: AbortSignal | undefined,
+  ): Promise<CalendarPage> {
+    const expands = state.occurrenceExpansion === true;
+    const window = state.windowStart &&
+      state.windowEnd && { windowStart: state.windowStart, windowEnd: state.windowEnd };
+    const documents = await files.readPage({
+      calendars: await this.listCalendars(),
+      listParams: this.listParams(expands && !!window, window || this.newWindow()),
+      window: (expands && window) || undefined,
+      signal,
+    });
+    const processed = state.processedThisCycle ?? 0;
+    return {
+      documents,
+      records: [],
+      deletedExternalIds: files.deletedExternalIds(),
+      deletedIds: [],
+      cursor: { ...withoutFiles(state), ...files.state() } satisfies CalendarSyncCursor,
+      hasMore: true,
+      progress: { phase: "incremental", processed },
+    };
+  }
+
+  private async syncPage(
+    cursor: SyncCursor | null,
+    signal: AbortSignal | undefined,
+  ): Promise<CalendarPage> {
     const state = validateCalendarSyncCursor(cursor) ?? {};
+    const files = this.files?.open(state);
+    if (files && state.pendingCalendars?.length === 0 && files.hasWork()) {
+      return this.filesPage(state, files, signal);
+    }
+    // With files not read, those recorded are kept for when they are again.
+    const filesState = (): EventFilesState =>
+      files ? files.state() : state.files ? { files: state.files } : {};
+    if (cursor === null) files?.startedOver();
     const cycle = openReadCycle(state.cycle, state.pendingCalendars !== undefined);
     const calendarSyncTokens: Record<string, string> = {
       ...(state.calendarSyncTokens ?? {}),
@@ -400,6 +532,7 @@ export class GoogleCalendarSource {
         for (const id of Object.keys(calendarSyncTokens)) delete calendarSyncTokens[id];
         window = this.newWindow();
         snapshotPresentIds = [];
+        files?.startedOver();
         log.info(`Calendar occurrence window rolled through ${window.windowEnd}`);
       }
       if (expandsOccurrences && Object.keys(calendarSyncTokens).length === 0) {
@@ -469,6 +602,8 @@ export class GoogleCalendarSource {
 
     if (pending.length === 0) {
       log.debug("Sync cycle complete");
+      if (snapshotPresentIds && mayVouch) files?.prune(window.windowEnd);
+      const unread = files?.finish();
       return {
         documents: [],
         records: [],
@@ -482,6 +617,7 @@ export class GoogleCalendarSource {
           lastCycleStartedAt: cycle?.startedAt,
           occurrenceExpansion: expandsOccurrences,
           ...(expandsOccurrences ? window : {}),
+          ...filesState(),
         } satisfies CalendarSyncCursor,
         hasMore: false,
         // The cycle is over, so the assessment above is its final word and is
@@ -491,8 +627,13 @@ export class GoogleCalendarSource {
         // long after every calendar was read, and nothing they can do clears
         // it. An incremental cycle with no occurrences to vouch for is the
         // ordinary case that hit this.
-        issues: issue ? [issue] : [],
-        frontier: readCycleFrontier(cycle),
+        issues: [...verdict, ...(unread?.issues ?? [])],
+        // Every calendar on the account was followed to the end of its changes,
+        // or listed in full, in this cycle and in the one before it.
+        frontier: readCycleFrontier(
+          addCycleGaps(cycle, unread?.gaps ?? []),
+          mayVouch ? state.lastCycleStartedAt : undefined,
+        ),
       };
     }
 
@@ -539,19 +680,8 @@ export class GoogleCalendarSource {
         // per the Google API contract; the cutoff filter below catches any
         // pre-cutoff events that come back through the delta stream.
         params.syncToken = existingSyncToken;
-      } else if (expandsOccurrences) {
-        // Occurrence expansion must be bounded. The token preserves these
-        // bounds; `windowRefreshAfter` periodically starts a new generation.
-        params.timeMin = window.windowStart;
-        params.timeMax = window.windowEnd;
-      } else if (this.dataCutoff) {
-        // Preserve the pre-expansion bootstrap contract for a legacy token
-        // generation. This path intentionally emits no full snapshot.
-        params.timeMin = this.dataCutoff.toISOString();
       } else {
-        const oneYearAgo = new Date();
-        oneYearAgo.setUTCFullYear(oneYearAgo.getUTCFullYear() - WINDOW_PAST_YEARS);
-        params.timeMin = oneYearAgo.toISOString();
+        Object.assign(params, this.listParams(expandsOccurrences, window));
       }
 
       const res = await this.calendar.events.list(params);
@@ -565,6 +695,7 @@ export class GoogleCalendarSource {
           const id = `${calendarId}:${event.id}`;
           deletedExternalIds.push(id);
           deletedIds.push(id);
+          files?.cancelled(id);
           continue;
         }
         // Cutoff is about event relevance (when it occurs), not when it was
@@ -578,8 +709,12 @@ export class GoogleCalendarSource {
           droppedByCutoff++;
           continue;
         }
-        const doc = this.normalizeEvent(event, cal);
-        if (doc) documents.push(doc);
+        const attachments = files?.note(
+          event,
+          calendarId,
+          expandsOccurrences ? window.windowEnd : undefined,
+        );
+        documents.push(this.normalizeEvent(event, cal, attachments));
         const row = this.eventToRow(event, cal);
         if (row) {
           records.push(row);
@@ -614,7 +749,12 @@ export class GoogleCalendarSource {
         nextPending = pending.slice(1);
       }
 
-      const cycleComplete = nextPending.length === 0 && !nextResumePageToken;
+      const listed = nextPending.length === 0 && !nextResumePageToken;
+      // The files attached to the events listed are read before the cycle ends.
+      const cycleComplete = listed && !files?.hasWork();
+      if (cycleComplete && snapshotPresentIds && mayVouch) files?.prune(window.windowEnd);
+      const unread = cycleComplete ? files?.finish() : undefined;
+      deletedExternalIds.push(...(files?.deletedExternalIds() ?? []));
       const newCycleProcessed = cycleProcessed + documents.length;
 
       log.info(
@@ -644,6 +784,7 @@ export class GoogleCalendarSource {
           ...(!cycleComplete && snapshotPresentIds
             ? { snapshotPresentIds: [...new Set(snapshotPresentIds)] }
             : {}),
+          ...filesState(),
         } satisfies CalendarSyncCursor,
         hasMore: !cycleComplete,
         // Only a finished cycle has a verdict to give. A page in the middle of
@@ -652,11 +793,14 @@ export class GoogleCalendarSource {
         // "deletion detection is incomplete" on every routine sync, then
         // retracts it seconds later. The operator sees a fault that is really
         // just work in progress.
-        issues: cycleComplete ? verdict : undefined,
+        issues: cycleComplete ? [...verdict, ...(unread?.issues ?? [])] : undefined,
         // Every calendar on the account was followed to the end of its changes,
         // or listed in full, in this cycle and in the one before it.
         frontier: cycleComplete
-          ? readCycleFrontier(cycle, mayVouch ? state.lastCycleStartedAt : undefined)
+          ? readCycleFrontier(
+              addCycleGaps(cycle, unread?.gaps ?? []),
+              mayVouch ? state.lastCycleStartedAt : undefined,
+            )
           : undefined,
         progress: {
           phase: existingSyncToken && !resumePageToken ? "incremental" : "bootstrap",
@@ -687,6 +831,7 @@ export class GoogleCalendarSource {
             occurrenceExpansion: expandsOccurrences,
             ...(!cycleComplete && expandsOccurrences ? { snapshotIncomplete: true } : {}),
             ...(expandsOccurrences ? window : {}),
+            ...filesState(),
             // A failed calendar makes this generation incomplete. Do not
             // reconcile from a partial snapshot; the next periodic window
             // roll will attempt a fresh complete generation.
@@ -733,9 +878,8 @@ export class GoogleCalendarSource {
   private normalizeEvent(
     event: calendar_v3.Schema$Event,
     calendar: calendar_v3.Schema$CalendarListEntry,
-  ): DocumentInput | null {
-    if (!event.id) return null;
-
+    attachments: readonly AttachmentInfo[] = [],
+  ): DocumentInput {
     const start = event.start?.dateTime ?? event.start?.date ?? "";
     const end = event.end?.dateTime ?? event.end?.date ?? "";
     const attendees = (event.attendees ?? [])
@@ -758,6 +902,7 @@ export class GoogleCalendarSource {
         : "",
       "",
       event.description ? "---\n\n" + event.description : "",
+      eventFilesText(attachments),
     ]
       .filter(Boolean)
       .join("\n");
@@ -844,6 +989,7 @@ export class GoogleCalendarSource {
           // from email-attached invites
           iCalUID: event.iCalUID ?? undefined,
           ...calendarWriteFields(event),
+          ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
         },
       },
       sourceCreatedAt: sourceDate,

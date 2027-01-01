@@ -6,8 +6,10 @@ import {
   computeContentHash,
   extractEmailsFromText,
   extractPhonesFromText,
+  formatAttachmentMarkers,
   htmlToMarkdown,
   parseSourceKey,
+  type AttachmentInfo,
 } from "@omnesis/core";
 import {
   SourceId,
@@ -33,7 +35,9 @@ import {
   AuthError,
   toConnectionAuthError,
   type GraphAccessToken,
+  type GraphRequestOptions,
 } from "./graph-client.js";
+import { EventFiles, askOfEvent, type EventDocument } from "./outlook-calendar-files.js";
 import {
   OUTLOOK_CALENDAR_EVENTS_TABLE,
   outlookCalendarEventsSchema,
@@ -58,6 +62,7 @@ import type {
   SyncProgress,
   StructuredSyncResult,
   SyncCursor,
+  SyncOptions,
   TableWrite,
 } from "@omnesis/source-sdk";
 
@@ -275,6 +280,16 @@ function hydrateFromMaster(occurrence: GraphEvent, master: GraphEvent): GraphEve
 }
 
 /**
+ * An occurrence read on its own, cut to what `calendarView/delta` sends of it,
+ * so that it makes the same document whichever way it was read.
+ */
+function asListed(event: GraphEvent): GraphEvent {
+  if (event.type !== "occurrence") return event;
+  const { id, type, seriesMasterId, start, end, isAllDay, isCancelled } = event;
+  return { id, type, seriesMasterId, start, end, isAllDay, isCancelled };
+}
+
+/**
  * Outlook Calendar source.
  *
  * Reads every calendar on the account: `/me/calendars` enumerates them and each
@@ -298,15 +313,17 @@ export class OutlookCalendarSource {
   private masterCache = new Map<string, GraphEvent | null>();
   private dataCutoff?: Date;
   private readonly accountId: string;
+  private readonly options: OutlookCalendarSourceOptions;
 
   constructor(
     getAccessToken: GraphAccessToken,
     sourceId: string,
     providerId: string,
     dataCutoff?: string,
-    opts?: OutlookCalendarSourceOptions,
+    opts: OutlookCalendarSourceOptions = {},
   ) {
-    this.graph = opts?.graph ?? new GraphClient(getAccessToken);
+    this.options = opts;
+    this.graph = opts.graph ?? new GraphClient(getAccessToken);
     this.id = SourceId(sourceId);
     this.providerId = ProviderId(providerId);
     this.accountId = parseSourceKey(sourceId).accountId;
@@ -319,8 +336,11 @@ export class OutlookCalendarSource {
   analyticsSchemas = [outlookCalendarEventsSchema];
 
   /** Document-only view of a sync page. Delegates to `syncPageInternal`. */
-  async sync(cursor: SyncCursor | null): Promise<SyncResult<OutlookCalendarCursor>> {
-    const page = await this.guardedSyncPage(cursor);
+  async sync(
+    cursor: SyncCursor | null,
+    options: SyncOptions = {},
+  ): Promise<SyncResult<OutlookCalendarCursor>> {
+    const page = await this.guardedSyncPage(cursor, options.signal);
     return {
       documents: page.documents,
       deletedExternalIds: page.deletedExternalIds,
@@ -341,8 +361,9 @@ export class OutlookCalendarSource {
    */
   async syncStructured(
     cursor: SyncCursor | null,
+    options: SyncOptions = {},
   ): Promise<StructuredSyncResult<OutlookCalendarCursor>> {
-    const page = await this.guardedSyncPage(cursor);
+    const page = await this.guardedSyncPage(cursor, options.signal);
     const write: TableWrite = {
       tableName: OUTLOOK_CALENDAR_EVENTS_TABLE,
       records: page.records,
@@ -462,9 +483,23 @@ export class OutlookCalendarSource {
    * the same account token (see `toConnectionAuthError`), so a dead
    * credential is never a fact about this one calendar.
    */
-  private async guardedSyncPage(cursor: SyncCursor | null): Promise<CalendarPage> {
+  private async guardedSyncPage(
+    cursor: SyncCursor | null,
+    signal: AbortSignal | undefined,
+  ): Promise<CalendarPage> {
+    const state = validateOutlookCalendarCursor(cursor) ?? {};
+    const files = new EventFiles(
+      { ...this.options, graph: this.graph, now: this.options.now ?? Date.now },
+      state,
+      signal,
+    );
     try {
-      return await this.syncPageInternal(cursor);
+      const page = await this.syncPageInternal(state, files);
+      return {
+        ...page,
+        deletedExternalIds: [...page.deletedExternalIds, ...files.deletedExternalIds()],
+        cursor: { ...page.cursor, ...files.state() },
+      };
     } catch (error) {
       if (error instanceof AuthError) throw toConnectionAuthError(error);
       throw error;
@@ -479,8 +514,10 @@ export class OutlookCalendarSource {
    * call would mean a transient Graph failure on a busy account costs the
    * cycle's progress rather than a single page.
    */
-  private async syncPageInternal(cursor: SyncCursor | null): Promise<CalendarPage> {
-    const state = validateOutlookCalendarCursor(cursor) ?? {};
+  private async syncPageInternal(
+    state: OutlookCalendarCursor,
+    files: EventFiles,
+  ): Promise<CalendarPage> {
     let cycle = openReadCycle(state.cycle, state.pendingCalendars !== undefined);
     const windowStart = state.windowStart ?? this.window().startDateTime;
     let windowRefreshAfter = state.windowRefreshAfter ?? this.nextWindowRefresh();
@@ -535,6 +572,11 @@ export class OutlookCalendarSource {
         windowRefreshAfter = this.nextWindowRefresh();
         log.info("Calendar occurrence window expired, re-enumerating");
       }
+      // A delta link says nothing of an event that did not change, so the files
+      // of those already indexed are found by reading every calendar once.
+      if (files.needsListing()) {
+        for (const id of Object.keys(calendarLinks)) delete calendarLinks[id];
+      }
       // A cycle that starts with no links reads every calendar in full, so what
       // it collects is a snapshot. A cycle resuming from delta links collects
       // only changes, and must not be mistaken for one.
@@ -545,6 +587,7 @@ export class OutlookCalendarSource {
         snapshotCalendars = calendars.map((c) => c.id);
         snapshotLedger = {};
         enumeratedMasters = [];
+        files.startedOver();
         // A full enumeration re-reads every master, so anything remembered from
         // an earlier one is at best redundant and at worst a stale title.
         this.masterCache.clear();
@@ -603,6 +646,32 @@ export class OutlookCalendarSource {
       );
     }
 
+    if (pending.length === 0 && files.hasWork()) {
+      // The files attached to the events listed are read before the cycle ends.
+      const documents = await files.readPage((calendarId, eventId, request) => {
+        const calendar = calendars.find(({ id }) => id === calendarId);
+        return calendar ? this.findEvent(calendar, eventId, request) : Promise.resolve(null);
+      });
+      return {
+        ...this.emptyPage(
+          {
+            ...midCycle(),
+            calendarLinks,
+            pendingCalendars: pending,
+            windowStart,
+            windowRefreshAfter,
+            ...(snapshotCalendars ? { snapshotCalendars } : {}),
+            ...(snapshotLedger ? { snapshot: snapshotLedger } : {}),
+            ...(enumeratedMasters ? { enumeratedMasters } : {}),
+            knownMasters: state.knownMasters,
+          },
+          true,
+        ),
+        documents,
+        progress: { phase: "incremental", processed: documents.length },
+      };
+    }
+
     if (pending.length === 0) {
       // A cycle that saw no calendars has not enumerated the account. The
       // gateway deletes every document and analytics row a snapshot omits, and
@@ -633,6 +702,11 @@ export class OutlookCalendarSource {
         log.warn(enumeration.withheldReason() ?? "Snapshot withheld");
       }
       const issue = enumeration?.withheldIssue();
+      if (snapshot) files.reconcile(new Set(snapshot), snapshotCalendars ?? []);
+      for (const { partition, ids } of claims) files.reconcile(new Set(ids), [partition]);
+      const unread = files.finish();
+      // The documents of files hang from events, and are vouched for with them.
+      const withFiles = (ids: string[]): string[] => [...ids, ...files.childIds(ids)];
       return {
         documents: [],
         records: [],
@@ -640,13 +714,15 @@ export class OutlookCalendarSource {
         // Every calendar the account listed was read to the end of its changes,
         // in this cycle and in the one before it; the gaps name one that was not.
         frontier: readCycleFrontier(
-          cycle,
+          addCycleGaps(cycle, unread),
           calendars.length > 0 ? state.lastCycleStartedAt : undefined,
         ),
         deletedExternalIds: [],
         deletedIds: [],
-        ...(snapshot ? { presentIds: snapshot, presentExternalIds: snapshot } : {}),
-        ...(claims.length > 0 ? { presentClaims: claims } : {}),
+        ...(snapshot ? { presentIds: snapshot, presentExternalIds: withFiles(snapshot) } : {}),
+        ...(claims.length > 0
+          ? { presentClaims: claims.map((claim) => ({ ...claim, ids: withFiles(claim.ids) })) }
+          : {}),
         cursor: {
           ...midCycle(),
           cycle: undefined,
@@ -757,6 +833,7 @@ export class OutlookCalendarSource {
     const result = await this.processCalendarPage(page, calendarId, calendarName, knownMasters, {
       enumerating: snapshotLedger !== undefined,
       ownedByAccount: this.ownsCalendar(calendar),
+      files,
     });
 
     if (result.deletedSeries > 0) {
@@ -886,7 +963,7 @@ export class OutlookCalendarSource {
     calendarId: string,
     calendarName: string | undefined,
     knownMasters: Set<string>,
-    opts: { enumerating: boolean; ownedByAccount: boolean },
+    opts: { enumerating: boolean; ownedByAccount: boolean; files: EventFiles },
   ): Promise<{
     page: Omit<CalendarPage, "cursor" | "hasMore">;
     mastersThisPage: string[];
@@ -946,12 +1023,14 @@ export class OutlookCalendarSource {
           deletedExternalIds.push(key(raw.id));
           deletedIds.push(key(raw.id));
         }
+        if (!raw["@removed"]) await opts.files.noteSeries(calendarId, raw);
         continue;
       }
 
       let event = raw;
+      let master: GraphEvent | null = null;
       if (needsHydration(raw)) {
-        const master = await this.fetchSeriesMaster(calendarId, raw.seriesMasterId!);
+        master = await this.fetchSeriesMaster(calendarId, raw.seriesMasterId!);
         if (master) {
           event = hydrateFromMaster(raw, master);
           hydrated++;
@@ -965,6 +1044,7 @@ export class OutlookCalendarSource {
       if (event["@removed"] || event.isCancelled) {
         deletedExternalIds.push(key(event.id));
         deletedIds.push(key(event.id));
+        opts.files.cancelled(key(event.id));
         if (knownMasters.delete(key(event.id))) deletedSeries++;
         continue;
       }
@@ -975,12 +1055,23 @@ export class OutlookCalendarSource {
         // drop retracts both halves exactly as a cancellation does.
         deletedExternalIds.push(key(event.id));
         deletedIds.push(key(event.id));
+        opts.files.cancelled(key(event.id));
         droppedByCutoff++;
         continue;
       }
 
-      const doc = this.normalizeEvent(event, calendarId, calendarName, opts.ownedByAccount);
-      if (doc) documents.push(doc);
+      if (raw.seriesMasterId && raw.hasAttachments && !master) {
+        master = await this.fetchSeriesMaster(calendarId, raw.seriesMasterId);
+      }
+      const attachments = await opts.files.note(calendarId, raw, master);
+      const doc = this.normalizeEvent(
+        event,
+        calendarId,
+        calendarName,
+        opts.ownedByAccount,
+        attachments,
+      );
+      documents.push(doc);
       const row = this.eventToRow(event, calendarId, calendarName, opts.ownedByAccount);
       if (row) records.push(row);
     }
@@ -1027,22 +1118,9 @@ export class OutlookCalendarSource {
     const cached = this.masterCache.get(cacheKey);
     if (cached !== undefined) return cached;
     try {
-      let master: GraphEvent;
-      try {
-        master = await this.graph.get<GraphEvent>(
-          `/me/events/${encodeURIComponent(seriesMasterId)}`,
-        );
-      } catch (error) {
-        if (isTransientSyncError(error) || error instanceof AuthError) throw error;
-        // `/me/events` addresses the account's own mailbox, so a master on a
-        // calendar shared in from another one is not there. The calendar-scoped
-        // route reaches it. Second rather than first because the mailbox route
-        // is the one that works for every calendar the account owns, which is
-        // the overwhelming majority.
-        master = await this.graph.get<GraphEvent>(
-          `/me/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(seriesMasterId)}`,
-        );
-      }
+      const master = await askOfEvent(calendarId, seriesMasterId, (path) =>
+        this.graph.get<GraphEvent>(path),
+      );
       this.masterCache.set(cacheKey, master);
       return master;
     } catch (error) {
@@ -1063,14 +1141,39 @@ export class OutlookCalendarSource {
     }
   }
 
+  /** An indexed event as Graph has it now. Throws when it is not one to index any more. */
+  private async findEvent(
+    calendar: GraphCalendar,
+    eventId: string,
+    request: GraphRequestOptions,
+  ): Promise<EventDocument> {
+    const raw = await askOfEvent(calendar.id, eventId, (path) =>
+      this.graph.get<GraphEvent>(path, undefined, undefined, request),
+    );
+    const master = raw.seriesMasterId
+      ? await this.fetchSeriesMaster(calendar.id, raw.seriesMasterId)
+      : null;
+    const event = master ? hydrateFromMaster(asListed(raw), master) : raw;
+    if (event.isCancelled || !this.occursAfterCutoff(event)) {
+      throw new Error("the event was cancelled or moved out of the history window");
+    }
+    return (attachments) =>
+      this.normalizeEvent(
+        event,
+        calendar.id,
+        calendar.name,
+        this.ownsCalendar(calendar),
+        attachments,
+      );
+  }
+
   private normalizeEvent(
     event: GraphEvent,
     calendarId: string,
     calendarName: string | undefined,
     ownedByAccount: boolean,
-  ): DocumentInput | null {
-    if (!event.id) return null;
-
+    attachments: readonly AttachmentInfo[],
+  ): DocumentInput {
     const startIso = graphDateTimeToIso(event.start);
     const endIso = graphDateTimeToIso(event.end);
     const recurrence = formatRecurrence(event.recurrence);
@@ -1100,6 +1203,7 @@ export class OutlookCalendarSource {
       joinUrl ? `**Meeting link:** ${joinUrl}` : "",
       "",
       body ? "---\n\n" + body : "",
+      formatAttachmentMarkers([...attachments]),
     ]
       .filter(Boolean)
       .join("\n");
@@ -1204,6 +1308,7 @@ export class OutlookCalendarSource {
           seriesMasterId: event.seriesMasterId ?? undefined,
           calendarId,
           calendarName,
+          ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
         },
       },
       sourceCreatedAt: sourceDate,

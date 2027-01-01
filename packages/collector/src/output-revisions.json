@@ -25,11 +25,11 @@
     }
   },
   "apple-notes": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "apple-reminders": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "apple-voicemail": {
@@ -98,7 +98,7 @@
     "filters": {}
   },
   "google-calendar": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.calendarId": 0,
       "people": 2
@@ -151,15 +151,15 @@
     "filters": {}
   },
   "notion-databases": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "notion-pages": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "obsidian-notes": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "omatel-calls": {
@@ -167,7 +167,7 @@
     "filters": {}
   },
   "omatel-messages": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "onedrive": {
@@ -179,7 +179,7 @@
     "filters": {}
   },
   "outlook-calendar": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.calendarId": 0
     }
@@ -214,7 +214,7 @@
     "filters": {}
   },
   "quo-messages": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "screen-time": {
@@ -222,13 +222,13 @@
     "filters": {}
   },
   "slack": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.channelId": 0
     }
   },
   "slack-session": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "strava-activities": {

@@ -12,9 +12,15 @@ import {
   statSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import picomatch from "picomatch";
-import { createLogger, computeContentHash } from "@omnesis/core";
+import {
+  attachmentFileExtensions,
+  computeContentHash,
+  createLogger,
+  resolveAttachmentConfig,
+  shouldExtractAttachment,
+} from "@omnesis/core";
 import {
   defineSource,
   isCollectionBlocked,
@@ -24,6 +30,7 @@ import {
   SnapshotEnumeration,
   config as configSchema,
   expandHostPath,
+  withDescribedPictures,
   type SourceInstance,
   type SyncProgress,
 } from "@omnesis/source-sdk";
@@ -33,8 +40,21 @@ import {
   sameCanonicalPath,
 } from "@omnesis/source-sdk/node-path-boundary";
 import { SyncError, type DocumentInput } from "@omnesis/types";
+import { embeddedFileType, extractFileEmbeds } from "./embeds.js";
 import { exactNoteIdentity, noteIdentityKey } from "./identity.js";
 import { obsidianIconUrl } from "./icons.js";
+import {
+  NoteFiles,
+  attachmentInfos,
+  fileBudget,
+  fileDocumentIds,
+  isSpent,
+  noFileBudget,
+  noteDocumentIds,
+  unreadFileIssues,
+  type FileBudget,
+  type NoteFile,
+} from "./note-files.js";
 import { OBSIDIAN_STATE_VERSION, obsidianStateSpec } from "./state.js";
 import {
   parseFrontmatter,
@@ -45,8 +65,15 @@ import {
   mergeTags,
   normalizeNote,
   frontmatterStableId,
+  obsidianFileUrl,
 } from "./normalizer.js";
-import type { ObsidianSyncCursor, ObsidianFileState, ParsedNote } from "./types.js";
+import { VaultFiles, icloudFileName } from "./vault-files.js";
+import type {
+  ObsidianEmbeddedFile,
+  ObsidianFileState,
+  ObsidianSyncCursor,
+  ParsedNote,
+} from "./types.js";
 
 const log = createLogger("source:obsidian-notes");
 
@@ -61,8 +88,19 @@ function vaultIdentity(canonical: string) {
   return { id: `${label}-${suffix}`, label };
 }
 
+/** A path in the vault as Obsidian writes it, whatever this system separates folders with. */
+const toVaultPath = (path: string): string => path.split(sep).join("/");
+
 /** Default directories to skip */
 const DEFAULT_SKIP_DIRS = new Set([".obsidian", ".trash", ".git", "node_modules"]);
+
+/** Whether the files of a note are as they were recorded. */
+function sameRecords(
+  files: readonly NoteFile[],
+  recorded: readonly ObsidianEmbeddedFile[] = [],
+): boolean {
+  return JSON.stringify(files.map(({ record }) => record)) === JSON.stringify(recorded);
+}
 
 interface FileEntry {
   relativePath: string;
@@ -83,7 +121,7 @@ interface FileEntry {
 export default defineSource({
   id: "obsidian-notes",
   name: "Obsidian Notes",
-  description: "Notes from your Obsidian vault",
+  description: "Notes from your Obsidian vault, and the files they embed",
   provider: { id: "obsidian", name: "Obsidian" },
   authType: "local",
   permissionRequirements: [
@@ -123,9 +161,12 @@ export default defineSource({
     return vaultIdentity(canonical).id;
   },
   unitName: "notes",
+  readsAttachments: true,
+  attachmentPreviews: true,
+  pictureCopies: true,
   catalogRank: 90,
   contract: {
-    outputRevision: 1,
+    outputRevision: 2,
     // The host resolves the stored bookmark against this before `sync` runs,
     // so the sync below only ever receives the current shape.
     state: obsidianStateSpec,
@@ -174,6 +215,8 @@ export default defineSource({
     providerId,
     dataCutoff,
     config,
+    sourceConfig,
+    host,
   }): Promise<SourceInstance<ObsidianSyncCursor>> {
     // Widened back to a plain string after the guard: the narrowing a guard
     // produces does not reach the nested walkers below, which close over it.
@@ -189,6 +232,43 @@ export default defineSource({
     // compiles to a regular expression that backtracks exponentially on an
     // ordinary note path (GHSA-fc5q-39xc-vjpf), and no picomatch release fixes it.
     const excludeMatchers = (config?.exclude ?? []).map((p) => picomatch(p, { noextglob: true }));
+
+    const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
+      defaultEnabled: true,
+      includeAudioTypes: host?.includeAudioTypes,
+      includeVideoTypes: host?.includeVideoTypes,
+    });
+    const extractAttachment = host?.extractAttachment;
+    /** Reads the files notes embed; absent when the host or the owner has none read. */
+    const noteFiles =
+      extractAttachment && attachmentConfig.enabled
+        ? new NoteFiles({
+            attachmentConfig,
+            extractAttachment,
+            pictures: host.pictures,
+            now: () => host.now().getTime(),
+            fileUrl: (path) => obsidianFileUrl(vaultName, path),
+          })
+        : undefined;
+
+    /**
+     * Files whose changes start a sync. Obsidian rewrites JSON files of its own
+     * under `.obsidian` all the time, so an embedded one waits for the next
+     * scheduled sync. A watcher compares names as they are spelled, and cameras
+     * write `.JPG`.
+     */
+    const watchedExtensions = noteFiles
+      ? attachmentFileExtensions()
+          .filter((extension) => {
+            const type = embeddedFileType(`file.${extension}`);
+            return (
+              extension !== "json" &&
+              type !== undefined &&
+              shouldExtractAttachment(type, 0, attachmentConfig).extract
+            );
+          })
+          .flatMap((extension) => [`.${extension}`, `.${extension.toUpperCase()}`])
+      : [];
 
     function isExcluded(relPath: string): boolean {
       return excludeMatchers.some((m) => m(relPath.split(sep).join("/")));
@@ -245,6 +325,7 @@ export default defineSource({
       visited: Set<string>,
       unreadable: string[],
       unsafePaths: string[],
+      vaultFiles: VaultFiles,
       isRoot = false,
     ): void {
       let entries;
@@ -316,7 +397,7 @@ export default defineSource({
             continue;
           }
           visited.add(resolved);
-          walkDir(fullPath, files, visited, unreadable, unsafePaths);
+          walkDir(fullPath, files, visited, unreadable, unsafePaths, vaultFiles);
         } else if (isFile && entry.name.endsWith(".md")) {
           if (isExcluded(relPath)) continue;
           try {
@@ -354,21 +435,37 @@ export default defineSource({
             // that path is retained just the same.
             unreadable.push(relPath || fullPath);
           }
+        } else if (isFile && noteFiles) {
+          const downloadedName = icloudFileName(entry.name);
+          const filePath = downloadedName ? join(dirname(relPath), downloadedName) : relPath;
+          if (isExcluded(filePath)) continue;
+          vaultFiles.add({
+            path: toVaultPath(filePath),
+            absolutePath: fullPath,
+            ...(downloadedName ? { unread: "not-downloaded" as const } : {}),
+          });
         }
       }
     }
 
-    /** The vault's notes, and any directory the walk could not open. */
+    /** The vault's notes, its other files, and any directory the walk could not open. */
     interface VaultWalk {
       files: FileEntry[];
       unreadable: string[];
       unsafePaths: string[];
+      vaultFiles: VaultFiles;
     }
 
     function walkVault(): VaultWalk {
       const files: FileEntry[] = [];
       const unreadable: string[] = [];
       const unsafePaths: string[] = [];
+      const vaultFiles = new VaultFiles({
+        isInsideVault,
+        onRefused: (error) => {
+          if (isCollectionBlocked(error)) readPermissionDenied = true;
+        },
+      });
       const visited = new Set<string>();
       let currentRoot: string;
       try {
@@ -383,8 +480,8 @@ export default defineSource({
           "The configured Obsidian vault resolves to a different location. Restore its original folder or update the source's vault path.",
         );
       visited.add(currentRoot);
-      walkDir(vaultPath, files, visited, unreadable, unsafePaths, true);
-      return { files, unreadable, unsafePaths };
+      walkDir(vaultPath, files, visited, unreadable, unsafePaths, vaultFiles, true);
+      return { files, unreadable, unsafePaths, vaultFiles };
     }
 
     interface ReadNoteResult {
@@ -543,9 +640,10 @@ export default defineSource({
         }),
       watchPaths: [vaultPath],
       watchDirectoryPaths: [vaultPath],
-      watchFileExtensions: [".md"],
+      watchFileExtensions: [".md", ...watchedExtensions],
 
-      async sync(cursor) {
+      async sync(cursor, options) {
+        const signal = options?.signal;
         readPermissionDenied = false;
         // Always the current shape: the state declaration resolved and, where
         // needed, migrated the stored value before this ran.
@@ -574,6 +672,19 @@ export default defineSource({
         let withholding = walk.unreadable.length > 0;
         const unreadablePath = (path: string): boolean =>
           walk.unreadable.some((gap) => path === gap || path.startsWith(gap + sep));
+        // A file read before and now under a gap is still there, unread.
+        const vaultFiles = walk.vaultFiles;
+        if (noteFiles) {
+          for (const { files } of Object.values(previousFileMap)) {
+            for (const { path } of files ?? []) {
+              const nativePath = path.split("/").join(sep);
+              const absolutePath = join(vaultPath, nativePath);
+              if (isExcluded(nativePath)) continue;
+              if (unreadablePath(nativePath) || hasUnsafeAncestor(absolutePath))
+                vaultFiles.add({ path, absolutePath, unread: "refused" });
+            }
+          }
+        }
         let allFiles = walk.files;
 
         // Filter by data cutoff (mtime) if configured
@@ -590,6 +701,8 @@ export default defineSource({
         // Determine which files need processing (changed or new). Track
         // current paths so we can detect deletions in the same pass.
         const filesToProcess: FileEntry[] = [];
+        // Notes to open only because a file they embed is waiting to be read.
+        const fileBacklog: Array<{ file: FileEntry; files: NoteFile[] }> = [];
         const currentPaths = new Set<string>();
 
         for (const file of allFiles) {
@@ -605,6 +718,22 @@ export default defineSource({
             prev.fileIdentity !== file.fileIdentity
           ) {
             filesToProcess.push(file);
+            continue;
+          }
+          if (!noteFiles) continue;
+          if (!prev.embeds) {
+            filesToProcess.push(file);
+            continue;
+          }
+          const files = noteFiles.match(
+            prev.embeds,
+            toVaultPath(file.relativePath),
+            prev.files ?? [],
+            vaultFiles,
+          );
+          if (!sameRecords(files, prev.files)) filesToProcess.push(file);
+          else if (files.some((embedded) => noteFiles.isDue(embedded))) {
+            fileBacklog.push({ file, files });
           }
         }
 
@@ -631,27 +760,24 @@ export default defineSource({
 
         // Paginate: process up to PAGE_SIZE files
         const batch = filesToProcess.slice(0, PAGE_SIZE);
-        const hasMore = filesToProcess.length > PAGE_SIZE;
+        const notesLeft = filesToProcess.length - batch.length;
+        // Every note comes before any file: files are read on the pages that
+        // have no note left behind them.
+        const budget: FileBudget = notesLeft > 0 ? noFileBudget() : fileBudget();
 
         // Read and normalize files in this batch
         const documents: DocumentInput[] = [];
         const newFileMap: Record<string, ObsidianFileState> = { ...previousFileMap };
 
-        // Remove disappeared paths from the new map. Renamed entries
-        // will be re-added below at their new path with the same
-        // stableId (so the externalId carries through unchanged).
-        //
-        // Keep disappearance evidence until the final page. Earlier pages
-        // may still discover the destination of a rename.
-        if (!hasMore) {
-          for (const deleted of disappearedPaths) {
-            delete newFileMap[deleted];
+        // What was recorded for each identity's files. A renamed note finds
+        // its own under the path it left.
+        const priorFiles = new Map<string, readonly ObsidianEmbeddedFile[]>();
+        for (const wanted of [false, true]) {
+          for (const [path, state] of Object.entries(previousFileMap)) {
+            if (currentPaths.has(path) === wanted && state.files)
+              priorFiles.set(state.stableId, state.files);
           }
         }
-
-        // Track which previous stableIds were claimed by a rename so we
-        // don't emit them as deletions on the final page.
-        const claimedStableIds = new Set<string>();
 
         // Identities held by live notes, by the path holding each: notes
         // present in this walk, and notes retained under an unreadable gap,
@@ -683,11 +809,16 @@ export default defineSource({
         }
 
         // Identities a note at a tracked path stopped using this cycle. The
-        // document under each is settled on the final page like a disappeared
-        // path's: deleted unless another live note holds it by then.
-        const supersededStableIds: string[] = cursor?.supersededStableIds ?? [];
+        // documents under each are settled once every note was read, like a
+        // disappeared path's: deleted unless a live note holds them by then.
+        // So are the documents of files a note no longer embeds.
+        const supersededStableIds: string[] = [...(cursor?.supersededStableIds ?? [])];
 
-        for (const file of batch) {
+        /**
+         * Read one note, and its files while the page's budget lasts. Returns
+         * whether a file is left for the next page.
+         */
+        const processNote = async (file: FileEntry): Promise<boolean> => {
           try {
             const { note, contentHash } = readNote(file);
 
@@ -704,14 +835,30 @@ export default defineSource({
 
             const prevAtThisPath = previousFileMap[file.relativePath];
             if (prevAtThisPath && prevAtThisPath.stableId !== stableId) {
-              supersededStableIds.push(prevAtThisPath.stableId);
+              supersededStableIds.push(...noteDocumentIds(prevAtThisPath));
             }
 
-            // Mark this stableId as claimed so genuine deletions at the
-            // end of the cycle don't include it. We also have to walk
-            // disappearedPaths so a path-stableId we just adopted via
-            // rename-detection isn't flagged as deleted.
-            claimedStableIds.add(stableId);
+            const recorded = priorFiles.get(stableId) ?? [];
+            const embeds = noteFiles && extractFileEmbeds(note.content);
+            const files = embeds
+              ? noteFiles.match(embeds, toVaultPath(file.relativePath), recorded, vaultFiles)
+              : [];
+            const doc = normalizeNote(
+              { ...note, stableId },
+              providerId,
+              sourceId,
+              vaultName,
+              vaultPath,
+            );
+            const read = noteFiles
+              ? await noteFiles.read(files, doc, vaultFiles, budget, signal)
+              : [];
+            // With no files read, what was read of them before stands.
+            const records = noteFiles ? files.map(({ record }) => record) : recorded;
+            const infos = attachmentInfos(records);
+            if (infos.length > 0) {
+              doc.metadata.extra = { ...doc.metadata.extra, attachments: infos };
+            }
 
             const fileState: ObsidianFileState = {
               mtime: file.mtime,
@@ -721,31 +868,36 @@ export default defineSource({
               fileIdentity: file.fileIdentity,
               stableId,
               renderVersion: OBSIDIAN_RENDER_VERSION,
+              ...(embeds ? { embeds } : {}),
+              ...(records.length > 0 ? { files: [...records] } : {}),
             };
+            const filesHeld = new Set(fileDocumentIds(stableId, records));
+            supersededStableIds.push(
+              ...fileDocumentIds(stableId, recorded).filter((id) => !filesHeld.has(id)),
+            );
+            newFileMap[file.relativePath] = fileState;
 
             // Check if content actually changed (mtime may change without
             // content change — e.g. `touch` or a folder-move that bumps
-            // mtime). If hash + stableId both match, no doc emit needed.
+            // mtime). If hash, stableId and what it says of its files all
+            // match, the note itself needs no emit.
             if (
               prevAtThisPath &&
               prevAtThisPath.contentHash === contentHash &&
               prevAtThisPath.stableId === stableId &&
-              prevAtThisPath.renderVersion === OBSIDIAN_RENDER_VERSION
+              prevAtThisPath.renderVersion === OBSIDIAN_RENDER_VERSION &&
+              JSON.stringify(attachmentInfos(recorded)) === JSON.stringify(infos)
             ) {
-              newFileMap[file.relativePath] = fileState;
-              continue;
+              documents.push(...read);
+            } else {
+              documents.push(
+                doc,
+                ...withDescribedPictures(read, noteFiles?.descriptions(files, doc) ?? []),
+              );
             }
-
-            const doc = normalizeNote(
-              { ...note, stableId },
-              providerId,
-              sourceId,
-              vaultName,
-              vaultPath,
-            );
-            documents.push(doc);
-            newFileMap[file.relativePath] = fileState;
+            return files.some((embedded) => noteFiles!.isDue(embedded));
           } catch (err) {
+            if (signal?.aborted) throw err;
             if (isCollectionBlocked(err)) readPermissionDenied = true;
             // A legacy path ID must survive until its replacement was read.
             // Discovery alone does not establish that the re-key completed.
@@ -753,37 +905,53 @@ export default defineSource({
             log.warn(
               `Failed to read note ${file.relativePath}: ${err instanceof Error ? err.message : String(err)}`,
             );
+            return false;
+          }
+        };
+
+        let notesWithFilesLeft = 0;
+        for (const file of batch) if (await processNote(file)) notesWithFilesLeft++;
+        for (const { file, files } of fileBacklog) {
+          if (isSpent(budget) || (await processNote(file))) {
+            notesWithFilesLeft++;
+            continue;
+          }
+          // A note that would not open would otherwise be queued again at once.
+          const state = newFileMap[file.relativePath]!;
+          if (state === previousFileMap[file.relativePath]) {
+            noteFiles!.postpone(files);
+            newFileMap[file.relativePath] = {
+              ...state,
+              files: files.map(({ record }) => record),
+            };
           }
         }
 
-        // Genuine deletions — disappeared-path entries whose stableId was
-        // not claimed by any new path on the final page of this cycle.
-        // Anything claimed earlier in the cycle is still in
-        // `claimedStableIds` because the cursor-thread carries the new
-        // map across pages.
+        // Keep disappearance evidence until every note was read. Earlier
+        // pages may still discover the destination of a rename.
+        if (notesLeft === 0) {
+          for (const deleted of disappearedPaths) delete newFileMap[deleted];
+        }
+
+        // Genuine deletions — documents of disappeared paths, and ones given
+        // up along the way, that no note holds once every note was read.
         // Paths under unreadable entries never entered disappearedPaths, so
         // their IDs remain untouched while readable siblings reconcile.
         const realDeletions: string[] = [];
-        if (!hasMore && walk.unreadable.length > 0) {
+        if (notesLeft === 0 && walk.unreadable.length > 0) {
           log.warn(
             `Deletion detection incomplete: ${walk.unreadable.length} path(s) could not be read (${walk.unreadable.slice(0, 3).join(", ")}${
               walk.unreadable.length > 3 ? ", …" : ""
             }). Notes under them are kept until those paths read cleanly.`,
           );
         }
-        if (!hasMore) {
+        if (notesLeft === 0) {
           const candidates = new Set([
-            ...disappearedPaths.map((path) => previousFileMap[path]!.stableId),
+            ...disappearedPaths.flatMap((path) => noteDocumentIds(previousFileMap[path]!)),
             ...supersededStableIds,
           ]);
-          for (const stableId of candidates) {
-            if (claimedStableIds.has(stableId)) continue;
-            // Also skip if the same stableId is still tracked at another
-            // current path in newFileMap (rename detected on an earlier page).
-            const stillTracked = Object.values(newFileMap).some((s) => s.stableId === stableId);
-            if (stillTracked) continue;
-            realDeletions.push(stableId);
-          }
+          const live = new Set(Object.values(newFileMap).flatMap(noteDocumentIds));
+          for (const id of candidates) if (!live.has(id)) realDeletions.push(id);
         }
 
         // Per-cycle progress: `total` is the queue size for THIS sync
@@ -794,8 +962,9 @@ export default defineSource({
         // less what this page leaves queued, which the walk above already
         // computed. A note edited mid-cycle joins the queue again, so the
         // position is held at the furthest one reported.
-        const cycleTotal = cursor?.cycleQueueTotal ?? filesToProcess.length;
-        const stillQueued = filesToProcess.length - batch.length;
+        const cycleTotal = cursor?.cycleQueueTotal ?? filesToProcess.length + fileBacklog.length;
+        const stillQueued = notesLeft + notesWithFilesLeft;
+        const hasMore = stillQueued > 0;
         const reportedBefore =
           cursor?.cycleQueueTotal !== undefined && typeof cursor.cycleProcessed === "number"
             ? cursor.cycleProcessed
@@ -811,13 +980,13 @@ export default defineSource({
           cycleQueueTotal: hasMore ? cycleTotal : undefined,
           cycleProcessed: hasMore ? cycleProcessed : undefined,
           supersededStableIds:
-            hasMore && supersededStableIds.length > 0 ? supersededStableIds : undefined,
+            notesLeft > 0 && supersededStableIds.length > 0 ? supersededStableIds : undefined,
           // Carried while the cycle continues, and also when the walk was
           // incomplete: the deletes were withheld rather than issued, so they
           // have to survive until a clean walk can pair each tombstone with
           // the re-keyed note that replaces it.
           pendingMigrationDeletes:
-            (hasMore || withholding) && accumulatedMigrationDeletes.length > 0
+            (notesLeft > 0 || withholding) && accumulatedMigrationDeletes.length > 0
               ? accumulatedMigrationDeletes
               : undefined,
         };
@@ -838,9 +1007,10 @@ export default defineSource({
         // replacement never does, and the note is gone rather than merely
         // undetected. They are carried forward on the cursor and reissued once
         // the vault reads cleanly.
-        const finalDeletions = hasMore
-          ? []
-          : [...(withholding ? [] : accumulatedMigrationDeletes), ...realDeletions];
+        const finalDeletions =
+          notesLeft > 0
+            ? []
+            : [...(withholding ? [] : accumulatedMigrationDeletes), ...realDeletions];
 
         log.info(
           `Sync page: ${documents.length} docs, -${finalDeletions.length}, ${cycleProcessed}/${cycleTotal} queue (vault: ${totalFiles}, hasMore: ${hasMore})`,
@@ -853,16 +1023,19 @@ export default defineSource({
           progress,
           issues: hasMore
             ? undefined
-            : withholding
-              ? [
-                  new SnapshotEnumeration(["vault"])
-                    .gap(
-                      "vault",
-                      "some note paths could not be read; their previous identities are retained",
-                    )
-                    .withheldIssue()!,
-                ]
-              : [],
+            : [
+                ...(withholding
+                  ? [
+                      new SnapshotEnumeration(["vault"])
+                        .gap(
+                          "vault",
+                          "some note paths could not be read; their previous identities are retained",
+                        )
+                        .withheldIssue()!,
+                    ]
+                  : []),
+                ...(noteFiles ? unreadFileIssues(Object.values(newFileMap)) : []),
+              ],
         });
       },
     };

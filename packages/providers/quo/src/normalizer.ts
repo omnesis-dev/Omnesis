@@ -107,8 +107,14 @@ export function formatNumber(phone: string, name: string | undefined): string {
  *
  * A number the workspace's contacts name shows that name beside it in the
  * title and the From and To lines, and the name goes on its person.
+ *
+ * `recordings` are the words of the recordings sent with it, a line each.
  */
-export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): DocumentInput[] {
+export function normalizeMessage(
+  message: QuoMessage,
+  ctx: NormalizeContext,
+  recordings: readonly string[] = [],
+): DocumentInput[] {
   const outgoing = message.direction === "outgoing";
   const ownNumbers = new Set(
     [...ctx.lines.values()].map((l) => canonicalPhone(l.number, ctx.phoneRegion) ?? l.number),
@@ -158,7 +164,7 @@ export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): Do
     : `${isGroup ? "Group text" : "Text"} from ${sender.kind === "withheld" ? "a withheld number" : label(sender)}`;
 
   const lineLabel = lineNumber ? `${lineNumber}${line?.name ? ` (${line.name})` : ""}` : undefined;
-  const media = message.media;
+  const media = message.media ?? [];
   const mediaLine = media.length
     ? `_${media.length} attachment${media.length === 1 ? "" : "s"}${
         media.some((m) => m.type)
@@ -175,10 +181,11 @@ export function normalizeMessage(message: QuoMessage, ctx: NormalizeContext): Do
     `From: ${isOwn(sender) ? message.from : label(sender)}`,
     `To: ${recipients.map((r, i) => (isOwn(r) ? message.to[i] : label(r))).join(", ")}`,
   ];
+  const said = [...(message.text.trim() ? [message.text] : []), ...recordings];
   const rendered = renderTextParts({
     externalId: message.id,
     maxChars: MAX_TEXT_CHARS,
-    body: message.text.trim() ? message.text : "_(no text)_",
+    body: said.length > 0 ? said.join("\n\n") : "_(no text)_",
     header: partHeading,
     // Every part says whose message it is; the attachments are said once.
     footer: (part) => ["", ...(part === 1 && mediaLine ? [mediaLine] : []), ...facts].join("\n"),
@@ -235,7 +242,8 @@ function dedupe(parties: Party[]): Party[] {
   });
 }
 
-function listLabel(values: string[]): string {
+/** The first few values, and how many more there are. */
+export function listLabel(values: string[]): string {
   if (values.length === 0) return "nobody";
   if (values.length <= 3) return values.join(", ");
   return `${values.slice(0, 3).join(", ")} and ${values.length - 3} more`;

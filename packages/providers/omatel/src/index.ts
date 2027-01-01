@@ -3,7 +3,9 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { resolveAttachmentConfig } from "@omnesis/core";
 import {
+  ChatFileStore,
   config as configSchema,
   defineProvider,
   emptySync,
@@ -13,6 +15,7 @@ import { syncCalls } from "./calls.js";
 import { omatelCallsDocumentProfile, omatelMessagesDocumentProfile } from "./document-profiles.js";
 import { isOmatelCursor } from "./group-sync.js";
 import { omatelCallsIcon, omatelMessagesIcon } from "./icons.js";
+import { omatelFileReader } from "./media.js";
 import { syncMessages } from "./messages.js";
 import { omatelCallLogSchema, omatelMessagesSchema } from "./schemas.js";
 import { omatelStateSpec } from "./state.js";
@@ -91,8 +94,11 @@ export default defineProvider<OmatelContext>({
       primaryCount: "analytics",
       icon: omatelMessagesIcon,
       conversational: true,
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       contract: {
-        outputRevision: 2,
+        outputRevision: 3,
         state: omatelStateSpec,
         apiVersion: 2,
         requires: ["state-envelope"],
@@ -100,9 +106,23 @@ export default defineProvider<OmatelContext>({
       documentEventProfile: omatelMessagesDocumentProfile,
       analyticsSchemas: [omatelMessagesSchema],
       config: omatelConfig,
-      async create({ sourceId, providerId, config, dataCutoff }, ctx) {
+      async create({ sourceId, providerId, config, sourceConfig, dataCutoff, host }, ctx) {
         const dataDir = dataDirOf(config);
         const dbPath = join(dataDir, MESSAGES_STORE.file);
+        const now = host ? () => host.now().getTime() : Date.now;
+        const store = new ChatFileStore("omatel-messages", host);
+        const reader = omatelFileReader({
+          store,
+          sourceId,
+          attachmentConfig: resolveAttachmentConfig(sourceConfig, {
+            defaultEnabled: true,
+            includeVideoTypes: host?.includeVideoTypes,
+          }),
+          ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
+          ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+          ...(host?.pictures ? { pictures: host.pictures } : {}),
+          now,
+        });
         const options = {
           dataDir,
           sourceId,
@@ -111,14 +131,15 @@ export default defineProvider<OmatelContext>({
           // broadest one.
           dataCutoff,
           phoneRegion: ctx.phoneRegion,
+          media: { reader, store, now },
         };
         return {
           analyticsSchemas: [omatelMessagesSchema],
           probeReadAccess: (opts) => probeFileReadAccess(dbPath, opts),
           watchPaths: [dbPath, `${dbPath}-wal`],
           sync: () => Promise.resolve(emptySync()),
-          syncStructured: async (cursor) =>
-            syncMessages(isOmatelCursor(cursor) ? cursor : null, options),
+          syncStructured: (cursor, opts) =>
+            syncMessages(isOmatelCursor(cursor) ? cursor : null, options, opts),
         };
       },
     },

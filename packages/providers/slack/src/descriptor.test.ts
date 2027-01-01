@@ -15,7 +15,7 @@ describe("Slack descriptor contract", () => {
       ["slack", "api-key", false],
       ["slack-session", "local", true],
     ]);
-    expect(provider.sources.map((s) => s.contract?.outputRevision)).toEqual([3, 2]);
+    expect(provider.sources.map((s) => s.contract?.outputRevision)).toEqual([4, 3]);
     for (const source of provider.sources) {
       expect(source.contract).toMatchObject({ apiVersion: 2 });
       expect(source.defaultSyncInterval).toBe("15m");

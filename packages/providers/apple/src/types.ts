@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { makeCursorValidator } from "@omnesis/source-sdk";
+import { isAttachmentLedger, type AttachmentLedger } from "./attachment-files.js";
 
 /**
  * Sync cursor for Apple Notes source.
@@ -33,12 +34,15 @@ export interface AppleNotesSyncCursor extends Record<string, unknown> {
   cycleProcessed?: number;
   /**
    * Signature of the snapshot ID set we last reported to the gateway —
-   * `"<count>:<maxModificationDate>:<maxPk>:<sumModificationDate>"`.
+   * `"<count>:<maxModificationDate>:<maxPk>:<sumModificationDate>:all-history"`,
+   * then a digest of the attachments when there are any.
    * A cheap aggregate scan detects changes between daily full ID enumerations.
    */
   lastSnapshotSignature?: string;
   /** Unix milliseconds of the last complete snapshot; absent on older cursors. */
   lastSnapshotListedAt?: number;
+  /** What was read of each attachment; absent until the first was. */
+  attachments?: AttachmentLedger;
 }
 
 export function isAppleNotesSyncCursor(v: unknown): v is AppleNotesSyncCursor {
@@ -52,6 +56,7 @@ export function isAppleNotesSyncCursor(v: unknown): v is AppleNotesSyncCursor {
     return false;
   if (c.lastSnapshotListedAt !== undefined && typeof c.lastSnapshotListedAt !== "number")
     return false;
+  if (c.attachments !== undefined && !isAttachmentLedger(c.attachments)) return false;
   return true;
 }
 
@@ -292,6 +297,8 @@ export interface AppleRemindersSyncCursor extends Record<string, unknown> {
    * and cleared with it. A malformed value reads as 0 (see `cycle-progress.ts`).
    */
   cycleProcessed?: number;
+  /** What was read of each attachment; absent until the first was. */
+  attachments?: AttachmentLedger;
 }
 
 export function isAppleRemindersSyncCursor(v: unknown): v is AppleRemindersSyncCursor {
@@ -301,6 +308,7 @@ export function isAppleRemindersSyncCursor(v: unknown): v is AppleRemindersSyncC
   if (c.lastModifiedPk !== undefined && typeof c.lastModifiedPk !== "number") return false;
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
   // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
+  if (c.attachments !== undefined && !isAttachmentLedger(c.attachments)) return false;
   return true;
 }
 

@@ -40,7 +40,14 @@ export const GMAIL_OUTPUT_REVISION = 4;
  * Every stored event already carries the id of its calendar, so the calendar
  * filter reads records of any revision.
  */
-export const GOOGLE_CALENDAR_OUTPUT_REVISION = 2;
+export const GOOGLE_CALENDAR_FILTER_REVISION = 2;
+
+/**
+ * The source's version. Revision 2 writes what the person filter compares;
+ * revision 3 names an event's attached files in its text and writes a document
+ * for the content of each.
+ */
+export const GOOGLE_CALENDAR_OUTPUT_REVISION = 3;
 
 /** Profile path of the calendar a Google Calendar event belongs to. */
 export const GOOGLE_CALENDAR_FIELD = "extra.calendarId";
@@ -275,7 +282,10 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
 export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
   rereadLimit:
     "A reread covers events from one year ago to one year ahead, or from your configured history cutoff. Retained events outside this window are not refreshed.",
-  documentTypes: ["event"],
+  // One document per event, plus one per attached file whose text was read and
+  // per picture that holds none. A recurring event's file has one document,
+  // under one of its instances.
+  documentTypes: ["event", "attachment"],
   // The organizer is recorded as the event's author, invitees as attendees,
   // and email addresses or phone numbers in the description as mentions.
   personRoles: ["author", "attendee", "mentioned"],
@@ -393,7 +403,7 @@ export const googleCalendarDocumentEventProfile: DocumentEventProfile = {
   // Google leaves guests out of an event, the record lists one attendee with
   // no address, so a filter treats who the event involves as unknown.
   personFilter: {
-    minVersion: GOOGLE_CALENDAR_OUTPUT_REVISION,
+    minVersion: GOOGLE_CALENDAR_FILTER_REVISION,
     roles: ["author", "attendee"],
     identifiers: ["email", "domain"],
   },

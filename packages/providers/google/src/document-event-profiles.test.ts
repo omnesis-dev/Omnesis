@@ -10,6 +10,7 @@
  */
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
+import { resolveAttachmentConfig } from "@omnesis/core";
 import { validateDocumentEventProfile, type SyncCursor } from "@omnesis/source-sdk";
 import { type DocumentInput, type PersonRole } from "@omnesis/types";
 import {
@@ -279,7 +280,27 @@ describe("Google Calendar profile matches the normalizer", () => {
     calendar.events.list = vi.fn(() =>
       Promise.resolve({ data: { items: events, nextSyncToken: "sync-tok-1" } }),
     );
-    return createCalendarSource(calendar);
+    calendar.events.get = vi.fn(({ eventId }: { eventId: string }) =>
+      Promise.resolve({ data: events.find((event) => event.id === eventId) }),
+    );
+    const drive = createMockDrive();
+    drive.files.get = vi.fn(() =>
+      Promise.resolve({
+        data: {
+          name: "Budget notes",
+          mimeType: "application/vnd.google-apps.document",
+          modifiedTime: "2026-05-01T08:00:00.000Z",
+        },
+      }),
+    );
+    drive.files.export = vi.fn(() => Promise.resolve({ data: "Totals agreed last week" }));
+    return createCalendarSource(calendar, {
+      files: {
+        drive,
+        attachmentConfig: resolveAttachmentConfig({}, { defaultEnabled: true }),
+        extractAttachment: () => Promise.resolve(null),
+      },
+    });
   }
 
   const event = makeCalendarEvent("evt-1", {
@@ -296,11 +317,21 @@ describe("Google Calendar profile matches the normalizer", () => {
     recurringEventId: "evt-series",
   });
 
-  test("emits exactly the declared document type and person roles", async () => {
-    const docs = await drain(seed([event]));
+  test("emits exactly the declared document types and person roles", async () => {
+    const withFile = {
+      ...event,
+      attachments: [
+        {
+          fileId: "doc-1",
+          fileUrl: "https://docs.google.com/document/d/doc-1/edit",
+          title: "Budget notes",
+          mimeType: "application/vnd.google-apps.document",
+        },
+      ],
+    };
+    const docs = await drain(seed([withFile]));
 
-    expect(docs).toHaveLength(1);
-    expect(typesOf(docs)).toEqual(googleCalendarDocumentEventProfile.documentTypes);
+    expect(typesOf(docs)).toEqual([...googleCalendarDocumentEventProfile.documentTypes!].sort());
     // Organizer → author, invitee → attendee, description address → mentioned.
     expect(rolesOf(docs[0])).toEqual(["attendee", "author", "mentioned"]);
     expect([...(googleCalendarDocumentEventProfile.personRoles ?? [])].sort()).toEqual(

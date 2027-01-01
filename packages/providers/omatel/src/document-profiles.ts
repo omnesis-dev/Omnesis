@@ -5,9 +5,9 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 const SMS_ALIASES: Record<string, string[]> = { SMS: ["sms", "mms", "text message"] };
 
-/** One document per conversation and UTC day. */
+/** One document per conversation and UTC day, and one per attachment that was read or kept. */
 export const omatelMessagesDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["conversation"],
+  documentTypes: ["conversation", "attachment"],
   personRoles: ["participant"],
   // One item per message. SMS has no replies, edits or mentions.
   items: { noun: "message", authored: true, threaded: false, flags: ["fromSelf"] },

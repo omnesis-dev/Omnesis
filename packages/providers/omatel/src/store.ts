@@ -34,7 +34,7 @@ export const MESSAGES_STORE: StoreSpec = {
     conversations: ["id", "address", "title"],
     participants: ["conversation_id", "number"],
     messages: ["id", "conversation_id", "direction", "transport", "sender", "body", "at", "state"],
-    parts: ["message_id", "mime", "file"],
+    parts: ["message_id", "mime", "file", "size"],
   },
 };
 

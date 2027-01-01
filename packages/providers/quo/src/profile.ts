@@ -7,14 +7,16 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
  * One document per text message, either direction, on any of the workspace's
  * Quo numbers. The workspace's own side is the sender of an outgoing message
  * and a recipient of an incoming one; the other party, or every other member
- * of a group text, is the other role. Each document is one message, so no
- * field counts messages.
+ * of a group text, is the other role. Each conversation document is one
+ * message, so no field counts messages.
  *
  * Deliberately undeclared: opaque Quo ids (phone-number, user, message), and
  * `sourceUrl`.
  */
 export const quoDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["conversation"],
+  // An attachment is a file's text, or a line describing a picture without any,
+  // a child of the text it was sent with.
+  documentTypes: ["conversation", "attachment"],
   personRoles: ["sender", "recipient"],
   metadataFields: [
     {

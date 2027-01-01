@@ -9,11 +9,13 @@ import type { DocumentEventProfile } from "@omnesis/source-sdk";
  * carries the id of its conversation, so the conversation filter reads
  * records of any revision.
  */
-export const SLACK_OUTPUT_REVISION = 3;
+export const SLACK_OUTPUT_REVISION = 4;
 /** The session source's output revision; it renders the same documents. */
-export const SLACK_SESSION_OUTPUT_REVISION = 2;
+export const SLACK_SESSION_OUTPUT_REVISION = 3;
 export const slackDocumentProfile: DocumentEventProfile = {
-  documentTypes: ["conversation"],
+  // An attachment is a file's text, or a line describing a picture without any,
+  // a child of the day it was shared on.
+  documentTypes: ["conversation", "attachment"],
   personRoles: ["participant", "mentioned"],
   items: {
     noun: "message",

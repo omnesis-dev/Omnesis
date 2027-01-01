@@ -65,8 +65,9 @@ export default defineProvider<Record<string, never>>({
       return {
         ...generic,
         // The double drives its own cursor; the real source's decoder does not
-        // know it. Inheriting the declaration refuses that cursor on the next tick.
-        contract: undefined,
+        // know it. Inheriting the whole declaration refuses that cursor on the
+        // next tick, so only the revision of what it writes comes along.
+        contract: { outputRevision: s.contract?.outputRevision },
         async create({ sourceId, providerId }) {
           const entries = loadPages();
           return {
@@ -86,8 +87,9 @@ export default defineProvider<Record<string, never>>({
       return {
         ...generic,
         // The double drives its own cursor; the real source's decoder does not
-        // know it. Inheriting the declaration refuses that cursor on the next tick.
-        contract: undefined,
+        // know it. Inheriting the whole declaration refuses that cursor on the
+        // next tick, so only the revision of what it writes comes along.
+        contract: { outputRevision: s.contract?.outputRevision },
         // Dynamic schemas — one per database — flow through the analytics
         // table write's `schema` field. The static field stays empty to
         // match the real Notion source.

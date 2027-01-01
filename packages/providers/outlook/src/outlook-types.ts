@@ -118,6 +118,8 @@ export interface GraphFileAttachment {
   contentType: string;
   size: number;
   contentBytes: string;
+  /** Graph's own word on whether the item's body displays the file. */
+  isInline?: boolean;
   /** The id the message's HTML names this file by when it shows it in the body. */
   contentId?: string | null;
 }
