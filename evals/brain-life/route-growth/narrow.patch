@@ -1,0 +1,53 @@
+diff --git a/packages/gateway/src/brain/knowledge/page-directory.ts b/packages/gateway/src/brain/knowledge/page-directory.ts
+--- a/packages/gateway/src/brain/knowledge/page-directory.ts
++++ b/packages/gateway/src/brain/knowledge/page-directory.ts
+@@ -290,0 +291,13 @@ export function rankPageCues(
++  return pageCueCandidates(db, message, named, check).ids;
++}
++
++function shortHiragana(term: string): boolean {
++  return /^\p{Script=Hiragana}{1,2}$/u.test(term);
++}
++
++function pageCueCandidates(
++  db: Database.Database,
++  message: string,
++  named: readonly MaintainedPage[],
++  check?: () => void,
++) {
+@@ -292 +305 @@ export function rankPageCues(
+-    return [];
++    return { ids: [] as string[], keep: undefined };
+@@ -298,3 +311,7 @@ export function rankPageCues(
+-  const terms = routingTerms(input)
+-    .filter((term) => !covered.has(term))
+-    .slice(0, 24);
++  const uncovered = routingTerms(input).filter((term) => !covered.has(term));
++  const terms = uncovered.slice(0, 24);
++  // In a small library two grammatical particles can pass a rarity test.
++  // Keep the order and capacity. Require a distinct anchor on an optional
++  // lead only when at least two other words are available to search.
++  const guard = terms.some(shortHiragana) && terms.filter((t) => !shortHiragana(t)).length >= 2;
++  const anchors = new Set<string>();
+@@ -312,0 +330 @@ export function rankPageCues(
++      if (guard && rows.length <= 4 && !shortHiragana(term)) anchors.add(id);
+@@ -350 +368 @@ export function rankPageCues(
+-  return [...scores]
++  const ids = [...scores]
+@@ -358,0 +377,11 @@ export function rankPageCues(
++  if (!guard) return { ids, keep: undefined };
++  // A comparison may name its second subject beyond the 24 searches.
++  // Use only the title already visible, with no extra database reads.
++  const tail = uncovered.slice(24).filter((t) => t.length >= 2 && !shortHiragana(t));
++  function keep({ id, title }: { id: string; title: string }) {
++    if (anchors.has(id) || exact.has(id) || scores.get(id)?.identifier) return true;
++    if (!tail.length) return false;
++    const words = new Set(routingTerms(title));
++    return tail.some((t) => words.has(t));
++  }
++  return { ids, keep };
+@@ -370 +399 @@ export function suggestedPages(
+-  const ids = rankPageCues(db, message, named, check);
++  const { ids, keep } = pageCueCandidates(db, message, named, check);
+@@ -389,0 +419 @@ export function suggestedPages(
++    .filter((row) => !keep || keep(row))

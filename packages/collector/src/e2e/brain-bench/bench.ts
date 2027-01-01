@@ -5,7 +5,7 @@
  * `BrainBench` — the boot + stimulus half of the brain end-to-end kit.
  *
  * A bench boots a REAL gateway (via {@link SyntheticE2EHarness}) with the
- * whole cognition engine live: waker, queue, rhythm enqueuers, drainer,
+ * whole cognition engine live: intake, queue, rhythm enqueuers, drainer,
  * run driver, tool layer, write gates and cascades all execute. The only
  * substitution is the model itself, wired at the production seam — the
  * `background-agent` inference assignment — so a bench run exercises the
@@ -161,6 +161,8 @@ export interface BrainBenchOptions {
    * `clock.advance()` drive day boundaries. Defaults to `"real"`.
    */
   clock?: "real" | "virtual";
+  /** Set the clock before the first scheduler tick, including worker startup. */
+  initialClockMs?: number;
   /** Experimental gate. Must be explicit because without it the whole engine is inert. */
   experimental: boolean;
   /** Lab selection; experimental benches otherwise enable all three features. */
@@ -213,7 +215,7 @@ export interface BenchDoc {
   content: string;
   documentType?: string;
   metadata?: Record<string, unknown>;
-  /** Backdates `sourceCreatedAt`/`sourceUpdatedAt` — the waker's recency gate reads these. */
+  /** Backdates `sourceCreatedAt`/`sourceUpdatedAt` — intake uses the source dates. */
   ageDays?: number;
   /**
    * Absolute source timestamp, in unix ms. Takes precedence over `ageDays`.
@@ -275,6 +277,14 @@ export class BrainBench {
       throw new Error('BrainBench: `agent: "replay"` serves the cassettes of `cassetteDir`');
     }
     const virtualClock = opts.clock === "virtual";
+    if (
+      opts.initialClockMs !== undefined &&
+      (!virtualClock ||
+        !Number.isSafeInteger(opts.initialClockMs) ||
+        opts.initialClockMs <= 0 ||
+        !Number.isFinite(new Date(opts.initialClockMs).getTime()))
+    )
+      throw Error("Initial time requires a virtual clock and positive epoch milliseconds");
 
     const backends: Record<string, { type: "http"; url: string }> = {};
     const assignments: Record<string, string> = {};
@@ -317,7 +327,9 @@ export class BrainBench {
 
     const gatewayEnvironment: Record<string, string> = {
       OMNESIS_BRIEFS_VIRTUAL_CLOCK: virtualClock ? "1" : "0",
-      ...(virtualClock ? { OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS: String(Date.now()) } : {}),
+      ...(virtualClock
+        ? { OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS: String(opts.initialClockMs ?? Date.now()) }
+        : {}),
       ...(decision ? { OMNESIS_TYPESAFE_API_KEY: BENCH_TYPESAFE_KEY } : {}),
       // Replayed conversation turns are paced for demos by default.
       ...(opts.agent === "replay" ? { OMNESIS_AGENT_REPLAY_IMMEDIATE: "1" } : {}),
@@ -435,10 +447,7 @@ export class BrainBench {
     for (const doc of docs) await this.push(doc);
   }
 
-  /**
-   * Re-push an existing document with changed content — the update
-   * transition the waker turns into a diff-carrying data run.
-   */
+  /** Re-push a changed document to exercise durable revision intake. */
   async update(doc: BenchDoc, content: string): Promise<void> {
     await this.push({ ...doc, content });
   }
@@ -529,10 +538,12 @@ export class BrainBench {
    * Restart with the saved virtual instant in place before maintenance starts.
    * Rewinding after boot could strand admissions due at the newer boot clock.
    */
-  async restartGateway(): Promise<void> {
+  async restartGateway(
+    options: { signal?: "SIGTERM" | "SIGKILL"; whileStopped?: () => void } = {},
+  ): Promise<void> {
     if (this.virtualClock && this.lastClockSet !== null)
       this.gatewayEnvironment.OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS = String(this.lastClockSet);
-    await this.harness.restartGateway();
+    await this.harness.restartGateway(options);
     this.db?.close();
     this.db = null;
   }
@@ -583,11 +594,7 @@ export class BrainBench {
         lastMaintenanceSignature = maintenanceProgress.signature;
         lastProgressAt = Date.now();
       }
-      // A pushed document sits in the waker's buffer, not the queue, until the
-      // waker's next background tick — and a busy gateway (the boot sync's
-      // derivation work, say) can hold that tick back past the confirmation
-      // window below. Idle has to include the buffer, or a push reads as quiet
-      // before its run even exists.
+      // Include buffered wakes for gateways using the fallback queue.
       const idle =
         pulse.counts.queuedRuns === 0 &&
         pulse.counts.bufferedWakes === 0 &&

@@ -178,6 +178,41 @@ describe("TemporalQueryService", () => {
     );
   });
 
+  it("paginates and counts only visible projections and annotations across both stores", async () => {
+    let excluded = ["google-calendar"];
+    const scoped = new TemporalQueryService(db, analytics, { getWindowExclusions: () => excluded });
+    const day = { from: "2026-07-23", timeZone: "UTC", limit: 1 };
+    const first = await scoped.query(day);
+    expect(first).toMatchObject({
+      items: [{ id: emailProjectionId }],
+      summary: { anchored: 2, spanning: 0 },
+      truncated: true,
+      coverage: { projectionSources: [{ sourceId: "gmail:test@example.com" }] },
+    });
+    const next = () => scoped.query({ ...day, cursor: first.nextCursor! });
+    expect(await next()).toMatchObject({
+      items: [{ id: "ta_interpretation" }],
+      summary: { anchored: 2, spanning: 0 },
+      truncated: false,
+    });
+    excluded = ["gmail:test@example.com"];
+    await expect(next()).rejects.toThrow(TemporalQueryInputError);
+    expect(await scoped.query(day)).toMatchObject({
+      items: [{ projection: { sourceId: "google-calendar:test@example.com" } }],
+      summary: { anchored: 1, spanning: 0 },
+      truncated: false,
+    });
+    expect((await service.query(day)).summary.anchored).toBe(3);
+  });
+
+  it("discards the page if the visibility policy changes during the read", async () => {
+    const excluded: string[] = [];
+    const scoped = new TemporalQueryService(db, analytics, { getWindowExclusions: () => excluded });
+    const read = scoped.query({ from: "2026-07-23", timeZone: "UTC" });
+    excluded.push("google-calendar");
+    await expect(read).rejects.toThrow("Temporal visibility changed during read");
+  });
+
   it("reads only live detail evidence in recorded order without growing window items", async () => {
     const insert = db.prepare(
       `INSERT INTO temporal_annotation_evidence

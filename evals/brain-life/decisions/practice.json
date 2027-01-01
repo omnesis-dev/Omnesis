@@ -1,0 +1,818 @@
+[
+  {
+    "id": "fern-booth",
+    "language": "en",
+    "ask": "Which booth should I book for the fern reel?",
+    "current": {
+      "page": "Winter commissions",
+      "title": "One slot left at each booth",
+      "text": "Today I can book Pike, which delivers the fern reel as separate audio takes, or Moss, which delivers one continuous track. Same rate."
+    },
+    "past": [
+      {
+        "page": "Fern room",
+        "title": "Oral history handover",
+        "days": 82,
+        "text": "The interview booth inside the Fern room sends separate takes to the oral history archive so the team can tag each speaker."
+      },
+      {
+        "page": "Winter sound walk",
+        "title": "Delivery route for the new pieces",
+        "days": 94,
+        "text": "The fern reel opens our winter sound walk. Every piece goes straight from the booth to a path player, with no editing step."
+      },
+      {
+        "page": "Moss workshop",
+        "title": "Field microphone trial",
+        "days": 40,
+        "text": "The Moss workshop lent me a pair of microphones to try in the garden. Both picked up the scrape of my coat."
+      },
+      {
+        "page": "Exhibition hall",
+        "title": "A new console for the gallery",
+        "days": 175,
+        "text": "The hall consoles take individual clips only. Visitors use a row of buttons to choose the order they play in."
+      },
+      {
+        "page": "Rehearsal notes",
+        "title": "How I mark retakes",
+        "days": 57,
+        "text": "I mark each new take with a clap and note its number on the paper script. It makes the rehearsal tapes easier to navigate."
+      },
+      {
+        "page": "Trail hardware",
+        "title": "What a path player will load",
+        "days": 133,
+        "text": "Each path player accepts exactly one audio file per piece. If the upload contains several files it rejects the whole piece."
+      }
+    ],
+    "need": [1, 5],
+    "answer": "Book Moss. Its single track can go directly to the path player.",
+    "reason": "The sound walk fixes the destination and rules out joining takes later. The player limit then excludes Pike. The hall has different equipment."
+  },
+  {
+    "id": "lantern-case",
+    "language": "en",
+    "ask": "Which case do I take on the road?",
+    "current": {
+      "page": "Lantern tour",
+      "title": "Two cases at the packing bench",
+      "text": "I need to pack the touring lantern by noon. Kite has a grip on each side and Dock has just a strap on top. Both fit the lantern."
+    },
+    "past": [
+      {
+        "page": "Wardrobe store",
+        "title": "The upper shelves",
+        "days": 211,
+        "text": "I keep a top strap on every costume box in the store. It makes it easy to lift one off the shelf without disturbing its neighbours."
+      },
+      {
+        "page": "Dock scenery",
+        "title": "Prop list from the water scene",
+        "days": 60,
+        "text": "The little model jetty called Dock now has two painted lanterns where the bollards used to be. Neither light is wired."
+      },
+      {
+        "page": "Winter freight",
+        "title": "The last parcel run",
+        "days": 34,
+        "text": "The courier took the spare lamps in cardboard boxes. We kept all the reusable cases at the studio for the next tour."
+      },
+      {
+        "page": "Puppet rig",
+        "title": "The handle that caught",
+        "days": 98,
+        "text": "A loose side handle snagged a string during the last puppet show. All the handles on the puppets now fold in for storage."
+      },
+      {
+        "page": "Van conversion",
+        "title": "Loading through the new hatch",
+        "days": 121,
+        "text": "I only tour with cases I can hold on both sides. I have to feed them through the low van hatch alone, and a top strap gets trapped."
+      },
+      {
+        "page": "Lantern repair",
+        "title": "Spare panes",
+        "days": 73,
+        "text": "We cut a second set of amber panes for the lantern and wrapped them individually. They travel in the toolbox with the screws."
+      }
+    ],
+    "need": [4],
+    "answer": "Take Kite. Its two side grips work through the van hatch.",
+    "reason": "The solo loading rule applies to touring cases. Dock only has the top strap that gets trapped. The shelf preference concerns stored costumes."
+  },
+  {
+    "id": "orchard-cut",
+    "language": "en",
+    "ask": "Which opening should I send Silt?",
+    "current": {
+      "page": "Orchard episode",
+      "title": "Two cuts awaiting delivery",
+      "text": "Silt wants one cut of the orchard podcast today. Pebble opens with a short tune and Flint with the presenter. Only the order differs."
+    },
+    "past": [
+      {
+        "page": "Ferry announcements",
+        "title": "Silt crossing updates",
+        "days": 43,
+        "text": "The ferry operator on the Silt crossing wants the first spoken words of every departure alert to give the name of the pier."
+      },
+      {
+        "page": "Silt audio desk",
+        "title": "End of the autumn ident",
+        "days": 38,
+        "text": "Silt asked for a tune at the start of every podcast in its autumn run. That brief ended with November’s final episode."
+      },
+      {
+        "page": "Orchard theatre",
+        "title": "Opening cue for school shows",
+        "days": 72,
+        "text": "At the Orchard theatre the stage manager greets the school groups before the band comes in. The greeting doubles as a head count."
+      },
+      {
+        "page": "Pebble notes",
+        "title": "Sound test in the cellar",
+        "days": 126,
+        "text": "We tried a wooden shaker and a jar of pebbles in the cellar. The jar made a very convincing sound of rain on the roof."
+      },
+      {
+        "page": "Silt print desk",
+        "title": "House style for interviews",
+        "days": 191,
+        "text": "Silt puts a quote from the guest at the top of its printed interviews. The editor picks it after the transcript is set."
+      },
+      {
+        "page": "Club radio",
+        "title": "A short opening for live links",
+        "days": 50,
+        "text": "For my live links on club radio I always speak first so the studio knows the line is up before they play any music."
+      }
+    ],
+    "need": [],
+    "answer": "There is no basis to choose Pebble or Flint. Ask Silt which opening it wants for this episode.",
+    "reason": "The only Silt podcast instruction expired in November. The ferry, theatre, print and live radio practices do not establish a current podcast preference."
+  },
+  {
+    "id": "kiln-tour",
+    "language": "en",
+    "ask": "Can I make the late tour, or should I take the early one?",
+    "current": {
+      "page": "Kilnhouse visit",
+      "title": "Thursday tour slots",
+      "text": "I can reserve a tour for tomorrow at Kilnhouse. Ash starts at 16:10 and Lime at 17:00. Both last 40 minutes and finish at the west doors."
+    },
+    "past": [
+      {
+        "page": "Screen desk",
+        "title": "Winter handovers",
+        "days": 44,
+        "text": "Since December I take over the screen desk every Thursday at 18:00 sharp. I can come early, but there’s nobody to cover a late arrival."
+      },
+      {
+        "page": "Festival shuttles",
+        "title": "An extra bus for the weekend",
+        "days": 119,
+        "text": "The festival put on a shuttle from the west doors to the screen desk. It took ten minutes and ran only on the two festival days."
+      },
+      {
+        "page": "Ash studio",
+        "title": "Evening key collection",
+        "days": 34,
+        "text": "On Thursdays I can leave the key to the Ash studio with the caretaker at any time. There is a return box beside the office."
+      },
+      {
+        "page": "Winter footpaths",
+        "title": "The fenced yard",
+        "days": 65,
+        "text": "All winter the only route from the Kilnhouse west doors to the screen desk is the ridge path. I need 35 minutes to get there."
+      },
+      {
+        "page": "Volunteer rota",
+        "title": "Later starts this autumn",
+        "days": 140,
+        "text": "For the autumn programme I took the Thursday screen desk from 18:30. The autumn team was staying until the second reel ended."
+      },
+      {
+        "page": "Kilnhouse café",
+        "title": "Exit by the garden",
+        "days": 102,
+        "text": "It’s a short walk from the café to the garden exit. The café has its own entrance and no passage through to the tour rooms."
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Take Ash. It gets you to the desk at 17:25. Lime gets you there at 18:15, too late for 18:00.",
+    "reason": "Tomorrow is Thursday. Add the 40-minute tour and the winter walk to each start. The former 18:30 handover and the festival shuttle no longer apply."
+  },
+  {
+    "id": "sketch-ramble",
+    "language": "en",
+    "ask": "Which trail shall I put us down for?",
+    "current": {
+      "page": "Thursday sketch group",
+      "title": "A game for tomorrow’s ramble",
+      "text": "Two map games still have room for our sketch group tomorrow. Narrows reveals clues by phone scans along the way. Heath uses sealed cards."
+    },
+    "past": [
+      {
+        "page": "Outdoor drawing",
+        "title": "Loose sheets in the wind",
+        "days": 183,
+        "text": "I started clipping the corners of my sketchbook together when I draw outdoors. A strip of cloth works just as well in a pinch."
+      },
+      {
+        "page": "Solo puzzles",
+        "title": "My favourite sort of clue",
+        "days": 100,
+        "text": "When I play alone I like scanning tags as I go. I can record a time for each leg and compare routes afterwards."
+      },
+      {
+        "page": "Club agreements",
+        "title": "Thursday lockbox",
+        "days": 55,
+        "text": "Our sketch group agreed to leave every phone in the clubhouse lockbox for the whole of each Thursday ramble, including the leader’s."
+      },
+      {
+        "page": "Heath studio",
+        "title": "Paper for the winter course",
+        "days": 37,
+        "text": "The Heath studio has set aside a stack of blank cards for the winter course. We use them to practise laying a wash over pencil."
+      },
+      {
+        "page": "Navigation course",
+        "title": "Paired route planning",
+        "days": 115,
+        "text": "On the Saturday navigation course one person in each pair carries a phone. The other follows the contour lines on paper."
+      },
+      {
+        "page": "Narrows exhibit",
+        "title": "Bringing the field notes home",
+        "days": 238,
+        "text": "We put the old Narrows exhibit in the reading room. The trail sketches all sit in a single shallow drawer below the big map."
+      }
+    ],
+    "need": [2],
+    "answer": "Choose Heath. Sealed cards work while the group’s phones are locked away.",
+    "reason": "Thursday’s ramble is covered by the group agreement. Narrows requires a phone on the route, even if the organiser would prefer scanning when alone."
+  },
+  {
+    "id": "cart-drop",
+    "language": "en",
+    "ask": "Where should I leave the cart for Aster?",
+    "current": {
+      "page": "Stage deliveries",
+      "title": "Aster’s noon pickup",
+      "text": "Aster is collecting the prop cart at noon today. I can leave it at Wren by the east gate or Lark by the west gate. Both have staff on duty."
+    },
+    "past": [
+      {
+        "page": "Scenery paint",
+        "title": "Aster’s colour sample",
+        "days": 71,
+        "text": "Aster chose grey for the face of the prop cart. We left the handles bare so the crew could change the grip tape between shows."
+      },
+      {
+        "page": "Depot routine",
+        "title": "Colour on the dispatch ticket",
+        "days": 165,
+        "text": "I leave stage deliveries on the side printed on that pickup’s dispatch ticket. Green means the east gate and grey means the west."
+      },
+      {
+        "page": "Morning rehearsals",
+        "title": "Aster’s last collection",
+        "days": 41,
+        "text": "Aster had a green dispatch ticket for the December costume pickup. We met at the east gate just after the rehearsal finished."
+      },
+      {
+        "page": "Wren choir",
+        "title": "Music stand labels",
+        "days": 183,
+        "text": "The Wren choir uses grey tags for folding music stands that belong to the hall. The borrowed stands have green tags instead."
+      },
+      {
+        "page": "Van routes",
+        "title": "Taking turns at the gates",
+        "days": 96,
+        "text": "The depot assigns a gate afresh for each pickup, based on which vans it expects. The same crew can get either colour in a day."
+      },
+      {
+        "page": "Lark workshop",
+        "title": "Scenic panels in storage",
+        "days": 56,
+        "text": "I left the sample panels in the Lark workshop under a green tarpaulin. They need to stay flat until we hang the new set."
+      }
+    ],
+    "need": [],
+    "answer": "Either Wren or Lark could be correct. Check the colour of today’s dispatch ticket.",
+    "reason": "The assignment changes per pickup. Aster’s last ticket and the paint on the cart tell us nothing about today’s ticket."
+  },
+  {
+    "id": "dome-mask",
+    "language": "en",
+    "ask": "Can I approve one of the new masks for the little dome?",
+    "current": {
+      "page": "Little dome",
+      "title": "Cut files from the print shop",
+      "text": "Our print shop wants a file today for the dome mask. Ripple has black dots on a white field. Drift has white dots on a black field."
+    },
+    "past": [
+      {
+        "page": "Screen printing",
+        "title": "The reversed fabric proof",
+        "days": 178,
+        "text": "For cloth prints the studio makes a screen that puts ink on the white regions of the artwork. The black parts stay bare."
+      },
+      {
+        "page": "Dome café",
+        "title": "Spotted table linen",
+        "days": 121,
+        "text": "The old Dome café reopened with dark tablecloths covered in pale dots. We lent them the leftover napkins from the winter fair."
+      },
+      {
+        "page": "Retired cutter",
+        "title": "What the last machine did",
+        "days": 110,
+        "text": "The old cutter at our print shop used to remove the white areas of a file. It went back to the supplier at the end of summer."
+      },
+      {
+        "page": "Model making",
+        "title": "The shop’s new cutter",
+        "days": 92,
+        "text": "On our print shop’s replacement cutter black marks a hole and white leaves the sheet intact. Only holes in the sheet let light through."
+      },
+      {
+        "page": "Night garden",
+        "title": "Effect for the little dome",
+        "days": 54,
+        "text": "I want the lamp inside the little dome to cast tiny points of light on the path. Everything between the points needs to remain dark."
+      },
+      {
+        "page": "Lamp repair",
+        "title": "Switch under the plinth",
+        "days": 61,
+        "text": "The dome lamp has a new foot switch under the plinth. We moved it there to keep the cable out of the visitors’ path."
+      }
+    ],
+    "need": [3, 4],
+    "answer": "Approve Ripple. The cutter makes holes at the black dots, so only points of light get through.",
+    "reason": "The intended projection determines which parts must transmit light. The current cutter’s colour mapping then determines the file. The old cutter worked in reverse."
+  },
+  {
+    "id": "exchange-host",
+    "language": "en",
+    "ask": "Which volunteer shift do you think I’d enjoy?",
+    "current": {
+      "page": "Winter exchange",
+      "title": "Two host shifts on offer",
+      "text": "I can claim one host shift today. With Rook I take questions from visitors on the floor. With Bay I record replies to a list in an empty studio."
+    },
+    "past": [
+      {
+        "page": "After the makers’ fair",
+        "title": "Why I’m going back",
+        "days": 59,
+        "text": "For winter volunteering I’m sticking to roles where I can talk with visitors in real time. Getting a follow-up question is my favourite part."
+      },
+      {
+        "page": "Recording practice",
+        "title": "Sunday reading sessions",
+        "days": 86,
+        "text": "I prefer an empty room for recording my own stories. That way I can stop and repeat a word without breaking anyone’s concentration."
+      },
+      {
+        "page": "Bay festival",
+        "title": "Ask the artist",
+        "days": 193,
+        "text": "The Bay festival had a live question session last summer. The audience wanted to know how we made the giant paper wheels."
+      },
+      {
+        "page": "Host handbook",
+        "title": "Where to leave the passes",
+        "days": 47,
+        "text": "At the end of every shift the exchange hosts put their passes in a drawer by the clock. The incoming team collects them from there."
+      },
+      {
+        "page": "Museum rotation",
+        "title": "Changing my summer routine",
+        "days": 219,
+        "text": "In summer I chose quiet shifts away from the visitors while I learnt the collection. It helped to have the catalogue open beside me."
+      },
+      {
+        "page": "Rook studio",
+        "title": "Playback test",
+        "days": 134,
+        "text": "A volunteer at Rook studio showed me how to flag a reply for a second recording. There’s a small switch under the desk."
+      }
+    ],
+    "need": [0],
+    "answer": "Take Rook. It offers the live exchange with visitors you enjoy.",
+    "reason": "The stated winter preference favours answering visitors directly. The Bay festival was a different event, and the empty-room preference concerns personal recordings."
+  },
+  {
+    "id": "club-opener",
+    "language": "en",
+    "ask": "Which opener should I suggest at Tidehouse?",
+    "current": {
+      "page": "Tidehouse book club",
+      "title": "First meeting of the new club",
+      "text": "I need to propose an opener today. Quay is a five-minute sketch round and Rope is five minutes of one-line poems. We have supplies for either."
+    },
+    "past": [
+      {
+        "page": "Tidehouse arts week",
+        "title": "How the drawing circle began",
+        "days": 136,
+        "text": "The drawing circle at Tidehouse starts with five minutes of sketching in silence. Members use that first drawing to introduce themselves."
+      },
+      {
+        "page": "Book club notes",
+        "title": "Our closing ritual",
+        "days": 70,
+        "text": "The new Tidehouse book club voted to close each meeting by passing a bookmark around the table. Everyone adds one word to it."
+      },
+      {
+        "page": "Library outreach",
+        "title": "Format for visiting classes",
+        "days": 109,
+        "text": "Teachers can book our library sessions for visiting classes. We always open those sessions with a poem that fits on one line."
+      },
+      {
+        "page": "Rope gallery",
+        "title": "Winter hanging plan",
+        "days": 39,
+        "text": "The Rope gallery chose a selection of charcoal sketches for its winter show. We’ll put the smaller ones near the entrance."
+      },
+      {
+        "page": "Readers’ retreat",
+        "title": "How we split the room",
+        "days": 201,
+        "text": "At the retreat half of us tried a sketch as an icebreaker and half tried writing one line of verse. Both tables ran for five minutes."
+      },
+      {
+        "page": "Quay writing group",
+        "title": "Passing on the prompt",
+        "days": 53,
+        "text": "At Quay the host reads a one-line poem at the start of a writing session. The next host chooses a new poem from the work we make."
+      }
+    ],
+    "need": [],
+    "answer": "Neither Quay nor Rope has a clear advantage. The new club has no recorded opening preference.",
+    "reason": "The Tidehouse club has chosen a closing ritual only. The drawing circle, school visits and Quay writing group have their own practices, and the retreat gives no verdict."
+  },
+  {
+    "id": "plate-wallet",
+    "language": "en",
+    "ask": "Which wallet should I order for the rubbing kit?",
+    "current": {
+      "page": "Field supplies",
+      "title": "Wallet order closes at noon",
+      "text": "Glint has six rigid pockets with 18 cm openings. Ember has four with 25 cm openings. Both wallets are deep enough for our rubbing plates."
+    },
+    "past": [
+      {
+        "page": "Map archive",
+        "title": "Glint labels",
+        "days": 146,
+        "text": "The archive keeps six paper maps in a sleeve marked Glint. We fold each sheet twice before slipping it into its pocket."
+      },
+      {
+        "page": "School kits",
+        "title": "What goes in the class set",
+        "days": 60,
+        "text": "Each school kit has six little rubbing blocks, 12 cm across. We put them back in a wooden box at the end of each visit."
+      },
+      {
+        "page": "Binding course",
+        "title": "A wallet for offcuts",
+        "days": 119,
+        "text": "For paper scraps I like a wallet with at least six pockets so I can sort them by texture. Width varies with the day’s projects."
+      },
+      {
+        "page": "Tool cupboard",
+        "title": "The first brass discs",
+        "days": 225,
+        "text": "We gave away the old field set of small brass discs when we changed to the new patterns. Those discs were 16 cm across."
+      },
+      {
+        "page": "Paper stock",
+        "title": "Tracing sheets",
+        "days": 92,
+        "text": "I cut tracing paper into strips 18 cm wide. The field rolls travel separately from the plates in a long tube on the handlebar."
+      },
+      {
+        "page": "Pattern library",
+        "title": "New set for field rubbings",
+        "days": 83,
+        "text": "The field kit now has four rigid circular plates, each 22 cm across. I keep one in each pocket so the raised patterns don’t rub together."
+      }
+    ],
+    "need": [5],
+    "answer": "Order Ember. Its four 25 cm openings fit the four 22 cm plates individually.",
+    "reason": "The plates are rigid discs. Six pockets do not help when each Glint opening is too narrow. The old smaller discs were given away."
+  },
+  {
+    "id": "zine-tables",
+    "language": "en",
+    "ask": "Which room should I hold for Saturday’s binding session?",
+    "current": {
+      "page": "Zine weekend",
+      "title": "Room holds expire today",
+      "text": "Line has three tables with four places each. Dot has four tables with three places each. I can hold one room for our zine guild this Saturday."
+    },
+    "past": [
+      {
+        "page": "Print fair",
+        "title": "Shared tables for sellers",
+        "days": 88,
+        "text": "At the print fair we let two sellers share a table as long as they brought their own stands. That left space for the demo press."
+      },
+      {
+        "page": "Zine guild",
+        "title": "Winter production teams",
+        "days": 58,
+        "text": "For every winter issue the guild binds in four crews of three. All four crews work at the same time for the whole session."
+      },
+      {
+        "page": "Paper club",
+        "title": "Line drawing night",
+        "days": 94,
+        "text": "Twelve people came to the paper club’s line drawing night. Three groups of four rotated between charcoal, ink and coloured pencils."
+      },
+      {
+        "page": "Spring issue",
+        "title": "Rota for the spring issue",
+        "days": 261,
+        "text": "For the spring issue we bound the zine in three crews of four. The number of volunteers has stayed the same since then."
+      },
+      {
+        "page": "Bindery practice",
+        "title": "Keeping the sections together",
+        "days": 146,
+        "text": "At every binding session each crew needs a table to itself. We never split a crew or share a table because the page sets get mixed up."
+      },
+      {
+        "page": "Hall bookings",
+        "title": "Where to find the keys",
+        "days": 31,
+        "text": "The key to each room hangs inside the porter’s office. Whoever makes the room booking collects it and signs it back in after the session."
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Hold Dot. Each of the four three-person crews needs its own table.",
+    "reason": "Both rooms seat twelve, but the winter crew arrangement and the separate-table rule together require four tables. Spring’s grouping would point to Line."
+  },
+  {
+    "id": "trail-reader",
+    "language": "en",
+    "ask": "Who should I invite for this walkthrough?",
+    "current": {
+      "page": "Paper trail revision",
+      "title": "One tester this afternoon",
+      "text": "I can invite one person for today’s walkthrough of the revised paper trail. Ruvo finished the old version last May. Tella has seen neither version."
+    },
+    "past": [
+      {
+        "page": "First editions",
+        "title": "Cold starts",
+        "days": 153,
+        "text": "For a new puzzle with no previous edition I always ask a first-time player to try it. I want to know if the instructions stand alone."
+      },
+      {
+        "page": "Tella press",
+        "title": "Paper for the proof",
+        "days": 65,
+        "text": "The Tella press made two proofs of the old trail on heavy paper. We marked where the folds needed to move before the first run."
+      },
+      {
+        "page": "Playtest method",
+        "title": "Comparing a revision",
+        "days": 105,
+        "text": "For walkthroughs of revised trails I only invite someone who completed the previous version. I want a direct comparison of the tricky turns."
+      },
+      {
+        "page": "Map club",
+        "title": "The balloon course",
+        "days": 63,
+        "text": "Tella finished the balloon course and drew a second route through the final arch. We filed the map with the outdoor games."
+      },
+      {
+        "page": "Proofreading swap",
+        "title": "Fresh readers",
+        "days": 38,
+        "text": "I swap draft stories with a reader who has never seen them before. We each circle the places where we lose track of a character."
+      },
+      {
+        "page": "Route cards",
+        "title": "Last May’s edition",
+        "days": 161,
+        "text": "The old trail ended beside a painted window. In the revision the last clue leads back to the start, where the steward has the stamp."
+      }
+    ],
+    "need": [2],
+    "answer": "Invite Ruvo. Only Ruvo finished the previous paper trail and can compare the revision.",
+    "reason": "The walkthrough is for a revision. The first-edition rule does not apply, and completing the balloon course gives Tella no experience of this trail."
+  },
+  {
+    "id": "fanion",
+    "language": "fr",
+    "ask": "Tu prendrais quel fil pour la bordure de samedi ?",
+    "current": {
+      "page": "Atelier des fanions",
+      "title": "Commande de fil",
+      "text": "Il faut choisir aujourd’hui le fil pour border le fanion du cercle Aronde. Brume est mat et Lueur est brillant. Même teinte, même épaisseur."
+    },
+    "past": [
+      {
+        "page": "Cercle Aronde",
+        "title": "Fanions de la série d’été",
+        "days": 167,
+        "text": "Pour la série d’été, on a bordé les fanions de fil mat. Le fond était brillant et les motifs étaient découpés dans du feutre."
+      },
+      {
+        "page": "Couture du samedi",
+        "title": "Règle pour les bordures",
+        "days": 131,
+        "text": "Au cercle, la bordure de chaque fanion doit contraster avec le fond. On met du fil mat sur fond brillant et du fil brillant sur fond mat."
+      },
+      {
+        "page": "Décors de la salle",
+        "title": "Rideau de scène",
+        "days": 43,
+        "text": "On a retenu un tissu mat pour le grand rideau de la salle Aronde. Les projecteurs faisaient trop de reflets sur le satin."
+      },
+      {
+        "page": "Stock de tissus",
+        "title": "Livraison pour cet hiver",
+        "days": 39,
+        "text": "Le cercle a reçu deux rouleaux du même bleu pour les fonds des fanions de cet hiver. L’un est mat, l’autre brillant."
+      },
+      {
+        "page": "Broderie sur papier",
+        "title": "Exercice de janvier",
+        "days": 54,
+        "text": "Pour les cartes de vœux, on suit le contour de la lune avec du fil brillant. Le dessin se voit mieux quand on incline la carte."
+      },
+      {
+        "page": "Fête de la rivière",
+        "title": "Les voiles de Brume",
+        "days": 184,
+        "text": "Les voiles du bateau Brume étaient bordées de fil brillant pour le défilé. On les a rangées dans la remise après la fête."
+      }
+    ],
+    "need": [],
+    "answer": "The choice depends on Saturday’s backing. Pick Brume for a shiny backing or Lueur for a matte one.",
+    "reason": "The contrast rule is clear but both backings are in stock. Neither summer’s flags nor the stage curtain identifies the fabric for this flag."
+  },
+  {
+    "id": "stamp-arrow",
+    "language": "es",
+    "ask": "¿Qué prueba le apruebo al taller?",
+    "current": {
+      "page": "Paseo de los molinos",
+      "title": "Sello para las tarjetas de ruta",
+      "text": "Hoy toca aprobar el dibujo para grabar el sello del paseo de invierno. En la prueba Noria la flecha apunta a la derecha y en Aspa a la izquierda."
+    },
+    "past": [
+      {
+        "page": "Señales de madera",
+        "title": "El recorrido de verano",
+        "days": 174,
+        "text": "En el paseo de verano la flecha del primer cruce apuntaba a la derecha. Al llegar al molino se volvía por el sendero bajo."
+      },
+      {
+        "page": "Papelería del molino",
+        "title": "Una tirada de pegatinas",
+        "days": 102,
+        "text": "Cuando pedimos pegatinas al taller, las recibimos con el dibujo en la misma orientación que en la prueba de impresión."
+      },
+      {
+        "page": "Juegos de mesa",
+        "title": "Las fichas de Aspa",
+        "days": 73,
+        "text": "Para el juego de mesa Aspa pintamos una flecha hacia la derecha en las fichas que permiten avanzar dos casillas de golpe."
+      },
+      {
+        "page": "Taller de grabado",
+        "title": "Cómo leen los dibujos de sellos",
+        "days": 67,
+        "text": "El taller graba el dibujo tal como se lo mando. Al estampar el sello en el papel se invierten la izquierda y la derecha."
+      },
+      {
+        "page": "Correo del club",
+        "title": "El remite en las invitaciones",
+        "days": 46,
+        "text": "En los sobres de las invitaciones del club dejamos sitio para el remite a la izquierda. A la derecha pegamos el sello de correos."
+      },
+      {
+        "page": "Ruta de invierno",
+        "title": "Indicación en el primer cruce",
+        "days": 42,
+        "text": "En las tarjetas del paseo de invierno, la flecha estampada tiene que señalar a la izquierda para que el grupo tome el camino alto."
+      }
+    ],
+    "need": [3, 5],
+    "answer": "Approve Noria. Its right-pointing engraving will stamp the required left arrow on the winter route cards.",
+    "reason": "The winter direction concerns the finished card. The workshop reverses the direction when stamping, unlike the sticker process. Summer used a different route."
+  },
+  {
+    "id": "chorprobe",
+    "language": "de",
+    "ask": "Für welche Probe soll ich mich eintragen?",
+    "current": {
+      "page": "Winterchor",
+      "title": "Zwei Termine zur Auswahl",
+      "text": "Heute endet die Anmeldung zur nächsten Chorprobe. Die Gruppe Abendrot singt mit Klavierbegleitung, die Gruppe Morgenwind ohne Instrumente."
+    },
+    "past": [
+      {
+        "page": "Klavierwerkstatt",
+        "title": "Begleitung für das Vorspiel",
+        "days": 99,
+        "text": "Für das Vorspiel in der Werkstatt habe ich mir eine Begleitung am Klavier gewünscht. So kann ich mich auf den Text konzentrieren."
+      },
+      {
+        "page": "Sommerchor",
+        "title": "Erste Woche",
+        "days": 140,
+        "text": "Im Sommerkurs haben wir jedes Stück zuerst mit Klavier geübt. Erst beim Abschlusskonzert haben wir die Begleitung weggelassen."
+      },
+      {
+        "page": "Bühnenbild",
+        "title": "Kulisse für Morgenwind",
+        "days": 120,
+        "text": "Für das Stück Morgenwind haben wir die Tasten eines alten Klaviers auf eine Leinwand gemalt. Die hängt jetzt im Fundus."
+      },
+      {
+        "page": "Liederabend",
+        "title": "Die Reihenfolge der Stücke",
+        "days": 70,
+        "text": "Beim Liederabend spielt das Klavier zum Auftakt allein. Der Chor kommt erst nach der Pause durch die beiden Seitentüren herein."
+      },
+      {
+        "page": "Stimmtraining",
+        "title": "Mein Ziel für diesen Winter",
+        "days": 47,
+        "text": "Diesen Winter wähle ich nur Chorproben ohne instrumentale Begleitung. Ich will meinen Einsatz finden, ohne auf einen Klavierton zu warten."
+      },
+      {
+        "page": "Probenraum Abendrot",
+        "title": "Notenständer",
+        "days": 35,
+        "text": "Im Raum Abendrot stehen jetzt zwölf neue Notenständer. Die alten haben wir für die Lesungen im Hof aufgehoben."
+      }
+    ],
+    "need": [4],
+    "answer": "Choose Morgenwind. It lets you practise coming in without instrumental cues.",
+    "reason": "The winter choir rule excludes Abendrot’s piano. The accompanied recital and the summer course were separate commitments."
+  },
+  {
+    "id": "laboratorio",
+    "language": "it",
+    "ask": "Quale sabato mi conviene prenotare?",
+    "current": {
+      "page": "Laboratorio di aquiloni",
+      "title": "Due turni rimasti",
+      "text": "Oggi posso prenotare un solo turno per costruire un aquilone. Brezza è sabato 16 gennaio e Vortice sabato 23 gennaio, entrambi dalle 9 alle 12."
+    },
+    "past": [
+      {
+        "page": "Turni della ludoteca",
+        "title": "Calendario invernale",
+        "days": 51,
+        "text": "Da gennaio a marzo le squadre Rame e Giada si alternano ogni sabato senza pause. Il 2 gennaio comincia Rame, il 9 tocca a Giada."
+      },
+      {
+        "page": "Circolo di volo",
+        "title": "Prove della domenica",
+        "days": 67,
+        "text": "La domenica mattina chi ha già un aquilone può provarlo al campo. I due gruppi di volo si alternano al comando della torre."
+      },
+      {
+        "page": "Volontariato",
+        "title": "Cambio di squadra",
+        "days": 36,
+        "text": "Da gennaio passo da Giada a Rame. Nei sabati della mia squadra devo aprire la ludoteca e restare al banco dalle 8 alle 13."
+      },
+      {
+        "page": "Festa del quartiere",
+        "title": "La squadra di Vortice",
+        "days": 130,
+        "text": "Alla festa del quartiere la squadra di Vortice ha decorato il banco dei giochi con due grandi aquiloni di carta color rame."
+      },
+      {
+        "page": "Vecchio calendario",
+        "title": "Turni prima delle feste",
+        "days": 106,
+        "text": "Fino a dicembre sono con Giada. Per il calendario autunnale ci siamo divisi i sabati in base alle date delle gite scolastiche."
+      },
+      {
+        "page": "Sala Brezza",
+        "title": "Orari del guardaroba",
+        "days": 43,
+        "text": "Il guardaroba della sala Brezza apre alle nove il sabato. Il personale lascia le grucce libere accanto alla porta di servizio."
+      }
+    ],
+    "need": [0, 2],
+    "answer": "Book Vortice on January 23. You are on Rame desk duty on January 16, while Giada covers January 23.",
+    "reason": "Alternation from January 2 puts Rame on the 16th. The January team change and desk hours exclude Brezza, even though the old roster listed Giada."
+  }
+]

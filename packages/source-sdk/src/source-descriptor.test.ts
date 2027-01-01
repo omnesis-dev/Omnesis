@@ -39,6 +39,11 @@ describe("isPushOrAnalyticsOnly", () => {
 
 const documentEventProfile: DocumentEventProfile = {
   documentTypes: ["email"],
+  messageReply: {
+    documentType: "email",
+    messageIdPath: "extra.key",
+    inReplyToPath: "extra.parent",
+  },
   personRoles: ["sender", "recipient"],
   metadataFields: [
     {

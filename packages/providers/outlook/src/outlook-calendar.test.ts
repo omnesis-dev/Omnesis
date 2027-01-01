@@ -541,9 +541,38 @@ describe("OutlookCalendarSource — syncStructured", () => {
     expect(row.organizer_email).toBe("maya@example.com");
     expect(row.attendee_count).toBe(1);
     expect(row.response_status).toBe("accepted");
+    expect(result.documents?.[0]?.metadata.extra?.selfResponseStatus).toBe("accepted");
     expect(row.location).toBe("Studio Northstar");
     expect(row.status).toBe("confirmed");
     expect(row.ical_uid).toBe("ical-evt-1");
+  });
+
+  test("shares the owner's normalized invitation state with document readers and keeps native analytics", async () => {
+    const graph = makeMockGraph();
+    const statuses = [
+      "declined",
+      "tentativelyAccepted",
+      "notResponded",
+      "organizer",
+      "none",
+      "future",
+    ];
+    graph.page({
+      value: statuses.map((response) => makeEvent(response, { responseStatus: { response } })),
+      "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?token=d",
+    } as CalendarDeltaResponse);
+    const result = await createSource(graph).syncStructured(null);
+    expect(
+      rowsFor(result, OUTLOOK_CALENDAR_EVENTS_TABLE).map((row) => row.response_status),
+    ).toEqual(statuses);
+    expect(result.documents?.map((doc) => doc.metadata.extra?.selfResponseStatus)).toEqual([
+      "declined",
+      "tentative",
+      "needsAction",
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   test("leaves duration null for all-day events and marks series members recurring", async () => {
@@ -2130,6 +2159,7 @@ describe("OutlookCalendarSource — every calendar on the account", () => {
 
     const pages = await runCycle(createSource(graph));
     expect(rowsFor(pages[0]!, OUTLOOK_CALENDAR_EVENTS_TABLE)[0]!.response_status).toBeNull();
+    expect(pages[0]?.documents?.[0]?.metadata.extra).not.toHaveProperty("selfResponseStatus");
   });
 
   test("an event the account organized on its own calendar is still marked as the account's", async () => {

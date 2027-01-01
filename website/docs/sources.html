@@ -1545,7 +1545,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Events from every calendar on the account &mdash; your own, shared, and subscribed
                   &mdash; as documents, plus a typed events table. Recurring series arrive as
                   individual occurrences, and each event records how it marks your availability, so
-                  a block held as free is distinguishable from a meeting.
+                  a block held as free is distinguishable from a meeting. Events on your own
+                  calendar also carry your invitation response when available. Resync the source in
+                  place to add that field to older documents.
                 </td>
               </tr>
               <tr>
@@ -2821,9 +2823,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp and Local Files
-          can save a small preview of each photo, video and PDF they hold: the photo itself, the
-          first frame of a video, the first page of a PDF. It is off until you turn on
+          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Beeper and
+          Local Files can save a small preview of each photo, video and PDF they hold: the photo
+          itself, the first frame of a video, the first page of a PDF. It is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >

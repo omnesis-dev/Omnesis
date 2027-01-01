@@ -23,7 +23,11 @@ function setup(available = true, aliases = true) {
     name: "knowledge_fetch",
     description: "Canonical read",
     mutates: false,
-    schema: z.object({ id: z.string(), editing: z.boolean().default(false) }).strict(),
+    schema: z.strictObject({
+      id: z.string(),
+      editing: z.boolean().default(false),
+      cursor: z.string().uuid().optional(),
+    }),
     invoke: raw,
   };
   const document: DocumentPort = {
@@ -93,13 +97,25 @@ it.each(["page", "wiki:page"])(
     const f = setup();
     const args = { id, editing: true };
     await f.tool.invoke(args, identity);
-    expect(f.tool.schema).toBe(f.canonical.schema);
+    expect(f.tool.schema.safeParse(args)).toEqual(f.canonical.schema.safeParse(args));
     expect(f.tool.mutates).toBe(f.canonical.mutates);
     expect(f.raw).toHaveBeenCalledWith(args, identity);
     expect(f.document.fetch).not.toHaveBeenCalled();
     expect(f.reads.snapshot(identity)).toEqual([]);
   },
 );
+
+const cursor = "f636d638-6ae7-4a74-a880-d81a83657430";
+
+it("forwards the next editing cursor through the advertised schema and canonical reader", async () => {
+  const f = setup();
+  const args = { id: "page", editing: true, cursor };
+  const result = await f.tool.invoke(f.tool.schema.parse(args), identity);
+  expect(result).toMatchObject({ kind: "structured", resultType: "knowledge_fetch" });
+  expect(f.raw).toHaveBeenCalledWith(args, identity);
+  expect(f.document.fetch).not.toHaveBeenCalled();
+  expect(f.reads.snapshot(identity)).toEqual([]);
+});
 
 it.each([
   "wiki:wiki:page",
@@ -164,4 +180,53 @@ it("describes the qualified-support exception without granting original-source c
   expect(f.tool.description).toContain("mode=source_checks");
   expect(f.tool.description).toContain("even when verifiedSupport is nonempty");
   expect(f.tool.description).toContain("current-status questions and conflicts");
+});
+
+it.each([
+  { cursor },
+  { cursor, editing: false },
+  { cursor: "invalid", editing: true },
+  { cursor, question: "delivery", editing: true },
+  { asOf: 42, editing: true },
+  { question: "planning", editing: true },
+  { question: "  " },
+  { question: "p".repeat(641) },
+  { question: 12 },
+  { claimId: "color", question: "green" },
+  { claimId: "color", editing: true },
+  { claimId: "color", cursor },
+  { claimId: "" },
+  { claimId: "color\n" },
+  { claimId: "wiki:page#claim:color" },
+  { claimId: "p".repeat(129) },
+  { claimId: 42 },
+  { asOf: 42.5 },
+  { asOf: 8640000000000001 },
+  { asOf: "yesterday" },
+])("rejects invalid focused or historical reads before reaching the port %j", async (fields) => {
+  const f = setup();
+  expect(await f.tool.invoke({ id: "page", ...fields }, identity)).toMatchObject({
+    kind: "error",
+    code: "invalid_args",
+  });
+  expect(f.raw).not.toHaveBeenCalled();
+  expect(f.document.fetch).not.toHaveBeenCalled();
+});
+
+it("passes a question only as host context, scoped to this individual read", async () => {
+  const f = setup();
+  expect(f.tool.schema.safeParse({ id: "page", question: "p".repeat(640) }).success).toBe(true);
+  const batch = f.registry.find((tool) => tool.name === "fetch_many")!;
+  const args = { documents: [{ documentId: "wiki:page", question: "secret", claimId: "color" }] };
+  expect(batch.schema.parse(args)).toEqual({ documents: [{ documentId: "wiki:page" }] });
+  await Promise.all([
+    f.tool.invoke({ id: "page", question: "  delivery  " }, identity),
+    batch.invoke(args, identity),
+  ]);
+  expect(f.document.fetch).toHaveBeenCalledWith("wiki:page", {
+    includeNeighbors: false,
+    knowledgeFocus: { question: "delivery" },
+  });
+  expect(f.document.fetch).toHaveBeenCalledWith("wiki:page", { includeNeighbors: false });
+  expect(f.raw).not.toHaveBeenCalled();
 });

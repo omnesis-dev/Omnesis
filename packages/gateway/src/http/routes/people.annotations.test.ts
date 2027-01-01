@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { ensurePrivateDirSync } from "@omnesis/core";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE_ALL, type Scope } from "@omnesis/types";
+import { captureAnnotationCheck } from "../../brain/storage/annotation-check.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createServer } from "../../server.js";
 import { ConfigStore } from "../../config-store.js";
@@ -273,6 +274,7 @@ describe("GET /people/:id/annotations", () => {
         confidence: 0.7,
         claimBasis: "quoted",
         createdByRun: "run_1",
+        check: captureAnnotationCheck(db, ["doc_1"]),
         verificationState: "verified",
         lastVerifiedAt: 5000,
       },

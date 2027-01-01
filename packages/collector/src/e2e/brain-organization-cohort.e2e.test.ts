@@ -34,10 +34,53 @@ const wikiId = "wiki_fixture_studio_arrangement";
 let bench: BrainBench;
 let initialCohortId: string | undefined;
 let interruptedRun: string | undefined;
+let pausedSuccessor: string | undefined;
+const selectionTime = Promise.withResolvers<void>();
+let groupedRun: string | undefined;
+const grouped = z.object({
+  organization: z.object({ id: z.string(), readyToComplete: z.literal(false) }),
+  items: z
+    .array(
+      z.object({
+        id: z.string().startsWith("source:"),
+        inputFingerprint: z.string().min(1),
+        sourceRead: z.object({ status: z.literal("complete"), omitFingerprint: z.literal(true) }),
+      }),
+    )
+    .length(2),
+});
 function interruptBeforeOrganizationCompletion(
   maintain: NonNullable<PuppetBehaviors["dynamic"]>,
 ): NonNullable<PuppetBehaviors["dynamic"]> {
   return (ctx, steps) => {
+    // The second cohort uses one tool round for the two independent
+    // source decisions. It must still receive a separate joint decision.
+    const last = steps.at(-1);
+    if (initialCohortId && last?.name === "knowledge_next_frontier" && !groupedRun) {
+      const pair = grouped.safeParse(structuredData(last.result));
+      if (pair.success && pair.data.organization.id !== initialCohortId) {
+        groupedRun = ctx.runId;
+        return {
+          kind: "tool",
+          name: "knowledge_discovery_complete",
+          args: {
+            id: pair.data.items[0]!.id,
+            inputFingerprint: pair.data.items[0]!.inputFingerprint,
+            targets: [],
+            review: "unchanged",
+            phases: [],
+            additionalReviews: [{ id: pair.data.items[1]!.id, review: "unrelated" }],
+          },
+        };
+      }
+    }
+    if (
+      groupedRun &&
+      groupedRun === ctx.runId &&
+      last?.name === "knowledge_discovery_complete" &&
+      last.args?.additionalReviews
+    )
+      return { kind: "tool", name: "knowledge_next_frontier", args: {} };
     const next = maintain(ctx, steps);
     const frontier = steps.findLast((step) => step.name === "knowledge_next_frontier");
     const ready =
@@ -49,6 +92,10 @@ function interruptBeforeOrganizationCompletion(
       interruptedRun = ctx.runId;
       return { kind: "final", text: "Preserve the pending joint disposition for the next turn." };
     }
+    if (ready && !pausedSuccessor && ctx.runId !== interruptedRun && steps.length === 1) {
+      pausedSuccessor = ctx.runId;
+      return { kind: "final", text: "Leave the joint decision pending." };
+    }
     return next;
   };
 }
@@ -58,14 +105,22 @@ beforeAll(async () => {
     // changes are judged soon so they are processed within the test.
     decision: { policy: urgencyOnlyDecisionPolicy() },
     experimental: true,
+    // Park the read-only retry through restart. The partial-progress
+    // handoff itself must not require a clock advance.
+    clock: "virtual",
     syncSources: false,
     entailment: "accept-all",
     brain: {
       bootstrap: { enabled: false },
       derivationBarrier: "0s",
-      knowledge: { soonDelay: "1s", routineDelay: "6h" },
+      knowledge: { soonDelay: "0s", routineDelay: "6h" },
     },
     behaviors: {
+      // The initial scan can also succeed before the polling test sees
+      // both inputs. Let the read-only successor settle only after the
+      // selection clock has moved, so we cannot jump over its retry.
+      beforeReply: (id, turn) =>
+        id === pausedSuccessor && turn.kind === "final" ? selectionTime.promise : undefined,
       dynamic: interruptBeforeOrganizationCompletion(
         knowledgePuppet({
           plan(item, ctx, steps) {
@@ -165,26 +220,65 @@ beforeAll(async () => {
 afterAll(async () => {
   await bench?.destroy();
 }, 60_000);
-it("jointly organizes already-considered disjoint sources into grounded wiki context", async () => {
-  for (const document of documents) await bench.push(document);
-  await waitFor("sources settled before joint disposition", () => interruptedRun ?? null, 90_000);
-  const pending = bench.sql
-    .prepare(
-      "SELECT c.status FROM knowledge_organization_cohorts c JOIN knowledge_batches b ON b.id=c.batch_id WHERE b.run_id=?",
-    )
-    .get(interruptedRun!);
-  expect(pending).toEqual({ status: "pending" });
+// Selection can legitimately run before interpretation finishes and defer
+// the next scan for one virtual minute. Cross that boundary only after
+// both inputs have actually been interpreted and their source work settled.
+async function offerPair(pair: typeof documents) {
+  await bench.pushAll(pair);
+  const ids = await Promise.all(pair.map((doc) => bench.docId(doc.externalId)));
+  const considered = bench.sql.prepare<[string], { covered: number }>(`
+    SELECT COUNT(DISTINCT subject_id) AS covered FROM knowledge_discovery_coverage c
+    WHERE subject_id IN (SELECT value FROM json_each(?)) AND phase='interpretation' AND status='considered'
+    AND NOT EXISTS(SELECT 1 FROM knowledge_work w WHERE w.subject_id=c.subject_id
+      AND w.subject_kind='source' AND w.reason='change' AND w.status IN ('pending','batched'))
+  `);
   await waitFor(
-    "unfinished organization turn retained for retry",
-    () =>
-      bench.sql
-        .prepare(
-          "SELECT 1 FROM cognition_runs WHERE id=? AND status='pending' AND last_error IS NOT NULL",
-        )
-        .get(interruptedRun!) ?? null,
-    30_000,
+    "both source interpretations",
+    () => (considered.get(JSON.stringify(ids))?.covered === ids.length ? true : null),
+    60_000,
   );
+  return bench.clock.advance(2 * 60_000);
+}
+it("jointly organizes already-considered disjoint sources into grounded wiki context", async () => {
+  const now = await offerPair(documents).finally(() => selectionTime.resolve());
+  const waiting = bench.sql.prepare<
+    [string, number],
+    { batchId: string; runId: string; due: number }
+  >(
+    `SELECT c.batch_id AS batchId,b.run_id AS runId,r.next_attempt_at AS due
+     FROM knowledge_organization_cohorts c JOIN knowledge_batches b ON b.id=c.batch_id
+     JOIN cognition_runs r ON r.id=b.run_id
+     WHERE c.id=? AND c.status='pending' AND r.status='pending'
+       AND r.attempts=1 AND r.last_error IS NOT NULL AND r.next_attempt_at>?`,
+  );
+  const pending = await waitFor(
+    "joint review retained on the read-only successor",
+    () => (initialCohortId ? (waiting.get(initialCohortId, now) ?? null) : null),
+    90_000,
+  );
+  expect(pending.runId).toBe(pausedSuccessor);
+  expect(pending.runId).not.toBe(interruptedRun);
+  expect(bench.runPayload(interruptedRun!)).toMatchObject({
+    continuedByRunId: pending.runId,
+    handoffReason: "partial_progress",
+    batchId: pending.batchId,
+  });
+  expect(bench.runPayload(pending.runId)).toMatchObject({
+    continuedFromRunId: interruptedRun,
+    batchId: pending.batchId,
+  });
+  const initial = await bench.obs.executedTools(interruptedRun!);
+  expect(initial.filter((step) => step.tool === "knowledge_discovery_complete")).toHaveLength(2);
+  expect(
+    initial.some(
+      (step) => step.tool === "knowledge_organization_complete" || step.result?.kind === "error",
+    ),
+  ).toBe(false);
+  expect((await bench.obs.executedTools(pending.runId, 1)).map((step) => step.tool)).toEqual([
+    "knowledge_next_frontier",
+  ]);
   await bench.restartGateway();
+  await bench.clock.set(pending.due);
   await waitFor(
     "joint organization disposition",
     () =>
@@ -213,19 +307,19 @@ it("jointly organizes already-considered disjoint sources into grounded wiki con
       "SELECT run_id AS runId FROM knowledge_batches WHERE id=?",
     )
     .get(cohort.batchId)!;
-  expect(run.runId).toBe(interruptedRun);
+  expect(cohort.batchId).toBe(pending.batchId);
+  expect(run.runId).toBe(pending.runId);
   const resumed = bench.sql
     .prepare("SELECT attempts,status FROM cognition_runs WHERE id=?")
     .get(run.runId);
-  expect(resumed).toMatchObject({ status: "completed", attempts: expect.any(Number) });
-  expect((resumed as { attempts: number }).attempts).toBeGreaterThan(1);
+  expect(resumed).toMatchObject({ status: "completed", attempts: 2 });
   const tools = await bench.obs.executedTools(run.runId);
-  expect(tools.filter((step) => step.tool === "knowledge_discovery_complete")).toHaveLength(2);
-  expect(tools.some((step) => step.tool === "knowledge_organization_complete")).toBe(true);
+  expect(tools.filter((step) => step.tool === "knowledge_discovery_complete")).toHaveLength(0);
+  expect(tools.filter((step) => step.tool === "knowledge_organization_complete")).toHaveLength(1);
   expect(tools.some((step) => step.result?.kind === "error")).toBe(false);
 
   // A fresh pair gets its first joint review without the six-hour repeat gap.
-  for (const document of [
+  await offerPair([
     email({
       externalId: "joint-new-library",
       title: "Library notice",
@@ -236,8 +330,7 @@ it("jointly organizes already-considered disjoint sources into grounded wiki con
       title: "Pottery notice",
       content: "The pottery fair has a new display stand.",
     }),
-  ])
-    await bench.push(document);
+  ]);
   await waitFor(
     "next initial organization disposition",
     () =>
@@ -255,6 +348,25 @@ it("jointly organizes already-considered disjoint sources into grounded wiki con
     )
     .all();
   expect(cohorts).toHaveLength(2);
+  expect(groupedRun).toBeDefined();
+  const groupedSteps = await bench.obs.executedTools(groupedRun!);
+  const reviews = groupedSteps.filter((step) => step.tool === "knowledge_discovery_complete");
+  expect(reviews).toHaveLength(1);
+  expect(reviews[0]!.result).toMatchObject({
+    kind: "structured",
+    data: {
+      reviews: [
+        { settled: true, jointDecisionPending: true, targetsRequested: 0 },
+        { settled: true, jointDecisionPending: true, targetsRequested: 0 },
+      ],
+    },
+  });
+  expect(groupedSteps.some((step) => step.tool === "knowledge_organization_complete")).toBe(true);
+  expect(groupedSteps.some((step) => step.result?.kind === "error")).toBe(false);
+  for (const key of ["joint-new-library", "joint-new-pottery"]) {
+    const runs = await bench.obs.runsForSource(await bench.docId(key));
+    expect(runs.some((r) => r.id === groupedRun)).toBe(true);
+  }
   expect(cohorts[1]!.createdAt - cohorts[0]!.createdAt).toBeLessThan(6 * 60 * 60 * 1000);
   expect(JSON.parse(cohorts[1]!.outcome)).toMatchObject({ outcome: "no_page" });
   expect(

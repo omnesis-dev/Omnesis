@@ -13,13 +13,56 @@
 
 import { z } from "zod";
 
+import { fitKnowledgeContext } from "../tool-result-text.js";
 import { instantSafeEnd } from "../local-times.js";
 import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 import type { CitationReads } from "./citation-reads.js";
-import type { DocumentPort } from "./types.js";
+import type { DocumentPort, DocumentPortResult } from "./types.js";
+
+type DocumentResult = Extract<ToolResult, { kind: "document" }>;
+
+/** A focused owner read is exactly one slot of fetch_many. Choose a
+ * smaller authorized overlay before staging its proof. Keep the body and
+ * the original full/partial receipt intact. Local time affects the fit. */
+function fitFocusedRead(ctx: ToolContext, read: DocumentPortResult, item: DocumentResult) {
+  const limit = ctx.structuredReadDelivery?.maxCharacters;
+  if (
+    !ctx.knowledgeFocus ||
+    !item.document.knowledgeContext ||
+    typeof item.document.knowledgeContext !== "object" ||
+    !read.smallerKnowledgeViews ||
+    !read.readSnapshot ||
+    limit === undefined ||
+    !Number.isFinite(limit) ||
+    (item.document.content?.length ?? 0) > limit
+  )
+    return { read, item };
+  const fits = fitKnowledgeContext(item, limit, ctx.timeZone);
+  if (!fits || fits(item.document.knowledgeContext)) return { read, item };
+  for (const choice of read.smallerKnowledgeViews()) {
+    if (!fits(choice.context)) continue;
+    const document = { ...item.document, knowledgeContext: choice.context };
+    const reduced = { ...item, document };
+    // The complete set of qualified statements survives together or the
+    // reduced view is navigation only. Never grant a partial selection.
+    const snapshot = choice.keepFocusedProof
+      ? read.readSnapshot
+      : { ...read.readSnapshot, focusedAuthorities: undefined };
+    return {
+      item: reduced,
+      read: {
+        ...read,
+        document,
+        readSnapshot: snapshot,
+      },
+    };
+  }
+  // The ordinary transport will cut this read and discard its receipt.
+  return { read, item };
+}
 
 export const fetchDocumentArgsSchema = z.object({
   documentId: z
@@ -76,6 +119,34 @@ export function documentPagingNote(maxChars: number | undefined): string {
     : ` A body longer than ${maxChars} characters returns its first ${maxChars} with contentRange.truncated and contentRange.nextOffset; read the rest by fetching again with contentOffset set to nextOffset.`;
 }
 
+// A chunk is a position hint. Find a distinctive literal passage on the
+// current read, or keep the normal first page. Bound the amount of text a
+// tool call can scan, including repeated lines or giant single-line bodies.
+function locatePassage(text: string, limit: number, snippet?: string): number {
+  if (!snippet || text.length <= limit || limit < 256) return 0;
+  // A matching chunk can fill the read. Dropping its tail loses a late
+  // correction and can make different sections look identical.
+  const anchor = snippet.slice(0, Math.min(2048, limit)).trim();
+  if (anchor.length < 24) return 0;
+  const prefix = text.slice(0, 262144);
+  let literal = anchor;
+  let match = prefix.indexOf(literal);
+  if (match < 0) {
+    // Later whitespace can be normalized during indexing. Keep the
+    // original position hint only when its prefix is itself distinctive.
+    literal = anchor.slice(0, Math.min(1400, Math.floor(limit * 0.75))).trimEnd();
+    if (literal.length < 24 || literal === anchor) return 0;
+    match = prefix.indexOf(literal);
+  }
+  if (match < 0 || prefix.indexOf(literal, match + 1) >= 0) return 0;
+  const desired = Math.max(
+    0,
+    Math.min(text.length - limit, match - Math.floor((limit - anchor.length) / 2)),
+  );
+  const offset = instantSafeEnd(text, 0, desired);
+  return offset > 0 && /[\uDC00-\uDFFF]/.test(text[offset]!) ? offset - 1 : offset;
+}
+
 export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle {
   return {
     name: "fetch_document",
@@ -112,6 +183,8 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
       try {
         const r = await deps.port.fetch(args.documentId, {
           includeNeighbors: args.includeNeighbors ?? false,
+          ...(ctx.recallSnippets !== undefined ? { originalsOnly: true } : {}),
+          ...(ctx.knowledgeFocus ? { knowledgeFocus: ctx.knowledgeFocus } : {}),
         });
         if (!r) {
           return {
@@ -122,6 +195,7 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
         }
         let document = r.document;
         let full = true;
+        let offset = args.contentOffset ?? 0;
         let observed: string | undefined;
         if (
           document &&
@@ -129,11 +203,16 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
           "content" in document &&
           typeof document.content === "string"
         ) {
-          const offset = args.contentOffset ?? 0;
           const limit =
             args.maxContentChars ??
             deps.defaultMaxContentChars ??
             (args.contentOffset === undefined ? document.content.length : 65536);
+          if (args.contentOffset === undefined)
+            offset = locatePassage(
+              document.content,
+              limit,
+              ctx.recallSnippets?.get(args.documentId),
+            );
           // A page boundary inside an instant would leave its clock without
           // its offset; such a page ends before the instant instead.
           observed = document.content.slice(
@@ -155,27 +234,37 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
               },
             };
         }
-        deps.citationReads?.record(
-          ctx,
-          r,
-          full,
-          full ? undefined : { offset: args.contentOffset ?? 0, length: observed?.length ?? 0 },
-        );
         // Port's `document` is typed as `unknown` so adapters can return
         // any shape; the protocol's `docBodySchema` is permissive
         // (passthrough on extra fields, every field optional except `id`).
         // We cast at this boundary; the schema validates at the wire side.
-        return {
+        const { read, item } = fitFocusedRead(ctx, r, {
           kind: "document",
           ref: r.ref,
-          document: document as ToolResult & { kind: "document" } extends {
-            document: infer D;
-          }
-            ? D
-            : never,
+          document: document as DocumentResult["document"],
           neighbors: r.neighbors ? [...r.neighbors] : undefined,
           neighborsTruncated: r.neighborsTruncated,
-        };
+        });
+        const recorded = deps.citationReads?.record(
+          ctx,
+          read,
+          full,
+          full ? undefined : { offset, length: observed?.length ?? 0 },
+        );
+        if (read.readSnapshot?.focusedAuthorities && !recorded)
+          return {
+            kind: "error",
+            code: "focus_unavailable",
+            message: "Could not record this focused proof. Fetch the page and check its sources.",
+          };
+        if (ctx.recallSnippets !== undefined && !recorded)
+          return {
+            kind: "error",
+            code: "recall_unavailable",
+            message:
+              "Could not record an authorized recall read. Fetch this document with fetch_many.",
+          };
+        return item;
       } catch (err) {
         return {
           kind: "error",

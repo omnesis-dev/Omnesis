@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup, knowledgeTablePresent } from "./read-lookups.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
-import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { proofPolicyCurrentSql } from "./proof-policy.js";
 import type Database from "better-sqlite3";
 
 /**
@@ -20,14 +21,7 @@ const HIDDEN_RECORD_CONDITION = `
  * from the moment the loop is, before its own physical cascade.
  */
 function relatedLoopPrivacyEdges(db: Database.Database, ownerColumn: string): string {
-  if (
-    !db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_related_loops'",
-      )
-      .get()
-  )
-    return "";
+  if (!knowledgeTablePresent(db, "observation_related_loops")) return "";
   return `UNION SELECT brl.loop_id FROM observation_related_loops brl
     WHERE brl.observation_id=${ownerColumn}
       AND (EXISTS (SELECT 1 FROM knowledge_nodes known_loop WHERE known_loop.id=brl.loop_id)
@@ -40,10 +34,7 @@ function relatedLoopPrivacyEdges(db: Database.Database, ownerColumn: string): st
  * Owners without a knowledge mirror retain their existing serving rules.
  */
 export function knowledgeOwnerReadPredicate(db: Database.Database, idColumn: string): string {
-  if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
-  )
-    return "1";
+  if (!knowledgeTablePresent(db, "knowledge_nodes")) return "1";
   return `NOT EXISTS (
     WITH records(id) AS (
       SELECT ${idColumn}
@@ -70,24 +61,33 @@ export function isKnowledgeOwnerReadable(db: Database.Database, id: string): boo
 /**
  * The recursive steps from a node to the dependencies it currently reads
  * through, each with the version it observed. A claim selector narrows a node to
- * that claim's dependencies, and a wiki or root claim also reads its parent
+ * that claim's dependencies, and a selected claim also reads its enclosing
  * claim. `carried` names a leading column every step passes on unchanged.
  */
-function ancestorSteps(table: string, carried?: string): string {
+function ancestorSteps(table: string, carried?: string, followProof = false): string {
   const lead = carried ? `a.${carried},` : "";
+  // Keep even an unused alternative in the ordinary erasure and version
+  // walk. An unresolved correction only travels through selected support.
+  const chosen = followProof
+    ? `(a.chosen AND d.relation='supports' AND NOT EXISTS (
+    SELECT 1 FROM knowledge_claims branch WHERE branch.node_id=d.node_id AND branch.id=d.claim_id
+    AND branch.support_logic='any' AND json_array_length(branch.witness_refs_json)>0
+    AND d.ref NOT IN (SELECT value FROM json_each(branch.witness_refs_json))
+  )),`
+    : "";
   return `UNION
-      SELECT ${lead}d.target_kind,d.target_id,
+      SELECT ${lead}${chosen}d.target_kind,d.target_id,
         CASE WHEN instr(d.ref,'#claim:')>0 THEN 'claim' WHEN instr(d.ref,'#field:')>0 THEN 'field' ELSE NULL END,
         CASE WHEN instr(d.ref,'#claim:')>0 THEN substr(d.ref,instr(d.ref,'#claim:')+7) WHEN instr(d.ref,'#field:')>0 THEN substr(d.ref,instr(d.ref,'#field:')+7) ELSE NULL END,
         d.input_version_json,0
       FROM knowledge_dependencies d JOIN ${table} a ON a.kind='node' AND d.node_id=a.id
       WHERE d.relation!='context' AND (a.selector_kind IS NULL OR (a.selector_kind='claim' AND d.claim_id=a.selector_id))
       UNION
-      SELECT ${lead}'node',a.id,'claim',c.parent_id,NULL,1
+      SELECT ${lead}${followProof ? "a.chosen," : ""}'node',a.id,'claim',c.parent_id,NULL,1
       FROM ${table} a JOIN knowledge_claims c ON c.node_id=a.id AND c.id=a.selector_id
       JOIN knowledge_nodes context_node ON context_node.id=a.id
       WHERE a.kind='node' AND a.selector_kind='claim' AND c.parent_id IS NOT NULL
-        AND context_node.kind IN ('wiki','root')`;
+        AND context_node.kind IN ('wiki','root','loop','doc_annotation','person_annotation')`;
 }
 
 /** One node's current ancestors. Binds: node id, selector kind, selector id. */
@@ -111,7 +111,7 @@ const OWNER_UPDATE_PENDING = `EXISTS(SELECT 1 FROM knowledge_owner_changes o WHE
  * mirrored.
  */
 const CHANGED_ANCESTOR_CONDITION = `(a.kind='source' AND (doc.id IS NULL OR tombstone.document_id IS NOT NULL OR ${knowledgeSourceRevisionSql("doc")} IS NOT json_extract(a.observed_version,'$')))
-          OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR c.verifier IS NOT '${CONTEXTUAL_VERIFIER}')) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
+          OR (a.kind='node' AND a.selector_kind='claim' AND (c.id IS NULL OR c.verification='stale' OR (a.context_parent=1 AND (c.verification!='verified' OR c.epistemic_status!='asserted' OR NOT ${proofPolicyCurrentSql("mixed")})) OR (a.observed_version IS NOT NULL AND c.meaning_revision IS NOT json_extract(a.observed_version,'$'))))
           OR (a.kind='node' AND a.selector_kind IS NOT 'claim' AND a.observed_version IS NOT NULL AND n.meaning_revision IS NOT json_extract(a.observed_version,'$'))
           OR (a.kind='node' AND n.id IS NULL)
           OR (a.kind='node' AND ${OWNER_UPDATE_PENDING})`;
@@ -142,12 +142,12 @@ export function knowledgeNodeFence(
   id: string,
   selector?: { kind: "claim" | "field"; id: string },
 ): { hidden: boolean; stale: boolean } {
-  const result = db
-    .prepare<
-      [string, string, string | null, string | null, string],
-      { hidden: number; stale: number }
-    >(
-      `
+  const result = knowledgeLookup<
+    [string, string, string | null, string | null, string],
+    { hidden: number; stale: number }
+  >(
+    db,
+    `
     WITH RECURSIVE candidate(id) AS (SELECT ?),
     ${CURRENT_ANCESTORS_CTE} SELECT
       (SELECT ${hiddenNodeSql(db, "candidate.id")} FROM candidate) AS hidden,
@@ -155,8 +155,7 @@ export function knowledgeNodeFence(
         WHERE ${STALE_ANCESTOR_CONDITION})
  AS stale
   `,
-    )
-    .get(id, id, selector?.kind ?? null, selector?.id ?? null, id)!;
+  ).get(id, id, selector?.kind ?? null, selector?.id ?? null, id)!;
   return { hidden: !!result.hidden, stale: !!result.stale };
 }
 
@@ -166,6 +165,10 @@ export interface KnowledgeFenceTarget {
   selector?: { kind: "claim" | "field"; id: string };
 }
 
+// Page hints can be omitted. A full read or review must always run the
+// complete walk, including on a wiki with many generations of ancestors.
+const PAGE_HINT_ANCESTORS = 4096;
+
 /**
  * {@link knowledgeNodeFence} for each target, in order, read in one statement.
  * Each distinct ancestor is judged once however many targets reach it, so the
@@ -174,17 +177,36 @@ export interface KnowledgeFenceTarget {
 export function knowledgeNodeFences(
   db: Database.Database,
   targets: readonly KnowledgeFenceTarget[],
+  mode?: "page-hint" | { allowHint: (id: string, claim: string | null) => boolean },
 ): Array<{ hidden: boolean; stale: boolean }> {
   if (targets.length === 0) return [];
-  return db
-    .prepare<[string], { hidden: number; stale: number }>(
-      `
+  // A truncated walk proves nothing about any member of its batch. Mark
+  // the entire batch hidden if SQLite admits the extra sentinel row.
+  const bounded = mode !== undefined;
+  const guard = typeof mode === "object" ? mode.allowHint : undefined;
+  const cap = bounded ? `LIMIT ${PAGE_HINT_ANCESTORS + 1}` : "";
+  const overflow = bounded
+    ? `EXISTS(SELECT 1 FROM reached LIMIT 1 OFFSET ${PAGE_HINT_ANCESTORS}) OR`
+    : "";
+  // Group only selected support paths. The entire graph above the limit
+  // stays hidden, so a truncated path can never authorize a highlight.
+  const routed = guard
+    ? `, support_paths AS MATERIALIZED (
+        SELECT target,json_group_array(json_array(id,selector_id)) paths
+        FROM reached WHERE chosen AND kind='node' AND selector_kind IS NOT 'field'
+        GROUP BY target
+      )`
+    : "";
+  return knowledgeLookup<[string], { hidden: number; stale: number; paths?: string | null }>(
+    db,
+    `
     WITH RECURSIVE
     wanted(target,node_id,selector_kind,selector_id) AS MATERIALIZED (
       SELECT key,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]') FROM json_each(?)
     ),
-    reached(target,kind,id,selector_kind,selector_id,observed_version,context_parent) AS MATERIALIZED (
-      SELECT target,'node',node_id,selector_kind,selector_id,NULL,0 FROM wanted ${ancestorSteps("reached", "target")}
+    reached(target,${guard ? "chosen," : ""}kind,id,selector_kind,selector_id,observed_version,context_parent) AS MATERIALIZED (
+      SELECT target,${guard ? "1," : ""}'node',node_id,selector_kind,selector_id,NULL,0 FROM wanted ${ancestorSteps("reached", "target", !!guard)}
+      ${cap}
     ),
     judged AS MATERIALIZED (
       SELECT a.*,
@@ -200,16 +222,25 @@ export function knowledgeNodeFences(
       JOIN wanted w ON w.target=r.target
       WHERE j.changed OR (j.stored_stale AND r.id!=w.node_id)
     )
-    SELECT ${hiddenNodeSql(db, "w.node_id")} AS hidden,
-      w.target IN (SELECT target FROM stale) AS stale
-    FROM wanted w ORDER BY w.target`,
-    )
+    ${routed}
+    SELECT ${overflow} ${hiddenNodeSql(db, "w.node_id")} AS hidden,
+      w.target IN (SELECT target FROM stale) AS stale ${guard ? ",support_paths.paths" : ""}
+    FROM wanted w ${guard ? "LEFT JOIN support_paths ON support_paths.target=w.target" : ""}
+    ORDER BY w.target`,
+  )
     .all(
       JSON.stringify(
         targets.map(({ id, selector }) => [id, selector?.kind ?? null, selector?.id ?? null]),
       ),
     )
-    .map((row) => ({ hidden: !!row.hidden, stale: !!row.stale }));
+    .map(({ hidden, stale, paths }) => {
+      if (!guard || hidden || stale || !paths) return { hidden: !!hidden, stale: !!stale };
+      const checks = JSON.parse(paths) as [string, string | null][];
+      return {
+        hidden: false,
+        stale: checks.length > 64 || checks.some(([id, claim]) => !guard(id, claim)),
+      };
+    });
 }
 
 export type KnowledgeStaleAncestorCause =
@@ -261,9 +292,8 @@ export function knowledgeNodeStaleAncestors(
  * the node's ancestors for staleness, which readability never depends on.
  */
 export function isKnowledgeNodeReadable(db: Database.Database, id: string): boolean {
-  return !db
-    .prepare<[string], { hidden: number }>(
-      `SELECT ${hiddenNodeSql(db, "candidate.id")} AS hidden FROM (SELECT ? AS id) candidate`,
-    )
-    .get(id)!.hidden;
+  return !knowledgeLookup<[string], { hidden: number }>(
+    db,
+    `SELECT ${hiddenNodeSql(db, "candidate.id")} AS hidden FROM (SELECT ? AS id) candidate`,
+  ).get(id)!.hidden;
 }

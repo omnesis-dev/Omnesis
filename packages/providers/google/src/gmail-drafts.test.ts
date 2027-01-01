@@ -79,6 +79,9 @@ describe("Gmail drafts", () => {
     expect(draft.content).toContain("Are you free on Friday?");
     expect(draft.content).toContain("**To:** Bob <bob@example.com>");
     expect(draft.metadata.documentType).toBe("email");
+    const paths = gmailDocumentEventProfile.messageReply!;
+    expect(draft.metadata).toHaveProperty(paths.draftPath!, true);
+    expect(draft.metadata).toHaveProperty(paths.inReplyToPath, "<prev@mail.example.com>");
     expect(draft.metadata.tags).toEqual(["DRAFT"]);
     expect(draft.metadata.extra).toEqual({
       isDraft: true,

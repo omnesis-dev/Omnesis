@@ -40,6 +40,34 @@ describe("interactive loop-read port", () => {
     cleanup(path);
   });
 
+  test("terminal hits cannot displace an active match, and only the latest ledger entries are read", async () => {
+    for (let i = 0; i <= 25; i++) {
+      const id = `olp_${i}`;
+      createOpenLoop(
+        db,
+        { id, createdByRun: "r", title: "Inspect telescope", confidence: 0.7, importance: 0.8 },
+        NOW + i,
+      );
+      if (i) updateOpenLoop(db, id, { state: i % 2 ? "done" : "dismissed" }, NOW + i);
+      appendOpenLoopLedger(db, "olp_0", { runId: "r", note: String(i) }, NOW);
+    }
+    const port = createGatewayLoopReadPort(db);
+    for (const limit of [10, 25])
+      expect((await port.search({ query: "telescope", limit })).loops.map((l) => l.loopId)).toEqual(
+        ["olp_0"],
+      );
+    expect((await port.fetch("olp_0"))?.ledger?.map((e) => e.note)).toEqual([
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+    ]);
+  });
+
   test("search returns active loop summaries and omits terminal loops", async () => {
     createOpenLoop(
       db,

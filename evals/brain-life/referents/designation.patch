@@ -1,0 +1,143 @@
+diff --git a/packages/gateway/src/brain/knowledge/orientation-briefs.ts b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+index 1d28bb49c..e8bbe006c 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-briefs.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-briefs.ts
+@@ -7,6 +7,7 @@ import {
+   common,
+   comparesOptions,
+   earlierContext,
++  namedConnection,
+   namesBooking,
+   proposeOriginals,
+   words,
+@@ -238,6 +239,8 @@ export function renderOrientationBriefs(
+       }
+     }
+   }
++  const namedPair = namedConnection(rows, query, w.query.slice(0, 1024), w.labels);
++  if (namedPair) namedPair.recent.matched += 132;
+   const covered = [new Set<string>(), new Set<string>()];
+   // Use extra space on crowded days for evidence that explains the
+   // question. With no strong cue, retain a broader cross-section.
+@@ -450,12 +453,20 @@ export function renderOrientationBriefs(
+     !row.entry.refs.some((ref) => ref.startsWith("source:") && blocked.has(ref.slice(7)));
+   // Earlier context cannot displace a highlight or expand the budget.
+   if (chosen.length && chosen.length < 2 * SLOTS) {
+-    background = earlierContext(
+-      blocked.size ? rows.filter((row) => row.entry.kind !== "fact" || independent(row)) : rows,
+-      chosen.filter(independent),
+-      query,
+-      w.query.slice(0, 1024),
+-    );
++    background =
++      namedPair &&
++      chosen.includes(namedPair.recent) &&
++      independent(namedPair.recent) &&
++      independent(namedPair.prior)
++        ? namedPair
++        : earlierContext(
++            blocked.size
++              ? rows.filter((row) => row.entry.kind !== "fact" || independent(row))
++              : rows,
++            chosen.filter(independent),
++            query,
++            w.query.slice(0, 1024),
++          );
+     if (background?.prior && render().length > BRIEF_CHARACTERS - 24)
+       background = { recent: background.recent };
+   }
+diff --git a/packages/gateway/src/brain/knowledge/orientation-openings.ts b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+index 1d2346653..77cecd553 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-openings.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-openings.ts
+@@ -305,12 +305,69 @@ function requestedDetail(rows: Row[], chosen: Row[], query: Set<string>, questio
+ /** Require specific independent support for bringing up the past.
+  * A page already connects its own observations. For appointments,
+  * require extra links such as a shared name or a distinctive phrase. */
++/** Candidate extracted at wiki publication time. Revalidate both spans
++ * and use them only to propose a pair of existing verified claims. */
++export function namedConnection<T extends Row>(
++  rows: T[],
++  query: Set<string>,
++  question: string,
++  labels?: { ref: string; subject: string; handle: string; notice?: string }[],
++) {
++  if (!labels?.length || labels.length > 32) return;
++  const normal = (x: string) => x.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ");
++  const candidates = labels.flatMap(({ ref, subject, handle, notice }) => {
++    const prior = rows.find((r) => r.entry.kind === "fact" && r.entry.subject === ref && source(r));
++    if (
++      !prior ||
++      (!notice && !prior.entry.text.includes(subject)) ||
++      !prior.entry.text.includes(handle)
++    )
++      return [];
++    const phrase = normal(handle),
++      terms = words(subject);
++    if (notice && !common(query, prior.surface)) return [];
++    const matches = common(query, terms);
++    const asian = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}]/u.test(phrase);
++    const identifying = /\p{L}/u.test(phrase) && /\p{Nd}/u.test(phrase);
++    if (
++      !(matches >= 2 || (matches === 1 && [...terms].some((t) => t.length >= 6 && query.has(t)))) ||
++      (!notice && !identifying && !asian && (phrase.length < 6 || words(phrase).size < 2))
++    )
++      return [];
++    const found = rows.filter((r) => {
++      if (r === prior) return false;
++      const text = normal(r.entry.text);
++      const offset = text.indexOf(phrase);
++      return (
++        offset >= 0 &&
++        (asian ||
++          !/[\p{L}\p{N}\p{M}]/u.test(text.charAt(offset - 1) + text.charAt(offset + phrase.length)))
++      );
++    });
++    const recent = found[0];
++    if (
++      (notice && recent?.entry.text !== notice) ||
++      found.length !== 1 ||
++      !recent ||
++      recent.entry.kind !== "update" ||
++      !source(recent) ||
++      source(recent) === source(prior)
++    )
++      return [];
++    const asked = sessionPeriods(question),
++      stated = sessionPeriods(recent.entry.text);
++    if (asked && stated && !(asked & stated)) return [];
++    return [{ recent, prior, named: true }];
++  });
++  return candidates.length === 1 ? candidates[0] : undefined;
++}
++
+ export function earlierContext(
+   rows: Row[],
+   chosen: Row[],
+   query: Set<string>,
+   question: string,
+-): { recent: Row; prior?: Row } | undefined {
++): { recent: Row; prior?: Row; named?: boolean } | undefined {
+   if (query.size < 3 || !rows.some((r) => r.entry.kind === "fact")) return;
+   const addsDetail = requestedDetail(rows, chosen, query, question);
+   const requested = qualifiers(question);
+@@ -544,6 +601,7 @@ export function proposeOriginals(
+       (r.entry.kind === "scheduled" || r.entry.kind === "update" || r.entry.kind === "fact") &&
+       source(r) &&
+       (r === pair?.prior ||
++        (r === pair?.recent && pair?.named) ||
+         [...r.surface].some(
+           (term) =>
+             query.has(term) &&
+diff --git a/packages/gateway/src/brain/knowledge/orientation-types.ts b/packages/gateway/src/brain/knowledge/orientation-types.ts
+index e0facbdbd..3f1b49ef4 100644
+--- a/packages/gateway/src/brain/knowledge/orientation-types.ts
++++ b/packages/gateway/src/brain/knowledge/orientation-types.ts
+@@ -13,6 +13,7 @@ export interface OrientationScheduleEntry {
+
+ /** Only the interactive owner's read worker accepts this request. */
+ export interface OwnerOrientationRequest {
++  labels?: { ref: string; subject: string; handle: string; notice?: string }[];
+   now: number;
+   timeZone: string;
+   query: string;

@@ -29,6 +29,7 @@ it("refuses silent root navigation loss, permits retained navigation, then delib
   let remove = false;
   let recover = false;
   let sawRecoveryHint = false;
+  let sawRecentPage = false;
   const text = (linked: boolean) =>
     `<claim id="overview" refs="">Observatory reference material.${linked ? ` [Handbook](wiki:${wikiId})` : ""}</claim>`;
   const ordinary = knowledgePuppet({ plan: preserveCurrentOwner });
@@ -48,6 +49,16 @@ it("refuses silent root navigation loss, permits retained navigation, then delib
                 inputFingerprint: z.string(),
                 pendingClaimIds: z.array(z.string()).optional(),
                 node: z.object({ title: z.string(), revision: z.number() }).nullable().optional(),
+                orientation: z
+                  .array(
+                    z.object({
+                      id: z.string(),
+                      recentChange: z.boolean().optional(),
+                      plainText: z.string(),
+                      meaningRevision: z.number(),
+                    }),
+                  )
+                  .optional(),
                 recoverableNavigation: z
                   .object({
                     candidates: z.array(
@@ -65,6 +76,16 @@ it("refuses silent root navigation loss, permits retained navigation, then delib
           : undefined;
         if (!item?.node) return ordinary(ctx, steps);
         const node = item.node;
+        if (
+          item.orientation?.some(
+            (row) =>
+              row.id === wikiId &&
+              row.recentChange &&
+              row.meaningRevision === 1 &&
+              row.plainText.includes("Observatory reference material."),
+          )
+        )
+          sawRecentPage = true;
         if (recover) {
           const hint = item.recoverableNavigation?.candidates.find(
             (candidate) => candidate.id === wikiId,
@@ -206,6 +227,7 @@ it("refuses silent root navigation loss, permits retained navigation, then delib
   const retainWorkId = enqueue("root-navigation-retain");
   await expect.poll(() => settled(retainWorkId), { timeout: 45_000 }).toBe("completed");
   expect(root()!.markdown).toContain(`wiki:${wikiId}`);
+  expect(sawRecentPage).toBe(true);
   remove = true;
   const removeWorkId = enqueue("root-navigation-remove");
   await expect.poll(() => settled(removeWorkId), { timeout: 45_000 }).toBe("completed");

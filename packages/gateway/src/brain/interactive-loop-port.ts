@@ -44,11 +44,6 @@ const MAX_LEDGER = 8;
 /** The active loop states `list_loops` enumerates (live obligations only). */
 const ACTIVE_STATES = ["open", "snoozed"] as const;
 
-/** True for loops the interactive agent may see — live, not terminal history. */
-function isActive(loop: OpenLoopRow): boolean {
-  return loop.state === "open" || loop.state === "snoozed";
-}
-
 /** Best-effort display string for the agent-owned opaque deadline structure. */
 function deadlineString(deadline: unknown): string | undefined {
   if (deadline == null) return undefined;
@@ -95,7 +90,10 @@ function loopToDetail(
     state: l.state,
     ...(l.importance !== undefined ? { importance: l.importance } : {}),
   }));
-  const knowledgeContext = readKnowledgeNodeDocumentContext(db, loop.id, options) ?? {
+  const knowledgeContext = readKnowledgeNodeDocumentContext(db, loop.id, {
+    ...options,
+    now: options.now ?? now,
+  }) ?? {
     answerPolicy: knowledgeAnswerPolicy([], options),
     verifiedSupport: [],
     guidance: knowledgeAnswerGuidance([], options),
@@ -106,8 +104,8 @@ function loopToDetail(
     actors: resolveNames(db, loop.actors),
     involved: resolveNames(db, loop.involved),
     docIds: [...loop.docs],
-    ledger: listOpenLoopLedger(db, loop.id)
-      .slice(-MAX_LEDGER)
+    ledger: listOpenLoopLedger(db, loop.id, { order: "desc", limit: MAX_LEDGER })
+      .reverse()
       .map((e) => ({ at: e.at, note: e.note })),
     ...(relatedLoops.length > 0 ? { relatedLoops } : {}),
   };
@@ -123,16 +121,16 @@ export function createGatewayLoopReadPort(
     async search(input: LoopSearchPortInput): Promise<LoopSearchPortResult> {
       const t0 = Date.now();
       const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
-      const loops = searchOpenLoopsLexical(db, input.query, { limit })
-        .filter(isActive)
-        .map(loopToSummary);
+      const loops = searchOpenLoopsLexical(db, input.query, { limit, activeOnly: true }).map(
+        loopToSummary,
+      );
       return { query: input.query, durationMs: Date.now() - t0, loops };
     },
     async fetch(loopId: string): Promise<LoopDetail | null> {
       return db.transaction(() => {
         const loop = getOpenLoop(db, loopId);
         if (!loop) return null;
-        return loopToDetail(db, loop, Date.now(), options);
+        return loopToDetail(db, loop, clock(), options);
       })();
     },
     async list(limit, signal, read): Promise<LoopListPortResult> {

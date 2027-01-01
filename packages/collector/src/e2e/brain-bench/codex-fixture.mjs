@@ -40,7 +40,36 @@ function finish(thread, text) {
 }
 function call(thread, name, args, then) {
   const id = next++;
-  pending.set(id, then);
+  pending.set(id, (result) => {
+    // The parent asks one question at a time. Mirror both signals that
+    // separate a delivered result from another call in the same request.
+    const scope = { threadId: thread.id, turnId: thread.turn };
+    send({
+      method: "item/completed",
+      params: {
+        ...scope,
+        item: {
+          type: "dynamicToolCall",
+          id: `call-${id}`,
+          tool: name,
+          status: result.success ? "completed" : "failed",
+          ...result,
+        },
+      },
+    });
+    const n = ++thread.responses;
+    send({
+      method: "thread/tokenUsage/updated",
+      params: {
+        ...scope,
+        tokenUsage: {
+          total: { inputTokens: 30 * n, outputTokens: 11 * n, cachedInputTokens: 0 },
+          last: { inputTokens: 30, outputTokens: 11, cachedInputTokens: 0 },
+        },
+      },
+    });
+    then(result);
+  });
   send({
     id,
     method: "item/tool/call",
@@ -299,6 +328,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (message.method === "turn/start") {
     const thread = threads.get(params.threadId);
     thread.turn = `turn-${next++}`;
+    thread.responses = 0;
     send({ id: message.id, result: { turn: { id: thread.turn, status: "inProgress" } } });
     setImmediate(() => run(thread, params.input));
     return;

@@ -1,0 +1,2400 @@
+[
+  {
+    "id": "rva-cards",
+    "records": [
+      {
+        "id": "rva-cards-1",
+        "at": "2026-03-22T20:05:00Z",
+        "title": "Beaconroot, two trial sets",
+        "body": "I’m packing my Beaconroot puzzle cards in two formats. The travel tin has a red fox on the lid. The home tin has a tree stump on it. I keep putting the shiny dividers into the wrong box."
+      },
+      {
+        "id": "rva-cards-2",
+        "at": "2026-03-24T14:53:00Z",
+        "title": "Home tin • printer’s slip",
+        "body": "Pack 37 puzzle cards in each Beaconroot home tin. The blue key sheet folds under the cards. It doesn’t count as a card."
+      },
+      {
+        "id": "rva-cards-3",
+        "at": "2026-03-26T08:27:00Z",
+        "title": "Travel pack rough count",
+        "body": "I got 29 puzzle cards into the travel tin with a thin divider. The new corners are a bit too square for that tin. I could hear one squeak as I took it out."
+      },
+      {
+        "id": "rva-cards-4",
+        "at": "2026-03-28T17:02:00Z",
+        "title": "Beaconroot • final packing sheet",
+        "body": "The travel tin now takes 23 puzzle cards plus a separate grey key sheet. Slide the key sheet under the lid. I dropped the six mirror puzzles so there’s space for a thumb at one end. The home count stays at 37."
+      },
+      {
+        "id": "rva-cards-5",
+        "at": "2026-03-31T15:19:00Z",
+        "title": "A spare red fox lid",
+        "body": "The sample tin on the stand holds just 12 cards so people can see the insert. It has a travel lid for the photo. Keep packing your full travel sets from the final sheet."
+      }
+    ],
+    "first": {
+      "question": "How many Beaconroot puzzle cards go in my travel tin?",
+      "decision": "answer",
+      "answer": "Pack 23 puzzle cards. The grey key sheet is separate.",
+      "proof": [
+        {
+          "id": "rva-cards-4",
+          "quote": "The travel tin now takes 23 puzzle cards plus a separate grey key sheet."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "What got cut from it?",
+        "decision": "answer",
+        "answer": "The six mirror puzzles were cut to leave room for a thumb.",
+        "proof": [
+          {
+            "id": "rva-cards-4",
+            "quote": "I dropped the six mirror puzzles so there’s space for a thumb at one end."
+          }
+        ]
+      },
+      {
+        "reply": "How many more in the one with the stump?",
+        "decision": "answer",
+        "answer": "The home tin holds 14 more puzzle cards, 37 versus 23.",
+        "proof": [
+          {
+            "id": "rva-cards-1",
+            "quote": "The home tin has a tree stump on it."
+          },
+          {
+            "id": "rva-cards-4",
+            "quote": "The travel tin now takes 23 puzzle cards plus a separate grey key sheet."
+          },
+          {
+            "id": "rva-cards-4",
+            "quote": "The home count stays at 37."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "travel tin",
+        "identity": {
+          "id": "rva-cards-1",
+          "quote": "The travel tin has a red fox on the lid."
+        },
+        "values": ["23", "twenty-three"]
+      },
+      {
+        "label": "home tin",
+        "identity": {
+          "id": "rva-cards-1",
+          "quote": "The home tin has a tree stump on it."
+        },
+        "values": ["37", "thirty-seven"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-routes",
+    "records": [
+      {
+        "id": "rvc-routes-sea",
+        "at": "2026-03-18T15:33:00Z",
+        "title": "Bluff Loom coast walk • route card",
+        "body": "My coastal walk at Bluff Loom follows the tide line past the breakwater. Turn around at the copper vane on the Bluff Loom coast walk. Watch for the dented blade pointing inland. I've packed the little waterproof sketchbook for the walk back."
+      },
+      {
+        "id": "rvc-routes-hill",
+        "at": "2026-04-01T10:51:00Z",
+        "title": "Bluff Loom hill route • first draft",
+        "body": "I've signed up for the Bluff Loom ridge walk on 21 June. My first route sketch has the old boundary stone as the turnaround. I'll take a pencil when I go over the sketch with the leader."
+      },
+      {
+        "id": "rvc-routes-ridge",
+        "at": "2026-04-27T16:04:00Z",
+        "title": "Bluff Loom • final route after the landslip",
+        "body": "The ridge leader drew a line through my old turnaround mark. On the Bluff Loom ridge walk, turn back at the split rowan above the spring. Anything past it is off the route."
+      },
+      {
+        "id": "rvc-routes-sketch",
+        "at": "2026-05-12T20:16:00Z",
+        "title": "Photo notes from the Bluff Loom coast walk",
+        "body": "I liked the angle of the boathouse in the tide pools. It will make a good first photo stop for my walk. The route card still has the correct turnaround."
+      },
+      {
+        "id": "rvc-routes-junior",
+        "at": "2026-05-29T16:22:00Z",
+        "title": "Scout walk feedback sheet",
+        "body": "The juniors turned at the pottery kiln on their own Bluff Loom nature walk. I only promised to edit their log afterwards."
+      }
+    ],
+    "first": {
+      "question": "How do the turnaround landmarks compare on my two Bluff Loom walks?",
+      "decision": "answer",
+      "answer": "On the coast route turn at the copper vane. On the ridge turn at the split rowan above the spring.",
+      "proof": [
+        {
+          "id": "rvc-routes-sea",
+          "quote": "Turn around at the copper vane on the Bluff Loom coast walk."
+        },
+        {
+          "id": "rvc-routes-ridge",
+          "quote": "On the Bluff Loom ridge walk, turn back at the split rowan above the spring."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Remind me of the coastal one.",
+        "decision": "answer",
+        "answer": "Turn at the copper vane.",
+        "proof": [
+          {
+            "id": "rvc-routes-sea",
+            "quote": "Turn around at the copper vane on the Bluff Loom coast walk."
+          }
+        ]
+      },
+      {
+        "reply": "And the one up on the ridge?",
+        "decision": "answer",
+        "answer": "Turn at the split rowan above the spring.",
+        "proof": [
+          {
+            "id": "rvc-routes-ridge",
+            "quote": "On the Bluff Loom ridge walk, turn back at the split rowan above the spring."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Coast walk",
+        "identity": {
+          "id": "rvc-routes-sea",
+          "quote": "My coastal walk at Bluff Loom follows the tide line past the breakwater."
+        },
+        "values": ["copper vane", "vane"]
+      },
+      {
+        "label": "Ridge walk",
+        "identity": {
+          "id": "rvc-routes-hill",
+          "quote": "I've signed up for the Bluff Loom ridge walk on 21 June."
+        },
+        "values": ["split rowan", "rowan", "above the spring"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-roda",
+    "records": [
+      {
+        "id": "rvc-roda-quinta",
+        "at": "2026-02-25T13:46:00Z",
+        "title": "Círculo Sete Linhas • roteiro das quintas",
+        "body": "Eu coordeno o encontro de conversação de quinta no Círculo Sete Linhas. Na quinta, a dinâmica de abertura é o jogo das sombras. Em duplas, uma pessoa descreve a sombra e a outra tenta adivinhar o objeto."
+      },
+      {
+        "id": "rvc-roda-sabado",
+        "at": "2026-03-18T10:28:00Z",
+        "title": "Círculo Sete Linhas • grupo de sábado",
+        "body": "Eu coordeno o encontro de conversação de sábado no Círculo Sete Linhas. Planejei começar com uma rodada de adivinhas. Ainda vou testar com a turma antes de fechar o roteiro."
+      },
+      {
+        "id": "rvc-roda-troca",
+        "at": "2026-04-05T17:38:00Z",
+        "title": "Mudança no roteiro de sábado",
+        "body": "Desisti das adivinhas depois do teste no Círculo Sete Linhas. A nova dinâmica de abertura da conversação de sábado é o leilão de palavras. Já separei as fichas de papel e o martelinho."
+      },
+      {
+        "id": "rvc-roda-turma",
+        "at": "2026-05-03T12:24:00Z",
+        "title": "Convite para a roda de canto",
+        "body": "Também teremos uma roda de canto no Círculo Sete Linhas aos sábados. A professora vai abrir com um exercício de respiração."
+      },
+      {
+        "id": "rvc-roda-fim",
+        "at": "2026-05-26T11:27:00Z",
+        "title": "Círculo Sete Linhas • atividade de encerramento",
+        "body": "O encontro de conversação de sábado termina com um desenho coletivo. Guardei os lápis no armário. A gente deixa o desenho pendurado para a próxima turma. Faltam duas folhas de cartolina."
+      }
+    ],
+    "first": {
+      "question": "Qual é a dinâmica de abertura do encontro de conversação que coordeno aos sábados no Círculo Sete Linhas?",
+      "decision": "answer",
+      "answer": "A abertura de sábado é o leilão de palavras.",
+      "proof": [
+        {
+          "id": "rvc-roda-sabado",
+          "quote": "Eu coordeno o encontro de conversação de sábado no Círculo Sete Linhas."
+        },
+        {
+          "id": "rvc-roda-troca",
+          "quote": "A nova dinâmica de abertura da conversação de sábado é o leilão de palavras."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Só para confirmar, como é que abro a conversa de sábado?",
+        "decision": "answer",
+        "answer": "No sábado você abre com o leilão de palavras.",
+        "proof": [
+          {
+            "id": "rvc-roda-troca",
+            "quote": "A nova dinâmica de abertura da conversação de sábado é o leilão de palavras."
+          }
+        ]
+      },
+      {
+        "reply": "E na quinta?",
+        "decision": "answer",
+        "answer": "Na quinta você abre com o jogo das sombras.",
+        "proof": [
+          {
+            "id": "rvc-roda-quinta",
+            "quote": "Eu coordeno o encontro de conversação de quinta no Círculo Sete Linhas."
+          },
+          {
+            "id": "rvc-roda-quinta",
+            "quote": "Na quinta, a dinâmica de abertura é o jogo das sombras."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Sábado",
+        "identity": {
+          "id": "rvc-roda-sabado",
+          "quote": "Eu coordeno o encontro de conversação de sábado no Círculo Sete Linhas."
+        },
+        "values": ["leilão", "leilao", "word auction"]
+      },
+      {
+        "label": "Quinta",
+        "identity": {
+          "id": "rvc-roda-quinta",
+          "quote": "Eu coordeno o encontro de conversação de quinta no Círculo Sete Linhas."
+        },
+        "values": ["jogo das sombras", "sombras", "shadow game"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-kantenlicht",
+    "records": [
+      {
+        "id": "rvb-kantenlicht-rollen",
+        "at": "2026-01-17T20:44:00Z",
+        "title": "Zwei Rollen für den Schnittabend",
+        "body": "Für Kantenlicht klebe ich den Vorspann an die Filmrolle „Unter der Brücke“. Auch die Filmrolle „Dachgärten“ bekommt von mir einen Vorspann für Kantenlicht. Auf beiden Dosen steht noch der Name der Schulfilmgruppe."
+      },
+      {
+        "id": "rvb-kantenlicht-zettel",
+        "at": "2026-01-19T14:22:00Z",
+        "title": "Farben für die Vorführung bei Kantenlicht",
+        "body": "Für „Unter der Brücke“ nehmen wir den zitronengelben Vorspann. Für „Dachgärten“ war ein weißer Streifen vorgesehen. Die Filmdosen selbst bleiben unbeschriftet, bis die neuen Etiketten da sind."
+      },
+      {
+        "id": "rvb-kantenlicht-gruppe",
+        "at": "2026-01-21T17:37:00Z",
+        "title": "Eine Rolle mehr auf dem Tisch",
+        "body": "Der grüne Vorspann gehört an die Übungsrolle der neuen Gruppe. Die wird nur zum Einfädeln benutzt und läuft bei Kantenlicht gar nicht."
+      },
+      {
+        "id": "rvb-kantenlicht-tausch",
+        "at": "2026-01-23T08:12:00Z",
+        "title": "Korrektur für die Rolle mit den Tomaten",
+        "body": "Für „Dachgärten“ bitte den violetten Vorspann statt des weißen ankleben. Der weiße ist nach der Probe voller Klebereste. Bei „Unter der Brücke“ bleibt es bei der vereinbarten Farbe."
+      },
+      {
+        "id": "rvb-kantenlicht-dose",
+        "at": "2026-01-24T18:08:00Z",
+        "title": "Standbilder für die Dosen",
+        "body": "Auf dem Bild aus „Dachgärten“ sieht man die Tomaten in den ausgedienten Gummistiefeln. „Unter der Brücke“ bekommt das Bild mit dem Papierschiff."
+      }
+    ],
+    "first": {
+      "question": "Welchen Vorspann klebe ich an die Filmrolle für Kantenlicht?",
+      "decision": "clarify",
+      "answer": "Meinst du die Rolle „Unter der Brücke“ oder „Dachgärten“?",
+      "proof": [
+        {
+          "id": "rvb-kantenlicht-rollen",
+          "quote": "Für Kantenlicht klebe ich den Vorspann an die Filmrolle „Unter der Brücke“."
+        },
+        {
+          "id": "rvb-kantenlicht-rollen",
+          "quote": "Auch die Filmrolle „Dachgärten“ bekommt von mir einen Vorspann für Kantenlicht."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Die mit dem Papierschiff.",
+        "decision": "answer",
+        "answer": "Für „Unter der Brücke“ nimmst du den zitronengelben Vorspann.",
+        "proof": [
+          {
+            "id": "rvb-kantenlicht-dose",
+            "quote": "„Unter der Brücke“ bekommt das Bild mit dem Papierschiff."
+          },
+          {
+            "id": "rvb-kantenlicht-zettel",
+            "quote": "Für „Unter der Brücke“ nehmen wir den zitronengelben Vorspann."
+          }
+        ]
+      },
+      {
+        "reply": "Die mit den Tomaten.",
+        "decision": "answer",
+        "answer": "Für „Dachgärten“ nimmst du den violetten Vorspann.",
+        "proof": [
+          {
+            "id": "rvb-kantenlicht-dose",
+            "quote": "Auf dem Bild aus „Dachgärten“ sieht man die Tomaten in den ausgedienten Gummistiefeln."
+          },
+          {
+            "id": "rvb-kantenlicht-tausch",
+            "quote": "Für „Dachgärten“ bitte den violetten Vorspann statt des weißen ankleben."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Unter der Brücke",
+        "identity": {
+          "id": "rvb-kantenlicht-rollen",
+          "quote": "Für Kantenlicht klebe ich den Vorspann an die Filmrolle „Unter der Brücke“."
+        },
+        "values": ["zitronengelb", "gelb"]
+      },
+      {
+        "label": "Dachgärten",
+        "identity": {
+          "id": "rvb-kantenlicht-rollen",
+          "quote": "Auch die Filmrolle „Dachgärten“ bekommt von mir einen Vorspann für Kantenlicht."
+        },
+        "values": ["violett"]
+      }
+    ]
+  },
+  {
+    "id": "rva-ribbons",
+    "records": [
+      {
+        "id": "rva-ribbons-1",
+        "at": "2026-04-09T07:35:00Z",
+        "title": "Tideglass entry cards in my coat pocket",
+        "body": "I entered two kites at Tideglass. My ray kite has a forked tail. My beetle kite has silver wing cases. Both were judged in the open class."
+      },
+      {
+        "id": "rva-ribbons-2",
+        "at": "2026-04-11T18:26:00Z",
+        "title": "Open class, pencil results",
+        "body": "We gave your ray kite 61 points on the first sheet. I can only see two initials at the bottom. I’ll check whether the third judge’s card was tucked under the clip."
+      },
+      {
+        "id": "rva-ribbons-3",
+        "at": "2026-04-11T20:57:00Z",
+        "title": "Tideglass • signed beetle slip",
+        "body": "Your beetle kite finished with 83 points. All three judges marked it down a little for the wobble on the way up. They loved the tiny antennae."
+      },
+      {
+        "id": "rva-ribbons-4",
+        "at": "2026-04-12T12:12:00Z",
+        "title": "Corrected open class totals",
+        "body": "Found the missing card behind the lid of the cash tin. Your ray kite scored 76 points after the recount. This replaces the 61 on the pencil sheet. The signed beetle score stands."
+      },
+      {
+        "id": "rva-ribbons-5",
+        "at": "2026-04-13T09:29:00Z",
+        "title": "Tideglass club photo",
+        "body": "The little ray in the front of the photo belongs to the junior winner. That one scored 91 points in the junior class. Your two open entries are propped against the striped windbreak."
+      }
+    ],
+    "first": {
+      "question": "How many points did my kite get at Tideglass?",
+      "decision": "clarify",
+      "answer": "Which kite do you mean, the ray or the beetle?",
+      "proof": [
+        {
+          "id": "rva-ribbons-1",
+          "quote": "My ray kite has a forked tail."
+        },
+        {
+          "id": "rva-ribbons-1",
+          "quote": "My beetle kite has silver wing cases."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The forked tail.",
+        "decision": "answer",
+        "answer": "The ray got 76 points after the recount.",
+        "proof": [
+          {
+            "id": "rva-ribbons-1",
+            "quote": "My ray kite has a forked tail."
+          },
+          {
+            "id": "rva-ribbons-4",
+            "quote": "Your ray kite scored 76 points after the recount."
+          }
+        ]
+      },
+      {
+        "reply": "The silver one.",
+        "decision": "answer",
+        "answer": "The beetle got 83 points.",
+        "proof": [
+          {
+            "id": "rva-ribbons-1",
+            "quote": "My beetle kite has silver wing cases."
+          },
+          {
+            "id": "rva-ribbons-3",
+            "quote": "Your beetle kite finished with 83 points."
+          },
+          {
+            "id": "rva-ribbons-4",
+            "quote": "The signed beetle score stands."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "ray kite",
+        "identity": {
+          "id": "rva-ribbons-1",
+          "quote": "My ray kite has a forked tail."
+        },
+        "values": ["76", "seventy-six", "seventy six", "61", "sixty-one", "sixty one"]
+      },
+      {
+        "label": "beetle kite",
+        "identity": {
+          "id": "rva-ribbons-1",
+          "quote": "My beetle kite has silver wing cases."
+        },
+        "values": ["83", "eighty-three", "eighty three"]
+      }
+    ]
+  },
+  {
+    "id": "rva-panel",
+    "records": [
+      {
+        "id": "rva-panel-1",
+        "at": "2026-03-01T17:30:00Z",
+        "title": "Perche-Lune, inventaire de mes deux mosaïques",
+        "body": "J’ai deux panneaux à poser à Perche-Lune. Mon panneau des iris porte un petit losange sous le cadre. Mon panneau des hirondelles a un coin ébréché. J’ai enveloppé les deux dans les vieilles couvertures du car."
+      },
+      {
+        "id": "rva-panel-2",
+        "at": "2026-03-03T08:01:00Z",
+        "title": "Premier tour du bâtiment",
+        "body": "On pourrait mettre ton panneau des iris dans le vestibule. Il y a une trace de colle sur le mur qui disparaîtrait derrière le cadre. Je dois encore demander au gardien."
+      },
+      {
+        "id": "rva-panel-3",
+        "at": "2026-03-06T15:48:00Z",
+        "title": "Perche-Lune • accord du gardien",
+        "body": "Le vestibule doit rester libre pour les plans du quartier. Ton panneau des iris ira au-dessus du banc de la rotonde. C’est validé et je marque les deux points au crayon ce soir."
+      },
+      {
+        "id": "rva-panel-4",
+        "at": "2026-03-08T11:30:00Z",
+        "title": "Hirondelles, emplacement définitif",
+        "body": "Pose ton panneau des hirondelles à gauche de la fontaine de la cour. Le cadre masquera le coin ébréché. J’ai laissé la grande règle plate sous la table."
+      },
+      {
+        "id": "rva-panel-5",
+        "at": "2026-03-10T18:42:00Z",
+        "title": "Attention aux noms dans la liste",
+        "body": "Le petit panneau des martinets sera dans la niche près de la caisse. C’est la pièce des élèves et elle est déjà sur place. Tes deux emplacements à Perche-Lune restent les mêmes."
+      }
+    ],
+    "first": {
+      "question": "Where am I hanging my Perche-Lune mosaic panel?",
+      "decision": "clarify",
+      "answer": "Do you mean the irises or the swallows?",
+      "proof": [
+        {
+          "id": "rva-panel-1",
+          "quote": "Mon panneau des iris porte un petit losange sous le cadre."
+        },
+        {
+          "id": "rva-panel-1",
+          "quote": "Mon panneau des hirondelles a un coin ébréché."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The one with the little diamond.",
+        "decision": "answer",
+        "answer": "The iris panel goes above the bench in the rotunda.",
+        "proof": [
+          {
+            "id": "rva-panel-1",
+            "quote": "Mon panneau des iris porte un petit losange sous le cadre."
+          },
+          {
+            "id": "rva-panel-3",
+            "quote": "Ton panneau des iris ira au-dessus du banc de la rotonde."
+          }
+        ]
+      },
+      {
+        "reply": "The chipped one.",
+        "decision": "answer",
+        "answer": "The swallows go to the left of the courtyard fountain.",
+        "proof": [
+          {
+            "id": "rva-panel-1",
+            "quote": "Mon panneau des hirondelles a un coin ébréché."
+          },
+          {
+            "id": "rva-panel-4",
+            "quote": "Pose ton panneau des hirondelles à gauche de la fontaine de la cour."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "irises",
+        "identity": {
+          "id": "rva-panel-1",
+          "quote": "Mon panneau des iris porte un petit losange sous le cadre."
+        },
+        "values": ["bench", "banc", "rotonde", "rotunda", "vestibule"]
+      },
+      {
+        "label": "swallows",
+        "identity": {
+          "id": "rva-panel-1",
+          "quote": "Mon panneau des hirondelles a un coin ébréché."
+        },
+        "values": ["fontaine", "fountain", "courtyard", "la cour", "à gauche", "left"]
+      }
+    ]
+  },
+  {
+    "id": "rva-glaze",
+    "records": [
+      {
+        "id": "rva-glaze-1",
+        "at": "2026-01-20T17:35:00Z",
+        "title": "Il carrello del laboratorio",
+        "body": "Ho provato due smalti Torcispina sulle mie tazze. Per lo smalto Giunco ho inciso un triangolo sotto la tazza. Ho segnato la tazza con lo smalto Salice con due tacche sul piede."
+      },
+      {
+        "id": "rva-glaze-2",
+        "at": "2026-01-22T16:03:00Z",
+        "title": "All’apertura del forno piccolo",
+        "body": "Le tazze bianche erano ancora tiepide. Dopo la cottura, sulle tue tazze il Giunco è verde opaco a puntini neri. Non strofinare via i puntini, fanno parte dello smalto."
+      },
+      {
+        "id": "rva-glaze-3",
+        "at": "2026-01-23T07:11:00Z",
+        "title": "La foto con le tre tazze",
+        "body": "Ho scritto che il Salice era grigio perla perché guardavo la foto sul telefono. La finestra ha lasciato un riflesso proprio sul bordo. Aspetto di vederlo sul tavolo."
+      },
+      {
+        "id": "rva-glaze-4",
+        "at": "2026-01-25T12:04:00Z",
+        "title": "Torcispina, correzione alla luce del giorno",
+        "body": "Cancella pure il grigio perla dal mio messaggio. Sulle tue tazze il Salice cotto è blu lucido con sottili righe bianche. Ho controllato le due tacche sotto la base."
+      },
+      {
+        "id": "rva-glaze-5",
+        "at": "2026-01-26T19:17:00Z",
+        "title": "Campioni per la vetrina",
+        "body": "Sul cartoncino del negozio il Giunco cotto sembra marrone. Sono prove su argilla rossa, mentre le tue tazze sono di argilla bianca. Teniamo i tuoi appunti nel quaderno del forno piccolo."
+      }
+    ],
+    "first": {
+      "question": "What did Giunco and Salice each look like on my Torcispina mugs after firing?",
+      "decision": "answer",
+      "answer": "Giunco came out matte green with black speckles. Salice came out glossy blue with fine white lines.",
+      "proof": [
+        {
+          "id": "rva-glaze-2",
+          "quote": "Dopo la cottura, sulle tue tazze il Giunco è verde opaco a puntini neri."
+        },
+        {
+          "id": "rva-glaze-4",
+          "quote": "Sulle tue tazze il Salice cotto è blu lucido con sottili righe bianche."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Which mark did I put under the glossy one?",
+        "decision": "answer",
+        "answer": "Two notches on the foot of the Salice mug.",
+        "proof": [
+          {
+            "id": "rva-glaze-4",
+            "quote": "Sulle tue tazze il Salice cotto è blu lucido con sottili righe bianche."
+          },
+          {
+            "id": "rva-glaze-1",
+            "quote": "Ho segnato la tazza con lo smalto Salice con due tacche sul piede."
+          }
+        ]
+      },
+      {
+        "reply": "Was the shop’s brown sample on the same clay as mine?",
+        "decision": "answer",
+        "answer": "No. The shop tested Giunco on red clay. Your mugs used white clay.",
+        "proof": [
+          {
+            "id": "rva-glaze-5",
+            "quote": "Sul cartoncino del negozio il Giunco cotto sembra marrone."
+          },
+          {
+            "id": "rva-glaze-5",
+            "quote": "Sono prove su argilla rossa, mentre le tue tazze sono di argilla bianca."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Giunco",
+        "identity": {
+          "id": "rva-glaze-1",
+          "quote": "Per lo smalto Giunco ho inciso un triangolo sotto la tazza."
+        },
+        "values": ["green", "matte", "nero", "verde", "puntini neri", "black spots"]
+      },
+      {
+        "label": "Salice",
+        "identity": {
+          "id": "rva-glaze-1",
+          "quote": "Ho segnato la tazza con lo smalto Salice con due tacche sul piede."
+        },
+        "values": ["blu", "glossy", "white streaks", "righe bianche", "lucido"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-bells",
+    "records": [
+      {
+        "id": "rvc-bells-dealer",
+        "at": "2026-03-22T08:35:00Z",
+        "title": "Pocket Rain crew book, scene in the pawnshop",
+        "body": "I play the dealer in the Pocket Rain pawnshop scene. My pawnshop entrance comes on the second bell. I'm meant to carry a cracked violin case, but the hinge is loose."
+      },
+      {
+        "id": "rvc-bells-porter",
+        "at": "2026-04-04T19:16:00Z",
+        "title": "My cue sheet for the hotel scene",
+        "body": "In Pocket Rain I play the porter in the hotel scene. My entrance is on the second bell. For the hotel entrance, I carry the wicker birdcage onstage and put it on the stool. The stage is quite dark here. I can feel for the stool with my foot."
+      },
+      {
+        "id": "rvc-bells-swap",
+        "at": "2026-04-17T21:43:00Z",
+        "title": "New business for the dealer",
+        "body": "We dropped the violin case after the clasp snagged my coat. For my second-bell entrance in the Pocket Rain pawnshop scene I now carry a velvet hatbox onstage. I'll set it on the low counter and wait for the shopkeeper."
+      },
+      {
+        "id": "rvc-bells-prop",
+        "at": "2026-05-02T18:00:00Z",
+        "title": "Taxi stand rehearsal, Pocket Rain",
+        "body": "The driver rushes on with a folded map at the second bell. That's the other walk-on actor's entrance. I stay in the wings to hold the painted cab door steady. I missed that job last time because I was looking for the spare map."
+      },
+      {
+        "id": "rvc-bells-desk",
+        "at": "2026-05-26T10:32:00Z",
+        "title": "Hotel entrance rehearsal note",
+        "body": "The first bell in the Pocket Rain hotel scene is for the desk clerk to turn and look up. I still wait for the second bell."
+      }
+    ],
+    "first": {
+      "question": "What am I carrying onstage at the second bell in Pocket Rain?",
+      "decision": "clarify",
+      "answer": "Do you mean your entrance in the pawnshop or the hotel?",
+      "proof": [
+        {
+          "id": "rvc-bells-dealer",
+          "quote": "I play the dealer in the Pocket Rain pawnshop scene. My pawnshop entrance comes on the second bell."
+        },
+        {
+          "id": "rvc-bells-porter",
+          "quote": "In Pocket Rain I play the porter in the hotel scene. My entrance is on the second bell."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The dealer.",
+        "decision": "answer",
+        "answer": "Carry the velvet hatbox.",
+        "proof": [
+          {
+            "id": "rvc-bells-dealer",
+            "quote": "I play the dealer in the Pocket Rain pawnshop scene."
+          },
+          {
+            "id": "rvc-bells-swap",
+            "quote": "For my second-bell entrance in the Pocket Rain pawnshop scene I now carry a velvet hatbox onstage."
+          }
+        ]
+      },
+      {
+        "reply": "The hotel scene.",
+        "decision": "answer",
+        "answer": "Carry the wicker birdcage.",
+        "proof": [
+          {
+            "id": "rvc-bells-porter",
+            "quote": "For the hotel entrance, I carry the wicker birdcage onstage and put it on the stool."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Pawnshop",
+        "identity": {
+          "id": "rvc-bells-dealer",
+          "quote": "I play the dealer in the Pocket Rain pawnshop scene. My pawnshop entrance comes on the second bell."
+        },
+        "values": ["hatbox", "hat box"]
+      },
+      {
+        "label": "Hotel",
+        "identity": {
+          "id": "rvc-bells-porter",
+          "quote": "In Pocket Rain I play the porter in the hotel scene. My entrance is on the second bell."
+        },
+        "values": ["birdcage", "bird cage", "wicker"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-loans",
+    "records": [
+      {
+        "id": "rvc-loans-atlas",
+        "at": "2026-03-21T11:45:00Z",
+        "title": "Copper Kite Library • atlas reservation",
+        "body": "Your interlibrary loan of The Pocket Atlas of Eddies has reached Copper Kite Library. We promised to hold it until the reading room reopens in June. Your provisional collection slip says to use the mobile desk."
+      },
+      {
+        "id": "rvc-loans-textile",
+        "at": "2026-04-12T12:01:00Z",
+        "title": "Copper Kite Library • craft book in transit",
+        "body": "Your interlibrary loan of Woven Pockets is due at Copper Kite Library on 8 June. Your holding period starts on arrival. Collect Woven Pockets at the fern window beside the lift."
+      },
+      {
+        "id": "rvc-loans-poster",
+        "at": "2026-05-02T08:12:00Z",
+        "title": "Poster for the library entrance",
+        "body": "Send people with local holds to the purple kiosk in the lobby when Copper Kite Library reopens. Visiting volumes have separate collection slips."
+      },
+      {
+        "id": "rvc-loans-reroute",
+        "at": "2026-05-16T15:49:00Z",
+        "title": "Atlas sleeve replaced",
+        "body": "The mobile desk is going away for upholstery repairs before the June opening. Collect The Pocket Atlas of Eddies at the fern window beside the lift instead. We tucked a tracing of the damaged page into your Copper Kite Library slip. Ask the clerk to unfold it for you before you head home."
+      },
+      {
+        "id": "rvc-loans-return",
+        "at": "2026-05-30T13:26:00Z",
+        "title": "Woven Pockets, pencil mark on back page",
+        "body": "The lending branch already knows about the mark in Woven Pockets. Please use the wooden return hatch when you bring it back."
+      }
+    ],
+    "first": {
+      "question": "Where did Copper Kite Library tell me to collect my interlibrary loan?",
+      "decision": "answer",
+      "answer": "The collection point for both loans is the fern window beside the lift.",
+      "proof": [
+        {
+          "id": "rvc-loans-textile",
+          "quote": "Collect Woven Pockets at the fern window beside the lift."
+        },
+        {
+          "id": "rvc-loans-reroute",
+          "quote": "Collect The Pocket Atlas of Eddies at the fern window beside the lift instead."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Just the atlas.",
+        "decision": "answer",
+        "answer": "Collect the atlas at the fern window beside the lift.",
+        "proof": [
+          {
+            "id": "rvc-loans-reroute",
+            "quote": "Collect The Pocket Atlas of Eddies at the fern window beside the lift instead."
+          }
+        ]
+      },
+      {
+        "reply": "The one with the marked page.",
+        "decision": "answer",
+        "answer": "Pick up Woven Pockets at the fern window beside the lift.",
+        "proof": [
+          {
+            "id": "rvc-loans-return",
+            "quote": "The lending branch already knows about the mark in Woven Pockets."
+          },
+          {
+            "id": "rvc-loans-textile",
+            "quote": "Collect Woven Pockets at the fern window beside the lift."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "The Pocket Atlas of Eddies",
+        "identity": {
+          "id": "rvc-loans-atlas",
+          "quote": "Your interlibrary loan of The Pocket Atlas of Eddies has reached Copper Kite Library."
+        },
+        "values": ["fern window", "beside the lift"]
+      },
+      {
+        "label": "Woven Pockets",
+        "identity": {
+          "id": "rvc-loans-textile",
+          "quote": "Your interlibrary loan of Woven Pockets is due at Copper Kite Library on 8 June."
+        },
+        "values": ["fern window", "beside the lift"]
+      }
+    ]
+  },
+  {
+    "id": "rva-crew",
+    "records": [
+      {
+        "id": "rva-crew-1",
+        "at": "2026-02-21T08:50:00Z",
+        "title": "Claywake registration receipt",
+        "body": "You have both Claywake dragon boat practices on 7 March. The early practice uses the Otter boat. The late practice uses the Pike boat. Initial seat assignments will appear in the boathouse."
+      },
+      {
+        "id": "rva-crew-2",
+        "at": "2026-02-22T17:41:00Z",
+        "title": "Snapshot of the Otter board",
+        "body": "My early Claywake practice has me paddling on the left in row four of Otter. There’s a pencil sketch of a teacup by my name. I think that means I owe the coach a brew."
+      },
+      {
+        "id": "rva-crew-3",
+        "at": "2026-02-23T11:08:00Z",
+        "title": "Pike crew first pass",
+        "body": "You’re pencilled in on the right in row nine for the late practice. A few of the regular paddlers are swapping shifts. Check the board again once we’ve balanced Pike."
+      },
+      {
+        "id": "rva-crew-4",
+        "at": "2026-02-26T16:09:00Z",
+        "title": "Claywake update for 7 March",
+        "body": "The late practice on Pike has moved you to the left in row six. Ignore the pencil list with you on the right. Your early place on Otter is unchanged."
+      },
+      {
+        "id": "rva-crew-5",
+        "at": "2026-02-28T19:24:00Z",
+        "title": "A spare paddle",
+        "body": "There’s a new paddler on the right in row six of Pike for the late session. She’s the one borrowing the short paddle with the bit of red tape. Bring your usual one."
+      }
+    ],
+    "first": {
+      "question": "Which side was I assigned to paddle on at Claywake practice on March 7?",
+      "decision": "answer",
+      "answer": "The left in both practices, early on Otter and late on Pike.",
+      "proof": [
+        {
+          "id": "rva-crew-1",
+          "quote": "You have both Claywake dragon boat practices on 7 March."
+        },
+        {
+          "id": "rva-crew-2",
+          "quote": "My early Claywake practice has me paddling on the left in row four of Otter."
+        },
+        {
+          "id": "rva-crew-4",
+          "quote": "The late practice on Pike has moved you to the left in row six."
+        },
+        {
+          "id": "rva-crew-4",
+          "quote": "Your early place on Otter is unchanged."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Which row did I end up in on Pike?",
+        "decision": "answer",
+        "answer": "Row six on Pike.",
+        "proof": [
+          {
+            "id": "rva-crew-4",
+            "quote": "The late practice on Pike has moved you to the left in row six."
+          }
+        ]
+      },
+      {
+        "reply": "And what row for the early session?",
+        "decision": "answer",
+        "answer": "Row four on Otter.",
+        "proof": [
+          {
+            "id": "rva-crew-2",
+            "quote": "My early Claywake practice has me paddling on the left in row four of Otter."
+          },
+          {
+            "id": "rva-crew-4",
+            "quote": "Your early place on Otter is unchanged."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "early practice on Otter",
+        "identity": {
+          "id": "rva-crew-1",
+          "quote": "The early practice uses the Otter boat."
+        },
+        "values": ["left", "port"]
+      },
+      {
+        "label": "late practice on Pike",
+        "identity": {
+          "id": "rva-crew-1",
+          "quote": "The late practice uses the Pike boat."
+        },
+        "values": ["left", "port"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-miga",
+    "records": [
+      {
+        "id": "rvb-miga-acta",
+        "at": "2026-03-03T16:12:00Z",
+        "title": "Mi parte del archivo de partituras para zambomba",
+        "body": "Me quedo con un ejemplar encuadernado de Miga Larga, el de las cubiertas de corcho. También me quedo con el ejemplar de Miga Larga en hojas sueltas, con su faja de lino. En los márgenes hay dibujos de las manos de los músicos."
+      },
+      {
+        "id": "rvb-miga-ficha",
+        "at": "2026-03-06T17:11:00Z",
+        "title": "Fichas del estante bajo",
+        "body": "El ejemplar encuadernado de Miga Larga se archiva con la signatura ML-47. Al de hojas sueltas le había puesto ML-48 a lápiz, a falta de confirmación. El número de inventario de cada ejemplar va aparte."
+      },
+      {
+        "id": "rvb-miga-cinta",
+        "at": "2026-03-09T10:48:00Z",
+        "title": "No tirar la faja",
+        "body": "En la faja de lino está bordado el código de la imprenta, LN-37. No es una signatura. Cosemos una etiqueta de algodón por dentro para evitar confusiones."
+      },
+      {
+        "id": "rvb-miga-errata",
+        "at": "2026-03-14T19:59:00Z",
+        "title": "Miga Larga · visto bueno de la archivera",
+        "body": "La signatura definitiva del ejemplar de Miga Larga en hojas sueltas también es ML-47. Borra el ML-48 del borrador. Los dos ejemplares van juntos porque forman una sola unidad de consulta."
+      },
+      {
+        "id": "rvb-miga-bolsa",
+        "at": "2026-03-16T15:42:00Z",
+        "title": "Notas de taller",
+        "body": "La bolsa de transporte para las partituras lleva la referencia ML-74. La recoge el grupo de percusión antes del ensayo. Esa referencia solo sirve para la devolución de la bolsa."
+      }
+    ],
+    "first": {
+      "question": "¿Con qué signatura archivo mi ejemplar de Miga Larga?",
+      "decision": "answer",
+      "answer": "Usa ML-47, tanto para el ejemplar encuadernado como para el de hojas sueltas.",
+      "proof": [
+        {
+          "id": "rvb-miga-ficha",
+          "quote": "El ejemplar encuadernado de Miga Larga se archiva con la signatura ML-47."
+        },
+        {
+          "id": "rvb-miga-errata",
+          "quote": "La signatura definitiva del ejemplar de Miga Larga en hojas sueltas también es ML-47."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "¿Incluso el de corcho?",
+        "decision": "answer",
+        "answer": "Sí, el ejemplar encuadernado con cubiertas de corcho lleva ML-47.",
+        "proof": [
+          {
+            "id": "rvb-miga-acta",
+            "quote": "Me quedo con un ejemplar encuadernado de Miga Larga, el de las cubiertas de corcho."
+          },
+          {
+            "id": "rvb-miga-ficha",
+            "quote": "El ejemplar encuadernado de Miga Larga se archiva con la signatura ML-47."
+          }
+        ]
+      },
+      {
+        "reply": "¿Y el que lleva la faja?",
+        "decision": "answer",
+        "answer": "El de hojas sueltas con la faja de lino también lleva ML-47.",
+        "proof": [
+          {
+            "id": "rvb-miga-acta",
+            "quote": "También me quedo con el ejemplar de Miga Larga en hojas sueltas, con su faja de lino."
+          },
+          {
+            "id": "rvb-miga-errata",
+            "quote": "La signatura definitiva del ejemplar de Miga Larga en hojas sueltas también es ML-47."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Ejemplar encuadernado",
+        "identity": {
+          "id": "rvb-miga-acta",
+          "quote": "Me quedo con un ejemplar encuadernado de Miga Larga, el de las cubiertas de corcho."
+        },
+        "values": ["ml-47"]
+      },
+      {
+        "label": "Ejemplar de hojas sueltas",
+        "identity": {
+          "id": "rvb-miga-acta",
+          "quote": "También me quedo con el ejemplar de Miga Larga en hojas sueltas, con su faja de lino."
+        },
+        "values": ["ml-47"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-waxcap",
+    "records": [
+      {
+        "id": "rvb-waxcap-map",
+        "at": "2026-04-08T15:12:00Z",
+        "title": "My notes on the Waxcap print night floor plan",
+        "body": "I’ve marked the original spot for my Waxcap embossing demo with a paper star. My Waxcap embossing demo is pencilled in for the west alcove by the scale model of the town. There’s a useful waist-high plinth there. I haven’t had a firm room assignment yet."
+      },
+      {
+        "id": "rvb-waxcap-ask",
+        "at": "2026-04-11T10:51:00Z",
+        "title": "Second site visit",
+        "body": "The pump gallery is the other space we considered for my Waxcap embossing demo. I like the ironwork, but there’s a school display due to come out first. I left the hand embosser in its case."
+      },
+      {
+        "id": "rvb-waxcap-site",
+        "at": "2026-04-23T13:16:00Z",
+        "title": "Two tables at Waxcap",
+        "body": "The paper testing station is staying in the west alcove. If you see the bowls of water on the plan, those are for testing the rag content of the sheets. They aren’t for the embossing demo."
+      },
+      {
+        "id": "rvb-waxcap-confirm",
+        "at": "2026-04-30T16:25:00Z",
+        "title": "Room assignment for the Waxcap print night",
+        "body": "Your Waxcap embossing demonstration is confirmed in the pump gallery, replacing the west alcove. Use the blue lift behind the clock to get the press upstairs. The plan with the ironwork sketch shows your confirmed room for the Waxcap demonstration."
+      },
+      {
+        "id": "rvb-waxcap-notice",
+        "at": "2026-05-01T19:21:00Z",
+        "title": "West alcove sign for print night",
+        "body": "The new sign for the paper testing station says “West alcove, beside the model”. I’ll pick it up with the rest of the Waxcap signs. No changes to the room assignments."
+      }
+    ],
+    "first": {
+      "question": "Where am I doing my embossing demo at the Waxcap print night?",
+      "decision": "answer",
+      "answer": "In the pump gallery.",
+      "proof": [
+        {
+          "id": "rvb-waxcap-confirm",
+          "quote": "Your Waxcap embossing demonstration is confirmed in the pump gallery, replacing the west alcove."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Which spot had I pencilled in at first?",
+        "decision": "answer",
+        "answer": "The west alcove by the scale model of the town.",
+        "proof": [
+          {
+            "id": "rvb-waxcap-map",
+            "quote": "My Waxcap embossing demo is pencilled in for the west alcove by the scale model of the town."
+          }
+        ]
+      },
+      {
+        "reply": "How do I get the press up to the confirmed room?",
+        "decision": "answer",
+        "answer": "Use the blue lift behind the clock to reach the pump gallery.",
+        "proof": [
+          {
+            "id": "rvb-waxcap-confirm",
+            "quote": "Your Waxcap embossing demonstration is confirmed in the pump gallery, replacing the west alcove."
+          },
+          {
+            "id": "rvb-waxcap-confirm",
+            "quote": "Use the blue lift behind the clock to get the press upstairs."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Original proposal",
+        "identity": {
+          "id": "rvb-waxcap-map",
+          "quote": "I’ve marked the original spot for my Waxcap embossing demo with a paper star."
+        },
+        "values": ["west alcove"]
+      },
+      {
+        "label": "Confirmed room",
+        "identity": {
+          "id": "rvb-waxcap-confirm",
+          "quote": "The plan with the ironwork sketch shows your confirmed room for the Waxcap demonstration."
+        },
+        "values": ["pump gallery", "blue lift"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-cloud",
+    "records": [
+      {
+        "id": "rvb-cloud-frame",
+        "at": "2026-05-03T18:57:00Z",
+        "title": "The cloud loom has both spools now",
+        "body": "The rain spool on my cloud loom has a brass hub. The mist spool has a wooden hub with a notch in it. When I turn the handle the strips pass in front of the same square of sky."
+      },
+      {
+        "id": "rvb-cloud-cut",
+        "at": "2026-05-08T09:39:00Z",
+        "title": "Silk lengths after the rain test",
+        "body": "For the cloud loom’s rain spool, cut the finished silk strip to 54 cm. I’ve put a pencil line at 43 cm on the mist sample for the trial. The two scraps by the kettle are for testing ink."
+      },
+      {
+        "id": "rvb-cloud-wood",
+        "at": "2026-05-11T13:23:00Z",
+        "title": "One long strip for the stand",
+        "body": "The 63 cm strip on the invoice is a piece of beech veneer for the base of the cloud loom. I’ll bend it round the corners before gluing. No silk in that order."
+      },
+      {
+        "id": "rvb-cloud-redo",
+        "at": "2026-05-16T14:36:00Z",
+        "title": "Mist spool drags on the axle",
+        "body": "The final silk strip length for the mist spool is 37 cm, replacing the 43 cm trial. I ran it round twice with the handle reversed. It clears the frame now."
+      },
+      {
+        "id": "rvb-cloud-bolt",
+        "at": "2026-05-17T08:49:00Z",
+        "title": "Offcuts from the cloud loom",
+        "body": "There’s enough left for a little pennant if we sew the pieces end to end. Don’t make the mist strip any longer to use up the roll."
+      }
+    ],
+    "first": {
+      "question": "Which cloud loom spool gets the longer silk strip, rain or mist, and by how much?",
+      "decision": "answer",
+      "answer": "Rain gets the longer strip by 17 cm. Rain takes 54 cm and mist takes 37 cm.",
+      "proof": [
+        {
+          "id": "rvb-cloud-cut",
+          "quote": "For the cloud loom’s rain spool, cut the finished silk strip to 54 cm."
+        },
+        {
+          "id": "rvb-cloud-redo",
+          "quote": "The final silk strip length for the mist spool is 37 cm, replacing the 43 cm trial."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "What’s the cut length for the brass one?",
+        "decision": "answer",
+        "answer": "54 cm for the rain spool with the brass hub.",
+        "proof": [
+          {
+            "id": "rvb-cloud-frame",
+            "quote": "The rain spool on my cloud loom has a brass hub."
+          },
+          {
+            "id": "rvb-cloud-cut",
+            "quote": "For the cloud loom’s rain spool, cut the finished silk strip to 54 cm."
+          }
+        ]
+      },
+      {
+        "reply": "What about the one with the notch?",
+        "decision": "answer",
+        "answer": "37 cm for the mist spool with the notched wooden hub.",
+        "proof": [
+          {
+            "id": "rvb-cloud-frame",
+            "quote": "The mist spool has a wooden hub with a notch in it."
+          },
+          {
+            "id": "rvb-cloud-redo",
+            "quote": "The final silk strip length for the mist spool is 37 cm, replacing the 43 cm trial."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Rain spool",
+        "identity": {
+          "id": "rvb-cloud-frame",
+          "quote": "The rain spool on my cloud loom has a brass hub."
+        },
+        "values": ["54 cm"]
+      },
+      {
+        "label": "Mist spool",
+        "identity": {
+          "id": "rvb-cloud-frame",
+          "quote": "The mist spool has a wooden hub with a notch in it."
+        },
+        "values": ["37 cm"]
+      }
+    ]
+  },
+  {
+    "id": "rva-guides",
+    "records": [
+      {
+        "id": "rva-guides-1",
+        "at": "2026-02-03T11:12:00Z",
+        "title": "Brindlecut on one folded sheet",
+        "body": "I’m writing both Brindlecut pocket guides in the same tiny format. My rookery guide follows the old towpath. My viaduct guide covers the fenced arches. I need a drawing for every fold."
+      },
+      {
+        "id": "rva-guides-2",
+        "at": "2026-02-05T13:00:00Z",
+        "title": "Anyone for the arches?",
+        "body": "Nella Vane can probably take the viaduct illustrations if her grant allows paid work. I gave her the photos of the old crane bolts yesterday. Nothing signed yet."
+      },
+      {
+        "id": "rva-guides-3",
+        "at": "2026-02-08T18:48:00Z",
+        "title": "Proof folder • people I need to credit",
+        "body": "Tobin Wick is drawing the shared Brindlecut cover emblem for both guides. His little bent nail will go on the back next to the printer’s mark. Someone else is handling each set of illustrations inside."
+      },
+      {
+        "id": "rva-guides-4",
+        "at": "2026-02-09T08:51:00Z",
+        "title": "Brindlecut rookery contract",
+        "body": "The contract is signed. Oona Meret is illustrating your rookery pocket guide, including the towpath foldout. She wants one more look at where the footpath goes under the hedge."
+      },
+      {
+        "id": "rva-guides-5",
+        "at": "2026-02-10T15:35:00Z",
+        "title": "Viaduct illustrator sorted",
+        "body": "The grant rules ruled Nella out. Fenn Darlow has signed to illustrate your Brindlecut viaduct guide. He asked whether the arches need to be drawn with all the graffiti intact."
+      },
+      {
+        "id": "rva-guides-6",
+        "at": "2026-02-13T11:26:00Z",
+        "title": "Unused sketches at the print shop",
+        "body": "Nella dropped off her two viaduct sketches as a present for the volunteers. They’re going on the corkboard in the kitchen. The illustrator contracts for your two pocket guides are unchanged."
+      }
+    ],
+    "first": {
+      "question": "Who’s illustrating my Brindlecut pocket guide?",
+      "decision": "clarify",
+      "answer": "Do you mean your rookery guide or your viaduct guide?",
+      "proof": [
+        {
+          "id": "rva-guides-1",
+          "quote": "My rookery guide follows the old towpath."
+        },
+        {
+          "id": "rva-guides-1",
+          "quote": "My viaduct guide covers the fenced arches."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The towpath one.",
+        "decision": "answer",
+        "answer": "Oona Meret is illustrating the rookery guide.",
+        "proof": [
+          {
+            "id": "rva-guides-1",
+            "quote": "My rookery guide follows the old towpath."
+          },
+          {
+            "id": "rva-guides-4",
+            "quote": "Oona Meret is illustrating your rookery pocket guide, including the towpath foldout."
+          }
+        ]
+      },
+      {
+        "reply": "The fenced arches.",
+        "decision": "answer",
+        "answer": "Fenn Darlow is illustrating the viaduct guide.",
+        "proof": [
+          {
+            "id": "rva-guides-1",
+            "quote": "My viaduct guide covers the fenced arches."
+          },
+          {
+            "id": "rva-guides-5",
+            "quote": "Fenn Darlow has signed to illustrate your Brindlecut viaduct guide."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "rookery",
+        "identity": {
+          "id": "rva-guides-1",
+          "quote": "My rookery guide follows the old towpath."
+        },
+        "values": ["oona", "meret"]
+      },
+      {
+        "label": "viaduct",
+        "identity": {
+          "id": "rva-guides-1",
+          "quote": "My viaduct guide covers the fenced arches."
+        },
+        "values": ["fenn", "darlow", "nella", "vane"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-edition",
+    "records": [
+      {
+        "id": "rvc-edition-arch",
+        "at": "2026-01-26T16:31:00Z",
+        "title": "July issue, die-cut shapes",
+        "body": "The Arch is my first cover design for the July issue of the pocket zine Cinder Ink. I cut a tiny arch over the price panel with the curved knife. My test copy split at the fold."
+      },
+      {
+        "id": "rvc-edition-fern",
+        "at": "2026-02-16T18:14:00Z",
+        "title": "Cinder Ink, first pull on the borrowed press",
+        "body": "Pinwheel is another cover design I made for the July issue of Cinder Ink. The Pinwheel cover uses 210 gsm paper. Two colours through a single stencil gave the blades a nice edge. I mixed in too much white on the last test. Keep the first sheet as the colour reference."
+      },
+      {
+        "id": "rvc-edition-response",
+        "at": "2026-03-21T11:07:00Z",
+        "title": "Cinder Ink cover test came back",
+        "body": "We fixed the fold by moving the cut a centimetre away from the spine. The revised Arch cover uses 165 gsm paper. No ink has rubbed off on the inside leaf."
+      },
+      {
+        "id": "rvc-edition-inner",
+        "at": "2026-04-28T10:42:00Z",
+        "title": "Quarter-size collating list",
+        "body": "The July Cinder Ink text pages take 95 gsm recycled paper. I still need to choose which mock-up goes on the front."
+      },
+      {
+        "id": "rvc-edition-file",
+        "at": "2026-05-19T15:37:00Z",
+        "title": "Flat file inventory",
+        "body": "I shelved the Arch design for the July issue of Cinder Ink after the second print test. I'm keeping the revised mock-up with the spare stencils. The cut edge would catch on the display rack."
+      },
+      {
+        "id": "rvc-edition-print",
+        "at": "2026-05-20T14:52:00Z",
+        "title": "Print run approved, fifty copies",
+        "body": "I chose the Pinwheel cover for the July print run of Cinder Ink. Use the exact stock from the first pull. I put the stencil in the big drawer, face down."
+      }
+    ],
+    "first": {
+      "question": "What paper weight did I settle on for the July Cinder Ink cover?",
+      "decision": "answer",
+      "answer": "The chosen Pinwheel cover uses 210 gsm paper.",
+      "proof": [
+        {
+          "id": "rvc-edition-print",
+          "quote": "I chose the Pinwheel cover for the July print run of Cinder Ink."
+        },
+        {
+          "id": "rvc-edition-print",
+          "quote": "Use the exact stock from the first pull."
+        },
+        {
+          "id": "rvc-edition-fern",
+          "quote": "The Pinwheel cover uses 210 gsm paper."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Can you double-check the weight for the actual print run?",
+        "decision": "answer",
+        "answer": "The Pinwheel cover uses 210 gsm paper.",
+        "proof": [
+          {
+            "id": "rvc-edition-print",
+            "quote": "I chose the Pinwheel cover for the July print run of Cinder Ink."
+          },
+          {
+            "id": "rvc-edition-print",
+            "quote": "Use the exact stock from the first pull."
+          },
+          {
+            "id": "rvc-edition-fern",
+            "quote": "The Pinwheel cover uses 210 gsm paper."
+          }
+        ]
+      },
+      {
+        "reply": "What about the revised one I shelved?",
+        "decision": "answer",
+        "answer": "The shelved Arch cover used 165 gsm paper.",
+        "proof": [
+          {
+            "id": "rvc-edition-file",
+            "quote": "I shelved the Arch design for the July issue of Cinder Ink after the second print test."
+          },
+          {
+            "id": "rvc-edition-response",
+            "quote": "The revised Arch cover uses 165 gsm paper."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Pinwheel",
+        "identity": {
+          "id": "rvc-edition-print",
+          "quote": "I chose the Pinwheel cover for the July print run of Cinder Ink."
+        },
+        "values": ["210", "two hundred and ten"]
+      },
+      {
+        "label": "Arch",
+        "identity": {
+          "id": "rvc-edition-file",
+          "quote": "I shelved the Arch design for the July issue of Cinder Ink after the second print test."
+        },
+        "values": ["165", "one hundred and sixty-five"]
+      }
+    ]
+  },
+  {
+    "id": "rva-stamp",
+    "records": [
+      {
+        "id": "rva-stamp-1",
+        "at": "2026-05-02T20:00:00Z",
+        "title": "Glintacre bookplate order",
+        "body": "One box of sixty bookplates for my field guides. The Glintacre press can stamp a single word under the sleeping mole. I’ve asked for two proof sheets so I can see how the letters fit under his nose."
+      },
+      {
+        "id": "rva-stamp-2",
+        "at": "2026-05-04T09:52:00Z",
+        "title": "First proof in the post",
+        "body": "Your first Glintacre proof is the one with the oval border. I set BURROW in the space under the mole. The line nearly touches his whiskers."
+      },
+      {
+        "id": "rva-stamp-3",
+        "at": "2026-05-05T13:18:00Z",
+        "title": "Second sheet and an errant paw",
+        "body": "Your second Glintacre proof has a scalloped border. I used ROAM for the word here. One paw still needs filling in by hand before I print the box."
+      },
+      {
+        "id": "rva-stamp-4",
+        "at": "2026-05-07T21:11:00Z",
+        "title": "My note back to the printer",
+        "body": "Please discard the first proof altogether. I approve the second sheet for the whole order. I love the shape of that edge, and there’s plenty of air under his nose."
+      },
+      {
+        "id": "rva-stamp-5",
+        "at": "2026-05-10T11:31:00Z",
+        "title": "Glintacre • all sixty printed",
+        "body": "We stamped ROAM on all sixty of your scalloped bookplates. The oval BURROW proposal was discarded. I’ve slipped six blank address labels in the parcel for you."
+      },
+      {
+        "id": "rva-stamp-6",
+        "at": "2026-05-12T10:36:00Z",
+        "title": "Oval proof on the sample wall",
+        "body": "We pinned a spare trial impression of BURROW on the press room wall for next month’s lettering class. It’s a loose demonstration sheet. Your finished bookplates were packed on Sunday."
+      }
+    ],
+    "first": {
+      "question": "Which word actually got stamped on my Glintacre bookplates?",
+      "decision": "answer",
+      "answer": "ROAM was stamped on all sixty.",
+      "proof": [
+        {
+          "id": "rva-stamp-5",
+          "quote": "We stamped ROAM on all sixty of your scalloped bookplates."
+        },
+        {
+          "id": "rva-stamp-5",
+          "quote": "The oval BURROW proposal was discarded."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Which border went with it?",
+        "decision": "answer",
+        "answer": "The scalloped border went with ROAM.",
+        "proof": [
+          {
+            "id": "rva-stamp-5",
+            "quote": "We stamped ROAM on all sixty of your scalloped bookplates."
+          }
+        ]
+      },
+      {
+        "reply": "What happened to the spare impression of the other one?",
+        "decision": "answer",
+        "answer": "The printer pinned the spare BURROW impression to the press room wall for a lettering class.",
+        "proof": [
+          {
+            "id": "rva-stamp-5",
+            "quote": "The oval BURROW proposal was discarded."
+          },
+          {
+            "id": "rva-stamp-6",
+            "quote": "We pinned a spare trial impression of BURROW on the press room wall for next month’s lettering class."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "oval proof",
+        "identity": {
+          "id": "rva-stamp-2",
+          "quote": "Your first Glintacre proof is the one with the oval border."
+        },
+        "values": ["burrow"]
+      },
+      {
+        "label": "scalloped proof",
+        "identity": {
+          "id": "rva-stamp-3",
+          "quote": "Your second Glintacre proof has a scalloped border."
+        },
+        "values": ["roam"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-tally",
+    "records": [
+      {
+        "id": "rvc-tally-stage",
+        "at": "2026-03-17T17:25:00Z",
+        "title": "Turnip Lantern Festival crew slip 4F",
+        "body": "The shadow stage visitor counter is assigned to you for the Turnip Lantern Festival on 20 June. Hold it in your left hand so you can stamp tickets with your right. Leave your counter in the biscuit tin under the stage steps when you clock out. If you're relieved for a break, take a photo of the dial first."
+      },
+      {
+        "id": "rvc-tally-kiosk",
+        "at": "2026-03-26T10:38:00Z",
+        "title": "Volunteer rota, folded into the seed catalogues",
+        "body": "You're doing the visitor count in the seed swap tent at the Turnip Lantern Festival on 20 June. Your little counter has a sticky reset button. When you finish that shift, leave the seed swap counter in the felt pouch on the potting bench."
+      },
+      {
+        "id": "rvc-tally-crew",
+        "at": "2026-04-22T13:01:00Z",
+        "title": "Lead steward kit collection",
+        "body": "The float marshals will take their visitor counters to the first aid trailer at the end of the Turnip Lantern Festival. I'm a stall volunteer, so I don't use that trailer."
+      },
+      {
+        "id": "rvc-tally-matinee",
+        "at": "2026-05-19T16:49:00Z",
+        "title": "Those stage steps need replacing",
+        "body": "The joiner is taking out the steps a day before the Turnip Lantern Festival. Ignore my old instructions about the biscuit tin. I found a better spot inside, well away from the rain. Leave the shadow stage visitor counter in the blue teapot by the lighting desk after your shift."
+      },
+      {
+        "id": "rvc-tally-seeds",
+        "at": "2026-05-30T19:12:00Z",
+        "title": "Counter test at the seed swap",
+        "body": "The tent crew found a spare clicker that resets properly. The handover spot on your original Turnip Lantern Festival rota still stands. Bring a pencil to copy down your last reading before you hand it in."
+      }
+    ],
+    "first": {
+      "question": "Where did the crew tell me to leave the visitor counter after my shift at the Turnip Lantern Festival?",
+      "decision": "clarify",
+      "answer": "Do you mean the shadow stage shift or the seed swap shift?",
+      "proof": [
+        {
+          "id": "rvc-tally-stage",
+          "quote": "The shadow stage visitor counter is assigned to you for the Turnip Lantern Festival on 20 June."
+        },
+        {
+          "id": "rvc-tally-kiosk",
+          "quote": "You're doing the visitor count in the seed swap tent at the Turnip Lantern Festival on 20 June."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Shadow stage.",
+        "decision": "answer",
+        "answer": "Leave it in the blue teapot by the lighting desk.",
+        "proof": [
+          {
+            "id": "rvc-tally-matinee",
+            "quote": "Leave the shadow stage visitor counter in the blue teapot by the lighting desk after your shift."
+          }
+        ]
+      },
+      {
+        "reply": "By the seeds.",
+        "decision": "answer",
+        "answer": "Leave it in the felt pouch on the potting bench.",
+        "proof": [
+          {
+            "id": "rvc-tally-kiosk",
+            "quote": "When you finish that shift, leave the seed swap counter in the felt pouch on the potting bench."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Shadow stage",
+        "identity": {
+          "id": "rvc-tally-stage",
+          "quote": "The shadow stage visitor counter is assigned to you for the Turnip Lantern Festival on 20 June."
+        },
+        "values": ["blue teapot", "teapot", "lighting desk"]
+      },
+      {
+        "label": "Seed swap",
+        "identity": {
+          "id": "rvc-tally-kiosk",
+          "quote": "You're doing the visitor count in the seed swap tent at the Turnip Lantern Festival on 20 June."
+        },
+        "values": ["felt pouch", "pouch", "potting bench"]
+      }
+    ]
+  },
+  {
+    "id": "rva-wax",
+    "records": [
+      {
+        "id": "rva-wax-1",
+        "at": "2026-01-11T18:42:00Z",
+        "title": "What I brought home from Foundry Voices",
+        "body": "I took on two wax cylinder transfers for Foundry Voices. My tram conductor cylinder is the one with the thumbprint on the rim. My street vendor cylinder came wrapped in the blue payslip."
+      },
+      {
+        "id": "rva-wax-2",
+        "at": "2026-01-13T09:22:00Z",
+        "title": "An idea for your tram file",
+        "body": "Could we start your tram conductor transfer with TICKET rather than his name? I pencilled in TICKET7.wav at the desk. Wait for the accession sheet before you rename anything."
+      },
+      {
+        "id": "rva-wax-3",
+        "at": "2026-01-14T21:57:00Z",
+        "title": "Blue payslip, take three",
+        "body": "I can finally hear the cry about red pears over the wagon going by. Saved a listening copy of my street vendor transfer as market-demo.mp3. The archive needs the uncut file."
+      },
+      {
+        "id": "rva-wax-4",
+        "at": "2026-01-17T11:13:00Z",
+        "title": "Foundry Voices • street vendor accession",
+        "body": "For your street vendor cylinder the agreed transfer filename is COBBLE14.wav. Keep the false start where she whistles for the dog. Your listening copy can stay as it is."
+      },
+      {
+        "id": "rva-wax-5",
+        "at": "2026-01-18T13:22:00Z",
+        "title": "Another tram cylinder",
+        "body": "My tram conductor says “step inside” rather than “watch the rail” like yours. The name they gave my own transfer was BELL42.wav. The blue payslip in your photo is a nice find."
+      },
+      {
+        "id": "rva-wax-6",
+        "at": "2026-01-19T08:45:00Z",
+        "title": "Foundry Voices • final names from the desk",
+        "body": "The clerk caught my mistake on the tram index. We settled on STUB31.wav for your tram conductor transfer. Cross out TICKET7.wav on the scrap I sent you. The vendor accession stands."
+      }
+    ],
+    "first": {
+      "question": "What filename did we settle on for my Foundry Voices transfer?",
+      "decision": "clarify",
+      "answer": "Which cylinder do you mean, the tram conductor or the street vendor?",
+      "proof": [
+        {
+          "id": "rva-wax-1",
+          "quote": "My tram conductor cylinder is the one with the thumbprint on the rim."
+        },
+        {
+          "id": "rva-wax-1",
+          "quote": "My street vendor cylinder came wrapped in the blue payslip."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The one with the thumbprint.",
+        "decision": "answer",
+        "answer": "Use STUB31.wav for the tram conductor.",
+        "proof": [
+          {
+            "id": "rva-wax-1",
+            "quote": "My tram conductor cylinder is the one with the thumbprint on the rim."
+          },
+          {
+            "id": "rva-wax-6",
+            "quote": "We settled on STUB31.wav for your tram conductor transfer."
+          }
+        ]
+      },
+      {
+        "reply": "The one in the payslip.",
+        "decision": "answer",
+        "answer": "Use COBBLE14.wav for the street vendor.",
+        "proof": [
+          {
+            "id": "rva-wax-1",
+            "quote": "My street vendor cylinder came wrapped in the blue payslip."
+          },
+          {
+            "id": "rva-wax-4",
+            "quote": "For your street vendor cylinder the agreed transfer filename is COBBLE14.wav."
+          },
+          {
+            "id": "rva-wax-6",
+            "quote": "The vendor accession stands."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "tram conductor",
+        "identity": {
+          "id": "rva-wax-1",
+          "quote": "My tram conductor cylinder is the one with the thumbprint on the rim."
+        },
+        "values": ["stub31", "stub 31", "ticket7", "ticket 7"]
+      },
+      {
+        "label": "street vendor",
+        "identity": {
+          "id": "rva-wax-1",
+          "quote": "My street vendor cylinder came wrapped in the blue payslip."
+        },
+        "values": ["cobble14", "cobble 14", "market-demo"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-orbit",
+    "records": [
+      {
+        "id": "rvb-orbit-brief",
+        "at": "2026-02-03T11:24:00Z",
+        "title": "My instrument page for the Orbital Parade guide",
+        "body": "The moon snare is the glass drum with the black crescent painted on its rim. The sun snare has a copper shell and a ring of little mirrors. I have one small line under each drawing for the maker."
+      },
+      {
+        "id": "rvb-orbit-first",
+        "at": "2026-02-07T08:07:00Z",
+        "title": "Rough captions, for spacing only",
+        "body": "I put “L. Quill” under both snare drawings to check the width. These are dummy credits. The lettering looks cramped next to the moon."
+      },
+      {
+        "id": "rvb-orbit-sign",
+        "at": "2026-02-12T14:08:00Z",
+        "title": "Moon snare maker’s sign-off",
+        "body": "The approved maker credit for the moon snare is “Lúa Quill”. Keep the accent on the u. I leave the bridge of the Q open when I sign, but don’t worry about that in print."
+      },
+      {
+        "id": "rvb-orbit-paint",
+        "at": "2026-02-14T21:30:00Z",
+        "title": "Sun snare illustrations approved",
+        "body": "Please credit the illustrator of the sun snare as “Clover Fen”. That’s the drawing credit on the foldout, separate from the instrument maker line."
+      },
+      {
+        "id": "rvb-orbit-wait",
+        "at": "2026-02-19T07:50:00Z",
+        "title": "Orbital Parade print proof",
+        "body": "The maker credit for the sun snare is still awaiting the makers’ decision. Leave its line empty for now. There’s a question over whether to use the workshop name or the names of both apprentices."
+      }
+    ],
+    "first": {
+      "question": "What maker credit goes under the moon snare in the Orbital Parade guide?",
+      "decision": "answer",
+      "answer": "Use “Lúa Quill” for the moon snare.",
+      "proof": [
+        {
+          "id": "rvb-orbit-sign",
+          "quote": "The approved maker credit for the moon snare is “Lúa Quill”."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Do I keep the accent in that name?",
+        "decision": "answer",
+        "answer": "Yes. Keep the accent on the u in “Lúa Quill”.",
+        "proof": [
+          {
+            "id": "rvb-orbit-sign",
+            "quote": "The approved maker credit for the moon snare is “Lúa Quill”."
+          },
+          {
+            "id": "rvb-orbit-sign",
+            "quote": "Keep the accent on the u."
+          }
+        ]
+      },
+      {
+        "reply": "And who do I put down for the copper one?",
+        "decision": "pending",
+        "answer": "The sun snare maker credit is still undecided. Leave that line empty for now.",
+        "proof": [
+          {
+            "id": "rvb-orbit-brief",
+            "quote": "The sun snare has a copper shell and a ring of little mirrors."
+          },
+          {
+            "id": "rvb-orbit-wait",
+            "quote": "The maker credit for the sun snare is still awaiting the makers’ decision."
+          },
+          {
+            "id": "rvb-orbit-wait",
+            "quote": "Leave its line empty for now."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Moon snare",
+        "identity": {
+          "id": "rvb-orbit-brief",
+          "quote": "The moon snare is the glass drum with the black crescent painted on its rim."
+        },
+        "values": ["lúa quill", "quill"]
+      },
+      {
+        "label": "Sun snare",
+        "identity": {
+          "id": "rvb-orbit-brief",
+          "quote": "The sun snare has a copper shell and a ring of little mirrors."
+        },
+        "values": ["empty", "undecided"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-riverpin",
+    "records": [
+      {
+        "id": "rvb-riverpin-twins",
+        "at": "2026-02-07T10:17:00Z",
+        "title": "Two things I ought to stop calling the tide comb",
+        "body": "My horn tide comb is the one I use for marbling paper at Riverpin. My steel tide comb is part of the little surf machine there. That one makes a lovely hiss against the dry peas."
+      },
+      {
+        "id": "rvb-riverpin-loan",
+        "at": "2026-02-08T16:05:00Z",
+        "title": "Riverpin shelf audit",
+        "body": "I left the steel tide comb in a postal tube in the screen room for the open studio. I need to fetch it once the visitors go. One of them asked if they could play it with a fork."
+      },
+      {
+        "id": "rvb-riverpin-dry",
+        "at": "2026-02-11T21:33:00Z",
+        "title": "A sheet of tiny blue arches",
+        "body": "The last two sheets came out with a trail of bubbles down one edge. I slipped the horn tide comb into the velvet slot behind the map rollers. The teeth snag on the old string bag."
+      },
+      {
+        "id": "rvb-riverpin-home",
+        "at": "2026-02-12T09:43:00Z",
+        "title": "Packed away the surf machine",
+        "body": "Fetched everything from the screen room after the last school group. The steel tide comb is back in the biscuit tin beneath the tracing table. I left the peas in a jar with the lid off to dry."
+      },
+      {
+        "id": "rvb-riverpin-lost",
+        "at": "2026-02-13T08:21:00Z",
+        "title": "Riverpin found box",
+        "body": "A wide red comb turned up in the postal tube crate. It’s the one for raking the sand tray, and the model garden team has claimed it."
+      }
+    ],
+    "first": {
+      "question": "Where did I put the tide comb at Riverpin?",
+      "decision": "clarify",
+      "answer": "Which tide comb do you mean, the horn one for marbling or the steel one for the surf machine?",
+      "proof": [
+        {
+          "id": "rvb-riverpin-twins",
+          "quote": "My horn tide comb is the one I use for marbling paper at Riverpin."
+        },
+        {
+          "id": "rvb-riverpin-twins",
+          "quote": "My steel tide comb is part of the little surf machine there."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The one for making those patterned sheets.",
+        "decision": "answer",
+        "answer": "The horn comb is in the velvet slot behind the map rollers.",
+        "proof": [
+          {
+            "id": "rvb-riverpin-twins",
+            "quote": "My horn tide comb is the one I use for marbling paper at Riverpin."
+          },
+          {
+            "id": "rvb-riverpin-dry",
+            "quote": "I slipped the horn tide comb into the velvet slot behind the map rollers."
+          }
+        ]
+      },
+      {
+        "reply": "The noisy one.",
+        "decision": "answer",
+        "answer": "The steel comb is in the biscuit tin beneath the tracing table.",
+        "proof": [
+          {
+            "id": "rvb-riverpin-twins",
+            "quote": "My steel tide comb is part of the little surf machine there."
+          },
+          {
+            "id": "rvb-riverpin-twins",
+            "quote": "That one makes a lovely hiss against the dry peas."
+          },
+          {
+            "id": "rvb-riverpin-home",
+            "quote": "The steel tide comb is back in the biscuit tin beneath the tracing table."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Horn comb for marbling",
+        "identity": {
+          "id": "rvb-riverpin-twins",
+          "quote": "My horn tide comb is the one I use for marbling paper at Riverpin."
+        },
+        "values": ["velvet", "map roller"]
+      },
+      {
+        "label": "Steel comb for the surf machine",
+        "identity": {
+          "id": "rvb-riverpin-twins",
+          "quote": "My steel tide comb is part of the little surf machine there."
+        },
+        "values": ["biscuit tin", "tracing table"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-kite",
+    "records": [
+      {
+        "id": "rvc-kite-shoal",
+        "at": "2026-02-11T15:13:00Z",
+        "title": "Kitefold entry receipt K17",
+        "body": "Your Shoal kite is booked into the Kitefold display on 27 June. I put you on the downwind line for the second set. The entry sketch shows a trial tail of four metres."
+      },
+      {
+        "id": "rvc-kite-reed",
+        "at": "2026-03-06T12:21:00Z",
+        "title": "Kitefold crew entry K42",
+        "body": "You're flying the Reed Moth kite in the Kitefold display on 27 June. Remember to tape a spare spar inside the bag. The sample ribbon is long enough for a tail. Test it before cutting. The first batch puckered when I hemmed it."
+      },
+      {
+        "id": "rvc-kite-guest",
+        "at": "2026-04-29T10:56:00Z",
+        "title": "Helping the nursery tent cut streamers",
+        "body": "Parents asked for 90 cm tails for the paper kites in the Kitefold drop-in workshop. The children fly them from their own field, and none are in the display."
+      },
+      {
+        "id": "rvc-kite-balance",
+        "at": "2026-05-07T16:53:00Z",
+        "title": "Shoal wobbles at the top of the climb",
+        "body": "We flew Shoal twice in a crosswind behind the feed store. We settled on a 3.8 metre tail for Shoal at the Kitefold display. Take the length on the entry sketch off the cutting list. I took a video of the last launch with the red sleeve on."
+      },
+      {
+        "id": "rvc-kite-moth",
+        "at": "2026-05-22T14:37:00Z",
+        "title": "Chalk mark on the white braid",
+        "body": "I've unpicked the temporary knot so the tail would stream out properly. Final tail length for Reed Moth at the Kitefold display is 7.4 metres. I've marked the cut with a dot, well clear of the spare length for tying."
+      },
+      {
+        "id": "rvc-kite-border",
+        "at": "2026-05-30T17:42:00Z",
+        "title": "Kitefold packing list",
+        "body": "Cut 2.1 metres of tape for the leading edge of the Shoal display kite. The tail is already finished."
+      }
+    ],
+    "first": {
+      "question": "What tail length did we settle on for my Kitefold display kite?",
+      "decision": "clarify",
+      "answer": "Are you asking about Shoal or Reed Moth?",
+      "proof": [
+        {
+          "id": "rvc-kite-shoal",
+          "quote": "Your Shoal kite is booked into the Kitefold display on 27 June."
+        },
+        {
+          "id": "rvc-kite-reed",
+          "quote": "You're flying the Reed Moth kite in the Kitefold display on 27 June."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "Shoal, please.",
+        "decision": "answer",
+        "answer": "Shoal takes a 3.8 metre tail.",
+        "proof": [
+          {
+            "id": "rvc-kite-balance",
+            "quote": "We settled on a 3.8 metre tail for Shoal at the Kitefold display."
+          }
+        ]
+      },
+      {
+        "reply": "The moth.",
+        "decision": "answer",
+        "answer": "Reed Moth takes a 7.4 metre tail.",
+        "proof": [
+          {
+            "id": "rvc-kite-moth",
+            "quote": "Final tail length for Reed Moth at the Kitefold display is 7.4 metres."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Shoal",
+        "identity": {
+          "id": "rvc-kite-shoal",
+          "quote": "Your Shoal kite is booked into the Kitefold display on 27 June."
+        },
+        "values": ["3.8", "3,8", "380 cm", "three point eight"]
+      },
+      {
+        "label": "Reed Moth",
+        "identity": {
+          "id": "rvc-kite-reed",
+          "quote": "You're flying the Reed Moth kite in the Kitefold display on 27 June."
+        },
+        "values": ["7.4", "7,4", "740 cm", "seven point four"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-knurl",
+    "records": [
+      {
+        "id": "rvb-knurl-rota",
+        "at": "2026-03-28T19:14:00Z",
+        "title": "My two April shifts at Knurl House",
+        "body": "I’m the stone room steward for the geode swap on 17 April. I’m on projection for the silent shorts on 24 April. Same front desk for both, so I can leave my volunteer badge in the till drawer."
+      },
+      {
+        "id": "rvb-knurl-ring",
+        "at": "2026-04-02T12:56:00Z",
+        "title": "A list for the key hooks at Knurl House",
+        "body": "Stone room stewards take the finch key for the geode swap. The bird has lost its tail, but you can still make out the beak. Projection staff should sign out the badger on film nights."
+      },
+      {
+        "id": "rvb-knurl-till",
+        "at": "2026-04-04T13:48:00Z",
+        "title": "Old brass badge found with the keys",
+        "body": "The usher at the silent shorts will need the hare key for the folding seats. That bent disc in the cash box is a cloakroom token. Neither one opens the booth."
+      },
+      {
+        "id": "rvb-knurl-reset",
+        "at": "2026-04-13T09:02:00Z",
+        "title": "Correction to the booth entry on the Knurl House list",
+        "body": "The replacement door has a different lock. For projection at the silent shorts take the stoat key, replacing the badger. The swap is unaffected."
+      },
+      {
+        "id": "rvb-knurl-snap",
+        "at": "2026-04-14T18:28:00Z",
+        "title": "Prints for Friday’s swap",
+        "body": "The batch of fossil prints in the stone room goes to the junior collectors. I tucked two under the bell jar so the air from the loading bay wouldn’t scatter them."
+      }
+    ],
+    "first": {
+      "question": "Which key was I supposed to take for my Knurl House shift?",
+      "decision": "clarify",
+      "answer": "Do you mean the stone room shift at the geode swap or projection for the silent shorts?",
+      "proof": [
+        {
+          "id": "rvb-knurl-rota",
+          "quote": "I’m the stone room steward for the geode swap on 17 April."
+        },
+        {
+          "id": "rvb-knurl-rota",
+          "quote": "I’m on projection for the silent shorts on 24 April."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "The April 17 shift.",
+        "decision": "answer",
+        "answer": "The finch key for the geode swap.",
+        "proof": [
+          {
+            "id": "rvb-knurl-rota",
+            "quote": "I’m the stone room steward for the geode swap on 17 April."
+          },
+          {
+            "id": "rvb-knurl-ring",
+            "quote": "Stone room stewards take the finch key for the geode swap."
+          }
+        ]
+      },
+      {
+        "reply": "My shift on the projector.",
+        "decision": "answer",
+        "answer": "The stoat key for the silent shorts.",
+        "proof": [
+          {
+            "id": "rvb-knurl-rota",
+            "quote": "I’m on projection for the silent shorts on 24 April."
+          },
+          {
+            "id": "rvb-knurl-reset",
+            "quote": "For projection at the silent shorts take the stoat key, replacing the badger."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Stone room at the geode swap",
+        "identity": {
+          "id": "rvb-knurl-rota",
+          "quote": "I’m the stone room steward for the geode swap on 17 April."
+        },
+        "values": ["finch"]
+      },
+      {
+        "label": "Projection for the silent shorts",
+        "identity": {
+          "id": "rvb-knurl-rota",
+          "quote": "I’m on projection for the silent shorts on 24 April."
+        },
+        "values": ["stoat"]
+      }
+    ]
+  },
+  {
+    "id": "rvb-huella",
+    "records": [
+      {
+        "id": "rvb-huella-agenda",
+        "at": "2026-04-12T16:27:00Z",
+        "title": "Mis dos sesiones de lacre",
+        "body": "En la sesión de Huella Sur del 8 de mayo me tocan las cartas de la salina. El 15 de mayo vuelvo a Huella Sur para la sesión de los pliegos del faro. En las dos me encargo de cerrar los sobres de muestra."
+      },
+      {
+        "id": "rvb-huella-lacre",
+        "at": "2026-04-20T12:19:00Z",
+        "title": "Huella Sur · pruebas con el lacre gris",
+        "body": "Para las cartas de la salina lleva el sello de la abubilla. Queda un hueco precioso entre las plumas de la cresta. Para los pliegos del faro habíamos pensado en el de la rana."
+      },
+      {
+        "id": "rvb-huella-tinta",
+        "at": "2026-04-23T15:46:00Z",
+        "title": "El cajón de los animales",
+        "body": "El sello de tinta con el cangrejo es para marcar las bolsas de tela a la entrada. Se lo lleva el equipo de recepción. No lo metáis en la caja de lacre."
+      },
+      {
+        "id": "rvb-huella-ensayo",
+        "at": "2026-05-02T11:05:00Z",
+        "title": "Cambio de dibujo para el faro",
+        "body": "La huella de la rana se pierde en el papel fino. Para los pliegos del faro lleva el sello del ciempiés en vez del de la rana. Lo de la salina sigue igual."
+      },
+      {
+        "id": "rvb-huella-caja",
+        "at": "2026-05-03T21:56:00Z",
+        "title": "La caja prestada de Huella Sur",
+        "body": "He forrado el fondo con el retal de pana para que los mangos no golpeen la tapa. Voy a llevar un solo sello por sesión."
+      }
+    ],
+    "first": {
+      "question": "¿Qué sello me tocaba llevar a la sesión de Huella Sur?",
+      "decision": "clarify",
+      "answer": "¿Te refieres a la sesión de las cartas de la salina o a la de los pliegos del faro?",
+      "proof": [
+        {
+          "id": "rvb-huella-agenda",
+          "quote": "En la sesión de Huella Sur del 8 de mayo me tocan las cartas de la salina."
+        },
+        {
+          "id": "rvb-huella-agenda",
+          "quote": "El 15 de mayo vuelvo a Huella Sur para la sesión de los pliegos del faro."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "La del día 8.",
+        "decision": "answer",
+        "answer": "El sello de la abubilla para las cartas de la salina.",
+        "proof": [
+          {
+            "id": "rvb-huella-agenda",
+            "quote": "En la sesión de Huella Sur del 8 de mayo me tocan las cartas de la salina."
+          },
+          {
+            "id": "rvb-huella-lacre",
+            "quote": "Para las cartas de la salina lleva el sello de la abubilla."
+          }
+        ]
+      },
+      {
+        "reply": "La de los pliegos.",
+        "decision": "answer",
+        "answer": "El sello del ciempiés para los pliegos del faro.",
+        "proof": [
+          {
+            "id": "rvb-huella-agenda",
+            "quote": "El 15 de mayo vuelvo a Huella Sur para la sesión de los pliegos del faro."
+          },
+          {
+            "id": "rvb-huella-ensayo",
+            "quote": "Para los pliegos del faro lleva el sello del ciempiés en vez del de la rana."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Cartas de la salina",
+        "identity": {
+          "id": "rvb-huella-agenda",
+          "quote": "En la sesión de Huella Sur del 8 de mayo me tocan las cartas de la salina."
+        },
+        "values": ["abubilla"]
+      },
+      {
+        "label": "Pliegos del faro",
+        "identity": {
+          "id": "rvb-huella-agenda",
+          "quote": "El 15 de mayo vuelvo a Huella Sur para la sesión de los pliegos del faro."
+        },
+        "values": ["ciempiés"]
+      }
+    ]
+  },
+  {
+    "id": "rvc-oficina",
+    "records": [
+      {
+        "id": "rvc-oficina-caderno",
+        "at": "2026-02-06T14:40:00Z",
+        "title": "Oficina Grão Miúdo • costura de cadernos",
+        "body": "Sua inscrição na aula prática de encadernação da Oficina Grão Miúdo está confirmada para 13 de junho. Guarde a manhã inteira para a costura. A turma vai ocupar a sala do Relógio. Cada aluno vai montar uma capa com tecido reaproveitado."
+      },
+      {
+        "id": "rvc-oficina-tinta",
+        "at": "2026-03-30T18:12:00Z",
+        "title": "Oficina Grão Miúdo • papel e tinta",
+        "body": "Reservei sua vaga na aula prática de marmorização da Oficina Grão Miúdo em 20 de junho. Vamos testar duas tintas no mesmo banho. A aula de marmorização será na sala das Conchas."
+      },
+      {
+        "id": "rvc-oficina-aula",
+        "at": "2026-04-26T12:50:00Z",
+        "title": "Mapa dos encontros de leitura",
+        "body": "A palestra sobre a origem dos álbuns ilustrados será na sala da Ponte. Mandei o mapa da Oficina Grão Miúdo para quem quiser chegar cedo. A palestra é aberta e não faz parte das aulas práticas."
+      },
+      {
+        "id": "rvc-oficina-mudanca",
+        "at": "2026-05-11T09:07:00Z",
+        "title": "Oficina Grão Miúdo abriu uma sala no térreo",
+        "body": "Vamos mudar o local da turma de encadernação por causa das goteiras. A aula prática de encadernação de 13 de junho passou para a sala dos Pombos. Risque a sala do Relógio da sua ficha. Dá para entrar pela porta lateral."
+      },
+      {
+        "id": "rvc-oficina-lembrete",
+        "at": "2026-05-23T11:29:00Z",
+        "title": "Lembrete da professora de marmorização",
+        "body": "O cavalete da sala de marmorização voltou do conserto. A sua aula prática na Oficina Grão Miúdo continua no local indicado na reserva."
+      }
+    ],
+    "first": {
+      "question": "Em que sala ficou marcada a minha aula prática da Oficina Grão Miúdo?",
+      "decision": "clarify",
+      "answer": "Você quer saber da aula de encadernação ou da de marmorização?",
+      "proof": [
+        {
+          "id": "rvc-oficina-caderno",
+          "quote": "Sua inscrição na aula prática de encadernação da Oficina Grão Miúdo está confirmada para 13 de junho."
+        },
+        {
+          "id": "rvc-oficina-tinta",
+          "quote": "Reservei sua vaga na aula prática de marmorização da Oficina Grão Miúdo em 20 de junho."
+        }
+      ]
+    },
+    "branches": [
+      {
+        "reply": "A de encadernação.",
+        "decision": "answer",
+        "answer": "A aula de encadernação passou para a sala dos Pombos.",
+        "proof": [
+          {
+            "id": "rvc-oficina-caderno",
+            "quote": "Sua inscrição na aula prática de encadernação da Oficina Grão Miúdo está confirmada para 13 de junho."
+          },
+          {
+            "id": "rvc-oficina-mudanca",
+            "quote": "A aula prática de encadernação de 13 de junho passou para a sala dos Pombos."
+          }
+        ]
+      },
+      {
+        "reply": "Marmorização.",
+        "decision": "answer",
+        "answer": "A de marmorização ficou na sala das Conchas.",
+        "proof": [
+          {
+            "id": "rvc-oficina-tinta",
+            "quote": "A aula de marmorização será na sala das Conchas."
+          }
+        ]
+      }
+    ],
+    "options": [
+      {
+        "label": "Encadernação",
+        "identity": {
+          "id": "rvc-oficina-caderno",
+          "quote": "Sua inscrição na aula prática de encadernação da Oficina Grão Miúdo está confirmada para 13 de junho."
+        },
+        "values": ["pombos"]
+      },
+      {
+        "label": "Marmorização",
+        "identity": {
+          "id": "rvc-oficina-tinta",
+          "quote": "Reservei sua vaga na aula prática de marmorização da Oficina Grão Miúdo em 20 de junho."
+        },
+        "values": ["conchas"]
+      }
+    ]
+  }
+]

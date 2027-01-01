@@ -26,6 +26,7 @@ import {
 import { KnowledgeStorageError } from "./types.js";
 import {
   KNOWLEDGE_AWAITING_URGENCY,
+  waitingForKnowledgeRetry,
   type KnowledgeFrontierInput,
   type KnowledgeWork,
 } from "./work.js";
@@ -176,7 +177,10 @@ export class KnowledgeBatchPlanner {
     });
     // Work a failed batch left unfinished is planned alone below, so it can
     // neither hold a fresh region's batch open nor ride in on its deadline.
-    let eligible = work.filter((item) => item.failures === 0);
+    const now = this.context.deps.clock();
+    let eligible = work.filter(
+      (item) => item.failures === 0 && !waitingForKnowledgeRetry(item, now),
+    );
     let groups: ReturnType<typeof planMaintenanceGroups> = [];
     while (eligible.length) {
       try {
@@ -203,7 +207,6 @@ export class KnowledgeBatchPlanner {
     const reserved = this.context.deps.db.prepare(
       "SELECT 1 FROM knowledge_batch_regions r JOIN knowledge_batches b ON b.id=r.batch_id WHERE r.node_id=? AND b.status NOT IN ('completed','abandoned') LIMIT 1",
     );
-    const now = this.context.deps.clock();
     const packed = packMaintenanceGroups(
       groups,
       (group) =>
@@ -365,7 +368,9 @@ export class KnowledgeBatchPlanner {
       await knowledgeSelectionReads(this.context.deps).knowledgePlanningWork(
         cfg.maxSeeds * cfg.maxVisitedPerSeed,
       )
-    ).filter((item) => item.failures === 0);
+    ).filter(
+      (item) => item.failures === 0 && !waitingForKnowledgeRetry(item, this.context.deps.clock()),
+    );
     if (!work.length) return;
     const arcs = await this.context.adjacency([...owned, ...work.map(target)]);
     const affinityKeys = candidateCoordinationKeys(this.context.deps.db, work),

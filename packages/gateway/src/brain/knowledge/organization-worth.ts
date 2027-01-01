@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { cognitionBudgetVerdict } from "../cognition/budget.js";
-import { decisionPayloadErasureGeneration } from "../decision-payload.js";
+import { prepareDecisionPayloadErasureReader } from "../decision-payload.js";
+import { excludedDocumentIds } from "../source-exclusion.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
 import { discoveryDecisionState, judgeKnowledge, knowledgeRubricVersion } from "./decision.js";
 import { knowledgeHash } from "./storage-validation.js";
 import type { KnowledgeEngineDeps } from "./engine.js";
+import type { ReplyTicket } from "./reply-links.js";
 
 export interface OrganizationWorthSource {
   title: string;
@@ -14,6 +16,36 @@ export interface OrganizationWorthSource {
   sourceRevision: string;
   sourceCreatedAt: string | null;
   sourceUpdatedAt: string | null;
+}
+
+/** Use the same visibility rules for every target lookup behind one negative decision. */
+export function captureDiscoveryScope(deps: KnowledgeEngineDeps) {
+  const readGeneration = prepareDecisionPayloadErasureReader(deps.db);
+  const payloadGeneration = readGeneration();
+  const excluded = [...deps.getSettings().excludedSources];
+  const tasks = deps.service?.tasksEnabled() ?? true;
+  const current = () => {
+    const live = deps.getSettings().excludedSources;
+    return (
+      payloadGeneration === readGeneration() &&
+      tasks === (deps.service?.tasksEnabled() ?? true) &&
+      excluded.length === live.length &&
+      excluded.every((source, index) => source === live[index])
+    );
+  };
+  const replyTickets = new Map<string, ReplyTicket>();
+  const matchChanges = async (id: string, revision: string) => {
+    const { matches, replyTicket } = await knowledgeSelectionReads(deps).knowledgeMatchChanges({
+      id,
+      revision,
+      excluded,
+      tasks,
+    });
+    if (replyTicket === null) replyTickets.delete(id);
+    else replyTickets.set(id, replyTicket);
+    return matches;
+  };
+  return { excluded, tasks, payloadGeneration, current, matchChanges, replyTickets };
 }
 
 /**
@@ -54,11 +86,10 @@ export async function lowWorthOrganizationSources(
   deps: KnowledgeEngineDeps,
   sourceVersions: Record<string, string>,
   source: (id: string) => OrganizationWorthSource | null,
+  scope = captureDiscoveryScope(deps),
 ): Promise<Record<string, string>> {
   const low: Record<string, string> = {};
   for (const [id, revision] of Object.entries(sourceVersions)) {
-    // Taken before the content is read, so an erasure in between voids the capture.
-    const erasureGeneration = decisionPayloadErasureGeneration(deps.db);
     const current = source(id);
     if (!current || current.sourceRevision !== revision) continue;
     const threshold = deps.getSettings().thresholds.discovery;
@@ -66,17 +97,30 @@ export async function lowWorthOrganizationSources(
     if (score === undefined) {
       if (!deps.decisions.getDecision?.()) continue;
       if (cognitionBudgetVerdict(deps.db, deps.getSettings().budget, deps.clock()).exhausted) break;
+      const payloadCapture = await knowledgeSelectionReads(deps).knowledgeDecisionPayloadSubjects(
+        { sourceIds: [id], nodeIds: [] },
+        scope.payloadGeneration,
+      );
+      if (
+        !scope.current() ||
+        excludedDocumentIds(deps.db, deps.getSettings().excludedSources, [id]).size
+      )
+        continue;
       score = await judgeKnowledge(deps.decisions, "discovery", discoveryDecisionState(current), {
         nodeId: `source:${id}`,
         threshold,
-        payloadCapture:
-          (await knowledgeSelectionReads(deps).knowledgeDecisionPayloadSubjects(
-            { sourceIds: [id], nodeIds: [] },
-            erasureGeneration,
-          )) ?? undefined,
+        payloadCapture: payloadCapture ?? undefined,
       });
     }
-    if (score !== null && score < threshold) low[id] = revision;
+    // The owner may briefly hide a target while one member is judged, then
+    // restore it before the last member. Keep that member eligible.
+    if (
+      score !== null &&
+      score < threshold &&
+      scope.current() &&
+      !(await scope.matchChanges(id, revision)).some((m) => m.reason !== "possible_reply")
+    )
+      low[id] = revision;
   }
   return low;
 }

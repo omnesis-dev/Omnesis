@@ -4,7 +4,7 @@
 
 The end-to-end correctness net for the Brain (the "brain").
 
-A bench test boots a **real gateway** with the whole cognition engine live — waker,
+A bench test boots a **real gateway** with the whole cognition engine live — durable intake,
 queue, rhythm enqueuers, drainer, run driver, tool layer, write gates, cascades — drives
 deterministic stimuli, and asserts on what the brain left behind through the same admin
 surface the portal and CLI read. The only substitution is the model, wired at the
@@ -156,9 +156,30 @@ characters). `brain-context-handoff.e2e.test.ts` grows it per tool result to dri
 a maintenance run to its `brain.knowledge.contextHandoffTokens` budget, and refuses
 a request with a context-length 400 to drive the overflow handoff.
 
+When a test must place a clock advance or a restart precisely, the optional
+`beforeReply(runId, turn)` hook runs after the puppet selects its reply
+and before it sends it. Wait only for a bounded test signal and release
+it in a `finally` block so a failed assertion cannot strand the model.
+
 Old decision cassettes remain recovery fixtures for explicitly seeded persisted
 legacy datum rows. New source discovery requests use the current rubric; an old
 cassette miss proves fail-open behavior rather than silently substituting an old request.
+
+For a reply that carries almost no text, see `brain-wiki-reassessment.e2e.test.ts`.
+Inspect both interpretation and organization coverage. A reply can reopen an
+existing claim during interpretation and still be screened out of later
+organization. The two decisions have different evidence and clocks.
+The second journey reverses delivery. An isolated reply is screened before its
+parent arrives. Only the later review reads the pair and updates the claim.
+Run it with both an initial reply declaration and one that the collector
+publishes only after the page has been indexed. In the third variant a
+standalone confirmation reaches another account. A reference code and
+subject identify the two records without a declared link. Only the later
+read and edit establish support.
+`brain-discovery-race.e2e.test.ts` publishes the page first during a low
+worth verdict and then, in a separate journey, while the agent is already
+reading the reply. In both cases the review must reach the new page even
+when the agent supplies no target.
 
 ### The behavior table
 
@@ -222,6 +243,15 @@ counting only the tool calls since that message. `bench.conversationCalls` recor
 model was given (the latest message, the system prompt, the context window). With a
 `cassetteDir`, `agent: "replay"` serves the directory's `agent`-role cassettes instead.
 
+Use `brain-recall.e2e.test.ts` for an owner search. Its scripted turn checks
+a preview, an actual read, the next lookup and the resulting citations.
+Use `brain-recall-bridge.e2e.test.ts` for separately cited assertions. A
+current claim leads to another original in a survey. The same quotation
+fails before an actual read and succeeds afterwards. Changing the source
+takes the suggestion away while the old page awaits repair.
+`brain-synthesis-journey.e2e.test.ts` checks joint support through the editor
+and the owner conversation, including after a withdrawal.
+
 ### Observation salience (the `decision` role)
 
 The morning recheck and `observation_note` ask the decision model three score questions
@@ -259,6 +289,15 @@ sees no rows, which reads as a brain bug. Change a prompt marker and update
 `readRunContext` in the same commit. `malformed` and `unknown` are flavours too; a test
 that sees no rows should check `bench.puppetCalls` for the flavour it actually got.
 
+For a complete Noticing journey see `brain-noticing-limits.e2e.test.ts`.
+It advances the synthetic clock across repeated refusals and checks the
+smaller search allowance and the last page of a long read.
+`brain-noticing-revisit.e2e.test.ts` follows two unanswered questions in
+one owner chat. A successful retry resolves one. When an older original
+arrives for the other, Noticing reads it once and skips it the next day.
+For a handoff to owner chat see `brain-synthesis-journey.e2e.test.ts`. It
+changes and then withdraws evidence for a conclusion that needs two originals.
+
 ## Tool cheat-sheet
 
 Every **Brain-owned** tool's schema is **strict** — an unknown key is an `invalid_args`
@@ -281,6 +320,9 @@ open_loop_delete(id)                          -> {loopId, deletedObservationIds}
 # `reason` (else error reason_required) and is recorded as a PROPOSAL, not applied.
 
 observation_list()                            -> {observations: [...], recentlyShipped: [...]}
+# On a versioned time-overlap review with Tasks enabled, only this pair and
+# observations sharing its evidence or loops appear. Call observation_list({cursor})
+# with each returned nextCursor until null before calling observation_note.
 observation_note(summary, why?, citations, claims?: [{docId, quote}], relatedLoopIds?,
                  windowStart?, relevantUntil?, supersedes?)
                                               -> {id, userAuthored, superseded, scores?}
@@ -289,7 +331,7 @@ morning_brief_send(text, omittedObservationIds?, referenceDocumentIds?)  # the m
                                               -> {conversationId, shippedObservations}
 
 # Conversations and the note agent (not the Brain):
-task_list(view? | query?)                     -> {today, tasks: [{id, title, state, yours, …}]}
+task_list(view? | query? | resolvedQuery?)    -> {today, tasks: [{id, title, state, yours, …}]}
 task_create(title, description?, scheduledFor?, deadline?)
                                               -> {receipt, undoSeq, task}
 task_update(id, action, note?|reason?|to?|title?|description?|scheduledFor?|deadline?)
@@ -439,9 +481,9 @@ Ordering and limits that shape how a test must read:
   accepted (`not_owned`) or an undo that is not the latest change 409.
 - `pulse.counts.queuedRuns` counts only runs whose `next_attempt_at <= now`, so a run
   sitting inside its debounce window is **not** in it — `upcomingRuns` carries that.
-- A pushed document is not a queue row yet: the waker buffers it in memory and enqueues it
-  on its next background tick. `pulse.counts.bufferedWakes` counts those wakes, and
-  `drainUntilQuiet` waits for them to reach zero.
+- A push enters the durable change journal. The next maintenance tick can schedule work.
+  `drainUntilQuiet` checks pending maintenance as well as queued runs. Only the fallback
+  queue without knowledge maintenance buffers wakes in memory (`pulse.counts.bufferedWakes`).
 - `GET /admin/brain/clock` reports `now` as an **ISO string**, not a number.
 
 For state with no route — consumption edges, engine-state markers, evidence sidecars —
@@ -489,6 +531,12 @@ pass's enqueues already landed. `drainUntilQuiet` returns as soon as the QUEUE i
 which can be before an enqueuer has ticked at all, so "advance the clock, sleep, assert
 nothing new" proves nothing. Gate on the marker instead.
 
+`brain-temporal-recovery.e2e.test.ts` holds the fifth attempt of an overlap
+review through a sweep, then uses `bench.restartGateway({ signal: "SIGKILL",
+whileStopped })` to interrupt the synthetic gateway and release the reply.
+The next sweep replaces that claim once. An overlap with excluded evidence
+waits until the shared interval ends and settles without a puppet call.
+
 `drainUntilQuiet` polls `/admin/brain/pulse` and the durable maintenance buffers.
 Run settlement or a change in maintenance phases, input generations, batch revisions
 or cascade cursors resets its stall timer, even when the pending total is unchanged.
@@ -513,8 +561,9 @@ typecheck` alone will not see them, so run `typecheck:tests` before pushing.
 - **The virtual clock only exists when `clock: "virtual"`**; `POST /admin/brain/clock`
   400s otherwise. It is **frozen between `set()` calls** — wall time never moves inside a
   phase, so two writes in one phase carry identical timestamps and nothing may assert that
-  one is later than another. Each virtual bench captures its own initial wall-clock
-  instant before the first gateway spawn, ignoring any caller-provided initial seed.
+  one is later than another. Pass `initialClockMs` with `clock: "virtual"` to start
+  at a historical instant before the scheduler can reserve future work. Otherwise the
+  bench uses wall time at spawn. Both modes ignore inherited clock settings.
   `bench.restartGateway()` supplies that initial instant or the last explicitly set
   instant through `OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS` in its own child environment,
   so work admitted during boot uses the same instant. The initial-time scalar is read

@@ -11,20 +11,33 @@ import {
   sqliteFileLooksPlaintext,
   type EncryptedSqliteDatabase,
 } from "../sqlite-encryption.js";
+import { migrateKnowledgeCues } from "../brain/knowledge/cue-index.js";
+import { qualifyLegacyPassages } from "../data/keyed-migrations.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
 import { seedSourceStats } from "../data/repositories/DocumentRepository.js";
 import { endOpenAnswerTasks } from "../privacy/store-mutations.js";
 import { desktopRestoreReviewedTables, desktopRestoreTablePolicy } from "./authority-policy.js";
+import { restorePendingOwnerChecks } from "./knowledge-owners.js";
+import { invalidateDiscardedRoutes } from "./knowledge-routes.js";
 
 import { classifyRestoreFailure, type RestoreFailureCode } from "./failure.js";
 import { reconcileRestoredRetirements } from "./retirement.js";
 import type { Db } from "../data/types.js";
 
+// Restore also opens databases from before each addition. Keep the declarations
+// in KEYED_MIGRATIONS literal so release tools can read them from any revision.
+const OBSERVATION_GENERATION_KEY = "2026-12-30-observation-source-generation";
+const OBSERVATION_PAIR_KEY = "2026-12-30-observation-temporal-pair";
+const MORNING_DELIVERY_KEY = "2026-12-30-morning-delivery";
+const ANNOTATION_RECEIPTS_KEY = "2026-12-30-annotation-receipts";
+const QUOTE_POSITIONS_KEY = "2026-12-30-knowledge-quote-positions";
+
 type Row = Record<string, unknown>;
 interface Column {
   name: string;
+  type: string;
   notnull: number;
   dflt_value: string | null;
 }
@@ -51,7 +64,7 @@ export function inspectRestoredMainDatabase(input: RestoredMainSource): Restored
   let source: EncryptedSqliteDatabase | undefined;
   try {
     source = openSource(input);
-    validateInput(source);
+    validateInput(source, "source");
     if (source.pragma("user_version", { simple: true }) !== LATEST_SCHEMA_VERSION)
       throw new Error("Unsupported backup schema");
     const count = (table: "sources" | "documents" | "devices") =>
@@ -109,7 +122,7 @@ export function reconcileRestoredMainDatabase(
   let completed = false;
   try {
     source = openSource(options);
-    validateInput(source);
+    validateInput(source, "source");
     try {
       target = openLibrary(options);
     } catch (error) {
@@ -182,6 +195,16 @@ export function reconcileRestoredMainDatabase(
                 assertNever(policy);
             }
           }
+          // The output's migrations ran on an empty database. Apply the
+          // passage check to imported legacy proofs before restoring triggers.
+          if (
+            !source.prepare("SELECT 1 FROM applied_migrations WHERE key=?").get(QUOTE_POSITIONS_KEY)
+          )
+            qualifyLegacyPassages(db);
+          const reviewTime = Date.now();
+          const backup = source as unknown as Db;
+          restorePendingOwnerChecks(backup, db, reviewTime);
+          invalidateDiscardedRoutes(backup, db);
           const devices = reconcileDevices(source, target, output);
           reconcileRestoredRetirements(source, target, output);
           const sourcesPaused = output.prepare("UPDATE sources SET enabled=0").run().changes;
@@ -189,7 +212,6 @@ export function reconcileRestoredMainDatabase(
           output.exec(
             "UPDATE note_agent_runs SET state='skipped',baseline=1,pending_mutations=0 WHERE state IN ('pending','running')",
           );
-          const reviewTime = Date.now();
           output
             .prepare(
               `INSERT INTO note_agent_runs(entry_id,input_text,state,run_after,created_at,updated_at,baseline)
@@ -238,6 +260,10 @@ export function reconcileRestoredMainDatabase(
           // Rebuild local epoch seeds and invalidate imported conversation seals with
           // trusted revision/invalidation triggers active; no foreign proof is reused.
           runPostMigrationSchemaSetup(db);
+          // Node inserts ran without triggers and the target has already run
+          // the cue migration. Queue fresh local tickets after reconstruction.
+          // The Brain builds the derived terms only when enabled again.
+          migrateKnowledgeCues(db);
           // What reads the library's size right after the restore must find all of it.
           seedSourceStats(db);
           // An answer still open was drafted from the library being replaced.
@@ -292,7 +318,15 @@ export function reconcileRestoredMainDatabase(
   }
 }
 
-function validateInput(db: EncryptedSqliteDatabase): void {
+const priorBrainColumns = new Map([
+  ["observations", { column: "temporal_pair_json", key: OBSERVATION_PAIR_KEY }],
+  ["observation_citations", { column: "source_generation", key: OBSERVATION_GENERATION_KEY }],
+  ["doc_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
+  ["person_annotations", { column: "verification_receipt", key: ANNOTATION_RECEIPTS_KEY }],
+]);
+
+function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): void {
+  const missingColumnKeys: string[] = [];
   const definitions = db
     .prepare<[], { name: string; sql: string | null }>(
       "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -304,25 +338,100 @@ function validateInput(db: EncryptedSqliteDatabase): void {
     if (!definition.sql || !/^\s*CREATE\s+TABLE\s/iu.test(definition.sql))
       throw new Error("The backup contains an unsupported table implementation");
     const fields = db
-      .prepare<[], { hidden: number }>(`PRAGMA table_xinfo(${identifier(definition.name)})`)
+      .prepare<[], { name: string; hidden: number }>(
+        `PRAGMA table_xinfo(${identifier(definition.name)})`,
+      )
       .all();
     if (fields.some((field) => field.hidden !== 0))
       throw new Error("The backup contains generated or hidden columns");
+    // Only the backup supplies these rows. Validate their migration stamps
+    // during preview and before staging, after checking every table definition.
+    const prior = side === "source" ? priorBrainColumns.get(definition.name) : undefined;
+    if (prior && !fields.some((field) => field.name === prior.column))
+      missingColumnKeys.push(prior.key);
   }
   const tables = definitions.map(({ name }) => name);
   for (const name of tables) desktopRestoreTablePolicy(name);
-  if (JSON.stringify(tables) !== JSON.stringify(desktopRestoreReviewedTables()))
-    throw new Error("The backup database schema is incomplete");
+  const expected = desktopRestoreReviewedTables();
+  const present = new Set(tables);
+  const missing = expected.filter((name) => !present.has(name));
+  if (missing.length || missingColumnKeys.length) {
+    if (!olderBrainSchema(db, missing, missingColumnKeys))
+      throw new Error("The backup database schema is incomplete");
+    // A recognized predecessor needs an upgrade. Reporting damage here
+    // would let the backup replace this readable library's device grants.
+    if (side === "target")
+      throw new Error("Restore requires a backup compatible with this gateway database schema");
+  }
   if (db.pragma("integrity_check", { simple: true }) !== "ok")
     throw new Error("The backup database is damaged");
 }
+
+/** Source backups can predate the overview shortlist and morning
+ * ledger independently. Missing stamped tables still indicate damage.
+ * The receiving library always needs its full schema. */
+function olderBrainSchema(
+  db: EncryptedSqliteDatabase,
+  missing: string[],
+  missingColumnKeys: string[],
+): boolean {
+  if (missing.includes("applied_migrations")) return false;
+  const applied = db.prepare("SELECT 1 FROM applied_migrations WHERE key=?");
+  if (missingColumnKeys.some((key) => applied.get(key))) return false;
+  const earlier = missing.filter((table) => {
+    if (table === "knowledge_root_changes")
+      return !!applied.get("2026-12-29-knowledge-root-changes");
+    if (table === "morning_brief_deliveries") return !!applied.get(MORNING_DELIVERY_KEY);
+    return true;
+  });
+  return !earlier.length || olderCueSchema(db, earlier);
+}
+
+/** Only two older shapes are accepted. Neither contributes derived rows.
+ * A missing owner map on a compact database is damage, even if somebody
+ * removed its migration stamp. Never relax the target's schema check. */
+function olderCueSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean {
+  const owners = "knowledge_cue_owners";
+  if (missing.length === 1 && missing[0] === owners) {
+    const applied = db.prepare("SELECT 1 FROM applied_migrations WHERE key=?");
+    return (
+      !!applied.get("2026-12-27-knowledge-reconciliation-cues") &&
+      !applied.get("2026-12-28-knowledge-compact-cues") &&
+      columns(db, "knowledge_cues")
+        .map((c) => c.name + " " + c.type)
+        .join(",") === "term TEXT,node_id TEXT"
+    );
+  }
+  const cues = new Set([
+    owners,
+    "knowledge_cues",
+    "knowledge_cue_pending",
+    "knowledge_routing_hints",
+  ]);
+  return (
+    missing.length === cues.size &&
+    missing.every((name) => cues.has(name)) &&
+    !db
+      .prepare(
+        "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues','2026-12-29-knowledge-route-revision')",
+      )
+      .get()
+  );
+}
+
 function copyRows(
   source: EncryptedSqliteDatabase,
   output: EncryptedSqliteDatabase,
   table: string,
 ): void {
-  const expected = columns(output, table);
   const actual = columns(source, table);
+  // validateInput has already rejected all but the unstamped predecessor.
+  if (table === "morning_brief_deliveries" && actual.length === 0) return;
+  // Each approved predecessor lacks one nullable field. Never infer
+  // approval, original generation or paired calendar entries during restore.
+  const optional = priorBrainColumns.get(table);
+  const beforeField = optional && !actual.some((c) => c.name === optional.column);
+  const expected = columns(output, table).filter((c) => !beforeField || c.name !== optional.column);
   if (
     JSON.stringify(expected.map(({ name }) => name).sort()) !==
     JSON.stringify(actual.map(({ name }) => name).sort())
@@ -428,7 +537,7 @@ function openLibrary({
       migratePlaintext: false,
     });
     library.pragma("trusted_schema = OFF");
-    validateInput(library);
+    validateInput(library, "target");
     return library;
   } catch (cause) {
     library?.close();

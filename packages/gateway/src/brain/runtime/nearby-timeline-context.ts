@@ -321,16 +321,18 @@ function promptJson(value: unknown): string {
     .replace(/>/g, "\\u003e");
 }
 
-function renderFooter(
-  truncated: boolean,
-  behind: readonly { sourceId: string; currentThrough: string | null }[],
-): string[] {
+interface SourceTiming {
+  sourceId: string;
+  currentThrough: string | null;
+  lastReadStarted?: string;
+}
+function renderFooter(truncated: boolean, behind: readonly SourceTiming[]): string[] {
   return [
     promptJson({
       truncated,
       sourcesBehind: behind,
       freshness:
-        "Newer data from a source in sourcesBehind may be missing here, so nothing missing from it is evidence of absence. Every other source was read within its ordinary delay, or does not report how current it is.",
+        "Newer data may be missing here. This list is partial. A read start gives no guarantee of coverage. Do not infer absence or assume other sources are current.",
     }),
     "</changed-addressed-entry-context>",
     "Use this block to interpret each changed entry, not as proof of an association. Fetch or query further when a decision turns on it.",
@@ -339,10 +341,21 @@ function renderFooter(
 
 /** Render a guaranteed-bounded, line-oriented JSON block for the data prompt. */
 export function renderNearbyTimelineContext(context: NearbyTimelineContext): string[] {
-  const behind = context.behind.map(({ sourceId, everythingThrough, lastReadStarted }) => ({
-    sourceId,
-    currentThrough: everythingThrough ?? lastReadStarted ?? null,
-  }));
+  // The footer shares the block's byte limit. An escaped identifier
+  // can be much longer than its input. Drop whole entries when full.
+  const behind: SourceTiming[] = [];
+  for (const { sourceId, everythingThrough, lastReadStarted } of context.behind.slice(
+    0,
+    MAX_COVERAGE_SOURCES,
+  )) {
+    const item = {
+      sourceId,
+      currentThrough: everythingThrough ?? null,
+      ...(lastReadStarted ? { lastReadStarted } : {}),
+    };
+    if (Buffer.byteLength(promptJson([...behind, item])) > 2048) break;
+    behind.push(item);
+  }
   const prefix = [
     "",
     "Structured context for the addressed entries changed by this run, plus a live nearby temporal view at prompt-build time:",
@@ -385,7 +398,7 @@ export function renderNearbyTimelineContext(context: NearbyTimelineContext): str
   // marker while entries are admitted below.
   const reservedFooter = renderFooter(false, behind);
   let bytes = Buffer.byteLength([...lines, ...reservedFooter].join("\n"), "utf8");
-  let renderTruncated = missingIdsTruncated;
+  let renderTruncated = missingIdsTruncated || behind.length < context.behind.length;
   for (const entry of context.entries) {
     const line = promptJson(renderEntry(entry));
     const nextBytes = Buffer.byteLength(`\n${line}`, "utf8");

@@ -413,6 +413,89 @@ it.each([false, true])(
   },
 );
 
+const cabinetClaim = "wiki:cabinet#claim:shelves";
+const overview = (refs = cabinetClaim) => ({
+  id: "overview",
+  kind: "root",
+  title: "Overview",
+  expectedRevision: 0,
+  markdown: `<claim id="summary" refs="${refs}">The [cabinet](wiki:cabinet) has three shelves.</claim>`,
+});
+it("refuses quoted meaning revisions and can retry using only the delivered node read", async () => {
+  const node = overview();
+  await fetchEditing();
+  const result = await call("knowledge_save", {
+    node: { ...node, inputVersions: { [cabinetClaim]: "1" } },
+  });
+  expect(result).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("JSON numbers"),
+  });
+  if (result.kind === "error") {
+    expect(result.message).toContain("omit");
+    expect(result.message).not.toContain('knowledge_reference {"ref":');
+  }
+  expect(getKnowledgeNode(db, node.id)).toBeNull();
+  const cold = buildKnowledgeTools(service, { runId: "cold" });
+  expect(await call("knowledge_save", { node }, cold)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("Missing dependency version"),
+  });
+  const retried = await call("knowledge_save", { node });
+  expect(retried, JSON.stringify(retried)).toMatchObject({
+    kind: "structured",
+    data: { node: { id: node.id, revision: 1 } },
+  });
+});
+
+it("requests only outstanding reads when a quoted revision accompanies an unread original", async () => {
+  await fetchEditing();
+  const result = await call("knowledge_save", {
+    node: {
+      ...overview(`${cabinetClaim} source:manual`),
+      inputVersions: { [cabinetClaim]: "1" },
+    },
+  });
+  expect(result).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining('knowledge_reference {"ref":"source:manual"}'),
+  });
+  if (result.kind === "error") expect(result.message).toContain("JSON numbers");
+});
+
+it.each(["01", "9", 9])(
+  "still requests a real read for a stale or noncanonical override %s",
+  async (version) => {
+    await fetchEditing();
+    const result = await call("knowledge_save", {
+      node: { ...overview(), inputVersions: { [cabinetClaim]: version } },
+    });
+    expect(result).toMatchObject({
+      kind: "error",
+      code: "revision_conflict",
+      message: expect.stringContaining('knowledge_reference {"ref":"wiki:cabinet#claim:shelves"}'),
+    });
+    expect(getKnowledgeNode(db, "overview")).toBeNull();
+  },
+);
+
+it("never accepts numeric versions for opaque source revisions, even after reading the source", async () => {
+  db.exec("UPDATE documents SET content_hash='7' WHERE id='manual'");
+  await call("knowledge_reference", { ref: "source:manual" });
+  const result = await call("knowledge_save", {
+    node: { ...proposal, inputVersions: { "source:manual": 7 } },
+  });
+  expect(result).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("opaque strings"),
+  });
+  expect(getKnowledgeNode(db, proposal.id)?.revision).toBe(1);
+});
+
 it("keeps fetched meaning receipts stale and preserves explicit overrides", () => {
   const receipts = new KnowledgeDependencyReceipts();
   const node = service.fetch("cabinet", true)!;

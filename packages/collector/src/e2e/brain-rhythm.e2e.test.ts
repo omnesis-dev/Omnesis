@@ -537,7 +537,9 @@ describe("rhythm: the morning digest", () => {
     expect(prompt).toContain("send it with morning_brief_send, exactly once");
     expect(prompt).toContain("[obs_digest_editorial_input] The rehearsal room changed.");
     // The digest is delta-primed with what is landing, not with a source batch.
-    expect(prompt).toContain("Loops due soon or recently touched (most important first):");
+    expect(prompt).toContain(
+      "Loops due soon or recently touched (approaching: 0, overdue: 0, then recent context):",
+    );
     expect(prompt).not.toContain("Daily batch review for source");
 
     const brief = await bench.obs.morningBrief(DIGEST_DAY);
@@ -733,6 +735,7 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
   let D0_DAY = "";
   let bootDayNoon = 0;
   let collisionDocId = "";
+  let overlapTime = "";
   let loopIds: string[] = [];
 
   beforeAll(async () => {
@@ -809,10 +812,17 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
                 call("observation_list"),
                 ...(collisionDocId
                   ? [
+                      call("fetch_many", { documents: [{ documentId: collisionDocId }] }),
                       call("observation_note", {
                         summary: `${NOTICING_MARKER} for ${ctx.subject}`,
                         why: "A pattern worth knowing, with no clock on it.",
                         citations: [collisionDocId],
+                        claims: [
+                          {
+                            docId: collisionDocId,
+                            quote: "we still need a date for the site visit",
+                          },
+                        ],
                       }),
                     ]
                   : []),
@@ -826,7 +836,13 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
           },
           {
             flavour: "synthesis.collision.temporal",
-            plan: { calls: [], finalText: "Same-day but unrelated." },
+            plan: () => ({
+              calls: [
+                call("temporal_query", { from: overlapTime, origins: ["annotation"] }),
+                call("open_loop_search", { query: "booking" }),
+              ],
+              finalText: "time-overlap ta-bench-deadline ta-bench-trip unrelated",
+            }),
           },
         ],
       },
@@ -958,6 +974,9 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
     expect(noticed).toHaveLength(1);
     expect(noticed[0]!.createdByRun).toBe(nextRun.id);
     expect(noticed[0]!.citations).toHaveLength(1);
+    expect(noticed[0]!.claims).toMatchObject([
+      { docId: collisionDocId, quote: "we still need a date for the site visit" },
+    ]);
   }, 240_000);
 
   test("a settled verdict is not re-bought while its loops stand untouched", async () => {
@@ -993,6 +1012,7 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
     // Its read runs on the gateway's io worker over the live end-time index:
     // only the pair inside the forward window is offered.
     const at = localHour(bootDayNoon + 3 * DAY, 12);
+    overlapTime = new Date(at + 6 * DAY).toISOString();
     const entries: Array<[string, number, number]> = [
       ["ta-bench-trip", at + 5 * DAY, at + 8 * DAY],
       ["ta-bench-deadline", at + 6 * DAY, at + 6 * DAY + HOUR],
@@ -1030,10 +1050,13 @@ describe("rhythm: synthesis noticing and the collision sweep", () => {
     expect(bench.runPayload(temporal.id)).toEqual({
       focus: "collision",
       temporalAnnotationIds: ["ta-bench-deadline", "ta-bench-trip"],
+      temporalVersions: [1, 1],
       matchedBy: [`time-overlap:${day(at + 6 * DAY)}..${day(at + 6 * DAY + HOUR)}`],
     });
     expect(temporal.status).toBe("completed");
-    expect(await bench.obs.promptFor(temporal.id)).toContain("Time-overlap check.");
+    const temporalPrompt = await bench.obs.promptFor(temporal.id);
+    expect(temporalPrompt).toContain("Time-overlap check.");
+    expect(temporalPrompt).toContain("time-overlap ta-bench-deadline ta-bench-trip");
   }, 240_000);
 });
 

@@ -211,9 +211,10 @@ describe("record check: a scripted decision model on source interpretation", () 
     expect(sentences()).toEqual([KEEP]);
     // Real verifier transport is configured: a refused document proposal must
     // never reach it, even though other grounded writes may use it.
-    expect(bench.entailmentCalls.some((call) => call.claim === NOISE_FACT)).toBe(false);
-    expect(bench.entailmentCalls.some((call) => call.claim === NOISE)).toBe(false);
-    expect(bench.entailmentCalls.some((call) => call.claim === KEEP)).toBe(true);
+    const checked = bench.entailmentCalls.filter((call) =>
+      [NOISE_FACT, NOISE, KEEP].some((sentence) => call.claim?.includes(sentence)),
+    );
+    expect(checked).toMatchObject([{ claim: `[event, day 2027-10-03] ${KEEP}`, evidence: QUOTE }]);
     expect((await bench.obs.docAnnotations(docId!)).annotations).toEqual([]);
 
     const decisions = await recordChecks(run.id);

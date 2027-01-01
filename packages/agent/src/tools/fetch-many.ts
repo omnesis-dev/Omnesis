@@ -71,7 +71,17 @@ export function createFetchManyTool(deps: FetchDocumentToolDeps): ToolHandle {
         args: d,
         summary: singular.summarize?.(d) ?? String((d as { documentId?: string }).documentId ?? ""),
       }));
-      const items = await runBatch("fetch_document", children, ctx, (a) => singular.invoke(a, ctx));
+      // A batch can request different spans of the same document. The host
+      // must know which position survived, independently of completion order.
+      const deliver = ctx.deliverDocumentRead;
+      const items = await runBatch("fetch_document", children, ctx, (a, index) =>
+        singular.invoke(
+          a,
+          deliver
+            ? { ...ctx, deliverDocumentRead: (id, commit) => deliver(id, commit, index) }
+            : ctx,
+        ),
+      );
       return { kind: "document.batch", items } as ToolResult;
     },
   };

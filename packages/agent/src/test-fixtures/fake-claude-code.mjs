@@ -26,6 +26,11 @@
  *   OMNESIS_FAKE_CLAUDE_MESSAGE_ID every assistant message carries this API message
  *                                  id, as when one request spans several messages
  *   OMNESIS_FAKE_CLAUDE_TOOL_ARGS  JSON arguments for the `tool` scenario
+ *   OMNESIS_FAKE_CLAUDE_TOOL_ECHO vary the initial tool_result echo (text,
+ *                                  missing, error, unlinked, truncated,
+ *                                  retry or compacted)
+ *   OMNESIS_FAKE_CLAUDE_CITATIONS JSON annotate_many arguments to send both
+ *                                  as a sibling of that call and on the next request
  *   OMNESIS_FAKE_CLAUDE_BARE_CALLS how many times the `bare-tool` scenario calls
  *                                  the first tool by its bare name, each refused
  *                                  as the CLI refuses a name it does not offer,
@@ -203,11 +208,15 @@ function closeMessage(index, stopReason) {
 }
 
 let assistantMessages = 0;
-const assistant = (content, extra = {}) =>
+const assistant = (
+  content,
+  extra = {},
+  id = env.OMNESIS_FAKE_CLAUDE_MESSAGE_ID ?? `msg_fake_${++assistantMessages}`,
+) => {
   send({
     type: "assistant",
     message: {
-      id: env.OMNESIS_FAKE_CLAUDE_MESSAGE_ID ?? `msg_fake_${++assistantMessages}`,
+      id,
       model: "claude-fake",
       role: "assistant",
       content,
@@ -216,6 +225,32 @@ const assistant = (content, extra = {}) =>
     session_id: sessionId,
     ...extra,
   });
+  return id;
+};
+
+function echoToolResult(id, reply, mode) {
+  if (mode === "missing") return;
+  const text = reply?.content?.[0]?.text ?? "";
+  send({
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: id,
+          is_error: mode === "error" || reply?.isError,
+          content:
+            mode === "truncated" ? text.slice(0, -1) : mode === "text" ? text : reply?.content,
+        },
+      ],
+    },
+    session_id: sessionId,
+  });
+  if (mode === "compacted")
+    send({ type: "system", subtype: "compact_boundary", session_id: sessionId });
+  if (mode === "retry") apiErrorMessage("rate_limit");
+}
 
 const result = (fields) =>
   send({
@@ -450,7 +485,7 @@ async function runTurn() {
       });
     }
     closeMessage(0, "tool_use");
-    assistant([
+    const requestId = assistant([
       {
         type: "tool_use",
         id: toolUseId,
@@ -476,8 +511,29 @@ async function runTurn() {
     const called = await mcp("tools/call", {
       name: first.name,
       arguments: JSON.parse(env.OMNESIS_FAKE_CLAUDE_TOOL_ARGS ?? "{}"),
-      _meta: { "claudecode/toolUseId": toolUseId },
+      _meta:
+        env.OMNESIS_FAKE_CLAUDE_TOOL_ECHO === "unlinked"
+          ? {}
+          : { "claudecode/toolUseId": toolUseId },
     });
+    echoToolResult(toolUseId, called.result, env.OMNESIS_FAKE_CLAUDE_TOOL_ECHO);
+    if (env.OMNESIS_FAKE_CLAUDE_CITATIONS) {
+      const input = JSON.parse(env.OMNESIS_FAKE_CLAUDE_CITATIONS);
+      for (const sibling of [true, false]) {
+        const id = sibling ? "toolu_sibling" : "toolu_next";
+        assistant(
+          [{ type: "tool_use", id, name: "mcp__omnesis__annotate_many", input }],
+          {},
+          sibling ? requestId : undefined,
+        );
+        const cited = await mcp("tools/call", {
+          name: "annotate_many",
+          arguments: input,
+          _meta: { "claudecode/toolUseId": id },
+        });
+        echoToolResult(id, cited.result);
+      }
+    }
     if (scenario === "bare-tool" && env.OMNESIS_FAKE_CLAUDE_BARE_RESULT === "after-call") {
       bareCall(first.name, toolUseId);
     }

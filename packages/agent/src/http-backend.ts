@@ -18,6 +18,9 @@ import {
 
 import { invokeToolHandle } from "./invoke-tool.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
+import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
+import { PendingDocumentReads } from "./pending-document-reads.js";
+import { SourcePassageDelivery } from "./source-passage-delivery.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -31,12 +34,14 @@ import {
 import { modelReasoningRequestFields } from "./model-reasoning-wire.js";
 import {
   childEventHooks,
+  dispatchContext,
+  guardedTransport,
   DEFAULT_MAX_TOOL_ITERATIONS,
   startLlmRequest,
   ToolProgressQueue,
   wrapEvent,
-  parseToolArgs,
   summarizeToolArgs,
+  toolStartEvent,
   toolArgsUnparseableResult,
 } from "./backend.js";
 import {
@@ -54,7 +59,14 @@ import {
   retryHttpOutputBudget,
 } from "./http-output-budget.js";
 import type { ModelTokenLimits, ModelControls, ModelBehaviorValues } from "@omnesis/core/models";
-import type { ChatBackend, ChatMessage, ReasoningBound, ToolHandle, TurnInput } from "./backend.js";
+import type {
+  ChatBackend,
+  ChatMessage,
+  ReasoningBound,
+  ToolHandle,
+  ToolPublication,
+  TurnInput,
+} from "./backend.js";
 
 const log = createLogger("agent:http");
 
@@ -245,7 +257,8 @@ type CompletionAttempt =
  * `finish_reason` values that end a response normally. Beyond OpenAI's own
  * `stop` and `tool_calls` (and the legacy `function_call`), compatible servers
  * spell the same end `eos`, or pass an Anthropic-style `end_turn` or
- * `stop_sequence` through; a missing value is also read as a normal end.
+ * `stop_sequence` through. A complete JSON reply or an SSE [DONE] sentinel
+ * also permits a missing finish_reason.
  */
 const COMPLETE_FINISH_REASONS = new Set([
   "stop",
@@ -286,6 +299,7 @@ export interface HttpChatBackendOptions {
 }
 
 export class HttpChatBackend implements ChatBackend {
+  readonly supportsSourcePassages = true;
   readonly name = "http";
   readonly model: string;
 
@@ -361,8 +375,16 @@ export class HttpChatBackend implements ChatBackend {
     const { sessionId, messageId, timeZone, caller } = input;
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
-    const tools = convertToolsToOpenAI(input.tools);
+    const reply = citedReply(input, signal);
+    const reads = new PendingDocumentReads();
+    const passages = new SourcePassageDelivery(input);
+    const allTools = convertToolsToOpenAI(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
+    const select = (previous: readonly { name: string; result: ToolResult }[]) => {
+      const names = input.httpToolSelection?.(previous);
+      return names ? allTools.filter((tool) => names.has(tool.function.name)) : allTools;
+    };
+    let tools = select([]);
 
     const replayReasoningContent =
       this.modelControls?.interleavedReasoningField === "reasoning_content";
@@ -376,6 +398,28 @@ export class HttpChatBackend implements ChatBackend {
       replayReasoningDetails,
       { timeZone },
     );
+    const user = messages.at(-1)!;
+    const context = input[dispatchContext];
+    const bind = () => {
+      if (!context) return;
+      const guard = context.guardStart?.();
+      const { systemPrompt, userMessage } = context.read(guard);
+      const bound = passages.bind(systemPrompt, "generate");
+      messages[0]!.content = bound;
+      user.content = userMessage;
+      // The session can also attach a live task, note or brief outside
+      // the overview. Compare both strings without staging another read.
+      return guardedTransport(
+        guard,
+        !passages.enabled
+          ? () => {
+              const current = context.read(guard, "compare");
+              return current.systemPrompt === systemPrompt && current.userMessage === userMessage;
+            }
+          : undefined,
+        passages.observer(guard),
+      );
+    };
 
     const totalUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     let initialOutputTokenBudget: number;
@@ -442,8 +486,6 @@ export class HttpChatBackend implements ChatBackend {
       // attempt, including budget-raise retries. Pre-request aborts issue
       // no request, so they correctly leave no span.
       const llmReq = startLlmRequest(input.llmProbe, requestIteration);
-      // What the server was asked to evaluate, for the truncation check below.
-      const requestText = promptText(messages);
       const attempt = await this.requestCompletion(
         messages,
         tools,
@@ -457,7 +499,11 @@ export class HttpChatBackend implements ChatBackend {
         input.reasoning,
         input.rateLimitPatience,
         input.requestHeaders,
+        bind,
+        context?.refresh,
       );
+      // Include only what the final attempt actually sent, after any waits.
+      const requestText = promptText(messages);
 
       if (attempt.kind === "error") {
         // The request failed before (or without) streaming: still close the
@@ -499,6 +545,7 @@ export class HttpChatBackend implements ChatBackend {
       }
 
       let finishReason: string | null = null;
+      let completeResponse = attempt.kind === "json";
       let contentBuf = "";
       let reasoningBuf = "";
       const reasoningDetailsBuf: unknown[] = [];
@@ -526,7 +573,10 @@ export class HttpChatBackend implements ChatBackend {
 
         let streamError: Error | null = null;
         try {
-          for await (const chunk of parseSSEStream(attempt.response)) {
+          const stream = parseSSEStream(attempt.response, () => {
+            completeResponse = true;
+          });
+          for await (const chunk of stream) {
             if (signal?.aborted) break;
 
             if (chunk.usage) {
@@ -854,12 +904,12 @@ export class HttpChatBackend implements ChatBackend {
       // it as a complete turn would be silent corruption, so an unrecognised
       // reason fails too: that is loud and names the value, where the opposite
       // mistake is invisible.
-      if (
-        finishReason !== null &&
-        finishReason !== "length" &&
-        !COMPLETE_FINISH_REASONS.has(finishReason)
-      ) {
-        const reason = sanitizeProviderFailureField(finishReason);
+      // Clean EOF can follow a partial delta, including a syntactically valid
+      // tool call. Earlier rounds may already have confirmed document reads.
+      const delivered =
+        finishReason === null ? completeResponse : COMPLETE_FINISH_REASONS.has(finishReason);
+      if (!delivered && finishReason !== "length") {
+        const reason = sanitizeProviderFailureField(finishReason ?? undefined);
         log.warn(`model=${this.model} ended a response with finish_reason=${reason ?? "unknown"}`);
         yield wrapEvent("agent.error", {
           sessionId,
@@ -955,10 +1005,17 @@ export class HttpChatBackend implements ChatBackend {
         return;
       }
 
+      passages.confirm(delivered, signal);
+      reads.confirm(delivered, signal);
       const parsed = completedToolCalls.map((tc) => ({
         tc,
-        argsResult: parseToolArgs(tc.function.arguments),
-        handle: handles.get(tc.function.name),
+        argsResult: parseModelCall(tc.function.name, tc.function.arguments, !!reply),
+        // Freeze the offer for all sibling calls. A result cannot unlock
+        // another call in the same response, even if it resolves first.
+        handle:
+          tools === allTools || tools.some((tool) => tool.function.name === tc.function.name)
+            ? handles.get(tc.function.name)
+            : undefined,
       }));
 
       // `length` with arguments that fail to parse means the output budget
@@ -1006,13 +1063,15 @@ export class HttpChatBackend implements ChatBackend {
         // but never the tool.start args field or the logs.
         for (const { tc, argsResult, handle } of parsed) {
           const args = argsResult.ok ? argsResult.args : {};
-          yield wrapEvent("agent.tool.start", {
+          yield toolStartEvent(caller, handle, {
             sessionId,
             messageId,
             toolCallId: tc.id,
             tool: tc.function.name,
             args,
-            argsSummary: summarizeToolArgs(handle, args),
+            // Unavailable tools have no trusted summarizer. Avoid the
+            // general fallback, which would log their raw arguments.
+            argsSummary: handle ? summarizeToolArgs(handle, args) : "Unavailable tool",
             // Carry any opaque provider signature (e.g. Gemini thought_signature)
             // so the session can persist it on the tool_use history part and
             // replay it on later turns.
@@ -1027,9 +1086,10 @@ export class HttpChatBackend implements ChatBackend {
 
         const progress = new ToolProgressQueue<AgentEvent>();
         const toolResultsPromise = Promise.all(
-          parsed.map(async ({ tc, argsResult, handle }) => {
+          parsed.map(async ({ tc, argsResult, handle }, index) => {
             const start = Date.now();
             let result: ToolResult;
+            const citationPublication: ToolPublication = {};
             if (!handle) {
               result = {
                 kind: "error",
@@ -1037,9 +1097,12 @@ export class HttpChatBackend implements ChatBackend {
                 message: `no tool named ${tc.function.name}`,
               };
             } else if (!argsResult.ok) {
-              result = toolArgsUnparseableResult(argsResult.error, tc.function.arguments);
+              result = toolArgsUnparseableResult(argsResult.error, argsResult.raw);
             } else {
               result = await invokeToolHandle(handle, argsResult.args, {
+                ...reads.httpCall(index),
+                requireCitationRead: !!argsResult.proposal,
+                citationPublication,
                 sessionId,
                 messageId,
                 abortSignal: signal,
@@ -1050,7 +1113,13 @@ export class HttpChatBackend implements ChatBackend {
                 ),
               });
             }
-            return { tc, result, durationMs: Date.now() - start };
+            return {
+              tc,
+              result,
+              proposal: argsResult.ok ? argsResult.proposal : undefined,
+              citationPublication,
+              durationMs: Date.now() - start,
+            };
           }),
         );
         void toolResultsPromise.finally(() => progress.close());
@@ -1062,6 +1131,7 @@ export class HttpChatBackend implements ChatBackend {
         const toolResults = await toolResultsPromise;
 
         for (const r of toolResults) {
+          r.result = r.citationPublication.check?.() ?? r.result;
           yield wrapEvent("agent.tool.result", {
             sessionId,
             messageId,
@@ -1072,8 +1142,38 @@ export class HttpChatBackend implements ChatBackend {
           messages.push({
             role: "tool",
             tool_call_id: r.tc.id,
-            content: serializeToolResultForModel(r.result, { timeZone }),
+            content: modelResult(r.result, timeZone, r.proposal),
           });
+        }
+        reads.select(toolResults);
+        if (tools !== allTools)
+          tools = select(toolResults.map(({ tc, result }) => ({ name: tc.function.name, result })));
+        const only = parsed[0];
+        if (
+          parsed.length === 1 &&
+          only?.argsResult.ok &&
+          !contentBuf.trim() &&
+          (finishReason === "tool_calls" || finishReason === "stop")
+        ) {
+          const result = toolResults[0]!.result;
+          const text = reply?.resolve(only.argsResult.proposal, result);
+          const settled =
+            !reply &&
+            only.handle &&
+            !signal?.aborted &&
+            result.kind === "structured" &&
+            input.httpToolCompletesTurn?.(only.handle.name, result);
+          if (text || settled) {
+            if (text) yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
+            yield wrapEvent("agent.message.end", {
+              sessionId,
+              messageId,
+              stopReason: "end_turn",
+              usage: totalUsage,
+              context: contextAssessment,
+            });
+            return;
+          }
         }
         iter += 1;
         continue;
@@ -1142,6 +1242,8 @@ export class HttpChatBackend implements ChatBackend {
     reasoning?: ReasoningBound,
     rateLimitPatience?: RateLimitPatience,
     requestHeaders?: Record<string, string>,
+    bind?: () => typeof fetch | undefined,
+    refresh?: () => Promise<void>,
   ): Promise<CompletionAttempt> {
     let selectedFields: Record<string, unknown>;
     try {
@@ -1240,9 +1342,14 @@ export class HttpChatBackend implements ChatBackend {
         let deadline = AbortSignal.timeout(timeoutMs);
         try {
           res = await retryRateLimitedRequest(
-            (attempt) => {
+            async (attempt) => {
+              if (refresh) {
+                signal?.throwIfAborted();
+                await refresh();
+                signal?.throwIfAborted();
+              }
               if (attempt > 1) deadline = AbortSignal.timeout(timeoutMs);
-              return this.post(body, signal, deadline, requestHeaders);
+              return this.post(body, signal, deadline, requestHeaders, bind?.());
             },
             {
               ...rateLimitPatience,
@@ -1467,6 +1574,7 @@ export class HttpChatBackend implements ChatBackend {
     signal?: AbortSignal,
     deadline = AbortSignal.timeout(this.timeoutMs),
     requestHeaders?: Record<string, string>,
+    fetchFn?: typeof fetch,
   ): Promise<Response> {
     const headers: Record<string, string> = {
       ...(requestHeaders ?? {}),
@@ -1481,7 +1589,7 @@ export class HttpChatBackend implements ChatBackend {
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       },
-      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
+      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential, fetchFn },
     );
   }
 }
@@ -1640,7 +1748,10 @@ export function convertToolsToOpenAI(tools: ReadonlyArray<ToolHandle>): OpenAITo
  * Parse a fetch Response body as an SSE stream, yielding parsed JSON
  * chunks. Handles the `data: [DONE]` sentinel and multi-line SSE frames.
  */
-async function* parseSSEStream(response: Response): AsyncGenerator<OpenAIStreamChunk> {
+async function* parseSSEStream(
+  response: Response,
+  onDone: () => void,
+): AsyncGenerator<OpenAIStreamChunk> {
   const reader = response.body?.getReader();
   if (!reader) return;
 
@@ -1665,7 +1776,10 @@ async function* parseSSEStream(response: Response): AsyncGenerator<OpenAIStreamC
         if (!trimmed.startsWith("data:")) continue;
         const data = trimmed.slice(5).trim();
 
-        if (data === "[DONE]") return;
+        if (data === "[DONE]") {
+          onDone();
+          return;
+        }
 
         try {
           const chunk = JSON.parse(data) as OpenAIStreamChunk;

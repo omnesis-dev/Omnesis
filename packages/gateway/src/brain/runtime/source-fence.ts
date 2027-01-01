@@ -23,13 +23,16 @@
  * of a run already in flight.
  */
 
+import { isDeepStrictEqual } from "node:util";
+import { pictureNote } from "../../agent/search-presentation.js";
 import { parseClaimMarkup, type ParsedClaim } from "../knowledge/claims.js";
 import {
-  getKnowledgeClaims,
   getKnowledgeDependencies,
-  getKnowledgeNode,
+  getKnowledgeNodeContent,
+  readStoredKnowledgeClaims,
 } from "../knowledge/storage-read.js";
 import { applyWikiEdits, type WikiEditOp } from "../knowledge/wiki-edit.js";
+import type { KnowledgeDependencyReceipts } from "../knowledge/dependency-receipts.js";
 import type { DocRef, EventTrail, TemporalQueryResult, TrailEvent } from "@omnesis/core";
 import type { EntityContextResult, SqlPort, ToolHandle, ToolPorts } from "@omnesis/agent";
 import type { BrainSourceFence } from "../source-exclusion.js";
@@ -38,6 +41,22 @@ import type Database from "better-sqlite3";
 
 /** The error code a fenced tool call answers with. */
 export const EXCLUDED_SOURCE_ERROR_CODE = "excluded_source";
+
+/** A backlink on a readable document or person may have other, hidden
+ * grounding. Check all the hints on one port result together. */
+function fenceTimeHints<T extends Pick<DocRef, "temporalAnnotations">>(
+  rows: readonly T[],
+  fence: BrainSourceFence,
+): T[] {
+  const hidden = fence.excludedTemporalAnnotations(
+    rows.flatMap((row) => row.temporalAnnotations?.map((hint) => hint.annotationId) ?? []),
+  );
+  return rows.map((row) => {
+    if (!hidden.size || !row.temporalAnnotations) return row;
+    const visible = row.temporalAnnotations.filter((hint) => !hidden.has(hint.annotationId));
+    return { ...row, temporalAnnotations: visible.length ? visible : undefined };
+  });
+}
 
 /**
  * Drop nested references to excluded documents from one search or fetch hit.
@@ -95,25 +114,36 @@ export function fenceTemporalResult(
   if (fence.entries().length === 0) return result;
   const annotationDocs = result.items.flatMap((item) => item.annotation?.documentIds ?? []);
   const excludedDocs = fence.excludedDocuments(annotationDocs);
+  const blocked = fence.excludedTemporalAnnotations(
+    result.items.filter((item) => item.annotation).map((item) => item.id),
+  );
+  // A derived label can repeat any of the hidden sources. Hiding only
+  // their ids would still disclose the label and its dates.
+  const items = result.items.filter(
+    (item) =>
+      !(item.projection && fence.excludesSource(item.projection.sourceId)) &&
+      !(item.mention && fence.excludesSource(item.mention.sourceId)) &&
+      !(
+        item.annotation &&
+        (blocked.has(item.id) ||
+          (item.annotation.loopIds.length && fence.excludesSource("open-loops")) ||
+          item.annotation.documentIds.some((id) => excludedDocs.has(id)))
+      ),
+  );
+  // The service counts permitted rows across every page. If provenance
+  // changed during the read, a cursor could now encode a hidden item's id.
+  // Only a complete window can be safely recounted here.
+  let summary = result.summary;
+  if (items.length !== result.items.length) {
+    if (result.truncated || summary.anchored + summary.spanning > result.items.length)
+      throw new Error("Temporal visibility changed during pagination");
+    const anchored = items.filter((item) => item.anchored).length;
+    summary = { anchored, spanning: items.length - anchored };
+  }
   return {
     ...result,
-    items: result.items
-      .filter(
-        (item) =>
-          !(item.projection && fence.excludesSource(item.projection.sourceId)) &&
-          !(item.mention && fence.excludesSource(item.mention.sourceId)),
-      )
-      .map((item) =>
-        item.annotation && item.annotation.documentIds.some((id) => excludedDocs.has(id))
-          ? {
-              ...item,
-              annotation: {
-                ...item.annotation,
-                documentIds: item.annotation.documentIds.filter((id) => !excludedDocs.has(id)),
-              },
-            }
-          : item,
-      ),
+    items,
+    summary,
     coverage: {
       ...result.coverage,
       projectionSources: result.coverage.projectionSources.filter(
@@ -151,13 +181,25 @@ function fenceEntityContext(
       ? !unattributed.has(doc.documentId)
       : !fence.excludesSource(doc.sourceId),
   );
+  const hidden = fence.excludedTemporalAnnotations(
+    result.temporalAnnotations.map((hint) => hint.annotationId),
+  );
+  const temporalAnnotations = result.temporalAnnotations.filter(
+    (hint) => !hidden.has(hint.annotationId),
+  );
   const removed = result.documents.length - documents.length;
-  return removed === 0
+  const removedTimes = result.temporalAnnotations.length - temporalAnnotations.length;
+  return removed === 0 && removedTimes === 0
     ? result
     : {
         ...result,
         documents,
-        counts: { ...result.counts, documents: Math.max(0, result.counts.documents - removed) },
+        temporalAnnotations,
+        counts: {
+          ...result.counts,
+          documents: Math.max(0, result.counts.documents - removed),
+          temporalAnnotations: Math.max(0, result.counts.temporalAnnotations - removedTimes),
+        },
       };
 }
 
@@ -174,7 +216,7 @@ export function fenceReadPorts(
     catalogSourceIds: () => Promise<readonly string[]>;
   },
 ): ToolPorts {
-  // Each call checks against one snapshot of the list, read once.
+  // Snapshot a list before applying it to all rows of a result.
   const current = (): BrainSourceFence | null => {
     const fence = live.snapshot();
     return fence.entries().length > 0 ? fence : null;
@@ -183,19 +225,39 @@ export function fenceReadPorts(
     ...ports,
     search: {
       async search(input, signal) {
-        const fence = current();
-        if (!fence) return ports.search.search(input, signal);
-        // Ask for more so hits from excluded sources do not starve the page.
+        const initial = current();
         const limit = input.limit;
         const result = await ports.search.search(
-          limit === undefined ? input : { ...input, limit: limit * 2 },
+          initial && limit !== undefined ? { ...input, limit: limit * 2 } : input,
           signal,
         );
-        const kept = result.results
-          .filter((ref) => !fence.excludesSource(ref.sourceId))
-          .slice(0, limit ?? Number.POSITIVE_INFINITY)
-          .map((ref) => scrubDocRef(ref, fence));
-        return { ...result, results: kept };
+        // A change while a search was waiting must not expand the result.
+        // Apply both boundaries, including to sources that supplied no hit.
+        const latest = current();
+        const first = initial ?? latest;
+        if (!first) return result;
+        const { note: _note, totalCandidates: _total, sources, results, ...rest } = result;
+        const boundaries =
+          latest && !isDeepStrictEqual(first.entries(), latest.entries())
+            ? [first, latest]
+            : [first];
+        const include = ({ sourceId }: { sourceId: string }) =>
+          boundaries.every((f) => !f.excludesSource(sourceId));
+        const visible = sources?.filter(include);
+        let page = results.filter(include).slice(0, limit ?? Number.POSITIVE_INFINITY);
+        for (const fence of boundaries) {
+          page = fenceTimeHints(
+            page.map((r) => scrubDocRef(r, fence)),
+            fence,
+          );
+        }
+        // Counts and the picture summary describe the unfiltered search.
+        return {
+          ...rest,
+          ...(visible?.length ? { sources: visible } : {}),
+          ...pictureNote(page, input.filters?.imagesOnly === true),
+          results: page,
+        };
       },
     },
     document: {
@@ -212,14 +274,21 @@ export function fenceReadPorts(
         const result = await ports.document.fetch(documentId, opts);
         if (!result) return result;
         if (fence.excludesSource(result.ref.sourceId)) return null;
+        const [ref, ...neighbors] = fenceTimeHints(
+          [
+            result.ref,
+            ...(result.neighbors ?? []).filter(
+              (neighbor) => !fence.excludesSource(neighbor.sourceId),
+            ),
+          ],
+          fence,
+        );
         return {
           ...result,
-          ref: scrubDocRef(result.ref, fence),
+          ref: scrubDocRef(ref!, fence),
           ...(result.neighbors
             ? {
-                neighbors: result.neighbors
-                  .filter((neighbor) => !fence.excludesSource(neighbor.sourceId))
-                  .map((neighbor) => scrubDocRef(neighbor, fence)),
+                neighbors: neighbors.map((neighbor) => scrubDocRef(neighbor, fence)),
               }
             : {}),
         };
@@ -232,8 +301,20 @@ export function fenceReadPorts(
       async lookup(url, signal) {
         const fence = current();
         const result = await port.lookup(url, signal);
-        if (!fence || !result.ref || !fence.excludesSource(result.ref.sourceId)) return result;
-        return { url: result.url, durationMs: result.durationMs };
+        if (!fence || !result.ref) return result;
+        if (fence.excludesSource(result.ref.sourceId))
+          return { url: result.url, durationMs: result.durationMs };
+        return { ...result, ref: scrubDocRef(fenceTimeHints([result.ref], fence)[0]!, fence) };
+      },
+    };
+  }
+  if (ports.person) {
+    const port = ports.person;
+    fenced.person = {
+      async lookup(input, signal) {
+        const fence = current();
+        const result = await port.lookup(input, signal);
+        return fence ? { ...result, results: fenceTimeHints(result.results, fence) } : result;
       },
     };
   }
@@ -445,30 +526,44 @@ function carriedUnchanged(
  */
 export function existingPageCitations(
   db: Database.Database,
+  receipts: Pick<KnowledgeDependencyReceipts, "editingRead">,
 ): (toolName: string, args: unknown) => CallCitations {
+  // Read revision, claims and relations in one SQLite snapshot. Validity of
+  // descendants cannot change which citations the proposed edit carries.
+  const current = db.transaction((id: string, revision: unknown) => {
+    const stored = getKnowledgeNodeContent(db, id);
+    if (!stored || stored.revision !== revision) return null;
+    const dependencies = getKnowledgeDependencies(db, id);
+    return { stored, dependencies, claims: readStoredKnowledgeClaims(db, id, dependencies) };
+  });
   return (toolName, args) => {
     if (toolName !== "knowledge_save" && toolName !== "knowledge_edit") return NO_CITATIONS;
     const node = (args as { node?: Record<string, unknown> } | null)?.node;
     if (typeof node?.id !== "string") return NO_CITATIONS;
-    const stored = getKnowledgeNode(db, node.id);
-    // A new page, or a call against another revision, carries nothing through.
-    if (!stored || stored.revision !== node.expectedRevision) return NO_CITATIONS;
+    // An omitted edit revision binds to the complete editing read, never the
+    // latest DB revision. Missing, superseded and evicted reads confer nothing.
+    const base = toolName === "knowledge_edit" ? receipts.editingRead(node.id) : undefined;
+    if (
+      toolName === "knowledge_edit" &&
+      (!base || (node.expectedRevision !== undefined && base.revision !== node.expectedRevision))
+    )
+      return NO_CITATIONS;
+    const snapshot = current(node.id, base?.revision ?? node.expectedRevision);
+    if (!snapshot || (base && base.markdown !== snapshot.stored.markdown)) return NO_CITATIONS;
+    const { dependencies } = snapshot;
     let claims: ParsedClaim[];
     try {
       const markdown =
         toolName === "knowledge_save"
           ? node.markdown
-          : applyWikiEdits(stored.markdown, node.edits as WikiEditOp[]).markdown;
+          : applyWikiEdits(snapshot.stored.markdown, node.edits as WikiEditOp[]).markdown;
       // The tool refuses what cannot be parsed or applied; nothing is carried through it.
       if (typeof markdown !== "string") return NO_CITATIONS;
       claims = parseClaimMarkup(markdown).claims;
     } catch {
       return NO_CITATIONS;
     }
-    const storedClaims = new Map(
-      getKnowledgeClaims(db, stored.id).map((claim) => [claim.id, claim]),
-    );
-    const dependencies = getKnowledgeDependencies(db, stored.id);
+    const storedClaims = new Map(snapshot.claims.map((claim) => [claim.id, claim]));
     const relations = new Map(
       dependencies.map((dependency) => [
         `${dependency.claimId}\n${dependency.ref}`,

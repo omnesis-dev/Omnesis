@@ -1,0 +1,328 @@
+diff --git a/packages/gateway/src/brain/reflection/association.ts b/packages/gateway/src/brain/reflection/association.ts
+new file mode 100644
+index 000000000..45659b7dd
+--- /dev/null
++++ b/packages/gateway/src/brain/reflection/association.ts
+@@ -0,0 +1,80 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++// Copyright (c) 2026 Adrien Conrath
++
++// All evidence stays in one reflection snapshot. These predicates can
++// choose two records for the ordinary review, never establish a fact.
++type RecordHeader = {
++  id: string;
++  source: string;
++  series?: string;
++  at: number;
++  terms: Set<string>;
++};
++const day = 86_400_000;
++
++function recurring(rows: RecordHeader[], opening: (id: string) => Set<string> | undefined) {
++  if (rows.length < 4 || rows.length > 15) return;
++  const all = new Set<string>(),
++    seen = new Set<string>();
++  let common: Set<string> | undefined;
++  let days = 0,
++    last = Infinity;
++  for (const row of rows) {
++    const terms = opening(row.id);
++    if (!terms?.size) return;
++    const key = JSON.stringify([...terms].sort());
++    if (seen.has(key)) return;
++    seen.add(key);
++    if (last - row.at >= day) {
++      days++;
++      last = row.at;
++    }
++    common ??= new Set(terms);
++    for (const t of common) if (!terms.has(t)) common.delete(t);
++    for (const t of terms) all.add(t);
++  }
++  return common?.size && days >= 4 ? { all, common } : undefined;
++}
++
++// The newest observation is held out. Look for two different series
++// from one source and a cue on each that has always separated them.
++// Both a lost cue AND a previously exclusive replacement are necessary.
++// A change in style, a new word or one missing word alone is too weak.
++export function unexpectedPair<T extends RecordHeader>(
++  docs: readonly T[],
++  now: number,
++  lookback: number,
++  opening: (id: string) => Set<string> | undefined,
++) {
++  const groups = Map.groupBy(
++    docs.filter((d) => d.series),
++    (d) => d.series!,
++  );
++  for (const group of groups.values()) {
++    if (group.length < 5) continue;
++    const [latest, prior] = group;
++    if (
++      !latest ||
++      !prior ||
++      now - latest.at >= Math.min(2 * day, lookback) ||
++      latest.at - prior.at < day
++    )
++      continue;
++    const current = opening(latest.id);
++    if (!current) continue;
++    const own = recurring(group.slice(1), opening);
++    if (!own) continue;
++    for (const others of groups.values()) {
++      if (others === group || others[0]!.source !== latest.source || others[0]!.at >= latest.at)
++        continue;
++      const other = recurring(others, opening);
++      if (!other) continue;
++      const separates = (t: string) => !latest.terms.has(t) && !others[0]!.terms.has(t);
++      if (
++        [...own.common].some((t) => separates(t) && !other.all.has(t) && !current.has(t)) &&
++        [...other.common].some((t) => separates(t) && !own.all.has(t) && current.has(t))
++      )
++        return { latest, prior };
++    }
++  }
++}
+diff --git a/packages/gateway/src/brain/reflection/changes.ts b/packages/gateway/src/brain/reflection/changes.ts
+index 884ce16f8..67dcb90fe 100644
+--- a/packages/gateway/src/brain/reflection/changes.ts
++++ b/packages/gateway/src/brain/reflection/changes.ts
+@@ -6,5 +6,5 @@ import { routingReferences, routingTerms } from "../knowledge/routing-terms.js";
+ import type Database from "better-sqlite3";
+
+-function signals(body: string) {
++function signals(body: string, complete: boolean) {
+   const text = body
+     .normalize("NFKC")
+@@ -17,5 +17,5 @@ function signals(body: string) {
+   );
+   const negative = /(?<!\p{L})(?:no|not|never|ne|pas|nicht|non|sin)(?!\p{L})|未|不/iu.test(text);
+-  return { fields, words, outcomes, negative };
++  return { fields, words, outcomes, negative, complete };
+ }
+
+@@ -56,6 +56,9 @@ export function reflectionOpenings(db: Database.Database) {
+     if (!rows.has(id) && remaining) {
+       remaining--;
+-      const text = read.get(id)?.opening;
+-      rows.set(id, text ? signals(text) : null);
++      const row = read.get(id);
++      rows.set(
++        id,
++        row?.opening ? signals(row.opening, Buffer.byteLength(row.opening) === row.bytes) : null,
++      );
+     }
+     return rows.get(id);
+@@ -99,4 +102,10 @@ export function reflectionOpenings(db: Database.Database) {
+     return [...first.words].some((w) => !routingTransition.test(w) && second.words.has(w));
+   }
+-  return { changed, statuses };
++  // Reuse complete already-read bodies only. This late comparison cannot
++  // spend any of the opening budget or cause another document read.
++  function cachedWords(id: string) {
++    const row = rows.get(id);
++    return row?.complete ? row.words : undefined;
++  }
++  return { changed, statuses, cachedWords };
+ }
+diff --git a/packages/gateway/src/brain/reflection/plan.test.ts b/packages/gateway/src/brain/reflection/plan.test.ts
+index 04a053c0d..2555595fc 100644
+--- a/packages/gateway/src/brain/reflection/plan.test.ts
++++ b/packages/gateway/src/brain/reflection/plan.test.ts
+@@ -1104,2 +1104,140 @@ test("a single revisit is due until actually read, then waits for a new miss, ar
+   expect(read()).toEqual([{ ids: [next], mode: "revisit" }]);
+ });
++
++// Neither the latest record nor the last change distinguishes the
++// two histories. The marginal frequencies of cedar and velvet match.
++function workshopPattern(
++  kind:
++    | "new"
++    | "mixed"
++    | "carried"
++    | "extra"
++    | "cut"
++    | "cloned"
++    | "burst"
++    | "tie"
++    | "deleted"
++    | "stale" = "new",
++) {
++  const first = "Lantern return parcels",
++    second = "Puppet stage deliveries";
++  const make = (title: string, age: number, body: string) =>
++    recurring(title, age, body, "shipments");
++  const last = make(
++    first,
++    kind === "stale" ? 2.1 : 0.15,
++    kind === "carried"
++      ? "A velvet roll and cedar sleeve on the shelf."
++      : "A velvet roll on the shelf.",
++  );
++  const a = [
++    "The cedar sleeve needs a deep drawer.",
++    "Keep the cedar dry on the bench.",
++    "Handle the new cedar with care.",
++    "A cedar frame with a brass trim.",
++  ];
++  const b = [
++    "A velvet cover with rosettes.",
++    "Dust the velvet lightly.",
++    "This velvet is glossy.",
++    "Faded blue velvet at the folds.",
++  ];
++  const earlier: string[] = [];
++  for (let i = 0; i < 4; i++) {
++    const swap = kind === "mixed" && i >= 2;
++    const left = swap ? a[i]!.replace("cedar", "velvet") : a[i]!;
++    const right = swap ? b[i]!.replace("velvet", "cedar") : b[i]!;
++    const body =
++      kind === "cloned"
++        ? a[0]!
++        : kind === "cut" && i === 3
++          ? left + " ".repeat(1190) + "velvet"
++          : left;
++    const when = 2.25 + 2.15 * i;
++    earlier.push(make(first, kind === "tie" && i === 0 ? 0.15 : when, body));
++    make(second, kind === "burst" ? 2.1 + i * 0.1 : when + 0.5, right);
++  }
++  if (kind === "extra") make(first, 11, "A velvet wrap for the cracked corner.");
++  if (kind === "deleted") suppress(earlier[3]!);
++  return { last, earlier };
++}
++
++test("can ask about a new combination of familiar words without publishing a guess", () => {
++  const { last, earlier } = workshopPattern();
++  const recent = new RecentComparisons();
++  const run = (hours: number) =>
++    planReflection(db, now + hours * 3600_000, cfg, false, recent).leads;
++  const first = run(0);
++  expect(first).toEqual([{ mode: "change", ids: [last, earlier[0]] }]);
++  recent.complete(first, new Set([last]), now);
++  const next = run(1);
++  expect(next).toEqual(first);
++  recent.complete(next, new Set([last, earlier[0]!]), now + 3600_000);
++  expect(run(24)).toEqual([]);
++  expect(run(72)).toEqual([]);
++});
++test.each([
++  "mixed",
++  "carried",
++  "extra",
++  "cut",
++  "cloned",
++  "burst",
++  "tie",
++  "deleted",
++  "stale",
++] as const)("does not generalize from %s sample", (kind) => {
++  workshopPattern(kind);
++  expect(plan().leads).toEqual([]);
++});
++
++test("requires a complete title and all four independent, uncropped witnesses", () => {
++  const { earlier } = workshopPattern();
++  const change = db.prepare("UPDATE documents SET title=? WHERE id=?");
++  const id = earlier[3]!;
++  change.run("Lantern return parcels".padEnd(240, " ") + "parcel supplement", id);
++  expect(plan().leads).toEqual([]);
++  change.run("Lantern return parcels", id);
++  const revise = db.prepare("UPDATE documents SET content=? WHERE id=?");
++  const exact = "A cedar frame with lilac flowers.".padEnd(1024, " ");
++  revise.run(exact, id);
++  expect(plan().leads).toHaveLength(1);
++  revise.run(exact + "a", id);
++  expect(plan().leads).toEqual([]);
++  revise.run("A cedar frame with lilac flowers.\u0000velvet", id);
++  expect(plan().leads).toEqual([]);
++});
++test("a clear change in a repeating title takes priority even with spare space", () => {
++  workshopPattern();
++  const latest = recurring("Crimson fountain lanterns", 0.2, "Crimson lanterns cost £48.");
++  const before = recurring("Crimson fountain lanterns", 2.3, "Crimson lanterns cost £32.");
++  expect(plan().leads).toEqual([{ mode: "change", ids: [latest, before] }]);
++});
++test("respects an excluded stream, the owner's feedback on either group and a previous dispute", () => {
++  const { last } = workshopPattern();
++  expect(planReflection(db, now, { ...cfg, excludedSources: ["shipments"] }).leads).toEqual([]);
++  for (const subjectText of ["Lantern return parcels", "Puppet stage deliveries"]) {
++    insertInterestSignal(db, {
++      id: subjectText,
++      source: "statement",
++      kind: "statement",
++      createdAt: now - 1,
++      subjectText,
++      polarity: -1,
++    });
++    expect(plan().leads).toEqual([]);
++    db.prepare("UPDATE interest_signals SET superseded_at=?").run(now);
++    expect(plan().leads).toHaveLength(1);
++  }
++  createObservation(
++    db,
++    { id: "noticed", createdByRun: "pass", summary: "Floor plan for display", citations: [last] },
++    now,
++  );
++  expect(plan().leads).toEqual([]);
++  db.prepare("INSERT INTO cognition_run_attribution VALUES ('pass','noticing',2,'scripted',?)").run(
++    now,
++  );
++  db.prepare("UPDATE observations SET user_action='disputed'").run();
++  expect(plan()).toMatchObject({ compact: true, leads: [] });
++});
+diff --git a/packages/gateway/src/brain/reflection/plan.ts b/packages/gateway/src/brain/reflection/plan.ts
+index 85100c96f..947099942 100644
+--- a/packages/gateway/src/brain/reflection/plan.ts
++++ b/packages/gateway/src/brain/reflection/plan.ts
+@@ -17,4 +17,5 @@ import { brainSourceInclusionSql, isBrainExcludedSource } from "../source-exclus
+ import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
+ import { staleObservationSql } from "../storage/observations.js";
++import { unexpectedPair } from "./association.js";
+ import { reflectionOpenings } from "./changes.js";
+ import { reflectionBudget } from "./budget.js";
+@@ -130,7 +131,20 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
+         return [];
+       }
++      const series =
++        subject.references.length === 0 && Buffer.byteLength(row.title) === row.titleBytes
++          ? JSON.stringify([row.source, row.title.normalize("NFKC").toLowerCase().trim()])
++          : undefined;
+       seen.add(row.hash);
+       return [
+-        { id: row.id, source: row.source, revision: row.revision, ...subject, at, arrived, extra },
++        {
++          id: row.id,
++          source: row.source,
++          revision: row.revision,
++          ...subject,
++          at,
++          arrived,
++          extra,
++          series,
++        },
+       ];
+     })
+@@ -284,5 +298,5 @@ export function planReflection(
+     const leads: Lead[] = [];
+     const identities = new Map<string, string>();
+-    const { changed, statuses } = reflectionOpenings(db);
++    const { changed, statuses, cachedWords } = reflectionOpenings(db);
+     const { named, unnamed } = documents(db, now, cfg, missedAt);
+     const consider = (d: (typeof named)[number]) => {
+@@ -405,4 +419,15 @@ export function planReflection(
+       }
+     }
++    if (!compact && selected.length < limit && !selected.some((p) => p.repeated)) {
++      const pair = unexpectedPair(docs, now, cfg.synthesisLookbackMs, cachedWords);
++      if (pair && !past.used.has(pair.latest.id))
++        select({
++          ids: [pair.latest.id, pair.prior.id],
++          subject: pair.latest,
++          mode: "change",
++          score: 0,
++          repeated: true,
++        });
++    }
+     return {
+       compact,

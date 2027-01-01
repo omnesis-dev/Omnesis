@@ -27,6 +27,7 @@ import { createOpenLoopMirror } from "../runtime/mirror.js";
 import { buildCognitionOwnTools, COGNITION_MUTATING_TOOL_NAMES } from "../runtime/tools.js";
 import { subscribeAnnotationInvalidator } from "../annotation-invalidator.js";
 import { subscribePersonAnnotationInvalidator } from "../person-annotation-invalidator.js";
+import { captureAnnotationCheck } from "./annotation-check.js";
 import {
   createDocAnnotation,
   createDocAnnotationSuperseding,
@@ -173,10 +174,16 @@ describe("doc annotation store", () => {
         {
           id,
           docId: subject,
-          claimType: "topic",
+          claimType: id,
           claimText: id,
           evidenceDocId: evidence,
           evidenceQuote: "evidence body",
+          ...(id === "anno_verified"
+            ? {
+                check: captureAnnotationCheck(db, [subject, evidence]),
+                verificationState: "verified" as const,
+              }
+            : {}),
           confidence: 0.8,
           claimBasis: "quoted",
           createdByRun: "run_a",
@@ -184,9 +191,7 @@ describe("doc annotation store", () => {
         at,
       );
     }
-    db.prepare(
-      "UPDATE doc_annotations SET verification_state = 'verified' WHERE id = 'anno_verified'",
-    ).run();
+
     db.prepare(
       "UPDATE doc_annotations SET verification_state = 'unverified' WHERE id = 'anno_unverified'",
     ).run();
@@ -1753,14 +1758,26 @@ describe("entailment gate (firewall 5)", () => {
     expect(verifier.calls).toEqual([
       {
         assessment: "annotation_atomic",
+        beforeAttempt: expect.any(Function),
         signal: expect.any(AbortSignal),
         claim: "the deposit was sent",
         evidence: annotationEvidenceFrame([
-          { quote: "we sent the deposit this morning", source: "we sent the deposit this morning" },
+          {
+            quote: "we sent the deposit this morning",
+            source: "we sent the deposit this morning",
+            metadata: {
+              title: "Message d2",
+              titleTruncated: false,
+              sourceCreatedAt: "2026-07-01T09:00:00.000Z",
+              sourceUpdatedAt: "2026-07-01T09:00:00.000Z",
+            },
+          },
         ]),
         context: JSON.stringify({
           kind: "document annotation",
-          interpretation: "A synthesized factual note; no additional factual context is supplied.",
+          interpretation:
+            "Assess only the selected claim in the complete note and enclosing semantics. These constrain its interpretation but are not additional factual evidence.",
+          enclosingContext: { claimType: "commitment-status", claimBasis: "quoted" },
         }),
       },
     ]);
@@ -2033,7 +2050,7 @@ describe("entailment gate (firewall 5)", () => {
     expect(row.lastVerifiedAt).toBe(NOW);
   });
 
-  test("person_annotation_revise runs the gate; absent verifier advances the last-checked stamp, state untouched", async () => {
+  test("person_annotation_revise runs the gate; changed wording cannot inherit a positive stamp without a verifier", async () => {
     insertPerson("per_a");
     const evidence = insertDoc(db, "d2", "leads the design review each sprint");
     createPersonAnnotation(
@@ -2048,6 +2065,7 @@ describe("entailment gate (firewall 5)", () => {
         confidence: 0.5,
         claimBasis: "quoted",
         createdByRun: "run_a",
+        check: captureAnnotationCheck(db, [evidence]),
         verificationState: "verified",
         lastVerifiedAt: NOW - 1000,
       },
@@ -2064,8 +2082,7 @@ describe("entailment gate (firewall 5)", () => {
 
     // With no verifier wired at all, a successful revise still advances the
     // last-checked stamp — the quote firewall mechanically re-checked the
-    // evidence — while the verification STATE stays whatever a verifier last
-    // set (only a configured verifier may change it).
+    // evidence. The earlier positive applied to different wording.
     const ok = await tool(buildTools(), "person_annotation_revise").invoke(
       { id: "panno_1", claimText: "leads the sprint reviews" },
       CTX,
@@ -2073,7 +2090,7 @@ describe("entailment gate (firewall 5)", () => {
     expect(ok.kind).toBe("structured");
     const row = getPersonAnnotation(db, "panno_1")!;
     expect(row.claimText).toBe("leads the sprint reviews");
-    expect(row.verificationState).toBe("verified");
+    expect(row.verificationState).toBe("unverified");
     expect(row.lastVerifiedAt).toBe(NOW);
   });
 
@@ -2131,6 +2148,7 @@ describe("entailment gate (firewall 5)", () => {
         confidence: 0.5,
         claimBasis: "quoted",
         createdByRun: "run_a",
+        check: captureAnnotationCheck(db, [evidence2]),
         verificationState: "verified",
         lastVerifiedAt: NOW - 30 * 86_400_000,
       },
@@ -2736,7 +2754,7 @@ describe("annotation supersede tools + probe hardening", () => {
     ]);
   });
 
-  test("annotate_durable reports supersedeLost (and no supersededId) when the retire half is lost", async () => {
+  test("annotate_durable rolls back a superseding write if a concurrent edit retired its target", async () => {
     const subject = insertDoc(db, "d1", "subject body");
     const evidence = insertDoc(db, "d2", "the rehearsal room is booked for the 14th");
     seedDocAnno("anno_std", subject, evidence, { claimText: "the booking is pending" });
@@ -2751,61 +2769,53 @@ describe("annotation supersede tools + probe hardening", () => {
         },
       }),
     });
-    const res = structured(
-      await tool(tools, "annotate_durable").invoke(
-        {
-          docId: subject,
-          claimType: "commitment-status",
-          claimText: "the booking fell through",
-          evidenceDocId: evidence,
-          evidenceQuote: "the rehearsal room is booked for the 14th",
-          confidence: 0.7,
-          claimBasis: "quoted",
-          supersedes: "anno_std",
-        },
-        CTX,
-      ),
+    const res = await tool(tools, "annotate_durable").invoke(
+      {
+        docId: subject,
+        claimType: "commitment-status",
+        claimText: "the booking fell through",
+        evidenceDocId: evidence,
+        evidenceQuote: "the rehearsal room is booked for the 14th",
+        confidence: 0.7,
+        claimBasis: "quoted",
+        supersedes: "anno_std",
+      },
+      CTX,
     );
-    expect(res.resultType).toBe("annotation.created");
-    expect(res.data.supersedeLost).toBe(true);
-    expect(res.data.supersededId).toBeUndefined();
-    expect(typeof res.data.guidance).toBe("string");
+    expect(res).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(db.prepare("SELECT id FROM doc_annotations").all()).toEqual([{ id: "anno_std" }]);
     // The concurrent retirement stands — our create never re-pointed it.
     expect(getDocAnnotation(db, "anno_std")!.supersededBy).toBe("anno_concurrent");
   });
 
-  test("annotate_person reports supersedeLost the same way", async () => {
+  test("annotate_person rolls back a superseding write if a concurrent edit retired its target", async () => {
     insertPerson("per_a");
     const evidence = insertDoc(db, "d2", "now coordinates the vendor reviews");
     seedPersonAnno("panno_std", "per_a", evidence);
     const tools = buildTools({
       wrapGate: (gate) => ({
         ...gate,
-        createPersonAnnotationSuperseding: (input, supersedesId, now) => {
+        createPersonAnnotationSuperseding: (input, supersedesId, now, budget) => {
           supersedePersonAnnotation(db, supersedesId, "panno_concurrent", now);
-          return gate.createPersonAnnotationSuperseding(input, supersedesId, now);
+          return gate.createPersonAnnotationSuperseding(input, supersedesId, now, budget);
         },
       }),
     });
-    const res = structured(
-      await tool(tools, "annotate_person").invoke(
-        {
-          personId: "per_a",
-          claimType: "role",
-          claimText: "coordinates the vendor reviews",
-          evidenceDocId: evidence,
-          evidenceQuote: "now coordinates the vendor reviews",
-          confidence: 0.7,
-          claimBasis: "quoted",
-          supersedes: "panno_std",
-        },
-        CTX,
-      ),
+    const res = await tool(tools, "annotate_person").invoke(
+      {
+        personId: "per_a",
+        claimType: "role",
+        claimText: "coordinates the vendor reviews",
+        evidenceDocId: evidence,
+        evidenceQuote: "now coordinates the vendor reviews",
+        confidence: 0.7,
+        claimBasis: "quoted",
+        supersedes: "panno_std",
+      },
+      CTX,
     );
-    expect(res.resultType).toBe("person_annotation.created");
-    expect(res.data.supersedeLost).toBe(true);
-    expect(res.data.supersededId).toBeUndefined();
-    expect(typeof res.data.guidance).toBe("string");
+    expect(res).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(db.prepare("SELECT id FROM person_annotations").all()).toEqual([{ id: "panno_std" }]);
   });
 
   test("annotation_supersede surfaces a mid-flight loss as a supersede_lost error", async () => {

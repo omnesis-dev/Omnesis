@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { normalizeTimeZone, type ToolResult } from "@omnesis/core";
+import {
+  MAX_UNOPENED_CHARACTERS,
+  normalizeTimeZone,
+  type DocRef,
+  type ToolResult,
+} from "@omnesis/core";
 
 import { annotateLocalTimes } from "./local-times.js";
 
@@ -40,6 +45,30 @@ function isEpochMillis(key: string, value: number): boolean {
   );
 }
 
+function formatInZone(zone: string) {
+  return (key: string, value: unknown) => {
+    if (typeof value === "string") return annotateLocalTimes(value, zone);
+    if (typeof value === "number" && isEpochMillis(key, value)) {
+      return annotateLocalTimes(new Date(value).toISOString(), zone);
+    }
+    return value;
+  };
+}
+
+/** Retain canonical hit values that fit after adding local times. Apply at
+ * delivery for the stored turn, and on replay if the reader's zone changes. */
+export function visibleUnopenedHits(hits: readonly DocRef[], timeZone?: string): DocRef[] {
+  const zone = resolvedZone(timeZone);
+  const annotate = zone ? formatInZone(zone) : undefined;
+  let remaining = MAX_UNOPENED_CHARACTERS - 1;
+  return hits.filter((hit) => {
+    const cost = JSON.stringify(hit, annotate).length + 1;
+    if (cost > remaining) return false;
+    remaining -= cost;
+    return true;
+  });
+}
+
 /**
  * The text a model receives for one tool result. Graph evidence is presented
  * once and instants are annotated with the caller's local time; the canonical
@@ -52,16 +81,54 @@ export function serializeToolResultForModel(
   result: ToolResult,
   options: ToolResultSerializationOptions = {},
 ): string {
+  // An editing snapshot is also the exact input to targeted replacements.
+  // Inline time annotations would change match text, corrupt JSON parts and
+  // consume space a paged response reserved for the continuation cursor.
+  if (
+    result.kind === "structured" &&
+    result.resultType === "knowledge_fetch" &&
+    result.data &&
+    typeof result.data === "object" &&
+    ("jsonPart" in result.data || ("markdown" in result.data && "readOnly" in result.data))
+  )
+    return JSON.stringify(result);
   const zone = resolvedZone(options.timeZone);
-  const projected = project(result);
-  if (!zone) return JSON.stringify(projected);
-  return JSON.stringify(projected, (key, value: unknown) => {
-    if (typeof value === "string") return annotateLocalTimes(value, zone);
-    if (typeof value === "number" && isEpochMillis(key, value)) {
-      return annotateLocalTimes(new Date(value).toISOString(), zone);
-    }
-    return value;
-  });
+  if (!zone) return JSON.stringify(project(result));
+  const annotate = formatInZone(zone);
+  // The session's time zone can enlarge a compact result, including when
+  // replaying a transcript. Omit whole alternatives before cutting any text.
+  if (result.kind === "document.batch" && result.unopened?.length) {
+    const unopened = visibleUnopenedHits(result.unopened, zone);
+    return JSON.stringify(
+      { ...result, unopened: unopened.length ? unopened : undefined },
+      annotate,
+    );
+  }
+  return JSON.stringify(project(result), annotate);
+}
+
+/** A focused wiki answer occupies one document in a one-item batch.
+ * Only knowledgeContext changes between candidates. Serialize the
+ * constant envelope (including the localized body) once. Its null slot
+ * is replaced by a plain JSON object using the same per-value rules.
+ * No receipt or authority depends on a partial serialization. */
+export function fitKnowledgeContext(
+  item: Extract<ToolResult, { kind: "document" }>,
+  limit: number,
+  timeZone?: string,
+) {
+  const fixed = serializeToolResultForModel(
+    {
+      kind: "document.batch",
+      items: [{ ...item, document: { ...item.document, knowledgeContext: null } }],
+    },
+    { timeZone },
+  );
+  const remaining = limit - fixed.length + "null".length;
+  if (remaining < 2) return;
+  const zone = resolvedZone(timeZone);
+  const annotate = zone ? formatInZone(zone) : undefined;
+  return (context: object) => JSON.stringify(context, annotate).length <= remaining;
 }
 
 const resolvedZones = new Map<string, string | undefined>();

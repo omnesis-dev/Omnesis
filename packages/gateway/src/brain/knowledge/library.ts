@@ -5,6 +5,7 @@ import { BadRequestError, NotFoundError, StalePageCursorError } from "../../http
 import { decodePageCursor, encodePageCursor } from "../../http/pagination-cursor.js";
 import { readKnowledgeSubjectRef } from "./subject-ref.js";
 import { knowledgeNodeFence, knowledgeOwnerReadPredicate } from "./storage-fence.js";
+import { revisionRowsSql } from "./reconciliation.js";
 import type { KnowledgeNodeKind } from "./types.js";
 import type Database from "better-sqlite3";
 
@@ -73,7 +74,7 @@ export function readKnowledgeLibrary(db: Database.Database, options: KnowledgeLi
         ? ""
         : db
             .prepare<[], { revision: string }>(
-              "SELECT COALESCE(group_concat(collection||':'||revision,','),'') || ':changes:' || COALESCE((SELECT seq FROM sqlite_sequence WHERE name='knowledge_changes'),0) AS revision FROM (SELECT collection,revision FROM knowledge_reconciliation_revisions ORDER BY collection)",
+              `SELECT COALESCE(group_concat(collection||':'||revision,','),'') || ':changes:' || COALESCE((SELECT seq FROM sqlite_sequence WHERE name='knowledge_changes'),0) AS revision FROM (${revisionRowsSql("library")})`,
             )
             .get()!.revision;
     const scope = JSON.stringify({

@@ -5,6 +5,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setLabFlag } from "../../lab/store.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
@@ -16,10 +17,9 @@ import { recordKnowledgeSourceDeletion } from "../knowledge/storage-invalidation
 import { buildTaskTools } from "./tools.js";
 import { TaskService } from "./service.js";
 import { placeTask } from "./views.js";
-import type { ToolHandle } from "@omnesis/agent";
+import type { ToolContext, ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 import type { InterestEngine, RecordInterestInput } from "../interest/engine.js";
-import type Database from "better-sqlite3";
 
 const NOW = Date.parse("2026-03-10T09:00:00");
 let path: string;
@@ -468,6 +468,27 @@ describe("task tools", () => {
     expect(getOpenLoop(db, id)?.docs).toEqual([]);
     await call("task_undo", { undoSeq: cleared.undoSeq });
     expect(getOpenLoop(db, id)?.docs).toEqual(["doc_plan"]);
+  });
+
+  test("a separate writer erasing a task before publication removes it from the result", async () => {
+    const { call, handles } = tools();
+    const created = data(await call("task_create", { title: "Label the planters" }));
+    const list = handles.find((tool) => tool.name === "task_list")!;
+    const publication: NonNullable<ToolContext["citationPublication"]> = {};
+    const initial = await list.invoke(
+      { query: "planters" },
+      { sessionId: "s", messageId: "m", citationPublication: publication },
+    );
+    expect(initial).toMatchObject({ data: { tasks: [{ id: created.task.id }] } });
+    const writer = new Database(path, { fileMustExist: true });
+    try {
+      writer
+        .prepare("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES(?,?)")
+        .run(created.task.id, NOW);
+      expect(publication.check?.() ?? initial).toMatchObject({ data: { tasks: [] } });
+    } finally {
+      writer.close();
+    }
   });
 
   test("hidden document links cannot be exposed, newly attached or restored by undo", async () => {

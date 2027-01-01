@@ -11,6 +11,7 @@ import { createKnowledgeWorkTables } from "./work-schema.js";
 import { KnowledgeService } from "./service.js";
 import { directKnowledgeGate } from "./writer.js";
 import { buildKnowledgeTools } from "./tools.js";
+import { fitKnowledgeFrontierItem } from "./engine-frontier.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { KnowledgeNodeView } from "./node-view.js";
 
@@ -65,6 +66,30 @@ const saveIssues = (node: Record<string, unknown>, extra: Record<string, unknown
   const parsed = handle("knowledge_save").schema.safeParse({ node, ...extra });
   return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
 };
+
+it("keeps one complete page body for reading, editing and exact-fit frontier offers", async () => {
+  const reading = await handle("knowledge_fetch").invoke({ id: "studio" }, invocation);
+  const plain = "The studio opens at nine on weekdays.";
+  expect(reading).toMatchObject({ kind: "structured", data: { markdown: plain } });
+  expect(reading).not.toHaveProperty("data.plainText");
+  const node = await fetchView();
+  expect(node).not.toHaveProperty("plainText");
+  expect(node.markdown).toBe(markup);
+  expect(node.readOnly.claims[0]).toMatchObject({ text: plain, refs: ["source:notice"] });
+  const item = {
+    id: node.id,
+    node,
+    depth: 0,
+    inputFingerprint: "v",
+    inputVersions: { [node.id]: node.revision },
+    pendingClaimIds: ["hours"],
+  };
+  const budget = JSON.stringify(item).length;
+  expect(fitKnowledgeFrontierItem(item, budget, true)?.node).toBe(node);
+  expect(fitKnowledgeFrontierItem(item, budget - 1, true)?.fetchRequired?.id).toBe(node.id);
+  const prior = { ...item, node: { ...node, plainText: plain } };
+  expect(fitKnowledgeFrontierItem(prior, budget, true)?.fetchRequired?.id).toBe(node.id);
+});
 
 it("returns a node whose editable fields knowledge_save accepts unchanged", async () => {
   const view = await fetchView();

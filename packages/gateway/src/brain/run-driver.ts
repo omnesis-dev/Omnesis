@@ -16,6 +16,7 @@
  * generic envelope that keeps the driver testable on its own.
  */
 
+import { z } from "zod";
 import {
   AgentSession,
   classifyAgentTurn,
@@ -23,8 +24,10 @@ import {
   type LlmProbe,
   type ToolHandle,
 } from "@omnesis/agent";
+import { temporalDisposition, type TemporalDisposition } from "./reconcile/temporal-disposition.js";
 import { transcriptSafeRunPayload } from "./run-payloads.js";
 import { cognitiveWorkflowIdForRun } from "./cognition/workflows.js";
+import { maintenanceHttpCompletion, maintenanceHttpToolSelection } from "./knowledge/http-tools.js";
 import {
   systemClock,
   type Clock,
@@ -39,6 +42,7 @@ import type {
   AgentUsage,
   DocRef,
   Logger,
+  ToolResult,
 } from "@omnesis/core";
 import type { FsCognitionTranscriptStore } from "./transcripts.js";
 
@@ -48,6 +52,13 @@ export type CognitionPromptBuilder = (run: ClaimedCognitionRun) => string | Prom
 /** Backend identity supplied to per-run tools after resolution. */
 export interface CognitionRunExecutionContext {
   modelId: string;
+  /** The tool builder installed the parallel maintenance read prerequisites on this run. */
+  onParallelReconciliation?: () => void;
+  /** At least one page of text reached the model on a clean turn. The
+   * source read guard still has to prove full coverage at one revision. */
+  deliveredPages?: ReadonlySet<string>;
+  /** Only a normal stop with the exact pair's final line can enter overlap validation. */
+  temporalReview?: { outcome: TemporalDisposition; observationAttempted: boolean };
 }
 
 /**
@@ -106,6 +117,9 @@ export interface CognitionRunOutcome {
   deferredUntil?: number;
   /** Progress already committed; yield without advancing semantic time. */
   continuation?: boolean;
+  /** A normal maintenance stop left the batch open. The writer still has to
+   * prove that this attempt actually settled more of its assigned frontier. */
+  unfinishedMaintenance?: true;
   /** Backend enforced a tool cap, including tool-level Codex refusals. */
   toolLimitReached?: boolean;
   /**
@@ -132,8 +146,29 @@ export interface CognitionRunOutcome {
   usage: CognitionRunUsage | null;
   finalText: string;
   citations: DocRef[];
-  /** Document ids the run opened via `fetch_document` (the bootstrap cross-arc skip). */
+  /** Document ids delivered whole by `fetch_many` (the bootstrap cross-arc skip). */
   openedDocIds: string[];
+}
+
+function wholeDocument(item: ToolResult) {
+  if (item.kind !== "document") return;
+  const range = item.document.contentRange as { truncated?: unknown } | undefined;
+  return range?.truncated === true ? undefined : item;
+}
+
+// A batched knowledge_reference uses a structured envelope even when one
+// lookup failed. Deferred references are pagination, not failed lookups.
+const referenceBatch = z.object({ items: z.array(z.object({ ok: z.boolean() })) });
+
+function hasBatchError(result: ToolResult): boolean {
+  if (result.kind === "structured" && result.resultType === "knowledge_reference")
+    return referenceBatch.safeParse(result.data).data?.items.some((item) => !item.ok) ?? false;
+  return (
+    (result.kind === "document.batch" ||
+      result.kind === "search.batch" ||
+      result.kind === "annotate.batch") &&
+    result.items.some((item) => item.kind === "error")
+  );
 }
 
 /**
@@ -143,6 +178,8 @@ export interface CognitionRunOutcome {
 export type CognitionPreflightVerdict =
   "complete" | "continue" | "defer" | "yield" | { deferUntil: number };
 
+type RunValidation = null | string | { kind: "unfinished-maintenance"; message: string };
+
 export interface CognitionRunDriverDeps {
   /**
    * Resolve the `background-agent` chat backend, fresh per run so a
@@ -151,7 +188,10 @@ export interface CognitionRunDriverDeps {
    */
   resolveBackend: () => ChatBackend | null;
   /** Deterministic/System One maintenance preflight, before model/backend resolution. */
-  preflight?: (run: ClaimedCognitionRun) => Promise<CognitionPreflightVerdict>;
+  preflight?: (
+    run: ClaimedCognitionRun,
+    signal?: AbortSignal,
+  ) => Promise<CognitionPreflightVerdict>;
   /** Confirms a tool-requested handoff was durably recorded for this run. */
   isRunHandedOff?: (run: ClaimedCognitionRun) => boolean;
   /**
@@ -181,7 +221,7 @@ export interface CognitionRunDriverDeps {
   validateRun?: (
     run: ClaimedCognitionRun,
     context: CognitionRunExecutionContext,
-  ) => string | null | Promise<string | null>;
+  ) => RunValidation | Promise<RunValidation>;
   clock?: Clock;
 }
 
@@ -230,7 +270,9 @@ export class CognitionRunDriver {
   ): Promise<CognitionRunOutcome> {
     if (this.deps.preflight) {
       try {
-        const verdict = await this.deps.preflight(run);
+        opts.signal?.throwIfAborted();
+        const verdict = await this.deps.preflight(run, opts.signal);
+        opts.signal?.throwIfAborted();
         if (verdict !== "continue")
           return {
             ok: verdict === "complete",
@@ -263,6 +305,8 @@ export class CognitionRunDriver {
           finalText: "",
           citations: [],
           openedDocIds: [],
+          // A shutdown before the turn began must not spend the last retry.
+          ...(opts.signal?.aborted ? { deferredUntil: this.clock() } : {}),
           errorMessage: error instanceof Error ? error.message : String(error),
         };
       }
@@ -306,10 +350,54 @@ export class CognitionRunDriver {
       };
     }
     const startedAt = this.clock();
+    // A backend can retain the full result for the transcript while cutting
+    // its model text. Only an intact, delivered position earns a cross-arc
+    // skip. Keep the event-only path for backends without a delivery gate.
+    const deliveredWhole = new Set<string>();
+    const deliveredText = new Set<string>();
+    let deliveryRequired = false;
+    let parallelReconciliation = false;
+    const handles = this.buildTools(run, {
+      modelId: backend.model,
+      onParallelReconciliation: () => {
+        parallelReconciliation = true;
+      },
+    });
+    const tools = handles.map((tool): ToolHandle => {
+      if (tool.name !== "fetch_many") return tool;
+      return {
+        ...tool,
+        async invoke(args, context) {
+          const result = await tool.invoke(args, context);
+          if (context.deliverDocumentRead && result.kind === "document.batch") {
+            deliveryRequired = true;
+            const requested = (args as { documents?: unknown[] } | undefined)?.documents;
+            for (const [index, item] of result.items.entries()) {
+              const whole = wholeDocument(item);
+              if (item.kind !== "document" || item.document.id !== item.ref.documentId) continue;
+              const id = item.ref.documentId;
+              const request = requested?.[index] as { documentId?: unknown } | undefined;
+              if (request?.documentId !== id) continue;
+              const text =
+                typeof item.document.content === "string" && item.document.content.length > 0;
+              context.deliverDocumentRead(
+                id,
+                () => {
+                  if (whole) deliveredWhole.add(id);
+                  if (text) deliveredText.add(id);
+                },
+                index,
+              );
+            }
+          }
+          return result;
+        },
+      };
+    });
     const session = new AgentSession({
       sessionId: `loop-agent-run-${run.id}-a${run.attempts}`,
       backend,
-      tools: this.buildTools(run, { modelId: backend.model }),
+      tools,
       systemPrompt,
       // Stable per workflow, never per run: every run of one workflow shares
       // trusted instruction prefix and permission-scoped tool schemas.
@@ -325,6 +413,9 @@ export class CognitionRunDriver {
     let liveUsage: AgentUsage | undefined;
     let toolCalls = 0;
     let toolErrors = 0;
+    let batchError = false;
+    let observationAttempted = false;
+    const deliveredPages = new Set<string>();
     let toolLimitReached = false;
     let handedOff = false;
     const contextBudget = this.deps.contextBudget?.(run) ?? null;
@@ -343,11 +434,18 @@ export class CognitionRunDriver {
     const requestedDocs = new Map<string, unknown[]>();
     let pendingText = "";
     let finalText = "";
+    // Some backends stream prose, run a tool, then resume in the same
+    // message without a newline. Keep the transcript intact. Only the
+    // answer after the last tool can acknowledge what it found.
+    let answerOffset = 0;
     const openedDocIds = new Set<string>();
 
     const unsubscribe = session.subscribe((event: AgentEvent) => {
       events.push({ type: event.type, payload: event.payload });
       switch (event.type) {
+        case "agent.message.start":
+          answerOffset = pendingText.length;
+          break;
         case "agent.text.delta":
           pendingText += event.payload.delta;
           break;
@@ -358,7 +456,9 @@ export class CognitionRunDriver {
           for (const ref of event.payload.added) citations.set(refKey(ref), ref);
           break;
         case "agent.tool.start": {
+          answerOffset = pendingText.length;
           toolCalls += 1;
+          observationAttempted ||= event.payload.tool === "observation_note";
           outstandingTools.add(event.payload.toolCallId);
           if (event.payload.tool === "fetch_many") {
             const args = event.payload.args as { documents?: unknown[] } | undefined;
@@ -367,6 +467,7 @@ export class CognitionRunDriver {
           break;
         }
         case "agent.tool.result": {
+          answerOffset = pendingText.length;
           if (event.payload.result.kind === "error") toolErrors += 1;
           outstandingTools.delete(event.payload.toolCallId);
           // Track which documents the run read whole, so a bootstrap run that
@@ -376,14 +477,21 @@ export class CognitionRunDriver {
           const requested = requestedDocs.get(event.payload.toolCallId);
           requestedDocs.delete(event.payload.toolCallId);
           const result = event.payload.result;
+          batchError ||= hasBatchError(result);
           if (requested && result.kind === "document.batch")
             result.items.forEach((item, index) => {
               const id = (requested[index] as { documentId?: unknown } | null)?.documentId;
-              const range = (item.kind === "document" ? item.document : null) as {
-                contentRange?: { truncated?: unknown };
-              } | null;
-              if (typeof id === "string" && range && range.contentRange?.truncated !== true)
-                openedDocIds.add(id);
+              const whole = wholeDocument(item);
+              if (
+                typeof id === "string" &&
+                item.kind === "document" &&
+                item.ref.documentId === id &&
+                item.document.id === id
+              ) {
+                if (whole) openedDocIds.add(id);
+                if (typeof item.document.content === "string" && item.document.content.length)
+                  deliveredPages.add(id);
+              }
             });
           if (
             event.payload.result.kind === "error" &&
@@ -391,8 +499,12 @@ export class CognitionRunDriver {
             this.deps.isRunHandedOff?.(run)
           ) {
             handedOff = true;
-            session.cancel();
           }
+          // Chat Completions executes all siblings before reporting any
+          // result. Record the already committed writes before canceling
+          // so the session does not replace their results with aborts.
+          if (handedOff && (backend.name !== "http" || outstandingTools.size === 0))
+            session.cancel();
           if (
             event.payload.result.kind === "error" &&
             event.payload.result.code === "tool_iteration_cap"
@@ -449,16 +561,25 @@ export class CognitionRunDriver {
     });
 
     let ok = true;
+    let normalStop = false;
+    let unfinishedMaintenance = false;
     let errorMessage: string | undefined;
     let failure: AgentTerminalFailure | undefined;
     let context: AgentContextAssessment | undefined;
     try {
       const { completion } = session.send(prompt, {
         ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(backend.name === "http"
+          ? {
+              httpToolSelection: maintenanceHttpToolSelection(run, tools, parallelReconciliation),
+              httpToolCompletesTurn: maintenanceHttpCompletion(run, tools),
+            }
+          : {}),
         llmProbe: this.cacheProbe(run),
       });
       const terminal = await completion;
       context = terminal.context;
+      normalStop = terminal.stopReason === "end_turn";
       const turn = classifyAgentTurn(terminal);
       if (turn.status === "failed") {
         ok = false;
@@ -472,7 +593,15 @@ export class CognitionRunDriver {
       unsubscribe();
     }
 
-    if (toolLimitReached || contextBudgetHandoff) {
+    // A backend may emit the full transcript first, then confirm which
+    // bodies reached the model on its next response. Only now are both
+    // sides known. A later cut or unmatched result cannot grant a read.
+    if (deliveryRequired) {
+      for (const id of openedDocIds) if (!deliveredWhole.has(id)) openedDocIds.delete(id);
+      for (const id of deliveredPages) if (!deliveredText.has(id)) deliveredPages.delete(id);
+    }
+
+    if (toolLimitReached || contextBudgetHandoff || handedOff) {
       // AgentSession suppresses provider events after authoritative cancellation.
       // Preserve the latest already-observed cumulative spend, without adding it
       // to intermediate message totals. Unreported post-cancel spend is unknown.
@@ -487,6 +616,8 @@ export class CognitionRunDriver {
         Object.assign(usage, liveUsage);
         sawUsage = true;
       }
+    }
+    if (toolLimitReached || contextBudgetHandoff) {
       ok = false;
       failure = toolLimitReached
         ? {
@@ -522,12 +653,37 @@ export class CognitionRunDriver {
         : failure?.code === "context_window_exceeded"
           ? "context_window_exceeded"
           : undefined;
-    if (ok && this.deps.validateRun) {
+    const disposition = ok ? temporalDisposition(run, pendingText.slice(answerOffset)) : null;
+    if (
+      disposition === "missing" ||
+      (disposition && (!normalStop || outstandingTools.size > 0 || !this.deps.validateRun))
+    ) {
+      ok = false;
+      errorMessage =
+        "Missing final disposition or unfinished review of the presented time-overlap pair.";
+    } else if (ok && this.deps.validateRun) {
       try {
-        const validationError = await this.deps.validateRun(run, { modelId: backend.model });
-        if (validationError !== null) {
+        const clean = toolErrors === 0 && !batchError && !handedOff && outstandingTools.size === 0;
+        const verdict = await this.deps.validateRun(run, {
+          modelId: backend.model,
+          ...(clean ? { deliveredPages } : {}),
+          ...(disposition
+            ? { temporalReview: { outcome: disposition, observationAttempted } }
+            : {}),
+        });
+        if (verdict !== null) {
           ok = false;
-          errorMessage = validationError;
+          errorMessage = typeof verdict === "string" ? verdict : verdict.message;
+          // A clean early stop can yield work. Never trust the model's
+          // progress report or promote a failed or canceled turn.
+          unfinishedMaintenance =
+            typeof verdict !== "string" &&
+            verdict.kind === "unfinished-maintenance" &&
+            run.kind === "synthesis" &&
+            normalStop &&
+            clean &&
+            toolCalls > 0 &&
+            !opts.signal?.aborted;
         }
       } catch (err) {
         ok = false;
@@ -582,6 +738,7 @@ export class CognitionRunDriver {
       ...(failure !== undefined ? { failure } : {}),
       ...(toolLimitReached ? { toolLimitReached: true } : {}),
       ...(contextHandoff ? { contextHandoff } : {}),
+      ...(unfinishedMaintenance ? { unfinishedMaintenance: true } : {}),
       ...(context !== undefined ? { context } : {}),
       modelId: backend.model,
       usage: runUsage,

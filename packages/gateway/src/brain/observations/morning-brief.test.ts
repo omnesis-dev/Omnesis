@@ -14,6 +14,7 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { prepareMorningDelivery } from "../storage/morning-delivery.js";
 import {
   getSentMorningBrief,
   markMorningBriefSent,
@@ -30,6 +31,7 @@ import {
   buildMorningBriefSendTool,
   MORNING_BRIEF_MAX_CHARS,
   sendMorningBrief,
+  type MorningBriefAppendInput,
   type MorningBriefConversationPort,
   type MorningBriefSenderDeps,
 } from "./morning-brief.js";
@@ -51,11 +53,8 @@ describe("morning brief sending", () => {
     return {
       db,
       getPort: () => port,
+      prepare: async (input, now) => prepareMorningDelivery(db, input, now),
       markSent: (input, now) => Promise.resolve(markMorningBriefSent(db, input, now)),
-      suppressObservation: (id, now) =>
-        Promise.resolve(
-          transitionObservation(db, id, { state: "dropped", reason: "suppressed" }, now),
-        ),
       getPushEnabled: () => pushEnabled,
       clock: () => NOW,
       log,
@@ -69,10 +68,13 @@ describe("morning brief sending", () => {
     pushEnabled = true;
     messageSeq = 0;
     port = {
-      appendMorningBrief: vi.fn(async () => ({
-        conversationId: "conv_brief",
-        messageId: `msg_${++messageSeq}`,
-      })),
+      publishedMorningBriefs: async () => new Map(),
+      appendMorningBrief: vi.fn(async (input: MorningBriefAppendInput) => {
+        const ids = { conversationId: "conv_brief", messageId: `msg_${++messageSeq}` };
+        await input.prepare?.(ids);
+        await input.checkCalendar?.();
+        return ids;
+      }),
     };
     for (const id of ["obs_1", "obs_2", "obs_3", "obs_off"])
       createObservation(
@@ -107,6 +109,8 @@ describe("morning brief sending", () => {
         runId: "run_morning",
         text: "Good morning. Two things today.",
         notify: true,
+        assertCurrent: expect.any(Function),
+        prepare: expect.any(Function),
       });
       expect(getSentMorningBrief(db, DAY)).toMatchObject({
         messageId: "msg_1",
@@ -120,6 +124,42 @@ describe("morning brief sending", () => {
       pushEnabled = false;
       await sendMorningBrief(deps(), { day: DAY, runId: "run_morning", text: "Brief." });
       expect(port.appendMorningBrief.mock.calls[0]![0]).toMatchObject({ notify: false });
+    });
+
+    test.each([true, false])(
+      "a push setting toggled from %s while queued leaves the brief silent",
+      async (initial) => {
+        pushEnabled = initial;
+        const notify = vi.fn();
+        port.appendMorningBrief.mockImplementationOnce(async (input: MorningBriefAppendInput) => {
+          const ids = { conversationId: "conv_brief", messageId: "msg_1" };
+          await input.prepare?.(ids);
+          pushEnabled = !initial;
+          if (input.notify) notify();
+          return ids;
+        });
+        expect(
+          await sendMorningBrief(deps(), { day: DAY, runId: "run_morning", text: "Brief." }),
+        ).toMatchObject({ sent: true });
+        expect(notify).not.toHaveBeenCalled();
+      },
+    );
+
+    test("a calendar change during the writer wait blocks publication and omissions", async () => {
+      let current = true;
+      const result = await sendMorningBrief(
+        deps({
+          horizonCurrent: async () => current,
+          async prepare(input, now) {
+            current = false;
+            return prepareMorningDelivery(db, input, now);
+          },
+        }),
+        { day: DAY, runId: "run_morning", text: "Draft.", omittedObservationIds: ["obs_1"] },
+      );
+      expect(result).toEqual({ sent: false, reason: "stale_horizon" });
+      expect(getSentMorningBrief(db, DAY)).toBeNull();
+      expect(getObservation(db, "obs_1")?.state).toBe("live");
     });
 
     test("a day already sent is refused before the port is touched", async () => {
@@ -136,17 +176,55 @@ describe("morning brief sending", () => {
     });
 
     test("an unavailable conversation port sends nothing and suppresses nothing", async () => {
-      const suppressObservation = vi.fn(async () => true);
-      const result = await sendMorningBrief(deps({ getPort: () => null, suppressObservation }), {
+      const result = await sendMorningBrief(deps({ getPort: () => null }), {
         day: DAY,
         runId: "run_morning",
         text: "Brief.",
         omittedObservationIds: ["obs_1"],
       });
       expect(result).toEqual({ sent: false, reason: "conversation_unavailable" });
-      expect(suppressObservation).not.toHaveBeenCalled();
       expect(getSentMorningBrief(db, DAY)).toBeNull();
       expect(getObservation(db, "obs_1")?.state).toBe("live");
+    });
+
+    test("a withdrawal while waiting for the conversation leaves the draft and omissions unsent", async () => {
+      port.appendMorningBrief.mockImplementationOnce(async (input: MorningBriefAppendInput) => {
+        transitionObservation(db, "obs_2", { state: "dropped", reason: "withdrawn" }, NOW);
+        input.assertCurrent?.();
+        throw new Error("Expected the draft to be rejected");
+      });
+      expect(
+        await sendMorningBrief(deps(), {
+          day: DAY,
+          runId: "run_morning",
+          text: "Draft.",
+          omittedObservationIds: ["obs_1"],
+        }),
+      ).toEqual({ sent: false, reason: "stale_brief" });
+      expect(getSentMorningBrief(db, DAY)).toBeNull();
+      expect(getObservation(db, "obs_1")?.state).toBe("live");
+      expect(getObservation(db, "obs_2")?.closeReason).toBe("withdrawn");
+    });
+
+    test("a replacement in the writer cannot change a prepared delivery even if the reader sees the old order again", async () => {
+      const rankedObservationIds = ["obs_2", "obs_1", "obs_3"];
+      const result = await sendMorningBrief(
+        deps({
+          rankedObservationIds,
+          async prepare(input, now) {
+            replaceMorningBriefItems(db, DAY, "run_other", ["obs_off"]);
+            const prepared = prepareMorningDelivery(db, input, now);
+            replaceMorningBriefItems(db, DAY, "run_morning", rankedObservationIds);
+            return prepared;
+          },
+        }),
+        { day: DAY, runId: "run_morning", text: "Draft.", omittedObservationIds: ["obs_1"] },
+      );
+      expect(result).toEqual({ sent: false, reason: "stale_brief" });
+      expect(db.prepare("SELECT 1 FROM morning_brief_deliveries").get()).toBeUndefined();
+      expect(getSentMorningBrief(db, DAY)).toBeNull();
+      for (const id of [...rankedObservationIds, "obs_off"])
+        expect(getObservation(db, id)?.state).toBe("live");
     });
 
     test("omitted listed observations are suppressed and do not ship; unlisted ids are ignored", async () => {
@@ -176,7 +254,13 @@ describe("morning brief sending", () => {
       });
       expect(result).toEqual({ sent: false, reason: "already_sent" });
       expect(markSent).toHaveBeenCalledExactlyOnceWith(
-        { day: DAY, runId: "run_morning", conversationId: "conv_brief", messageId: "msg_1" },
+        {
+          day: DAY,
+          runId: "run_morning",
+          conversationId: "conv_brief",
+          messageId: "msg_1",
+          published: true,
+        },
         NOW,
       );
     });
@@ -241,7 +325,7 @@ describe("morning brief sending", () => {
         source_created_at, source_updated_at, ingested_at, updated_at)
         VALUES ('unread', 'p', 'files:fiction', 'unread', 'Unread', 'body', 'h', '2026-07-01', '2026-07-01', '2026-07-01', '2026-07-01')`,
       ).run();
-      const t = buildMorningBriefSendTool(deps({ canReferenceDocument: () => false }), {
+      const t = buildMorningBriefSendTool(deps({ referencesCurrent: () => false }), {
         day: DAY,
         runId: "run_morning",
       });

@@ -85,6 +85,12 @@ describe("readRunContext", () => {
       ],
       [
         "synthesis",
+        "Batch: batch_2. Request its current frontier with knowledge_next_frontier.",
+        "synthesis.knowledge",
+        null,
+      ],
+      [
+        "synthesis",
         'Synthesis pass ("Noticing") for 2026-08-21. Range over the user\'s recent life',
         "synthesis.noticing",
         "2026-08-21",

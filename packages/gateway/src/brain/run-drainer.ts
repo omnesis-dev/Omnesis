@@ -435,7 +435,10 @@ export function createCognitionDrainerTasks(
       ? undefined
       : outcome.failure?.code === "tool_iteration_cap" || outcome.toolLimitReached
         ? ("tool_iteration_cap" as const)
-        : outcome.contextHandoff;
+        : (outcome.contextHandoff ??
+          (outcome.unfinishedMaintenance && !outcome.failure && !signal.aborted
+            ? ("partial_progress" as const)
+            : undefined));
     if (progress && handoffReason) {
       const successorId = `cog_${randomUUID()}`;
       if (
@@ -457,9 +460,11 @@ export function createCognitionDrainerTasks(
       ) {
         const context = outcome.usage?.context;
         log.info(
-          handoffReason === "tool_iteration_cap"
-            ? `knowledge run ${run.id} reached its tool limit after durable progress; continuing in ${successorId}`
-            : `knowledge run ${run.id} handed off at ${context?.lastInputTokens ?? "?"} input tokens (peak ${context?.peakInputTokens ?? "?"}, window ${context?.contextWindowTokens ?? "unknown"}, ${handoffReason}); continuing in ${successorId}`,
+          handoffReason === "partial_progress"
+            ? `knowledge run ${run.id} stopped after durable progress, continuing in ${successorId}`
+            : handoffReason === "tool_iteration_cap"
+              ? `knowledge run ${run.id} reached its tool limit after durable progress; continuing in ${successorId}`
+              : `knowledge run ${run.id} handed off at ${context?.lastInputTokens ?? "?"} input tokens (peak ${context?.peakInputTokens ?? "?"}, window ${context?.contextWindowTokens ?? "unknown"}, ${handoffReason}); continuing in ${successorId}`,
         );
         return "completed";
       }

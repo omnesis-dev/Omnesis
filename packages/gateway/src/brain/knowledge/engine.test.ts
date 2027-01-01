@@ -7,6 +7,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability } from "@omnesis/core";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { CognitionRunDriver } from "../run-driver.js";
 import { FsCognitionTranscriptStore } from "../transcripts.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
@@ -31,13 +32,20 @@ import { retireLoop } from "../storage/retired-loops.js";
 import { createOpenLoop, updateOpenLoop, getOpenLoop } from "../storage/open-loops.js";
 import { BRAIN_DEFAULTS, resolveBrainSettings } from "../config.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
+import { claimDueCognitionRuns } from "../storage/run-queue.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
 import { writerHandlers } from "../../scheduler/writer-handlers.js";
+import { createRootChangeIndex } from "./root-changes.js";
+import { rootHintScope, rootInputs } from "./root-inputs.js";
+import { recoverRootNavigation } from "./navigation-recovery.js";
 import { makeOutcomeAssessment, recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
 import { installKnowledgeOwnerTriggers } from "./owner-triggers.js";
 import { createKnowledgeSourceTriggers } from "./source-triggers.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
+import { pendingQuestionRepair, queryPlan, recordStatements } from "./test-utils.js";
+import { prepareReplyPromotion } from "./reply-links.js";
 import { createKnowledgeDecisionTable, recordKnowledgeDecision } from "./decision-storage.js";
 import { readKnowledgeDecisionAudit } from "./decision-query.js";
 import { createKnowledgeTables } from "./schema.js";
@@ -46,9 +54,12 @@ import { directKnowledgeGate } from "./writer.js";
 import { captureKnowledgeCanonicalFence } from "./canonical-fence.js";
 import { setKnowledgeLink } from "./links.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { KnowledgeService } from "./service.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { KnowledgeEngine, type KnowledgeEngineDeps } from "./engine.js";
+import { listDueKnowledgeReviews } from "./review-selection.js";
+import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { directKnowledgeSelectionReads, type KnowledgeSelectionReads } from "./selection-reads.js";
 import { EXHAUSTED_SOURCE_REST_MS } from "./engine-intake.js";
 import { fitKnowledgeFrontierItem, knowledgeFrontierPreflight } from "./engine-frontier.js";
@@ -75,8 +86,11 @@ let publishedRetrievalBoundary: string | null;
 const log = createLogger("test:knowledge-engine");
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
   db.pragma("foreign_keys=ON");
+  createLabTable(db);
+  setLabFlag(db, "tasks", true);
   db.exec(
     `CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,content_hash TEXT NOT NULL,content TEXT NOT NULL,title TEXT NOT NULL,source_created_at TEXT,source_updated_at TEXT)`,
   );
@@ -94,7 +108,6 @@ beforeEach(() => {
   settings = resolveBrainSettings({ bootstrap: { enabled: false } });
   writeGate = directKnowledgeGate(db);
   service = new KnowledgeService({
-    tasksEnabled: () => true,
     db,
     writeGate,
     getSettings: () => settings,
@@ -131,7 +144,10 @@ beforeEach(() => {
   } satisfies KnowledgeEngineDeps;
   engine = new KnowledgeEngine(deps);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 
 function source(id = "input", hash = "v1", content = "The workshop begins Friday.", at = now) {
   db.prepare(
@@ -159,7 +175,1191 @@ async function wiki(id = "project", ref = "source:input", text = "The workshop b
   });
 }
 
+function withdrawInput(action: "source removed" | "record removed" | "other stream") {
+  if (action === "source removed") {
+    db.exec(
+      "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fictional')",
+    );
+    return;
+  }
+  db.exec(`ALTER TABLE documents ADD COLUMN provider_id TEXT DEFAULT 'sample';
+    ALTER TABLE documents ADD COLUMN external_id TEXT DEFAULT 'ref';
+    ALTER TABLE documents ADD COLUMN stream_id TEXT DEFAULT 'blue';
+    CREATE TABLE removed_documents(provider_id TEXT,source_id TEXT,external_id TEXT,stream_id TEXT)`);
+  db.prepare("INSERT INTO removed_documents VALUES('sample','fictional','ref',?)").run(
+    action === "other stream" ? "red" : "blue",
+  );
+}
+
 describe("knowledge coordinator", () => {
+  it.each(["source removed", "record removed", "other stream"] as const)(
+    "rechecks a queued original before a decision or offer (%s)",
+    async (action) => {
+      source();
+      await engine.tick();
+      const batch = batchFor("input");
+      const before = decisions;
+      withdrawInput(action);
+      const view = await engine.next(batch.id, batch.runId);
+      if (action === "other stream") {
+        expect(view.items.some((item) => item.source?.id === "input")).toBe(true);
+      } else {
+        expect(view.items.some((item) => item.source?.id === "input")).toBe(false);
+        expect(decisions).toBe(before);
+        expect(JSON.stringify(view)).not.toContain("workshop begins Friday");
+      }
+    },
+  );
+  it.each(["verdict", "commit"])(
+    "offers a correction to a task enabled during discovery (%s)",
+    async (phase) => {
+      const proposal = "The Halcyon workshop booking HAL482 is pending.";
+      source("proposal", "p1", proposal);
+      const loop = createOpenLoop(
+        db,
+        {
+          id: "halcyon-workshop",
+          createdByRun: "fixture",
+          title: "Halcyon workshop",
+          description: proposal,
+          docs: ["proposal"],
+          confidence: 0.9,
+          importance: 0.5,
+        },
+        now,
+      );
+      convertKnowledgeOwner(db, "loop", loop.id, now);
+      await service.save({
+        id: loop.id,
+        ownerId: loop.id,
+        kind: "loop",
+        title: loop.title,
+        markdown: `<claim id="fact" refs="source:proposal">${proposal}</claim>`,
+        expectedRevision: 1,
+        inputVersions: { "source:proposal": "p1" },
+      });
+      db.exec("DELETE FROM knowledge_changes");
+      now += 1000;
+      source("HAL482-workshop", "reply", "Confirmed.");
+      db.exec("ALTER TABLE documents ADD COLUMN external_id TEXT");
+      setLabFlag(db, "tasks", false);
+      await engine.tick();
+      const batch = batchFor("HAL482-workshop");
+      score = 0;
+      if (phase === "verdict") {
+        engine.deps.decisions.record = async (entry) => {
+          if (entry.purpose === "discovery") setLabFlag(db, "tasks", true);
+        };
+      } else {
+        const settle = writeGate["knowledge.settleFrontier"];
+        vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementation(async (input, at) => {
+          if (input.gate) setLabFlag(db, "tasks", true);
+          return settle(input, at);
+        });
+      }
+      const before = decisions;
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(decisions - before).toBe(1);
+      const offered = view.items.find((item) => item.source?.id === "HAL482-workshop")!;
+      expect(offered).toBeDefined();
+      await engine.completeSource(batch.id, batch.runId, offered.id, offered.inputFingerprint);
+      const repair = (await engine.next(batch.id, batch.runId)).items.find(
+        (item) => item.id === loop.id,
+      );
+      expect(repair?.reconciliation).toMatchObject([
+        { sourceId: "HAL482-workshop", claimId: "fact" },
+      ]);
+    },
+  );
+
+  it.each(["question version", "reply link", "unrelated links"])(
+    "reuses a low verdict and rematches only relevant changes before settlement (%s)",
+    async (change) => {
+      source("request", "v1", "May we start?");
+      source("reply", "response", "Yes.");
+      db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+      const repair = pendingQuestionRepair(db, now);
+      if (change !== "question version") {
+        expect(repair().meaningChanged).toBe(false);
+        db.exec("UPDATE document_links SET target_doc_id=NULL");
+      }
+      await engine.tick();
+      const batch = batchFor("reply");
+      const settle = writeGate["knowledge.settleFrontier"];
+      let repairs = 0;
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementation(async (input, at) => {
+        if (input.gate && ++repairs === 1) {
+          if (change === "question version") expect(repair().meaningChanged).toBe(false);
+          else if (change === "reply link")
+            db.exec("UPDATE document_links SET target_doc_id='request'");
+          else
+            db.exec(`INSERT INTO document_links VALUES(2,'other','request','replies-to'),
+              (3,'reply','other','contains')`);
+        }
+        return settle(input, at);
+      });
+      score = 0;
+      const before = decisions;
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(repairs).toBe(1);
+      expect(decisions - before).toBe(1);
+      if (change === "unrelated links") {
+        expect(view.done).toBe(true);
+        expect(
+          db
+            .prepare("SELECT status FROM knowledge_discovery_coverage WHERE subject_id='reply'")
+            .get(),
+        ).toEqual({ status: "gated" });
+        return;
+      }
+      const offered = view.items.find((item) => item.source?.id === "reply")!;
+      expect(offered).toBeDefined();
+      await engine.completeSource(batch.id, batch.runId, offered.id, offered.inputFingerprint);
+      const page = (await engine.next(batch.id, batch.runId)).items.find(
+        (item) => item.id === "shed",
+      );
+      expect(page?.reconciliation).toEqual([
+        { sourceId: "reply", claimId: "permit", reason: "linked_evidence" },
+      ]);
+    },
+  );
+
+  it("revisits a gated answer after late promotion while the Brain was off", async () => {
+    source("request", "v1", "May we start?");
+    source("reply", "response", "Yes.");
+    db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+    pendingQuestionRepair(db, now)();
+    db.exec("DELETE FROM document_links");
+    setLabFlag(db, "brain", true);
+    await engine.tick();
+    const first = batchFor("reply");
+    score = 0;
+    expect((await engine.next(first.id, first.runId, { preflight: true })).done).toBe(true);
+
+    setLabFlag(db, "brain", false);
+    db.transaction(() => {
+      const promoted = prepareReplyPromotion(db, "reply", "request");
+      db.exec("INSERT INTO document_links VALUES(1,'reply','request','replies-to')");
+      promoted?.();
+    })();
+    expect(batchFor("reply")).toBeUndefined();
+    settings = { ...settings, excludedSources: ["fictional"] };
+    setLabFlag(db, "brain", true);
+    await engine.tick();
+    expect(batchFor("reply")).toBeUndefined();
+
+    settings = { ...settings, excludedSources: [] };
+    await engine.tick();
+    const batch = batchFor("reply");
+    const view = await engine.next(batch.id, batch.runId);
+    const reply = view.items.find((item) => item.source?.id === "reply")!;
+    expect(reply.review).toBe(true);
+    await engine.completeSource(batch.id, batch.runId, reply.id, reply.inputFingerprint);
+    const page = (await engine.next(batch.id, batch.runId)).items.find(
+      (item) => item.id === "shed",
+    );
+    expect(page?.reconciliation).toEqual([
+      { sourceId: "reply", claimId: "permit", reason: "linked_evidence" },
+    ]);
+  });
+
+  it("rematches a low verdict when the page's supporting source becomes visible", async () => {
+    const proposal = "The Halcyon workshop booking HAL482 is pending.";
+    source("proposal", "p1", proposal);
+    await wiki("halcyon-workshop", "source:proposal", proposal);
+    db.exec(
+      "UPDATE documents SET source_id='archive:fixtures' WHERE id='proposal'; DELETE FROM knowledge_changes",
+    );
+    settings = { ...settings, excludedSources: ["archive"] };
+    now += 1000;
+    source("HAL482-workshop", "reply", "Confirmed.");
+    await engine.tick();
+    const batch = batchFor("HAL482-workshop");
+    score = 0;
+    engine.deps.decisions.record = async (entry) => {
+      if (entry.purpose === "discovery") settings = { ...settings, excludedSources: [] };
+    };
+    const view = await engine.next(batch.id, batch.runId, { preflight: true });
+    expect(settings.excludedSources).toEqual([]);
+    expect(view.items.some((item) => item.source?.id === "HAL482-workshop")).toBe(true);
+    expect(
+      db
+        .prepare(
+          "SELECT claim_id FROM knowledge_routing_hints WHERE source_id='HAL482-workshop' AND node_id='halcyon-workshop'",
+        )
+        .get(),
+    ).toEqual({ claim_id: "fact" });
+    expect(
+      db
+        .prepare(
+          "SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id='HAL482-workshop' AND status='gated'",
+        )
+        .get(),
+    ).toBeUndefined();
+  });
+
+  it.each(["stable", "link", "resumed"])(
+    "checks the original reply thread again at offered completion (%s)",
+    async (change) => {
+      source("request", "v1", "May we start?");
+      source("reply", "response", "Yes.");
+      db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+      pendingQuestionRepair(db, now)();
+      db.exec("DELETE FROM document_links");
+      await engine.tick();
+      const batch = batchFor("reply");
+      score = 1;
+      const reads = directKnowledgeSelectionReads(db);
+      engine.deps.selectionReads = reads;
+      const matches = vi.spyOn(reads, "knowledgeMatchChanges");
+      const view = await engine.next(batch.id, batch.runId);
+      const item = view.items.find((i) => i.id === "source:reply")!;
+      const next = change === "resumed" ? new KnowledgeEngine(engine.deps) : engine;
+      const before = matches.mock.calls.length;
+      const settle = writeGate["knowledge.settleFrontier"];
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(async (input, at) => {
+        if (change === "link")
+          db.exec("INSERT INTO document_links VALUES(1,'reply','request','replies-to')");
+        return settle(input, at);
+      });
+      expect(
+        await next.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint),
+      ).toBeUndefined();
+      expect(matches.mock.calls.length - before).toBe(change === "stable" ? 0 : 1);
+      const hints = db
+        .prepare(
+          "SELECT node_id,claim_id,reason FROM knowledge_routing_hints WHERE source_id='reply'",
+        )
+        .all();
+      expect(hints).toEqual(
+        change === "link"
+          ? [{ node_id: "shed", claim_id: "permit", reason: "linked_evidence" }]
+          : [],
+      );
+    },
+  );
+
+  it.each(["delivery", "completion", "writer", "published", "unrelated", "churn"])(
+    "routes an offered correction when a page changes during %s",
+    async (timing) => {
+      const proposal = "The Halcyon workshop booking HAL482 is pending.";
+      source("proposal", "p1", proposal);
+      db.exec("DELETE FROM knowledge_changes");
+      now += 1000;
+      source("HAL482-workshop", "reply", "Cancelled.");
+      await engine.tick();
+      const batch = batchFor("HAL482-workshop");
+      score = 1;
+      const addPage = async (id = "halcyon-workshop") => {
+        await wiki(id, "source:proposal", id.startsWith("other-") ? "Order more chalk." : proposal);
+        db.prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?",
+        ).run(CONTEXTUAL_VERIFIER, id);
+      };
+      const proof = () => readQualifiedKnowledgeSupport(db, "halcyon-workshop").verifiedSupport;
+      const hint = () =>
+        db
+          .prepare(
+            "SELECT node_id,claim_id FROM knowledge_routing_hints WHERE source_id='HAL482-workshop'",
+          )
+          .all();
+      const before = decisions;
+      await engine.next(batch.id, batch.runId, { preflight: true });
+      if (timing === "delivery") await addPage();
+      const view = await engine.next(batch.id, batch.runId);
+      const item = view.items.find((i) => i.source?.id === "HAL482-workshop")!;
+      if (timing === "delivery") expect(proof()).toHaveLength(0);
+      if (timing === "completion") await addPage();
+      const settle = writeGate["knowledge.settleFrontier"];
+      let attempts = 0;
+      const spy = vi
+        .spyOn(writeGate, "knowledge.settleFrontier")
+        .mockImplementation(async (input, at) => {
+          if (input.outcome.nodeId === item.id && input.requiredDiscovery) {
+            attempts++;
+            if (timing === "churn" || (timing === "unrelated" && attempts === 1))
+              await addPage("other-" + attempts);
+            if (attempts === 1 && (timing === "writer" || timing === "published")) {
+              await addPage();
+              if (timing === "published") publishKnowledgeCues(db, prepareKnowledgeCues(db));
+            }
+          }
+          return settle(input, at);
+        });
+      const complete = () =>
+        engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+      const coverage = () =>
+        db
+          .prepare(
+            "SELECT status FROM knowledge_discovery_coverage WHERE subject_id='HAL482-workshop'",
+          )
+          .all();
+      if (timing === "churn") {
+        expect(await complete()).toBe("reroute");
+        expect(attempts).toBe(2);
+        expect(coverage()).toEqual([]);
+        spy.mockRestore();
+        await addPage();
+      }
+      expect(await complete()).toBeUndefined();
+      expect(coverage()).toEqual([{ status: "considered" }, { status: "considered" }]);
+      expect(decisions - before).toBe(1);
+      if (timing === "unrelated") {
+        expect(hint()).toEqual([]);
+        expect(attempts).toBe(2);
+        return;
+      }
+      expect(hint()).toEqual([{ node_id: "halcyon-workshop", claim_id: "fact" }]);
+      expect(proof()).toHaveLength(0);
+      const page = (await engine.next(batch.id, batch.runId)).items.find(
+        (i) => i.id === "halcyon-workshop",
+      );
+      expect(page?.reconciliation).toEqual([
+        { sourceId: "HAL482-workshop", claimId: "fact", reason: "open_question" },
+      ]);
+    },
+  );
+
+  it.each(["pending", "published", "before match", "unrelated", "churn"])(
+    "rechecks a low discovery verdict against current page cues (%s)",
+    async (timing) => {
+      source("proposal", "p1", "The Halcyon workshop booking HAL482 is pending.");
+      db.exec("DELETE FROM knowledge_changes");
+      now += 1000;
+      source("HAL482-workshop", "reply", "Confirmed.");
+      await engine.tick();
+      const batch = batchFor("HAL482-workshop");
+      const addPage = async (matching: boolean, id = "halcyon-workshop") =>
+        wiki(
+          matching ? id : "supplies-" + id,
+          "source:proposal",
+          matching ? "The Halcyon workshop booking HAL482 is pending." : "Order more chalk.",
+        );
+      if (timing === "before match") await addPage(true);
+      const settle = writeGate["knowledge.settleFrontier"];
+      let attempts = 0;
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementation(async (input, at) => {
+        if (input.coverage?.some((c) => c.status === "gated")) {
+          if (timing === "churn") await addPage(false, String(++attempts));
+          else if (timing !== "before match" && ++attempts === 1)
+            await addPage(timing !== "unrelated");
+          if (timing === "published") publishKnowledgeCues(db, prepareKnowledgeCues(db));
+        }
+        return settle(input, at);
+      });
+      score = 0;
+      const before = decisions;
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(decisions - before).toBeLessThanOrEqual(1);
+      expect(attempts).toBeLessThanOrEqual(2);
+      const gated = db
+        .prepare(
+          "SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id='HAL482-workshop' AND status='gated'",
+        )
+        .get();
+      if (timing === "unrelated") {
+        expect(gated).toBeDefined();
+        expect(view.done).toBe(true);
+        return;
+      }
+      expect(gated).toBeUndefined();
+      const offered = view.items.find((item) => item.source?.id === "HAL482-workshop");
+      expect(offered).toBeDefined();
+      if (timing === "churn") return;
+      await engine.completeSource(batch.id, batch.runId, offered!.id, offered!.inputFingerprint);
+      const repair = (await engine.next(batch.id, batch.runId)).items.find(
+        (item) => item.id === "halcyon-workshop",
+      );
+      expect(repair?.reconciliation).toMatchObject([
+        { sourceId: "HAL482-workshop", claimId: "fact" },
+      ]);
+    },
+  );
+
+  it.each([
+    ["initial", 1],
+    ["delivery", 1],
+    ["completion", 1],
+    ["churn", 2],
+    ["resumed", 4],
+    ["lost owner", 0],
+  ] as const)(
+    "rematches a moved question before saving automatic targets (%s)",
+    async (phase, edits) => {
+      const proposal = "The Halcyon workshop booking HAL482 is pending.";
+      const sourceId = "HAL482-workshop";
+      source("proposal", "p1", proposal);
+      await wiki("halcyon-workshop", "source:proposal", proposal);
+      db.exec("DELETE FROM knowledge_changes");
+      source(sourceId, "reply", "Confirmed.");
+      await engine.tick();
+      const batch = batchFor(sourceId);
+      settings.knowledge.maxFrontierNodes = 1;
+      score = 0;
+      const next = (preflight = true) => engine.next(batch.id, batch.runId, { preflight });
+      const initial =
+        phase === "delivery" || phase === "completion" || phase === "resumed"
+          ? (await next()).items[0]!
+          : undefined;
+      const before = decisions;
+      const write = writeGate["knowledge.discoveryTargets"];
+      let revision = 1;
+      const edit = () =>
+        service.save({
+          id: "halcyon-workshop",
+          kind: "wiki",
+          title: `Halcyon workshop, draft ${revision + 1}`,
+          markdown: `<claim id="fact" refs="source:proposal">${proposal}</claim>`,
+          expectedRevision: revision++,
+          inputVersions: { "source:proposal": "p1" },
+        });
+      let remaining = edits;
+      const save = vi
+        .spyOn(writeGate, "knowledge.discoveryTargets")
+        .mockImplementation(async (input, at) => {
+          if (phase === "lost owner") {
+            db.prepare("UPDATE knowledge_batches SET run_id='replacement' WHERE id=?").run(
+              batch.id,
+            );
+          } else if (remaining > 0) {
+            remaining--;
+            await edit();
+          }
+          return write(input, at);
+        });
+      if (phase === "lost owner") {
+        await expect(next()).rejects.toThrow(/no longer active or owned/);
+        expect(save).toHaveBeenCalledTimes(1);
+        return;
+      }
+      if (phase === "completion") {
+        await edit(); // Invalidate the receipt, then edit once more during the fresh read.
+        await engine.completeSource(batch.id, batch.runId, initial!.id, initial!.inputFingerprint);
+      } else {
+        const view = await next(phase !== "delivery" && phase !== "resumed");
+        if (phase === "churn") {
+          expect(knowledgeFrontierPreflight(view)).toBe("defer");
+          expect(save).toHaveBeenCalledTimes(2);
+          expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+          expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
+          expect((await next()).items[0]?.source?.id).toBe(sourceId);
+        } else if (phase === "resumed") {
+          expect(view.items).toEqual([]);
+          expect(knowledgeFrontierPreflight(await next())).toBe("defer");
+          expect(save).toHaveBeenCalledTimes(4);
+          expect(listKnowledgeFrontier(db, batch.id)[0]?.attempts).toBe(0);
+          expect((await next()).items[0]?.source?.id).toBe(sourceId);
+        } else {
+          expect(view.items[0]?.source?.id).toBe(sourceId);
+        }
+      }
+      expect(save).toHaveBeenCalledTimes(edits + 1);
+      expect(decisions).toBe(before);
+      expect(db.prepare("SELECT node_revision FROM knowledge_routing_hints").all()).toEqual([
+        { node_revision: revision },
+      ]);
+    },
+  );
+
+  it("reselects cues after an exclusion changes while the read is in flight", async () => {
+    const title = "Halcyon workshop HAL482.";
+    source("request", "r1", title);
+    await wiki("halcyon-workshop", "source:request", title);
+    const reads = directKnowledgeSelectionReads(db);
+    engine.deps.selectionReads = reads;
+    const prepare = reads.knowledgePrepareCues;
+    const write = vi.spyOn(writeGate, "knowledge.publishCues");
+    const selection = vi
+      .spyOn(reads, "knowledgePrepareCues")
+      .mockImplementationOnce(async (excluded) => {
+        const first = await prepare(excluded);
+        expect(first.length).toBeGreaterThan(0);
+        settings = { ...settings, excludedSources: ["archive"] };
+        return first;
+      });
+    await engine.tick();
+    expect(selection).toHaveBeenNthCalledWith(1, []);
+    expect(selection).toHaveBeenNthCalledWith(2, ["archive"]);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(expect.any(Array), ["archive"]);
+  });
+
+  it.each(["offer", "resume"])(
+    "withholds a weak lead when its supporting source is excluded during %s",
+    async (phase) => {
+      const proposal = "The Halcyon workshop booking HAL482 is pending.";
+      source("proposal", "p1", proposal);
+      await wiki("halcyon-workshop", "source:proposal", proposal);
+      db.exec(
+        "UPDATE documents SET source_id='archive:fixtures' WHERE id='proposal'; DELETE FROM knowledge_changes",
+      );
+      source("halcyon workshop", "reply", "Confirmed.");
+      await engine.tick();
+      const batch = batchFor("halcyon workshop");
+      const exclude = () => {
+        settings = { ...settings, excludedSources: ["archive"] };
+      };
+      if (phase === "offer") {
+        const offer = writeGate["knowledge.frontierOutcome"];
+        vi.spyOn(writeGate, "knowledge.frontierOutcome").mockImplementation(async (...args) => {
+          await offer(...args);
+          if (args[0].status === "offered") exclude();
+        });
+      } else {
+        await engine.next(batch.id, batch.runId, { preflight: true });
+        const reads = directKnowledgeSelectionReads(db);
+        engine.deps.selectionReads = reads;
+        const match = reads.knowledgeMatchChanges;
+        vi.spyOn(reads, "knowledgeMatchChanges").mockImplementation(async (input) => {
+          const result = await match(input);
+          expect(result.matches).toMatchObject([{ reason: "possible_reply" }]);
+          exclude();
+          return result;
+        });
+      }
+      const view = await engine.next(batch.id, batch.runId);
+      expect(settings.excludedSources).toEqual(["archive"]);
+      expect(view.items[0]?.source?.id).toBe("halcyon workshop");
+      expect(view.items[0]?.possibleReplies).toBeUndefined();
+    },
+  );
+
+  it.each([0, 0.9])(
+    "preserves the gate for ambiguous same-subject replies at worth %s",
+    async (worth) => {
+      source("proposal", "p1", "The Halcyon workshop booking HAL482 is pending.");
+      await wiki(
+        "halcyon-workshop",
+        "source:proposal",
+        "The Halcyon workshop booking HAL482 is pending.",
+      );
+      db.prepare("DELETE FROM knowledge_changes").run();
+      source("halcyon workshop", "reply", "Confirmed.");
+      await engine.tick();
+      score = worth;
+      const batch = batchFor("halcyon workshop");
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      if (worth === 0) expect(view.done).toBe(true);
+      else {
+        // The preflight is consumed by the driver. The first and resumed
+        // model-visible calls must still see the hints without a second gate.
+        const expense = decisions;
+        for (let page = 0; page < 2; page++) {
+          const offered = await engine.next(batch.id, batch.runId);
+          expect(offered.items[0]?.possibleReplies).toEqual([
+            { nodeId: "halcyon-workshop", claimId: "fact" },
+          ]);
+        }
+        expect(decisions).toBe(expense);
+        db.prepare("DELETE FROM knowledge_nodes WHERE id=?").run("halcyon-workshop");
+        expect(
+          (await engine.next(batch.id, batch.runId)).items[0]?.possibleReplies,
+        ).toBeUndefined();
+      }
+      expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
+    },
+  );
+
+  it("routes a terse confirmation before a low worth judgement and keeps the repair after discovery", async () => {
+    source("proposal", "p1", "The Halcyon workshop booking HAL482 is pending.");
+    await wiki(
+      "halcyon-workshop",
+      "source:proposal",
+      "The Halcyon workshop booking HAL482 is pending.",
+    );
+    db.prepare("DELETE FROM knowledge_changes").run();
+    now += 1000;
+    source("HAL482-workshop", "reply", "Confirmed.");
+    await engine.tick();
+    score = 0;
+    const batch = batchFor("HAL482-workshop");
+    const offered = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.source?.id === "HAL482-workshop",
+    );
+    expect(offered).toBeDefined();
+    expect(
+      db
+        .prepare("SELECT node_id FROM knowledge_discovery_targets WHERE source_id=?")
+        .all("HAL482-workshop"),
+    ).toEqual([{ node_id: "halcyon-workshop" }]);
+    // Older receipts sort before this revision and used to fill the
+    // delivery limit before any of them was checked against the batch.
+    for (let i = 0; i < 20; i++) {
+      const stale = "000-obsolete-" + i;
+      db.prepare(
+        "INSERT INTO knowledge_discovery_targets VALUES('HAL482-workshop',?,'halcyon-workshop',0)",
+      ).run(stale);
+      db.prepare(
+        "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('HAL482-workshop',?,'halcyon-workshop',1,'fact','subject_update')",
+      ).run(stale);
+    }
+    const { statements, stop } = recordStatements(db);
+    await engine.completeSource(batch.id, batch.runId, offered!.id, offered!.inputFingerprint);
+    const repair = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.id === "halcyon-workshop",
+    );
+    stop();
+    const plans = [...statements]
+      .filter(([sql]) => sql.includes("FROM knowledge_discovery_targets WHERE node_id=page"))
+      .flatMap(([sql, params]) => queryPlan(db, sql, params));
+    expect(plans).toContainEqual(
+      expect.stringMatching(/SEARCH .*knowledge_discovery_target_nodes.*node_id=.*source_id>/),
+    );
+    expect(plans).toContainEqual(
+      expect.stringMatching(/SEARCH t USING .*source_id=.*source_revision=.*node_id=/),
+    );
+    expect(repair?.reconciliation).toEqual([
+      { sourceId: "HAL482-workshop", claimId: "fact", reason: "open_question" },
+    ]);
+  });
+  function routeProject(sourceId: string) {
+    return writeGate["knowledge.discoveryTargets"](
+      {
+        sourceId,
+        sourceRevision: readKnowledgeSourceRevision(db, sourceId)!,
+        nodeIds: ["project"],
+        routes: [
+          {
+            nodeId: "project",
+            claimId: "fact",
+            kind: "wiki",
+            revision: 1,
+            reason: "subject_update",
+          },
+        ],
+      },
+      now,
+    );
+  }
+
+  it.each(["active", "interrupted", "retried"])(
+    "finishes a large %s reconciliation in bounded calls before releasing its page",
+    async (mode) => {
+      setLabFlag(db, "brain", true);
+      source();
+      await wiki();
+      for (let i = 0; i < 72; i++) {
+        const id = "notice-" + i;
+        source(id);
+        await routeProject(id);
+        recordKnowledgeCoverage(
+          db,
+          {
+            subjectId: id,
+            inputRevision: "v1",
+            phase: "interpretation",
+            policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+            status: "considered",
+          },
+          now,
+        );
+      }
+      db.exec("DELETE FROM knowledge_changes");
+      enqueueKnowledgeWork(
+        db,
+        {
+          id: "review-project",
+          subjectId: "project",
+          subjectKind: "node",
+          reason: "review",
+          inputRevision: "1",
+          tier: "immediate",
+          dueAt: now,
+        },
+        now,
+      );
+      await engine.tick();
+      const batch = batchFor("project");
+      const offer = (await engine.next(batch.id, batch.runId)).items.find(
+        (i) => i.id === "project",
+      )!;
+      expect(offer.reconciliation).toHaveLength(16);
+      const reads = directKnowledgeSelectionReads(db);
+      engine.deps.selectionReads = reads;
+      const read = vi.spyOn(reads, "knowledgeRoutePage");
+      const apply = vi.spyOn(writeGate, "knowledge.continueRouteOutcomes");
+      const left = () =>
+        Number(
+          db
+            .prepare("SELECT COUNT(*) FROM knowledge_routing_hints WHERE disposition IS NULL")
+            .pluck()
+            .get(),
+        );
+      if (mode !== "active") apply.mockRejectedValueOnce(new Error("Interrupted acknowledgement"));
+      const save = engine.saveNode(
+        batch.id,
+        batch.runId,
+        "project",
+        offer.inputFingerprint,
+        {
+          id: "project",
+          kind: "wiki",
+          title: "project",
+          markdown: service.fetch("project", true)!.markdown,
+          expectedRevision: 1,
+          inputVersions: offer.inputVersions,
+        },
+        ["fact"],
+        undefined,
+        { status: "deferred", reason: "The workshop location remains undecided." },
+      );
+      if (mode !== "active") {
+        await expect(save).rejects.toThrow("Interrupted acknowledgement");
+        const pending = left();
+        expect(pending).toBeGreaterThan(32);
+        const rebooted = new KnowledgeEngine(engine.deps);
+        if (mode === "retried") {
+          await rebooted.next(batch.id, batch.runId);
+        } else {
+          await rebooted.tick();
+          expect(left()).toBe(pending - 32);
+          await rebooted.tick();
+        }
+      } else {
+        await save;
+        expect(
+          listKnowledgeFrontier(db, batch.id).find(
+            (item) => item.inputFingerprint === offer.inputFingerprint,
+          )?.status,
+        ).toBe("unchanged");
+      }
+      expect(left()).toBe(0);
+      expect(read).toHaveBeenCalledTimes(mode === "active" ? 2 : 3);
+      expect(apply.mock.calls.every(([page]) => page.keys.length <= 32)).toBe(true);
+      expect(
+        db
+          .prepare(
+            "SELECT COUNT(*) FROM knowledge_routing_hints WHERE disposition='defer' AND result_revision=2",
+          )
+          .pluck()
+          .get(),
+      ).toBe(72);
+    },
+  );
+
+  it("reclaims superseded discovery proposals in bounded ticks without dismissing a live challenge", async () => {
+    setLabFlag(db, "brain", true);
+    source();
+    await wiki();
+    db.prepare(
+      "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='project'",
+    ).run(CONTEXTUAL_VERIFIER);
+    const proof = () => readQualifiedKnowledgeSupport(db, "project").verifiedSupport;
+    expect(proof()).toHaveLength(1);
+    for (let i = 0; i < 70; i++) {
+      const id = "old-" + i;
+      source(id, "first");
+      await routeProject(id);
+      source(id, "second");
+      // Same hash again, different evidence generation.
+      source(id, "first");
+    }
+    db.exec("DELETE FROM knowledge_changes");
+    expect(proof()).toEqual([]); // Distinct-source budget exhausted.
+    source("still-live");
+    await routeProject("still-live");
+    db.exec("DELETE FROM knowledge_changes");
+    const old = () =>
+      db
+        .prepare("SELECT source_id FROM knowledge_discovery_targets WHERE source_id LIKE 'old-%'")
+        .all();
+    await engine.tick();
+    expect(old().length).toBeLessThan(70);
+    expect(old().length).toBeGreaterThan(0);
+    for (let i = 0; i < 9; i++) await engine.tick();
+    expect(old()).toEqual([]);
+    expect(db.prepare("SELECT source_id FROM knowledge_routing_hints").all()).toEqual([
+      { source_id: "still-live" },
+    ]);
+    expect(proof()).toEqual([]);
+    db.exec(
+      "UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_id='still-live'",
+    );
+    expect(proof()).toHaveLength(1);
+    await routeProject("old-1");
+    expect(proof()).toEqual([]);
+  });
+
+  it("rests after a route pass, waking for a source edit and rechecking exclusions after selection", async () => {
+    setLabFlag(db, "brain", true);
+    source();
+    await wiki();
+    source("note");
+    await routeProject("note");
+    db.exec("DELETE FROM knowledge_changes");
+    const reads = directKnowledgeSelectionReads(db);
+    engine.deps.selectionReads = reads;
+    const scan = reads.knowledgeSupersededRoutes;
+    const select = vi.spyOn(reads, "knowledgeSupersededRoutes");
+    const discard = vi.spyOn(writeGate, "knowledge.discardSupersededRoutes");
+    await engine.tick();
+    await engine.tick();
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+    select.mockImplementationOnce(async (...args) => {
+      const page = await scan(...args);
+      settings = resolveBrainSettings({
+        bootstrap: { enabled: false },
+        excludedSources: ["fictional"],
+      });
+      return page;
+    });
+    source("note", "edited");
+    await engine.tick();
+    expect(select).toHaveBeenNthCalledWith(2, null, ["note"]);
+    expect(discard).toHaveBeenCalledWith([["note", "v1", "project", "fact"]], ["fictional"]);
+    expect(db.prepare("SELECT source_id FROM knowledge_routing_hints").all()).toEqual([
+      { source_id: "note" },
+    ]);
+    settings = resolveBrainSettings({ bootstrap: { enabled: false } });
+    await engine.tick();
+    await engine.tick();
+    expect(select).toHaveBeenCalledTimes(3);
+    expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+  });
+  it("reopens a deferred challenge only on a later page review and requires a fresh receipt", async () => {
+    const id = "projection";
+    const claim = "Use of the projector for JPT419 is pending.";
+    source("proposal", "v1", claim);
+    await wiki(id, "source:proposal", claim);
+    db.exec("DELETE FROM knowledge_changes");
+    now++;
+    source("JPT419", "reply", "Approved.");
+    db.exec("UPDATE documents SET source_id='archive' WHERE id='JPT419'");
+    await engine.tick();
+    const first = batchFor("JPT419");
+    const incoming = (await engine.next(first.id, first.runId)).items[0]!;
+    await engine.completeSource(first.id, first.runId, incoming.id, incoming.inputFingerprint);
+    const challenge = () =>
+      db
+        .prepare(
+          "SELECT disposition,basis,result_revision FROM knowledge_routing_hints WHERE node_id=?",
+        )
+        .get(id);
+    const proof = () => {
+      // Stand in for the verifier at both ends of the lifecycle.
+      db.prepare(
+        "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?",
+      ).run(CONTEXTUAL_VERIFIER, id);
+      return readQualifiedKnowledgeSupport(db, id).verifiedSupport;
+    };
+    const explain = async (batch: typeof first, reason?: string) => {
+      const tools = buildKnowledgeTools(service, { runId: batch.runId, batchId: batch.id, engine });
+      const call = (name: string, value: unknown = {}) =>
+        tools.find((t) => t.name === name)!.invoke(value, { sessionId: "test", messageId: "test" });
+      const frontier = await call("knowledge_next_frontier");
+      if (reason)
+        expect(frontier).toMatchObject({
+          data: {
+            items: expect.arrayContaining([
+              expect.objectContaining({
+                id,
+                reconciliation: [{ sourceId: "JPT419", claimId: "fact", reason: "open_question" }],
+              }),
+            ]),
+          },
+        });
+      else {
+        const item = (await engine.next(batch.id, batch.runId)).items.find(
+          (entry) => entry.id === id,
+        )!;
+        expect(item.reconciliation).toBeUndefined();
+        expect(item.inputVersions).not.toHaveProperty("source:JPT419");
+      }
+      await call("knowledge_fetch", { id, editing: true });
+      await call("knowledge_list", { kind: "wiki" });
+      const keep = () =>
+        call("knowledge_edit", {
+          node: { id, edits: [] },
+          reviewedClaimIds: ["fact"],
+          reconciliationReasons: reason ? [{ sourceId: "JPT419", claimId: "fact", reason }] : [],
+          placementAssessment: {
+            status: "standalone",
+            reason: "Self-contained equipment reference.",
+          },
+        });
+      if (reason) {
+        expect(await keep()).toMatchObject({
+          kind: "error",
+          message: expect.stringContaining("knowledge_reference"),
+        });
+        await call("knowledge_reference", { ref: "source:JPT419" });
+      }
+      if (reason === "different_scope") {
+        // A source write can overtake an otherwise valid explanation on
+        // its way to the writer. Even an uncited lead must be rechecked.
+        const save = writeGate["knowledge.save"];
+        const race = vi.spyOn(writeGate, "knowledge.save").mockImplementationOnce((input, at) => {
+          db.exec("UPDATE documents SET content_hash='newer' WHERE id='JPT419'");
+          return save(input, at);
+        });
+        expect(await keep()).toMatchObject({
+          kind: "error",
+          message: expect.stringContaining("source inputs changed"),
+        });
+        race.mockRestore();
+        expect(challenge()).toMatchObject({ disposition: "defer", result_revision: 2 });
+        db.exec("UPDATE documents SET content_hash='reply' WHERE id='JPT419'");
+      }
+      now++;
+      expect(await keep()).toMatchObject({ kind: "structured" });
+      expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+    };
+    await explain(first, "insufficient_evidence");
+    expect(challenge()).toEqual({
+      disposition: "defer",
+      basis: "insufficient_evidence",
+      result_revision: 2,
+    });
+    expect(proof()).toEqual([]);
+    now++;
+    await engine.tick();
+    expect(batchFor(id)).toBeUndefined();
+    const review = async (workId: string) => {
+      now++;
+      enqueueKnowledgeWork(
+        db,
+        {
+          id: workId,
+          subjectId: id,
+          subjectKind: "node",
+          reason: "review",
+          inputRevision: String(service.fetch(id)!.revision),
+          tier: "immediate",
+          dueAt: now,
+        },
+        now,
+      );
+      await engine.tick();
+      return batchFor(id);
+    };
+    settings = { ...settings, excludedSources: ["archive"] };
+    await explain(await review("excluded-review"));
+    expect(challenge()).toMatchObject({ disposition: "defer", result_revision: 2 });
+    settings = { ...settings, excludedSources: [] };
+    expect(proof()).toEqual([]);
+    await explain(await review("follow-up"), "different_scope");
+    expect(challenge()).toEqual({
+      disposition: "preserve",
+      basis: "different_scope",
+      result_revision: 4,
+    });
+    expect(proof()).toHaveLength(1);
+    expect(service.fetch(id)?.claims[0]?.text).toBe(claim);
+  });
+
+  it("carries unanswered leads across a partial edit and binds a preservation reason to an offered current read", async () => {
+    const id = "theatre";
+    source("request", "old", "Two possible changes to the stage setup.");
+    const one = '<claim id="stand" refs="source:request">A stand for RTS871 is pending.</claim>';
+    const two =
+      '<claim id="wiring" refs="source:request">Wiring permission for RTS871 is still pending.</claim>';
+    const markdown = one + "\n" + two;
+    await service.save({
+      id,
+      kind: "wiki",
+      title: "Stage setup",
+      markdown,
+      expectedRevision: 0,
+      inputVersions: { "source:request": "old" },
+    });
+    db.exec("DELETE FROM knowledge_changes");
+    now++;
+    source("RTS871", "latest", "The stand is confirmed. This answer only concerns the stand.");
+    await engine.tick();
+    const batch = batchFor("RTS871");
+    const offered = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.source?.id === "RTS871",
+    )!;
+    await engine.completeSource(batch.id, batch.runId, offered.id, offered.inputFingerprint);
+    const current = (await engine.next(batch.id, batch.runId)).items.find((i) => i.id === id)!;
+    expect(current.reconciliation?.map((r) => r.claimId).sort()).toEqual(["stand", "wiring"]);
+    const status = () =>
+      db
+        .prepare(
+          "SELECT node_revision n,claim_id c,disposition d,basis,result_revision r FROM knowledge_routing_hints WHERE node_id=? ORDER BY c",
+        )
+        .all(id);
+    const edit = {
+      id,
+      title: "Stage setup",
+      kind: "wiki" as const,
+      expectedRevision: 1,
+      inputVersions: current.inputVersions,
+      markdown: markdown.replace(
+        one,
+        '<claim id="stand" refs="source:RTS871">The stand for RTS871 is confirmed.</claim>',
+      ),
+    };
+    await engine.saveNode(batch.id, batch.runId, id, current.inputFingerprint, edit, ["stand"]);
+    expect(status()).toEqual([
+      { n: 1, c: "stand", d: "revise", basis: "source_cited", r: 2 },
+      { n: 2, c: "wiring", d: null, basis: null, r: null },
+    ]);
+    const tools = buildKnowledgeTools(service, { runId: batch.runId, batchId: batch.id, engine });
+    const call = (name: string, value: unknown = {}) =>
+      tools.find((t) => t.name === name)!.invoke(value, { sessionId: "test", messageId: "test" });
+    const reply = { sourceId: "RTS871", claimId: "wiring", reason: "different_scope" };
+    const retain = (reconciliationReasons = [reply]) =>
+      call("knowledge_edit", {
+        node: { id, edits: [] },
+        reviewedClaimIds: ["wiring"],
+        reconciliationReasons,
+      });
+    const frontier = await call("knowledge_next_frontier");
+    expect(frontier).toMatchObject({
+      data: {
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            id,
+            reconciliation: [{ sourceId: "RTS871", claimId: "wiring", reason: "open_question" }],
+          }),
+        ]),
+      },
+    });
+    await call("knowledge_fetch", { id, editing: true });
+    expect(await retain()).toMatchObject({
+      kind: "error",
+      message: expect.stringContaining("knowledge_reference"),
+    });
+    expect(await call("knowledge_reference", { ref: "source:RTS871" })).toMatchObject({
+      kind: "structured",
+    });
+    expect(await retain([{ ...reply, claimId: "stand" }])).toMatchObject({ kind: "error" });
+    expect(await retain([reply, reply])).toMatchObject({ kind: "error" });
+    expect(service.fetch(id)?.revision).toBe(2);
+    expect(status()[1]).toMatchObject({ d: null });
+    expect(await retain()).toMatchObject({ kind: "structured" });
+    expect(status()[1]).toEqual({
+      n: 2,
+      c: "wiring",
+      d: "preserve",
+      basis: "different_scope",
+      r: 3,
+    });
+    expect(service.fetch(id)?.claims.find((c) => c.id === "wiring")?.text).toContain(
+      "still pending",
+    );
+    db.exec("DELETE FROM knowledge_discovery_targets WHERE source_id='RTS871'");
+    expect(status()).toEqual([]);
+  });
+
+  it.each(["routed", "whole page"] as const)(
+    "scopes a long page after a %s request without dropping independent work",
+    async (goal) => {
+      settings.knowledge.maxFrontierChars = 4096;
+      source("original", "old", "Assignment for BRT837 is pending.");
+      const id = "equipment";
+      const title = "Equipment reservations";
+      const other = Array.from(
+        { length: 80 },
+        (_, index) => "a" + String(index).padStart(3, "0").padEnd(55, "x"),
+      );
+      const markdown = [
+        '<claim id="z-booking" refs="source:original">Assignment for BRT837 is pending.</claim>',
+        ...other.map(
+          (claim, i) =>
+            `<claim id="${claim}" refs="source:original">Locker ${i} needs a key.</claim>`,
+        ),
+      ].join("\n");
+      await service.save({
+        id,
+        title,
+        kind: "wiki",
+        expectedRevision: 0,
+        markdown,
+        inputVersions: { "source:original": "old" },
+      });
+      db.exec("DELETE FROM knowledge_changes");
+      now++;
+      source("BRT837", "reply", "Confirmed.");
+      await engine.tick();
+      const batch = batchFor("BRT837");
+      const next = () => engine.next(batch.id, batch.runId);
+      const input = (await next()).items.find((item) => item.id === "source:BRT837")!;
+      const reads = vi.spyOn(service, "referenceRevision");
+      await engine.completeSource(
+        batch.id,
+        batch.runId,
+        input.id,
+        input.inputFingerprint,
+        false,
+        undefined,
+        goal === "whole page" ? [id] : [],
+      );
+      const repeated = reads.mock.calls.filter(([ref]) => ref === "source:original").length;
+      reads.mockRestore();
+      expect(repeated).toBe(1);
+      const repair = (await next()).items.find((item) => item.id === id)!;
+      expect(repair.pendingClaimIds[0]).toBe("z-booking");
+      expect(repair).toMatchObject({
+        ...(goal === "whole page" ? { pendingClaimCount: 81, pendingClaimIdsOmitted: true } : {}),
+        inputVersionsOmitted: true,
+        fetchRequired: { kind: "wiki", revision: 1 },
+        reconciliation: [{ sourceId: "BRT837", claimId: "z-booking", reason: "open_question" }],
+      });
+      expect(repair.node).toBeUndefined();
+      const versions: Record<string, string | number> = {};
+      let after: string | undefined;
+      do {
+        const result = engine.maintenanceInputs(batch.id, batch.runId, id, after, 1);
+        expect(result.inputFingerprint).toBe(repair.inputFingerprint);
+        expect(Object.keys(result.inputVersions)).toHaveLength(1);
+        Object.assign(versions, result.inputVersions);
+        after = result.nextAfter;
+      } while (after);
+      expect(versions).toMatchObject({ "source:BRT837": "reply", "source:original": "old" });
+      await engine.saveNode(
+        batch.id,
+        batch.runId,
+        id,
+        repair.inputFingerprint,
+        {
+          id,
+          title,
+          kind: "wiki",
+          expectedRevision: 1,
+          inputVersions: versions,
+          markdown: markdown.replace(
+            'refs="source:original">Assignment for BRT837 is pending.',
+            'refs="source:BRT837">Assignment for BRT837 is confirmed.',
+          ),
+        },
+        ["z-booking"],
+      );
+      const remainder = (await next()).items.find((item) => item.id === id)!;
+      if (goal === "routed") {
+        expect(repair.pendingClaimIds).toEqual(["z-booking"]);
+        expect(remainder).toBeUndefined();
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) AS n FROM knowledge_claim_outcomes WHERE batch_id=? AND node_id=?",
+            )
+            .get(batch.id, id),
+        ).toEqual({ n: 1 });
+        expect(
+          db
+            .prepare(
+              "SELECT COUNT(*) n FROM knowledge_claims WHERE node_id=? AND meaning_revision=1",
+            )
+            .get(id),
+        ).toEqual({ n: 80 });
+        return;
+      }
+      expect(remainder).toMatchObject({ pendingClaimCount: 80, pendingClaimIdsOmitted: true });
+      expect(remainder.pendingClaimIds).toEqual(other.slice(0, remainder.pendingClaimIds.length));
+      expect(remainder.reconciliation).toBeUndefined();
+      expect(
+        db
+          .prepare(
+            "SELECT COUNT(*) n FROM knowledge_claim_outcomes WHERE input_fingerprint=? AND status='pending'",
+          )
+          .get(remainder.inputFingerprint),
+      ).toEqual({ n: 80 });
+    },
+  );
+
   it("settles a completed batch before backend resolution or new-source adoption", async () => {
     source();
     await engine.tick();
@@ -782,15 +1982,73 @@ describe("knowledge coordinator", () => {
     await engine.tick();
     const batch = batchFor("revisit");
     const view = await engine.next(batch.id, batch.runId);
-    expect(view.items).toEqual([expect.objectContaining({ id: "source:revisit", review: true })]);
+    expect(view.items).toEqual([
+      expect.objectContaining({
+        id: "source:revisit",
+        review: true,
+        completionRequirements: { requiredPhases: ["interpretation", "organization"] },
+      }),
+    ]);
     expect(
       db
         .prepare(
           "SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='revisit'",
         )
         .get(),
-    ).toEqual({ reconsider_at: now + settings.knowledge.maxReviewIntervalMs });
+    ).toEqual({ reconsider_at: now });
   });
+
+  it.each([
+    ["before gate", false],
+    ["at commit", false],
+    ["before gate", true],
+    ["at commit", true],
+  ] as const)(
+    "protects a review that became due %s on queued work (implicit deadline %s)",
+    async (when, implicit) => {
+      const reviewed = now - (implicit ? settings.knowledge.maxReviewIntervalMs : 50);
+      source();
+      await engine.tick();
+      const batch = batchFor("input");
+      const expire = () =>
+        recordKnowledgeCoverage(
+          db,
+          {
+            subjectId: "input",
+            inputRevision: "v1",
+            phase: "organization",
+            policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+            status: "gated",
+            ...(implicit ? {} : { reconsiderAt: now }),
+          },
+          reviewed,
+        );
+      if (when === "before gate") expire();
+      else {
+        const settle = writeGate["knowledge.settleFrontier"];
+        vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(
+          async (input, at) => {
+            expire();
+            return settle(input, at);
+          },
+        );
+      }
+      score = 0;
+      const start = decisions;
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(
+        view.items.find((item) => item.source?.id === "input")?.completionRequirements,
+      ).toEqual({ requiredPhases: ["interpretation", "organization"] });
+      expect(decisions - start).toBe(when === "before gate" ? 0 : 1);
+      expect(
+        db
+          .prepare(
+            "SELECT reviewed_at,reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='input'",
+          )
+          .all(),
+      ).toEqual([{ reviewed_at: reviewed, reconsider_at: implicit ? null : now }]);
+    },
+  );
 
   it("revisits legacy gated coverage with no explicit reconsideration timestamp", async () => {
     source("legacy-gated");
@@ -818,7 +2076,11 @@ describe("knowledge coordinator", () => {
     const batch = batchFor("legacy-gated");
     expect((await engine.next(batch.id, batch.runId)).items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "source:legacy-gated", review: true }),
+        expect.objectContaining({
+          id: "source:legacy-gated",
+          review: true,
+          completionRequirements: { requiredPhases: ["interpretation", "organization"] },
+        }),
       ]),
     );
   });
@@ -1176,11 +2438,107 @@ describe("knowledge coordinator", () => {
     expect(batchFor("a").id).toBe(batchFor("b").id);
   });
 
+  it("reads the full original only for the discovery decision across preflight, delivery and completion", async () => {
+    const content = "🌌\0" + "界".repeat(32_000);
+    source("large", "long", content);
+    await engine.tick();
+    const batch = batchFor("large");
+    const bytes: number[] = [];
+    const { stop } = recordStatements(db, (row) => {
+      const text = (row as { content?: unknown } | undefined)?.content;
+      if (typeof text === "string") bytes.push(Buffer.byteLength(text));
+    });
+    const first = await engine.next(batch.id, batch.runId, { preflight: true });
+    const second = await engine.next(batch.id, batch.runId);
+    const item = second.items[0]!;
+    await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    stop();
+    expect(item.source).toEqual(first.items[0]?.source);
+    expect(item.source).toMatchObject({
+      content: content.slice(0, 1000),
+      contentTruncated: true,
+    });
+    // Allow a 4 KiB projection for each 1,000-unit excerpt, even for multibyte text.
+    expect(bytes.filter((n) => n > 4096)).toEqual([Buffer.byteLength(content)]);
+    expect(bytes.reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(
+      Buffer.byteLength(content) + 2 * 4096,
+    );
+  });
+
+  it("does not load the complete body to bypass a discovery gate during a scheduled review", async () => {
+    const content = "🌌\0" + "界".repeat(128_000);
+    source("storm", "r1", content);
+    await engine.tick();
+    const initial = batchFor("storm");
+    const original = (await engine.next(initial.id, initial.runId)).items[0]!;
+    await engine.completeSource(initial.id, initial.runId, original.id, original.inputFingerprint);
+    expect((await engine.next(initial.id, initial.runId)).done).toBe(true);
+    now += settings.knowledge.maxReviewIntervalMs + 1;
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "storm-review",
+        subjectId: "storm",
+        subjectKind: "source",
+        inputRevision: "r1",
+        reason: "review",
+        tier: "routine",
+        dueAt: now,
+      },
+      now,
+    );
+    await engine.tick();
+    const batch = batchFor("storm");
+    decisionStates = [];
+    const bytes: number[] = [];
+    const { stop } = recordStatements(db, (row) => {
+      const text = (row as { content?: unknown } | undefined)?.content;
+      if (typeof text === "string") bytes.push(Buffer.byteLength(text));
+    });
+    try {
+      const planned = await engine.next(batch.id, batch.runId, { preflight: true });
+      const item = (await engine.next(batch.id, batch.runId)).items.find(
+        (i) => i.id === "source:storm",
+      )!;
+      expect(item.review).toBe(true);
+      expect(item.source).toEqual(planned.items.find((i) => i.id === item.id)?.source);
+      expect(item.source).toMatchObject({
+        content: content.slice(0, 1000),
+        contentTruncated: true,
+      });
+      await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    } finally {
+      stop();
+    }
+    expect(decisionStates).toHaveLength(0);
+    expect(bytes.filter((n) => n > 4096)).toEqual([]);
+    expect(bytes.reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(2 * 4096);
+  });
+
+  it("keeps the impact decision's original excerpt and dates without offer metadata", async () => {
+    const content = "The workshop begins Friday.\0" + "🌌".repeat(16_000);
+    source("input", "v1", content);
+    await wiki();
+    await engine.tick();
+    const batch = batchFor("input");
+    const item = (await engine.next(batch.id, batch.runId)).items.find((i) => i.source)!;
+    const { contentTruncated, ...original } = item.source!;
+    expect(contentTruncated).toBe(true);
+    await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    decisionStates = [];
+    await engine.next(batch.id, batch.runId);
+    expect(decisionStates).toContainEqual(
+      expect.objectContaining({
+        changedInputs: [{ ...original, content: content.slice(0, 24_000) }],
+      }),
+    );
+  });
+
   it("replaces a stale offered input version before allowing completion", async () => {
     source();
     await engine.tick();
     const batch = batchFor("input");
-    const first = (await engine.next(batch.id, batch.runId)).items[0]!;
+    const first = (await engine.next(batch.id, batch.runId, { preflight: true })).items[0]!;
     source("input", "v2", "The workshop begins Saturday.");
     await expect(
       engine.completeSource(batch.id, batch.runId, first.id, first.inputFingerprint),
@@ -1188,6 +2546,8 @@ describe("knowledge coordinator", () => {
     const second = (await engine.next(batch.id, batch.runId)).items[0]!;
     expect(second.inputFingerprint).not.toBe(first.inputFingerprint);
     expect(second.source!.contentHash).toBe("v2");
+    expect(second.source!.content).toBe("The workshop begins Saturday.");
+    expect(second.source!.contentTruncated).toBe(false);
     await engine.completeSource(batch.id, batch.runId, second.id, second.inputFingerprint);
     expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
     expect(
@@ -1414,7 +2774,7 @@ describe("knowledge coordinator", () => {
     );
   });
 
-  it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
+  async function jointDiscovery() {
     for (const id of ["cohort-a", "cohort-b"]) {
       source(id);
       recordKnowledgeCoverage(
@@ -1435,6 +2795,36 @@ describe("knowledge coordinator", () => {
     expect(batchFor("cohort-b").id).toBe(batch.id);
     const view = await engine.next(batch.id, batch.runId);
     expect(view.organization?.sourceIds).toEqual(["cohort-a", "cohort-b"]);
+    return { batch, view };
+  }
+
+  it("keeps the joint decision pending when a handoff uses another source's offered fingerprint", async () => {
+    const { batch, view } = await jointDiscovery();
+    const other = view.items.find((item) => item.id === "source:cohort-b")!;
+    await expect(
+      writeGate["knowledge.abandonBatch"](
+        {
+          batchId: batch.id,
+          notBefore: now,
+          discoveryHandoff: {
+            sourceId: "cohort-a",
+            runId: batch.runId,
+            offeredFingerprint: other.inputFingerprint,
+          },
+        },
+        now,
+      ),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(batchFor("cohort-a")).toEqual(batch);
+    expect(
+      db
+        .prepare("SELECT status FROM knowledge_organization_cohorts WHERE batch_id=?")
+        .get(batch.id),
+    ).toEqual({ status: "pending" });
+  });
+
+  it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
+    const { batch, view } = await jointDiscovery();
     const completion = {
       id: view.organization!.id,
       batchId: batch.id,
@@ -1576,6 +2966,578 @@ describe("knowledge coordinator", () => {
     expect(db.prepare("SELECT status FROM knowledge_batches WHERE id=?").get(batch.id)).toEqual({
       status: "abandoned",
     });
+  });
+
+  describe("root changes while a review waits for a worker", () => {
+    function page(id: string, revision = 0, kind: "wiki" | "root" = "wiki") {
+      return saveKnowledgeNode(
+        db,
+        {
+          id,
+          kind,
+          title: id,
+          markdown: `Workshop plan ${revision + 1}.`,
+          expectedRevision: revision,
+          inputVersions: {},
+        },
+        now,
+      );
+    }
+    it.each([
+      "source removed",
+      "record removed",
+      "other stream",
+      "ancestor removed",
+      "source excluded",
+    ] as const)(
+      "omits passages still on disk when the parent is out of scope (%s)",
+      async (step) => {
+        source();
+        await wiki();
+        await wiki("digest", "wiki:project#claim:fact");
+        page("still-readable");
+        if (step === "source removed" || step === "record removed" || step === "other stream")
+          withdrawInput(step);
+        if (step === "source excluded") settings = { ...settings, excludedSources: ["fictional"] };
+        if (step === "ancestor removed")
+          db.prepare(
+            "INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('project',?)",
+          ).run(now);
+        const view = rootInputs(db, 8, true, settings.excludedSources);
+        expect(view.map((node) => node.id).sort()).toEqual(
+          step === "other stream" ? ["digest", "project", "still-readable"] : ["still-readable"],
+        );
+        expect(view.every((hint) => !hint.orientationIncomplete)).toBe(true);
+      },
+    );
+    it("splits a burst across current pages and active tasks before importance fills the rest", () => {
+      history(48, "older material");
+      page("new-topic");
+      history(20, "new tasks", "loop");
+      db.prepare(
+        `INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,'1',? FROM knowledge_nodes WHERE kind='loop'`,
+      ).run(now);
+      const { statements, stop } = recordStatements(db);
+      const view = rootInputs(db, 16, true, []);
+      stop();
+      expect(view[0]).toMatchObject({ id: "new-topic", recentChange: true });
+      expect(view).toHaveLength(16);
+      expect(view.filter((n) => n.kind === "loop").length).toBeGreaterThan(0);
+      const plan = [...statements]
+        .filter(([s]) => s.includes("INDEXED BY knowledge_root_importance"))
+        .flatMap(([s, params]) => queryPlan(db, s, params));
+      expect(
+        plan.some((s) => s.includes("SEARCH") && s.includes("knowledge_root_importance")),
+      ).toBe(true);
+      expect(plan.some((s) => s.includes("TEMP B-TREE") || s.startsWith("SCAN "))).toBe(false);
+    });
+    it("keeps the most recent distinct publications across upgrade, repeated changes and erasure", () => {
+      db.exec("DROP TRIGGER knowledge_root_track; DROP TABLE knowledge_root_changes");
+      history(85, "background");
+      db.prepare(
+        `INSERT INTO knowledge_changes(kind,entity_id,revision,at)
+        SELECT 'node_changed',id,'1',? FROM knowledge_nodes WHERE kind='wiki' ORDER BY rowid`,
+      ).run(now);
+      for (let i = 0; i < 80; i++)
+        db.prepare(
+          "INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES('node_changed','wiki-active-0','1',?)",
+        ).run(now);
+      createRootChangeIndex(db);
+      const recent = () =>
+        db
+          .prepare<[], { id: string }>(
+            "SELECT node_id AS id FROM knowledge_root_changes ORDER BY seq DESC",
+          )
+          .all()
+          .map((r) => r.id);
+      const before = recent();
+      expect(before).toHaveLength(64);
+      expect(before.slice(0, 2)).toEqual(["wiki-active-0", "wiki-active-84"]);
+      createRootChangeIndex(db);
+      expect(recent()).toEqual(before);
+      db.exec("DELETE FROM knowledge_changes");
+      for (let i = 0; i < 90; i++) page("tower-" + i);
+      page("tower-12", 1);
+      expect(recent()).toHaveLength(64);
+      expect(recent().slice(0, 2)).toEqual(["tower-12", "tower-89"]);
+      db.exec("DELETE FROM knowledge_nodes WHERE id='wiki-active-0' OR id='tower-12'");
+      expect(recent()).toHaveLength(63);
+      expect(recent()).not.toContain("tower-12");
+    });
+    it("keeps one fresh directory pointer ahead of a long list of historic titles", async () => {
+      const batch = await waiting();
+      const item = (await engine.next(batch.id, batch.runId)).items[0]!;
+      const compact = fitKnowledgeFrontierItem(
+        {
+          ...item,
+          node: { ...item.node!, markdown: "A".repeat(10000) },
+          recoverableNavigation: {
+            candidates: Array.from({ length: 32 }, (_, i) => ({
+              id: "past-" + i,
+              title: "x".repeat(200),
+              revision: 1,
+            })),
+            incomplete: false,
+          },
+        },
+        4096,
+        true,
+      )!;
+      expect(compact.orientation?.map((n) => n.id)).toEqual(["kiln"]);
+      expect(compact.recoverableNavigation?.incomplete).toBe(true);
+      expect(JSON.stringify(compact).length).toBeLessThanOrEqual(4096);
+    });
+    it("discards a low relevance verdict when a page was published during the decision", async () => {
+      page("overview", 0, "root");
+      page("kiln");
+      await engine.tick();
+      now += settings.knowledge.routineDelayMs;
+      await engine.tick();
+      const batch = batchFor("overview");
+      const judge = engine.deps.decisions.getDecision!()!;
+      const decide = judge.decide.bind(judge);
+      score = 0;
+      const observed = vi.spyOn(judge, "decide").mockImplementationOnce(async (...args) => {
+        const staleVerdict = await decide(...args);
+        page("published");
+        score = 1;
+        return staleVerdict;
+      });
+      const first = await engine.next(batch.id, batch.runId);
+      const view = first.continuation ? await engine.next(batch.id, batch.runId) : first;
+      expect(observed).toHaveBeenCalled();
+      expect(view.items[0]?.inputVersions).toMatchObject({ "orientation:published": 1 });
+    });
+
+    it("recovers prior navigation using today's scope even between a filter change and a page repair", async () => {
+      const sample = (revision: number, body: string) =>
+        saveKnowledgeNode(
+          db,
+          {
+            id: "overview",
+            kind: "root",
+            title: "Context",
+            markdown: body,
+            expectedRevision: revision,
+            inputVersions: {},
+          },
+          now,
+        );
+      source();
+      await wiki();
+      sample(0, "Old context. [A guide](wiki:project)");
+      sample(1, "Now without links.");
+      const recover = (denied: string[]) =>
+        recoverRootNavigation(db, "overview", 8, rootHintScope(db, true, denied));
+      expect(recover([])?.candidates.map((x) => x.id)).toEqual(["project"]);
+      expect(recover(["fictional"])).toBeUndefined();
+      db.exec(
+        "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('fictional')",
+      );
+      expect(recover([])).toBeUndefined();
+    });
+    it("clips title and body between full characters, including the last short pointer", async () => {
+      const batch = await waiting();
+      const longTitle = "p".repeat(119) + "🌾" + "w".repeat(78) + "🍃";
+      const longBody = "a".repeat(159) + "🌱" + "b".repeat(1038) + "🍃";
+      db.prepare("UPDATE knowledge_nodes SET title=?, plain_text=? WHERE id='kiln'").run(
+        longTitle,
+        longBody,
+      );
+      const item = (await engine.next(batch.id, batch.runId)).items[0]!;
+      const compact = fitKnowledgeFrontierItem(
+        { ...item, node: { ...item.node!, markdown: "A".repeat(10000) } },
+        4096,
+        true,
+      )!;
+      for (const x of [item, compact]) {
+        expect(x.orientation![0]!.contentTruncated).toBe(true);
+        expect(JSON.stringify(x.orientation)).not.toMatch(/\\ud[89ab][a-f0-9]{2}/iu);
+      }
+    });
+    it("checks the byte budget before inspecting an original's later fields", async () => {
+      source();
+      await wiki();
+      page("still-read");
+      db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+      db.prepare("UPDATE documents SET content=?,metadata='invalid' WHERE id='input'").run(
+        "f".repeat(2 * 1024 * 1024),
+      );
+      expect(rootInputs(db, 16, true, [])).toMatchObject([
+        { id: "still-read", orientationIncomplete: true },
+      ]);
+    });
+    it("marks a partial summary even if only the cost limit prevented a complete view", () => {
+      history(128, "some text");
+      const hints = rootInputs(db, 256, true, []);
+      expect(hints).toHaveLength(64);
+      expect(hints.every((n) => n.orientationIncomplete)).toBe(true);
+    });
+    async function waiting() {
+      page("kiln");
+      await engine.tick();
+      const root = db
+        .prepare<[], { id: string }>("SELECT id FROM knowledge_nodes WHERE kind='root'")
+        .get()!;
+      const batch = batchFor(root.id);
+      expect(listKnowledgeFrontier(db, batch.id)[0]?.inputVersions).toMatchObject({
+        "orientation:kiln": 1,
+      });
+      return { ...batch, root: root.id };
+    }
+    const queued = () =>
+      db
+        .prepare("SELECT tier,due_at FROM knowledge_work WHERE status='pending' AND reason='root'")
+        .all();
+    it.each(["publication", "edit", "erasure"] as const)(
+      "refreshes both pointers and versions across the offer write (%s)",
+      async (step) => {
+        const batch = await waiting();
+        const offer = writeGate["knowledge.frontierOutcome"];
+        vi.spyOn(writeGate, "knowledge.frontierOutcome").mockImplementationOnce(async (...args) => {
+          const output = await offer(...args);
+          if (step === "publication") page("stage");
+          if (step === "edit") page("kiln", 1);
+          if (step === "erasure")
+            db.prepare("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('kiln',?)").run(
+              now,
+            );
+          return output;
+        });
+        const view = await engine.next(batch.id, batch.runId);
+        const input = view.items[0]!;
+        if (step === "erasure") {
+          expect(JSON.stringify(view)).not.toContain("kiln");
+          return;
+        }
+        const ids = input.orientation!.map((row) => row.id);
+        const expected =
+          step === "edit"
+            ? { "orientation:kiln": 2 }
+            : { "orientation:kiln": 1, "orientation:stage": 1 };
+        expect(input.inputVersions).toMatchObject(expected);
+        expect(ids).toHaveLength(Object.keys(expected).length);
+        for (const row of input.orientation!)
+          expect(input.inputVersions["orientation:" + row.id]).toBe(row.meaningRevision);
+      },
+    );
+
+    it("lets one current low-ranked item through the smallest frontier and hides a task-linked observation", async () => {
+      const batch = await waiting();
+      settings.knowledge.maxFrontierNodes = 1;
+      settings.knowledge.maxFrontierChars = 4096;
+      history(48, "Old material");
+      page("stage");
+      const id = "notice-stage";
+      const item = createOpenLoop(
+        db,
+        {
+          id: "hidden-job",
+          createdByRun: "fixture",
+          title: "Task only",
+          confidence: 1,
+          importance: 1,
+        },
+        now,
+      );
+      createObservation(
+        db,
+        {
+          id,
+          createdByRun: "fixture",
+          summary: "An observation attached to a task.",
+          citations: [],
+        },
+        now,
+      );
+      db.prepare(
+        "INSERT OR IGNORE INTO observation_related_loops(observation_id,loop_id) VALUES(?,?)",
+      ).run(id, item.id);
+      convertKnowledgeOwner(db, "observation", id, now);
+      setLabFlag(db, "tasks", false);
+      const first = await engine.next(batch.id, batch.runId);
+      const view = first.continuation ? await engine.next(batch.id, batch.runId) : first;
+      expect(view.items[0]?.orientation?.map((row) => row.id)).toEqual(["stage"]);
+      expect(JSON.stringify(view).length).toBeLessThanOrEqual(4096);
+    });
+
+    function history(
+      count: number,
+      body: string,
+      kind: "wiki" | "loop" = "wiki",
+      state = "active",
+    ) {
+      const add =
+        db.prepare(`INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+      VALUES(?,?,'Old plan',?,?,1,1,'historical','current',json_object('importance',0.95,'activity',?), '{}',?,?)`);
+      for (let i = 0; i < count; i++)
+        add.run([kind, state, i].join("-"), kind, body, body, state, now - 1, now);
+    }
+
+    it.each(["long pages", "disabled tasks", "archived pages", "ordinary pages"] as const)(
+      "carries a publication and a later correction to the first review past %s",
+      async (crowd) => {
+        const batch = await waiting();
+        if (crowd === "disabled tasks") setLabFlag(db, "tasks", false);
+        history(
+          48,
+          crowd === "long pages" ? "Useful older material. ".repeat(100) : "Older material.",
+          crowd === "disabled tasks" ? "loop" : "wiki",
+          crowd === "archived pages" ? "historical" : "active",
+        );
+        page("workbench");
+        page("kiln", 1);
+        await engine.tick();
+        expect(queued()).toEqual([]);
+        expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+        const before = decisions;
+        score = 0;
+        const view = await engine.next(batch.id, batch.runId, { preflight: true });
+        const item = view.items[0]!;
+        expect(item).toMatchObject({ id: batch.root, maintenanceGoal: "root_orientation" });
+        expect(item.orientation).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: "workbench", meaningRevision: 1 }),
+            expect.objectContaining({
+              id: "kiln",
+              meaningRevision: 2,
+              plainText: "Workshop plan 2.",
+            }),
+          ]),
+        );
+        expect(item.inputVersions).toMatchObject({
+          "orientation:workbench": 1,
+          "orientation:kiln": 2,
+        });
+        expect(JSON.stringify(view).length).toBeLessThanOrEqual(
+          settings.knowledge.maxFrontierChars,
+        );
+        expect(item.orientation!.length).toBeLessThanOrEqual(settings.knowledge.maxFrontierNodes);
+        if (crowd === "archived pages" || crowd === "disabled tasks")
+          expect(item.orientation).toHaveLength(2);
+        expect(decisions).toBe(before);
+      },
+    );
+    it("keeps complete current handles even when the root needs a separate editing read", async () => {
+      const batch = await waiting();
+      page("workbench");
+      page("kiln", 1);
+      await engine.tick();
+      const item = (await engine.next(batch.id, batch.runId)).items[0]!;
+      const compact = fitKnowledgeFrontierItem(
+        { ...item, node: { ...item.node!, markdown: "A".repeat(10000) } },
+        4096,
+        true,
+      )!;
+      expect(compact.inputVersionsOmitted).toBe(true);
+      expect(compact.orientation?.map((n) => n.id).sort()).toEqual(["kiln", "workbench"]);
+      expect(compact.fetchRequired?.kind).toBe("root");
+      expect(JSON.stringify(compact).length).toBeLessThanOrEqual(4096);
+    });
+
+    it("drops withdrawn, denied, and erased changes before showing the revised orientation", async () => {
+      const batch = await waiting();
+      for (const id of ["erased", "withdrawn", "still-visible"]) page(id);
+      db.prepare(
+        "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}' WHERE id='withdrawn'",
+      ).run();
+      db.prepare("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES('erased',?)").run(
+        now,
+      );
+      const view = await engine.next(batch.id, batch.runId);
+      expect(view.items[0]!.orientation?.map((n) => n.id).sort()).toEqual([
+        "kiln",
+        "still-visible",
+      ]);
+      expect(JSON.stringify(view)).not.toMatch(/erased|withdrawn/u);
+    });
+
+    it("refreshes the pending orientation with later publications and edits in one review", async () => {
+      const batch = await waiting();
+      now += 1000;
+      page("kiln", 1);
+      page("studio");
+      const { statements, stop } = recordStatements(db);
+      await engine.tick();
+      stop();
+      expect(queued()).toEqual([]);
+      expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(view.items).toHaveLength(1);
+      const item = view.items[0]!;
+      expect(item.inputVersions).toMatchObject({
+        "orientation:kiln": 2,
+        "orientation:studio": 1,
+      });
+      await engine.saveNode(batch.id, batch.runId, batch.root, item.inputFingerprint, {
+        id: batch.root,
+        kind: "root",
+        title: "Workshop",
+        markdown:
+          '<claim id="index" refs="">See [Kiln](wiki:kiln) and [Studio](wiki:studio).</claim>',
+        expectedRevision: item.node!.revision,
+        inputVersions: {},
+      });
+      expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+      await engine.tick();
+      expect(db.prepare("SELECT status FROM knowledge_work WHERE reason='root'").all()).toEqual([
+        { status: "completed" },
+      ]);
+      const plans = [...statements]
+        .filter(([sql]) => sql.includes("w.status='batched' AND w.reason='root'"))
+        .flatMap(([sql, params]) => queryPlan(db, sql, params));
+      expect(plans).toContainEqual(
+        expect.stringMatching(/SEARCH .*knowledge_work_pending_group .*status=.*reason=/),
+      );
+      expect(plans.some((plan) => plan.startsWith("SCAN "))).toBe(false);
+    });
+
+    it("still reviews the root when a newly coalesced task leaves scope during refresh", async () => {
+      const root = "overview";
+      const overview = {
+        id: root,
+        kind: "root" as const,
+        title: "Workshop",
+        markdown: '<claim id="index" refs="">Workshop overview.</claim>',
+        inputVersions: {},
+      };
+      saveKnowledgeNode(db, { ...overview, expectedRevision: 0 }, now);
+      page("kiln");
+      await engine.tick();
+      now += settings.knowledge.soonDelayMs;
+      await engine.tick();
+      const batch = batchFor(root);
+      const original = listKnowledgeFrontier(db, batch.id)[0]!;
+      expect(original.inputVersions).toMatchObject({ "orientation:kiln": 1 });
+
+      const loop = createOpenLoop(
+        db,
+        {
+          id: "glaze",
+          createdByRun: "fixture",
+          title: "Prepare glaze samples",
+          confidence: 0.9,
+          importance: 0.5,
+        },
+        now,
+      );
+      convertKnowledgeOwner(db, "loop", loop.id, now);
+      await engine.tick();
+      expect(queued()).toEqual([]);
+      expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+      const settle = writeGate["knowledge.settleFrontier"];
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(async (input, at) => {
+        expect(input.append[0]?.inputVersions).toMatchObject({ "orientation:glaze": 1 });
+        const result = await settle(input, at);
+        // The first input was superseded before it was offered. Hiding the
+        // task restores its exact fingerprint without another node write.
+        setLabFlag(db, "tasks", false);
+        return result;
+      });
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(view.done).toBe(false);
+      expect(view.items).toMatchObject([
+        { id: root, inputFingerprint: original.inputFingerprint, pendingClaimIds: ["index"] },
+      ]);
+      expect(view.items[0]!.orientation?.map((node) => node.id)).toEqual(["kiln"]);
+      const saved = await engine.saveNode(
+        batch.id,
+        batch.runId,
+        root,
+        original.inputFingerprint,
+        { ...overview, expectedRevision: view.items[0]!.node!.revision },
+        ["index"],
+      );
+      expect(saved.meaningChanged).toBe(false);
+      // Replaying a genuinely reviewed input must not revive it.
+      await writeGate["knowledge.appendFrontier"](batch.id, [original]);
+      expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+    });
+
+    it("coalesces routine orientation without discarding a new publication's higher priority", async () => {
+      page("overview", 0, "root");
+      page("kiln");
+      db.exec("DELETE FROM knowledge_changes");
+      page("kiln", 1);
+      await engine.tick();
+      now += settings.knowledge.routineDelayMs;
+      await engine.tick();
+      expect(batchFor("overview")).toBeDefined();
+      page("kiln", 2);
+      await engine.tick();
+      expect(queued()).toEqual([]);
+      page("studio");
+      await engine.tick();
+      expect(queued()).toEqual([{ tier: "soon", due_at: now + settings.knowledge.soonDelayMs }]);
+    });
+
+    it("keeps an independent publication wake if the root itself changed", async () => {
+      const batch = await waiting();
+      page(batch.root, 1, "root");
+      page("studio");
+      await engine.tick();
+      expect(queued()).toEqual([{ tier: "soon", due_at: now + settings.knowledge.soonDelayMs }]);
+    });
+
+    it.each(["claimed", "refunded", "offered", "retry", "delayed"])(
+      "keeps a successor when the original review cannot safely cover it (%s)",
+      async (state) => {
+        const batch = await waiting();
+        if (state === "claimed" || state === "refunded") {
+          expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+          if (state === "refunded")
+            db.prepare("UPDATE cognition_runs SET attempts=0 WHERE id=?").run(batch.runId);
+        } else if (state === "offered") {
+          await engine.next(batch.id, batch.runId);
+        } else if (state === "retry") {
+          db.prepare("UPDATE knowledge_work SET failures=1 WHERE batch_id=?").run(batch.id);
+        } else {
+          db.prepare("UPDATE cognition_runs SET next_attempt_at=? WHERE id=?").run(
+            now + 60_000,
+            batch.runId,
+          );
+        }
+        page("studio");
+        await engine.tick();
+        expect(queued()).toEqual([{ tier: "immediate", due_at: now }]);
+      },
+    );
+
+    it.each(["unclaimed", "failed after offer"])(
+      "recovers a combined review abandoned during acknowledgment (%s)",
+      async (state) => {
+        const batch = await waiting();
+        page("studio");
+        const expected = { "orientation:kiln": 1, "orientation:studio": 1 };
+        const ack = writeGate["knowledge.ackChanges"];
+        vi.spyOn(writeGate, "knowledge.ackChanges").mockImplementationOnce(async (seq) => {
+          expect(queued()).toEqual([]);
+          if (state === "failed after offer") {
+            expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+            const offer = await engine.next(batch.id, batch.runId, { preflight: true });
+            expect(offer.items[0]?.inputVersions).toMatchObject(expected);
+          }
+          await writeGate["knowledge.abandonBatch"](
+            {
+              batchId: batch.id,
+              notBefore: now + 1000,
+              failure: { backoffMs: 2000, backoffCapMs: 2000, maxFailedAttempts: 1 },
+            },
+            now,
+          );
+          await ack(seq);
+        });
+        await engine.tick();
+        now += state === "unclaimed" ? 1000 : 2000;
+        expect(queued()).toEqual([{ tier: "immediate", due_at: now }]);
+        await engine.tick();
+        const next = batchFor(batch.root);
+        expect(next.id).not.toBe(batch.id);
+        const view = await engine.next(next.id, next.runId);
+        expect(view.items[0]?.inputVersions).toMatchObject(expected);
+      },
+    );
   });
 
   it("coalesces newly published wiki orientation at the configured soon tier", async () => {
@@ -1854,7 +3816,8 @@ describe("knowledge coordinator", () => {
     ).toMatchObject({ schedulingClass: "initial-root" });
     expect(view.items[0]!.maintenanceGoal).toBe("root_orientation");
     expect(view.items[0]!.orientation?.map((node) => node.id)).toContain("project");
-    expect(view.items[0]!.node!.plainText).toBe("");
+    expect(view.items[0]!.node!.markdown).toBe("");
+    expect(view.items[0]!.node).not.toHaveProperty("plainText");
     const compact = fitKnowledgeFrontierItem(
       {
         ...view.items[0]!,
@@ -2166,6 +4129,62 @@ describe("knowledge coordinator", () => {
     ).toBeUndefined();
   });
 
+  it("keeps an uncited reply through a later partial review in a replacement batch", async () => {
+    source("proposal", "v1", "The stage is booked. A lighting decision is pending for LUX468.");
+    const markdown = [
+      '<claim id="booking" refs="source:proposal">The stage is booked.</claim>',
+      '<claim id="lights" refs="source:proposal">Lighting for LUX468 is pending.</claim>',
+    ].join("\n");
+    await service.save({
+      id: "stage",
+      kind: "wiki",
+      title: "Stage plan",
+      markdown,
+      expectedRevision: 0,
+      inputVersions: { "source:proposal": "v1" },
+    });
+    db.exec("DELETE FROM knowledge_changes");
+    now++;
+    source("LUX468", "answer", "Approved.");
+    await engine.tick();
+    const batch = batchFor("LUX468");
+    const first = (await engine.next(batch.id, batch.runId)).items.find(
+      (item) => item.id === "source:LUX468",
+    )!;
+    await engine.completeSource(batch.id, batch.runId, first.id, first.inputFingerprint);
+    await writeGate["knowledge.abandonBatch"]({ batchId: batch.id, notBefore: now }, now);
+    now += 1000;
+    await engine.tick();
+    const carried = batchFor("stage");
+    expect(carried.id).not.toBe(batch.id);
+    const review = async () =>
+      (await engine.next(carried.id, carried.runId)).items.find((item) => item.id === "stage")!;
+    const repair = await review();
+    expect(repair.reconciliation).toEqual([
+      { sourceId: "LUX468", claimId: "lights", reason: "open_question" },
+    ]);
+    await engine.saveNode(
+      carried.id,
+      carried.runId,
+      repair.id,
+      repair.inputFingerprint,
+      {
+        id: "stage",
+        kind: "wiki",
+        title: "Stage plan",
+        markdown,
+        expectedRevision: 1,
+        inputVersions: { "source:proposal": "v1" },
+      },
+      ["booking"],
+    );
+    score = 0;
+    const pending = await review();
+    expect(pending.pendingClaimIds).toEqual(["lights"]);
+    expect(pending.inputVersions["source:LUX468"]).toBe("answer");
+    expect(pending.reconciliation).toEqual(repair.reconciliation);
+  });
+
   it("materializes fresh owner targets and reviews their claims before completing discovery", async () => {
     source();
     await engine.tick();
@@ -2355,8 +4374,8 @@ describe("knowledge coordinator", () => {
     ).toEqual({ status: "pending" });
   });
 
-  it("requeues newly discovered overlap durably instead of racing an active region", async () => {
-    source("new");
+  async function contestedDiscovery() {
+    source("new", "v2", "The supply locker now has a spare latch.");
     source("known");
     await wiki("shared", "source:known");
     await engine.tick();
@@ -2364,15 +4383,31 @@ describe("knowledge coordinator", () => {
     const second = batchFor("known");
     expect(first.id).not.toBe(second.id);
     const offered = (await engine.next(first.id, first.runId)).items.find((item) => item.source)!;
-    await engine.completeSource(
-      first.id,
-      first.runId,
-      offered.id,
-      offered.inputFingerprint,
-      false,
-      ["interpretation", "organization"],
-      ["shared"],
-    );
+    const complete = buildKnowledgeTools(service, {
+      runId: first.runId,
+      batchId: first.id,
+      engine,
+    }).find((tool) => tool.name === "knowledge_discovery_complete")!;
+    return {
+      first,
+      second,
+      complete: (targets: string[] = []) =>
+        complete.invoke(
+          { id: offered.id, inputFingerprint: offered.inputFingerprint, targets },
+          { sessionId: "test", messageId: "test" },
+        ),
+    };
+  }
+
+  it("signals a durable discovery handoff instead of reporting a conflicting source as settled", async () => {
+    const { first, second, complete } = await contestedDiscovery();
+    expect(await complete(["shared"])).toMatchObject({
+      kind: "error",
+      code: "maintenance_handoff",
+    });
+    expect(
+      db.prepare("SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id='new'").get(),
+    ).toBeUndefined();
     expect(await engine.next(first.id, first.runId)).toMatchObject({
       done: true,
       interrupted: true,
@@ -2389,6 +4424,77 @@ describe("knowledge coordinator", () => {
         )
         .get(first.id, second.id),
     ).toEqual({ n: 1 });
+  });
+
+  it.each(["targets", "handoff"])(
+    "keeps a sibling's accepted discovery when a contested completion reaches the writer late (%s)",
+    async (phase) => {
+      const { first, second, complete } = await contestedDiscovery();
+      // Two calls saw the same offer. One already planned an ordinary
+      // settlement before the other selected a page held by another run.
+      const resume = Promise.withResolvers<void>();
+      const settle = writeGate["knowledge.settleFrontier"];
+      const queued = vi
+        .spyOn(writeGate, "knowledge.settleFrontier")
+        .mockImplementationOnce(async (...args) => {
+          await resume.promise;
+          return settle(...args);
+        });
+      const sibling = complete();
+      expect(queued).toHaveBeenCalledTimes(1);
+      const abandon = writeGate["knowledge.abandonBatch"];
+      const handoff = vi.spyOn(writeGate, "knowledge.abandonBatch");
+      if (phase === "targets") {
+        const targets = writeGate["knowledge.discoveryTargets"];
+        vi.spyOn(writeGate, "knowledge.discoveryTargets").mockImplementationOnce(
+          async (...args) => {
+            resume.resolve();
+            await sibling;
+            return targets(...args);
+          },
+        );
+      } else {
+        handoff.mockImplementationOnce(async (...args) => {
+          resume.resolve();
+          await sibling;
+          return abandon(...args);
+        });
+      }
+      expect(await complete(["shared"])).toMatchObject({
+        kind: "error",
+        code: "revision_conflict",
+      });
+      expect(await sibling).toMatchObject({ kind: "structured" });
+      expect(handoff).toHaveBeenCalledTimes(phase === "handoff" ? 1 : 0);
+      if (phase === "targets")
+        expect(
+          db.prepare("SELECT 1 FROM knowledge_discovery_targets WHERE source_id='new'").get(),
+        ).toBeUndefined();
+      expect(batchFor("new")).toEqual(first);
+      expect(batchFor("known")).toEqual(second);
+      expect(
+        db
+          .prepare(
+            "SELECT phase FROM knowledge_discovery_coverage WHERE subject_id='new' AND status='considered' ORDER BY phase",
+          )
+          .all(),
+      ).toEqual([{ phase: "interpretation" }, { phase: "organization" }]);
+      expect(await engine.next(first.id, first.runId)).toMatchObject({ done: true });
+    },
+  );
+
+  it("cannot surrender a discovery offer after a continuation takes ownership", async () => {
+    const { first, complete } = await contestedDiscovery();
+    const abandon = writeGate["knowledge.abandonBatch"];
+    vi.spyOn(writeGate, "knowledge.abandonBatch").mockImplementationOnce(async (...args) => {
+      db.prepare("UPDATE knowledge_batches SET run_id='continuation' WHERE id=?").run(first.id);
+      return abandon(...args);
+    });
+    expect(await complete(["shared"])).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(batchFor("new")).toEqual({ id: first.id, runId: "continuation" });
+    expect(listKnowledgeFrontier(db, first.id)).toContainEqual(
+      expect.objectContaining({ nodeId: "source:new", status: "offered" }),
+    );
   });
 
   it("recovers a terminal agent run, releases reservations and preserves retry work", async () => {
@@ -2432,18 +4538,423 @@ describe("knowledge coordinator", () => {
     score = 0.1;
     await engine.tick();
     expect(batchFor("checkpoint")).toBeDefined();
-    expect(record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        purpose: "review",
-        nodeId: "checkpoint",
-        payloadCapture: expect.objectContaining({ subjects: [{ kind: "node", id: "checkpoint" }] }),
-        payload: expect.objectContaining({
-          requestJson: expect.any(String),
-          responseJson: expect.any(String),
-          error: null,
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  describe("spacing complete, unchanged wiki reviews", () => {
+    const hour = 3_600_000;
+    const page = "calibration";
+    const materials = '<claim id="tools" refs="source:kit">Bring charcoal and paper.</claim>';
+    const versions = () => ({
+      "source:input": service.referenceRevision("source:input"),
+      "source:kit": "k1",
+    });
+    const node = () => getKnowledgeNode(db, page)!;
+    const forget = () =>
+      db
+        .prepare(
+          "UPDATE knowledge_nodes SET metadata_json=json_remove(metadata_json,'$.quietReviews') WHERE id=?",
+        )
+        .run(page);
+    const due = () =>
+      listDueKnowledgeReviews(db, { ...settings.knowledge, now, limit: 1 }).map((row) => row.id);
+
+    beforeEach(async () => {
+      source();
+      source("kit", "k1", "Bring charcoal and paper.");
+      service = new KnowledgeService({
+        ...service.deps,
+        getEntailmentVerifier: async () => ({
+          verify: async () => ({ label: "entailment" as const }),
+          dispose() {},
         }),
-      }),
+      });
+      engine = new KnowledgeEngine({ ...engine.deps, service });
+      await service.save({
+        id: page,
+        kind: "wiki",
+        title: "Workshop",
+        markdown:
+          '<claim id="fact" refs="source:input">The workshop begins Friday.</claim>\n' + materials,
+        expectedRevision: 0,
+        inputVersions: versions(),
+        metadata: { importance: 0.9, quietReviews: { count: 4, revision: 1 } },
+      });
+      expect(node().metadata.quietReviews).toBeUndefined();
+      db.exec("DELETE FROM knowledge_changes");
+    });
+
+    async function pass(partial = false) {
+      now += hour;
+      await engine.tick();
+      const batch = batchFor(page);
+      if (!batch) return false;
+      const offered = (await engine.next(batch.id, batch.runId)).items.find(
+        (item) => item.id === page,
+      )!;
+      expect(offered.review).toBe(true);
+      expect(offered.node!.readOnly.review).not.toHaveProperty("quietReviews");
+      await engine.saveNode(
+        batch.id,
+        batch.runId,
+        page,
+        offered.inputFingerprint,
+        {
+          id: page,
+          kind: "wiki",
+          title: offered.node!.title,
+          markdown: offered.node!.markdown,
+          expectedRevision: offered.node!.revision,
+          inputVersions: versions(),
+        },
+        partial ? ["tools"] : offered.pendingClaimIds,
+        {
+          batchId: batch.id,
+          runId: batch.runId,
+          placementLibrary: { collection: "wiki", revision: 0 },
+        },
+        { status: "standalone", reason: "Self-contained workshop reference." },
+      );
+      await engine.next(batch.id, batch.runId);
+      return true;
+    }
+
+    it("does not extend the review interval for unseen proof when the verifier is absent", async () => {
+      db.prepare(
+        "UPDATE knowledge_claims SET verification='unverified', verifier=NULL WHERE node_id=?",
+      ).run(page);
+      service.deps.getEntailmentVerifier = async () => null;
+      const verified = node().metadata.lastVerifiedAt;
+      expect(await pass()).toBe(true);
+      expect(node().revision).toBe(2);
+      expect(node().metadata.lastVerifiedAt).toBe(verified);
+      expect(node().metadata.lastReviewedAt).toBeNull();
+      expect(node().metadata.quietReviews).toBeUndefined();
+      expect(service.reference(`wiki:${page}#claim:fact`).verified).toBe(false);
+    });
+
+    it.each([false, true])(
+      "runs the same day of review turns with receipt retention %s",
+      async (keep) => {
+        const turns: number[] = [];
+        const start = now;
+        for (let h = 1; h <= 24; h++) {
+          if (h === 5) engine = new KnowledgeEngine(engine.deps);
+          if (await pass()) turns.push(h);
+          // The control arm forgets only the receipt. The gate, work queue,
+          // batch planner, full read, save and completion are identical.
+          if (!keep) forget();
+        }
+        expect(turns).toEqual(
+          keep ? [1, 2, 4, 8, 14, 20] : Array.from({ length: 24 }, (_, i) => i + 1),
+        );
+        // With no observable update at 08:15 elapsed, the next purely
+        // editorial opportunity is 45 minutes away in the control, 5h45 here.
+        expect(turns.find((h) => h > 8.25)).toBe(keep ? 14 : 9);
+        expect(node().metadata.lastVerifiedAt).toBe(start);
+        expect(node().revision).toBe(1 + turns.length);
+        expect(
+          db.prepare("SELECT count(*) FROM knowledge_revisions WHERE node_id=?").pluck().get(page),
+        ).toBe(1 + turns.length);
+        expect(decisions).toBe(turns.length);
+        expect(JSON.stringify(decisionStates)).not.toContain("quietReviews");
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) FROM knowledge_work WHERE reason='review' AND status='completed'",
+            )
+            .pluck()
+            .get(),
+        ).toBe(turns.length);
+      },
     );
+
+    it.each([false, true])(
+      "repairs an unexpected correction on the same intake tick with receipt retention %s",
+      async (keep) => {
+        let turns = 0;
+        for (let h = 1; h <= 8; h++) {
+          if (await pass()) turns++;
+          if (!keep) forget();
+        }
+        expect(turns).toBe(keep ? 4 : 8);
+        now += hour / 4;
+        source("input", "v2", "The workshop begins Saturday.");
+        expect(service.reference(`wiki:${page}#claim:fact`)).toMatchObject({
+          stale: true,
+          verified: false,
+        });
+        await engine.tick();
+        const batch = batchFor("input");
+        const discovery = (await engine.next(batch.id, batch.runId)).items.find(
+          (item) => item.source,
+        )!;
+        await engine.completeSource(
+          batch.id,
+          batch.runId,
+          discovery.id,
+          discovery.inputFingerprint,
+        );
+        const offer = (await engine.next(batch.id, batch.runId)).items.find(
+          (item) => item.id === page,
+        )!;
+        await engine.saveNode(
+          batch.id,
+          batch.runId,
+          page,
+          offer.inputFingerprint,
+          {
+            id: page,
+            kind: "wiki",
+            title: offer.node!.title,
+            expectedRevision: offer.node!.revision,
+            markdown:
+              '<claim id="fact" refs="source:input">The workshop begins Saturday.</claim>\n' +
+              materials,
+            inputVersions: versions(),
+          },
+          offer.pendingClaimIds,
+        );
+        expect(node().metadata.quietReviews).toBeUndefined();
+        expect(node().markdown).toContain("Saturday");
+        expect(node().markdown).toContain(materials);
+        expect(service.reference(`wiki:${page}#claim:fact`)).toMatchObject({
+          stale: false,
+          verified: true,
+        });
+      },
+    );
+
+    async function quiet() {
+      await pass();
+      await pass();
+      engine = new KnowledgeEngine(engine.deps);
+      now += hour;
+      expect(node().metadata.quietReviews).toEqual({ revision: 3, count: 2 });
+      expect(due()).toEqual([]);
+    }
+
+    it.each(["source removed", "record removed", "other stream"] as const)(
+      "drops spacing when a matching removal is pending (%s)",
+      async (action) => {
+        await quiet();
+        withdrawInput(action);
+        expect(due()).toEqual(action === "other stream" ? [] : [page]);
+      },
+    );
+
+    it.each(["knowledge_save", "knowledge_edit"] as const)(
+      "keeps scheduling details out of %s results",
+      async (name) => {
+        now += hour;
+        await engine.tick();
+        const batch = batchFor(page);
+        const entries = buildKnowledgeTools(service, {
+          batchId: batch.id,
+          runId: batch.runId,
+          engine,
+          parallel: true,
+        });
+        const call = (tool: string, args: unknown = {}) =>
+          entries
+            .find((entry) => entry.name === tool)!
+            .invoke(args, { sessionId: "test", messageId: "test" });
+        await call("knowledge_next_frontier");
+        await call("knowledge_fetch", { id: page, editing: true });
+        await call("knowledge_list", { kind: "wiki" });
+        const response = await call(name, {
+          node:
+            name === "knowledge_edit"
+              ? { id: page, edits: [] }
+              : {
+                  id: page,
+                  kind: "wiki",
+                  title: node().title,
+                  expectedRevision: node().revision,
+                  markdown: node().markdown,
+                },
+          reviewedClaimIds: ["tools", "fact"],
+          placementAssessment: {
+            status: "standalone",
+            reason: "Self-contained workshop reference.",
+          },
+        });
+        expect(response).toMatchObject({
+          kind: "structured",
+          data: { node: { metadata: { importance: 0.9 } } },
+        });
+        expect(node().metadata.quietReviews).toEqual({ revision: 2, count: 1 });
+        expect(response).not.toHaveProperty("data.node.metadata.quietReviews");
+      },
+    );
+
+    it("does not count a partial save that carries a verified neighbor", async () => {
+      await pass();
+      await pass(true);
+      expect(node().metadata.quietReviews).toBeUndefined();
+      const batch = batchFor(page);
+      expect(
+        (await engine.next(batch.id, batch.runId)).items.find((item) => item.id === page)
+          ?.pendingClaimIds,
+      ).toEqual(["fact"]);
+    });
+
+    it("does not learn from a saved page interrupted before settlement", async () => {
+      await pass();
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockRejectedValueOnce(
+        new Error("paused before settlement"),
+      );
+      await expect(pass()).rejects.toThrow("paused before settlement");
+      const batch = batchFor(page);
+      expect(node().metadata.quietReviews).toEqual({ revision: 3, count: 2 });
+      await writeGate["knowledge.abandonBatch"]({ batchId: batch.id, notBefore: now }, now);
+      now += 12 * hour;
+      engine = new KnowledgeEngine(engine.deps);
+      expect(await pass()).toBe(true);
+      expect(node().metadata.quietReviews?.count ?? 0).toBeLessThan(2);
+    });
+
+    it("seeks completion and challenge history by page and revision", async () => {
+      await quiet();
+      const { statements, stop } = recordStatements(db);
+      try {
+        due();
+      } finally {
+        stop();
+      }
+      const [sql, params] = [...statements].find(([query]) => query.includes("quietReviews"))!;
+      const plan = queryPlan(db, sql, params);
+      expect(plan).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(
+            /SEARCH f .*knowledge_frontier_result .*node_id=.*result_revision=/,
+          ),
+          expect.stringMatching(
+            /SEARCH knowledge_routing_hints .*knowledge_answer_routes .*node_id=/,
+          ),
+          expect.stringMatching(
+            /SEARCH knowledge_discovery_targets .*knowledge_discovery_target_nodes .*node_id=/,
+          ),
+          expect.stringMatching(/SEARCH dep .*node_id=/),
+        ]),
+      );
+      expect(
+        plan.some((step) =>
+          /^SCAN (f|w|dep|d|knowledge_routing_hints|knowledge_discovery_targets)\b/.test(step),
+        ),
+      ).toBe(false);
+    });
+
+    it("spaces stable checks even when the optional decision provider is absent", async () => {
+      engine.deps.decisions.getDecision = () => null;
+      expect(await pass()).toBe(true);
+      expect(await pass()).toBe(true);
+      expect(await pass()).toBe(false);
+      expect(decisions).toBe(0);
+    });
+
+    it("withdraws spacing for changed evidence before the cascade reaches the wiki", async () => {
+      await quiet();
+      db.exec("UPDATE documents SET title='Revised schedule' WHERE id='input'");
+      recordKnowledgeSourceChange(db, { documentId: "input", contentHash: "v1" }, now);
+      expect(due()).toEqual([page]);
+    });
+
+    it("honors a new unpaired discovery target", async () => {
+      await quiet();
+      source("notice", "update", "The workshop schedule needs a correction.");
+      recordKnowledgeDiscoveryTargets(
+        db,
+        { sourceId: "notice", sourceRevision: "update", nodeIds: [page] },
+        now,
+      );
+      expect(due()).toEqual([page]);
+    });
+
+    it("declines spacing when the discovery history cannot be checked within the bound", async () => {
+      await quiet();
+      for (let i = 0; i < 33; i++) {
+        const sourceId = `notice-${i}`;
+        source(sourceId, "v1");
+        recordKnowledgeDiscoveryTargets(db, { sourceId, sourceRevision: "v1", nodeIds: [page] }, 1);
+        if (i === 31) expect(due()).toEqual([]);
+      }
+      expect(due()).toEqual([page]);
+    });
+
+    it("lets pending or unresolved routing hints break the ordinary timer", async () => {
+      await quiet();
+      source("notice", "update", "The workshop schedule needs a correction.");
+      recordKnowledgeDiscoveryTargets(
+        db,
+        {
+          sourceId: "notice",
+          sourceRevision: "update",
+          nodeIds: [page],
+          routes: [
+            {
+              nodeId: page,
+              kind: "wiki",
+              revision: node().revision,
+              claimId: "fact",
+              reason: "linked_evidence",
+            },
+          ],
+        },
+        now,
+      );
+      // The older target alone is no longer pending. Its exact unresolved
+      // claim pair still prevents slowing down.
+      db.exec("UPDATE knowledge_discovery_targets SET created_at=1");
+      expect(due()).toEqual([page]);
+      db.exec(
+        "UPDATE knowledge_routing_hints SET disposition='defer', basis='insufficient_evidence'",
+      );
+      expect(due()).toEqual([page]);
+    });
+
+    it.each([
+      ["stale claim", "UPDATE knowledge_claims SET verification='stale'"],
+      ["question", "UPDATE knowledge_claims SET modality='question'"],
+      ["dispute", "UPDATE knowledge_claims SET epistemic_status='disputed'"],
+      ["time limit", "UPDATE knowledge_claims SET valid_until=1"],
+      [
+        "elevated uncertainty",
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.uncertainty',1)",
+      ],
+      ["old proof", "UPDATE knowledge_claims SET verifier='prior'"],
+      ["new version", "UPDATE knowledge_nodes SET revision=revision+1"],
+      ["changed review", "UPDATE knowledge_frontier SET status='changed' WHERE result_revision=3"],
+      ["incomplete batch", "UPDATE knowledge_work SET status='deferred' WHERE input_revision='2'"],
+      [
+        "explicit review",
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.nextReviewAt',1)",
+      ],
+      [
+        "volatility",
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.volatility',1)",
+      ],
+    ])("keeps the original deadline for %s", async (_cause, mutation) => {
+      await quiet();
+      db.exec(mutation);
+      expect(due()).toEqual([page]);
+    });
+
+    it("honors checkpoint lead, maximum age and tighter operator cadence", async () => {
+      await quiet();
+      settings.knowledge.routineDelayMs = hour * 1.5;
+      now += hour / 2;
+      expect(due()).toEqual([page]);
+      settings.knowledge.routineDelayMs = 6 * hour;
+      settings.knowledge.maxReviewIntervalMs = hour * 1.5;
+      expect(due()).toEqual([page]);
+      settings.knowledge.maxReviewIntervalMs = 24 * hour;
+      expect(due()).toEqual([]);
+      db.prepare(
+        "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.checkpointAt',?) WHERE id=?",
+      ).run(now + settings.knowledge.checkpointLeadMs, page);
+      expect(due()).toEqual([page]);
+    });
   });
 
   it("records unchanged verified reviews separately from entailment and consumes their deadline", async () => {
@@ -2890,6 +5401,72 @@ describe("explicit initial inventory admission", () => {
       now,
     });
   }
+  it.each([
+    ["recent", 1, "change", 0],
+    ["historical", 40, "discovery", 2],
+  ] as const)(
+    "keeps the next %s inventory slot for unread evidence when a gated review comes due",
+    async (_lane, ageDays, reason, historicalAdmissions) => {
+      settings = resolveBrainSettings({
+        bootstrap: { enabled: true, maxRunsPerDay: 1, maxRuns: 2 },
+      });
+      db.prepare(
+        "INSERT INTO cognition_engine_state(key,value) VALUES('bootstrap_started_at',?)",
+      ).run(String(now));
+      createSourceInventoryTables(db);
+      inventorySource("newer", now - ageDays * 86_400_000);
+      inventorySource("older", now - (ageDays + 1) * 86_400_000);
+      await engine.tick();
+      const first = batchFor("newer");
+      score = 0;
+      expect((await engine.next(first.id, first.runId)).done).toBe(true);
+
+      // The newest revision is due for review on the next scan. The older
+      // revision has never had a turn and there is only one admission left.
+      now += settings.knowledge.maxReviewIntervalMs;
+      score = 0.9;
+      await engine.tick();
+      expect(
+        db
+          .prepare(
+            "SELECT subject_id,reason FROM knowledge_work WHERE subject_kind='source' AND status IN ('pending','batched') ORDER BY subject_id",
+          )
+          .all(),
+      ).toEqual([
+        { subject_id: "newer", reason: "review" },
+        { subject_id: "older", reason },
+      ]);
+      expect(
+        db.prepare("SELECT COALESCE(SUM(count),0) AS n FROM knowledge_historical_admissions").get(),
+      ).toEqual({ n: historicalAdmissions });
+      const next = batchFor("older");
+      const offered = (await engine.next(next.id, next.runId)).items.find(
+        (item) => item.id === "source:older",
+      );
+      expect(offered?.completionRequirements?.requiredPhases).toEqual([
+        "interpretation",
+        "organization",
+      ]);
+    },
+  );
+  it("rechecks a recent inventory page after the reader returns", async () => {
+    createSourceInventoryTables(db);
+    inventorySource("input", now - 86_400_000);
+    const direct = directKnowledgeSelectionReads(db);
+    const reads: KnowledgeSelectionReads = {
+      ...direct,
+      async knowledgeDiscoveryBacklog(options) {
+        const records = await direct.knowledgeDiscoveryBacklog(options);
+        expect(records.map((d) => d.id)).toEqual(["input"]);
+        withdrawInput("record removed");
+        return records;
+      },
+    };
+    await new KnowledgeEngine({ ...engine.deps, selectionReads: reads }).tick();
+    expect(
+      db.prepare("SELECT subject_id FROM knowledge_work WHERE subject_kind='source'").all(),
+    ).toEqual([]);
+  });
   it("admits recent inventory newest-first while old inventory waits for historical consent", async () => {
     createSourceInventoryTables(db);
     inventorySource("old", now - 60 * 86_400_000);
@@ -2940,6 +5517,57 @@ describe("explicit initial inventory admission", () => {
         .all(),
     ).toEqual([{ subject_id: "first-page" }, { subject_id: "second-page" }]);
   });
+  it.each([1, 2])(
+    "advances both admission cursors only on a scan or rotation (source count %i)",
+    async (count) => {
+      settings = resolveBrainSettings({
+        bootstrap: { enabled: true },
+        knowledge: { bootstrapBatchSize: 1 },
+      });
+      db.prepare(
+        "INSERT INTO cognition_engine_state(key,value) VALUES('bootstrap_started_at',?)",
+      ).run(String(now));
+      createSourceInventoryTables(db);
+      const old = now - settings.bootstrap.horizonMs - 1;
+      inventorySource("first", old);
+      if (count === 2) {
+        source("second", "v1", "Archived record.", old);
+        db.prepare("UPDATE documents SET source_id='later' WHERE id='second'").run();
+        recordSourceInventoryPage(
+          db,
+          "later",
+          "",
+          { ...inventory, id: "12345678-1234-4234-8234-123456789013" },
+          false,
+          now,
+        );
+      }
+      db.exec("DELETE FROM knowledge_changes");
+      const cursors = () =>
+        db
+          .prepare(
+            `SELECT json_extract(value_json,'$.sourceId') AS source,revision FROM knowledge_checkpoints
+             WHERE id IN ('knowledge:inventory:source','knowledge:bootstrap:source')`,
+          )
+          .all();
+      const both = (source: string, revision: number) => [
+        { source, revision },
+        { source, revision },
+      ];
+      await engine.tick();
+      expect(cursors()).toEqual(both("fictional", 1));
+      await engine.tick();
+      expect(cursors()).toEqual(count === 1 ? both("fictional", 1) : both("later", 2));
+      // Every source is resting. A shorter page still owes the next source its turn.
+      await engine.tick();
+      expect(cursors()).toEqual(both("fictional", count === 1 ? 1 : 3));
+      now += EXHAUSTED_SOURCE_REST_MS;
+      await engine.tick();
+      expect(cursors()).toEqual(count === 1 ? both("fictional", 2) : both("later", 4));
+      await new KnowledgeEngine(engine.deps).tick();
+      expect(cursors()).toEqual(both("fictional", count === 1 ? 3 : 5));
+    },
+  );
   it("does not admit recent inventory dated before the history horizon", async () => {
     createSourceInventoryTables(db);
     settings = resolveBrainSettings({ bootstrap: { enabled: false, horizon: "7d" } });
@@ -3301,13 +5929,15 @@ it("never offers an observation for repair when its evidence changes, and leaves
 });
 
 describe("durable discovery input context", () => {
-  it.each(["changed", "withdrawn"] as const)(
+  it.each(["changed", "withdrawn", "excluded"] as const)(
     "rejects uncited discovery context %s while the verifier is paused",
     async (change) => {
       source("original");
       await wiki("project", "source:original");
       db.prepare("DELETE FROM knowledge_changes").run();
       source("selected");
+      if (change === "excluded")
+        db.exec("UPDATE documents SET source_id='secondary:archive' WHERE id='selected'");
       await engine.tick();
       const batch = batchFor("selected");
       const first = (await engine.next(batch.id, batch.runId)).items.find(
@@ -3359,7 +5989,8 @@ describe("durable discovery input context", () => {
         offered.pendingClaimIds,
       );
       await entered;
-      if (change === "changed")
+      if (change === "excluded") settings = { ...settings, excludedSources: ["secondary"] };
+      else if (change === "changed")
         db.exec("UPDATE documents SET content_hash='v2' WHERE id='selected'");
       else db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='selected'");
       const rejected = expect(saving).rejects.toMatchObject({ code: "revision_conflict" });
@@ -3374,13 +6005,15 @@ describe("durable discovery input context", () => {
     },
   );
 
-  it.each(["changed", "deleted", "removed"] as const)(
+  it.each(["changed", "deleted", "removed", "excluded"] as const)(
     "refuses an offered snapshot after a selected source is %s",
     async (change) => {
       source("original");
       await wiki("project", "source:original");
       db.prepare("DELETE FROM knowledge_changes").run();
       source("selected");
+      if (change === "excluded")
+        db.exec("UPDATE documents SET source_id='secondary:archive' WHERE id='selected'");
       await engine.tick();
       const batch = batchFor("selected");
       const first = (await engine.next(batch.id, batch.runId)).items.find(
@@ -3399,7 +6032,8 @@ describe("durable discovery input context", () => {
         (item) => item.id === "project",
       )!;
       expect(offered.inputVersions["source:selected"]).toBe("v1");
-      if (change === "changed")
+      if (change === "excluded") settings = { ...settings, excludedSources: ["secondary"] };
+      else if (change === "changed")
         db.prepare("UPDATE documents SET content_hash='v2' WHERE id='selected'").run();
       else if (change === "deleted")
         db.prepare(
@@ -3415,9 +6049,29 @@ describe("durable discovery input context", () => {
     },
   );
 
-  it("does not offer dormant discovery selections outside the current batch", async () => {
+  it("omits dormant and newly excluded selections from the offer and paged inputs", async () => {
     source("original");
     await wiki("project", "source:original");
+    // An earlier run settled discovery but abandoned the page repair.
+    source("hidden", "private-revision");
+    db.prepare(
+      "INSERT INTO knowledge_discovery_targets VALUES('hidden','private-revision','project',?)",
+    ).run(now);
+    db.exec(`UPDATE documents SET source_id='secondary:archive' WHERE id='hidden';
+      INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES('hidden','private-revision','project',1,'fact','subject_update')`);
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "hidden",
+        inputRevision: "private-revision",
+        phase: "interpretation",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      now,
+    );
+    settings = { ...settings, excludedSources: ["secondary"] };
     source("dormant");
     db.prepare("INSERT INTO knowledge_discovery_targets VALUES('dormant','v1','project',?)").run(
       now,
@@ -3443,6 +6097,11 @@ describe("durable discovery input context", () => {
     )!;
     expect(repair.inputVersions["source:selected"]).toBe("v1");
     expect(repair.inputVersions["source:dormant"]).toBeUndefined();
+    expect(repair.inputVersions["source:original"]).toBe("v1");
+    expect(repair.inputVersions["source:hidden"]).toBeUndefined();
+    expect(repair.reconciliation).toBeUndefined();
+    const page = engine.maintenanceInputs(batch.id, batch.runId, "project");
+    expect(page.inputVersions).toEqual(repair.inputVersions);
     expect(service.fetch("project", true)!.markdown).not.toContain("selected");
   });
 });
@@ -3814,7 +6473,7 @@ it("excludes archived loops before the bounded review nomination window", async 
   ]);
 });
 
-it("keeps incomplete-search source coverage and releases its reconsideration only after publication", async () => {
+async function coverIncompleteSearch() {
   source();
   await engine.tick();
   const batch = batchFor("input");
@@ -3831,6 +6490,11 @@ it("keeps incomplete-search source coverage and releases its reconsideration onl
     boundary,
   );
   await engine.next(batch.id, batch.runId);
+  return boundary;
+}
+
+it("keeps incomplete-search source coverage and releases its reconsideration only after publication", async () => {
+  const boundary = await coverIncompleteSearch();
   const coverage = () =>
     db
       .prepare(
@@ -3851,7 +6515,83 @@ it("keeps incomplete-search source coverage and releases its reconsideration onl
   publishedRetrievalBoundary = boundary;
   await engine.tick();
   expect(coverage()).toMatchObject({ retrieval_boundary: null, retrieval_reconsidered: 1 });
+  const retry = batchFor("input");
+  const review = (await engine.next(retry.id, retry.runId)).items.find(
+    (item) => item.source?.id === "input",
+  )!;
+  expect(review.completionRequirements).toEqual({ requiredPhases: ["organization"] });
+  const complete = (phases: Array<"organization">) =>
+    engine.completeSource(retry.id, retry.runId, review.id, review.inputFingerprint, false, phases);
+  await expect(complete([])).rejects.toThrow(/organization still requires review/u);
+  await complete(["organization"]);
+  expect(
+    db
+      .prepare(
+        "SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='input' AND phase='organization'",
+      )
+      .get(),
+  ).toEqual({ reconsider_at: null });
 });
+
+it.each(["during offer", "before completion", "at commit"])(
+  "requires a fresh offer when incomplete search publishes %s",
+  async (when) => {
+    const boundary = await coverIncompleteSearch();
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "overlapping-review",
+        subjectId: "input",
+        subjectKind: "source",
+        inputRevision: "v1",
+        reason: "review",
+        tier: "routine",
+        dueAt: now,
+      },
+      now,
+    );
+    await engine.tick();
+    const batch = batchFor("input");
+    const offer = async () =>
+      (await engine.next(batch.id, batch.runId)).items.find((item) => item.source?.id === "input")!;
+    const before = listKnowledgeFrontier(db, batch.id).find(
+      (item) => item.nodeId === "source:input",
+    )!;
+    const stale = () =>
+      engine.completeSource(batch.id, batch.runId, before.nodeId, before.inputFingerprint);
+    const publish = () =>
+      writeGate["knowledge.reconsiderRetrieval"]({ publishedThrough: boundary, limit: 1 }, now);
+    if (when === "during offer") {
+      const deliver = writeGate["knowledge.frontierOutcome"];
+      vi.spyOn(writeGate, "knowledge.frontierOutcome").mockImplementationOnce(async (...args) => {
+        expect(await publish()).toBe(1);
+        return deliver(...args);
+      });
+    } else {
+      expect((await offer()).completionRequirements).toEqual({ requiredPhases: [] });
+      if (when === "before completion") expect(await publish()).toBe(1);
+      else {
+        const settle = writeGate["knowledge.settleFrontier"];
+        vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(
+          async (input, at) => {
+            expect(await publish()).toBe(1);
+            return settle(input, at);
+          },
+        );
+      }
+      await expect(stale()).rejects.toMatchObject({ code: "revision_conflict" });
+    }
+    const after = await offer();
+    expect(after.inputFingerprint).not.toBe(before.inputFingerprint);
+    expect(after.completionRequirements).toEqual({ requiredPhases: ["organization"] });
+    await expect(stale()).rejects.toMatchObject({ code: "revision_conflict" });
+    await engine.completeSource(batch.id, batch.runId, after.id, after.inputFingerprint, false, [
+      "organization",
+    ]);
+    expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+    expect(await publish()).toBe(0);
+  },
+);
 
 it("projects a queued canonical update before offering an owner revision", async () => {
   source();
@@ -4504,6 +7244,121 @@ describe("unrelated routine source changes", () => {
     expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
   });
 
+  it.each([3, 4])(
+    "keeps a published page with its discovering batch across a planner tick (maxSeeds=%i)",
+    async (capacity) => {
+      settings.knowledge.maxSeeds = capacity;
+      source("access", "a1", "The pottery studio still needs a gate key.");
+      source("kiln", "k1", "Firing starts on Friday.");
+      source("glaze", "g1", "The glaze order has arrived.");
+      await engine.tick();
+      now += settings.knowledge.routineDelayMs;
+      await engine.tick();
+      const batch = batchFor("access");
+      const view = await engine.next(batch.id, batch.runId);
+      expect(offeredSources(view)).toEqual(["access", "glaze", "kiln"]);
+      const candidate = proposeKnowledgeCandidate(
+        db,
+        {
+          id: "pottery-candidate",
+          identityKey: "studio-firing",
+          title: "Pottery studio",
+          scope: "Studio supplies and firing schedule",
+          evidenceVersions: { kiln: "k1", glaze: "g1" },
+        },
+        now,
+      );
+      const id = "pottery-page";
+      const tools = buildKnowledgeTools(service, {
+        batchId: batch.id,
+        runId: batch.runId,
+        engine,
+        parallel: true,
+      });
+      const call = (name: string, args: unknown = {}) =>
+        tools
+          .find((tool) => tool.name === name)!
+          .invoke(args, { sessionId: "test", messageId: "test" });
+      await call("knowledge_list", { kind: "wiki" });
+      await call("knowledge_candidates");
+      expect(
+        await call("knowledge_save", {
+          candidateId: candidate.id,
+          creationAssessment: { reason: "First page for studio planning.", relatedPageIds: [] },
+          node: {
+            id,
+            kind: "wiki",
+            title: candidate.title,
+            expectedRevision: 0,
+            markdown:
+              '<claim id="schedule" refs="source:kiln">Firing starts on Friday.</claim><claim id="stock" refs="source:glaze">The glaze order has arrived.</claim>',
+            inputVersions: { "source:kiln": "k1", "source:glaze": "g1" },
+          },
+        }),
+      ).toMatchObject({ kind: "structured" });
+
+      // The placement review is already due. A separate planner pass must
+      // not take this page between publication and the first source settlement.
+      await engine.tick();
+      const reviews = () =>
+        db
+          .prepare(
+            "SELECT batch_id,status FROM knowledge_work WHERE subject_id=? AND reason='review'",
+          )
+          .all(id);
+      expect(reviews()).toEqual([{ batch_id: null, status: "pending" }]);
+      expect(
+        db.prepare("SELECT batch_id FROM knowledge_batch_regions WHERE node_id=?").all(id),
+      ).toEqual([{ batch_id: batch.id }]);
+      for (const sourceId of ["access", "kiln", "glaze"]) {
+        const item = view.items.find((entry) => entry.source?.id === sourceId)!;
+        expect(
+          await call("knowledge_discovery_complete", {
+            id: item.id,
+            inputFingerprint: item.inputFingerprint,
+            targets: [id],
+          }),
+        ).toMatchObject({ kind: "structured" });
+      }
+      expect(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM knowledge_discovery_coverage WHERE status='considered'",
+          )
+          .get(),
+      ).toEqual({ n: 6 });
+      const adopted = capacity > view.items.length;
+      expect(await call("knowledge_next_frontier")).toMatchObject({
+        data: { items: [{ id, review: adopted, inputVersions: { "source:access": "a1" } }] },
+      });
+      await call("knowledge_fetch", { id, editing: true });
+      await call("knowledge_list", { kind: "wiki" });
+      expect(
+        await call("knowledge_edit", {
+          node: { id, edits: [] },
+          reviewedClaimIds: ["schedule", "stock"],
+          ...(adopted
+            ? { placementAssessment: { status: "standalone", reason: "Only studio page." } }
+            : {}),
+        }),
+      ).toMatchObject({ kind: "structured" });
+      expect(await call("knowledge_next_frontier")).toMatchObject({ data: { done: true } });
+
+      // With room the same review served both obligations. At capacity
+      // placement stays due until the original reservation releases.
+      await engine.tick();
+      if (adopted) expect(reviews()).toEqual([{ batch_id: batch.id, status: "completed" }]);
+      else {
+        const review = batchFor(id);
+        expect(review.id).not.toBe(batch.id);
+        expect(reviews()).toEqual([{ batch_id: review.id, status: "batched" }]);
+        expect(await engine.next(review.id, review.runId)).toMatchObject({
+          items: [{ id, maintenanceGoal: "wiki_curation" }],
+        });
+      }
+    },
+  );
+
   it("settles the ones the gate scores low before any agent turn", async () => {
     const batch = await dueRoutine();
     scores.discovery = 0;
@@ -4542,6 +7397,7 @@ describe("unrelated routine source changes", () => {
     expect(offeredSources(await engine.next(pack.id, pack.runId, { preflight: true }))).toEqual(
       ids,
     );
+    expect(offeredSources(await engine.next(pack.id, pack.runId))).toEqual(ids);
     db.prepare("UPDATE cognition_runs SET status='failed' WHERE id=?").run(pack.runId);
     await engine.tick();
     expect(db.prepare("SELECT status FROM knowledge_batches WHERE id=?").get(pack.id)).toEqual({
@@ -4627,3 +7483,179 @@ describe("unrelated routine source changes", () => {
     );
   });
 });
+
+it("reoffers a live challenge to the same claim after an independent sibling edit", async () => {
+  source("original");
+  await wiki("project", "source:original");
+  source("reply", "r2", "Opening arrangements have changed.");
+  db.exec(`INSERT INTO knowledge_discovery_targets VALUES('reply','r2','project',1);
+   INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+   VALUES ('reply','r2','project',1,'fact','subject_update')`);
+  recordKnowledgeCoverage(
+    db,
+    {
+      subjectId: "reply",
+      inputRevision: "r2",
+      phase: "interpretation",
+      policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+      status: "considered",
+    },
+    now,
+  );
+  now++;
+  const markdown =
+    service.fetch("project", true)!.markdown +
+    '\n<claim id="colour" refs="source:original">Blue carpet.</claim>';
+  await service.save({
+    id: "project",
+    kind: "wiki",
+    title: "project",
+    expectedRevision: 1,
+    markdown,
+    inputVersions: { "source:original": "v1" },
+  });
+  db.exec("DELETE FROM knowledge_changes");
+  source("selected");
+  await engine.tick();
+  const batch = batchFor("selected");
+  const item = (await engine.next(batch.id, batch.runId)).items.find(
+    (i) => i.id === "source:selected",
+  )!;
+  await engine.completeSource(
+    batch.id,
+    batch.runId,
+    item.id,
+    item.inputFingerprint,
+    false,
+    undefined,
+    ["project"],
+  );
+  const repair = (await engine.next(batch.id, batch.runId)).items.find((i) => i.id === "project")!;
+  expect(repair.inputVersions["source:reply"]).toBe("r2");
+  expect(repair.reconciliation).toEqual([
+    { sourceId: "reply", claimId: "fact", reason: "subject_update" },
+  ]);
+  await engine.saveNode(
+    batch.id,
+    batch.runId,
+    "project",
+    repair.inputFingerprint,
+    {
+      id: "project",
+      kind: "wiki",
+      title: "project",
+      expectedRevision: 2,
+      inputVersions: repair.inputVersions,
+      markdown: markdown
+        .replace('id="fact" refs="source:original"', 'id="fact" refs="source:reply"')
+        .replace("The workshop begins Friday.", "Opening arrangements have changed."),
+    },
+    ["fact"],
+  );
+  expect(
+    db
+      .prepare("SELECT disposition,basis FROM knowledge_routing_hints WHERE source_id='reply'")
+      .get(),
+  ).toEqual({ disposition: "revise", basis: "source_cited" });
+});
+
+it.each([
+  ["changed witness", "replacement", "The workshop begins Friday.", true],
+  ["dropped witness", "replacement", "The workshop begins Friday.", true],
+  ["current witness", "reply", "The workshop begins Friday.", false],
+  ["spacing change", "original", "The  workshop begins\nFriday.", true],
+  ["punctuation change and new witness", "replacement", "The workshop begins Friday!", true],
+  ["rewrite", "replacement", "The class has moved to Monday.", false],
+] as const)(
+  "explicit review checks whether a live challenge still affects the statement after a %s",
+  async (change, target, updated, challenged) => {
+    source("original");
+    source("replacement", "v3", "There is an earlier plan for Friday.");
+    source("reply", "r2", "Check with the workshop before Friday.");
+    const cited = change === "dropped witness" || change === "current witness";
+    await wiki("project", cited ? "source:reply" : "source:original");
+    db.exec(`INSERT INTO knowledge_discovery_targets VALUES('reply','r2','project',1);
+   INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+   VALUES ('reply','r2','project',1,'fact','subject_update')`);
+    if (cited)
+      db.exec(
+        "UPDATE knowledge_routing_hints SET disposition='preserve',basis='source_cited',result_revision=1",
+      );
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "reply",
+        inputRevision: "r2",
+        phase: "interpretation",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      now,
+    );
+    now++;
+    const markdown = '<claim id="fact" refs="source:' + target + '">' + updated + "</claim>";
+    await service.save({
+      id: "project",
+      kind: "wiki",
+      title: "Workshop",
+      expectedRevision: 1,
+      markdown,
+      inputVersions: {
+        ["source:" + target]: { original: "v1", replacement: "v3", reply: "r2" }[target],
+      },
+    });
+    db.exec("DELETE FROM knowledge_changes");
+    db.prepare(
+      "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='project'",
+    ).run(CONTEXTUAL_VERIFIER);
+    expect(readQualifiedKnowledgeSupport(db, "project").verifiedSupport).toHaveLength(
+      challenged ? 0 : 1,
+    );
+    now++;
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "explicit",
+        subjectId: "project",
+        subjectKind: "node",
+        reason: "review",
+        inputRevision: "2",
+        tier: "immediate",
+        dueAt: now,
+      },
+      now,
+    );
+    await engine.tick();
+    const batch = batchFor("project");
+    const repair = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.id === "project",
+    )!;
+    if (!challenged) {
+      expect(repair.reconciliation).toBeUndefined();
+      return;
+    }
+    expect(repair.reconciliation).toEqual([
+      { sourceId: "reply", claimId: "fact", reason: "subject_update" },
+    ]);
+    const tools = buildKnowledgeTools(service, { runId: batch.runId, batchId: batch.id, engine });
+    const call = (name: string, args: unknown = {}) =>
+      tools.find((t) => t.name === name)!.invoke(args, { sessionId: "fixture", messageId: "test" });
+    await call("knowledge_next_frontier");
+    await call("knowledge_fetch", { id: "project", editing: true });
+    await call("knowledge_list", { kind: "wiki" });
+    await call("knowledge_reference", { ref: "source:reply" });
+    expect(
+      await call("knowledge_edit", {
+        node: { id: "project", edits: [] },
+        reviewedClaimIds: ["fact"],
+        reconciliationReasons: [{ sourceId: "reply", claimId: "fact", reason: "earlier_state" }],
+        placementAssessment: { status: "standalone", reason: "One subject." },
+      }),
+    ).toMatchObject({ kind: "structured" });
+    expect(
+      db
+        .prepare("SELECT disposition,basis FROM knowledge_routing_hints WHERE source_id='reply'")
+        .get(),
+    ).toEqual({ disposition: "preserve", basis: "earlier_state" });
+  },
+);

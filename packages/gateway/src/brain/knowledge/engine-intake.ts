@@ -26,7 +26,10 @@ import {
   type DiscoveryDocument,
 } from "./discovery.js";
 import { judgeKnowledge, knowledgeUrgencyState } from "./decision.js";
-import { scheduleKnowledgeChange, type MaintenanceArc } from "./planner.js";
+import { scheduleKnowledgeChange, type MaintenanceArc, type MaintenanceTier } from "./planner.js";
+import { knowledgeSourceGeneration } from "./source-revision.js";
+import { ROUTE_READ_LIMIT, type DiscoveryRouteKey } from "./route-retention.js";
+import type { KnowledgeChange } from "./types.js";
 import type { KnowledgeEngineDeps } from "./engine.js";
 /** Bounded writer ops one tick spends withdrawing excluded work; the rest waits a tick. */
 const MAX_RETIRE_PASSES = 8;
@@ -36,6 +39,11 @@ const MAX_RETIRE_PASSES = 8;
  * bound the source is passed over for the pass without being marked exhausted.
  */
 const MAX_BACKLOG_READS = 4;
+// Both initial inventory lanes leave due retries to the organization pass,
+// including when coverage changes while a backlog page is on the reader.
+function inventoryBacklog(now: number) {
+  return { phase: "organization", skipOrganizationReviews: true, now } as const;
+}
 /**
  * How long a source whose admission scan found nothing is left unscanned.
  * When every document of a source within the horizon is covered or queued,
@@ -87,6 +95,10 @@ interface IntakeContext {
 /** Incremental interpretation and operator-authorized historical admission share durable work. */
 export class KnowledgeIntake {
   private readonly exhausted = new ExhaustedSources();
+  private routePage?: { after: DiscoveryRouteKey; edited: string[] | undefined };
+  // Undefined requests a full pass. An empty set means the reader can rest.
+  private nextRouteEdits?: Set<string>;
+  private routeScope?: string;
   constructor(private readonly context: IntakeContext) {}
   /** Latest page any initial inventory of the source recorded; 0 without one. */
   private inventoryMark(sourceId: string, hasInventory: boolean): number {
@@ -111,9 +123,85 @@ export class KnowledgeIntake {
     }
   }
 
+  /** Freeze the edited IDs for each pass. Later edits may sort behind its
+   * cursor, so collect them separately without restarting the current pass.
+   * Startup, a change of exclusions or overflow requests a full pass. */
+  private async retireRoutes(changes: readonly KnowledgeChange[]): Promise<void> {
+    const { deps } = this.context;
+    const scope = JSON.stringify(deps.getSettings().excludedSources);
+    if (this.routeScope !== scope) this.nextRouteEdits = undefined;
+    if (this.nextRouteEdits) {
+      for (const change of changes) {
+        if (
+          (change.kind === "source_changed" || change.kind === "source_evidence_changed") &&
+          (knowledgeSourceGeneration(change.revision) ?? 0) > 0
+        )
+          this.nextRouteEdits.add(change.entityId);
+        if (this.nextRouteEdits.size > ROUTE_READ_LIMIT) {
+          this.nextRouteEdits = undefined;
+          break;
+        }
+      }
+    }
+    if (!this.routePage && this.nextRouteEdits?.size === 0) return;
+    const after = this.routePage?.after ?? null;
+    const edited = this.routePage
+      ? this.routePage.edited
+      : this.nextRouteEdits && [...this.nextRouteEdits];
+    const reads = knowledgeSelectionReads(deps);
+    const page = edited
+      ? await reads.knowledgeSupersededRoutes(after, edited)
+      : await reads.knowledgeSupersededRoutes(after);
+    const excluded = deps.getSettings().excludedSources;
+    if (
+      page.keys.length &&
+      (await deps.writeGate["knowledge.discardSupersededRoutes"](page.keys, excluded)) === null
+    ) {
+      this.routePage = undefined;
+      this.nextRouteEdits = undefined;
+      return;
+    }
+    if (!this.routePage) {
+      this.nextRouteEdits = new Set();
+      this.routeScope = scope;
+    }
+    if (scope !== JSON.stringify(excluded)) this.nextRouteEdits = undefined;
+    this.routePage = page.after ? { after: page.after, edited } : undefined;
+  }
+
+  /**
+   * The change is already committed. A first claim after this read must see
+   * it when nextMaintenance refreshes the orientation before its first offer.
+   * A claim before this read (even a refunded attempt) needs a successor.
+   * An abandoned, unoffered seed keeps its normal durable retry.
+   */
+  private awaitingRootReview(id: string, revision: number, tier: MaintenanceTier, dueAt: number) {
+    // Seek just the batched root seed, never the root's full work history.
+    return !!this.context.deps.db
+      .prepare(
+        `SELECT 1 FROM knowledge_work w INDEXED BY knowledge_work_pending_group
+         CROSS JOIN knowledge_nodes n ON n.id=w.subject_id
+         CROSS JOIN knowledge_batches b ON b.id=w.batch_id
+         CROSS JOIN cognition_runs r ON r.id=b.run_id
+         CROSS JOIN knowledge_frontier f ON f.batch_id=b.id AND f.node_id=w.subject_id
+         WHERE w.status='batched' AND w.reason='root' AND w.subject_kind='node'
+           AND w.subject_id=@id AND w.input_revision=CAST(n.revision AS TEXT)
+           AND n.kind='root' AND n.revision=@revision AND n.validity='current'
+           AND w.failures=0 AND w.attempts=1 AND w.due_at<=@dueAt
+           AND (w.tier='immediate' OR w.tier=@tier OR @tier='routine')
+           AND b.status='pending' AND b.revision=1 AND f.depth=0 AND f.status='pending'
+           AND r.kind='synthesis' AND r.status='pending' AND r.next_attempt_at<=@dueAt
+           AND r.attempts=0 AND r.last_attempt_at IS NULL
+           AND json_extract(r.payload_json,'$.focus')='knowledge-maintenance'
+           AND json_extract(r.payload_json,'$.batchId')=b.id LIMIT 1`,
+      )
+      .get({ id, revision, tier, dueAt });
+  }
+
   private async drainChanges(rewrittenHistory: () => void): Promise<void> {
     const cfg = this.context.deps.getSettings().knowledge;
     const changes = listKnowledgeChanges(this.context.deps.db, { limit: cfg.discoveryBatchSize });
+    await this.retireRoutes(changes);
     for (const change of changes) {
       if (
         cognitionBudgetVerdict(
@@ -310,6 +398,19 @@ export class KnowledgeIntake {
           const now = this.context.deps.clock();
           const initialRoot = node.kind === "root" && !node.plainText;
           const newWikiOrientation = node.kind === "root" && newWiki;
+          const tier = initialRoot ? "immediate" : newWikiOrientation ? "soon" : "routine";
+          const dueAt = initialRoot
+            ? now
+            : now + (newWikiOrientation ? cfg.soonDelayMs : cfg.routineDelayMs);
+          // Only fold implicit orientation. Deletions and direct dependencies
+          // still take their ordinary repair path.
+          if (
+            node.kind === "root" &&
+            change.kind === "node_changed" &&
+            !affectedRefs.length &&
+            this.awaitingRootReview(id, node.revision, tier, dueAt)
+          )
+            continue;
           await this.context.deps.writeGate["knowledge.enqueue"](
             {
               id: this.context.id("kw"),
@@ -317,10 +418,8 @@ export class KnowledgeIntake {
               subjectKind: "node",
               reason: node.kind === "root" ? "root" : "change",
               inputRevision: String(node.revision),
-              tier: initialRoot ? "immediate" : newWikiOrientation ? "soon" : "routine",
-              dueAt: initialRoot
-                ? now
-                : now + (newWikiOrientation ? cfg.soonDelayMs : cfg.routineDelayMs),
+              tier,
+              dueAt,
             },
             now,
           );
@@ -367,21 +466,23 @@ export class KnowledgeIntake {
         `SELECT DISTINCT source_id AS sourceId FROM source_inventories WHERE ${included.sql} ORDER BY source_id<=?,source_id LIMIT ?`,
       )
       .all(...included.params, after, Math.min(cfg.bootstrapBatchSize, room));
+    let scanned = false;
     for (const { sourceId } of sources) {
       const mark = this.inventoryMark(sourceId, true);
       if (this.exhausted.isResting("inventory", sourceId, mark, deps.clock())) continue;
+      scanned = true;
       const docs = await knowledgeSelectionReads(deps).knowledgeDiscoveryBacklog({
-        phase: "organization",
+        ...inventoryBacklog(deps.clock()),
         sourceId,
         direction: "recent-first",
         recentInventoryWindowMs: cfg.recentWindowMs,
         notBefore,
         limit: 1,
-        now: deps.clock(),
       });
       if (!docs.length) this.exhausted.rest("inventory", sourceId, mark, deps.clock());
       for (const doc of docs) {
         const now = deps.clock();
+        if (!isInKnowledgeDiscoveryBacklog(deps.db, doc, inventoryBacklog(now))) continue;
         await deps.writeGate["knowledge.enqueue"](
           {
             id: this.context.id("kw"),
@@ -398,12 +499,14 @@ export class KnowledgeIntake {
         );
       }
     }
-    if (sources.length)
+    // Keep the last real scan and any rotation past resting sources durable.
+    const next = sources.at(-1)?.sourceId;
+    if (next !== undefined && (!checkpoint || scanned || next !== after))
       await deps.writeGate["knowledge.checkpoint"](
         {
           id: "knowledge:inventory:source",
           expectedRevision: checkpoint?.revision ?? 0,
-          value: { sourceId: sources.at(-1)!.sourceId },
+          value: { sourceId: next },
         },
         deps.clock(),
       );
@@ -542,23 +645,23 @@ export class KnowledgeIntake {
         let docs = read.get(sourceId);
         if (!docs?.length) {
           docs = await knowledgeSelectionReads(this.context.deps).knowledgeDiscoveryBacklog({
-            phase: "organization",
+            ...inventoryBacklog(this.context.deps.clock()),
             sourceId,
             direction: backfill.direction,
             notBefore,
             ...(hasInventory ? { excludeRecentInventoryWindowMs: cfg.recentWindowMs } : {}),
             limit: limit - admitted,
-            now: this.context.deps.clock(),
           });
           read.set(sourceId, docs);
           if (!docs.length) return null;
         }
         for (let doc = docs.shift(); doc; doc = docs.shift())
           if (
-            isInKnowledgeDiscoveryBacklog(this.context.deps.db, doc, {
-              phase: "organization",
-              now: this.context.deps.clock(),
-            })
+            isInKnowledgeDiscoveryBacklog(
+              this.context.deps.db,
+              doc,
+              inventoryBacklog(this.context.deps.clock()),
+            )
           )
             return doc;
       }
@@ -600,7 +703,8 @@ export class KnowledgeIntake {
       }
       remaining = nextRound;
     }
-    if (lastSourceId !== undefined)
+    // An empty read map means this pass visited only resting sources.
+    if (lastSourceId !== undefined && (!checkpoint || read.size > 0 || lastSourceId !== after))
       await this.context.deps.writeGate["knowledge.checkpoint"](
         {
           id: "knowledge:bootstrap:source",

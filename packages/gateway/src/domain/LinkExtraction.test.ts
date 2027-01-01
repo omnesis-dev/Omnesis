@@ -16,6 +16,7 @@ import {
   processDocumentLinks,
   type ExtractedLinkBatchEntry,
   LINK_APPLY_CHUNK_SIZE,
+  resolvedTargetKey,
   resolveExtractedLinks,
   upsertExtractedLinksBatch,
   withResolvedTargets,
@@ -187,6 +188,81 @@ describe("extractLinksForBatch — shares-phone within one batch", () => {
   });
 });
 
+function dirtyVersion() {
+  return db
+    .prepare<[], number>("SELECT dirty_version FROM refresh_meta WHERE job='link_graph'")
+    .pluck()
+    .get()!;
+}
+
+describe("graph changes during link extraction", () => {
+  test("finishes a link-free original without invalidating a pending graph read", () => {
+    seedDoc("quiet", "No connections here.", "fixture:manuals");
+    const inputs = extractLinksForBatch(db, 10, [], [], true, [], true);
+    expect(inputs).toHaveLength(1);
+    db.exec("UPDATE refresh_meta SET needs_refresh=0 WHERE job='link_graph'");
+    const before = dirtyVersion();
+    expect(upsertExtractedLinksBatch(db, inputs)).toMatchObject({
+      applied: 1,
+      extracted: 0,
+      remaining: [],
+    });
+    expect(isExtracted("quiet")).toBe(true);
+    expect(dirtyVersion()).toBe(before);
+    expect(
+      db.prepare("SELECT needs_refresh FROM refresh_meta WHERE job='link_graph'").pluck().get(),
+    ).toBe(0);
+  });
+  test("preserves an ignored duplicate but signals a new resolution on an additive source", () => {
+    const id = "manuals:lab";
+    const url = "https://example.org/manual";
+    seedDoc("link", "See " + url, id);
+    seedDoc("manual", "Route map.", id);
+    db.prepare("INSERT INTO sync_state(source_id,content_retention) VALUES (?,'best-effort')").run(
+      id,
+    );
+    const [input] = extractLinksForBatch(
+      db,
+      10,
+      [],
+      [],
+      true,
+      ["example\\.org/manual"],
+      true,
+    ).filter((e) => e.docId === "link");
+    expect(input.links).toHaveLength(1);
+    db.prepare(
+      "INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,created_at) VALUES ('link','url',?,?,?)",
+    ).run(url, input.links[0].normalizedTarget, NOW);
+    const before = dirtyVersion();
+    upsertExtractedLinksBatch(db, [input]);
+    expect(countLinks("link")).toBe(1);
+    expect(dirtyVersion()).toBe(before);
+    db.exec("UPDATE documents SET links_extracted_at=NULL WHERE id='link'");
+    const ref = resolvedTargetKey(input.links[0].type, input.links[0].normalizedTarget);
+    upsertExtractedLinksBatch(db, [{ ...input, resolvedTargets: { [ref]: "manual" } }]);
+    expect(dirtyVersion()).toBeGreaterThan(before);
+    expect(
+      db
+        .prepare("SELECT target_doc_id FROM document_links WHERE source_doc_id='link'")
+        .pluck()
+        .get(),
+    ).toBe("manual");
+  });
+  test("signals duplicate content discovered at completion without a regular link", () => {
+    for (const id of ["map-a", "map-b"]) seedDoc(id, "Contours", "fiction:maps");
+    db.exec(
+      `UPDATE documents SET extracted_content_hash='drawing',metadata='{"documentType":"file"}'`,
+    );
+    const inputs = extractLinksForBatch(db, 10, [], [], true, [], true);
+    expect(inputs[0].links).toHaveLength(0);
+    const before = dirtyVersion();
+    const result = upsertExtractedLinksBatch(db, [inputs[0]]);
+    expect(result.extracted).toBe(1);
+    expect(dirtyVersion()).toBeGreaterThan(before);
+  });
+});
+
 describe("upsertExtractedLinksBatch — preemption forward progress", () => {
   test("replacement deletion yields after bounded writer chunks", () => {
     seedDoc("many-old-links", "Replacement body", "notion:user@example.com");
@@ -219,6 +295,7 @@ describe("upsertExtractedLinksBatch — preemption forward progress", () => {
     let previousCount = countLinks("many-old-links");
     let attempts = 0;
     while (remaining.length > 0 && attempts < 10) {
+      const version = dirtyVersion();
       const result = upsertExtractedLinksBatch(db, remaining, {
         token: { requested: () => true },
       });
@@ -226,6 +303,7 @@ describe("upsertExtractedLinksBatch — preemption forward progress", () => {
       // One invocation may delete at most one bounded chunk before honoring
       // preemption. This includes DELETE trigger work on the single writer.
       expect(previousCount - nextCount).toBeLessThanOrEqual(LINK_APPLY_CHUNK_SIZE);
+      if (previousCount !== nextCount) expect(dirtyVersion()).toBeGreaterThan(version);
       previousCount = nextCount;
       remaining = result.remaining;
       attempts += 1;
@@ -267,6 +345,7 @@ describe("upsertExtractedLinksBatch — preemption forward progress", () => {
     const attempts: number[] = [];
     for (let i = 0; i < 20 && entries.length > 0; i += 1) {
       const before = countLinks("linky");
+      const version = dirtyVersion();
       // Fed back the way the writer runner feeds it: the unfinished work
       // returned by one call is the argument to the next.
       const result = upsertExtractedLinksBatch(db, entries, { token });
@@ -274,6 +353,7 @@ describe("upsertExtractedLinksBatch — preemption forward progress", () => {
       attempts.push(after);
       // Every attempt must add rows — never re-do the same chunk forever.
       expect(after).toBeGreaterThan(before);
+      expect(dirtyVersion()).toBeGreaterThan(version);
       if (isExtracted("linky")) break;
       entries = result.remaining;
     }

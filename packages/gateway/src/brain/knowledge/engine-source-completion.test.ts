@@ -4,11 +4,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { createDatabase } from "../../db.js";
+import { setLabFlag } from "../../lab/store.js";
 import { resolveBrainSettings } from "../config.js";
 import { KnowledgeEngine } from "./engine.js";
 import { KnowledgeService } from "./service.js";
 import { directKnowledgeGate } from "./writer.js";
 import { knowledgeHash } from "./storage-validation.js";
+import { knowledgeCueTicket } from "./cue-index.js";
 import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
 
 let db: ReturnType<typeof createDatabase>;
@@ -39,7 +41,10 @@ beforeEach(() => {
     decisions: { log, recordSpend: async () => {} },
   });
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 
 function prior(phase: "interpretation" | "organization") {
   recordKnowledgeCoverage(
@@ -95,8 +100,27 @@ it("combines prior current coverage with supplied work without granting conversi
   ]);
 });
 
+it("keeps a source offered when Tasks is enabled before negative coverage commits", async () => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  setLabFlag(db, "tasks", false);
+  const lookup = { cueTicket: knowledgeCueTicket(db)!, tasksEnabled: false };
+  const settle = gate["knowledge.settleFrontier"];
+  vi.spyOn(gate, "knowledge.settleFrontier").mockImplementationOnce(async (...args) => {
+    setLabFlag(db, "tasks", true);
+    return settle(...args);
+  });
+  expect(await engine.completeSource("batch", "run", "source:input", fingerprint, lookup)).toBe(
+    "reroute",
+  );
+  expect(status()).toEqual({ status: "offered" });
+  expect(db.prepare("SELECT 1 FROM knowledge_discovery_coverage").get()).toBeUndefined();
+});
+
 it("default and gated completion satisfy both required phases", async () => {
-  await engine.completeSource("batch", "run", "source:input", fingerprint, true);
+  await engine.completeSource("batch", "run", "source:input", fingerprint, {
+    cueTicket: knowledgeCueTicket(db)!,
+    tasksEnabled: engine.deps.service.tasksEnabled(),
+  });
   expect(status()).toEqual({ status: "skipped" });
   expect(
     db.prepare("SELECT phase,status FROM knowledge_discovery_coverage ORDER BY phase").all(),

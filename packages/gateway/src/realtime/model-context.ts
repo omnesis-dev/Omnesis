@@ -33,12 +33,16 @@ Speak naturally. Default to one to three short sentences unless the user asks fo
 ## Unclear audio
 If speech is unclear, ask one brief clarification in the last clear language instead of guessing or calling tools.`;
 
+export function realtimeInstructions(systemPrompt: string): string {
+  return systemPrompt + SPEECH_INSTRUCTIONS;
+}
+
 export function realtimeConfiguration(context: RealtimeModelContext): {
   instructions: string;
   tools: unknown[];
 } {
   return {
-    instructions: context.systemPrompt + SPEECH_INSTRUCTIONS,
+    instructions: realtimeInstructions(context.systemPrompt),
     tools: context.tools.map((tool) => ({
       type: "function",
       name: tool.name,

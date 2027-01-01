@@ -14,6 +14,7 @@ import {
   refreshKnowledgeWork,
 } from "./work-lifecycle.js";
 import {
+  appendKnowledgeBatchWork,
   createKnowledgeBatch,
   enqueueKnowledgeWork,
   getKnowledgeWork,
@@ -145,7 +146,7 @@ it("completes a settled source whose discovery target is still open and isolates
   // A hub page many sources select must not hold every one of them open.
   expect(latest("source-a").status).toBe("completed");
   expect(latest("target")).toMatchObject({ status: "pending", failures: 1, due: 120 });
-  expect(isolatedKnowledgeRetry(db, "target", 1)).toBe(true);
+  expect(isolatedKnowledgeRetry(db, "target", 1, 200)).toBe(true);
   // The next failed batch that offers the same page charges it again.
   enqueue("work-b", "source-b");
   batch("second", ["work-b"]);
@@ -195,6 +196,48 @@ it("carries unfinished dependents as change work and keeps the settled seed", ()
       .get(),
   ).toEqual({ reason: "change", status: "pending", failures: 0, due: 10 });
 });
+
+it.each([true, false])(
+  "isolates a carried offer only at the revision that was prepared (preview %s)",
+  (preparing) => {
+    const targets = ["waiting-page", "updated-page"];
+    for (const id of targets) page(id);
+    enqueue("work-a", "source-a");
+    batch(
+      "batch",
+      ["work-a"],
+      targets.map((id) => nodeFrontier(id)),
+    );
+    for (const nodeId of targets)
+      setKnowledgeFrontierOutcome(
+        db,
+        {
+          batchId: "batch",
+          nodeId,
+          inputFingerprint: "fp-" + nodeId,
+          status: "offered",
+          preparing,
+        },
+        3,
+      );
+    db.prepare("UPDATE knowledge_nodes SET revision=revision+1 WHERE id=?").run("updated-page");
+    abandonKnowledgeBatch(db, { batchId: "batch", notBefore: 10, failure: policy }, 20);
+    expect(latest("waiting-page")).toMatchObject({
+      status: "pending",
+      failures: preparing ? 0 : 1,
+      due: 120,
+    });
+    expect(isolatedKnowledgeRetry(db, "waiting-page", 1, 119)).toBe(true);
+    expect(isolatedKnowledgeRetry(db, "waiting-page", 1, 120)).toBe(!preparing);
+    expect(latest("updated-page")).toMatchObject({
+      status: "pending",
+      failures: 0,
+      due: 10,
+      error: null,
+    });
+    expect(isolatedKnowledgeRetry(db, "updated-page", 2, 119)).toBe(false);
+  },
+);
 
 it("retries every seed whole when too many dependents are unfinished to carry", () => {
   const dependents = Array.from({ length: MAX_CARRIED_FRONTIER_NODES + 1 }, (_, index) => {
@@ -262,6 +305,21 @@ it("parks at the cap together with a queued twin, and only a new revision admits
   ).toMatchObject({ id: "fresh", status: "pending", failures: 0 });
 });
 
+it("charges only a presented replacement when an obsolete input settled at the same revision", () => {
+  enqueue("work-a", "source-a");
+  const prior = frontierFor("source-a");
+  const changed = { ...prior, inputFingerprint: "refreshed" };
+  batch("batch", ["work-a"], [changed]);
+  setKnowledgeFrontierOutcome(db, { batchId: "batch", ...prior, status: "unchanged" }, 3);
+  setKnowledgeFrontierOutcome(
+    db,
+    { batchId: "batch", ...changed, status: "offered", preparing: true },
+    4,
+  );
+  abandonKnowledgeBatch(db, { batchId: "batch", notBefore: 10, failure: policy }, 20);
+  expect(latest("source-a")).toMatchObject({ status: "pending", failures: 0, due: 120 });
+});
+
 it("never parks the root aggregate; it keeps retrying at the capped delay", () => {
   const root = page("root", "root");
   enqueueKnowledgeWork(
@@ -295,12 +353,45 @@ it("never parks the root aggregate; it keeps retrying at the capped delay", () =
   expect(latest("root")).toMatchObject({ status: "pending", failures: 6, due: 320 });
 });
 
+it("rejects an early retry at the writer even if a stale plan or adoption requests it", () => {
+  const work = enqueue("waiting", "source-a");
+  db.prepare(
+    "UPDATE knowledge_work SET attempts=1,due_at=90,last_error='offer_backoff' WHERE id='waiting'",
+  ).run();
+  expect(enqueue("repeat", "source-a")).toMatchObject({ id: "waiting", dueAt: 90, failures: 0 });
+  expect(() => batch("early", ["waiting"])).toThrow("changed during batch planning");
+  enqueue("neighbour", "source-b");
+  batch("running", ["neighbour"]);
+  const adopt = (at: number) =>
+    appendKnowledgeBatchWork(
+      db,
+      {
+        batchId: "running",
+        work: [work],
+        frontier: [frontierFor("source-a")],
+        regionNodeIds: [],
+      },
+      at,
+    );
+  expect(() => adopt(89)).toThrow("changed before adoption");
+  expect(getKnowledgeWork(db, "waiting")).toMatchObject({ attempts: 1, status: "pending" });
+  adopt(90);
+  expect(getKnowledgeWork(db, "waiting")).toMatchObject({ attempts: 2, status: "batched" });
+});
+
 it("resets failures when queued work reaches a new input revision", () => {
   enqueue("work-a", "source-a");
-  db.prepare("UPDATE knowledge_work SET failures=2 WHERE id='work-a'").run();
+  db.prepare(
+    "UPDATE knowledge_work SET failures=2,due_at=90,last_error='offer_backoff' WHERE id='work-a'",
+  ).run();
   db.prepare("UPDATE documents SET content_hash='v2' WHERE id='source-a'").run();
   refreshKnowledgeWork(db, ["work-a"], 10);
-  expect(getKnowledgeWork(db, "work-a")).toMatchObject({ inputRevision: "v2", failures: 0 });
+  expect(getKnowledgeWork(db, "work-a")).toMatchObject({
+    inputRevision: "v2",
+    failures: 0,
+    lastError: null,
+    dueAt: 10,
+  });
   db.prepare("UPDATE knowledge_work SET failures=2 WHERE id='work-a'").run();
   db.prepare("UPDATE documents SET content_hash='v3' WHERE id='source-a'").run();
   enqueueKnowledgeWork(
@@ -316,5 +407,9 @@ it("resets failures when queued work reaches a new input revision", () => {
     },
     30,
   );
-  expect(getKnowledgeWork(db, "work-a")).toMatchObject({ inputRevision: "v3", failures: 0 });
+  expect(getKnowledgeWork(db, "work-a")).toMatchObject({
+    inputRevision: "v3",
+    failures: 0,
+    lastError: null,
+  });
 });

@@ -7,6 +7,8 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
+import { captureAnnotationCheck } from "../storage/annotation-check.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { createPersonAnnotation, getPersonAnnotation } from "../storage/person-annotations.js";
@@ -34,7 +36,17 @@ beforeEach(() => {
     db.prepare(
       `INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,
       source_created_at,source_updated_at,ingested_at,updated_at) VALUES(?,'test','test',?,?,?, ?,?,?,?,?)`,
-    ).run(id, id, id, text, `hash-${id}`, NOW, NOW, NOW, NOW);
+    ).run(
+      id,
+      id,
+      id,
+      text,
+      `hash-${id}`,
+      new Date(NOW).toISOString(),
+      new Date(NOW).toISOString(),
+      NOW,
+      NOW,
+    );
   }
 });
 afterEach(() => {
@@ -63,6 +75,7 @@ function seed(id = "prior", text = role, source = "role-source", type = "role") 
       evidenceDocId: source,
       evidenceQuote: text,
       createdByRun: "seed",
+      check: captureAnnotationCheck(db, [source]),
       verificationState: "verified",
       lastVerifiedAt: NOW,
     },
@@ -326,7 +339,10 @@ it("passes the source framing around selected person quotes to the entailment ve
       sources: [
         {
           authority: "selected_quote",
-          title: null,
+          title: "role-source",
+          titleTruncated: false,
+          sourceCreatedAt: new Date(NOW).toISOString(),
+          sourceUpdatedAt: new Date(NOW).toISOString(),
           text: source,
           selectedQuotes: [role],
           truncated: false,
@@ -414,7 +430,11 @@ it.each(["person_annotation_retract", "person_annotation_supersede"])(
         id: "prior",
         ...(name.endsWith("supersede") ? { supersededBy: "retained" } : {}),
       }),
-    ).rejects.toThrow("Person profile changed");
+    ).resolves.toMatchObject({
+      kind: "error",
+      code: "revision_conflict",
+      message: expect.stringContaining("Person profile changed"),
+    });
     expect(getPersonAnnotation(db, "prior")?.invalidatedAt).toBeNull();
   },
 );
@@ -432,9 +452,11 @@ it("withdrawal fences a source metadata ABA while the judgment is pending", asyn
     return { save: true };
   });
   await h.read();
-  await expect(h.invoke("person_annotation_retract", { id: "prior" })).rejects.toThrow(
-    "Person profile changed",
-  );
+  await expect(h.invoke("person_annotation_retract", { id: "prior" })).resolves.toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("Person profile changed"),
+  });
   expect(getPersonAnnotation(db, "prior")?.invalidatedAt).toBeNull();
 });
 
@@ -447,4 +469,83 @@ it("permits judged redundant withdrawal while preserving its existing replacemen
     await h.invoke("person_annotation_supersede", { id: "prior", supersededBy: "replacement" }),
   ).toMatchObject({ kind: "structured", resultType: "person_annotation.superseded" });
   expect(getPersonAnnotation(db, "replacement")?.invalidatedAt).toBeNull();
+});
+
+it("rechecks the title and source dates on unchanged cited words", async () => {
+  seed();
+  const h = harness();
+  for (const [i, title] of ["Approved assignments", "Draft examples only"].entries()) {
+    db.prepare("UPDATE documents SET title=?,source_updated_at=? WHERE id='role-source'").run(
+      title,
+      new Date(NOW + i).toISOString(),
+    );
+    await h.read();
+    expect(
+      await h.invoke("person_annotation_revise", { id: "prior", confidence: 0.8 }),
+    ).toMatchObject({ kind: "structured" });
+    expect(JSON.parse(h.verify.mock.calls[i]![0].evidence).sources[0]).toMatchObject({
+      title,
+      titleTruncated: false,
+      sourceCreatedAt: new Date(NOW).toISOString(),
+      sourceUpdatedAt: new Date(NOW + i).toISOString(),
+      text: role,
+      authority: "selected_quote",
+      selectedQuotes: [role],
+    });
+  }
+});
+
+it.each(["prior exclusion", "mid-review"] as const)(
+  "protects the unrelated retained fact's source during withdrawal (%s)",
+  async (timing) => {
+    seed();
+    seed("retained", preference, "preference-source", "preference");
+    db.prepare("UPDATE documents SET source_id='records:family' WHERE id=?").run(
+      "preference-source",
+    );
+    let blocked = timing === "prior exclusion";
+    const check = vi.fn<CheckRecord>(async () => {
+      blocked = true;
+      return { save: true };
+    });
+    const h = harness(check, {
+      sourceFence: createBrainSourceFence(db, () => (blocked ? ["records"] : [])),
+    });
+    await h.read();
+    expect(await h.invoke("person_annotation_retract", { id: "prior" })).toMatchObject({
+      kind: "error",
+      code: "excluded_source",
+    });
+    expect(check).toHaveBeenCalledTimes(timing === "prior exclusion" ? 0 : 1);
+    expect(getPersonAnnotation(db, "prior")?.invalidatedAt).toBeNull();
+  },
+);
+
+it("declines to copy an oversized original into the withdrawal packet", async () => {
+  seed();
+  db.prepare("UPDATE documents SET content = ? WHERE id=?").run("a".repeat(250000), "role-source");
+  const check = vi.fn<CheckRecord>(async () => ({
+    save: false,
+    unavailable: true,
+    decisionId: "declined",
+    score: 0,
+    threshold: 1,
+  }));
+  const h = harness(check);
+  await h.read();
+  const reads = vi.spyOn(db, "prepare");
+  try {
+    expect(await h.invoke("person_annotation_retract", { id: "prior" })).toMatchObject({
+      kind: "error",
+      code: "person_withdrawal_refused",
+    });
+    expect(check.mock.calls[0]?.[0].personContext?.withdrawal_sources).toBeUndefined();
+    expect(
+      reads.mock.calls
+        .map((c) => c[0])
+        .filter((q) => /SELECT id,\s*title,\s*content FROM documents/i.test(q)),
+    ).toHaveLength(0);
+  } finally {
+    reads.mockRestore();
+  }
 });

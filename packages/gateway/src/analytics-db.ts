@@ -43,6 +43,7 @@ import {
 import {
   AnalyticsTemporalProjectionStore,
   type AnalyticsTemporalProjectionCoverageRow,
+  type AnalyticsTemporalProjectionQuery,
   type AnalyticsTemporalProjectionRow,
   type TemporalProjectionMove,
 } from "./analytics/temporal-projection-store.js";
@@ -519,19 +520,9 @@ export class AnalyticsDb {
     return this.queries.listSourceIdsWithSamplesInRange(fromMs, toMs);
   }
 
-  async queryTemporalProjections(input: {
-    fromMs: number;
-    toMs: number;
-    sourceIds?: string[];
-    kinds?: string[];
-    modalities?: string[];
-    statuses?: string[];
-    ids?: string[];
-    entityDocumentRefs?: Array<{ sourceId: string; externalId: string }>;
-    documentRefs?: Array<{ sourceId: string; externalId: string }>;
-    after?: { startMs: number; endExclusiveMs: number; originRank: number; id: string };
-    limit?: number;
-  }): Promise<AnalyticsTemporalProjectionRow[]> {
+  async queryTemporalProjections(
+    input: AnalyticsTemporalProjectionQuery,
+  ): Promise<AnalyticsTemporalProjectionRow[]> {
     return this.temporalProjections.query(input);
   }
 

@@ -87,7 +87,11 @@ it("bounds overlapping remote verifications and closes timed-out calls before re
       const targeted =
         packet?.success &&
         packet.data.assessment === "annotation_atomic" &&
-        packet.data.context === annotationVerificationContext("doc_annotation") &&
+        packet.data.context ===
+          annotationVerificationContext("doc_annotation", {
+            claimType: "inspection",
+            claimBasis: "quoted",
+          }) &&
         documents.some((doc) => packet.data.claim === doc.content);
       if (req.method === "POST" && targeted) {
         const request = { started: performance.now(), claim: packet.data.claim, response: res };

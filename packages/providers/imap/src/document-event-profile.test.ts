@@ -80,8 +80,8 @@ const newsletter: ImapMessage = {
   text: "New in August. Questions go to jamie.lopez@example.org.",
 };
 
-async function syncDocs(): Promise<DocumentInput[]> {
-  const client = new ProfileFakeClient({ uidValidity: "61", uidNext: 8 }, [newsletter]);
+async function syncDocs(messages = [newsletter]): Promise<DocumentInput[]> {
+  const client = new ProfileFakeClient({ uidValidity: "61", uidNext: 8 }, messages);
   const source = new ImapEmailSource(
     "imap:a@example.com",
     "imap:a@example.com",
@@ -163,5 +163,30 @@ describe("IMAP document-event profile", () => {
     // List-Unsubscribe → bulkMail; the no-reply local part → automatedSender.
     expect(metadata.bulkMail).toBe(true);
     expect(metadata.automatedSender).toBe(true);
+  });
+
+  it("uses envelope identifiers to link a reply to the precise parent under a different thread root", async () => {
+    const paths = imapDocumentEventProfile.messageReply!;
+    const docs = await syncDocs([
+      {
+        ...newsletter,
+        uid: 6,
+        attachments: [],
+        envelope: {
+          ...newsletter.envelope,
+          messageId: "<notes-6@example.com>",
+          inReplyTo: "<notes-1@example.com>",
+        },
+      },
+      newsletter,
+    ]);
+    const parent = docs.find((doc) => doc.metadata.extra?.uid === 6)!;
+    const child = docs.find((doc) => doc.metadata.extra?.uid === 7)!;
+    expect(child.metadata.documentType).toBe(paths.documentType);
+    expect(child.metadata).toHaveProperty(paths.messageIdPath, "<notes-7@example.com>");
+    expect(child.metadata).toHaveProperty(paths.inReplyToPath, "<notes-6@example.com>");
+    expect(parent.metadata).toHaveProperty(paths.messageIdPath, "<notes-6@example.com>");
+    expect(child.metadata.extra?.threadId).toBe("<notes-1@example.com>");
+    expect(paths.draftPath).toBeUndefined();
   });
 });

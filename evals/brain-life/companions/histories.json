@@ -1,0 +1,876 @@
+[
+  {
+    "id": "drapes",
+    "language": "en",
+    "question": "Where do I collect the painted drapes?",
+    "followUp": "Weavers' pier",
+    "witnesses": [5, 1],
+    "records": [
+      ["Plaster cast", "Take out the bubbles with the tip of your brush."],
+      [
+        "Weavers' pier",
+        "The drapes are waiting inside the timber kiosk. Take the south exit near the barge."
+      ],
+      [
+        "Painted drapes workshop",
+        "Overlock first. The painted panels will shrink in the bath. Use a cool wash and lay flat."
+      ],
+      [
+        "Drapes rental",
+        "Collect the replacement curtains for the photography studio at the east gate."
+      ],
+      [
+        "Collect balcony drapes",
+        "The balcony drapes in the yellow van have to come straight back to the dry cleaner."
+      ],
+      [
+        "Painted drapes collection",
+        "The painted drapes for the floating stage belong to the Weavers' pier lot. Follow your tagged bundle, even after the matinee."
+      ],
+      [
+        "Painted stage",
+        "The rear wall of the stage has a stain near the cue lights. The painted floor is still wet."
+      ],
+      [
+        "Painted drapes on tour",
+        "We have a painted cloth of every size. Look for our folding stall after the show."
+      ],
+      ["Drapes for the theatre", "A sponsor will collect the auditorium keys on the way out."],
+      [
+        "Painted drapes invoice",
+        "Order from the warehouse. Deposit settled. Additional delivery costs await approval."
+      ]
+    ],
+    "correction": [
+      "Painted drapes correction",
+      "Collection has moved to the freight office. The timber kiosk closed after the flood."
+    ],
+    "arrival": ["Rye starter", "Set half aside in a clean jar before adding the toasted grains."]
+  },
+  {
+    "id": "camera",
+    "language": "en",
+    "question": "What lens does the coral camera need?",
+    "followUp": "Rain barrel",
+    "witnesses": [0, 6],
+    "records": [
+      [
+        "Coral camera lens options",
+        "I registered the coral camera under Rain barrel, the only label the shop will answer to."
+      ],
+      ["Fish tank camera", "The camera under the coral reef now has its own backup battery."],
+      ["Coral pendant", "The courier sends a photo of each tag to the desk."],
+      ["Camera lens insurance", "The excess changes if the kit is left unattended between shoots."],
+      [
+        "Vintage camera lens kit",
+        "The red filter was damaged on arrival. Return it separately from the case."
+      ],
+      [
+        "Coral camera images",
+        "Check the batch from the lighthouse. Do we need to adjust the exposure?"
+      ],
+      ["Rain barrel", "The retaining ring takes an amber lens. A green one will split the seal."],
+      ["Camera club", "We need two volunteers to clean the demonstration bench tonight."],
+      ["Tripod plate", "Twist the knurled end to lock the hinge."],
+      ["Coral camera repairs", "Passes the splash test. Paint is slightly chipped near the shoe."]
+    ],
+    "correction": [
+      "Coral camera lens exchange",
+      "Bring the blue lens alone. The amber ring was the wrong diameter."
+    ],
+    "arrival": [
+      "Piano tuner",
+      "The upright needs fresh felt for the hammers. Ask for a quiet slot after lunch."
+    ]
+  },
+  {
+    "id": "quarry",
+    "language": "en",
+    "question": "Which pass gets me into the quarry rehearsal?",
+    "followUp": "Glass dusk",
+    "witnesses": [2, 3],
+    "records": [
+      ["Quarry rubbish", "Please keep the scenery store clear of coffee cups."],
+      ["Quarry rehearsal volunteers", "Nobody has signed up to drive the shuttle after dark."],
+      [
+        "Quarry rehearsal pass collection",
+        "The quarry rehearsal takes the Glass dusk permit series. Ask the ticket office if your pass is missing."
+      ],
+      [
+        "Crew notice",
+        "Glass dusk uses the lilac pass with the triangular punch. Other colours have no side entrance."
+      ],
+      ["Quarry rehearsal photos", "The chalk gets into every bag. Bring covers for the tripods."],
+      ["Quarry day pass", "Service gate closed in high winds. The old trail is blocked."],
+      [
+        "Rehearsal pass layout",
+        "Crop at the blue marks. The printer needs both sides in one file."
+      ],
+      [
+        "Quarry rehearsal guest list",
+        "Four names still need pronunciation notes. A guest pass is valid for one night."
+      ]
+    ],
+    "correction": [
+      "Pass correction for quarry rehearsal",
+      "All side passes recalled. Use the paper permit with the black dot at the main booth."
+    ],
+    "arrival": ["Dog sitter", "The spare lead hangs beside the yellow umbrella in the hall closet."]
+  },
+  {
+    "id": "kite",
+    "language": "en",
+    "question": "What did the woven kite repair cost?",
+    "followUp": "Pearl string",
+    "witnesses": [7, 0],
+    "records": [
+      [
+        "Pearl string total",
+        "The kite invoice came to 84 credits including the split bamboo and tax."
+      ],
+      ["Woven kite fair", "We did a count of the large frames and found two missing crossbars."],
+      ["Woven basket repair", "The woodshop needs a new soaking tub. Estimate pending."],
+      [
+        "Woven kite repair estimates",
+        "The sail alone might cost sixty credits. Labour still needs approval."
+      ],
+      [
+        "Woven kite ribbons",
+        "The kite tangles in ribbons wider than a hand. Use the thin weave left over from the parade."
+      ],
+      ["Kite repair class", "There will be a small cost for spare paper. Lunch is on the house."],
+      [
+        "Repair cost cap",
+        "Petty cash stops at ninety credits. Remember to file both sides of any receipt."
+      ],
+      [
+        "Woven kite repair receipt",
+        "Find our woven kite repair under Pearl string. I paid the final cost in two parts."
+      ]
+    ],
+    "correction": [
+      "Woven kite repair refund",
+      "Subtract eight credits. Correct invoice total is 76 after the rebate."
+    ],
+    "arrival": [
+      "Planting diary",
+      "Counted seven cabbage seedlings behind the cold frame before the afternoon rain."
+    ]
+  },
+  {
+    "id": "kiln",
+    "language": "en",
+    "question": "Who signs out the portable kiln?",
+    "followUp": "Flint workshop",
+    "witnesses": [1, 0],
+    "records": [
+      [
+        "Duty rota",
+        "Flint workshop has the morning shift. The pottery steward signs for all outgoing tools."
+      ],
+      [
+        "Portable kiln handover",
+        "The portable kiln uses the Flint workshop checkout desk for the entire residency."
+      ],
+      [
+        "Portable kiln delivery",
+        "No deliveries on market days. The loading doors must be clear for the fruit stalls."
+      ],
+      [
+        "Portable kiln cost",
+        "Shipping is per crate. Remove the pegs and fold both handles before sealing it."
+      ],
+      ["Portable kiln return", "Leave the trailer by the shed. Someone else has the hitch."],
+      ["Kiln signs", "Keep the cordon line visible from the back row."],
+      ["Kiln relocation", "Move the bricks in groups of four to protect your wrists."],
+      ["Kiln bricks", "Weigh out enough slip for the remaining gaps."]
+    ],
+    "correction": [
+      "Portable kiln responsibility",
+      "The director signs for it now. Pottery staff have lost checkout access."
+    ],
+    "arrival": [
+      "New walking route",
+      "Pine trees shade the climb from the railway bridge to the cliff overlook."
+    ]
+  },
+  {
+    "id": "mural",
+    "language": "en",
+    "question": "What size is the blue mural frame?",
+    "followUp": "Gull locker",
+    "witnesses": [0, 4],
+    "records": [
+      [
+        "Blue mural frame size",
+        "The blue mural frame belongs to the Gull locker batch. The cut sheet has the exact size."
+      ],
+      ["Blue frame auction", "An estimate alone cannot guarantee a selling price."],
+      ["Mural paint", "Measure the full wall again after the rails are fitted."],
+      ["Frame delivery", "Driver unloaded at the north end. The pallet is under the awning."],
+      ["Gull locker cut sheet", "The blue mural frame size is 92 by 128 centimetres, inside edge."],
+      ["Blue mural frame scraps", "Reserve the blue strips for tests with the new varnish."],
+      ["Mural frame hanging", "The ceiling brackets allow a frame up to a metre wide."]
+    ],
+    "correction": [
+      "Blue mural frame size revised",
+      "Use 90 by 126 centimetres after the rebate cut."
+    ],
+    "arrival": [
+      "Hotel bill",
+      "Refunded the extra night. The booking site will send a revised statement on Friday."
+    ]
+  },
+  {
+    "id": "boat",
+    "language": "en",
+    "question": "How long is the noon ferry crossing?",
+    "followUp": "Driftwood route",
+    "witnesses": [1, 7],
+    "records": [
+      [
+        "Ferry crossing survey",
+        "Did the queue at the old jetty seem too long? It grew during the holiday."
+      ],
+      [
+        "Noon ferry crossing",
+        "Noon ferry tickets cover the Driftwood route. The village boat takes a different line."
+      ],
+      ["Ferry landing", "The direct access gate has a blue ramp."],
+      [
+        "Noon ferry crossing luggage",
+        "Carry wet boots in a sealed bag and use the lower rack under the bench."
+      ],
+      ["Crossing guards", "Move the parade cones back after the band."],
+      [
+        "Noon ferry roster",
+        "Two deck hands have swapped shifts. Inspect the aft ring before departure."
+      ],
+      [
+        "Noon crossing delay",
+        "How long will the repairs last? Please update the boarding display when the crane leaves."
+      ],
+      [
+        "Driftwood route schedule",
+        "The crossing lasts 38 minutes on the direct tide. Bring a foil pouch for electronics."
+      ],
+      [
+        "Noon ferry tickets",
+        "Concessions available in person. Groups collect before noon at the yard."
+      ]
+    ],
+    "correction": [
+      "Noon ferry crossing detour",
+      "The noon crossing will take 54 minutes during dredging."
+    ],
+    "arrival": [
+      "Orchard sale",
+      "The pear juice is in glass bottles this season. Pack a towel in the bicycle bag."
+    ]
+  },
+  {
+    "id": "skates",
+    "language": "fr",
+    "question": "Où rendre les patins argentés ?",
+    "followUp": "Comptoir poivre",
+    "witnesses": [0, 2],
+    "records": [
+      [
+        "Retour des patins argentés",
+        "Les patins argentés dépendent du Comptoir poivre. Il faut les rendre avant la pause de midi."
+      ],
+      ["Patins argentés du spectacle", "La peinture a laissé des traces sur le tapis de danse."],
+      [
+        "Comptoir poivre",
+        "Les patins vont au vestiaire du sous-sol. Ne déposez rien au guichet extérieur."
+      ],
+      [
+        "Patins argentés à rendre",
+        "Le prêt de l'école se termine dimanche. Une autre équipe attend le lot."
+      ],
+      [
+        "Patins argentés en vitrine",
+        "La grande pointure manque. Le propriétaire insiste pour présenter les lacets blancs."
+      ],
+      [
+        "Rendre les patins de course",
+        "La caisse de départ doit garder le formulaire. Photographiez le numéro de série."
+      ],
+      ["Rendre les badges", "Les visiteurs doivent les rendre à l'accueil."],
+      ["Patins de la salle", "Tous les prêts passent par le même registre."]
+    ],
+    "correction": [
+      "Retour des patins argentés modifié",
+      "La porte du sous-sol est bloquée. Déposez les patins au bureau des arbitres."
+    ],
+    "arrival": [
+      "Atelier de pain",
+      "La pâte au seigle repose dans le saladier bleu. Ajouter les graines demain matin."
+    ]
+  },
+  {
+    "id": "sail",
+    "language": "fr",
+    "question": "Quel fil pour la voile crème ?",
+    "followUp": "Lot brume",
+    "witnesses": [3, 4],
+    "records": [
+      [
+        "Fil de voile",
+        "Le fabricant accepte les bobines consignées. Garder le carton et les deux coins."
+      ],
+      [
+        "Voile crème du club",
+        "Je cherche un sac de transport assez large. Les tubes de carton se plient."
+      ],
+      ["Crème pour bottes", "Le cuir doit sécher avant la seconde couche."],
+      [
+        "Fil pour la voile crème",
+        "La voile crème fait partie du Lot brume. Consulte la fiche de fabrication avant de choisir le fil."
+      ],
+      ["Lot brume", "Coudre la voile avec le polyester ciré. Le coton attire l'humidité."],
+      ["Voile crème à vendre", "Mise à prix basse pour vider le local. Les anneaux sont récents."],
+      ["Voile bleue de secours", "C'est la grande voile de la vedette."],
+      [
+        "Voile crème brodée",
+        "La bordure ancienne tient encore. Pas de reprise avant la prochaine course."
+      ]
+    ],
+    "correction": [
+      "Fil pour la voile crème corrigé",
+      "Utilisez la tresse de lin marine. Le polyester est retiré de ce lot."
+    ],
+    "arrival": [
+      "Visite au musée",
+      "Le premier étage présente des horloges anciennes. Réserver la visite guidée pour trois."
+    ]
+  },
+  {
+    "id": "garden",
+    "language": "fr",
+    "question": "Qui garde la clé du jardin suspendu ?",
+    "followUp": "Banc orange",
+    "witnesses": [2, 7],
+    "records": [
+      ["Jardin suspendu hiver", "Abriter les pots fragiles sous la verrière."],
+      [
+        "Garde du jardin suspendu",
+        "Une équipe surveille la livraison de compost après la fermeture des grilles."
+      ],
+      [
+        "Clé du jardin suspendu",
+        "Pour le jardin suspendu, la clé dépend de l'équipe Banc orange. La garde tourne chaque matin."
+      ],
+      ["Jardin suspendu travaux", "Clé plate indispensable pour le montage du treillis."],
+      [
+        "Jardin suspendu",
+        "Les bacs retiennent trop de pluie. Incliner le rail de quelques degrés."
+      ],
+      ["Porte-clé", "La boutique propose des anneaux de laiton."],
+      [
+        "Clé du jardin",
+        "Le serrurier garde le double dans une enveloppe scellée à la demande de la copropriété."
+      ],
+      [
+        "Banc orange",
+        "La jardinière de nuit garde la clé du portail tant que la pépinière ferme tôt."
+      ]
+    ],
+    "correction": [
+      "Clé du jardin suspendu",
+      "La garde est confiée au gardien du musée à partir de ce soir."
+    ],
+    "arrival": [
+      "Chaussettes de randonnée",
+      "Le colis a été livré au point relais de la gare. Prendre un sac sec."
+    ]
+  },
+  {
+    "id": "choir",
+    "language": "es",
+    "question": "¿Dónde recojo las luces del coro?",
+    "followUp": "Ruta canela",
+    "witnesses": [2, 6],
+    "records": [
+      ["Luces del coro de invierno", "¿Dónde está la hoja de señales para la última canción?"],
+      ["Prueba de luces", "Las luces laterales se encienden después del segundo verso."],
+      [
+        "Luces del coro",
+        "Las luces del coro viajan por la Ruta canela. Consulta la última parada antes de salir."
+      ],
+      ["Luces del mercadillo", "El alcalde quiere adelantar el ensayo de la ceremonia."],
+      [
+        "Luces del coro para reparar",
+        "Tres cables tienen la cubierta gastada por el suelo del escenario."
+      ],
+      ["Luces del coro usadas", "El lote incluye las dos cajas de mandos y una mesa portátil."],
+      [
+        "Ruta canela",
+        "Las luces se recogen junto al puesto de mapas. El conductor lleva las baterías aparte."
+      ],
+      ["Coro infantil", "Recojo a los niños frente a la estatua después de la merienda."]
+    ],
+    "correction": [
+      "Luces del coro redirigidas",
+      "Recoge las cajas en la taquilla norte. El puesto de mapas está cerrado."
+    ],
+    "arrival": [
+      "Cita de bicicleta",
+      "El mecánico necesita la medida del neumático antes de pedir la pieza."
+    ]
+  },
+  {
+    "id": "press",
+    "language": "es",
+    "question": "¿Cuánto pesa la prensa de flores?",
+    "followUp": "Caja encina",
+    "witnesses": [2, 5],
+    "records": [
+      ["Prensa y flores", "La periodista pidió sacar fotos del arreglo floral al amanecer."],
+      ["Prensa de flores oferta", "El precio incluye las tablas. Las correas se venden aparte."],
+      [
+        "Peso de la prensa de flores",
+        "La prensa de flores lleva la etiqueta Caja encina. La hoja del envío indica cuánto pesa."
+      ],
+      ["Taller de flores", "Los pétalos de las flores oscuras manchan los delantales."],
+      ["Prensa del almacén", "Está en el estante alto. Se necesita la escalera."],
+      [
+        "Caja encina",
+        "La prensa pesa 17 kilos sin el embalaje de madera. Para subirla hacen falta dos personas."
+      ],
+      ["Prensa de flores antigua", "La prensa pequeña pesa menos pero estropea las hojas gruesas."],
+      ["Prensa de flores del colegio", "El tornillo grande roza la tapa. Hace falta una arandela."]
+    ],
+    "correction": [
+      "Peso de la prensa de flores",
+      "La nueva báscula da 15 kilos en vacío. Se anula el dato anterior."
+    ],
+    "arrival": [
+      "Cuaderno de viaje",
+      "Anotar el nombre del árbol rojo junto a la escalera de la estación."
+    ]
+  },
+  {
+    "id": "costume",
+    "language": "es",
+    "question": "¿Qué puerta sirve para el taller de alas?",
+    "followUp": "Taller de alas",
+    "witnesses": [4, 2],
+    "records": [
+      ["Puerta principal", "El marco de la puerta recibe una mano de pintura antes del concierto."],
+      ["Taller de vidrio", "No se admite comida cerca de los hornos."],
+      [
+        "Puerta del taller de alas",
+        "Para el taller de alas abre la puerta verde de la galería trasera. Las demás están cerradas."
+      ],
+      [
+        "Nuevo taller de alas",
+        "El taller empieza después del almuerzo. Los padres pueden pasar al final."
+      ],
+      [
+        "Taller de alas",
+        "El taller de alas usa la entrada de la galería trasera, como los cursos de maquetas."
+      ],
+      ["Alas de tela", "Tensar con cuidado las varillas laterales antes de encolar."],
+      ["Puerta del andén", "Los viajeros salen juntos por el último vagón."]
+    ],
+    "correction": ["Taller de alas puerta", "Usad la puerta roja, se ha roto la cerradura verde."],
+    "arrival": [
+      "Clases de natación",
+      "Las gafas de reemplazo están en la bolsa verde con la toalla pequeña."
+    ]
+  },
+  {
+    "id": "theatre",
+    "language": "de",
+    "question": "Wie öffne ich den Schrank im Puppentheater?",
+    "followUp": "Glockenposten",
+    "witnesses": [2, 5],
+    "records": [
+      ["Schrank im Foyer", "Für wertvolle Gegenstände gibt es ein eigenes Fach."],
+      [
+        "Schrank für Kostüme",
+        "Wie öffne ich die alte Schublade unter dem Spiegel? Sie klemmt seit dem Umzug."
+      ],
+      [
+        "Schrank im Puppentheater",
+        "Der Schrank im Puppentheater gehört zum Glockenposten. Die Übergabe steht im Dienstplan."
+      ],
+      [
+        "Schrank im Puppentheater erneuern",
+        "Der Lack löst sich an der Seite. Bitte vor dem Streichen die Rollen abnehmen."
+      ],
+      [
+        "Puppentheater Schrank Spende",
+        "Die Schule sucht noch einen zweiten Schrank für das neue Puppentheater."
+      ],
+      [
+        "Glockenposten",
+        "Den Schrank mit dem Holzgriff anheben und den Messingstift nach rechts schieben."
+      ],
+      ["Puppentheater", "Eintritt nur in Begleitung. Bitte die Garderobe im Hof nutzen."],
+      [
+        "Puppentheater Schrank ausräumen",
+        "Die Stoffreste dürfen in den neuen Fundus. Die Kronen bleiben im Saal."
+      ]
+    ],
+    "correction": [
+      "Schrank im Puppentheater umgebaut",
+      "Nur noch mit dem kurzen Schlüssel am Empfang öffnen."
+    ],
+    "arrival": [
+      "Kräuterbeet",
+      "Der Salbei wächst jetzt neben dem Brunnen. Bitte nur abends gießen."
+    ]
+  },
+  {
+    "id": "choir-clock",
+    "language": "de",
+    "question": "Wann endet die Probe am Wasserturm?",
+    "followUp": "Schattenchor",
+    "witnesses": [0, 5],
+    "records": [
+      [
+        "Probe am Wasserturm",
+        "Die Probe am Wasserturm ist im Plan als Schattenchor eingetragen. Nur diese Gruppe bleibt nach der Pause."
+      ],
+      ["Probe am Wasserturm Kinder", "Die kleine Gruppe geht wie immer gemeinsam zur Haltestelle."],
+      ["Probe im Park", "Bei Regen wechseln wir in die Halle."],
+      [
+        "Wasserturm Probe",
+        "Wann endet die Einweisung für den Lastenaufzug? Wir müssen noch vier Kisten tragen."
+      ],
+      ["Wasserturm Eintritt", "Der Verkauf der Eintrittskarten endet kurz nach dem Einlass."],
+      [
+        "Schattenchor",
+        "Nach dem Schlusslied endet die Probe um 18:40 Uhr. Einige Stimmen zeichnen wir später allein auf."
+      ],
+      [
+        "Probe am Wasserturm Fotos",
+        "Der Fotograf wartet am Haupteingang. Wann können wir auf das Dach?"
+      ],
+      [
+        "Probe am Wasserturm Regie",
+        "Der zweite Auftritt fällt aus. Bitte die Reihenfolge auf den Pulten ändern."
+      ]
+    ],
+    "correction": [
+      "Probe am Wasserturm verkürzt",
+      "Heute endet die Probe bereits um 18:15 Uhr wegen der Bauarbeiten."
+    ],
+    "arrival": [
+      "Bibliothek",
+      "Die Leihfrist für den Bildband endet nächste Woche. Verlängerung ist möglich."
+    ]
+  },
+  {
+    "id": "ribbon",
+    "language": "de",
+    "question": "Welche Farbe haben die Bänder vom Tanzkurs?",
+    "followUp": "Sternhof",
+    "witnesses": [1, 7],
+    "records": [
+      [
+        "Tanzkurs Bänder tauschen",
+        "Wir haben genug für den nächsten Auftritt. Wer kann das Zubehör zurückbringen?"
+      ],
+      [
+        "Farbe der Bänder vom Tanzkurs",
+        "Die Bänder vom Tanzkurs kommen aus dem Lager Sternhof. Im Versandbuch steht die Farbe."
+      ],
+      ["Tanzkurs", "Ab der nächsten Woche üben wir ohne Spiegel."],
+      ["Bänder für die Preise", "Noch zwei Rollen fehlen für die Pokale."],
+      ["Tanzkurs Farbe für Bühne", "Vor der Vorstellung wird die Rampe neu gestrichen."],
+      [
+        "Tanzkurs Bänder bestellen",
+        "Welche Länge brauchen die Kinder im ersten Jahr? Die langen gehen bis zum Boden."
+      ],
+      ["Bänder nach Farbe sortiert", "Das Lager hat alle Kisten noch einmal beschriftet."],
+      [
+        "Sternhof",
+        "Die Bänder sind violett mit einem weißen Rand. Bitte die Kartons trocken halten."
+      ]
+    ],
+    "correction": [
+      "Bänder vom Tanzkurs Farbe",
+      "Die violette Lieferung geht zurück. Wir tragen jetzt gelb."
+    ],
+    "arrival": [
+      "Haferkekse",
+      "Die Nüsse erst zum Schluss unterrühren und das Blech ganz oben einschieben."
+    ]
+  },
+  {
+    "id": "maps",
+    "language": "pt",
+    "question": "Onde entregar os mapas da trilha?",
+    "followUp": "Grupo cedro",
+    "witnesses": [2, 6],
+    "records": [
+      [
+        "Mapas da trilha para escolas",
+        "Entregar um exemplar por turma. A secretaria envia a contagem final."
+      ],
+      ["Mapas da trilha antiga", "O traçado muda na curva. Marque o desvio com um lápis vermelho."],
+      [
+        "Mapas da trilha",
+        "Os mapas da trilha ficam com o Grupo cedro. Verifique o ponto de entrega antes de fechar a caixa."
+      ],
+      ["Entregar mapas", "A gráfica oferece transporte no mesmo dia."],
+      ["Trilha de bicicleta", "A subida fecha durante o almoço."],
+      [
+        "Trilha e mapas",
+        "Usar papel impermeável na próxima tiragem. A tinta borrou com o orvalho."
+      ],
+      ["Grupo cedro", "Entregar os mapas na barraca do parque junto à ponte de pedra."],
+      ["Trilha de outono mapas", "Os novos mapas incluem as três fontes e a área de descanso."]
+    ],
+    "correction": [
+      "Entrega de mapas da trilha",
+      "A ponte foi interditada. Entregar tudo na casa de madeira."
+    ],
+    "arrival": ["Relógio da sala", "A pilha pequena fica na gaveta ao lado dos talheres."]
+  },
+  {
+    "id": "cabinet",
+    "language": "pt",
+    "question": "Qual é a medida do armário de tinta?",
+    "followUp": "Oficina pedra",
+    "witnesses": [1, 5],
+    "records": [
+      ["Tinta e verniz", "A cor antiga não está mais disponível na loja."],
+      [
+        "Medida do armário de tinta",
+        "Para o armário de tinta use a ficha da Oficina pedra. A porta ainda tem espaço para abrir."
+      ],
+      ["Armário de tinta oficina antiga", "A chave fica com o professor no dia do curso."],
+      ["Armário de tinta limpeza", "A bandeja do armário deve sair antes de lavar as latas."],
+      ["Medida do armário do clube", "Uma nova prateleira fica pronta no fim da temporada."],
+      ["Oficina pedra", "O armário tem 72 centímetros de largura e 40 de fundo."],
+      ["Armário da entrada", "Os visitantes deixam os capacetes neste armário."],
+      ["Tinta na porta", "A tinta escorreu sobre o botão. O armário ficou aberto a noite inteira."]
+    ],
+    "correction": [
+      "Armário de tinta nova medida",
+      "Agora conte 74 centímetros de largura incluindo a placa."
+    ],
+    "arrival": [
+      "Consulta para o gato",
+      "A veterinária pediu a carteira de vacinas e uma amostra da ração."
+    ]
+  },
+  {
+    "id": "shells",
+    "language": "pt",
+    "question": "Quando fecha o balcão de conchas?",
+    "followUp": "Maré de vidro",
+    "witnesses": [4, 1],
+    "records": [
+      ["Quando o balcão fecha", "A bilheteria fecha uma hora antes do concerto na praia."],
+      [
+        "Maré de vidro",
+        "A equipe desmonta às 16h30. As fichas de retirada perdem validade meia hora antes."
+      ],
+      ["Balcão de conchas preço", "Quanto custa o estojo para as miniaturas?"],
+      [
+        "Conchas para o balcão",
+        "As conchas brancas chegaram quebradas. Vou usar apenas as laranjas."
+      ],
+      [
+        "Balcão de conchas",
+        "O balcão de conchas segue o calendário da feira Maré de vidro, inclusive no último dia."
+      ],
+      [
+        "Balcão de conchas recibos",
+        "Colocar os recibos na pasta de papel antes de fechar a caixa."
+      ],
+      ["Balcão fechado", "A porta lateral abre para os expositores."],
+      ["Balcão de conchas pintura", "Pedir uma demão extra para proteger contra a água salgada."]
+    ],
+    "correction": ["Balcão de conchas horário", "O balcão agora fecha às 15h por causa da maré."],
+    "arrival": [
+      "Piquenique do bairro",
+      "O pão caseiro vai na cesta azul. Já comprei os guardanapos."
+    ]
+  },
+  {
+    "id": "mill",
+    "language": "it",
+    "question": "Quanto dura il turno al mulino?",
+    "followUp": "Portico rosso",
+    "witnesses": [4, 2],
+    "records": [
+      ["Quanto dura il giro", "La salita al mulino dura circa mezz'ora. La discesa è più veloce."],
+      ["Turno al mulino visita", "Preparare il passaggio per il gruppo della scuola."],
+      ["Portico rosso", "Il turno dura novanta minuti compreso il passaggio delle consegne."],
+      [
+        "Mulino cambio turno",
+        "Il pane è già sul banco per la pausa. Segnare sul foglio le porzioni rimaste."
+      ],
+      [
+        "Turno al mulino",
+        "Il mio turno al mulino è nel foglio Portico rosso. La durata dipende dalla stazione assegnata."
+      ],
+      ["Turno al banco", "La cassa deve rimanere aperta fino al rientro dei volontari."],
+      [
+        "Turno al mulino domenica",
+        "Quanto tempo serve per riempire il sacco grande? Lo spazio sotto la ruota è stretto."
+      ],
+      ["Mulino e farina", "Conservare i sacchi di tela dentro il furgone."]
+    ],
+    "correction": [
+      "Turno al mulino ridotto",
+      "Il turno adesso dura un'ora. Il responsabile copre l'ultima mezz'ora."
+    ],
+    "arrival": [
+      "Treno di sabato",
+      "Il binario compare sul tabellone solo dieci minuti prima della partenza."
+    ]
+  },
+  {
+    "id": "parade",
+    "language": "it",
+    "question": "Dove porto i costumi della parata?",
+    "followUp": "Gruppo girasole",
+    "witnesses": [5, 4],
+    "records": [
+      ["Parata e costumi", "Porto gli ombrelli grandi se c'è vento. Fate spazio nel retro."],
+      [
+        "Parata prova costumi",
+        "I costumi della parata hanno bisogno di un ritocco al colletto prima del corteo."
+      ],
+      ["Parata di maggio", "Mancano le bandiere per il palco della scuola."],
+      ["Costumi abbinati", "La scatola dei ricami è arrivata ieri al chiosco."],
+      [
+        "Gruppo girasole consegna",
+        "Lascia i costumi alla portineria del teatro piccolo dopo la sfilata."
+      ],
+      [
+        "Costumi della parata",
+        "Porto i costumi della parata per il Gruppo girasole. Controllare la destinazione sul cartellino."
+      ],
+      ["Costumi della parata premio", "La giuria seleziona i tre mantelli più belli."],
+      [
+        "Costumi della parata foto",
+        "Il fotografo arriva in autobus dal porto. Aspettiamo vicino alle sedie vuote."
+      ]
+    ],
+    "correction": [
+      "Costumi della parata trasferiti",
+      "Portare i costumi al laboratorio basso. Il teatro è chiuso."
+    ],
+    "arrival": [
+      "Pranzo di famiglia",
+      "Servono tre piatti fondi in più. Porto il dolce con le pere."
+    ]
+  },
+  {
+    "id": "paper",
+    "language": "it",
+    "question": "Che carta serve per i volantini del circo?",
+    "followUp": "Fascicolo nebbia",
+    "witnesses": [6, 3],
+    "records": [
+      ["Volantini su carta riciclata", "Serve una busta rigida per non piegare le copie."],
+      ["Carta per lo studio", "Comprare il blocco grande e due raccoglitori."],
+      ["Carta del circo", "Il circo ha dato una carta gratuita ai volontari della fiera."],
+      [
+        "Fascicolo nebbia",
+        "I volantini usano la carta avorio opaca da 120 grammi. La patinata rimane per i manifesti."
+      ],
+      [
+        "Volantini del circo raccolta",
+        "Lasciamo i volantini agli ingressi. Una copia per bambino."
+      ],
+      [
+        "Carta per i volantini del circo prove",
+        "La stampante prende due fogli per volta. Serve un tecnico prima della tiratura."
+      ],
+      [
+        "Carta per i volantini del circo",
+        "La carta giusta per i volantini del circo è nel Fascicolo nebbia. Seguire l'ultima specifica."
+      ],
+      ["Circo e volantini", "La grafica cambia per le date invernali."]
+    ],
+    "correction": [
+      "Carta sostitutiva volantini circo",
+      "Stampare sul bianco da cento grammi. La carta avorio non arriva."
+    ],
+    "arrival": [
+      "Serra sul balcone",
+      "Le piantine di basilico prendono luce al mattino e vanno bagnate di sera."
+    ]
+  },
+  {
+    "id": "lantern",
+    "language": "ja",
+    "question": "星祭りの提灯はどこに返しますか",
+    "followUp": "薄雲班",
+    "witnesses": [3, 4],
+    "records": [
+      ["星祭りの提灯準備", "倉庫から古い木枠を運んでください。"],
+      ["星祭りの提灯の紙", "雨の日は紙が破れやすいので予備を用意します。"],
+      ["提灯の絵", "子どもたちの絵は夏の展示が終わるまで残します。"],
+      ["星祭りの提灯", "星祭りの提灯は薄雲班の担当です。返却場所は班の案内を確認してください。"],
+      ["薄雲班へ", "提灯は川沿いの休憩所に返却してください。箱は入口の横にあります。"],
+      ["星祭りの提灯の写真", "記念撮影が終わったら広場から移動してください。"],
+      ["星祭りの地図", "星祭りの案内板はどこに置きますか。"],
+      ["提灯を返す時間", "受付は夕方六時に終わります。"]
+    ],
+    "correction": [
+      "星祭りの提灯の返却場所変更",
+      "休憩所は閉鎖されました。体育館に返してください。"
+    ],
+    "arrival": ["山の散歩", "野鳥の観察には橋の先の小道が静かです。水筒を忘れないでください。"]
+  },
+  {
+    "id": "curtain",
+    "language": "ja",
+    "question": "青い舞台の幕は何時に届きますか",
+    "followUp": "金魚便",
+    "witnesses": [4, 2],
+    "records": [
+      ["青い舞台の小道具", "必要な本は明日届きます。"],
+      ["青い舞台の幕の修理", "青い布に小さな穴が二つあります。"],
+      ["金魚便配送表", "舞台の幕は午後三時半に裏口に届きます。運転手に札を渡してください。"],
+      ["舞台の裏口", "箱を置いてはいけません。"],
+      ["青い舞台の幕", "舞台の青い幕は金魚便の配送です。到着予定は配送表を見てください。"],
+      ["青い舞台照明", "明日の朝は試験用の電球を持参してください。"],
+      ["舞台の幕の長さ", "幕は中央を折って運びます。端の部分は濡らさないでください。"],
+      ["青い舞台の幕の練習", "何時に集まるか先生に聞いてください。"]
+    ],
+    "correction": ["青い舞台の幕の到着変更", "明日の午前九時に届きます。今日の配送はありません。"],
+    "arrival": ["猫の通院", "診察券は黄色い箱に入っています。予約より少し早めに着いてください。"]
+  },
+  {
+    "id": "trail",
+    "language": "en",
+    "question": "Which chart explains the gravel race?",
+    "followUp": "Tortoise run",
+    "witnesses": [7, 2],
+    "records": [
+      ["Gravel race chart prints", "The printer needs the chart in two colours by noon."],
+      ["Gravel race prizes", "Chart the weights of the trophies before ordering a delivery crate."],
+      ["Tortoise run", "Use the folded orange atlas. The square one omits the ravine."],
+      ["Gravel race juniors", "The short race explains the ramp by the parking area."],
+      ["Gravel race deposit", "The deposit covers tyre inspection and marshal training."],
+      [
+        "Chart for the gravel race",
+        "Does anyone have the chart from the abandoned autumn race? A rider wants a souvenir."
+      ],
+      ["Gravel race dinner", "The booking tent is open through the final lap."],
+      [
+        "Gravel race route",
+        "The gravel race follows the Tortoise run series this year. The coordinator chooses a new chart for each series."
+      ]
+    ],
+    "correction": [
+      "Gravel race chart",
+      "All riders now follow the numbered red booklet. The orange sheet has been withdrawn."
+    ],
+    "arrival": [
+      "Swimming cap",
+      "Pack the green silicone one for the lake. The striped cloth cap belongs to the school."
+    ]
+  }
+]

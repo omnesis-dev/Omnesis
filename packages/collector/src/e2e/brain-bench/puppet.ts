@@ -92,7 +92,7 @@ export async function startPuppetModelServer(opts: {
   let refusal: { status: number; message: string } | null = null;
   const handle = await startOpenAiServer({
     modelId: opts.modelId ?? PUPPET_MODEL_ID,
-    respond: (messages) => {
+    respond: async (messages) => {
       // Before the behavior table: a refusing backend never reaches the point
       // of deciding what the answer would have been.
       if (refusal) return { kind: "httpError", ...refusal };
@@ -123,6 +123,7 @@ export async function startPuppetModelServer(opts: {
           .join("\n"),
         emitted: turn,
       });
+      if (opts.behaviors.beforeReply) await opts.behaviors.beforeReply(ctx?.runId ?? null, turn);
       return turn.kind === "tool"
         ? { kind: "tool", name: turn.name, args: turn.args }
         : { kind: "text", text: turn.text };

@@ -167,6 +167,7 @@ function parseEntailmentSubject(prompt: string): {
       typeof parsed.context === "string"
     ) {
       const witnessIds: string[] = [];
+      const jointWitnesses: string[] = [];
       const text = (value: unknown): unknown => {
         if (!Array.isArray(value)) return value;
         return value
@@ -181,9 +182,13 @@ function parseEntailmentSubject(prompt: string): {
         if (Array.isArray(value.evidenceParts))
           return {
             ...value,
-            evidenceParts: value.evidenceParts.map((part: unknown) =>
-              JSON.stringify(restore(part)),
-            ),
+            evidenceParts: value.evidenceParts.map((part: unknown) => {
+              const from = witnessIds.length;
+              const body = JSON.stringify(restore(part));
+              const first = witnessIds[from];
+              if (first) jointWitnesses.push(first);
+              return body;
+            }),
           };
         if (!Array.isArray(value.sources)) return { ...value, text: text(value.text) };
         return {
@@ -215,7 +220,7 @@ function parseEntailmentSubject(prompt: string): {
         evidence: JSON.stringify(restore(parsed.evidence)),
         assessment: "contextual_segments",
         witnessSet: parsed.witnessSet,
-        witnessIds,
+        witnessIds: jointWitnesses.length ? jointWitnesses : witnessIds.slice(0, 1),
       };
     }
     if (
@@ -249,7 +254,7 @@ function parseEntailmentSubject(prompt: string): {
 }
 
 /** Scripted positive witness mirrors the production evidence frame's source text. */
-function evidenceWitness(evidence: string): string {
+function evidenceWitnesses(evidence: string): string[] {
   try {
     const value = JSON.parse(evidence) as {
       evidenceParts?: string[];
@@ -257,16 +262,17 @@ function evidenceWitness(evidence: string): string {
       verifiedReferences?: { text?: string }[];
     };
     if (Array.isArray(value.evidenceParts) && value.evidenceParts.length)
-      return evidenceWitness(value.evidenceParts[0]!);
-    if (value.verifiedReferences?.[0]?.text) return value.verifiedReferences[0].text.slice(0, 1024);
+      return value.evidenceParts.flatMap(evidenceWitnesses);
+    if (value.verifiedReferences?.[0]?.text)
+      return [value.verifiedReferences[0].text.slice(0, 2048)];
     if (value.sources?.[0]?.authority === "selected_quote" && value.sources[0].selectedQuotes?.[0])
-      return value.sources[0].selectedQuotes[0].slice(0, 1024);
+      return [value.sources[0].selectedQuotes[0].slice(0, 1024)];
     if (Array.isArray(value.sources) && typeof value.sources[0]?.text === "string")
-      return value.sources[0].text.slice(0, 1024);
+      return [value.sources[0].text.slice(0, 1024)];
   } catch {
     /* Ordinary source text. */
   }
-  return evidence.slice(0, 1024);
+  return [evidence.slice(0, 1024)];
 }
 
 /** How the scripted entailment gate should answer. */
@@ -301,12 +307,17 @@ export async function startVerdictServer(opts: VerdictServerOptions): Promise<Ve
       verdict:
         label === "entailment" ? "supported" : label === "neutral" ? "unsupported" : "contradicted",
       reason: "Scripted verdict; no model quality inference.",
-      evidenceQuotes: label === "entailment" ? [evidenceWitness(subject.evidence)] : [],
+      evidenceQuotes: label === "entailment" ? evidenceWitnesses(subject.evidence) : [],
     };
     const segmentAssessment = {
       verdict: assessment.verdict,
       reason: assessment.reason,
-      evidenceSegments: label === "entailment" ? (subject.witnessIds?.slice(0, 1) ?? []) : [],
+      evidenceSegments:
+        label === "entailment"
+          ? subject.assessment === "contextual_segments"
+            ? (subject.witnessIds ?? [])
+            : (subject.witnessIds?.slice(0, 1) ?? [])
+          : [],
     };
     const answer =
       subject.assessment === "answer_segments" || subject.assessment === "contextual_segments"

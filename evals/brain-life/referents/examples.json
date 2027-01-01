@@ -1,0 +1,452 @@
+[
+  {
+    "id": "example01",
+    "lang": "en",
+    "question": "Which drop-off should I use for the salt marsh robot?",
+    "pages": [
+      {
+        "title": "Marsh survey",
+        "facts": [
+          "The robot for the salt marsh is listed under WAQ694.",
+          "The team also manages a local bulletin board."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "WAQ694 drop-off is at the cream kiosk.",
+      "WAQ649 is back at the lab.",
+      "The marsh walking tour follows the boardwalk."
+    ],
+    "pair": [0, 0, 0],
+    "answer": "cream kiosk"
+  },
+  {
+    "id": "example02",
+    "lang": "de",
+    "question": "Wo beginnt heute der Kurs für das Schattentheater?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Bühnenwerkstatt",
+        "facts": [
+          "Der Kurs für das Schattentheater steht als TK804 im Programm.",
+          "The team also manages a local bulletin board."
+        ]
+      }
+    ],
+    "updates": [
+      "TK408 wird am Bach stattfinden.",
+      "TK804 beginnt im Bastelzelt.",
+      "Treffpunkt für den Kurs Siebdruck bleibt im Hof."
+    ],
+    "pair": [1, 0, 1],
+    "answer": "Bastelzelt"
+  },
+  {
+    "id": "example03",
+    "lang": "fr",
+    "question": "À quelle porte est la livraison de mes tabourets bleus ?",
+    "pages": [
+      {
+        "title": "Mes ateliers",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "Pour la livraison des tabourets bleus, le bordereau porte le code PL892."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "Les coussins bleus passent par la porte zinc.",
+      "Retour des tréteaux à la porte jaune avant midi.",
+      "Les articles PL892 attendent côté porte corail."
+    ],
+    "pair": [0, 1, 2],
+    "answer": "porte corail"
+  },
+  {
+    "id": "example04",
+    "lang": "es",
+    "question": "¿Dónde ensaya el coro del barrio?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Música coral",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "El coro del barrio reserva los martes como Alas de Menta."
+        ]
+      }
+    ],
+    "updates": [
+      "Alas de Menta ensaya en la galería plateada.",
+      "El coro de cámara se reúne más tarde.",
+      "La galería pequeña está en obras."
+    ],
+    "pair": [1, 1, 0],
+    "answer": "galería plateada"
+  },
+  {
+    "id": "example05",
+    "lang": "en",
+    "question": "What did the glass mosaic circle settle on for backing?",
+    "pages": [
+      {
+        "title": "Arts evening",
+        "facts": [
+          "The glass mosaic circle uses the name Juniper Prism.",
+          "The team also manages a local bulletin board."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "Glass offcuts can go in the tray.",
+      "Juniper Prism chose cork for backing.",
+      "Juniper Studio chose a linen backing."
+    ],
+    "pair": [0, 0, 1],
+    "answer": "cork"
+  },
+  {
+    "id": "example06",
+    "lang": "en",
+    "question": "Which shuttle takes the orchard volunteers to the early shift?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Garden rota",
+        "facts": [
+          "The orchard volunteers are on the list as Bronze Petals.",
+          "The team also manages a local bulletin board."
+        ]
+      }
+    ],
+    "updates": [
+      "Today's orchard saplings are arriving early.",
+      "The pond survey team takes the early ferry.",
+      "Bronze Petals ride the mint shuttle at daybreak."
+    ],
+    "pair": [1, 0, 2],
+    "answer": "mint shuttle"
+  },
+  {
+    "id": "example07",
+    "lang": "nl",
+    "question": "Waar liggen de materialen voor mijn fotoclub?",
+    "pages": [
+      {
+        "title": "Fotolessen",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "De materialen voor de fotoclub staan op nummer VEL302."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "VEL302 ligt in kast Eik.",
+      "De kast op zolder heeft nieuwe planken.",
+      "VEL320 ligt nog bij de printer."
+    ],
+    "pair": [0, 1, 0],
+    "answer": "kast Eik"
+  },
+  {
+    "id": "example08",
+    "lang": "it",
+    "question": "Da quale binario parte il treno del gruppo lettura?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Gita",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "Il treno del gruppo lettura si chiama Nuvola Carta."
+        ]
+      }
+    ],
+    "updates": [
+      "Nuvola Sera parte alle undici.",
+      "Nuvola Carta parte dal binario sette.",
+      "Il gruppo teatro parte dal binario cinque."
+    ],
+    "pair": [1, 1, 1],
+    "answer": "binario sette"
+  },
+  {
+    "id": "example09",
+    "lang": "en",
+    "question": "What time does the riverside quilt display close?",
+    "pages": [
+      {
+        "title": "Sewing",
+        "facts": [
+          "The riverside quilt display is advertised as Satin Footpath.",
+          "The team also manages a local bulletin board."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "The riverside reading closes at dusk.",
+      "Other quilt work stays in the cases.",
+      "Satin Footpath shuts at quarter to four."
+    ],
+    "pair": [0, 0, 2],
+    "answer": "quarter to four"
+  },
+  {
+    "id": "example10",
+    "lang": "en",
+    "question": "What size did the clay workshop order for the turntable?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Workshop",
+        "facts": [
+          "The clay workshop calls its turntable the Copper Roundabout.",
+          "The team also manages a local bulletin board."
+        ]
+      }
+    ],
+    "updates": [
+      "Copper Roundabout will be the miniature size.",
+      "The clay pit has reopened for visitors.",
+      "The film crew has a new turntable on loan."
+    ],
+    "pair": [1, 0, 0],
+    "answer": "miniature"
+  },
+  {
+    "id": "example11",
+    "lang": "pt",
+    "question": "Qual é a cor da pulseira para a visita ao moinho?",
+    "pages": [
+      {
+        "title": "Saída",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "A visita ao moinho está na lista como LV502."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "Para LV520 a cor é verde.",
+      "Para LV502 a pulseira será violeta.",
+      "O grupo dos jardins terá pulseira rosa."
+    ],
+    "pair": [0, 1, 1],
+    "answer": "violeta"
+  },
+  {
+    "id": "example12",
+    "lang": "en",
+    "question": "Which apron for this week's cooking group?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Cooking classes",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "The cooking group books the kitchen under Rainy Fig."
+        ]
+      }
+    ],
+    "updates": [
+      "The kitchen was repainted today.",
+      "Aprons for the textile class have arrived.",
+      "Rainy Fig requested a striped apron."
+    ],
+    "pair": [1, 1, 2],
+    "answer": "striped apron"
+  },
+  {
+    "id": "example13",
+    "lang": "en",
+    "question": "Which berth has our willow canoe?",
+    "pages": [
+      {
+        "title": "Canoe shed",
+        "facts": [
+          "The willow canoe has the fleet identifier XC921.",
+          "The team also manages a local bulletin board."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "XC921 at the eastern basin has berth 4.",
+      "XC921 in the western basin has berth 9.",
+      "Bring oars for the ash canoe."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "example14",
+    "lang": "en",
+    "question": "When is the morning rehearsal for my clarinet trio?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Ensemble",
+        "facts": [
+          "My clarinet trio performs as Velvet River.",
+          "The team also manages a local bulletin board."
+        ]
+      }
+    ],
+    "updates": [
+      "No rehearsal details for tomorrow.",
+      "Velvet River recorded the afternoon show.",
+      "The bass quartet meets at ten."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "example15",
+    "lang": "en",
+    "question": "Which room is the repair club in?",
+    "pages": [
+      {
+        "title": "Repairs",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "The repair club used to be called Amber Pencil."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "The drawing group took the name Amber Pencil after the repair club gave it up.",
+      "The hall gets new windows today.",
+      "Amber Pencil booked room one."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "example16",
+    "lang": "en",
+    "question": "Where is the winter coat exchange?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Donations",
+        "facts": [
+          "The team also manages a local bulletin board.",
+          "The winter coat exchange is coordinated under CB882."
+        ]
+      }
+    ],
+    "updates": [
+      "CB882 is the report title for the bird count at the cliff.",
+      "The winter book exchange will be upstairs.",
+      "The coat racks are in storage."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "example17",
+    "lang": "en",
+    "question": "When is our willow weaving class?",
+    "pages": [
+      {
+        "title": "Willow work",
+        "facts": [
+          "The willow weaving class is on the roster as Oak Cleft.",
+          "The team also manages a local bulletin board."
+        ]
+      },
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      }
+    ],
+    "updates": [
+      "Oak Cleft will meet at ten.",
+      "Oak Cleft will meet at eight.",
+      "The evening knitting club is taking a break."
+    ],
+    "pair": null,
+    "answer": ""
+  },
+  {
+    "id": "example18",
+    "lang": "en",
+    "question": "Which frame did the mask display use?",
+    "pages": [
+      {
+        "title": "Other activities",
+        "facts": ["Materials for the spring wall hanging come from the inner courtyard."]
+      },
+      {
+        "title": "Mask study",
+        "facts": [
+          "The mask display was not listed under DR558.",
+          "The team also manages a local bulletin board."
+        ]
+      }
+    ],
+    "updates": [
+      "The other display is not ready.",
+      "The portrait gallery removed its frame.",
+      "DR558 used the square frame."
+    ],
+    "pair": null,
+    "answer": ""
+  }
+]

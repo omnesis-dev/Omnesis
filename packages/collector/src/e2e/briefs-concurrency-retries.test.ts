@@ -170,6 +170,10 @@ test.each([
   "valid",
   "wrong target",
   "failed completion",
+  "verified handoff",
+  "unverified handoff",
+  "unrelated handoff",
+  "wrong handoff code",
   "wrong read",
   "no fingerprint",
   "wrong source",
@@ -194,10 +198,25 @@ test.each([
       inputFingerprint: fault === "no fingerprint" ? "" : "revision",
       targets: [fault === "wrong target" ? "other" : "winner"],
     },
-    result: fault === "failed completion" ? { kind: "error" } : { kind: "structured", data: {} },
+    result:
+      fault === "valid"
+        ? { kind: "structured", data: {} }
+        : {
+            kind: "error",
+            code:
+              fault === "failed completion" || fault === "wrong handoff code"
+                ? "invalid"
+                : "maintenance_handoff",
+          },
   });
-  expect([...verifiedConcurrentCreateRetries(steps, new Set(["winner"]))]).toEqual(
-    fault === "valid" ? [0] : [],
+  const route = steps.at(-1)!;
+  const verified = new Set(
+    fault === "unverified handoff"
+      ? []
+      : [fault === "unrelated handoff" ? structuredClone(route) : route],
+  );
+  expect([...verifiedConcurrentCreateRetries(steps, new Set(["winner"]), verified)]).toEqual(
+    fault === "valid" || fault === "verified handoff" ? [0] : [],
   );
 });
 

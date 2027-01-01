@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { brainRuns } from "./it/brain-runs.js";
+import { brainInspection } from "./it/brain-inspection.js";
 import { brainRecords } from "./it/brain-records.js";
 import { shell } from "./it/shell.js";
 import { sources } from "./it/sources.js";
@@ -89,6 +90,7 @@ export const it = {
 
   ...brainRuns,
   ...brainRecords,
+  ...brainInspection,
   ...shell,
   "brain.index.title": "Come funziona Brain",
   "brain.index.evidence": "Brain legge i nuovi dati e può esplorare quelli precedenti.",

@@ -5,9 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BACKGROUND_RATE_LIMIT_PATIENCE, type AgentEvent, type ToolResult } from "@omnesis/core";
 import { searchModelContextResult } from "./test-fixtures/search-model-context.js";
+import { CitationReads } from "./tools/citation-reads.js";
+import { createFetchManyTool } from "./tools/fetch-many.js";
+import { createAnnotateManyTool } from "./tools/annotate-many.js";
 
 import { HttpChatBackend, convertHistoryToOpenAI, convertToolsToOpenAI } from "./http-backend.js";
 import { agentFailureScope } from "./http-error.js";
+import { AgentSession } from "./session.js";
+import { dispatchContext } from "./backend.js";
 import type { LlmRequestTiming, ToolHandle } from "./backend.js";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -427,6 +432,849 @@ describe("convertToolsToOpenAI", () => {
 });
 
 describe("HttpChatBackend", () => {
+  it("does not post after cancellation during refresh", async () => {
+    const wire = vi.fn();
+    globalThis.fetch = wire;
+    const controller = new AbortController();
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const events = await Array.fromAsync(
+      backend.runTurn(
+        baseInput({
+          [dispatchContext]: {
+            refresh: async () => {
+              controller.abort();
+            },
+            read: () => ({ systemPrompt: "private", userMessage: "question" }),
+          },
+        }),
+        controller.signal,
+      ),
+    );
+    expect(wire).not.toHaveBeenCalled();
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+  });
+
+  it("revalidates after a tool and a request retry without disturbing history or tool results", async () => {
+    let phase = "open";
+    let current = "queued";
+    const refresh = vi.fn(async () => {
+      await Promise.resolve();
+      current = phase;
+    });
+    const reads = vi.fn(() => ({
+      systemPrompt: "system " + current,
+      userMessage: "question " + current,
+    }));
+    const tool = fakeToolHandle("sample", () => {
+      phase = "edited";
+      return { kind: "search.results", query: "inventory", durationMs: 1, results: [] };
+    });
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(sseBody(toolUseSSE("one", "sample", { query: "inventory" }))),
+      )
+      .mockImplementationOnce(async () => {
+        phase = "removed";
+        return jsonResponse({ error: { message: "no stream options" } }, 422);
+      })
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["done"]))));
+    globalThis.fetch = wire;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const input = baseInput({
+      systemPrompt: "queued",
+      userMessage: "queued",
+      tools: [tool],
+      history: [{ role: "user", parts: [{ kind: "text", text: "earlier" }] }],
+      [dispatchContext]: { read: reads, refresh },
+    });
+    const events = await Array.fromAsync(backend.runTurn(input));
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    for (const [index, stage] of ["open", "edited", "removed"].entries()) {
+      const body = JSON.parse(wire.mock.calls[index]![1].body);
+      expect(body.messages.slice(0, 3)).toEqual([
+        { role: "system", content: "system " + stage },
+        { role: "user", content: "earlier" },
+        { role: "user", content: "question " + stage },
+      ]);
+      if (index > 0)
+        expect(body.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "one" });
+      expect(JSON.stringify(body)).not.toMatch(/queued|dispatchContext|guardStart/);
+    }
+  });
+
+  it.each([
+    "same",
+    "lost",
+    "moved again",
+    "aborted",
+    "edited task",
+    "edited note",
+    "changed on read",
+  ] as const)(
+    "checks an unsent prompt after a local change (%s) before the first fetch",
+    async (change) => {
+      const controller = new AbortController();
+      const wire = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(mockFetchResponse(sseBody(textOnlySSE(["done"]))));
+      globalThis.fetch = wire;
+      let checked = false;
+      let compared = false;
+      let current = true;
+      const onDispatch = vi.fn(() => {
+        throw new Error("Observer failure");
+      });
+      const revalidate = vi.fn(async () => {
+        // Model an in-flight reader, including an abort before it returns.
+        await Promise.resolve();
+        checked = true;
+        expect(wire).not.toHaveBeenCalled();
+        if (change === "aborted") controller.abort();
+        return change === "lost" ? undefined : () => current && change !== "moved again";
+      });
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: (_guard, mode) => {
+                if (mode === "compare") compared = true;
+                if (checked && change === "changed on read") current = false;
+                return {
+                  systemPrompt:
+                    checked && change === "edited task" ? "changed task" : "private schedule",
+                  userMessage:
+                    checked && change === "edited note" ? "revised question" : "question",
+                };
+              },
+              guardStart: () => Object.assign(() => false, { revalidate, onDispatch }),
+            },
+          }),
+          controller.signal,
+        ),
+      );
+      expect(revalidate).toHaveBeenCalledTimes(1);
+      expect(wire).toHaveBeenCalledTimes(change === "same" ? 1 : 0);
+      expect(onDispatch).toHaveBeenCalledTimes(change === "same" ? 1 : 0);
+      if (change === "same") {
+        expect(compared).toBe(true);
+        expect(wire.mock.calls[0]![1]?.body).toContain("private schedule");
+      }
+      expect(events.at(-1)?.payload).toMatchObject({
+        stopReason: change === "same" ? "end_turn" : change === "aborted" ? "canceled" : "error",
+      });
+      expect(JSON.stringify(events)).not.toContain("private schedule");
+    },
+  );
+
+  it.each([false, true])(
+    "never renews a staged source receipt (same words %s)",
+    async (identical) => {
+      const wire = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(mockFetchResponse(sseBody(textOnlySSE(["done"]))));
+      globalThis.fetch = wire;
+      const confirm = vi.fn();
+      const revalidate = vi.fn(() => Promise.resolve(() => true));
+      const sourcePassages = vi.fn(() => ({
+        section: "original",
+        ...(identical ? { replaces: "original" } : {}),
+        confirm,
+      }));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            caller: { kind: "operator" },
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "private original", userMessage: "question" }),
+              guardStart: () => Object.assign(() => false, { revalidate }),
+              sourcePassages,
+            },
+          }),
+        ),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+      expect(sourcePassages).toHaveBeenCalledOnce();
+      expect(revalidate).not.toHaveBeenCalled();
+      expect(wire).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    "blocks a redirect after permission changes (renewed %s)",
+    async (renewed) => {
+      let allowed = true;
+      const revalidate = vi.fn(() => Promise.resolve(() => allowed));
+      const wire = vi.fn(() => {
+        allowed = false;
+        return Promise.resolve(
+          new Response(null, { status: 307, headers: { location: "/forward" } }),
+        );
+      });
+      globalThis.fetch = wire;
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "private label", userMessage: "inventory" }),
+              guardStart: () => Object.assign(() => !renewed && allowed, { revalidate }),
+            },
+          }),
+        ),
+      );
+      expect(wire).toHaveBeenCalledTimes(1);
+      expect(revalidate).toHaveBeenCalledTimes(renewed ? 1 : 0);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+      expect(JSON.stringify(events)).not.toContain("private label");
+    },
+  );
+  function citationTools(
+    documentId: string,
+    content: string,
+    sourceRevision: string | null = "r1",
+  ) {
+    const citationReads = new CitationReads();
+    const port = {
+      async fetch() {
+        return {
+          ref: { documentId, sourceId: "studio", sourceType: "fixture" },
+          document: { id: documentId, content },
+          readSnapshot: {
+            documentId,
+            version: "v1",
+            ...(sourceRevision ? { sourceRevision } : {}),
+          },
+        };
+      },
+    };
+    const tools: ToolHandle[] = [
+      createFetchManyTool({ port, citationReads }),
+      {
+        ...createAnnotateManyTool({ port, citationReads }),
+        canFinishWithCitations: (turn, originals) =>
+          originals.every(
+            (o) => citationReads.deliveredSourceRevision(turn, o.documentId) === "r1",
+          ),
+      },
+    ];
+    return { citationReads, tools };
+  }
+
+  it.each(["intact", "replaced", "failed"])(
+    "defers a structured read until the sibling group returns (%s)",
+    async (outcome) => {
+      const committed = vi.fn();
+      const observed: number[] = [];
+      const read: ToolHandle = {
+        name: "knowledge_list",
+        description: "Directory",
+        schema: z.object({}),
+        async invoke(_, ctx) {
+          const data = { pages: [] };
+          if (ctx.structuredReadDelivery) ctx.structuredReadDelivery.stage(data, committed);
+          else committed();
+          if (outcome === "failed") throw Error("No directory");
+          return {
+            kind: "structured",
+            resultType: "knowledge_list",
+            data: outcome === "intact" ? data : { ...data },
+          };
+        },
+      };
+      const propose: ToolHandle = {
+        name: "knowledge_propose_page",
+        description: "Propose",
+        schema: z.object({}),
+        async invoke() {
+          observed.push(committed.mock.calls.length);
+          return { kind: "structured", resultType: "knowledge_propose_page", data: {} };
+        },
+      };
+      const step = (turn: number, tools: ToolHandle[]) =>
+        mockFetchResponse(
+          sseBody([
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: tools.map(({ name }, index) => ({
+                      index,
+                      id: "t" + turn + "_" + index,
+                      function: { name, arguments: "{}" },
+                    })),
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            },
+            "[DONE]",
+          ]),
+        );
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(step(1, [read, propose]))
+        .mockResolvedValueOnce(step(2, [propose]))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["Done."]))));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "test" });
+      await Array.fromAsync(
+        backend.runTurn(baseInput({ caller: { kind: "operator" }, tools: [read, propose] })),
+      );
+      expect(observed).toEqual([0, outcome === "intact" ? 1 : 0]);
+      expect(committed).toHaveBeenCalledTimes(outcome === "intact" ? 1 : 0);
+    },
+  );
+
+  it("withdraws a ready recall while a sibling tool is still pending", async () => {
+    const settled = Promise.withResolvers<void>();
+    const commit = vi.fn();
+    let visible = true;
+    const recall: ToolHandle = {
+      name: "knowledge_recall",
+      description: "Read",
+      schema: z.object({}),
+      async invoke(_, ctx) {
+        ctx.citationPublication!.check = () =>
+          visible
+            ? undefined
+            : {
+                kind: "error" as const,
+                code: "recall_unavailable",
+                message: "Owner recall unavailable.",
+              };
+        ctx.deliverDocumentRead!("source", commit, 0);
+        settled.resolve();
+        return {
+          kind: "document.batch",
+          items: [
+            {
+              kind: "document",
+              ref: { documentId: "source", sourceId: "notes", sourceType: "notes" },
+              document: { id: "source", content: "Withdrawn passage" },
+            },
+          ],
+        };
+      },
+    };
+    const sibling: ToolHandle = {
+      name: "sibling",
+      description: "Wait",
+      schema: z.object({}),
+      async invoke() {
+        await settled.promise;
+        visible = false;
+        return { kind: "structured", resultType: "done", data: {} };
+      },
+    };
+    const tools = [recall, sibling];
+    const tool_calls = tools.map(({ name }, index) => ({
+      index,
+      id: "step_" + index,
+      function: { name, arguments: "{}" },
+    }));
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody([
+            { choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] },
+            "[DONE]",
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["No record."]))));
+    globalThis.fetch = wire;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "test" });
+    const events = await Array.fromAsync(
+      backend.runTurn(baseInput({ caller: { kind: "operator" }, tools })),
+    );
+    expect(events.find((e) => e.type === "agent.tool.result")?.payload).toMatchObject({
+      result: { kind: "error", code: "recall_unavailable" },
+    });
+    expect(JSON.stringify(events)).not.toContain("Withdrawn passage");
+    expect(wire.mock.calls[1]![1].body).not.toContain("Withdrawn passage");
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("withdraws a recalled citation that expires after the tool settles but before publication", async () => {
+    const documentId = "lantern";
+    const quote = "The lantern is blue.";
+    const { tools, citationReads } = citationTools(documentId, quote);
+    const cite = tools[1]!;
+    let current = true;
+    const wrapped: ToolHandle = {
+      ...cite,
+      async invoke(args, ctx) {
+        const result = await cite.invoke(args, ctx);
+        current = false;
+        return result;
+      },
+    };
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody(
+            toolUseSSE("cite", "annotate_many", {
+              annotations: [{ documentId, quote }],
+              finalAnswer: "Blue.",
+            }),
+          ),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["I'll recheck."]))));
+    globalThis.fetch = wire;
+    const session = new AgentSession({
+      sessionId: "studio",
+      backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+      caller: { kind: "operator" },
+      systemPrompt: "fixed",
+      tools: [wrapped],
+    });
+    const events: AgentEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const turn = session.send("What color is the lantern?", {
+      prepareContext: async (signal, identity) => {
+        const ctx = { ...identity!, abortSignal: signal };
+        citationReads.requireSurveyReads(ctx, [documentId]);
+        citationReads.record(
+          ctx,
+          {
+            ref: { documentId, sourceType: "fixture", sourceId: "studio" },
+            document: { id: documentId, content: quote },
+            readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+          },
+          true,
+          undefined,
+          () => current,
+        );
+        return { systemPromptSection: "overview" };
+      },
+    });
+    expect(await turn.completion).toMatchObject({ stopReason: "end_turn" });
+    expect(current).toBe(false);
+    expect(
+      events.filter(
+        (e) => e.type === "agent.tool.child.start" || e.type === "agent.tool.child.result",
+      ),
+    ).toEqual([]);
+    expect(events.find((e) => e.type === "agent.tool.result")?.payload).toMatchObject({
+      result: { items: [{ kind: "error", code: "citation_read_required" }] },
+    });
+    expect(session.citationsSnapshot()).toEqual([]);
+    expect(events.some((event) => event.type === "agent.citation")).toBe(false);
+    const last = JSON.parse(wire.mock.calls[1]![1].body).messages.at(-1);
+    expect(JSON.parse(last.content)).toMatchObject({
+      items: [{ kind: "error", code: "citation_read_required" }],
+    });
+    expect(last.content).not.toContain(quote);
+    expect(JSON.stringify([events, session.historySnapshot()])).not.toContain(quote);
+    expect(events.find((e) => e.type === "agent.tool.start")?.payload).toMatchObject({
+      args: { citationCount: 1 },
+      argsSummary: "1 citation",
+    });
+  });
+
+  it("delivers a current original before the first citation without adding a synthetic tool or persisting the packet", async () => {
+    const documentId = "lighthouse";
+    const quote = "The beacon is green.";
+    const { citationReads, tools } = citationTools(documentId, quote);
+    const wire = vi.fn().mockResolvedValueOnce(
+      mockFetchResponse(
+        sseBody(
+          toolUseSSE("cite", "annotate_many", {
+            annotations: [{ documentId, quote }],
+            finalAnswer: "Green.",
+          }),
+        ),
+      ),
+    );
+    globalThis.fetch = wire;
+    const session = new AgentSession({
+      sessionId: "harbor",
+      backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+      caller: { kind: "operator" },
+      systemPrompt: "fixed",
+      tools,
+    });
+    const events: AgentEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const turn = session.send("What color is the beacon?", {
+      prepareContext: async (signal, identity) => {
+        const ctx = { ...identity!, abortSignal: signal };
+        expect(citationReads.requireSurveyReads(ctx, [documentId])).toBe(true);
+        return {
+          systemPromptSection: "overview",
+          sourcePassages: () => ({
+            section: "private packet " + quote,
+            confirm: () => {
+              citationReads.record(
+                ctx,
+                {
+                  ref: { documentId, sourceType: "fixture", sourceId: "studio" },
+                  document: { id: documentId, content: quote },
+                  readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+                },
+                true,
+              );
+            },
+          }),
+        };
+      },
+    });
+    expect(await turn.completion).toMatchObject({ stopReason: "end_turn" });
+    expect(wire).toHaveBeenCalledOnce();
+    const body = JSON.parse(wire.mock.calls[0]![1].body);
+    expect(body.messages[0]).toEqual({
+      role: "system",
+      content: "fixed\n\noverview\n\nprivate packet " + quote,
+    });
+    expect(JSON.stringify(body.messages)).not.toMatch(/sourcePassages|confirm|sourceRevision/);
+    expect(events.filter((event) => event.type === "agent.tool.start")).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "agent.text.delta",
+        payload: expect.objectContaining({ delta: "Green." }),
+      }),
+    );
+    expect(JSON.stringify([events, session.historySnapshot()])).not.toContain("private packet");
+  });
+
+  it.each(["dropped", "reason", "sentinel"])(
+    "requires a terminal signal even after an earlier accepted citation (%s)",
+    async (ending) => {
+      const documentId = "compass";
+      const quote = "Turn west.";
+      const { tools } = citationTools(documentId, quote);
+      const last = textOnlySSE(["West."]);
+      if (ending !== "sentinel") last.pop();
+      if (ending !== "reason") last.splice(1, 1);
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(
+              toolUseSSE("read", "fetch_many", {
+                documents: [{ documentId }],
+              }),
+            ),
+          ),
+        )
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(
+              toolUseSSE("cite", "annotate_many", {
+                annotations: [{ documentId, quote }],
+              }),
+            ),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(last)));
+      const session = new AgentSession({
+        sessionId: "directions",
+        backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+        caller: { kind: "operator" },
+        systemPrompt: "fixed",
+        tools,
+      });
+      const result = await session.send("Which way?").completion;
+      expect(session.citationsSnapshot()).toMatchObject([{ entries: [{ quote }] }]);
+      expect(result.stopReason).toBe(ending === "dropped" ? "error" : "end_turn");
+      if (ending === "dropped") expect(result.failure?.code).toBe("http_response_incomplete");
+    },
+  );
+
+  it("does not invoke an assembled tool when the HTTP stream ends without a terminal signal", async () => {
+    const tool = fakeToolHandle("check", () => ({
+      kind: "error",
+      code: "unused",
+      message: "unused",
+    }));
+    const invoke = vi.spyOn(tool, "invoke");
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody(toolUseSSE("call", tool.name, { query: "fixture" }).slice(0, -2)),
+        ),
+      );
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const events = await Array.fromAsync(backend.runTurn(baseInput({ tools: [tool] })));
+    expect(invoke).not.toHaveBeenCalled();
+    expect(events.at(-1)?.payload).toMatchObject({
+      stopReason: "error",
+      failure: { code: "http_response_incomplete" },
+    });
+  });
+
+  it.each(["replaced", "omitted", "aborted"])(
+    "confirms only the actual generation after an HTTP fallback (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const first = vi.fn();
+      const retry = vi.fn();
+      const wire = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ error: { message: "no stream options" } }, 422))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["ok"]))));
+      globalThis.fetch = wire;
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      for await (const event of backend.runTurn(
+        baseInput({
+          caller: { kind: "operator" },
+          [dispatchContext]: {
+            read: () => ({ systemPrompt: "fixed", userMessage: "question" }),
+            sourcePassages: () =>
+              !wire.mock.calls.length
+                ? { section: "previous", confirm: first }
+                : mode === "omitted"
+                  ? undefined
+                  : { section: "current", confirm: retry },
+          },
+        }),
+        controller.signal,
+      )) {
+        if (event.type === "agent.text.delta") {
+          expect(retry).not.toHaveBeenCalled();
+          if (mode === "aborted") controller.abort();
+        }
+      }
+      expect(wire).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(wire.mock.calls[0]![1].body).messages[0].content).toBe("fixed\n\nprevious");
+      expect(JSON.parse(wire.mock.calls[1]![1].body).messages[0].content).toBe(
+        mode === "omitted" ? "fixed" : "fixed\n\ncurrent",
+      );
+      expect(first).not.toHaveBeenCalled();
+      expect(retry).toHaveBeenCalledTimes(mode === "replaced" ? 1 : 0);
+    },
+  );
+
+  it.each(["fetch", "cite"])(
+    "denies parallel survey citations until the model receives the read (%s first)",
+    async (first) => {
+      const documentId = "sundial";
+      const quote = "The dial faces east.";
+      const { citationReads, tools } = citationTools(documentId, quote);
+      const input = baseInput({ caller: { kind: "operator" }, tools });
+      expect(citationReads.requireSurveyReads(input, [documentId])).toBe(true);
+      const read = {
+        name: "fetch_many",
+        arguments: JSON.stringify({ documents: [{ documentId }] }),
+      };
+      const cite = {
+        name: "annotate_many",
+        arguments: JSON.stringify({
+          annotations: [
+            { documentId, quote },
+            { documentId, note: "Orientation" },
+          ],
+        }),
+      };
+      const tool_calls = (first === "fetch" ? [read, cite] : [cite, read]).map((fn, index) => ({
+        index,
+        id: "use_" + index,
+        function: fn,
+      }));
+      const retry = toolUseSSE("retry", "annotate_many", {
+        annotations: [{ documentId, quote }],
+        finalAnswer: "East.",
+      });
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody([
+              { choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] },
+              "[DONE]",
+            ]),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(retry)));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const batches: ToolResult[] = [];
+      const events: AgentEvent[] = [];
+      for await (const event of backend.runTurn(input)) {
+        events.push(event);
+        if (event.type === "agent.tool.result" && event.payload.result.kind === "annotate.batch")
+          batches.push(event.payload.result);
+      }
+      expect(batches).toMatchObject([
+        { items: [{ code: "citation_read_required" }, { code: "citation_read_required" }] },
+        { items: [{ kind: "annotate.recorded", quote }] },
+      ]);
+      expect(events.slice(-2)).toMatchObject([
+        { type: "agent.text.delta", payload: { delta: "East." } },
+        { type: "agent.message.end", payload: { stopReason: "end_turn" } },
+      ]);
+    },
+  );
+
+  it.each([
+    ["stored", "", true],
+    ["displayed", " (22:30 Tue 10 Jun, Europe/London)", true],
+    ["wrong hour", " (21:30 Tue 10 Jun, Europe/London)", false],
+    ["different zone", " (21:30 Tue 10 Jun, UTC)", false],
+  ] as const)(
+    "checks the session's local-time label on a cited reply (%s)",
+    async (_, label, accept) => {
+      const documentId = "kiln";
+      const content = "Kiln stops\n  at 2025-06-10T21:30:00Z.";
+      const read = toolUseSSE("read", "fetch_many", { documents: [{ documentId }] });
+      const cite = toolUseSSE("cite", "annotate_many", {
+        annotations: [{ documentId, quote: `Kiln stops at 2025-06-10T21:30:00Z${label}.` }],
+        finalAnswer: "At 22:30.",
+      });
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(read)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(cite)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["I'll recheck."]))));
+      globalThis.fetch = send;
+      const session = new AgentSession({
+        sessionId: "studio",
+        backend: new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" }),
+        caller: { kind: "operator" },
+        timeZone: " Europe/London ",
+        systemPrompt: "Test",
+        tools: citationTools(documentId, content).tools,
+      });
+      let text = "";
+      session.subscribe((event) => {
+        if (event.type === "agent.text.delta") text += event.payload.delta;
+      });
+      expect(await session.send("When does the kiln stop?").completion).toMatchObject({
+        stopReason: "end_turn",
+      });
+      expect(send.mock.calls[1]![1].body).toContain(
+        "2025-06-10T21:30:00Z (22:30 Tue 10 Jun, Europe/London)",
+      );
+      // Even a forged label disappears on the way into the tool. A successfully
+      // recorded citation alone must not authorize the proposed answer.
+      expect(session.citationsSnapshot()).toMatchObject([{ entries: [{ quote: content }] }]);
+      expect(send).toHaveBeenCalledTimes(accept ? 2 : 3);
+      expect(text).toBe(accept ? "At 22:30." : "I'll recheck.");
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a fetched wiki citable and waits for a normal reply (draft submitted: %s)",
+    async (draft) => {
+      const documentId = "workshop-guide";
+      const quote = "The dye is indigo.";
+      // A maintained page has its own read version and no original-source revision.
+      const { tools } = citationTools(documentId, quote, null);
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(toolUseSSE("read", "fetch_many", { documents: [{ documentId }] })),
+          ),
+        )
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(
+              toolUseSSE("cite", "annotate_many", {
+                annotations: [{ documentId, quote }],
+                ...(draft ? { finalAnswer: "Unsent draft." } : {}),
+              }),
+            ),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["Indigo."]))));
+      globalThis.fetch = send;
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(baseInput({ tools, caller: { kind: "operator" } })),
+      );
+      expect(send).toHaveBeenCalledTimes(3);
+      const schema = JSON.parse(send.mock.calls[0]![1].body).tools[1].function.parameters;
+      expect(schema.properties.finalAnswer.description).toContain("unresolved choice");
+      expect(schema.properties.finalAnswer.description).toContain(
+        "Omit this field for any wiki citation",
+      );
+      const last = JSON.parse(send.mock.calls[2]![1].body).messages.at(-1);
+      const result = JSON.parse(last.content);
+      expect(result.items).toMatchObject([{ kind: "annotate.recorded", documentId, quote }]);
+      if (draft) expect(result.replyStatus).toContain("follow its answerPolicy");
+      else expect(result.replyStatus).toBeUndefined();
+      expect(events.filter((e) => e.type === "agent.text.delta")).toMatchObject([
+        { payload: { delta: "Indigo." } },
+      ]);
+    },
+  );
+
+  it.each(["accepted", "partial", "expired", "off", "truncated", "substituted"] as const)(
+    "delivers a cited reply only after every citation succeeds (%s)",
+    async (variant) => {
+      const draft = "The shop opens at dawn.";
+      const citation = { documentId: "d", quote: "opens at dawn" };
+      const first = toolUseSSE("c", "annotate_many", {
+        annotations: [citation],
+        finalAnswer: draft,
+      });
+      if (variant === "truncated") first[2] = { choices: [{ delta: {}, finish_reason: "length" }] };
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(first)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["Check the hours."]))));
+      globalThis.fetch = send;
+      let live = true;
+      const tool: ToolHandle = {
+        ...fakeToolHandle("annotate_many", (args) => {
+          expect(args).toEqual({ annotations: [citation] });
+          if (variant === "expired") live = false;
+          return {
+            kind: "annotate.batch",
+            items:
+              variant === "partial"
+                ? [{ kind: "error", code: "rejected", message: "unavailable" }]
+                : [
+                    {
+                      kind: "annotate.recorded",
+                      ...citation,
+                      ...(variant === "substituted" ? { quote: "opens tomorrow" } : {}),
+                      ref: { documentId: "d", sourceId: "files:a", sourceType: "files" },
+                    },
+                  ],
+          };
+        }),
+        canFinishWithCitations: (_, ids) => live && ids.every((row) => row.documentId === "d"),
+      };
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const events: AgentEvent[] = [];
+      for await (const e of backend.runTurn(
+        baseInput({
+          tools: [tool],
+          caller:
+            variant === "off" ? { kind: "integration", slug: "outside" } : { kind: "operator" },
+        }),
+      ))
+        events.push(e);
+      expect(send).toHaveBeenCalledTimes(variant === "accepted" ? 1 : 2);
+      if (variant === "expired")
+        expect(send.mock.calls[1]![1].body).toContain("Reopen current sources");
+      const schema = JSON.parse(send.mock.calls[0]![1].body).tools[0].function.parameters;
+      expect("finalAnswer" in schema.properties).toBe(variant !== "off");
+      const result = events.findIndex((e) => e.type === "agent.tool.result");
+      expect(result).toBeGreaterThan(0);
+      expect(events.findIndex((e) => e.type === "agent.text.delta")).toBeGreaterThan(result);
+      expect(events.filter((e) => e.type === "agent.text.delta")).toMatchObject([
+        { payload: { delta: variant === "accepted" ? draft : "Check the hours." } },
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        type: "agent.message.end",
+        payload: { stopReason: "end_turn" },
+      });
+      expect(JSON.stringify(events.filter((e) => e.type !== "agent.text.delta"))).not.toContain(
+        draft,
+      );
+    },
+  );
   it("translates a text-only SSE stream into agent.text.delta + agent.message.end", async () => {
     globalThis.fetch = vi
       .fn()
@@ -1270,6 +2118,156 @@ describe("HttpChatBackend", () => {
     expect(toolMsg).toBeDefined();
     expect(toolMsg.tool_call_id).toBe("call_1");
     expect(JSON.parse(toolMsg.content as string)).toEqual(toolResult);
+  });
+
+  it.each(["single", "decline", "commentary", "sibling", "unknown", "error", "truncated", "abort"])(
+    "ends a host-authorized turn only on a sole fully delivered tool response (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const name = "work";
+      const tool = fakeToolHandle(name, () =>
+        mode === "error"
+          ? { kind: "error", code: "not_ready", message: "Later" }
+          : { kind: "structured", resultType: name, data: { done: true } },
+      );
+      const completion = vi.fn(() => mode !== "decline");
+      const calls = (mode === "sibling" ? [0, 1] : [0]).map((index) => ({
+        index,
+        id: "action" + index,
+        function: {
+          name: mode === "unknown" ? "unknown" : name,
+          arguments: JSON.stringify({ query: "status" }),
+        },
+      }));
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody([
+              {
+                choices: [
+                  {
+                    delta: {
+                      tool_calls: calls,
+                      ...(mode === "commentary" ? { content: "checking" } : {}),
+                    },
+                    finish_reason: mode === "truncated" ? "length" : "tool_calls",
+                  },
+                ],
+                usage: { prompt_tokens: 30, completion_tokens: 15 },
+              },
+              "[DONE]",
+            ]),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["ok"]))));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const events: AgentEvent[] = [];
+      for await (const event of backend.runTurn(
+        baseInput({ tools: [tool], httpToolCompletesTurn: completion }),
+        controller.signal,
+      )) {
+        events.push(event);
+        if (mode === "abort" && event.type === "agent.tool.result") controller.abort();
+      }
+      expect(completion).toHaveBeenCalledTimes(["single", "decline"].includes(mode) ? 1 : 0);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(["single", "abort"].includes(mode) ? 1 : 2);
+      if (mode === "single") {
+        expect(completion).toHaveBeenCalledWith(
+          name,
+          expect.objectContaining({ resultType: name, data: { done: true } }),
+        );
+        expect(events.at(-2)?.type).toBe("agent.tool.result");
+        expect(events.filter((e) => e.type === "agent.text.delta")).toHaveLength(0);
+        expect(events.at(-1)).toMatchObject({
+          type: "agent.message.end",
+          payload: {
+            stopReason: "end_turn",
+            usage: { inputTokens: 30, outputTokens: 15 },
+            context: expect.any(Object),
+          },
+        });
+      }
+    },
+  );
+
+  it("keeps one advertised set through a retry and every sibling, then restores only granted tools", async () => {
+    const called: string[] = [];
+    const tools = ["read", "write"].map((name) =>
+      fakeToolHandle(name, () => {
+        called.push(name);
+        return { kind: "structured", resultType: name, data: {} };
+      }),
+    );
+    const select = vi.fn((previous: readonly { name: string; result: ToolResult }[]) =>
+      previous.length ? undefined : new Set(["read", "not_granted"]),
+    );
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody([{ choices: [{ delta: {}, finish_reason: "length" }] }, "[DONE]"]),
+        ),
+      )
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody([
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: ["read", "write"].map((name, index) => ({
+                      index,
+                      id: "sibling_" + index,
+                      function: {
+                        name,
+                        arguments: index ? JSON.stringify({ text: "private-sentinel" }) : "{}",
+                      },
+                    })),
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            },
+            "[DONE]",
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(toolUseSSE("retry", "write", {}))))
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["ok"]))));
+    globalThis.fetch = fetchSpy;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+    const events: AgentEvent[] = [];
+    for await (const event of backend.runTurn(baseInput({ tools, httpToolSelection: select })))
+      events.push(event);
+    const offers = fetchSpy.mock.calls.map((call) => {
+      const body = JSON.parse((call[1] as RequestInit).body as string);
+      return body.tools.map((t: { function: { name: string } }) => t.function.name);
+    });
+    expect(offers).toEqual([["read"], ["read"], ["read", "write"], ["read", "write"]]);
+    expect(select.mock.calls).toEqual([
+      [[]],
+      [
+        [
+          { name: "read", result: expect.objectContaining({ kind: "structured" }) },
+          { name: "write", result: expect.objectContaining({ code: "unknown_tool" }) },
+        ],
+      ],
+    ]);
+    expect(called).toEqual(["read", "write"]);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "agent.tool.start",
+        payload: expect.objectContaining({
+          toolCallId: "sibling_1",
+          argsSummary: "Unavailable tool",
+        }),
+      }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: "agent.message.end",
+      payload: { stopReason: "end_turn" },
+    });
   });
 
   it("emits an error tool-result when the model calls an unknown tool", async () => {
@@ -2409,31 +3407,100 @@ describe("HttpChatBackend — a server that truncates the prompt", () => {
     ];
   }
 
-  it("fails the turn when the reported prompt tokens cannot cover the request", async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValueOnce(mockFetchResponse(sseBody(answerWithUsage(2_050))));
-    const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
-    const events: AgentEvent[] = [];
-    for await (const e of backend.runTurn(baseInput({ systemPrompt: longSystemPrompt() })))
-      events.push(e);
+  it.each(["prompt_truncated", "iteration_cap", "dropped", "done_only"])(
+    "confirms focused proof only after a complete continuation (%s)",
+    async (variant) => {
+      const citationReads = new CitationReads();
+      const documentId = "pattern-page";
+      const page = {
+        ref: { documentId, sourceId: "studio", sourceType: "fixture" },
+        document: { id: documentId, content: longSystemPrompt() },
+        readSnapshot: {
+          documentId,
+          version: "v1",
+          focusedAuthorities: new Map([["claim", "proof"]]),
+        },
+      };
+      const tool = createFetchManyTool({
+        citationReads,
+        port: {
+          supportsKnowledgeAliases: true,
+          async fetch() {
+            return page;
+          },
+        },
+      });
+      const input = baseInput({ tools: [tool], caller: { kind: "operator" } });
+      const read = toolUseSSE("one", "fetch_many", {
+        documents: [{ documentId: "wiki:patterns" }],
+      });
+      const continuation = answerWithUsage(2_050);
+      if (variant !== "prompt_truncated") continuation.splice(1, 1);
+      if (variant === "dropped") continuation.pop();
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(read)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(continuation)));
+      const backend = new HttpChatBackend({
+        baseUrl: "http://localhost:8000",
+        model: "test",
+        maxToolIterations: variant === "iteration_cap" ? 1 : 2,
+      });
+      const events: AgentEvent[] = [];
+      for await (const event of backend.runTurn(input)) {
+        events.push(event);
+        if (event.type === "agent.tool.result")
+          expect(citationReads.focusedReferences(input)?.(documentId)).toEqual([]);
+      }
+      if (variant === "prompt_truncated")
+        expect(events.at(-1)).toMatchObject({ payload: { failure: { code: "prompt_truncated" } } });
+      expect(citationReads.focusedReferences(input)?.(documentId)).toEqual(
+        variant === "done_only" ? ["claim"] : [],
+      );
+      expect(citationReads.resolveDetailed(input, page).ok).toBe(variant === "done_only");
+      page.readSnapshot.focusedAuthorities.set("claim", "changed");
+      expect(citationReads.resolveDetailed(input, page).ok).toBe(false);
+    },
+  );
 
-    const error = events.find((e) => e.type === "agent.error");
-    if (error?.type !== "agent.error") throw new Error("expected agent.error");
-    expect(error.payload.code).toBe("prompt_truncated");
-    expect(error.payload.message).toContain("2050");
-    expect(error.payload.message).toContain("context length");
-    const end = events.at(-1);
-    if (end?.type !== "agent.message.end") throw new Error("expected end");
-    expect(end.payload.stopReason).toBe("error");
-    expect(end.payload.failure?.code).toBe("prompt_truncated");
-    // The server's configuration cut it, not the request: once the operator
-    // raises the context length the same request succeeds, so a background
-    // queue waits for that instead of retiring the work.
-    expect(end.payload.failure?.retryable).toBe(true);
-    expect(agentFailureScope(end.payload.failure!)).toBe("provider");
-    expect(end.payload.usage.inputTokens).toBe(2_050);
-  });
+  it.each([false, true])(
+    "fails the turn when the reported prompt tokens cannot cover the request (source passages=%s)",
+    async (passages) => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(answerWithUsage(2_050))));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const events: AgentEvent[] = [];
+      const confirm = vi.fn();
+      const input = passages
+        ? baseInput({
+            caller: { kind: "operator" },
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "base", userMessage: "question" }),
+              sourcePassages: () => ({ section: longSystemPrompt(), confirm }),
+            },
+          })
+        : baseInput({ systemPrompt: longSystemPrompt() });
+      for await (const e of backend.runTurn(input)) events.push(e);
+      expect(confirm).not.toHaveBeenCalled();
+
+      const error = events.find((e) => e.type === "agent.error");
+      if (error?.type !== "agent.error") throw new Error("expected agent.error");
+      expect(error.payload.code).toBe("prompt_truncated");
+      expect(error.payload.message).toContain("2050");
+      expect(error.payload.message).toContain("context length");
+      const end = events.at(-1);
+      if (end?.type !== "agent.message.end") throw new Error("expected end");
+      expect(end.payload.stopReason).toBe("error");
+      expect(end.payload.failure?.code).toBe("prompt_truncated");
+      // The server's configuration cut it, not the request: once the operator
+      // raises the context length the same request succeeds, so a background
+      // queue waits for that instead of retiring the work.
+      expect(end.payload.failure?.retryable).toBe(true);
+      expect(agentFailureScope(end.payload.failure!)).toBe("provider");
+      expect(end.payload.usage.inputTokens).toBe(2_050);
+    },
+  );
 
   it("does not act on tool calls the truncated prompt produced", async () => {
     let invoked = false;

@@ -16,6 +16,7 @@ import {
 } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { KnowledgeService } from "./service.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { directKnowledgeGate } from "./writer.js";
 import type { Logger, ToolResult } from "@omnesis/core";
@@ -630,4 +631,217 @@ describe("knowledge_edit authority", () => {
     expect(edit).toContain("Use knowledge_save only to create a page or to restructure most of it");
     expect(edit).toContain("node.claimRemovals");
   });
+});
+
+it("pages the compact directory without granting edit authority and retains explicit full rows", async () => {
+  seed("orchard");
+  const entries = tools();
+  const listed = await call(entries, "knowledge_list", { kind: "wiki", limit: 1 });
+  expect(listed).toMatchObject({
+    kind: "structured",
+    data: [{ id: "garden", title: "Community garden", revision: 1, validity: "current" }],
+  });
+  expect(JSON.stringify(listed)).not.toContain("raised beds");
+  expect(
+    await call(entries, "knowledge_list", { kind: "wiki", afterId: "garden", mode: "full" }),
+  ).toMatchObject({ data: [{ id: "orchard", plainText: expect.stringContaining("raised beds") }] });
+  expect(
+    await call(entries, "knowledge_edit", { node: { id: "garden", edits: [] } }),
+  ).toMatchObject({ kind: "error", code: "revision_conflict" });
+});
+
+it("binds a replacement to the editing read, scopes a question to its subject and enforces inherited dates", async () => {
+  const entries = tools();
+  await editingRead(entries);
+  await readEvidence(entries, "source:doc-b");
+  const edits = [
+    {
+      op: "replace_claim",
+      claimId: "costs",
+      markdown:
+        '<claim id="costs" refs="source:doc-b">## Costs\n\nWill the garden retain its annual fee?</claim>',
+    },
+  ];
+  const question = {
+    id: "costs",
+    modality: "question",
+    epistemicStatus: "unsupported",
+    relations: { "source:doc-b": "context" },
+    validFrom: 1000,
+    validUntil: 2000,
+  };
+  const edit = (fields: Record<string, unknown>) =>
+    call(entries, "knowledge_edit", {
+      node: { id: "garden", edits, claims: [question], ...fields },
+    });
+  expect(await edit({ expectedRevision: 2 })).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+  for (const validUntil of [900, 900.5, 1000, 8640000000000001])
+    expect(await edit({ claims: [{ ...question, validUntil }] })).toMatchObject({ kind: "error" });
+  expect(await edit({})).toMatchObject({
+    kind: "structured",
+    data: { node: { revision: 2 }, edit: { changedSections: ["## Costs"] } },
+  });
+  expect(getKnowledgeClaims(db, "garden").find((c) => c.id === "costs")).toMatchObject({
+    modality: "question",
+    epistemicStatus: "unsupported",
+    validFrom: 1000,
+    validUntil: 2000,
+    verification: "unverified",
+  });
+  expect(await edit({})).toMatchObject({ kind: "error", code: "revision_conflict" });
+  await editingRead(entries);
+  expect(await edit({ edits: [], claims: [{ id: "costs", validFrom: 3000 }] })).toMatchObject({
+    kind: "error",
+    message: expect.stringContaining("validUntil"),
+  });
+  expect(
+    await edit({ edits: [], claims: [{ id: "costs", validFrom: 3000, validUntil: null }] }),
+  ).toMatchObject({ kind: "structured" });
+});
+
+it("reuses exact checks across retries without replaying raw verdicts or crossing a tool run", async () => {
+  const checked: string[] = [];
+  const verifier = {
+    dispose() {},
+    async verify({ claim }: { claim: string }) {
+      checked.push(claim);
+      return {
+        label: claim.includes("25 credits") ? ("neutral" as const) : ("entailment" as const),
+      };
+    },
+  };
+  service.deps.getEntailmentVerifier = async () => verifier;
+  const entries = tools();
+  await editingRead(entries);
+  const edit = (run: ToolHandle[], edits: unknown[] = []) =>
+    call(run, "knowledge_edit", { node: { id: "garden", edits } });
+  expect(await edit(entries)).toMatchObject({
+    kind: "error",
+    message: expect.stringContaining("not entailed"),
+  });
+  const first = checked.length;
+  expect(first).toBeGreaterThan(1);
+  expect(await edit(entries)).toMatchObject({
+    kind: "error",
+    message: expect.stringContaining("identical check"),
+  });
+  expect(checked).toHaveLength(first);
+  const second = tools("second");
+  await editingRead(second);
+  expect(await edit(second)).toMatchObject({ kind: "error" });
+  expect(checked).toHaveLength(first * 2);
+  await readEvidence(entries, "source:doc-b");
+  expect(
+    await edit(entries, [{ op: "replace_text", old: "25 credits", new: "twenty-five credits" }]),
+  ).toMatchObject({ kind: "structured" });
+  expect(checked.filter((c) => c.includes("twenty-five credits"))).toHaveLength(1);
+  expect(checked.filter((c) => c.includes("25 credits"))).toHaveLength(2);
+});
+
+it("binds editing and citation receipts to a contiguous, delivered page, even across escaped UTF-16", async () => {
+  const dependencyReceipts = new KnowledgeDependencyReceipts();
+  const page = PAGE.replace("Three raised beds", '"🌳"\\'.repeat(1200) + "Three raised beds");
+  seed("orchard", page);
+  const all = buildKnowledgeTools(service, { runId: "run", dependencyReceipts });
+  const fetch = all.find((tool) => tool.name === "knowledge_fetch")!;
+  const limit = 1650;
+  const pending: Array<{ data: object; commit: () => void }> = [];
+  const get = (cursor?: string, editing = true, id = "orchard") =>
+    fetch.invoke(
+      { id, editing, cursor },
+      {
+        ...invocation,
+        structuredReadDelivery: {
+          maxCharacters: limit,
+          stage: (data, commit) => pending.push({ data, commit }),
+        },
+      },
+    );
+  const part = async (cursor?: string) => {
+    const result = await get(cursor);
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(limit);
+    if (result.kind !== "structured") throw Error("Expected a page");
+    const item = pending.shift()!;
+    expect(item.data).toBe(result.data);
+    const data = result.data as { jsonPart: string; nextCursor: string | null; offset: number };
+    expect(data.jsonPart.isWellFormed()).toBe(true);
+    expect(dependencyReceipts.editingRead("orchard")).toBeUndefined();
+    expect(dependencyReceipts.hasRead("wiki:orchard")).toBe(false);
+    return { ...data, commit: item.commit };
+  };
+  const first = await part();
+  const next = first.nextCursor!;
+  expect(next).toBeTruthy();
+  expect(await get(next)).toMatchObject({ kind: "error", code: "revision_conflict" });
+  first.commit();
+  expect(await get(next, false)).toMatchObject({ kind: "error" });
+  expect(await get(next, true, "garden")).toMatchObject({ kind: "error" });
+  let value = first.jsonPart;
+  let cursor: string | null = next;
+  let count = 0;
+  while (cursor && ++count <= 100) {
+    const page = await part(cursor);
+    expect(page.offset).toBe(value.length);
+    value += page.jsonPart;
+    page.commit();
+    cursor = page.nextCursor;
+  }
+  expect(cursor).toBeNull();
+  expect(JSON.parse(value).markdown).toBe(page);
+  expect(JSON.parse(value)).not.toHaveProperty("plainText");
+  expect(dependencyReceipts.editingRead("orchard")?.markdown).toBe(page);
+  expect(dependencyReceipts.hasRead("wiki:orchard#claim:beds")).toBe(true);
+  expect(await get(next)).toMatchObject({ kind: "error" });
+  await readEvidence(all, "source:doc-a");
+  expect(
+    await call(all, "knowledge_edit", {
+      node: {
+        id: "orchard",
+        edits: [{ op: "replace_text", old: "Three raised beds", new: "The three beds" }],
+      },
+    }),
+  ).toMatchObject({ kind: "structured", data: { node: { revision: 2 } } });
+});
+
+it("does not join different revisions or credit an undelivered full response", async () => {
+  const dependencyReceipts = new KnowledgeDependencyReceipts();
+  const entries = buildKnowledgeTools(service, { runId: "run", dependencyReceipts });
+  const fetch = entries.find((tool) => tool.name === "knowledge_fetch")!;
+  const pending: Array<() => void> = [];
+  const read = (maxCharacters: number, cursor?: string) =>
+    fetch.invoke(
+      { id: "garden", editing: true, cursor },
+      {
+        ...invocation,
+        structuredReadDelivery: {
+          maxCharacters,
+          stage: (_, commit) => pending.push(commit),
+        },
+      },
+    );
+  expect(await read(45_000)).toMatchObject({ kind: "structured", data: { markdown: PAGE } });
+  pending.pop();
+  const first = await read(1300);
+  if (first.kind !== "structured") throw Error("Expected a page");
+  const { nextCursor } = first.data as { nextCursor: string };
+  expect(nextCursor).toBeTruthy();
+  pending.shift()!();
+  saveKnowledgeNode(
+    db,
+    {
+      id: "garden",
+      kind: "wiki",
+      title: "Garden",
+      expectedRevision: 1,
+      markdown: PAGE,
+      inputVersions: VERSIONS,
+    },
+    8,
+  );
+  expect(await read(1300, nextCursor)).toMatchObject({ kind: "error", code: "revision_conflict" });
+  expect(dependencyReceipts.editingRead("garden")).toBeUndefined();
+  expect(dependencyReceipts.hasRead("wiki:garden")).toBe(false);
 });

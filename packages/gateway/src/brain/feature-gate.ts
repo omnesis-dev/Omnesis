@@ -30,7 +30,7 @@ import { parseCognitionSynthesisRunPayload } from "./run-payloads.js";
 import { seedOpenLoopSourceMeta } from "./open-loop-source/source-meta.js";
 import { WorthGate, WORTH_GATE_SPEND_MECHANISM } from "./worth-gate/gate.js";
 import { RecordCheck } from "./record-check/check.js";
-import { RECORD_CHECK_SPEND_MECHANISM } from "./record-check/rubric.js";
+import { recordCheckPolicyKey, RECORD_CHECK_SPEND_MECHANISM } from "./record-check/rubric.js";
 import { recordDecisionSpend } from "./decision-call.js";
 import {
   TaskChecks,
@@ -64,6 +64,7 @@ import type {
   CognitionContextBudget,
   CognitionPromptBuilder,
   CognitionRunExecutionContext,
+  CognitionRunDriverDeps,
 } from "./run-driver.js";
 import type { ClaimedCognitionRun, Clock } from "./storage/types.js";
 
@@ -185,10 +186,9 @@ export interface BriefsRunQueueBootDeps {
    */
   activity?: CognitionRunActivity;
   /**
-   * Gateway event bus. When present, the real-time waker subscribes to
-   * `document.upserted`/`document.deleted` and registers prior-content
-   * interest (the document-diff engine). Omit to run the queue without
-   * the waker (storage-only tests).
+   * Gateway event bus for temporal evidence invalidation. Without the
+   * knowledge engine, the document waker also subscribes and requests
+   * pre-update bodies for diffs.
    */
   eventBus?: Pick<EventBus, "on">;
   clock?: Clock;
@@ -388,11 +388,14 @@ export async function bootBriefs(deps: {
         run: ClaimedCognitionRun,
         context?: CognitionRunExecutionContext,
       ) => ToolHandle[];
-      preflight?: (run: ClaimedCognitionRun) => Promise<"complete" | "continue" | "defer">;
+      preflight?: CognitionRunDriverDeps["preflight"];
       promptBuilder?: CognitionPromptBuilder;
       systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
       buildOwnTools?: (runId: string) => ToolHandle[];
-      validateRun?: (run: ClaimedCognitionRun) => string | null | Promise<string | null>;
+      validateRun?: (
+        run: ClaimedCognitionRun,
+        context?: CognitionRunExecutionContext,
+      ) => string | null | Promise<string | null>;
     } = {};
     let knowledge:
       | {
@@ -430,6 +433,14 @@ export async function bootBriefs(deps: {
         db: rq.db,
         writeGate: deps.writeGate,
         getSettings: rq.getSettings,
+        currentRecordCheckPolicy: () => {
+          const settings = rq.getSettings();
+          return recordCheckPolicyKey(
+            settings.annotations.recordCheck,
+            rq.getDecision?.()?.modelId ?? null,
+            settings.thresholds,
+          );
+        },
         getEntailmentVerifier: rq.cognition.getEntailmentVerifier,
         clock: rq.clock ?? Date.now,
         log: log.child("knowledge"),
@@ -612,20 +623,23 @@ export async function bootBriefs(deps: {
     const promptBuilder = rq.promptBuilder ?? runtimeSeams.promptBuilder;
     const systemPrompt = rq.systemPrompt ?? runtimeSeams.systemPrompt;
     const buildOwnTools = runtimeSeams.buildOwnTools;
-    const validateRun = knowledge
-      ? (run: ClaimedCognitionRun): string | null | Promise<string | null> => {
-          if (run.kind !== "synthesis") return runtimeSeams.validateRun?.(run) ?? null;
+    const validateRun: CognitionRunDriverDeps["validateRun"] = knowledge
+      ? (run, context) => {
+          if (run.kind !== "synthesis") return runtimeSeams.validateRun?.(run, context) ?? null;
           const payload = run.payload as { focus?: unknown; batchId?: unknown };
           if (payload.focus !== "knowledge-maintenance" || typeof payload.batchId !== "string")
-            return runtimeSeams.validateRun?.(run) ?? null;
+            return runtimeSeams.validateRun?.(run, context) ?? null;
           const batch = rq.db
             .prepare<[string, string], { status: string }>(
               "SELECT status FROM knowledge_batches WHERE id=? AND run_id=?",
             )
             .get(payload.batchId, run.id);
-          return batch?.status === "completed" || batch?.status === "abandoned"
-            ? null
-            : "Knowledge batch still has unresolved input versions; continue the durable frontier on retry";
+          if (batch?.status === "completed" || batch?.status === "abandoned") return null;
+          const message =
+            "Knowledge batch still has unresolved input versions; continue the durable frontier on retry";
+          return batch?.status === "pending" || batch?.status === "running"
+            ? { kind: "unfinished-maintenance", message }
+            : message;
         }
       : runtimeSeams.validateRun;
 
@@ -645,8 +659,9 @@ export async function bootBriefs(deps: {
       log,
       ...(maintenanceEngine || runtimeSeams.preflight
         ? {
-            preflight: async (run: ClaimedCognitionRun) => {
-              const runtimeVerdict = await runtimeSeams.preflight?.(run);
+            preflight: async (run: ClaimedCognitionRun, signal?: AbortSignal) => {
+              const runtimeVerdict = await runtimeSeams.preflight?.(run, signal);
+              signal?.throwIfAborted();
               if (runtimeVerdict && runtimeVerdict !== "continue") return runtimeVerdict;
               const payload =
                 run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
@@ -813,6 +828,7 @@ export async function bootBriefs(deps: {
           getSynthesisEnabled: () => rq.getSettings().synthesis.enabled,
           getSynthesisCadenceHours: () => rq.getSettings().synthesis.cadenceHours,
           getSynthesisMaxPerDay: () => rq.getSettings().synthesis.maxPerDay,
+          getSynthesisBudget: () => rq.getSettings().budget,
           getCollisionEnabled: () => rq.getSettings().collision.enabled,
           getCollisionCadenceHours: () => rq.getSettings().collision.cadenceHours,
           getCollisionMaxPerSweep: () => rq.getSettings().collision.maxPerSweep,
@@ -890,22 +906,32 @@ export async function bootBriefs(deps: {
     }
 
     if (rq.eventBus) {
-      // Real-time waker: hot-path-safe subscriber (in-memory buffer
-      // only) + a background drain that enqueues debounced `data` runs.
-      // Lazy-loaded like the drainer — inert builds never touch it.
+      // Temporal evidence is checked against the committed document,
+      // independently of how its changes reach the run queue.
+      const { subscribeTemporalAnnotationInvalidator } =
+        await import("./temporal-annotation-invalidator.js");
+      subscribeTemporalAnnotationInvalidator({
+        db: rq.db,
+        eventBus: rq.eventBus,
+        invalidate: (docId, now) => deps.writeGate.invalidateTemporalAnnotationsForDoc(docId, now),
+        isEnabled: () => briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
+        clock: rq.clock ?? (() => Date.now()),
+        log: log.child("temporal-annotations"),
+      });
+    }
+
+    // Knowledge maintenance consumes the durable source change journal.
+    // Only the per-document queue needs event-time diffs and a wake buffer.
+    if (rq.eventBus && !knowledge) {
       const [
         { createBriefsWakerBuffer, subscribeBriefsWaker },
         { briefsWakerDrainTask },
         { registerPriorContentInterest },
-        { subscribeTemporalAnnotationInvalidator },
       ] = await Promise.all([
         import("./waker/event-handler.js"),
         import("./waker/drain-task.js"),
         import("../data/document-prior-content.js"),
-        import("./temporal-annotation-invalidator.js"),
       ]);
-      // Declare interest in pre-update bodies so `document.upserted`
-      // carries `beforeContent` — what the diff engine feeds on.
       registerPriorContentInterest();
       const wakerLog = log.child("waker");
       const buffer = createBriefsWakerBuffer({ log: wakerLog });
@@ -925,18 +951,6 @@ export async function bootBriefs(deps: {
         },
         clock: rq.clock ?? (() => Date.now()),
       });
-      // Temporal-annotation invalidation: a document content change drops
-      // every live annotation grounded in it — a stale model-authored
-      // interpretation is worse than a gap. Always on while cognition is
-      // active.
-      subscribeTemporalAnnotationInvalidator({
-        db: rq.db,
-        eventBus: rq.eventBus,
-        invalidate: (docId, now) => deps.writeGate.invalidateTemporalAnnotationsForDoc(docId, now),
-        isEnabled: () => briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
-        clock: rq.clock ?? (() => Date.now()),
-        log: log.child("temporal-annotations"),
-      });
       const wakerBundle = briefsWakerDrainTask(
         {
           db: rq.db,
@@ -944,7 +958,6 @@ export async function bootBriefs(deps: {
           buffer,
           log: wakerLog,
           isEnabled: () =>
-            !knowledge &&
             (deps.canGrow?.() ?? true) &&
             briefsFeatureStatus(deps.registry, deps.readiness, deps.isEnabled).active,
           derivationBarrierMs: () => rq.getSettings().derivationBarrierMs,
@@ -1019,10 +1032,12 @@ async function observationRuntimeDeps(
       thresholds,
       ...(rq.interest ? { interest: rq.interest } : {}),
     },
-    createScorer: (runId) =>
+    createScorer: (runId, sourceFence) =>
       createObservationScorer(
         {
           db: rq.db,
+          tasksEnabled: () => labFeatureEnabled(rq.db, "tasks"),
+          sourceFence,
           getDecision,
           recordSpend,
           recordDecision: (record) => deps.writeGate.recordCognitionDecision(record),
@@ -1035,9 +1050,8 @@ async function observationRuntimeDeps(
       ),
     sender: {
       getPort: () => deps.morningBrief?.getConversationPort() ?? null,
+      prepare: (input, now) => deps.writeGate.prepareMorningDelivery(input, now),
       markSent: (input, now) => deps.writeGate.markMorningBriefSent(input, now),
-      suppressObservation: (id, now) =>
-        deps.writeGate.transitionObservation(id, { state: "dropped", reason: "suppressed" }, now),
       getPushEnabled: () => rq.getSettings().digest.push,
     },
   };

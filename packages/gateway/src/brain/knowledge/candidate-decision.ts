@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { excludedDocumentIds } from "../source-exclusion.js";
 import { ownsCandidateTurn } from "./candidate-affinity.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type Database from "better-sqlite3";
@@ -9,6 +10,7 @@ import type Database from "better-sqlite3";
 export function pendingCandidateDecisions(
   db: Database.Database,
   batchId: string,
+  excludedSources: readonly string[] = [],
 ): Array<{ id: string; revision: number }> {
   if (!ownsCandidateTurn(db, batchId)) return [];
   const rows = db
@@ -24,6 +26,7 @@ export function pendingCandidateDecisions(
   for (const row of rows) {
     const ids: string[] = JSON.parse(row.evidence);
     if (
+      !excludedDocumentIds(db, excludedSources, ids).size &&
       ids.every((id) => isKnowledgeEvidenceReadable(db, id)) &&
       candidateSourcesSettled(db, row.id)
     )

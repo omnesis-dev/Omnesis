@@ -1,0 +1,1239 @@
+[
+  {
+    "id": "footbridge",
+    "language": "en",
+    "reason": "The temporary bridge closure cuts off the agreed route to the tent. Neither note alone explains the problem.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "diary",
+        "hours": 234,
+        "title": "Volunteer rota",
+        "body": "Carry the painted masks to the east tent across the amber footbridge on Saturday. Arrive by 09:00."
+      },
+      {
+        "id": "r2",
+        "via": "bulletin",
+        "hours": 68,
+        "title": "Orchard walk",
+        "body": "Birdwatchers meet at the north hedge on Saturday. Leave the path to the east tent clear."
+      },
+      {
+        "id": "r3",
+        "via": "notice",
+        "hours": 9,
+        "title": "Resurfacing works",
+        "body": "The amber footbridge will be closed all weekend. Pedestrians should use the canal path."
+      },
+      {
+        "id": "r4",
+        "via": "paper",
+        "hours": 92,
+        "title": "Shading trees",
+        "body": "Use plant guards for the two new birches. Count the metal ties."
+      }
+    ],
+    "pairs": [["r1", "r3"]]
+  },
+  {
+    "id": "radio-booth",
+    "language": "en",
+    "reason": "The accepted booth rate and the current bill differ. A similar booking has a different reference.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "billing",
+        "hours": 91,
+        "title": "Radio room invoice RS-7324",
+        "body": "Day hire for the recording booth is £120. Includes patch cables."
+      },
+      {
+        "id": "r2",
+        "via": "diary",
+        "hours": 165,
+        "title": "Voice practice",
+        "body": "Booth hire RS-07324 is £68, including a copy of the tape. No deposit taken."
+      },
+      {
+        "id": "r3",
+        "via": "billing",
+        "hours": 12,
+        "title": "Radio room invoice RS-07324",
+        "body": "Booth hire, £86 with tape transfer as agreed. Pay within seven days."
+      },
+      {
+        "id": "r4",
+        "via": "mail",
+        "hours": 7,
+        "title": "Signal rotas",
+        "body": "Sound check has moved upstairs. Put the key back in the red box."
+      }
+    ],
+    "pairs": [["r2", "r3"]]
+  },
+  {
+    "id": "petal-counter",
+    "language": "en",
+    "reason": "The collection and the receipt are for different shows. Matching wording alone gives no reason to compare them.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "post",
+        "hours": 20,
+        "title": "Petal counter collection PL-1238",
+        "body": "Collect a brass till for the garden show in the east wing."
+      },
+      {
+        "id": "r2",
+        "via": "file",
+        "hours": 234,
+        "title": "Petal counter handover PL-1239",
+        "body": "A volunteer signed for the wooden stand at the winter exhibition."
+      },
+      {
+        "id": "r3",
+        "via": "notebook",
+        "hours": 49,
+        "title": "Rainwater tank",
+        "body": "Rinse the new filter every month. The old one stained the cloth."
+      },
+      {
+        "id": "r4",
+        "via": "diary",
+        "hours": 8,
+        "title": "Learning to draw",
+        "body": "Study seed shapes. Start with fennel, then nigella."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "solstice",
+    "language": "fr",
+    "reason": "Le rendez-vous pour le cadran solaire vient d’être avancé.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "agenda",
+        "hours": 197,
+        "title": "Atelier du solstice",
+        "body": "Démonstration du cadran solaire jeudi à 17:30. Apporter le trépied."
+      },
+      {
+        "id": "r2",
+        "via": "presse",
+        "hours": 20,
+        "title": "Atelier des horloges",
+        "body": "Visite libre le mercredi. Des bénévoles guideront les groupes."
+      },
+      {
+        "id": "r3",
+        "via": "carnet",
+        "hours": 28,
+        "title": "Tenue de pluie",
+        "body": "Vérifier les bottes et laver la veste bleue."
+      },
+      {
+        "id": "r4",
+        "via": "courrier",
+        "hours": 13,
+        "title": "Changement d’horaire",
+        "body": "Le cadran solaire sera présenté jeudi à 16:00. Le trépied est déjà sur place."
+      }
+    ],
+    "pairs": [["r1", "r4"]]
+  },
+  {
+    "id": "bowls",
+    "language": "en",
+    "reason": "The kiln schedule has changed but the care instructions still apply. The sale of a heat shield is unrelated.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "letters",
+        "hours": 258,
+        "title": "Porcelain firing rota",
+        "body": "The celadon bowls go into the upstairs kiln at 09:10 on Monday."
+      },
+      {
+        "id": "r2",
+        "via": "letters",
+        "hours": 23,
+        "title": "Porcelain firing rota",
+        "body": "The celadon bowls go into the upstairs kiln at 10:40 on Monday. Let the glaze dry overnight."
+      },
+      {
+        "id": "r3",
+        "via": "adverts",
+        "hours": 182,
+        "title": "Kiln insulation",
+        "body": "Unused heat shields for a narrow kiln. Buyer collects."
+      },
+      {
+        "id": "r4",
+        "via": "threads",
+        "hours": 13,
+        "title": "Shop windows",
+        "body": "Leave a gap for the spring poster. I picked the taller vase."
+      }
+    ],
+    "pairs": [["r1", "r2"]]
+  },
+  {
+    "id": "sail-repair",
+    "language": "es",
+    "reason": "La reparación y la recogida se refieren al mismo encargo aunque los títulos son distintos.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "taller",
+        "hours": 277,
+        "title": "Presupuesto definitivo",
+        "body": "Vela triangular del barco escuela. Encargo VX-0382, reparación por 140 €. Falta confirmar el transporte."
+      },
+      {
+        "id": "r2",
+        "via": "tienda",
+        "hours": 137,
+        "title": "Colección de invierno",
+        "body": "Oferta de guantes y chalecos para remo."
+      },
+      {
+        "id": "r3",
+        "via": "envios",
+        "hours": 83,
+        "title": "Furgoneta reservada",
+        "body": "El encargo VX0382 saldrá el viernes. Habrá que enviar al conductor el peso del paquete."
+      },
+      {
+        "id": "r4",
+        "via": "diario",
+        "hours": 74,
+        "title": "Nudo de ocho",
+        "body": "Llevar cabos cortos al curso de principiantes del puerto."
+      }
+    ],
+    "pairs": [["r1", "r3"]]
+  },
+  {
+    "id": "dual-lamps",
+    "language": "en",
+    "reason": "The revised lighting kit needs a larger case. A different pair changes the closing date for travel bursaries.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "project",
+        "hours": 280,
+        "title": "Stage lighting case",
+        "body": "Make room in the prop van for the Lantern Bay kit. The case holds 4 lamps."
+      },
+      {
+        "id": "r2",
+        "via": "post",
+        "hours": 72,
+        "title": "Bursary deadline",
+        "body": "Sable Meadow travel bursary applications close 2027-02-18. An endorsement will be required."
+      },
+      {
+        "id": "r3",
+        "via": "notice",
+        "hours": 33,
+        "title": "Volunteer car park",
+        "body": "Service vehicles use the old road behind the hall."
+      },
+      {
+        "id": "r4",
+        "via": "purchase",
+        "hours": 14,
+        "title": "Stage lighting dispatch",
+        "body": "Lantern Bay kit is now packed with 6 lamps. The old case will be returned separately."
+      },
+      {
+        "id": "r5",
+        "via": "fund",
+        "hours": 4,
+        "title": "Extended application period",
+        "body": "Sable Meadow travel bursary applications now close 2027-03-04. All other terms stand."
+      }
+    ],
+    "pairs": [
+      ["r1", "r4"],
+      ["r2", "r5"]
+    ]
+  },
+  {
+    "id": "washing-day",
+    "language": "en",
+    "reason": "Routine machine readings on different days make no new claim about a single event.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "log",
+        "hours": 299,
+        "title": "Rug washer log",
+        "body": "2026-03-01 morning cycle completed. Water tank drained."
+      },
+      {
+        "id": "r2",
+        "via": "log",
+        "hours": 125,
+        "title": "Rug washer log",
+        "body": "2026-03-08 morning cycle completed. Water tank drained."
+      },
+      {
+        "id": "r3",
+        "via": "post",
+        "hours": 16,
+        "title": "Copper thread",
+        "body": "A sample set was left with the instructor."
+      },
+      {
+        "id": "r4",
+        "via": "agenda",
+        "hours": 39,
+        "title": "Where to meet",
+        "body": "Launderette courtyard, by the bakery entrance."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "beetle",
+    "language": "de",
+    "reason": "Die alte Bestellung und die Absage gehören zum selben Schaukasten.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "archiv",
+        "hours": 93,
+        "title": "Musterkästen",
+        "body": "Die runden Schachteln müssen dunkel gelagert werden."
+      },
+      {
+        "id": "r2",
+        "via": "post",
+        "hours": 229,
+        "title": "Glaskasten bestellt",
+        "body": "Die Ausleihe für die Käfersammlung wurde bestätigt. Vorgang BK-6147, Abholung am Dienstag."
+      },
+      {
+        "id": "r3",
+        "via": "eingang",
+        "hours": 27,
+        "title": "Absage",
+        "body": "Wir müssen BK6147 stornieren. Das Glas hat einen Sprung, Ersatz ist erst im Juni verfügbar."
+      },
+      {
+        "id": "r4",
+        "via": "kalender",
+        "hours": 9,
+        "title": "Ausflug ans Moor",
+        "body": "Bitte dicke Socken und Mückenschutz mitnehmen."
+      }
+    ],
+    "pairs": [["r2", "r3"]]
+  },
+  {
+    "id": "tonal",
+    "language": "en",
+    "reason": "Two contracts with the same description and different job numbers have independent pricing.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "desk",
+        "hours": 311,
+        "title": "Choir festival fee",
+        "body": "Children's chorus, contract NU-0981. Allow £240 for the outdoor rehearsal."
+      },
+      {
+        "id": "r2",
+        "via": "finance",
+        "hours": 11,
+        "title": "Choir festival fee",
+        "body": "Gospel concert, contract NU-0987. Allow £360 for the full evening."
+      },
+      {
+        "id": "r3",
+        "via": "post",
+        "hours": 81,
+        "title": "Music stand repair",
+        "body": "Replace the grey retaining pin. The spring can stay."
+      },
+      {
+        "id": "r4",
+        "via": "diary",
+        "hours": 19,
+        "title": "Soup kitchen",
+        "body": "Reserve the large stockpot for lentils."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "thread",
+    "language": "en",
+    "reason": "The new condition on the loan changes whether the promised outdoor screening is possible.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "agenda",
+        "hours": 110,
+        "title": "Bake sale",
+        "body": "Set out the tea tray at the floodlit counter. Wrap the ginger loaf."
+      },
+      {
+        "id": "r2",
+        "via": "notes",
+        "hours": 86,
+        "title": "Projection plan",
+        "body": "Open-air screening at Grackle Court using the loan projector, sheet hung on two cotton ropes."
+      },
+      {
+        "id": "r3",
+        "via": "notice",
+        "hours": 61,
+        "title": "New lending desk",
+        "body": "Spare bulbs and batteries are now available upstairs."
+      },
+      {
+        "id": "r4",
+        "via": "mail",
+        "hours": 8,
+        "title": "Loan projector conditions",
+        "body": "For the Grackle Court film night the loan projector must remain indoors, even in dry weather."
+      }
+    ],
+    "pairs": [["r2", "r4"]]
+  },
+  {
+    "id": "same-name",
+    "language": "en",
+    "reason": "A personal description from another household does not update the owner's relative or household plans.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "letter",
+        "hours": 236,
+        "title": "My cousin’s move",
+        "body": "My cousin moved her cat into the attic room. I still have a spare bed if you visit."
+      },
+      {
+        "id": "r2",
+        "via": "notes",
+        "hours": 45,
+        "title": "My cousin’s move",
+        "body": "My cousin is taking a lease on a flat near the lake. I offered to pack the books."
+      },
+      {
+        "id": "r3",
+        "via": "mail",
+        "hours": 88,
+        "title": "Shelf transfer",
+        "body": "Stack the plastic boxes by the studio wall."
+      },
+      {
+        "id": "r4",
+        "via": "agenda",
+        "hours": 5,
+        "title": "Whistling lesson",
+        "body": "Ask for the faster arrangement next week."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "rubber-stamps",
+    "language": "en",
+    "reason": "New worker badges render the existing stamp sheets unusable. The blue badges belong to a different job.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "stock",
+        "hours": 215,
+        "title": "Packing request VV-2218",
+        "body": "For later dispatch leave blue badges flat in the pink tray."
+      },
+      {
+        "id": "r2",
+        "via": "minute",
+        "hours": 284,
+        "title": "Copper band packing list",
+        "body": "Job VV-2217 needs 80 badges with the circular copper stamp."
+      },
+      {
+        "id": "r3",
+        "via": "desk",
+        "hours": 92,
+        "title": "Delivery windows",
+        "body": "The pink tray is behind the front window."
+      },
+      {
+        "id": "r4",
+        "via": "print",
+        "hours": 4,
+        "title": "VV2217",
+        "body": "The circular stamp was rejected. The new badges need the square crab mark."
+      }
+    ],
+    "pairs": [["r2", "r4"]]
+  },
+  {
+    "id": "wharf",
+    "language": "en",
+    "reason": "The owners of these two moorings have unrelated permits. Identical form language does not connect their decisions.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "mail",
+        "hours": 246,
+        "title": "Berth permit notice",
+        "body": "Ref WO-5478, outer mooring approved for a wooden skiff."
+      },
+      {
+        "id": "r2",
+        "via": "mail",
+        "hours": 57,
+        "title": "Berth permit notice",
+        "body": "Ref WO-5479, inner mooring refused for the school launch."
+      },
+      {
+        "id": "r3",
+        "via": "tides",
+        "hours": 63,
+        "title": "Sunrise table",
+        "body": "The earliest launch is 06:12. The channel light will flash white."
+      },
+      {
+        "id": "r4",
+        "via": "chat",
+        "hours": 13,
+        "title": "Porch handrail",
+        "body": "Oak caps will be finished by the joiner."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "ribbon",
+    "language": "it",
+    "reason": "La ricevuta conferma l'ordine per il laboratorio, ma la consegna slitta oltre la data della lezione.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "piano",
+        "hours": 243,
+        "title": "Corso di legatoria",
+        "body": "Serve il nastro di lino lunedì per la prima lezione. Ho ordinato quattro rotoli con distinta FC-562."
+      },
+      {
+        "id": "r2",
+        "via": "note",
+        "hours": 117,
+        "title": "Scatole da piegare",
+        "body": "Recuperare un cartone rigido e due fogli grandi."
+      },
+      {
+        "id": "r3",
+        "via": "ordine",
+        "hours": 50,
+        "title": "Carta per inviti",
+        "body": "I fogli bianchi sono pronti al banco."
+      },
+      {
+        "id": "r4",
+        "via": "ricevuta",
+        "hours": 25,
+        "title": "Spedizione posticipata",
+        "body": "Distinta FC562. Il nastro di lino potrà essere consegnato solo martedì."
+      }
+    ],
+    "pairs": [["r1", "r4"]]
+  },
+  {
+    "id": "string-room",
+    "language": "en",
+    "reason": "The studio's new capacity is below the size of the booked group.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "chat",
+        "hours": 72,
+        "title": "Sound sample",
+        "body": "Listen for a buzz on the third chord near the window."
+      },
+      {
+        "id": "r2",
+        "via": "notes",
+        "hours": 318,
+        "title": "Dustcap Hall rehearsal",
+        "body": "The string group reserved Dustcap Hall for 22 players, from lunch until tea."
+      },
+      {
+        "id": "r3",
+        "via": "notice",
+        "hours": 3,
+        "title": "Dustcap Hall capacity",
+        "body": "After the partition comes down Dustcap Hall is limited to 14 players. Please confirm your numbers."
+      },
+      {
+        "id": "r4",
+        "via": "agenda",
+        "hours": 182,
+        "title": "Meadow chorus",
+        "body": "The rehearsal at Meadow Church is for 30 singers in the large hall."
+      }
+    ],
+    "pairs": [["r2", "r3"]]
+  },
+  {
+    "id": "foreign-date",
+    "language": "en",
+    "reason": "Distinct dated editions of a bulletin describe unrelated journeys. Neither changes the other.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "press",
+        "hours": 237,
+        "title": "Village ferry bulletin",
+        "body": "2026-01-07. The green launch completed the crossing. No cargo was carried."
+      },
+      {
+        "id": "r2",
+        "via": "press",
+        "hours": 17,
+        "title": "Village ferry bulletin",
+        "body": "2026-01-14. The green launch completed the crossing. No cargo was carried."
+      },
+      {
+        "id": "r3",
+        "via": "memo",
+        "hours": 22,
+        "title": "Kitchen scales",
+        "body": "Bring fresh batteries for the kitchen scales."
+      },
+      {
+        "id": "r4",
+        "via": "diary",
+        "hours": 71,
+        "title": "Library fines",
+        "body": "Return the paperbacks to the youth centre."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "birch-pot",
+    "language": "en",
+    "reason": "The workshop date has changed. The cancellation names a different booking.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "post",
+        "hours": 259,
+        "title": "Tapestry booking",
+        "body": "Natural dyes for wool, cancelled. Ref TX-449B."
+      },
+      {
+        "id": "r2",
+        "via": "agenda",
+        "hours": 211,
+        "title": "Birch dye workshop",
+        "body": "Our birch dye workshop will run on Saturday. Bring four jars. Reservation TX-449A."
+      },
+      {
+        "id": "r3",
+        "via": "notes",
+        "hours": 76,
+        "title": "Coasters",
+        "body": "Wash the scraps before cutting the squares."
+      },
+      {
+        "id": "r4",
+        "via": "post",
+        "hours": 14,
+        "title": "New date",
+        "body": "Reservation TX449A, birch dye workshop. We have moved everyone to Sunday. Bring four jars."
+      }
+    ],
+    "pairs": [["r2", "r4"]]
+  },
+  {
+    "id": "same-subject",
+    "language": "en",
+    "reason": "Two routine receipts share a header and merchant but have distinct references. There is no revision.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "pay",
+        "hours": 204,
+        "title": "Travel desk receipt TS-8420",
+        "body": "Coach to the clay pit, £11.20. Printed at the desk."
+      },
+      {
+        "id": "r2",
+        "via": "letter",
+        "hours": 43,
+        "title": "Travel desk receipt TS-8421",
+        "body": "Hire of a locker, £3. Printed at the desk."
+      },
+      {
+        "id": "r3",
+        "via": "diary",
+        "hours": 101,
+        "title": "Signs",
+        "body": "Do we have any white chalk for the map?"
+      },
+      {
+        "id": "r4",
+        "via": "notes",
+        "hours": 23,
+        "title": "Ticket wallet",
+        "body": "Try a wider elastic band round the outside."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "copied-invite",
+    "language": "en",
+    "reason": "Repeating the same invitation in another app adds no actionable difference.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "mail",
+        "hours": 255,
+        "title": "Fuchsia press breakfast",
+        "body": "Meet at 08:15 by the glass door. Coffee and apples included."
+      },
+      {
+        "id": "r2",
+        "via": "diary",
+        "hours": 116,
+        "title": "Fuchsia press breakfast",
+        "body": "Meet at 08:15 by the glass door. Coffee and apples included."
+      },
+      {
+        "id": "r3",
+        "via": "map",
+        "hours": 16,
+        "title": "Quarry trail",
+        "body": "The long route runs outside the orchard."
+      },
+      {
+        "id": "r4",
+        "via": "sketch",
+        "hours": 8,
+        "title": "Stencil tests",
+        "body": "Try soft chalk instead of ink on the lettering."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "glasses",
+    "language": "pt",
+    "reason": "Os óculos são essenciais para a visita e a retirada foi adiada.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "caixa",
+        "hours": 193,
+        "title": "Mostruário de vidro",
+        "body": "Visita técnica ao forno na quinta-feira. Separei os óculos de proteção da reserva FP-9157."
+      },
+      {
+        "id": "r2",
+        "via": "rascunho",
+        "hours": 126,
+        "title": "Desenhos de forno",
+        "body": "Imprimir a segunda folha sem a legenda azul."
+      },
+      {
+        "id": "r3",
+        "via": "recado",
+        "hours": 37,
+        "title": "Balcão de materiais",
+        "body": "Devido à manutenção, os óculos de proteção da FP9157 só podem ser retirados na sexta-feira."
+      },
+      {
+        "id": "r4",
+        "via": "pasta",
+        "hours": 11,
+        "title": "Envelope de remessa",
+        "body": "Escrever o nome da turma em letras grandes."
+      }
+    ],
+    "pairs": [["r1", "r3"]]
+  },
+  {
+    "id": "finish-time",
+    "language": "en",
+    "reason": "The new end time conflicts with the return trip. The outward trip still works.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "agenda",
+        "hours": 70,
+        "title": "Before rehearsal",
+        "body": "Stop for fruit on the way to the puppet theatre at noon."
+      },
+      {
+        "id": "r2",
+        "via": "tickets",
+        "hours": 306,
+        "title": "Late bus ticket",
+        "body": "Reserved the 20:15 bus back after the puppet theatre show at Alder Quarry."
+      },
+      {
+        "id": "r3",
+        "via": "mail",
+        "hours": 26,
+        "title": "Running order",
+        "body": "The last puppet theatre show at Alder Quarry now ends at 20:40. Doors open as usual."
+      },
+      {
+        "id": "r4",
+        "via": "notes",
+        "hours": 40,
+        "title": "Warm gloves",
+        "body": "Patch the middle finger on the right glove."
+      }
+    ],
+    "pairs": [["r2", "r3"]]
+  },
+  {
+    "id": "signage",
+    "language": "en",
+    "reason": "Two near-identical headings cover different deliveries, with one different sub-order. No price correction is implied.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "invoice",
+        "hours": 96,
+        "title": "Metal stencil transfer JB-701-1",
+        "body": "Three aluminium arrows sent to the lobby, £26."
+      },
+      {
+        "id": "r2",
+        "via": "invoice",
+        "hours": 12,
+        "title": "Metal stencil transfer JB-701-2",
+        "body": "Two copper circles sent to the cafe, £31."
+      },
+      {
+        "id": "r3",
+        "via": "press",
+        "hours": 131,
+        "title": "Outdoor murals",
+        "body": "The weather delayed the opening."
+      },
+      {
+        "id": "r4",
+        "via": "draft",
+        "hours": 20,
+        "title": "Box marks",
+        "body": "Try stamping the corner with green paint."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "guide",
+    "language": "ja",
+    "reason": "灯台見学の集合時刻が変更された。",
+    "records": [
+      {
+        "id": "r1",
+        "via": "memo",
+        "hours": 258,
+        "title": "灯台見学の予約",
+        "body": "灯台見学。東口で09:00に集合。雨具を持参する。整理番号 LT-5512。"
+      },
+      {
+        "id": "r2",
+        "via": "letter",
+        "hours": 24,
+        "title": "集合時間変更",
+        "body": "整理番号LT5512。灯台見学の集合時間は10:30になりました。東口は変わりません。"
+      },
+      {
+        "id": "r3",
+        "via": "entry",
+        "hours": 81,
+        "title": "新しい切符",
+        "body": "緑の窓の前に並ぶ。大きな荷物は預ける。"
+      },
+      {
+        "id": "r4",
+        "via": "diary",
+        "hours": 16,
+        "title": "水彩教室",
+        "body": "青色の絵具と筆を二本持っていく。"
+      }
+    ],
+    "pairs": [["r1", "r2"]]
+  },
+  {
+    "id": "turnstile",
+    "language": "en",
+    "reason": "The late opening makes the fixed setup plan impossible without arranging access. The gate on the far side belongs to a different site.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "calendar",
+        "hours": 292,
+        "title": "Clock court stage setup",
+        "body": "Wheel in the stage through the lavender gate at 07:00 on Sunday before the crafters arrive."
+      },
+      {
+        "id": "r2",
+        "via": "notice",
+        "hours": 44,
+        "title": "Clock court reading",
+        "body": "Poetry starts at the bandstand on Friday. Bring a book to swap."
+      },
+      {
+        "id": "r3",
+        "via": "post",
+        "hours": 86,
+        "title": "Old market gate",
+        "body": "The laundry uses the old market gate for weekend collection."
+      },
+      {
+        "id": "r4",
+        "via": "mail",
+        "hours": 11,
+        "title": "Sunday staffing",
+        "body": "The lavender gate stays locked on Sunday until 09:30. A steward can arrange earlier access."
+      }
+    ],
+    "pairs": [["r1", "r4"]]
+  },
+  {
+    "id": "bench-sheets",
+    "language": "de",
+    "reason": "Die Zahlungsaufforderung betrifft den gleichen Vorgang wie die bereits verbuchte Zahlung.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "belege",
+        "hours": 188,
+        "title": "Zahlung erhalten",
+        "body": "Rechnung KI-3245 für die Parkbank vollständig bezahlt. Quittung bitte aufbewahren."
+      },
+      {
+        "id": "r2",
+        "via": "skizze",
+        "hours": 46,
+        "title": "Neue Bank",
+        "body": "Die Beine mit den langen Schrauben sichern."
+      },
+      {
+        "id": "r3",
+        "via": "brief",
+        "hours": 6,
+        "title": "Zweite Mahnung",
+        "body": "Für Rechnung KI3245 zur Parkbank steht der Gesamtbetrag noch aus."
+      },
+      {
+        "id": "r4",
+        "via": "buch",
+        "hours": 76,
+        "title": "Verkauf",
+        "body": "Die Keramikschale wurde bar bezahlt."
+      }
+    ],
+    "pairs": [["r1", "r3"]]
+  },
+  {
+    "id": "silent-room",
+    "language": "en",
+    "reason": "A closed discussion and an unrelated survey use the same two words. They concern different places and users.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "education",
+        "hours": 207,
+        "title": "Quiet room rota",
+        "body": "My assigned school reading slot starts at 11:00 on Thursday."
+      },
+      {
+        "id": "r2",
+        "via": "press",
+        "hours": 37,
+        "title": "Quiet room survey",
+        "body": "Visitors at the train station liked having a place to rest while waiting for the train."
+      },
+      {
+        "id": "r3",
+        "via": "chats",
+        "hours": 77,
+        "title": "Chairs",
+        "body": "Choose pale wood for the kitchen."
+      },
+      {
+        "id": "r4",
+        "via": "calendar",
+        "hours": 6,
+        "title": "Potluck",
+        "body": "Bring the green bowl. The lid is in the pantry."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "tea-cart",
+    "language": "en",
+    "reason": "One change needs a later return slot. A second concerns the wrong quantity on a separate rental.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "orders",
+        "hours": 241,
+        "title": "Silver urn pickup",
+        "body": "We agreed to return the silver urn to Parasol Lane on Wednesday, before the shop shuts at 14:00."
+      },
+      {
+        "id": "r2",
+        "via": "finance",
+        "hours": 188,
+        "title": "Mug hire costs RS-7081",
+        "body": "The red mugs can wait. Total for hire £56."
+      },
+      {
+        "id": "r3",
+        "via": "shopping",
+        "hours": 78,
+        "title": "Packing for the courtyard",
+        "body": "Need 40 cup hooks for the arch. Ordered a carton under XC-9185."
+      },
+      {
+        "id": "r4",
+        "via": "chat",
+        "hours": 99,
+        "title": "Map legend",
+        "body": "Dotted paths show wheelchair routes, solid ones are gravel."
+      },
+      {
+        "id": "r5",
+        "via": "orders",
+        "hours": 12,
+        "title": "Your carton",
+        "body": "Only 20 cup hooks will ship on order XC9185. Sorry for the shortfall."
+      },
+      {
+        "id": "r6",
+        "via": "album",
+        "hours": 16,
+        "title": "Handle detail",
+        "body": "Two coats of green stain. Let dry between coats."
+      },
+      {
+        "id": "r7",
+        "via": "notice",
+        "hours": 4,
+        "title": "Wednesday service",
+        "body": "Parasol Lane shop closes at 10:00 on Wednesday for staff training. Please return catering equipment before closing."
+      },
+      {
+        "id": "r8",
+        "via": "poems",
+        "hours": 9,
+        "title": "Walking verse",
+        "body": "We need one more line about the smell of lilac."
+      },
+      {
+        "id": "r9",
+        "via": "post",
+        "hours": 32,
+        "title": "Tea cart request",
+        "body": "How wide is the small table by the orchids?"
+      }
+    ],
+    "pairs": [
+      ["r1", "r7"],
+      ["r3", "r5"]
+    ]
+  },
+  {
+    "id": "shortage",
+    "language": "en",
+    "reason": "One record removes the only spare screen. The second pair changes who can attend the second tour.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "orders",
+        "hours": 209,
+        "title": "Foldaway screen at Garnet Crag",
+        "body": "Reserve the only spare foldaway screen for the garnet exhibit. Reference ZP-4810."
+      },
+      {
+        "id": "r2",
+        "via": "signup",
+        "hours": 95,
+        "title": "Lichen cave tour",
+        "body": "Two children have places on the second tour using the family voucher, number LC-8220."
+      },
+      {
+        "id": "r3",
+        "via": "mail",
+        "hours": 183,
+        "title": "Lichen cave map LC-8223",
+        "body": "The new map covers the west tunnel, without commentary."
+      },
+      {
+        "id": "r4",
+        "via": "file",
+        "hours": 67,
+        "title": "Woollen bags",
+        "body": "Use the larger bags for the hand lenses only."
+      },
+      {
+        "id": "r5",
+        "via": "post",
+        "hours": 149,
+        "title": "Screen printing guide",
+        "body": "Rinse the lower frame before pressing another sheet."
+      },
+      {
+        "id": "r6",
+        "via": "chat",
+        "hours": 31,
+        "title": "Renovations",
+        "body": "No spare foldaway screen available, ZP4810 is cancelled. Try the west hall for curtains."
+      },
+      {
+        "id": "r7",
+        "via": "agenda",
+        "hours": 51,
+        "title": "Carpet fitting",
+        "body": "Move the lamps out of the way. Power is behind the door."
+      },
+      {
+        "id": "r8",
+        "via": "park",
+        "hours": 15,
+        "title": "LC8220 entry rules",
+        "body": "Our second tour is adults only. You can exchange your family voucher for another time."
+      }
+    ],
+    "pairs": [
+      ["r1", "r6"],
+      ["r2", "r8"]
+    ]
+  },
+  {
+    "id": "labels",
+    "language": "en",
+    "reason": "The revised hall name is the only information needed for the ticket layout.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "tickets",
+        "hours": 247,
+        "title": "Seats GY-3822",
+        "body": "Two tickets for the balcony. Bring a printed copy."
+      },
+      {
+        "id": "r2",
+        "via": "poster",
+        "hours": 161,
+        "title": "Winter show artwork",
+        "body": "The four-colour badge will be ready tomorrow."
+      },
+      {
+        "id": "r3",
+        "via": "mail",
+        "hours": 220,
+        "title": "Press proof",
+        "body": "Top line of the tickets should read Juniper House. Leave a space for the city crest."
+      },
+      {
+        "id": "r4",
+        "via": "notice",
+        "hours": 33,
+        "title": "Seats GY-3823",
+        "body": "Stalls seat available. Front row free for technicians."
+      },
+      {
+        "id": "r5",
+        "via": "notes",
+        "hours": 73,
+        "title": "Guest desk",
+        "body": "Replace the ribbon inside the label maker."
+      },
+      {
+        "id": "r6",
+        "via": "travel",
+        "hours": 52,
+        "title": "Coach hire",
+        "body": "A private coach with a ramp is available from noon."
+      },
+      {
+        "id": "r7",
+        "via": "chat",
+        "hours": 7,
+        "title": "Name change",
+        "body": "Please put Juniper Theatre instead of Juniper House on all the tickets. No other changes."
+      }
+    ],
+    "pairs": [["r3", "r7"]]
+  },
+  {
+    "id": "seasonal",
+    "language": "en",
+    "reason": "Distinct collections, seasons and parks are routine. Similar notifications do not establish a change.",
+    "records": [
+      {
+        "id": "r1",
+        "via": "post",
+        "hours": 307,
+        "title": "Summer catalogue index",
+        "body": "The fern collection is in the old greenhouse. Garden tours included."
+      },
+      {
+        "id": "r2",
+        "via": "files",
+        "hours": 188,
+        "title": "Winter catalogue index",
+        "body": "New postcards from the crafts market at Fern Hill."
+      },
+      {
+        "id": "r3",
+        "via": "bank",
+        "hours": 99,
+        "title": "Market share receipt VE-1170",
+        "body": "One stall, paid in cash."
+      },
+      {
+        "id": "r4",
+        "via": "letters",
+        "hours": 65,
+        "title": "Market share receipt VE-1178",
+        "body": "Two pitches, divided among the choir and the dancers."
+      },
+      {
+        "id": "r5",
+        "via": "food",
+        "hours": 32,
+        "title": "Lime cordial recipes",
+        "body": "Slice thinly, add mint leaves, stand for ten minutes."
+      },
+      {
+        "id": "r6",
+        "via": "photos",
+        "hours": 21,
+        "title": "Slide trays",
+        "body": "The insect slides are back in the wooden case."
+      },
+      {
+        "id": "r7",
+        "via": "paper",
+        "hours": 8,
+        "title": "Closed building",
+        "body": "See the town newsletter for hours at the public baths."
+      }
+    ],
+    "pairs": []
+  }
+]

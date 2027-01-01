@@ -11,7 +11,19 @@ import {
   renderTemporalRetrievalGuidance,
 } from "./read-only-retrieval.js";
 
+it("distinguishes a current source from an exhaustive search", () => {
+  expect(renderReadOnlyRetrievalPlaybook()).toContain(
+    "A ranked search can miss a reply even for a current source",
+  );
+});
+
 describe("maintained knowledge retrieval", () => {
+  it("teaches the exact owner link only on the owner recall path", () => {
+    const example = "knowledge_fetch({id: documentId, claimId: targetClaimId})";
+    expect(renderCognitionRetrievalGuidance({ ownerRecall: true })).toContain(example);
+    expect(renderCognitionRetrievalGuidance()).not.toContain(example);
+  });
+
   it("opens maintained pages before applying their returned answer policy", () => {
     const guidance = renderCognitionRetrievalGuidance();
     expect(guidance).toContain(
@@ -147,6 +159,10 @@ describe("canonical read-only retrieval instructions", () => {
         "particular option or attempt it concerns, not the entire topic",
       );
       expect(instructions).toContain("Reuse already-read bodies when they settle this chronology");
+      expect(instructions).toContain(
+        "sourceUpdatedAt is the provider’s update time and can be a fallback",
+      );
+      expect(instructions).toContain("updatedAt is the local write time");
       expect(instructions).toContain("a third party's report is that party's account");
     },
   );

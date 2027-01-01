@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { enqueueCognitionRun, failExhaustedCognitionRun } from "../storage/run-queue.js";
+import { labFeatureEnabled } from "../../lab/store.js";
 import { createKnowledgeBatch, enqueueKnowledgeWork, type KnowledgeFrontierInput } from "./work.js";
 import { abandonKnowledgeBatch, type AbandonKnowledgeBatchInput } from "./work-lifecycle.js";
 import {
@@ -25,6 +26,7 @@ export function startOrganizationBatch(
     intervalMs: number;
     retryMs: number;
     subjectIntervalMs?: number;
+    excludedSources?: readonly string[];
     regionNodeIds: string[];
     frontier: KnowledgeFrontierInput[];
   },
@@ -73,7 +75,13 @@ export function startOrganizationBatch(
       },
       now,
     );
-    if (!createOrganizationCohort(db, input, now))
+    // Recheck inside admission. An opt-out can reach the single writer
+    // before a selection made from a Tasks-enabled read snapshot.
+    const admission =
+      input.subjectIntervalMs !== undefined && !labFeatureEnabled(db, "tasks")
+        ? { ...input, subjectIntervalMs: undefined }
+        : input;
+    if (!createOrganizationCohort(db, admission, now))
       throw new KnowledgeStorageError(
         "revision_conflict",
         "Organization cohort changed before admission",
@@ -113,6 +121,15 @@ export function completeOrganizationBatch(
         "claim_invalid",
         "Complete the offered source and synthesis work before recording the joint organization outcome",
       );
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM knowledge_organization_cohorts WHERE id=? AND subject_loop_id IS NOT NULL",
+        )
+        .get(input.id) &&
+      !labFeatureEnabled(db, "tasks")
+    )
+      throw new KnowledgeStorageError("revision_conflict", "Organization subject unavailable");
     const result = completeOrganizationCohortResult(db, input, now);
     if (!result.accepted) {
       if (result.reason === "grounding")

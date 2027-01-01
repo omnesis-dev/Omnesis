@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup, knowledgeDocumentColumns } from "./read-lookups.js";
 import type Database from "better-sqlite3";
+
+const GENERATION_SUFFIX = ":knowledge:";
 
 /** Trusted SQL aliases only; global content hashes remain body/quote identities. */
 export function knowledgeSourceRevisionSql(alias = "d"): string {
@@ -16,41 +19,52 @@ export function joinedKnowledgeSourceRevisionSql(): string {
 }
 
 function sourceRevisionExpression(alias: string, generation: string): string {
-  return `(${alias}.content_hash || CASE WHEN ${generation}>0 THEN ':knowledge:' || ${generation} ELSE '' END)`;
+  return `(${alias}.content_hash || CASE WHEN ${generation}>0 THEN '${GENERATION_SUFFIX}' || ${generation} ELSE '' END)`;
+}
+
+/** Only canonical generations can prove that a revision has been superseded.
+ * A content hash can be bare or carry the exact sha256: prefix with
+ * 64 hex digits. Keep other separators and malformed suffixes ambiguous. */
+export function knowledgeSourceGeneration(revision: unknown): number | null {
+  if (typeof revision !== "string") return null;
+  const [hash, suffix, extra] = revision.split(GENERATION_SUFFIX, 3);
+  if (!hash || extra !== undefined) return null;
+  if (/[:\s]/u.test(hash) && !/^sha256:[0-9a-fA-F]{64}$/u.test(hash)) return null;
+  if (suffix === undefined) return 0;
+  const generation = Number(suffix);
+  return Number.isSafeInteger(generation) && generation > 0 && String(generation) === suffix
+    ? generation
+    : null;
 }
 
 export function readKnowledgeSourceRevision(db: Database.Database, id: string): string | null {
   if (
-    !db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_source_revisions'",
-      )
-      .get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_source_revisions'",
+    ).get()
   )
     return (
-      db
-        .prepare<[string], { content_hash: string }>(
-          "SELECT content_hash FROM documents WHERE id=?",
-        )
-        .get(id)?.content_hash ?? null
+      knowledgeLookup<[string], { content_hash: string }>(
+        db,
+        "SELECT content_hash FROM documents WHERE id=?",
+      ).get(id)?.content_hash ?? null
     );
   return (
-    db
-      .prepare<[string], { revision: string }>(
-        `SELECT ${knowledgeSourceRevisionSql()} AS revision FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
-      )
-      .get(id)?.revision ?? null
+    knowledgeLookup<[string], { revision: string }>(
+      db,
+      `SELECT ${joinedKnowledgeSourceRevisionSql()} AS revision FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
+    ).get(id)?.revision ?? null
   );
 }
 
 /** Stable metadata framing; title/date fields may be absent in isolated stores. */
-export function knowledgeSourceContextSql(db: Database.Database, alias: string): string {
-  const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-      .all()
-      .map((row) => row.name),
-  );
+export function knowledgeSourceContextSql(
+  db: Database.Database,
+  alias: string,
+  available?: ReadonlySet<string>,
+): string {
+  const columns = available ?? knowledgeDocumentColumns(db);
   const base = ["title", "source_created_at", "source_updated_at"].map((name) =>
     columns.has(name) ? `${alias}.${name}` : "NULL",
   );

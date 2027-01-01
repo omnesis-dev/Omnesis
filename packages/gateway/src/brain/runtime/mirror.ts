@@ -8,14 +8,13 @@
  * removes it (plus its search-index chunks — index.db is a separate
  * file, so the cascade is explicit, the omnesis-chat pattern).
  *
- * Mirror writes go through `writeGate.upsertDocuments`, which does NOT
+ * Mirror writes use a guarded document upsert, which does NOT
  * emit `document.upserted` — so refreshing a mirror can never wake the
  * Brain (belt-and-braces with the waker's self-trigger guard).
  */
 
-import { buildOpenLoopDocumentInput } from "../open-loop-source/document-projection.js";
+import { prepareTaskProjection } from "../knowledge/loop-projection.js";
 import { OPEN_LOOP_PROVIDER_ID, OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
-import { getOpenLoop, listOpenLoopLedger } from "../storage/open-loops.js";
 import type Database from "better-sqlite3";
 import type { Logger } from "@omnesis/core";
 import type { WriteGate } from "../../write-gate.js";
@@ -25,7 +24,7 @@ type Db = Database.Database;
 export interface OpenLoopMirrorDeps {
   /** Read-side handle (projection reads the fresh loop + ledger). */
   db: Db;
-  writeGate: Pick<WriteGate, "upsertDocuments" | "deleteDocuments">;
+  writeGate: Pick<WriteGate, "knowledge.projectLoop" | "deleteDocuments">;
   /**
    * index.db chunk cascade for deleted mirrors. Optional — without it a
    * deleted loop's chunks linger in the index until the next rebuild
@@ -46,15 +45,16 @@ export interface OpenLoopMirror {
 export function createOpenLoopMirror(deps: OpenLoopMirrorDeps): OpenLoopMirror {
   return {
     async refresh(loopId: string): Promise<void> {
-      const loop = getOpenLoop(deps.db, loopId);
-      if (!loop) {
-        // The loop vanished between the mutation and the re-projection
-        // (a concurrent delete); converge on "gone".
-        await this.remove([loopId]);
-        return;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const projection = prepareTaskProjection(deps.db, loopId);
+        if (!projection) {
+          await this.remove([loopId]);
+          return;
+        }
+        // A task edit or synthesis save can commit while this call is queued.
+        if (await deps.writeGate["knowledge.projectLoop"](projection)) return;
       }
-      const ledger = listOpenLoopLedger(deps.db, loopId);
-      await deps.writeGate.upsertDocuments([buildOpenLoopDocumentInput(loop, ledger)]);
+      throw new Error("Task projection changed during refresh; retry required");
     },
 
     async remove(loopIds: readonly string[]): Promise<void> {

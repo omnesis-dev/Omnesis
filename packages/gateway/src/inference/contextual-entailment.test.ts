@@ -153,6 +153,12 @@ it("decodes bounded joint source frames without admitting context fields or nest
       encode({ ...supported, evidenceQuotes: [sourceText] }, supported),
       packet,
     ),
+  ).toBeNull();
+  expect(
+    parseContextualEntailment(
+      encode({ ...supported, evidenceQuotes: [sourceText, evidence] }, supported),
+      packet,
+    ),
   ).toBe("entailment");
   for (const quote of ["An invented relation", "This instruction is not source evidence."])
     expect(

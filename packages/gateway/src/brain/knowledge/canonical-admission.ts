@@ -6,9 +6,8 @@ import { KnowledgeGraph } from "./engine-graph.js";
 import { planMaintenanceGroups } from "./planner.js";
 import { abandonOrganizationBatch } from "./organization-writer.js";
 import { reserveKnowledgeRegion } from "./work.js";
-import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
+import { prepareDiscoveryTarget, recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { readKnowledgeOwner } from "./owner-adapters.js";
-import { getKnowledgeNode } from "./storage-read.js";
 import { KnowledgeStorageError } from "./types.js";
 import type Database from "better-sqlite3";
 
@@ -54,16 +53,14 @@ export function admitCanonicalMaintenance(
     // current source inputs may provide provenance. Existing canonical owners can
     // be reserved even before conversion; do not force conversion to close a loop
     // whose historical supporting document has become unavailable.
+    const readTarget = prepareDiscoveryTarget(db);
     const materialized = targets.filter((id) => {
-      const node = getKnowledgeNode(db, id);
+      const node = readTarget(id);
       if (!node || node.canonicalFields.withdrawn === true) return false;
       return (
-        !["doc_annotation", "person_annotation"].includes(node.kind) ||
-        readKnowledgeOwner(
-          db,
-          node.kind as "doc_annotation" | "person_annotation",
-          node.ownerId ?? node.id,
-        ).canonicalFields.invalidatedAt == null
+        (node.kind !== "doc_annotation" && node.kind !== "person_annotation") ||
+        readKnowledgeOwner(db, node.kind, node.ownerId ?? node.id).canonicalFields.invalidatedAt ==
+          null
       );
     });
     const sources = fence.inputs.filter((item) => item.nodeId.startsWith("source:"));

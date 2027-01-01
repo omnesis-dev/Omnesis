@@ -1,0 +1,3061 @@
+[
+  {
+    "id": "sapone",
+    "language": "it",
+    "reason": "The replacement hall has fewer spectator seats than the tickets already sold for that performance.",
+    "records": [
+      {
+        "id": "suono",
+        "via": "chat",
+        "hours": 54,
+        "title": "Campanello del laboratorio",
+        "body": "Da dietro la porta del forno il trillo si sente appena. Appendo una campanella alla maniglia esterna per chi viene a ritirare i vasi."
+      },
+      {
+        "id": "sala",
+        "via": "posta",
+        "hours": 6,
+        "title": "Cambio di sala confermato",
+        "body": "La replica serale contrassegnata da TE.841/C si terrà nella sala dell'arco, che ha 74 posti a sedere per il pubblico e non ammette spettatori in piedi."
+      },
+      {
+        "id": "posti",
+        "via": "biglietteria",
+        "hours": 40,
+        "title": "Chiusura della prevendita",
+        "body": "Per TE.841/C abbiamo chiuso con 83 biglietti pagati e tutti validi per un ingresso ciascuno. Nessun omaggio in lista."
+      },
+      {
+        "id": "campo",
+        "via": "diario",
+        "hours": 148,
+        "title": "Prova sul campo lungo",
+        "body": "Il nuovo aquilone sale dritto con la coda corta. Ho usato quasi tutto il filo prima che calasse il vento."
+      },
+      {
+        "id": "fave",
+        "via": "ricette",
+        "hours": 232,
+        "title": "Purea di fave",
+        "body": "Conservare un mestolo di acqua di cottura per allungare la crema quando si raffredda. Il finocchietto si aggiunge nel piatto."
+      }
+    ],
+    "pairs": [["sala", "posti"]]
+  },
+  {
+    "id": "griotte",
+    "language": "fr",
+    "reason": "A courier docket and a rowing crew's race code happen to have the same short designation, with no shared shipment or event.",
+    "records": [
+      {
+        "id": "bise",
+        "via": "messages",
+        "hours": 192,
+        "title": "Cour du cloître",
+        "body": "J'ai enregistré cinq minutes du vent sous les voûtes. Il y a même un passage sans bruit de pas pour le début de la pièce."
+      },
+      {
+        "id": "poche",
+        "via": "courrier",
+        "hours": 311,
+        "title": "Retouches sur les vestes",
+        "body": "Pour ajouter une poche intérieure, compter une demi-heure de couture par veste. La doublure à rayures est encore disponible."
+      },
+      {
+        "id": "rue",
+        "via": "livraisons",
+        "hours": 45,
+        "title": "Tapis du cabinet de lecture",
+        "body": "Le livreur du tapissier a rendu le bordereau D72-44 signé à la réception de la bibliothèque. Les deux rouleaux ont été montés à l'étage."
+      },
+      {
+        "id": "cote",
+        "via": "notes",
+        "hours": 17,
+        "title": "Compote épicée",
+        "body": "Retirer la badiane avant de passer les poires au moulin. Une étoile suffit pour la bassine entière."
+      },
+      {
+        "id": "roue",
+        "via": "atelier",
+        "hours": 85,
+        "title": "Tour de potier",
+        "body": "Après un quart de tour de vis la pédale répond dès qu'on pose le pied. On peut tourner les petits bols à faible vitesse."
+      },
+      {
+        "id": "rame",
+        "via": "programme",
+        "hours": 113,
+        "title": "Ordre de départ des doubles",
+        "body": "L'équipage mixte sous le dossard D72-44 prendra le couloir extérieur pour la première manche de la régate."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "brisa",
+    "language": "pt",
+    "reason": "The binding shop put the studio name on the anonymous jury copies of the specified entry.",
+    "records": [
+      {
+        "id": "arco",
+        "via": "agenda",
+        "hours": 69,
+        "title": "Passeio pelos arcos",
+        "body": "Saída no fim da tarde pelo lado da praça. Quem quiser subir ao mirante pode guardar a mochila na bilheteria."
+      },
+      {
+        "id": "envio",
+        "via": "correio",
+        "hours": 222,
+        "title": "Confirmação da modalidade anônima",
+        "body": "Recebemos a inscrição PLV 7-284 para a mostra de gravura. Nesta modalidade o júri elimina qualquer exemplar que identifique o autor ou o estúdio, inclusive na capa."
+      },
+      {
+        "id": "cano",
+        "via": "mensagens",
+        "hours": 86,
+        "title": "Bambus para as flautas",
+        "body": "Consegui seis varas bem retas. Vou deixar secar na horizontal antes de cortar os tubos."
+      },
+      {
+        "id": "nata",
+        "via": "receitas",
+        "hours": 320,
+        "title": "Creme de laranja",
+        "body": "As raspas podem ir direto no açúcar. Fica mais perfumado se esfregar com a ponta dos dedos antes de juntar os ovos."
+      },
+      {
+        "id": "capa",
+        "via": "oficina",
+        "hours": 18,
+        "title": "Encadernação dos portfólios",
+        "body": "Todos os exemplares destinados ao júri da inscrição PLV 7-284 receberam o nome do estúdio em baixo-relevo na capa. Estão prontos para a coleta."
+      },
+      {
+        "id": "folha",
+        "via": "mensagens",
+        "hours": 27,
+        "title": "Adubo para as samambaias",
+        "body": "Separei duas pás de composto bem peneirado para os vasos da varanda. Sobrou bastante para o canteiro de ervas."
+      }
+    ],
+    "pairs": [["capa", "envio"]]
+  },
+  {
+    "id": "delta",
+    "language": "en",
+    "reason": "The requested spare wheel is already available under an unexpected storage name tied to the exact trailer asset tag.",
+    "records": [
+      {
+        "id": "hitch",
+        "via": "crew-chat",
+        "hours": 6,
+        "title": "Packing for the puppet tour",
+        "body": "Has anyone found the spare wheel for trailer TRL.802-5? The transport locker is empty and we need to take one when we leave tomorrow."
+      },
+      {
+        "id": "arch",
+        "via": "planner",
+        "hours": 60,
+        "title": "Evening swim",
+        "body": "The deep lanes open for lengths after the diving lesson. Use the changing rooms by the covered walkway."
+      },
+      {
+        "id": "vault",
+        "via": "store-ledger",
+        "hours": 96,
+        "title": "Loose wheel put away",
+        "body": "I checked the hub and tyre against the trailer stamped TRL.802-5. Its ready-to-use spare wheel is filed under “fairground props” on the top rack in shed three."
+      },
+      {
+        "id": "wool",
+        "via": "orders",
+        "hours": 29,
+        "title": "Blankets for the reading corner",
+        "body": "A pack of four washable throws costs less than two of the heavy woven ones. The library picked the pack in moss green."
+      },
+      {
+        "id": "frost",
+        "via": "field-book",
+        "hours": 321,
+        "title": "First frost on the pond",
+        "body": "The shallow edge froze in long needles. My sketch makes the reeds look like bars of music where they break through the surface."
+      },
+      {
+        "id": "lime",
+        "via": "mail",
+        "hours": 151,
+        "title": "Citrus tasting",
+        "body": "The grower can bring a crate of sweet limes to the cookery class if there's space on the demonstration table."
+      }
+    ],
+    "pairs": [["vault", "hitch"]]
+  },
+  {
+    "id": "ordito",
+    "language": "it",
+    "reason": "The all-day water shutoff will interrupt the midday misting required for this specific cutting trial.",
+    "records": [
+      {
+        "id": "calza",
+        "via": "chat",
+        "hours": 315,
+        "title": "Lana grezza",
+        "body": "Il grigio del gomitolo grande vira al viola alla luce artificiale. Ho finito il primo paio di calze a coste."
+      },
+      {
+        "id": "rami",
+        "via": "quaderno",
+        "hours": 129,
+        "title": "Passaggio alla seconda fase",
+        "body": "Esperimento TA_3048 sulla radicazione delle talee. Per tutta la prossima settimana è indispensabile nebulizzare a mezzogiorno con gli ugelli collegati alla rete idrica."
+      },
+      {
+        "id": "scena",
+        "via": "agenda",
+        "hours": 21,
+        "title": "Lettura in terrazza",
+        "body": "La compagnia chiede mezz'ora prima dell'ingresso del pubblico per provare il finale. Ho anticipato la consegna delle chiavi."
+      },
+      {
+        "id": "pietra",
+        "via": "posta",
+        "hours": 207,
+        "title": "Prima prova del mosaico",
+        "body": "Le tessere opache rendono bene le nuvole. Per il mare proverei invece i ritagli trasparenti rimasti dal corso di maggio."
+      },
+      {
+        "id": "carta",
+        "via": "ordini",
+        "hours": 172,
+        "title": "Buste per le stampe",
+        "body": "Confermata la fornitura di buste color avorio con il lato corto aperto. Il campione col lembo adesivo è stato scartato."
+      },
+      {
+        "id": "vento",
+        "via": "chat",
+        "hours": 26,
+        "title": "Turbina del mulino",
+        "body": "Dal ponte si vede girare la ruota nuova. Se vuoi riprenderla al tramonto, il punto migliore è appena oltre la siepe."
+      },
+      {
+        "id": "tubo",
+        "via": "posta",
+        "hours": 8,
+        "title": "Sostituzione del contatore",
+        "body": "Il settore che ospita la prova TA_3048 rimarrà senza acqua di rete dalle otto alle sedici di mercoledì prossimo. Il resto del vivaio sarà servito come sempre."
+      }
+    ],
+    "pairs": [["rami", "tubo"]]
+  },
+  {
+    "id": "s-tobi",
+    "language": "ja",
+    "reason": "The two codes belong to a reserved seat and the size designation for a fishing hook, with no practical connection.",
+    "records": [
+      {
+        "id": "kagi",
+        "via": "mugi-tomo",
+        "hours": 110,
+        "title": "引き出しの取っ手",
+        "body": "木の丸いのが店にあったので二つ買いました。ねじは元のままで届くと思う。夕方に替えてみるね。"
+      },
+      {
+        "id": "sora",
+        "via": "asagi-bin",
+        "hours": 299,
+        "title": "星空観察会のお礼",
+        "body": "曇り空が晴れるまで長い時間お付き合いいただきありがとうございました。忘れ物の赤い水筒は受付でお預かりしています。"
+      },
+      {
+        "id": "hana",
+        "via": "nagi-cho",
+        "hours": 211,
+        "title": "窓辺の花",
+        "body": "薄紫の花だけ午後になると閉じる。毎朝一輪ずつ増えて、今朝は小さな鉢に六輪も咲いていた。"
+      },
+      {
+        "id": "ticket",
+        "via": "asagi-bin",
+        "hours": 94,
+        "title": "朗読の夕べ　入場券",
+        "body": "北側の扉からお入りください。指定席は C5 です。開演後に入場される場合は係が通路側の空席にご案内します。"
+      },
+      {
+        "id": "hook",
+        "via": "sao-log",
+        "hours": 17,
+        "title": "毛針を巻いた記録",
+        "body": "針の大きさはこの店の表示で C5。白い羽根を短めに切り、黒い糸で三回留めたものが一番よく浮いた。"
+      },
+      {
+        "id": "ami",
+        "via": "mugi-tomo",
+        "hours": 46,
+        "title": "網の袋",
+        "body": "みかんが入ってた網、捨てずに取っておいたよ。砂場のおもちゃをまとめるのにちょうどよさそう。"
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-spiegel",
+    "language": "nl",
+    "reason": "The identical print code is a footer on two unrelated room notices, with no shared meeting or decision.",
+    "records": [
+      {
+        "id": "tijm",
+        "via": "vlam-boek",
+        "hours": 28,
+        "title": "Droogrek",
+        "body": "Tijm boven, venkel onder. Elastiekjes zitten te strak als de stengels breken bij het ophangen. Volgende keer katoenen draad proberen."
+      },
+      {
+        "id": "kaart",
+        "via": "zwanen-post",
+        "hours": 101,
+        "title": "Je strippenkaart",
+        "body": "Er staan nog vier bezoeken aan het zoutbad op je kaart. Aan de kassa is een papieren overzicht verkrijgbaar, ook na sluiting van het restaurant."
+      },
+      {
+        "id": "wol",
+        "via": "zwanen-post",
+        "hours": 52,
+        "title": "Restjes uit de mand",
+        "body": "Bij de laatste breimiddag is een zak felgroene wol blijven staan. Wie hem herkent kan hem tot woensdag bij de balie van de bibliotheek ophalen."
+      },
+      {
+        "id": "dek",
+        "via": "buren-lijn",
+        "hours": 12,
+        "title": "Nog een oud dekbedovertrek?",
+        "body": "Voor het verven van de trap wil ik iets over de kapstok leggen. Een scheurtje geeft niets, als het maar langer is dan twee meter."
+      },
+      {
+        "id": "veer",
+        "via": "vlam-boek",
+        "hours": 309,
+        "title": "Losse veer",
+        "body": "Het kleine veertje achter de knop sprong eruit bij het schoonmaken. In een luciferdoosje gedaan, samen met de twee schroefjes van de radio."
+      },
+      {
+        "id": "vis",
+        "via": "kade-krant",
+        "hours": 89,
+        "title": "Avond aan de vijver",
+        "body": "De visclub zet woensdag tussen zes en acht een lange tafel neer voor een uitleg over dobbers. Loop via het grindpad. Drukwerk VV-24/06, gerecycled papier."
+      },
+      {
+        "id": "dans",
+        "via": "kade-krant",
+        "hours": 32,
+        "title": "Andere zaal voor de kleuterdans",
+        "body": "De les op zaterdagochtend verhuist naar de bovenzaal van de oude school. Buggy's kunnen in het portiek blijven. Drukwerk VV-24/06, gerecycled papier."
+      },
+      {
+        "id": "licht",
+        "via": "buren-lijn",
+        "hours": 230,
+        "title": "Bank bij de sloot",
+        "body": "Ik heb de kap van de lantaarn teruggehangen. Op de foto lijkt hij scheef, dat komt doordat ik vanaf de brug naar beneden keek."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-kibi",
+    "language": "ja",
+    "reason": "A tournament division label reappears in a bread maker’s course setting, with no shared object, participant or consequence.",
+    "records": [
+      {
+        "id": "koban",
+        "via": "take-bun",
+        "hours": 270,
+        "title": "小さな展示のお知らせ",
+        "body": "木の実で作った動物を、図書室の窓際に並べました。午後は光が反射するので、写真を撮るなら午前中がおすすめです。"
+      },
+      {
+        "id": "fune",
+        "via": "ho-memo",
+        "hours": 135,
+        "title": "小舟の模型",
+        "body": "帆を紙で作ると重みで傾く。薄い布に替えたら、洗面器の中でまっすぐ浮かんだ。次はもう少し竿を短く。"
+      },
+      {
+        "id": "siai",
+        "via": "yama-kai",
+        "hours": 51,
+        "title": "卓球大会の結果",
+        "body": "一般 B2 の部は決勝だけ五ゲームで行いました。優勝者に渡す盾も無事に届き、閉会式で記念撮影をしました。"
+      },
+      {
+        "id": "hako",
+        "via": "suzu-kai",
+        "hours": 20,
+        "title": "箱の底にあったもの",
+        "body": "緑の貝殻みたいなボタン、上着の予備だったよ。内ポケットに小さな袋が縫い付けてあったのでそこへ戻した。"
+      },
+      {
+        "id": "pan",
+        "via": "ho-memo",
+        "hours": 14,
+        "title": "くるみパンの配合",
+        "body": "焼き色は薄め、コースは B2。水を少し減らしたら、底まで均一に膨らんだ。くるみは合図のあとでひとつかみ。"
+      },
+      {
+        "id": "yuki",
+        "via": "yama-kai",
+        "hours": 286,
+        "title": "雪かき当番",
+        "body": "今季の道具は屋外の青い棚に移しました。長いスコップは二本とも先が欠けているので砂をまく方に使ってください。"
+      },
+      {
+        "id": "uri",
+        "via": "take-bun",
+        "hours": 104,
+        "title": "畑の受け渡し",
+        "body": "白いかごに入っている瓜は、どれから持っていっても構いません。空のかごだけ納屋の裏へ戻してください。"
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "ghiaia",
+    "language": "it",
+    "reason": "The second crate of the two-part consignment must be presented with the first for customs inspection, yet they are booked on different days.",
+    "records": [
+      {
+        "id": "vincolo",
+        "via": "posta",
+        "hours": 319,
+        "title": "Prescrizioni per la verifica doganale",
+        "body": "La pratica ED-31/708 copre un'opera in due parti. L'ispettore accetta le due casse solo se presentate insieme in un unico appuntamento."
+      },
+      {
+        "id": "lievito",
+        "via": "posta",
+        "hours": 163,
+        "title": "Incontro sui grandi lievitati",
+        "body": "Ogni partecipante troverà sul banco un barattolo da portare via. Chi ha già una pasta madre può portarne un cucchiaio per il confronto."
+      },
+      {
+        "id": "filo",
+        "via": "laboratorio",
+        "hours": 257,
+        "title": "Matassa color fumo",
+        "body": "A luce naturale si nota una striscia più chiara verso la fine della matassa. Usare quel tratto per l'interno del colletto."
+      },
+      {
+        "id": "tratta",
+        "via": "spedizioni",
+        "hours": 83,
+        "title": "Partenza delle casse per la mostra",
+        "body": "Spedizione ED-31/708, consegna diretta all'ispettore in dogana. Ho prenotato la presentazione della prima cassa per martedì e della seconda per il giovedì successivo."
+      },
+      {
+        "id": "tasto",
+        "via": "chat",
+        "hours": 98,
+        "title": "Pianoforte verticale",
+        "body": "Quel ticchettio in fondo alla tastiera era un bottone caduto fra i tasti. Adesso anche il do grave suona pulito."
+      },
+      {
+        "id": "mare",
+        "via": "taccuino",
+        "hours": 20,
+        "title": "Sopralluogo alla scogliera",
+        "body": "Il sentiero nel bosco sbuca proprio davanti alla parete bianca. Per disegnarla conviene arrivare dopo pranzo, con il sole alle spalle."
+      }
+    ],
+    "pairs": [["tratta", "vincolo"]]
+  },
+  {
+    "id": "s-riem",
+    "language": "nl",
+    "reason": "The scheduled water reading is behind the very lock whose only spare key broke, leaving the group time to arrange entry with the locksmith before the visit.",
+    "records": [
+      {
+        "id": "ring",
+        "via": "mos-praat",
+        "hours": 48,
+        "title": "Ringetje gevonden",
+        "body": "Onder het schoolbord lag een koperen ring met een stukje rood garen eraan. Hij ligt nu bij het krijt in het blikken trommeltje."
+      },
+      {
+        "id": "boon",
+        "via": "tuin-schrift",
+        "hours": 171,
+        "title": "Proef met tuinbonen",
+        "body": "De bonen uit de houten bak liepen zes dagen eerder uit dan die in de koude grond. Volgend jaar weer een rij langs het hek zetten."
+      },
+      {
+        "id": "kast",
+        "via": "tuin-schrift",
+        "hours": 22,
+        "title": "Ronde met de sleutelbos",
+        "body": "De enige sleutel van de kast bij WP.034 is in het slot afgebroken. De slotenmaker kan vrijdag nog langskomen als we hem vandaag bellen. Bij de andere kasten draait alles soepel."
+      },
+      {
+        "id": "koor",
+        "via": "riet-post",
+        "hours": 10,
+        "title": "Inzingen op de galerij",
+        "body": "Voor het openingslied verdelen de lage stemmen zich over beide trappen. Kom met platte schoenen, de planken van de galerij hebben brede kieren."
+      },
+      {
+        "id": "beurt",
+        "via": "riet-post",
+        "hours": 117,
+        "title": "Opname voor de jaarafrekening",
+        "body": "De meteropnemer komt maandagochtend naar het tuinpark voor aansluiting WP.034. Zorg dat de kast zonder gereedschap open kan, anders volgt een betaalde tweede afspraak."
+      },
+      {
+        "id": "regen",
+        "via": "mos-praat",
+        "hours": 263,
+        "title": "Regenpijp",
+        "body": "Ik heb een zeefje van gaas boven in de pijp gezet. Er lag een hele hand vol beukennootjes in de bocht."
+      }
+    ],
+    "pairs": [["kast", "beurt"]]
+  },
+  {
+    "id": "s-glocke",
+    "language": "de",
+    "reason": "The projectionist has loaded the very reel the archive says still needs rewinding, so the show would open on the end credits.",
+    "records": [
+      {
+        "id": "pinsel",
+        "via": "licht-treff",
+        "hours": 71,
+        "title": "Pinsel vergessen?",
+        "body": "Der breite Pinsel im Wasserglas gehört keiner aus der Dienstagsgruppe. Ich lege ihn zum Trocknen aufs Brett neben die Spüle."
+      },
+      {
+        "id": "rolle",
+        "via": "gitter-plan",
+        "hours": 5,
+        "title": "Ablauf für die erste Vorstellung",
+        "body": "Ich habe die Kopie aus Dose LFW 39-2 direkt auf den linken Projektor gesetzt, genau so, wie sie ankam. Sie eröffnet heute Abend die Reihe mit dem Hafenfilm."
+      },
+      {
+        "id": "karte",
+        "via": "licht-treff",
+        "hours": 279,
+        "title": "Spielrunde im Hof",
+        "body": "Wir spielen heute mit den runden Karten. Falls es wieder windig wird, nehme ich die großen Unterlegscheiben aus der Werkstatt zum Beschweren mit."
+      },
+      {
+        "id": "seite",
+        "via": "fuchs-mail",
+        "hours": 23,
+        "title": "Hinweis der Filmwerkstatt",
+        "body": "Bei Dose LFW 39-2 ist der Abspann außen. Vor der Vorführung bitte einmal vollständig umspulen. Die beiden anderen Kopien liegen bereits mit dem Anfang nach außen."
+      },
+      {
+        "id": "segel",
+        "via": "fuchs-mail",
+        "hours": 189,
+        "title": "Segelprobe verschoben",
+        "body": "Beim Anhänger fehlt noch der Splint für die Deichsel. Wir melden uns mit einem neuen Termin, sobald das Ersatzteil da ist."
+      },
+      {
+        "id": "mutze",
+        "via": "ufer-buch",
+        "hours": 145,
+        "title": "Mütze für die Puppe",
+        "body": "Mit den kleinen Nadeln waren es zu viele Maschen. Beim zweiten Versuch nur die Hälfte anschlagen und das Bündchen zweimal umklappen."
+      }
+    ],
+    "pairs": [["rolle", "seite"]]
+  },
+  {
+    "id": "s-grada",
+    "language": "es",
+    "reason": "The ferry crossing that was cancelled is the one carrying the borrowed stage arch, which puts its timed return and the deposit at risk.",
+    "records": [
+      {
+        "id": "cinta",
+        "via": "piedra-chat",
+        "hours": 38,
+        "title": "Por si sirve",
+        "body": "La cinta que usamos para marcar el suelo del escenario sale muy bien con agua templada. En seco se pega a los zapatos y se hacen bolitas."
+      },
+      {
+        "id": "piano",
+        "via": "eco-buzon",
+        "hours": 170,
+        "title": "Afinación de invierno",
+        "body": "Podemos pasar el martes entre dos y cuatro para revisar el pedal central. Con dejar libre la parte de atrás del piano basta."
+      },
+      {
+        "id": "nota",
+        "via": "lomo-verde",
+        "hours": 249,
+        "title": "Devolver el arco de flores",
+        "body": "Reservé en el transbordador el paso de la furgoneta con el arco desmontado, resguardo TR/626/VA. La florista lo espera al otro lado antes de las once del sábado y luego retiene la fianza."
+      },
+      {
+        "id": "estante",
+        "via": "lomo-verde",
+        "hours": 11,
+        "title": "Inventario de la asociación",
+        "body": "Arriba del todo quedan ocho carpetas vacías y un álbum de fotos sin tapas. El recuento de socios lo guardé en el cajón de abajo."
+      },
+      {
+        "id": "limon",
+        "via": "piedra-chat",
+        "hours": 93,
+        "title": "Hielo para la merienda",
+        "body": "He hecho cubitos con piel de limón y otros solos. Los redondos son los de limón, avisa a quien los saque."
+      },
+      {
+        "id": "vale",
+        "via": "eco-buzon",
+        "hours": 9,
+        "title": "Salida del sábado suspendida",
+        "body": "Con el resguardo TR/626/VA puede elegir otro paso sin coste. El servicio de las nueve queda anulado por una avería en la rampa. El primer embarque disponible será a las doce y media."
+      },
+      {
+        "id": "cajon",
+        "via": "piedra-chat",
+        "hours": 304,
+        "title": "¿De quién es la linterna?",
+        "body": "Apareció entre las pelucas al cerrar el salón. Tiene un cordón de cuero y la pila envuelta en un papelito para que no baile."
+      },
+      {
+        "id": "tela",
+        "via": "eco-buzon",
+        "hours": 115,
+        "title": "El pedido de forro",
+        "body": "Ya salió el rollo de algodón crudo. Hemos unido dos retales grandes porque se terminó la pieza, con medio metro de regalo por las molestias."
+      },
+      {
+        "id": "ruta",
+        "via": "brisa-club",
+        "hours": 89,
+        "title": "Paseo de los miradores",
+        "body": "La cuesta final tiene tres escalones altos. Se puede bordear la loma por la pista de tierra y llegar al mismo roble sin subirlos."
+      }
+    ],
+    "pairs": [["nota", "vale"]]
+  },
+  {
+    "id": "junco",
+    "language": "pt",
+    "reason": "The same identifier was issued independently by two ceramics cooperatives for unrelated batches, one of tiles and one of cups.",
+    "records": [
+      {
+        "id": "tela",
+        "via": "conversa",
+        "hours": 312,
+        "title": "Cinema no quintal",
+        "body": "O lençol branco esticado entre as árvores dá uma tela ótima. Dá para prender a barra com pregadores de madeira."
+      },
+      {
+        "id": "feira",
+        "via": "agenda",
+        "hours": 41,
+        "title": "Troca de livros",
+        "body": "O balcão de quadrinhos abre cedo para a turma da manhã. Cada visitante recebe uma ficha por livro em bom estado."
+      },
+      {
+        "id": "copo",
+        "via": "recebimentos",
+        "hours": 17,
+        "title": "Xícaras da casa de chá",
+        "body": "Chegaram sem defeitos as xícaras brancas da cooperativa Barro do Cedral. No sistema próprio da cooperativa, esse lote de xícaras tem o código LC-395/8."
+      },
+      {
+        "id": "azul",
+        "via": "correio",
+        "hours": 21,
+        "title": "Reposição dos ladrilhos azuis",
+        "body": "A cooperativa Forno da Névoa vai refazer o lote local LC-395/8 de ladrilhos azuis porque o esmalte ficou manchado."
+      },
+      {
+        "id": "chuva",
+        "via": "caderno",
+        "hours": 145,
+        "title": "Depois da tempestade",
+        "body": "A chuva abriu um sulco no meio do caminho de terra. A água já baixou e o desvio entre os pinheiros continua seco."
+      },
+      {
+        "id": "voz",
+        "via": "conversa",
+        "hours": 77,
+        "title": "Ensaio do refrão",
+        "body": "Quando o violão faz uma pausa antes da última palavra, as vozes ficam bem mais claras. Vamos guardar essa versão."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-junco",
+    "language": "es",
+    "reason": "The two filings use the same blank form revision for distinct completed activities, and neither provides information needed for the other.",
+    "records": [
+      {
+        "id": "pico",
+        "via": "mapa-tinta",
+        "hours": 203,
+        "title": "Aves del embalse",
+        "body": "Al amanecer la garza de pico oscuro sigue en el islote. La más pequeña pesca pegada al muro donde se forma espuma."
+      },
+      {
+        "id": "faro",
+        "via": "luz-patio",
+        "hours": 29,
+        "title": "Tarde de juegos",
+        "body": "Traigo el tablero del faro y la bolsa de fichas. Para jugar seis hacen falta también las barcas de madera que vienen en la ampliación."
+      },
+      {
+        "id": "postal",
+        "via": "mapa-tinta",
+        "hours": 22,
+        "title": "Postal de la estación",
+        "body": "Dibujar la marquesina con tinta aguada. Dos personas esperando en el extremo izquierdo y espacio a la derecha para el sello de la feria."
+      },
+      {
+        "id": "goma",
+        "via": "luz-patio",
+        "hours": 124,
+        "title": "Rueda del carrito",
+        "body": "Fui a por una cámara nueva y al final era la válvula. Ha aguantado toda la noche con aire. Lo saqué al patio cubierto."
+      },
+      {
+        "id": "ronda",
+        "via": "loma-correo",
+        "hours": 97,
+        "title": "Coro de barrio, balance de la gira",
+        "body": "Confirmamos el archivo definitivo de los gastos de alojamiento. Todas las personas del coro cobraron las dietas. Impreso común de asociaciones, modelo AC-04 rev. 7."
+      },
+      {
+        "id": "manta",
+        "via": "cauce-archivo",
+        "hours": 85,
+        "title": "Muestrario de tejidos",
+        "body": "Has devuelto las seis muestras de lana y la carta de colores. Hemos liberado la reserva para que el siguiente grupo las pueda consultar."
+      },
+      {
+        "id": "banco",
+        "via": "luz-patio",
+        "hours": 55,
+        "title": "Patas de hierro",
+        "body": "Si te interesa el banco del mercadillo, las patas se quitan con una llave pequeña y así cabe en el ascensor. La madera pesa bastante."
+      },
+      {
+        "id": "remo",
+        "via": "cauce-archivo",
+        "hours": 299,
+        "title": "Cierre del curso de remo",
+        "body": "Actividad liquidada, justificantes de los cuatro remos recibidos. No queda importe pendiente de devolución. Impreso común de asociaciones, modelo AC-04 rev. 7."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "safran",
+    "language": "fr",
+    "reason": "Two visually similar part numbers denote explicitly separate fittings for different bicycle models.",
+    "records": [
+      {
+        "id": "plage",
+        "via": "messages",
+        "hours": 105,
+        "title": "Pique-nique du club",
+        "body": "La plage de galets est encore à l'ombre en début d'après-midi. On se retrouve au bout de la jetée avec les nappes."
+      },
+      {
+        "id": "stock",
+        "via": "inventaire",
+        "hours": 300,
+        "title": "Pièces pour les vélos de piste",
+        "body": "Réception de huit brides K5-084-I destinées exclusivement au cadre des vélos de piste. Elles occupent le deuxième bac de l'armoire bleue."
+      },
+      {
+        "id": "selle",
+        "via": "atelier",
+        "hours": 4,
+        "title": "Essai sur le vélo pliant",
+        "body": "La bride K5-084-L du vélo pliant glisse sur sa tige de selle. J'en ai demandé une autre au magasin."
+      },
+      {
+        "id": "page",
+        "via": "courrier",
+        "hours": 98,
+        "title": "Journal de quartier",
+        "body": "La chronique des jardins tiendra dans la colonne de gauche avec le dessin des serres. Enlever le filet du bas pour laisser respirer la signature."
+      },
+      {
+        "id": "sirop",
+        "via": "carnet",
+        "hours": 167,
+        "title": "Sirop de sureau",
+        "body": "La première bouteille s'est troublée après refroidissement. Le passage au filtre en tissu a donné un jus beaucoup plus clair."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-ripple",
+    "language": "en",
+    "reason": "The record on the notice board is a verbatim copy of the recorded raffle result and supplies no additional fact about the draw or anyone holding a ticket.",
+    "records": [
+      {
+        "id": "lock",
+        "via": "mill-book",
+        "hours": 58,
+        "title": "Cabin at the lake",
+        "body": "Top bolt sticks with the weather. A steady pull on the outside handle lines it up. I left an extra stack of kindling in the tin bath."
+      },
+      {
+        "id": "poster",
+        "via": "glass-post",
+        "hours": 326,
+        "title": "Story swap at the washhouse",
+        "body": "Bring a memory of a sound you miss. We have cards and pencils for anyone who'd rather write than speak in front of the room."
+      },
+      {
+        "id": "panel",
+        "via": "pale-board",
+        "hours": 44,
+        "title": "From the raffle committee",
+        "body": "The winning ticket was QL-08361. The hamper was collected at the table before the hall closed. Thank you to everyone who helped."
+      },
+      {
+        "id": "soap",
+        "via": "mill-book",
+        "hours": 200,
+        "title": "Plaster shapes",
+        "body": "A thin coat of soft soap is enough on the star mould. On the shell it filled in the ridges, so use a dry brush around the edges."
+      },
+      {
+        "id": "cape",
+        "via": "hinge-talk",
+        "hours": 184,
+        "title": "Night walk",
+        "body": "Would the striped cape fit over a backpack? I'm taking the path along the ridge with the walking group and there's no cover after the stile."
+      },
+      {
+        "id": "wool",
+        "via": "hinge-talk",
+        "hours": 8,
+        "title": "Jumper update",
+        "body": "The cuff came out two rows longer than the other one. I'll take it back to the last stripe on the train and send a picture in daylight."
+      },
+      {
+        "id": "glass",
+        "via": "hinge-talk",
+        "hours": 129,
+        "title": "Grape jelly",
+        "body": "I got the last metal lid off with a thick elastic band. The jar is in the little fridge now if you want some on toast."
+      },
+      {
+        "id": "rag",
+        "via": "pale-board",
+        "hours": 114,
+        "title": "Free cotton scraps",
+        "body": "Bag of offcuts from the sail loft on the corner bench. Smallest pieces about the size of a postcard. Please take the whole bag."
+      },
+      {
+        "id": "lot",
+        "via": "glass-post",
+        "hours": 67,
+        "title": "Draw report",
+        "body": "The winning ticket was QL-08361. The hamper was collected at the table before the hall closed. Thank you to everyone who helped."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-anker",
+    "language": "de",
+    "reason": "Both fresh receipts start their local numbering at the same value, but record unrelated purchases from separate stalls and settle each in full.",
+    "records": [
+      {
+        "id": "gurke",
+        "via": "garten-bon",
+        "hours": 13,
+        "title": "Gemüsewagen am Wehr",
+        "body": "Beleg Nr. 0008-01. Ein Bund Dill, zwei kleine Gurken und rote Zwiebeln. Vollständig mit Karte bezahlt, kein Pfand."
+      },
+      {
+        "id": "blatt",
+        "via": "wolken-heft",
+        "hours": 95,
+        "title": "Pressversuch",
+        "body": "Vom Ahornblatt blieb nach zwei Wochen zwischen den Löschblättern nur ein schmaler grüner Rand. Die Eichenblätter sehen fast aus wie frisch gesammelt."
+      },
+      {
+        "id": "jacke",
+        "via": "distel-chat",
+        "hours": 61,
+        "title": "Die dünne Jacke",
+        "body": "Für die Radtour reicht mir der blaue Windschutz. Sieht auf dem Foto riesig aus, lässt sich aber in die eigene Brusttasche falten."
+      },
+      {
+        "id": "bahn",
+        "via": "wolken-heft",
+        "hours": 33,
+        "title": "Kugelbahn in der Kinderstube",
+        "body": "Unter die längste Schiene einen Bauklotz gelegt. Jetzt schafft die Holzkugel die letzte Kurve, ohne vom Brett zu springen."
+      },
+      {
+        "id": "reiher",
+        "via": "wolken-heft",
+        "hours": 181,
+        "title": "Zählung vom Steg",
+        "body": "Um halb acht drei Reiher im Schilf. Einer hat zum ersten Mal den neuen Pfahl als Warte benutzt. Beim zweiten Durchgang war der Teich leer."
+      },
+      {
+        "id": "wachs",
+        "via": "hafen-bon",
+        "hours": 15,
+        "title": "Kerzenzieherei am Tor",
+        "body": "Beleg Nr. 0008-01. Zwei dünne Stabkerzen aus Bienenwachs, eine Tüte Dochtreste. Bar bezahlt, Wechselgeld ausgegeben."
+      },
+      {
+        "id": "keks",
+        "via": "distel-chat",
+        "hours": 266,
+        "title": "Dose wieder da",
+        "body": "Hab die Keksdose in der Requisitenkiste entdeckt. Da waren lauter Spielmünzen drin. Die sind jetzt im Stoffbeutel mit der Krone drauf."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-nacar",
+    "language": "es",
+    "reason": "The code in one record is a musical exercise and in the other it is an apartment intercom button used for a completed delivery.",
+    "records": [
+      {
+        "id": "tabla",
+        "via": "arpa-apuntes",
+        "hours": 288,
+        "title": "Balda del pasillo",
+        "body": "Medidas del hueco tomadas arriba y abajo. La pared pierde casi un dedo junto al rodapié. Pedir el corte según la medida pequeña."
+      },
+      {
+        "id": "barro",
+        "via": "isla-grupo",
+        "hours": 235,
+        "title": "Sendero del molino",
+        "body": "Ayer se podía pasar sin mojarse las botas. La pasarela de madera queda escondida a la derecha de los juncos al bajar."
+      },
+      {
+        "id": "canto",
+        "via": "tiza-buzon",
+        "hours": 173,
+        "title": "Taller de piedra tallada",
+        "body": "El grupo de la tarde tendrá dos bancos de trabajo para pulir cantos rodados. Recomendamos traer ropa que se pueda manchar de barro."
+      },
+      {
+        "id": "coco",
+        "via": "isla-grupo",
+        "hours": 102,
+        "title": "Helados caseros",
+        "body": "Nos salieron ocho polos de coco con una lata pequeña. Los que tienen un palito ancho llevan trocitos de piña en el fondo."
+      },
+      {
+        "id": "perro",
+        "via": "tiza-buzon",
+        "hours": 35,
+        "title": "Recibimos tu dibujo",
+        "body": "Tu perro con bufanda ya está en el mural del refugio. Recortamos un poco el cielo para que cupiese al lado de los gatos."
+      },
+      {
+        "id": "viola",
+        "via": "arpa-apuntes",
+        "hours": 19,
+        "title": "Práctica antes de clase",
+        "body": "Volví al ejercicio A-03 del cuaderno de viola. Al cambiar de cuerda me adelanto medio pulso si no cuento los silencios en voz alta."
+      },
+      {
+        "id": "portero",
+        "via": "duna-envios",
+        "hours": 67,
+        "title": "Entrega de las fundas",
+        "body": "La persona que contestó en el portero A-03 recogió el paquete de fundas de silla en mano. Firma recibida y pedido cerrado."
+      },
+      {
+        "id": "horno",
+        "via": "isla-grupo",
+        "hours": 8,
+        "title": "El temporizador",
+        "body": "Lo encontré imantado detrás del frutero. Al final no estaba dentro del horno, menos mal. Le puse una pila de las pequeñas."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-azafran",
+    "language": "es",
+    "reason": "The caterer’s revised ingredient sheet is for the very menu reserved for the sesame-free table, so those diners need a different dish.",
+    "records": [
+      {
+        "id": "foto",
+        "via": "nube-clara",
+        "hours": 313,
+        "title": "Prueba del telón",
+        "body": "Foto desde la última fila con las luces bajas. Al fondo se distingue el dibujo del puerto, pero las letras bordadas apenas se leen."
+      },
+      {
+        "id": "arreglo",
+        "via": "bronce-cartas",
+        "hours": 57,
+        "title": "Presupuesto de reparación",
+        "body": "Hemos incluido solo el cambio del fuelle del acordeón. Las correas aún aguantan bien y el estuche cierra con los dos pestillos."
+      },
+      {
+        "id": "radio",
+        "via": "pino-mensajes",
+        "hours": 11,
+        "title": "Se oye de maravilla",
+        "body": "Probé la radio de pilas en el huerto. Con sacar media antena pilla hasta el programa de cuentos de la emisora del valle."
+      },
+      {
+        "id": "ficha",
+        "via": "bronce-cartas",
+        "hours": 89,
+        "title": "Cambio en la salsa de las hortalizas",
+        "body": "La ficha de cocina MZ-17C se ha corregido esta mañana. El aliño de esa opción lleva pasta de sésamo desde el cambio de proveedor. Las otras dos guarniciones siguen igual."
+      },
+      {
+        "id": "paseo",
+        "via": "pino-mensajes",
+        "hours": 175,
+        "title": "Vuelta corta",
+        "body": "Mejor dar la vuelta en el manantial si van los peques. Después viene una bajada con piedra suelta y hay que cruzar el arroyo a pie."
+      },
+      {
+        "id": "puerta",
+        "via": "pino-mensajes",
+        "hours": 26,
+        "title": "Para abrir el aula",
+        "body": "Hay que girar la llave hasta el fondo antes de bajar la manilla. La puerta roza con el felpudo nuevo, ya se lo dije al conserje."
+      },
+      {
+        "id": "cena",
+        "via": "lino-notas",
+        "hours": 254,
+        "title": "Reparto de platos para la cena del club",
+        "body": "Mesa junto a la ventana, tres raciones del menú MZ-17C. Es la mesa que debe quedar libre de sésamo por alergia, incluidas las salsas que vienen aparte."
+      },
+      {
+        "id": "pluma",
+        "via": "lino-notas",
+        "hours": 19,
+        "title": "Tinta color miel",
+        "body": "La pluma fina deja un cerco al final del trazo. En papel satinado seca mejor si escribo con la hoja un poco inclinada."
+      }
+    ],
+    "pairs": [["cena", "ficha"]]
+  },
+  {
+    "id": "boussole",
+    "language": "fr",
+    "reason": "The dye maker's shade number and the municipal toy library's borrowing slip belong to independent numbering systems.",
+    "records": [
+      {
+        "id": "radis",
+        "via": "discussion",
+        "hours": 5,
+        "title": "Panier du soir",
+        "body": "Le maraîcher échange volontiers la botte de radis contre deux pommes. Lui laisser un mot dans le panier vide."
+      },
+      {
+        "id": "anche",
+        "via": "discussion",
+        "hours": 302,
+        "title": "Essai au studio",
+        "body": "On entend un souffle avant le solo de clarinette. Je garde la prise quand même, le silence qui suit est superbe."
+      },
+      {
+        "id": "cuve",
+        "via": "nuancier",
+        "hours": 36,
+        "title": "Bleu de pluie sur lin",
+        "body": "La teinte V-0472 sort plus grise à froid. Pour le prochain bain de lin lavé, remuer deux fois pendant la montée en température."
+      },
+      {
+        "id": "caisse",
+        "via": "courrier",
+        "hours": 29,
+        "title": "Retour de la malle de jeux",
+        "body": "Le reçu de prêt « V-0472 » de la ludothèque couvre la malle entière, dés compris. On peut la rendre à l'annexe le samedi matin."
+      },
+      {
+        "id": "farine",
+        "via": "carnet",
+        "hours": 121,
+        "title": "Sablés au sarrasin",
+        "body": "Dix minutes au frais suffisent pour découper les étoiles sans que les pointes collent au couteau."
+      },
+      {
+        "id": "piste",
+        "via": "carnet",
+        "hours": 107,
+        "title": "Bords du sentier",
+        "body": "Sur les trente derniers mètres, les fougères masquent le trait jaune. Reprendre le balisage sur les piquets hauts après la fauche."
+      },
+      {
+        "id": "pompe",
+        "via": "courrier",
+        "hours": 74,
+        "title": "Fontaine de la place",
+        "body": "Le devis pour la pompe comprend le nettoyage de la grille. Le tailleur de pierre facturera la margelle à part."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-twist",
+    "language": "en",
+    "reason": "Two independent newsletters carry the same mailing software build in their footers, which gives no extra meaning to either announcement.",
+    "records": [
+      {
+        "id": "spar",
+        "via": "plank-mail",
+        "hours": 186,
+        "title": "Roof timber order",
+        "body": "We've set the two long pieces aside indoors, away from the sawdust. They'll fit in a small van if you fold the passenger seat flat."
+      },
+      {
+        "id": "juice",
+        "via": "fern-chat",
+        "hours": 56,
+        "title": "Left your bottle",
+        "body": "The empty juice bottle with the hand painted pears is back in your pigeonhole. I rinsed it and left the cap off to air."
+      },
+      {
+        "id": "cone",
+        "via": "fern-chat",
+        "hours": 28,
+        "title": "The pointy hat",
+        "body": "It sat flat in my bag all the way home. Steam from a kettle brought it back into shape. The little silver stars stayed on, too."
+      },
+      {
+        "id": "moth",
+        "via": "quiet-cards",
+        "hours": 133,
+        "title": "Evening moth table",
+        "body": "Our night volunteers will hang a sheet between the pear trees to see what settles on it after dark. Bring a stool if you like. Sent using Larklet Press 7.12.4-r2."
+      },
+      {
+        "id": "reed",
+        "via": "pebble-list",
+        "hours": 264,
+        "title": "First go at a pen",
+        "body": "A straight cut down one side of the reed holds a little pool of ink. The first letter always comes out rather heavy. Try blotting it on a scrap."
+      },
+      {
+        "id": "float",
+        "via": "pebble-list",
+        "hours": 227,
+        "title": "Check the cistern",
+        "body": "The cork float rubs against the back when the lid goes on. Moved the arm a fraction to the left and marked the new water line in pencil."
+      },
+      {
+        "id": "fold",
+        "via": "plank-mail",
+        "hours": 44,
+        "title": "Seats for the poetry matinee",
+        "body": "The last row is sold out. There are still two pairs down front and a handful of single seats along the side. Sent using Larklet Press 7.12.4-r2."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-kasane",
+    "language": "ja",
+    "reason": "The accession on the listening slip identifies the recording with the missing final verse as the one whose uncut master can still be requested this week.",
+    "records": [
+      {
+        "id": "hasu",
+        "via": "yuki-post",
+        "hours": 265,
+        "title": "睡蓮の鉢をお譲りします",
+        "body": "緑の浅鉢が三つ余りました。底に砂が残っているので、引き取りには新聞紙か丈夫な袋をお持ちください。"
+      },
+      {
+        "id": "katagami",
+        "via": "ito-bin",
+        "hours": 47,
+        "title": "型紙、受け取ったよ",
+        "body": "袖を短くした方で縫ってみます。余った布で眼鏡入れが一つ作れそう。裏は黄色でいい？"
+      },
+      {
+        "id": "hinoki",
+        "via": "oto-techo",
+        "hours": 198,
+        "title": "子守歌の試聴メモ",
+        "body": "資料番号「音蔵乙第七三号」。檜の山を下りるところで歌が切れる。最後の一節が聞き取れたら、祖母の歌詞帳の空欄が埋まるのに。"
+      },
+      {
+        "id": "ame",
+        "via": "yuki-post",
+        "hours": 73,
+        "title": "雨の日の搬入口",
+        "body": "床が滑るので、台車ごと奥のマットまで入れてください。濡れた段ボールを置く棚は階段の下に移しました。"
+      },
+      {
+        "id": "shiori",
+        "via": "oto-techo",
+        "hours": 20,
+        "title": "栞の試作",
+        "body": "古い包み紙を細く切って、角だけ丸める。読みかけの本から糸が飛び出すのは猫が喜ぶのでやめた。"
+      },
+      {
+        "id": "soko",
+        "via": "ito-bin",
+        "hours": 292,
+        "title": "物置の棚",
+        "body": "棚板が反ってたので一度外した。釣り竿は壁に立てかけてあるよ。戸を開けるときだけ気をつけて。"
+      },
+      {
+        "id": "coda",
+        "via": "yuki-post",
+        "hours": 5,
+        "title": "原盤の一時貸し出しについて",
+        "body": "移管作業中の「音蔵乙第七三号」は、編集前の全編を収めた原盤が今週金曜まで当室にあります。木曜の正午までに複製をお申し込みいただけます。"
+      },
+      {
+        "id": "umi",
+        "via": "kumo-kai",
+        "hours": 121,
+        "title": "朝市の帰りに",
+        "body": "堤防の向こうで小さな帆がいくつも見えた。来月の絵の会、海を描くなら南のベンチは朝のうち日陰です。"
+      }
+    ],
+    "pairs": [["hinoki", "coda"]]
+  },
+  {
+    "id": "belfry",
+    "language": "en",
+    "reason": "The obsolete cut list and the current order name separate revisions for different-sized sets, each already assigned to its own build.",
+    "records": [
+      {
+        "id": "duck",
+        "via": "notebook",
+        "hours": 9,
+        "title": "Comic strip colours",
+        "body": "Keep the duck's scarf red throughout. The change to yellow on the last panel made it look like another character."
+      },
+      {
+        "id": "tea",
+        "via": "inbox",
+        "hours": 142,
+        "title": "Tasting spoons",
+        "body": "The stoneware spoons are back on the counter at the tea shop. Each has a little loop so we can hang it over the matching tin."
+      },
+      {
+        "id": "fish",
+        "via": "notebook",
+        "hours": 327,
+        "title": "Under the jetty",
+        "body": "Clouds of tiny silver fish appeared as soon as the tide turned. The glass-bottomed bucket worked better than the camera."
+      },
+      {
+        "id": "loom",
+        "via": "messages",
+        "hours": 54,
+        "title": "Shuttle on the floor loom",
+        "body": "The new bobbin rattles a little until it's half full. I wound an extra one in the dark plum thread."
+      },
+      {
+        "id": "tent",
+        "via": "messages",
+        "hours": 94,
+        "title": "Orchard camp",
+        "body": "Bring the orange tent with the sewn-in groundsheet. The dew stays on that grass until nearly lunchtime."
+      },
+      {
+        "id": "warm",
+        "via": "calendar",
+        "hours": 45,
+        "title": "Winter coat exchange",
+        "body": "Set aside the first hour for drop-offs. The volunteers will sort the rails by length before the doors open for swaps."
+      },
+      {
+        "id": "new",
+        "via": "purchasing",
+        "hours": 34,
+        "title": "Boards for the touring set",
+        "body": "The touring set uses plan FL-812 rev C exclusively. I've ordered the narrow 40 cm boards called for on that drawing."
+      },
+      {
+        "id": "old",
+        "via": "archive",
+        "hours": 115,
+        "title": "Full-size set from the old hall",
+        "body": "Retired drawing FL-812 rev A called for 60 cm boards on the full-size set. That build was dismantled years ago and the drawing applies only to it."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-thimble",
+    "language": "en",
+    "reason": "A label on the uncredited tape matches the performer’s deposit slip, allowing the editor to credit the spoken introduction to the correct storytelling circle.",
+    "records": [
+      {
+        "id": "pine",
+        "via": "ivy-thread",
+        "hours": 6,
+        "title": "Wood for the shelf",
+        "body": "The pine offcut is wide enough if you turn it across the grain. There's a knot at one end, well clear of where the brackets sit."
+      },
+      {
+        "id": "voice",
+        "via": "sill-scan",
+        "hours": 18,
+        "title": "Deposit slip, shoebox of field tapes",
+        "body": "ST/RW/0189 — introductory patter performed collectively by the Salt Finch Story Circle. The group asks to be named together in any printed guide. Ambient sound recorded separately by the walk team."
+      },
+      {
+        "id": "kite",
+        "via": "cider-post",
+        "hours": 121,
+        "title": "Spare tails available",
+        "body": "We cut a few extra lengths of striped cloth at the kite workshop. Pick out a pair on your next visit to the play loft. There's no charge."
+      },
+      {
+        "id": "watch",
+        "via": "cider-post",
+        "hours": 49,
+        "title": "Watch repair collection",
+        "body": "The new strap has a spare hole just inside the buckle. We've kept the chipped clasp in a paper envelope in case you'd like the original parts back."
+      },
+      {
+        "id": "tape",
+        "via": "wren-ledger",
+        "hours": 204,
+        "title": "Rough cut for the harbour walk",
+        "body": "The lovely spoken lead-in before the gulls came off a cassette marked ST/RW/0189. No name on the case. I need a group credit for those first twenty seconds before we print the map."
+      },
+      {
+        "id": "drain",
+        "via": "wren-ledger",
+        "hours": 57,
+        "title": "Cold frame after the rain",
+        "body": "One of the drainage slots was packed solid with potting grit. A strip of thin wood slid through and cleared it. The corner nearest the shed is drying first."
+      },
+      {
+        "id": "flax",
+        "via": "ivy-thread",
+        "hours": 97,
+        "title": "Weaving in the ends",
+        "body": "I use a blunt needle with a big eye and go back under four or five loops. That little tail will shrink into the rest of the scarf in the wash."
+      },
+      {
+        "id": "card",
+        "via": "river-bench",
+        "hours": 81,
+        "title": "Table game night",
+        "body": "We still have a set of picture cards with a blank back at the hall. Could someone draw a simple compass on the last one before we try the game again?"
+      }
+    ],
+    "pairs": [["tape", "voice"]]
+  },
+  {
+    "id": "ochre",
+    "language": "en",
+    "reason": "The message quotes a completed banner repair from the register solely to demonstrate the archive's export format.",
+    "records": [
+      {
+        "id": "stitch",
+        "via": "register",
+        "hours": 313,
+        "title": "Banner returned to stores",
+        "body": "Job MK–8304 closed. Replaced both eyelets on the striped banner and returned it to the rack."
+      },
+      {
+        "id": "lamp",
+        "via": "notes",
+        "hours": 86,
+        "title": "Oyster shell lampshades",
+        "body": "The trick seems to be a second coat of paste, brushed across the grain while the paper is still damp."
+      },
+      {
+        "id": "jar",
+        "via": "orders",
+        "hours": 21,
+        "title": "Lids for the chutney run",
+        "body": "The supplier has switched to a shallower lid this year. A sample sleeve is waiting by the scales for a trial fit."
+      },
+      {
+        "id": "drum",
+        "via": "calendar",
+        "hours": 190,
+        "title": "Percussion circle",
+        "body": "The hour after lunch belongs to the beginners this term. Put the hand drums out in a ring and leave the windows open."
+      },
+      {
+        "id": "folio",
+        "via": "mail",
+        "hours": 57,
+        "title": "Plain text export sample",
+        "body": "Here's the whole sample line from a closed ticket so you can see the punctuation in the export. “Job MK–8304 closed. Replaced both eyelets on the striped banner and returned it to the rack.”"
+      },
+      {
+        "id": "turn",
+        "via": "messages",
+        "hours": 149,
+        "title": "Bird walk",
+        "body": "Let's take the hollow lane on the outward leg. The stepping stones at the mill are usually busy by noon."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-gravel",
+    "language": "en",
+    "reason": "The diverted train is the journey on the party’s ticket, so they can take the offered earlier service to keep their timed cave entry.",
+    "records": [
+      {
+        "id": "bat",
+        "via": "kite-chat",
+        "hours": 84,
+        "title": "After the innings",
+        "body": "I've still got the umpire's grey jumper. Tucked a clean towel around it when the drinks jug leaked so it should be dry."
+      },
+      {
+        "id": "seat",
+        "via": "chalk-wallet",
+        "hours": 226,
+        "title": "Saturday outing for three",
+        "body": "Booked the 09.10 train, service R6K, due in at 10.02. From the terminus it's a five-minute walk to the cave gate. They close the gate for our tour at 10.20 sharp."
+      },
+      {
+        "id": "price",
+        "via": "linden-mail",
+        "hours": 130,
+        "title": "Frames from the school sale",
+        "body": "We've taken the backing boards off to check for damp. All four are sound. Pay for the glass when you collect them and we'll wrap the corners in card."
+      },
+      {
+        "id": "cloth",
+        "via": "linden-mail",
+        "hours": 279,
+        "title": "Table linen collection",
+        "body": "You can bring the cloths back unfolded. Our volunteers are checking the seams before putting the set out again. Please leave the coloured string on the corners."
+      },
+      {
+        "id": "road",
+        "via": "thistle-wire",
+        "hours": 16,
+        "title": "Engineering work on the marsh line",
+        "body": "Service R6K will run via the quarry this Saturday and reach the terminus at 10.48. Holders of reserved tickets can board the 08.05 direct train at no extra charge."
+      },
+      {
+        "id": "tin",
+        "via": "kite-chat",
+        "hours": 12,
+        "title": "Small favour",
+        "body": "Could you hang on to a biscuit tin for me? The children are making pinhole cameras next term. A snug lid is the only tricky bit."
+      }
+    ],
+    "pairs": [["road", "seat"]]
+  },
+  {
+    "id": "ripple",
+    "language": "en",
+    "reason": "The seed lot's viability deadline falls before its assigned propagator will be available, so it needs another place to germinate.",
+    "records": [
+      {
+        "id": "cliff",
+        "via": "library",
+        "hours": 57,
+        "title": "New relief chart",
+        "body": "A raised map of the eastern cliffs has arrived for the tactile collection. Borrow the wooden pointer with it to follow the contours."
+      },
+      {
+        "id": "mat",
+        "via": "bookings",
+        "hours": 3,
+        "title": "Heated bench allocation",
+        "body": "The first heated propagator reserved for DGN/34/801 will be released by the orchid team on 12 April. There is no vacancy on that bench earlier this season."
+      },
+      {
+        "id": "label",
+        "via": "desk-chat",
+        "hours": 64,
+        "title": "Lost property rail",
+        "body": "The green raincoat has gone back to its owner. There's still a canvas shoulder bag hanging from the far hook."
+      },
+      {
+        "id": "fork",
+        "via": "field-notes",
+        "hours": 222,
+        "title": "Dune grass collection",
+        "body": "For seed lot DGN/34/801 the trial calls for sowing straight into a heated propagator by 9 April at the latest. After that the seeds lose viability rapidly."
+      },
+      {
+        "id": "basin",
+        "via": "inbox",
+        "hours": 132,
+        "title": "Sink in the print room",
+        "body": "The plumber tightened the joint under the basin. A dry sheet of newspaper underneath should make it easy to spot another drip."
+      },
+      {
+        "id": "stage",
+        "via": "desk-chat",
+        "hours": 107,
+        "title": "Curtain call",
+        "body": "We can get everyone on for a bow if the dancers enter in pairs from the wings."
+      }
+    ],
+    "pairs": [["fork", "mat"]]
+  },
+  {
+    "id": "s-bruma",
+    "language": "es",
+    "reason": "The letter and number mark a laundry queue position and a seat in a theatre, and neither changes how to use the other.",
+    "records": [
+      {
+        "id": "queso",
+        "via": "hilo-gris",
+        "hours": 14,
+        "title": "Antes de que me olvide",
+        "body": "He dejado un trozo de queso de cabra en la nevera del local. El papel marrón mancha, cógelo del plato."
+      },
+      {
+        "id": "cuento",
+        "via": "buzon-pino",
+        "hours": 188,
+        "title": "Lecturas para el jueves",
+        "body": "¿Nos mandas el último párrafo del cuento en letra grande? A quien lee desde el atril le cuesta ver la copia que circula."
+      },
+      {
+        "id": "toldo",
+        "via": "hilo-gris",
+        "hours": 131,
+        "title": "Lo del toldo",
+        "body": "El de rayas cabe enrollado detrás del banco. Para el patio de arriba nos prestan dos sombrillas verdes, una tiene el mástil un poco torcido."
+      },
+      {
+        "id": "turno",
+        "via": "bolsa-lila",
+        "hours": 91,
+        "title": "Autoservicio, turno de ayer",
+        "body": "H12 · Se avisó por el panel a las 16.24. Lavado de manta, centrifugado suave. Servicio finalizado y cobrado en monedas."
+      },
+      {
+        "id": "llave",
+        "via": "cuaderno-sur",
+        "hours": 6,
+        "title": "Cajón de casa",
+        "body": "La llave chiquita que tiene un pez grabado abre el baúl de los disfraces. Engrasé la bisagra y ya no chirría al cerrar."
+      },
+      {
+        "id": "butaca",
+        "via": "buzon-pino",
+        "hours": 35,
+        "title": "Ensayo con público",
+        "body": "Tu sitio es H12 en el anfiteatro. Entra por la puerta de madera y guarda esta pantalla para volver a pasar tras el descanso."
+      },
+      {
+        "id": "taza",
+        "via": "cuaderno-sur",
+        "hours": 242,
+        "title": "Prueba de esmalte",
+        "body": "El azul de la taza pequeña se vuelve casi negro donde hay dos capas. Dejar una ventana sin pintar para ver la pasta."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-vlier",
+    "language": "nl",
+    "reason": "The stitched inventory mark on the blanket in lost property points to the loan allocated to the nursery, establishing where it should be returned.",
+    "records": [
+      {
+        "id": "les",
+        "via": "vonk-prikbord",
+        "hours": 312,
+        "title": "Nieuwe reeks gebarencafé",
+        "body": "De eerste twee avonden oefenen we begroeten en bestellen. Het café blijft tijdens de les dicht voor andere bezoekers. Water staat op elke tafel."
+      },
+      {
+        "id": "erwt",
+        "via": "aanloop-chat",
+        "hours": 24,
+        "title": "Soep",
+        "body": "Is de grote pan van jou? De erwtensoep is op, maar op het deksel staat nog een naam in krijt die ik niet kan lezen."
+      },
+      {
+        "id": "vondst",
+        "via": "aanloop-chat",
+        "hours": 8,
+        "title": "Uit de bak met gevonden spullen",
+        "body": "Er zit een geruite deken tussen de paraplu's van de open dag, zonder naam. Langs de zoom staat LK-6409 in bruin garen. Wie weet waar die thuishoort?"
+      },
+      {
+        "id": "naald",
+        "via": "spil-post",
+        "hours": 72,
+        "title": "Servicebeurt platenspeler",
+        "body": "De arm zakt weer langzaam op de plaat. De naald zelf is nog scherp genoeg en hoeft voorlopig niet vervangen te worden."
+      },
+      {
+        "id": "spies",
+        "via": "kurk-notities",
+        "hours": 212,
+        "title": "Voor de poppenkast",
+        "body": "De spits van het papieren kasteel past precies over een lege draadklos. Eerst de klos vastlijmen, daarna pas de vlag door het dak steken."
+      },
+      {
+        "id": "boot",
+        "via": "vonk-prikbord",
+        "hours": 110,
+        "title": "Wie vaart er mee?",
+        "body": "Zondag roeien we tot aan de oude sluis en weer terug. Er zijn nog drie plekken in de brede boot, inclusief ruimte voor een koeltas."
+      },
+      {
+        "id": "lijst",
+        "via": "kurk-notities",
+        "hours": 234,
+        "title": "Uitleen bij de open dag",
+        "body": "De peuterspeelzaal kreeg de picknickdeken met nummer LK-6409 te leen van de textielkring. Na afloop terug naar de kring, in het groene krat naast de weegschaal."
+      },
+      {
+        "id": "foto",
+        "via": "spil-post",
+        "hours": 45,
+        "title": "Proefdruk van de groepsfoto",
+        "body": "De lichte rand bovenaan verdwijnt bij het snijden. Controleer vooral even of er aan de buitenkant geen ellebogen buiten het kader vallen."
+      }
+    ],
+    "pairs": [["vondst", "lijst"]]
+  },
+  {
+    "id": "s-shio",
+    "language": "ja",
+    "reason": "A maker’s mark matches the anonymous instrument to the family who asked to borrow it for a memorial performance, giving the custodian a specific lead.",
+    "records": [
+      {
+        "id": "ichi",
+        "via": "nami-kai",
+        "hours": 152,
+        "title": "一周忌の演奏のお願い",
+        "body": "亡くなった父が吹いていた笛を一日だけ借りたいそうです。家族の手元には焼き印「笛匠・こはく／辰ノ拾六」の拓本だけが残っていて、笛の行方が分からないとのことです。"
+      },
+      {
+        "id": "haru",
+        "via": "raku-nikki",
+        "hours": 70,
+        "title": "芽が出た日",
+        "body": "窓際の豆が先に二つ発芽。奥の棚はまだ変化なし。背比べができるように鉢の横に方眼紙を貼った。"
+      },
+      {
+        "id": "sara",
+        "via": "kiri-dai",
+        "hours": 116,
+        "title": "寄贈品の記録",
+        "body": "欠けのある小皿五枚。箱の底に窯の絵が描いてある。包み紙も見本として一枚だけ残し、あとは資源回収へ。"
+      },
+      {
+        "id": "goma",
+        "via": "raku-nikki",
+        "hours": 5,
+        "title": "小さなすり鉢",
+        "body": "底に布を敷くと片手でも動かなかった。白いごまを炒ってすぐにすったら、皮が指につくほどしっとりした。"
+      },
+      {
+        "id": "kage",
+        "via": "ao-fumi",
+        "hours": 310,
+        "title": "影絵の道具を返却しました",
+        "body": "黒い厚紙の人形は平たい封筒に入っています。棒の外れたうさぎだけ別にして、輪ゴムでまとめました。"
+      },
+      {
+        "id": "hone",
+        "via": "ao-fumi",
+        "hours": 169,
+        "title": "傘の修理",
+        "body": "曲がっていた骨を一本交換しました。留め具は元のものが使えましたので、見積もりより少し安くなります。"
+      },
+      {
+        "id": "case",
+        "via": "kiri-dai",
+        "hours": 21,
+        "title": "倉の整理　楽器の箱",
+        "body": "持ち主の札が取れた横笛が一本。歌口の裏に「笛匠・こはく／辰ノ拾六」の焼き印あり。町の資料室で預かることになった。"
+      },
+      {
+        "id": "mimi",
+        "via": "ao-fumi",
+        "hours": 277,
+        "title": "犬の写真展",
+        "body": "垂れ耳の犬の写真を一列に並べてみました。日曜の午後に会場で投票用紙を配ります。お気に入りを一枚選んでください。"
+      },
+      {
+        "id": "michi",
+        "via": "nami-kai",
+        "hours": 42,
+        "title": "裏山の小道",
+        "body": "倒木は今朝の作業で片付きました。木の根が大きく浮いている箇所には、目立つように白いひもを張りました。"
+      }
+    ],
+    "pairs": [["case", "ichi"]]
+  },
+  {
+    "id": "tilleul",
+    "language": "fr",
+    "reason": "The seed exchange accepts this orchard batch only with a pollinator variety listed, and the completed inventory supplies the missing variety.",
+    "records": [
+      {
+        "id": "pollen",
+        "via": "registre",
+        "hours": 225,
+        "title": "Fin de saisie des croisements du verger",
+        "body": "Lot OP 62/531, pommes de la rangée haute. La variété pollinisatrice est la Douce de Brumelande, vérifiée sur les étiquettes des sachets de pollen."
+      },
+      {
+        "id": "boule",
+        "via": "messages",
+        "hours": 44,
+        "title": "Tournoi de pétanque",
+        "body": "Le tirage se fera près du terrain sablé juste avant la première partie. On prête des boules à ceux qui arrivent les mains vides."
+      },
+      {
+        "id": "verre",
+        "via": "agenda",
+        "hours": 142,
+        "title": "Initiation au vitrail",
+        "body": "Le groupe du soir peut venir dès la fin de l'après-midi choisir ses chutes de verre. Les patrons sont rangés par difficulté."
+      },
+      {
+        "id": "dossier",
+        "via": "courrier",
+        "hours": 19,
+        "title": "Dossier de la bourse aux pépins",
+        "body": "Nous avons laissé le lot de pommes OP 62/531 en attente. Il ne manque que le nom de la variété pollinisatrice pour valider son inscription à la bourse."
+      },
+      {
+        "id": "parc",
+        "via": "notes",
+        "hours": 86,
+        "title": "Chemin des cèdres",
+        "body": "Le banc près du kiosque donne une vue dégagée sur le bassin. On y entend très bien le chant des grenouilles à la tombée du jour."
+      },
+      {
+        "id": "pain",
+        "via": "messages",
+        "hours": 175,
+        "title": "Livraison de pain",
+        "body": "Le fournil propose de remplacer les deux grosses miches par des petits pains de seigle les jours de soupe. Ça nous épargnerait la découpe."
+      },
+      {
+        "id": "rideau",
+        "via": "atelier",
+        "hours": 222,
+        "title": "Toile du théâtre miniature",
+        "body": "Un ourlet lesté par une chaînette évite que la toile se coince dans les coulisses en carton quand on tire la ficelle."
+      }
+    ],
+    "pairs": [["dossier", "pollen"]]
+  },
+  {
+    "id": "anice",
+    "language": "it",
+    "reason": "The old repainting estimate was withdrawn in full before any order and its archive entry only repeats that disposition.",
+    "records": [
+      {
+        "id": "tela",
+        "via": "archivio",
+        "hours": 52,
+        "title": "Chiusura scheda commerciale",
+        "body": "Preventivo RV/220-A per la pittura del fondale, ritirato senza seguito e senza ordine. La scheda è conservata per lo storico dei preventivi."
+      },
+      {
+        "id": "ruota",
+        "via": "chat",
+        "hours": 69,
+        "title": "Carretto delle consegne",
+        "body": "La gomma piena fa un po' di rumore sul selciato, ma con le cassette di frutta a bordo il carretto resta stabile."
+      },
+      {
+        "id": "spago",
+        "via": "laboratorio",
+        "hours": 29,
+        "title": "Cestini di carta",
+        "body": "Con lo spago sottile il bordo tende ad arricciarsi. Ho rifatto l'ultimo cestino usando un nastro di lino largo due dita."
+      },
+      {
+        "id": "giro",
+        "via": "agenda",
+        "hours": 118,
+        "title": "Uscita in collina",
+        "body": "Il gruppo parte dalla stazione piccola e rientra in paese lungo i filari. Portare un bicchiere per la degustazione."
+      },
+      {
+        "id": "prezzo",
+        "via": "posta",
+        "hours": 277,
+        "title": "Ritiro del preventivo per il fondale",
+        "body": "Abbiamo ritirato senza seguito il preventivo RV/220-A per ridipingere il fondale. Non è stato emesso alcun ordine."
+      },
+      {
+        "id": "iris",
+        "via": "posta",
+        "hours": 201,
+        "title": "Bulbi in eccedenza",
+        "body": "Allo scambio di sabato ci sarà un banco dedicato agli iris nani. Separa i colori con un'etichetta per sacchetto."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "ivoire",
+    "language": "fr",
+    "reason": "The guest duo's analog output cannot feed the optical-only input provided for this recording slot without a converter.",
+    "records": [
+      {
+        "id": "case",
+        "via": "carnet",
+        "hours": 56,
+        "title": "Illustration de la dernière planche",
+        "body": "La scène du train tient sur trois cases si on place la bulle du contrôleur dans le ciel. Garder le noir pour le tunnel."
+      },
+      {
+        "id": "voie",
+        "via": "regie",
+        "hours": 115,
+        "title": "Plateau du petit studio",
+        "body": "Pour le créneau SON-73.618, la seule entrée libre de la console est l'entrée optique. Le studio n'a pas de convertisseur en réserve."
+      },
+      {
+        "id": "mer",
+        "via": "courrier",
+        "hours": 241,
+        "title": "Sortie en mer reportée",
+        "body": "La visite des îlots passe au dimanche suivant. Les bons papier restent valables et le premier départ se fera comme prévu à marée haute."
+      },
+      {
+        "id": "sac",
+        "via": "messages",
+        "hours": 16,
+        "title": "Bourse aux graines",
+        "body": "J'ai récupéré des petits sachets en papier kraft pour les graines de courge. Il y en a un paquet entier dans le tiroir de droite."
+      },
+      {
+        "id": "brin",
+        "via": "messages",
+        "hours": 136,
+        "title": "Osier de la mare",
+        "body": "Les brins les plus fins ont passé la nuit dans le bac. Je les trouve enfin assez souples pour tresser les anses."
+      },
+      {
+        "id": "duo",
+        "via": "courrier",
+        "hours": 78,
+        "title": "Fiche du duo de claviers",
+        "body": "Nous arrivons pour la prise SON-73.618 avec une table de mixage qui ne sort qu'en analogique stéréo. Nous apportons les câbles jack et laissons la conversion à la régie."
+      }
+    ],
+    "pairs": [["voie", "duo"]]
+  },
+  {
+    "id": "cedro",
+    "language": "pt",
+    "reason": "Both notes concern a superseded proof retained only as a type sample, and each independently confirms the issue was already corrected.",
+    "records": [
+      {
+        "id": "faca",
+        "via": "oficina",
+        "hours": 110,
+        "title": "Corte das tiras de couro",
+        "body": "A lâmina curva acompanhou melhor o molde. Separei as aparas maiores para fazer os puxadores das gavetas."
+      },
+      {
+        "id": "tipo",
+        "via": "correio",
+        "hours": 303,
+        "title": "Folha para a coleção de tipografia",
+        "body": "Podem guardar a prova descartada F08/635 para mostrar a fonte. O título que aparecia fora de centro nessa folha já saiu corrigido na tiragem."
+      },
+      {
+        "id": "pena",
+        "via": "conversa",
+        "hours": 4,
+        "title": "Volta da trilha",
+        "body": "Encontramos uma pena listrada perto do último marco. Deve ser da ave que ouvíamos perto da cachoeira."
+      },
+      {
+        "id": "titulo",
+        "via": "arquivo",
+        "hours": 28,
+        "title": "Amostra de tipos antigos",
+        "body": "Prova descartada F08/635, com o título fora de centro. A edição impressa já saiu corrigida. Guardamos esta folha só como amostra da fonte."
+      },
+      {
+        "id": "rosa",
+        "via": "conversa",
+        "hours": 141,
+        "title": "Botões de rosa",
+        "body": "A segunda flor abriu bem mais clara que a primeira. Vou fotografar as duas juntas pela manhã."
+      },
+      {
+        "id": "vapor",
+        "via": "caderno",
+        "hours": 60,
+        "title": "Cuscuz de milho",
+        "body": "Soltar os grãos com um garfo antes de levar ao vapor fez diferença. Dessa vez o fundo saiu inteiro da forma."
+      },
+      {
+        "id": "sala",
+        "via": "agenda",
+        "hours": 253,
+        "title": "Encontro de jogos",
+        "body": "O salão menor ficou livre para as mesas de dominó na tarde de sábado. A entrada é pelo jardim lateral."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-amber",
+    "language": "en",
+    "reason": "The bakery has already used the particular carton singled out by the supplier, so the oat bars in the freezer need to be set aside before the sale.",
+    "records": [
+      {
+        "id": "swim",
+        "via": "hearth-talk",
+        "hours": 33,
+        "title": "Early dip",
+        "body": "I'm walking down after the silt settles. The upstream ladder is back in and there's a bench for our dry things above the high water mark."
+      },
+      {
+        "id": "copper",
+        "via": "patch-diary",
+        "hours": 49,
+        "title": "Polish sample",
+        "body": "Cold water shifted the chalky part on the little copper bell. Leave the deep green alone along the rim, it looks lovely against the oak."
+      },
+      {
+        "id": "parcel",
+        "via": "bell-courier",
+        "hours": 285,
+        "title": "Delivered to the box room",
+        "body": "One parcel, flat, left upright behind the wire screen at your request. The sleeve is creased at the corner. Driver marked contents as paper patterns."
+      },
+      {
+        "id": "tray",
+        "via": "patch-diary",
+        "hours": 76,
+        "title": "Test kitchen, late shift",
+        "body": "Made all three trays of oat bars for the school sale with the new ground seed mix. Copied SMX-8L-41 off the last carton before flattening it. Bars in the big freezer."
+      },
+      {
+        "id": "mats",
+        "via": "hearth-talk",
+        "hours": 154,
+        "title": "Friday sweep",
+        "body": "Did anyone go back for my kneeling mat? Dark red, folded in half, with two strips of silver tape where the foam split."
+      },
+      {
+        "id": "tag",
+        "via": "bell-courier",
+        "hours": 12,
+        "title": "Replacement for ground seed mix",
+        "body": "We found fragments of the paper liner in cartons stamped SMX-8L-41. Keep anything made from that run off the stall until we can collect it. Other runs are fine."
+      }
+    ],
+    "pairs": [["tray", "tag"]]
+  },
+  {
+    "id": "weir",
+    "language": "en",
+    "reason": "The tear-off return card in the approved layout would be unusable with the continuous lamination ordered for this print run.",
+    "records": [
+      {
+        "id": "slip",
+        "via": "proofs",
+        "hours": 63,
+        "title": "Membership drive artwork signed off",
+        "body": "Approved for press, PF#90617. The lower third of each leaflet is a perforated reply card for visitors to tear off by hand at the stand."
+      },
+      {
+        "id": "song",
+        "via": "chat",
+        "hours": 296,
+        "title": "Last verse",
+        "body": "I can pick up the harmony after the pause. Give me a nod when the fiddles come back in."
+      },
+      {
+        "id": "leaf",
+        "via": "mail",
+        "hours": 31,
+        "title": "Finish for the spring leaflet",
+        "body": "We've booked continuous heavy laminate on both sides of the whole sheet for job PF#90617. Our laminator seals across perforations and the film won't tear by hand."
+      },
+      {
+        "id": "hat",
+        "via": "notebook",
+        "hours": 108,
+        "title": "Straw plait",
+        "body": "The braid lies flat if the damp strands overlap by a thumb's width. Tried it on the brim of the blue hat."
+      },
+      {
+        "id": "trays",
+        "via": "chat",
+        "hours": 7,
+        "title": "Seedling shelves",
+        "body": "We can fit two more trays of runner beans under the light if we turn the long ones sideways."
+      }
+    ],
+    "pairs": [["leaf", "slip"]]
+  },
+  {
+    "id": "linha",
+    "language": "pt",
+    "reason": "The calendar history and the clerk's log independently record the same completed cancellation and refund with no remaining reservation.",
+    "records": [
+      {
+        "id": "pedra",
+        "via": "diario",
+        "hours": 218,
+        "title": "Amostra da pedreira",
+        "body": "A faixa rosada aparece só quando a superfície está molhada. Coloquei a pedra de lado na vitrine para aproveitar a luz do corredor."
+      },
+      {
+        "id": "caixa",
+        "via": "livro-caixa",
+        "hours": 96,
+        "title": "Baixa de estorno",
+        "body": "Quadra coberta, reserva QD:4408/2 cancelada sem remarcação. Estorno integral já pago, saldo zero."
+      },
+      {
+        "id": "ave",
+        "via": "correio",
+        "hours": 17,
+        "title": "Contagem na lagoa",
+        "body": "A ficha de observação agora tem uma coluna própria para filhotes. Mandem os totais por margem no fim de cada saída."
+      },
+      {
+        "id": "grade",
+        "via": "agenda",
+        "hours": 90,
+        "title": "Quadra coberta",
+        "body": "Histórico da reserva QD:4408/2. Horário cancelado e valor devolvido na íntegra, sem nova marcação."
+      },
+      {
+        "id": "mesa",
+        "via": "conversa",
+        "hours": 49,
+        "title": "Mesa de som do auditório",
+        "body": "Achei o botão que corta o eco do microfone de mão. Deixei um pedacinho de fita verde do lado dele."
+      },
+      {
+        "id": "lino",
+        "via": "oficina",
+        "hours": 146,
+        "title": "Bolsos do avental",
+        "body": "O molde de linho encolheu pouco depois da lavagem. Posso cortar os bolsos todos da mesma peça sem emendas."
+      },
+      {
+        "id": "fonte",
+        "via": "conversa",
+        "hours": 37,
+        "title": "Coluna de entrevistas",
+        "body": "A pergunta curta sobre o primeiro emprego rendeu a melhor história da série. Vamos deixar essa fala abrir a matéria."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "clairon",
+    "language": "fr",
+    "reason": "The only screening file delivered for the entry lacks the French subtitles promised for its silent listening session.",
+    "records": [
+      {
+        "id": "fosse",
+        "via": "carnet",
+        "hours": 31,
+        "title": "Pépinière du bas",
+        "body": "Les jeunes poiriers ont repris jusque dans la partie argileuse. Laisser les tuteurs en place encore un hiver."
+      },
+      {
+        "id": "cable",
+        "via": "courrier",
+        "hours": 275,
+        "title": "Fils de suspension",
+        "body": "Le prix des mobiles comprend trois longueurs de fil nylon par oiseau. Pour les grands modèles on peut commander du fil au mètre."
+      },
+      {
+        "id": "titre",
+        "via": "programme",
+        "hours": 146,
+        "title": "Cinéma au casque",
+        "body": "Séance sur les métiers du fleuve, inscription Ciné LQ/9207. Le public pourra suivre les entretiens sans casque grâce aux sous-titres français promis sur le billet."
+      },
+      {
+        "id": "copie",
+        "via": "livraisons",
+        "hours": 52,
+        "title": "Contrôle de la copie de projection",
+        "body": "LQ/9207 — une seule copie livrée. Entretiens en néerlandais, sous-titres anglais incrustés, aucune piste de texte séparée ni fichier annexe."
+      },
+      {
+        "id": "vague",
+        "via": "discussion",
+        "hours": 15,
+        "title": "Petites cuillères",
+        "body": "La boîte à biscuits en fer en contient assez pour le comptoir du café. Je la déposerai près du moulin."
+      }
+    ],
+    "pairs": [["titre", "copie"]]
+  },
+  {
+    "id": "s-schulp",
+    "language": "nl",
+    "reason": "An identical textile care instruction is printed on two unrelated item pages and adds no useful information when the two are read together.",
+    "records": [
+      {
+        "id": "wiel",
+        "via": "spar-lijn",
+        "hours": 23,
+        "title": "Wiel van de kruiwagen",
+        "body": "Ik kom vanmiddag even pompen. De band is nog heel, alleen het dopje van het ventiel ontbreekt. Zet hem anders bij het pad."
+      },
+      {
+        "id": "klei",
+        "via": "riet-boek",
+        "hours": 203,
+        "title": "Restje klei",
+        "body": "Van het laatste stukje een houdertje voor de vulpen gemaakt. De gleuf met de achterkant van een lepel gladgestreken en een nacht laten drogen."
+      },
+      {
+        "id": "hoes",
+        "via": "golf-post",
+        "hours": 275,
+        "title": "Nieuwe kleuren voor de ronde poef",
+        "body": "Onze losse hoes heeft een blinde rits onder de rand en is verkrijgbaar in vier effen tinten. Onderhoud volgens waskaart WK-30/L. Fijnwas op dertig graden, liggend drogen."
+      },
+      {
+        "id": "egel",
+        "via": "riet-boek",
+        "hours": 7,
+        "title": "Spullen voor de schemerwandeling",
+        "body": "Zaklamp met rood papier, twee dekentjes om op te zitten, loep. Even kijken of we weer pootafdrukken van een egel in de modder zien."
+      },
+      {
+        "id": "tas",
+        "via": "knoop-archief",
+        "hours": 94,
+        "title": "Voering van de markttas",
+        "body": "Afneembare binnenzak van gestreept katoen met een klein vakje voor muntjes. Onderhoud volgens waskaart WK-30/L. Fijnwas op dertig graden, liggend drogen."
+      },
+      {
+        "id": "stolp",
+        "via": "spar-lijn",
+        "hours": 117,
+        "title": "Glazen stolp over",
+        "body": "De oude klok is verkocht zonder stolp. Als je er iets mee kunt voor je verzameling gedroogde bloemen, mag je hem zo meenemen."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "nespola",
+    "language": "it",
+    "reason": "The two passages are duplicate quotations of a line from a fictional ship's log, with no separate real-world event or request.",
+    "records": [
+      {
+        "id": "libro",
+        "via": "letture",
+        "hours": 155,
+        "title": "Dal romanzo dei ghiacci",
+        "body": "Ho sottolineato questa frase nel diario di bordo inventato dall'autrice. «Alla boa ZP-0249 il mare smise di muoversi e il silenzio entrò nelle vele.»"
+      },
+      {
+        "id": "fava",
+        "via": "chat",
+        "hours": 83,
+        "title": "Semi di zucca",
+        "body": "Ne ho messi a tostare due pugni con un pizzico di paprika. Quelli senza sale sono nella ciotola piccola."
+      },
+      {
+        "id": "giro",
+        "via": "agenda",
+        "hours": 293,
+        "title": "Giro delle fontane",
+        "body": "Gli allievi faranno una sosta a ogni fontana per provare una tecnica diversa di acquerello. Il ritrovo è sotto il portico."
+      },
+      {
+        "id": "scarto",
+        "via": "officina",
+        "hours": 130,
+        "title": "Ruote del carrello",
+        "body": "Sostituiti entrambi i cuscinetti dal lato della maniglia. Il carrello ora supera la soglia senza impuntarsi."
+      },
+      {
+        "id": "luna",
+        "via": "appunti",
+        "hours": 37,
+        "title": "Prima prova col telescopio",
+        "body": "Con l'oculare largo la Luna entra tutta nel campo visivo. La ghiera di messa a fuoco scorre bene anche al freddo."
+      },
+      {
+        "id": "scuola",
+        "via": "posta",
+        "hours": 12,
+        "title": "Citazione per il gruppo di lettura",
+        "body": "Riporto la stessa riga del diario immaginario nel romanzo dei ghiacci. «Alla boa ZP-0249 il mare smise di muoversi e il silenzio entrò nelle vele.»"
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "canoa",
+    "language": "pt",
+    "reason": "The special glaze named on the tile order rules out the steam cleaning booked for those tiles.",
+    "records": [
+      {
+        "id": "texto",
+        "via": "conversa",
+        "hours": 168,
+        "title": "Legenda do mapa",
+        "body": "Troquei os círculos por triângulos nos pontos de observação para distinguir melhor as trilhas em preto e branco."
+      },
+      {
+        "id": "rolo",
+        "via": "agenda",
+        "hours": 9,
+        "title": "Equipe de limpeza no átrio",
+        "body": "Sexta, antes da abertura. Reservada a máquina de vapor para limpar as peças da encomenda OT.58.209 já assentadas na parede."
+      },
+      {
+        "id": "palco",
+        "via": "correio",
+        "hours": 137,
+        "title": "Devolução do piano",
+        "body": "A locadora aceitou recolher o piano depois do último ensaio sem cobrar mais uma diária. Deixem o banco junto com ele."
+      },
+      {
+        "id": "selo",
+        "via": "correio",
+        "hours": 246,
+        "title": "Acabamento do painel de ondas",
+        "body": "Fechamos a encomenda de azulejos «OT.58.209» com o esmalte de cobre fosco. A camada de cera desse esmalte não admite limpeza a vapor."
+      },
+      {
+        "id": "rio",
+        "via": "caderno",
+        "hours": 23,
+        "title": "Travessia de domingo",
+        "body": "Na margem alta vimos três ninhos de barro. Na próxima saída, vale começar por ali enquanto a luz bate de frente."
+      },
+      {
+        "id": "cesto",
+        "via": "conversa",
+        "hours": 82,
+        "title": "Cestas do clube",
+        "body": "As alças curtas ficaram bem melhores na bicicleta. Vou levar uma cesta montada à reunião para o grupo experimentar."
+      }
+    ],
+    "pairs": [["selo", "rolo"]]
+  },
+  {
+    "id": "s-sumi",
+    "language": "ja",
+    "reason": "The kiln log connects the unexpectedly cool firing to the bowls marked for the café, so those bowls need another firing before delivery.",
+    "records": [
+      {
+        "id": "mado",
+        "via": "hane-bin",
+        "hours": 41,
+        "title": "窓枠の修理が終わりました",
+        "body": "引き違いの戸を両方取り外し、下の車を交換しました。外した網戸は玄関横に立ててあります。"
+      },
+      {
+        "id": "nuno",
+        "via": "koe-ito",
+        "hours": 13,
+        "title": "端切れいる？",
+        "body": "赤い水玉の布が少し残ったよ。丸い巾着なら二つ取れると思う。今度のお稽古の日に袋に入れておくね。"
+      },
+      {
+        "id": "sasa",
+        "via": "hane-bin",
+        "hours": 168,
+        "title": "笹飾りの片付け",
+        "body": "短冊は色ごとに分けて箱に入れました。玄関の笹は乾かしてから小さく切る予定です。"
+      },
+      {
+        "id": "den",
+        "via": "ishi-ren",
+        "hours": 6,
+        "title": "昨夜の温度記録",
+        "body": "南窯ろ-二八 の回は途中で電源が落ち、最高温度は千八十度でした。もう一度焼く作品は、明日の朝までに台車に戻してください。"
+      },
+      {
+        "id": "memo",
+        "via": "kama-cho",
+        "hours": 86,
+        "title": "喫茶室に渡す器",
+        "body": "朝粥用の青い鉢を十二個、窯札「南窯ろ-二八」にまとめた。指定の釉薬は千二百度以上で本焼きが必要。来週の引き渡しまで棚を一段空けておく。"
+      },
+      {
+        "id": "tori",
+        "via": "koe-ito",
+        "hours": 280,
+        "title": "鳥の笛",
+        "body": "竹の節を残した方が澄んだ音がするよ。次の工作の日に小刀と見本を一本ずつ持っていくね。"
+      },
+      {
+        "id": "kawa",
+        "via": "kama-cho",
+        "hours": 27,
+        "title": "川沿いの写生",
+        "body": "橋の下から見ると階段が水面に映って横縞になる。絵の左側に大きく入れてみたい。"
+      }
+    ],
+    "pairs": [["memo", "den"]]
+  },
+  {
+    "id": "s-orilla",
+    "language": "es",
+    "reason": "The loom award is the application the workshop put in the apprentice’s name, so the apprentice must sign for it before the deadline while the instructor is away.",
+    "records": [
+      {
+        "id": "carrito",
+        "via": "pampa-tareas",
+        "hours": 98,
+        "title": "Carro de libros",
+        "body": "Con una tabla fina en el fondo las revistas ya no se cuelan por la rejilla. Falta lijar las dos esquinas que sobresalen junto a las ruedas."
+      },
+      {
+        "id": "calle",
+        "via": "viento-radio",
+        "hours": 26,
+        "title": "Pintura del quiosco",
+        "body": "Terminamos la primera mano por la cara que da a la plaza. El dibujo de los pájaros se hará sobre la otra cuando se seque la capa blanca."
+      },
+      {
+        "id": "viento",
+        "via": "viento-radio",
+        "hours": 278,
+        "title": "Parte del mirador",
+        "body": "Las cintas del mástil nuevo aguantaron el viento del norte. La roja se ve desde la curva de los olmos incluso con niebla baja."
+      },
+      {
+        "id": "aviso",
+        "via": "nido-buzon",
+        "hours": 15,
+        "title": "Últimas adjudicaciones del taller municipal",
+        "body": "Se ha concedido el telar de sobremesa al expediente ART.26/071-B. Solo podrá retirarlo la persona titular con su firma antes del viernes al mediodía. Después pasará al siguiente de la lista."
+      },
+      {
+        "id": "reserva",
+        "via": "pampa-tareas",
+        "hours": 130,
+        "title": "Material para la aprendiz",
+        "body": "Presentamos la solicitud ART.26/071-B a nombre de la aprendiz del turno de tarde. Yo estaré dando clase fuera toda la semana. Si nos toca algo, avisarla en el descanso del jueves para que pueda ir."
+      },
+      {
+        "id": "funda",
+        "via": "barro-chat",
+        "hours": 4,
+        "title": "Te guardé la funda",
+        "body": "Es de ganchillo, con dos cordones morados para cerrar. La que llevaba abalorios la cogió la chica del puesto de enfrente."
+      },
+      {
+        "id": "juego",
+        "via": "nido-buzon",
+        "hours": 192,
+        "title": "Devolución registrada",
+        "body": "El juego de los faroles vuelve a estar disponible. Contamos todas las cartas y encontramos el dado pequeño dentro de la bolsa de peones."
+      },
+      {
+        "id": "gato",
+        "via": "barro-chat",
+        "hours": 66,
+        "title": "Por la noche",
+        "body": "El gato ya aprendió a empujar la puertecita con la frente. Le quité la cinta que la sujetaba abierta y entró él solo dos veces."
+      }
+    ],
+    "pairs": [["reserva", "aviso"]]
+  },
+  {
+    "id": "wren",
+    "language": "en",
+    "reason": "The overnight hold applies to a different specimen accession, whose last two digits reverse those of the outgoing sample.",
+    "records": [
+      {
+        "id": "parcel",
+        "via": "dispatch",
+        "hours": 12,
+        "title": "Afternoon collection",
+        "body": "A courier is due at four to take the shale specimen, accession GX 5106, to the teaching collection in the east building."
+      },
+      {
+        "id": "knot",
+        "via": "field-book",
+        "hours": 87,
+        "title": "Bridge tally",
+        "body": "More walkers than bicycles again this morning. I stopped counting at the first heavy shower and packed up the clickers."
+      },
+      {
+        "id": "lock",
+        "via": "duty-log",
+        "hours": 19,
+        "title": "Overnight hold in the sample room",
+        "body": "Keep accession GX 5160 here until tomorrow morning. We still need the close-up of the quartz vein in that granite core."
+      },
+      {
+        "id": "kennel",
+        "via": "planner",
+        "hours": 27,
+        "title": "Kennel open day",
+        "body": "Leave the hour before lunch free for a tour of the paddocks. The agility demonstration runs after the gates reopen."
+      },
+      {
+        "id": "cup",
+        "via": "chat",
+        "hours": 94,
+        "title": "Visitor mugs",
+        "body": "The cupboard under the stairs has a spare stack of enamel mugs tucked behind the water urn."
+      },
+      {
+        "id": "bale",
+        "via": "inbox",
+        "hours": 220,
+        "title": "Straw for the bank",
+        "body": "Three bales will cover the exposed clay past the bend. The reed beds already have a good layer of fallen leaves."
+      },
+      {
+        "id": "bell",
+        "via": "chat",
+        "hours": 313,
+        "title": "Cartoon sound effects",
+        "body": "Try tapping the empty biscuit tin with a fork for the robot's footsteps. It has a lovely wobble if you leave the lid loose."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "varanda",
+    "language": "pt",
+    "reason": "The 110 sheets set aside for the workshop fall 18 short of the eight complete sets specified in its plan.",
+    "records": [
+      {
+        "id": "mar",
+        "via": "agenda",
+        "hours": 213,
+        "title": "Noite de histórias do porto",
+        "body": "A roda começa depois que as luzes do píer acenderem. Quem preferir ouvir de dentro pode sentar perto da janela."
+      },
+      {
+        "id": "lugar",
+        "via": "mensagens",
+        "hours": 286,
+        "title": "Banca de frutas",
+        "body": "O lado da sombra ficou para as frutas mais maduras. As caixas de limão podem ir para a ponta do corredor."
+      },
+      {
+        "id": "cota",
+        "via": "roteiro",
+        "hours": 11,
+        "title": "Material das mesas de gravura",
+        "body": "Para a oficina PV_6429-B, montar oito conjuntos iguais. Cada conjunto leva dezesseis folhas inteiras de papel de algodão, uma para cada impressão."
+      },
+      {
+        "id": "bico",
+        "via": "correio",
+        "hours": 107,
+        "title": "Lente de aproximação",
+        "body": "O anel adaptador vem no estojo da lente. Dá para fotografar os detalhes do bico das aves sem trocar de corpo de câmera."
+      },
+      {
+        "id": "pilha",
+        "via": "estoque",
+        "hours": 71,
+        "title": "Papel de algodão reservado",
+        "body": "Separei todo o papel disponível para a oficina PV_6429-B. Temos ao todo 110 folhas inteiras do tamanho solicitado, já com as sobras do último curso."
+      }
+    ],
+    "pairs": [["pilha", "cota"]]
+  },
+  {
+    "id": "azulejo",
+    "language": "pt",
+    "reason": "The extra luggage and the damaged rack refer to independent boats with easily confused fleet numbers on separate routes.",
+    "records": [
+      {
+        "id": "lapis",
+        "via": "caderno",
+        "hours": 111,
+        "title": "Estudo do coreto",
+        "body": "Fiz o desenho a carvão em papel pardo. Para a luz das janelas bastaram dois traços de giz branco."
+      },
+      {
+        "id": "areia",
+        "via": "reservas",
+        "hours": 12,
+        "title": "Passeio da ilha",
+        "body": "A escola reservou a lancha NR-6891 da linha norte para o passeio e pagou por quatro malas extras no suporte de popa."
+      },
+      {
+        "id": "sal",
+        "via": "conversa",
+        "hours": 196,
+        "title": "Pão de azeitonas",
+        "body": "Com a salmoura no lugar de parte da água a massa cresceu mais devagar. Da próxima vez começo uma hora antes."
+      },
+      {
+        "id": "pala",
+        "via": "correio",
+        "hours": 87,
+        "title": "Toldos da feira",
+        "body": "O aluguel inclui as laterais transparentes. É só marcar na ficha quantos quiosques vão precisar delas em caso de chuva."
+      },
+      {
+        "id": "cais",
+        "via": "diario",
+        "hours": 44,
+        "title": "Vistoria dos barcos do sul",
+        "body": "Na lancha da linha sul, casco NR-6819, retiramos o suporte de malas da popa para consertar a base."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-fichte",
+    "language": "de",
+    "reason": "A model code for a small clock coincides with a plant breeder’s catalogue key, and the objects have no common use or follow-up.",
+    "records": [
+      {
+        "id": "rolle",
+        "via": "wiese-heft",
+        "hours": 276,
+        "title": "Beim Buchbinden",
+        "body": "Wenn die Walze zu nass ist, wellt sich der Vorsatz an der Innenkante. Mit einem Reststück Packpapier vorher einmal abrollen."
+      },
+      {
+        "id": "bank",
+        "via": "insel-post",
+        "hours": 217,
+        "title": "Konzert unter den Linden",
+        "body": "Zum Abschluss hat die Bläsergruppe noch einmal auf der Wiese gespielt. Wer eine Sitzbank mitgebracht hat, konnte bis zum letzten Stück im Schatten bleiben."
+      },
+      {
+        "id": "paprika",
+        "via": "beet-karte",
+        "hours": 37,
+        "title": "Paprika im Folienhaus",
+        "body": "Sortenschlüssel FEN-42/R, kleine runde Früchte, spät von Grün auf Rot gewechselt. Die erste reife Frucht hatte fünf Kammern und kaum Kerne."
+      },
+      {
+        "id": "wolke",
+        "via": "wiese-heft",
+        "hours": 11,
+        "title": "Wolkenatlas",
+        "body": "Die Aufnahme mit dem milchigen Ring um die Sonne kommt auf die linke Seite. Rechts bleibt Platz für die drei Zeichnungen vom Gewittermorgen."
+      },
+      {
+        "id": "hose",
+        "via": "hopfen-chat",
+        "hours": 20,
+        "title": "Fundsachen in der Turnhalle",
+        "body": "Die Hose mit den aufgenähten Pilzen ist wieder bei uns. Unter der Bank lag nur noch ein einzelner grüner Strumpf."
+      },
+      {
+        "id": "uhr",
+        "via": "insel-post",
+        "hours": 148,
+        "title": "Pflege der Küchenuhr",
+        "body": "Beim Modell FEN-42/R rastet der Deckel mit einer Vierteldrehung ein. Das Ersatzglas passt auch auf die alte Ausführung mit dem hellen Zifferblatt."
+      },
+      {
+        "id": "nagel",
+        "via": "hopfen-chat",
+        "hours": 54,
+        "title": "Fund am Sandkasten",
+        "body": "Unter dem Brett steckte noch ein langer Nagel. Hab ihn mit der Zange rausgezogen und die Stelle glatt geschliffen. Die Kiste steht wieder gerade."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-tanne",
+    "language": "de",
+    "reason": "The carrier’s revised destination puts the donated books outside the bus collection route, so the driver needs to make a separate stop at the workshop.",
+    "records": [
+      {
+        "id": "blatt",
+        "via": "wellen-notiz",
+        "hours": 174,
+        "title": "Herbarium neu binden",
+        "body": "Mit drei Löchern wackeln die großen Blätter noch. Fünf müssten reichen. Den gelben Faden erst nach dem Trocknen des Rückens durchziehen."
+      },
+      {
+        "id": "kleid",
+        "via": "birken-chat",
+        "hours": 92,
+        "title": "Anprobe am Freitag",
+        "body": "Der Unterrock ist fertig und die Knöpfe sind angenäht. Bitte die flachen Schuhe mitbringen, damit wir den Saum im Stehen abstecken können."
+      },
+      {
+        "id": "tuch",
+        "via": "mond-post",
+        "hours": 8,
+        "title": "Probestück aus Leinen",
+        "body": "Die obere Hälfte des Musterstücks wurde vorgewaschen. Sie können den Unterschied an der hellen Webkante sehen. Die nächsten Farben kommen mit getrennter Post."
+      },
+      {
+        "id": "tour",
+        "via": "rund-brief",
+        "hours": 134,
+        "title": "Bücherbus am Donnerstag",
+        "body": "Auf unserer kurzen Marktrunde holen wir das gespendete Paket mit den Erstlesebüchern ab, Sendungsnummer KRP-701-6LD-09453. Den Hang lassen wir auf dieser Runde aus, von dort geht es erst nächste Woche wieder in die Dörfer."
+      },
+      {
+        "id": "wagen",
+        "via": "rund-brief",
+        "hours": 296,
+        "title": "Neuer Wagen für den Gerätepool",
+        "body": "Der Handwagen mit den beiden großen Rädern kann ab Montag ausgeliehen werden. Im Kasten unter dem Griff steckt ein Spanngurt."
+      },
+      {
+        "id": "paket",
+        "via": "mond-post",
+        "hours": 18,
+        "title": "Ablageort geändert",
+        "body": "Die Sendung KRP-701-6LD-09453 liegt wegen der Baustelle in der alten Seilerei am Hang zur Abholung bereit. Die Annahmestelle am Markt bleibt diese Woche geschlossen."
+      },
+      {
+        "id": "mohn",
+        "via": "wellen-notiz",
+        "hours": 20,
+        "title": "Mohnschnecken",
+        "body": "Beim Ausrollen den Rand auf einer Seite frei lassen. Die Füllung läuft dann beim Wickeln nicht so leicht heraus. Eine halbe Tasse Milch hat gereicht."
+      },
+      {
+        "id": "kreide",
+        "via": "birken-chat",
+        "hours": 49,
+        "title": "Kreide fürs Hoffest",
+        "body": "In der Pappschachtel sind noch jede Menge kurze Stücke. Für die Hüpfkästchen reichen die dicksten bestimmt. Ich stelle sie zur Gießkanne."
+      }
+    ],
+    "pairs": [["paket", "tour"]]
+  },
+  {
+    "id": "alabaster",
+    "language": "en",
+    "reason": "The packed relief for this loan is wider in every orientation than the only entrance to its gallery.",
+    "records": [
+      {
+        "id": "comb",
+        "via": "mail",
+        "hours": 91,
+        "title": "Pick a thread colour",
+        "body": "The dark green holds up better than the cream in the embroidery trial. I can finish both apron pockets in it tonight."
+      },
+      {
+        "id": "cover",
+        "via": "mail",
+        "hours": 7,
+        "title": "Third impression",
+        "body": "We found two more boxes of the little bird atlas in the old bindery. No need to order a reprint this spring."
+      },
+      {
+        "id": "glaze",
+        "via": "workshop",
+        "hours": 110,
+        "title": "Tea bowls out of the kiln",
+        "body": "A faint blue ring has come up under the rim on all six. Keep one aside for the sample shelf when you wrap the rest."
+      },
+      {
+        "id": "gate",
+        "via": "site-notes",
+        "hours": 259,
+        "title": "West room access survey",
+        "body": "Loan WD:618-B gets the west room. Its sole entrance has 82 cm clear between the stone jambs, even with the door taken off."
+      },
+      {
+        "id": "cress",
+        "via": "messages",
+        "hours": 217,
+        "title": "Soup cart",
+        "body": "The windows are steaming up again. Could the ladles live in a jug on the counter until the lunch rush dies down?"
+      },
+      {
+        "id": "lid",
+        "via": "freight",
+        "hours": 48,
+        "title": "Final measurements from the packers",
+        "body": "Our smallest rigid case for the plaster relief is a cube, 86 cm on each side including the cleats. The conservator sealed it for loan WD:618-B and will open it in the gallery."
+      }
+    ],
+    "pairs": [["lid", "gate"]]
+  },
+  {
+    "id": "s-heath",
+    "language": "en",
+    "reason": "The same generic discount appears in two advertisements for the same deal, with no separate purchase, preference or event that would make the repetition useful.",
+    "records": [
+      {
+        "id": "east",
+        "via": "reed-board",
+        "hours": 251,
+        "title": "Swifts over the cut",
+        "body": "Four above the east bend just after dusk. One came so low over the water it left a little circle behind it. First sightings welcome on the chalkboard."
+      },
+      {
+        "id": "shelf",
+        "via": "reed-board",
+        "hours": 38,
+        "title": "Sponsor of the week",
+        "body": "The clay yard's spring shelf is out. Get ten percent off breakfast cups with SUN10 and start your day with a bit of handmade colour."
+      },
+      {
+        "id": "turn",
+        "via": "slope-notes",
+        "hours": 29,
+        "title": "Lamp turning loose",
+        "body": "Put the tiny brass nut back on the reading lamp. It's a left hand thread. Kept the old felt washer since it fits more snugly than the new one."
+      },
+      {
+        "id": "bell",
+        "via": "strata-tasks",
+        "hours": 306,
+        "title": "Front bell",
+        "body": "Measured the diameter of the bell push with a strip of tracing paper. Ordered the round porcelain cover and cancelled the square one."
+      },
+      {
+        "id": "cups",
+        "via": "gorse-mail",
+        "hours": 193,
+        "title": "A little extra for early birds",
+        "body": "Use SUN10 at the clay yard for ten percent off breakfast cups from our spring shelf. A blue speckled pair would look good with your first pot of tea."
+      },
+      {
+        "id": "braid",
+        "via": "string-circle",
+        "hours": 9,
+        "title": "Braiding lesson",
+        "body": "I learned that flat plait at camp. If you can bring three colours of cord I'll show the kids before we break for lunch."
+      },
+      {
+        "id": "ramp",
+        "via": "slope-notes",
+        "hours": 78,
+        "title": "Cycle shed",
+        "body": "Push the rear wheel right back into the slot before dropping the hoop. There's room for the pannier on the wall side if the bike goes in backwards."
+      },
+      {
+        "id": "frog",
+        "via": "gorse-mail",
+        "hours": 160,
+        "title": "Puppet returns",
+        "body": "Thanks for returning both hand puppets in their green bag. The little frog's hat was tucked inside the other one, so everything is accounted for."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-kiezel",
+    "language": "nl",
+    "reason": "The same junior age group appears in two closed results lists for different sports, with neither a shared participant nor a pending choice.",
+    "records": [
+      {
+        "id": "klep",
+        "via": "zoom-boek",
+        "hours": 51,
+        "title": "Klep van de brievenbus",
+        "body": "Een klein stukje kurk aan de binnenkant dempt de klap. Het rubber dat er eerst op zat is uitgedroogd en in tweeën gebroken."
+      },
+      {
+        "id": "schip",
+        "via": "baken-bericht",
+        "hours": 310,
+        "title": "Open werf",
+        "body": "De houten boot van de leerlingen ligt met de kiel omhoog op twee schragen. Dit weekend mag iedereen zien hoe de naden zijn dichtgemaakt."
+      },
+      {
+        "id": "veer",
+        "via": "touw-chat",
+        "hours": 65,
+        "title": "Pluim op de hoed",
+        "body": "De grijze pluim zat nog tussen de kussens van de bus. Ik heb hem op het prikbord gespeld zodat hij niet weer plat wordt gedrukt."
+      },
+      {
+        "id": "bloem",
+        "via": "zoom-boek",
+        "hours": 16,
+        "title": "Vlierbloesem drogen",
+        "body": "Bloemen op een doek in de logeerkamer gelegd. De eerste dag rook de hele gang ernaar. Nu alleen nog als je er met je hand overheen gaat."
+      },
+      {
+        "id": "bad",
+        "via": "duin-nieuws",
+        "hours": 98,
+        "title": "Terugblik op de zwemmiddag",
+        "body": "De laatste serie schoolslag voor U13 eindigde in een gedeelde derde plaats. Beide medailles zijn uitgereikt en de tijden staan in het clubblad."
+      },
+      {
+        "id": "loop",
+        "via": "baken-bericht",
+        "hours": 199,
+        "title": "Uitslagen veldloop",
+        "body": "Bij de jeugd U13 liepen twaalf kinderen de korte lus uit. Alle tijden zijn gecontroleerd en de laatste linten bij het bosje zijn weggehaald."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "cuivre",
+    "language": "fr",
+    "reason": "The planned public stream would show a map whose license for this lecture authorizes in-room projection only.",
+    "records": [
+      {
+        "id": "plan",
+        "via": "courrier",
+        "hours": 267,
+        "title": "Autorisation du cabinet des cartes",
+        "body": "Pour CONF/91-7A, le prêt du fac-similé de la carte ancienne couvre uniquement sa projection dans la salle. Sa diffusion en ligne nécessite un accord distinct qui n'a pas été donné."
+      },
+      {
+        "id": "oie",
+        "via": "carnet",
+        "hours": 151,
+        "title": "Petite mare du verger",
+        "body": "Une famille d'oies s'est installée dans les joncs. Les petits se cachent sous le ponton au passage des vélos."
+      },
+      {
+        "id": "bas",
+        "via": "agenda",
+        "hours": 53,
+        "title": "Initiation à la contrebasse",
+        "body": "Le luthier ouvre son atelier une heure avant le cours pour essayer les archets et régler la hauteur des piques."
+      },
+      {
+        "id": "scene",
+        "via": "conduite",
+        "hours": 68,
+        "title": "Direct de la conférence sur les estuaires",
+        "body": "Dès le générique de la conférence CONF/91-7A, envoyer en direct au public sur internet l'intégralité du diaporama, carte ancienne comprise."
+      },
+      {
+        "id": "pot",
+        "via": "courrier",
+        "hours": 127,
+        "title": "Pots de miel",
+        "body": "La coopérative reprend les bocaux vides au poids ce mois-ci. Les couvercles se déposent dans une caisse séparée."
+      },
+      {
+        "id": "drap",
+        "via": "messages",
+        "hours": 24,
+        "title": "Nappes du marché",
+        "body": "Je peux repriser les deux nappes déchirées avant samedi. Laisse-moi une bobine de fil écru dans la corbeille."
+      }
+    ],
+    "pairs": [["scene", "plan"]]
+  },
+  {
+    "id": "mora",
+    "language": "it",
+    "reason": "The delivery slot is for the glass kit while the polishing delay concerns a separate brass kit with a different final letter.",
+    "records": [
+      {
+        "id": "baia",
+        "via": "posta",
+        "hours": 32,
+        "title": "Scarico dal cortile",
+        "body": "Il corriere ha prenotato la fascia delle nove per il kit di vetri BA-761/G. Il cortile si apre con la chiave piccola."
+      },
+      {
+        "id": "timo",
+        "via": "diario",
+        "hours": 154,
+        "title": "Prima raccolta",
+        "body": "Con le piogge il timo sa meno di limone. Ho steso i rametti sulla carta, al riparo dal sole."
+      },
+      {
+        "id": "panca",
+        "via": "chat",
+        "hours": 263,
+        "title": "Coro del giovedì",
+        "body": "Teniamoci liberi i posti in prima fila per le voci basse. Dal fondo la pianista fa fatica a sentire gli attacchi."
+      },
+      {
+        "id": "fregi",
+        "via": "officina",
+        "hours": 11,
+        "title": "Lucidatura degli ottoni",
+        "body": "Per il kit di fregi in ottone BA-761/C ci vuole ancora una giornata di lavoro. La pasta fine è arrivata solo nel pomeriggio."
+      },
+      {
+        "id": "riso",
+        "via": "posta",
+        "hours": 85,
+        "title": "Assaggio di lunedì",
+        "body": "Ho contato undici adesioni al laboratorio sul riso. Con due tavoli lunghi ci stiamo comodi."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "s-schiefer",
+    "language": "de",
+    "reason": "The meadow on tomorrow’s mowing list is the survey plot with an active nest, so the crew can leave the required strip standing.",
+    "records": [
+      {
+        "id": "fleck",
+        "via": "farn-heft",
+        "hours": 105,
+        "title": "Fleck auf dem Fernrohr",
+        "body": "Der schwarze Punkt wandert beim Drehen des Okulars mit. Unter der Gummimuschel war eine hauchdünne Feder eingeklemmt."
+      },
+      {
+        "id": "fund",
+        "via": "eiben-post",
+        "hours": 4,
+        "title": "Nachtrag zur Brutkartierung",
+        "body": "Auf 08/364-b ist ein besetztes Nest direkt am Graben. Bitte den markierten Streifen zwischen den beiden roten Pflöcken bis zur Freigabe in drei Wochen ungemäht lassen."
+      },
+      {
+        "id": "posten",
+        "via": "farn-heft",
+        "hours": 267,
+        "title": "Barkasse vom Sommerfest",
+        "body": "Zwei Rollen Kleingeld für die Wechselkasse zurückgelegt. Die Quittung für die Apfelkisten steckt hinten im karierten Umschlag."
+      },
+      {
+        "id": "zettel",
+        "via": "hang-runde",
+        "hours": 28,
+        "title": "Neue Wegweiser",
+        "body": "Die Pfeile zur Quelle sind jetzt auf beiden Seiten des Pfostens. Bei tief stehender Sonne war der alte von unten kaum zu erkennen."
+      },
+      {
+        "id": "rolle",
+        "via": "hang-runde",
+        "hours": 173,
+        "title": "Leinwand abgeben",
+        "body": "Wer die weiße Rolle vom Filmabend noch im Auto hat, darf sie bis nächste Woche behalten. Der nächste Film läuft drinnen im kleinen Saal."
+      },
+      {
+        "id": "liste",
+        "via": "rad-plan",
+        "hours": 31,
+        "title": "Arbeitsaufteilung für morgen",
+        "body": "Unser Zweierteam mäht am Vormittag die ganze Wiese hinter der Mühle, Flurstück 08/364-b. Danach Geräte am Brunnen abbürsten und die Akkus in den Schrank legen."
+      },
+      {
+        "id": "stock",
+        "via": "eiben-post",
+        "hours": 86,
+        "title": "Besenstiele zur Abholung",
+        "body": "Die zehn langen Stiele sind wieder lieferbar. Der Schuppen am Eingang ist bis zum Mittag offen, danach bitte an der Werkstatt klingeln."
+      }
+    ],
+    "pairs": [["liste", "fund"]]
+  },
+  {
+    "id": "s-falter",
+    "language": "de",
+    "reason": "A paint shade on a sample card happens to carry the same short code as a treatment room in an appointment that has already taken place.",
+    "records": [
+      {
+        "id": "garten",
+        "via": "flur-funk",
+        "hours": 43,
+        "title": "Beeren übrig",
+        "body": "Die letzten Stachelbeeren sind gepflückt. Ich stelle nachher zwei kleine Schüsseln in den Hof, vielleicht mag jemand welche für Kompott."
+      },
+      {
+        "id": "faden",
+        "via": "steg-runde",
+        "hours": 85,
+        "title": "Auflösung vom Bilderrätsel",
+        "body": "Das grüne Gebilde auf der Nahaufnahme war ein alter Fahrradschlauch mit einem Moosbüschel darin. Drei von euch lagen richtig."
+      },
+      {
+        "id": "farbe",
+        "via": "klecks-buch",
+        "hours": 7,
+        "title": "Farbkarten im Abendlicht",
+        "body": "B-17 heißt hier Nebelbirne, wirkt an der Nordwand allerdings ziemlich gelb. Ich lasse die Muster bis morgen am Fenster kleben."
+      },
+      {
+        "id": "termin",
+        "via": "weiden-post",
+        "hours": 159,
+        "title": "Besuch bestätigt",
+        "body": "Ihr Termin zur Anpassung der Einlagen fand gestern im Behandlungsraum B-17 statt. Der Eigenanteil wurde vor Ort bezahlt. Dieser Beleg ist für Ihre Unterlagen."
+      },
+      {
+        "id": "beet",
+        "via": "weiden-post",
+        "hours": 301,
+        "title": "Paten für die kleinen Beete",
+        "body": "Die neuen Schilder am Lehrpfad sind fertig. Wer dieses Jahr ein Beet betreut hat, kann das Holzschild als Andenken mitnehmen."
+      },
+      {
+        "id": "tisch",
+        "via": "klecks-buch",
+        "hours": 217,
+        "title": "Klapptisch",
+        "body": "Die linke Strebe rastet erst ein, wenn man die Platte am Rand kurz anhebt. Mit einem Filzpunkt darunter steht der Tisch auf den Dielen ruhig."
+      },
+      {
+        "id": "hemd",
+        "via": "flur-funk",
+        "hours": 128,
+        "title": "Ärmel kürzen",
+        "body": "Wenn du mir das gestreifte Hemd mitgibst, stecke ich es am Donnerstag ab. Der alte Saum lässt sich zum Glück leicht auftrennen."
+      }
+    ],
+    "pairs": []
+  },
+  {
+    "id": "sughero",
+    "language": "it",
+    "reason": "A seat code on a concert ticket and a shelf mark on a herbarium drawer coincide by chance.",
+    "records": [
+      {
+        "id": "andata",
+        "via": "posta",
+        "hours": 285,
+        "title": "Biglietto per il quartetto",
+        "body": "Per il concerto del quartetto hai il posto B12.46 nella balconata centrale del teatro. L'ingresso si apre mezz'ora prima."
+      },
+      {
+        "id": "argilla",
+        "via": "appunti",
+        "hours": 79,
+        "title": "Stampo a conchiglia",
+        "body": "Un velo di amido aiuta a staccare la creta dalle scanalature. Il terzo tentativo conserva persino le righe sottili."
+      },
+      {
+        "id": "maglia",
+        "via": "chat",
+        "hours": 14,
+        "title": "Rete da pallavolo",
+        "body": "Il custode lascia i pali vicino alla tribuna dopo la partita. Riavvolgiamo la rete sul tubo di cartone prima di partire."
+      },
+      {
+        "id": "foglie",
+        "via": "inventario",
+        "hours": 47,
+        "title": "Erbario delle felci",
+        "body": "I fogli con le felci di montagna sono passati nel cassetto B12.46 della sezione botanica. Le schede sono in ordine di raccolta."
+      },
+      {
+        "id": "fico",
+        "via": "cucina",
+        "hours": 116,
+        "title": "Fichi al forno",
+        "body": "Tagliarli a croce e appoggiarli ben stretti nella teglia. Il succo sul fondo si addensa mentre si raffreddano."
+      }
+    ],
+    "pairs": []
+  }
+]

@@ -21,6 +21,10 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { inspectWindowsPrivatePathSync, type AgentEvent, type ToolResult } from "@omnesis/core";
 import { searchModelContextResult } from "./test-fixtures/search-model-context.js";
+import { CitationReads } from "./tools/citation-reads.js";
+import { createFetchManyTool } from "./tools/fetch-many.js";
+import { createAnnotateManyTool } from "./tools/annotate-many.js";
+import { CodexReadDeliveries } from "./codex-app-server-reads.js";
 
 import {
   CodexAppServerBackend,
@@ -39,6 +43,7 @@ import {
 } from "./codex-app-server-backend.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import { setActivityMarker } from "./activity.js";
+import { dispatchContext } from "./backend.js";
 import type { ChatMessage, ToolHandle, TurnInput } from "./backend.js";
 
 const fakeCodexPath = fileURLToPath(
@@ -522,6 +527,187 @@ describe("parseCodexUsage", () => {
 });
 
 describe("CodexAppServerBackend", () => {
+  it.each([true, false])(
+    "checks private context again after thread initialization (allowed=%s)",
+    async (allowed) => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-dispatch-")));
+      const logPath = join(dir, "fake-codex.jsonl");
+      const backend = makeBackend({ codexHome: join(dir, "home"), logPath, scenario: "no-tool" });
+      let current = false;
+      const onDispatch = vi.fn();
+      const refresh = vi.fn(async () => {
+        await Promise.resolve();
+        current = true;
+      });
+      try {
+        const events = await collect(
+          backend.runTurn(
+            baseInput({
+              userMessage: "stale question",
+              systemPrompt: "stale instructions",
+              [dispatchContext]: {
+                refresh,
+                read: () => ({
+                  systemPrompt: current ? "active instructions" : "stale instructions",
+                  userMessage: "fresh question",
+                }),
+                guardStart: () => Object.assign(() => allowed, { onDispatch }),
+              },
+            }),
+          ),
+        );
+        const wire = readLog(logPath);
+        expect(refresh).toHaveBeenCalledOnce();
+        expect(
+          firstPayload<{ params: { developerInstructions: string } }>(wire, "thread_start").params
+            .developerInstructions,
+        ).toBe("active instructions");
+        expect(JSON.stringify(wire)).not.toMatch(
+          /stale question|stale instructions|dispatchContext|guardStart/,
+        );
+        expect(wire.some((e) => e.event === "turn_start")).toBe(allowed);
+        expect(onDispatch).toHaveBeenCalledTimes(Number(allowed));
+        expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
+        expect(events.at(-1)?.payload).toMatchObject({
+          stopReason: allowed ? "end_turn" : "canceled",
+        });
+      } finally {
+        await backend.dispose();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+  it.each([
+    "intact",
+    "omitted",
+    "cut",
+    "foreign",
+    "failed",
+    "wrong-tool",
+    "no-echo",
+    "no-usage",
+    "last-only",
+    "duplicate-usage",
+    "canceled",
+    "oversized",
+    "serialization",
+  ] as const)(
+    "confirms only complete dynamic reads after a Codex response boundary (%s)",
+    async (variant) => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-proof-")));
+      const logPath = join(dir, "fake-codex.jsonl");
+      const backend = makeBackend({
+        codexHome: join(dir, "home"),
+        logPath,
+        scenario: "proof-" + variant,
+      });
+      const citationReads = new CitationReads();
+      const port = {
+        requiresCitationRead: true,
+        async fetch(documentId: string) {
+          const content =
+            documentId === "map"
+              ? "Rose".repeat(5000)
+              : variant === "oversized"
+                ? "Indigo".repeat(3000)
+                : variant === "intact"
+                  ? "Indigo" + "星".repeat(11_500)
+                  : "Indigo";
+          return {
+            ref: { documentId, sourceId: "studio", sourceType: "fixture" },
+            document: {
+              id: documentId,
+              content,
+              ...(variant === "serialization" ? { metadata: { bad: 1n } } : {}),
+            },
+            readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+          };
+        },
+      };
+      const input = baseInput({
+        tools: [
+          createFetchManyTool({ port, citationReads }),
+          createAnnotateManyTool({ port, citationReads }),
+        ],
+      });
+      try {
+        const events = await collect(backend.runTurn(input));
+        const results = events.flatMap((event) =>
+          event.type === "agent.tool.result" ? [event.payload.result] : [],
+        );
+        const granted = variant === "intact" || variant === "omitted";
+        if (variant === "intact") {
+          const wire = readLog(logPath);
+          expect(firstPayload(wire, "thread_start")).toMatchObject({
+            params: { config: { tool_output_token_limit: 10_000 } },
+          });
+          const reply = firstPayload<{ result: { contentItems: { text: string }[] } }>(
+            wire,
+            "tool_call_response",
+          );
+          expect(reply.result.contentItems[0]!.text).toContain("星".repeat(11_500));
+        }
+        expect(citationReads.deliveredSourceRevision(input, "chart")).toBe(
+          granted ? "r1" : undefined,
+        );
+        expect(citationReads.deliveredSourceRevision(input, "map")).toBeUndefined();
+        expect(events.at(-1)?.payload).toMatchObject({
+          stopReason: variant === "canceled" ? "canceled" : "end_turn",
+        });
+        if (variant === "canceled") return;
+        const missing = { kind: "error", code: "citation_read_required" };
+        const extra = variant === "omitted" ? [missing] : [];
+        expect(results[1]).toMatchObject({ kind: "annotate.batch", items: [missing, ...extra] });
+        expect(results[2]).toMatchObject({
+          kind: "annotate.batch",
+          items: [granted ? { kind: "annotate.recorded", quote: "Indigo" } : missing, ...extra],
+        });
+        if (variant === "serialization")
+          expect(results[0]).toMatchObject({ kind: "error", code: "tool_serialization_failed" });
+        if (variant === "omitted")
+          expect(results[0]).toMatchObject({
+            kind: "document.batch",
+            items: [{ kind: "document" }, { kind: "error", code: "result_too_large" }],
+          });
+      } finally {
+        await backend.dispose();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["intact", "overlap", "aborted", "substitution", "duplicate"] as const)(
+    "binds structured delivery to the returned object and one unambiguous call (%s)",
+    (variant) => {
+      const reads = new CodexReadDeliveries();
+      const data = { label: "palette" };
+      const commit = vi.fn();
+      const tool = "knowledge_fetch";
+      const delivery = reads.begin("read", tool);
+      delivery.hooks.structuredReadDelivery!.stage(data, commit);
+      const { text } = delivery.serialize(
+        {
+          kind: "structured",
+          resultType: tool,
+          data: variant === "substitution" ? { ...data } : data,
+        },
+        undefined,
+        variant === "aborted" ? AbortSignal.abort() : undefined,
+      );
+      if (variant === "duplicate") reads.begin("read", tool);
+      reads.acknowledge("read", {
+        tool,
+        status: "completed",
+        success: true,
+        contentItems: [{ type: "inputText", text }],
+      });
+      expect(commit).not.toHaveBeenCalled();
+      reads.advance(variant !== "overlap");
+      reads.advance(true);
+      expect(commit).toHaveBeenCalledTimes(variant === "intact" ? 1 : 0);
+    },
+  );
+
   it("roundtrips Unicode separators through a real tool and chunked app-server output", async () => {
     const dir = mkdtempSync(join(tmpdir(), "omnesis-codex-unicode-"));
     const logPath = join(dir, "fake-codex.jsonl");

@@ -23,6 +23,7 @@ import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
 import { directKnowledgeSelectionReads, type KnowledgeSelectionReads } from "./selection-reads.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { queueRouteReview } from "./route-pages.js";
 import { saveKnowledgeNode } from "./storage.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
 import { enqueueKnowledgeWork } from "./work.js";
@@ -102,6 +103,53 @@ afterEach(async () => {
     if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
 });
 
+it("resumes the exact current routing page on the reader worker", async () => {
+  expect(await worker.knowledgeRoutePage()).toBeNull();
+  db.exec(`
+    INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+      VALUES('batch','run','batch-fp','soon','running',1,1);
+    INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+      VALUES('batch','page','fp','{"source:agenda":"body-v1"}',0,'offered');
+    INSERT INTO knowledge_discovery_targets VALUES('agenda','body-v1','page',1);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES('agenda','body-v1','page',1,'early','subject_update'),
+        ('agenda','body-v1','page',1,'late','subject_update');`);
+  queueRouteReview(db, {
+    nodeId: "page",
+    batchId: "batch",
+    inputFingerprint: "fp",
+    revision: 2,
+    review: false,
+    cursor: { offset: 0, after: "early" },
+  });
+  const expected = await direct.knowledgeRoutePage("page");
+  expect(expected?.keys).toEqual([
+    { sourceId: "agenda", sourceRevision: "body-v1", claimId: "late" },
+  ]);
+  expect(await worker.knowledgeRoutePage()).toEqual(expected);
+  expect(await worker.knowledgeRoutePage("page")).toEqual(expected);
+  expect(await worker.knowledgeRoutePage("other")).toBeNull();
+});
+
+it("selects the same superseded routing proposals on the worker as on the handle", async () => {
+  db.exec(`INSERT INTO knowledge_discovery_targets VALUES('agenda','body-v1','page',1);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES('agenda','body-v1','page',1,'timing','subject_update');
+    UPDATE documents SET title='New observatory schedule' WHERE id='agenda';`);
+  const expected = await direct.knowledgeSupersededRoutes(null);
+  expect(expected).toEqual({ keys: [["agenda", "body-v1", "page", "timing"]], after: null });
+  expect(await worker.knowledgeSupersededRoutes(null)).toEqual(expected);
+  expect(await worker.knowledgeSupersededRoutes(null, ["agenda"])).toEqual(expected);
+  expect(await worker.knowledgeSupersededRoutes(null, ["roster"])).toEqual({
+    keys: [],
+    after: null,
+  });
+  expect(await worker.knowledgeSupersededRoutes(expected.keys[0]!)).toEqual({
+    keys: [],
+    after: null,
+  });
+});
+
 it("selects the same organization admissions on the worker as on the handle", async () => {
   const options = { now: 10, limit: 10, retryMs: 1, excludedSources: [] };
   const expected = await direct.knowledgeOrganizationAdmissions(options);
@@ -147,6 +195,30 @@ it("selects the same due reviews on the worker as on the handle", async () => {
   const expected = await direct.knowledgeDueReviews(options);
   expect(expected).toEqual([{ id: "page", policy_review: 0, proof_policy_review: 0 }]);
   expect(await worker.knowledgeDueReviews(options)).toEqual(expected);
+});
+
+it("pages unconverted owners on the worker as on the handle", async () => {
+  for (const id of ["first", "second"])
+    createOpenLoop(
+      db,
+      {
+        id,
+        createdByRun: "run",
+        title: "Check the schedule",
+        state: "open",
+        importance: 0.4,
+        confidence: 0.8,
+      },
+      reviewNow,
+    );
+  const expected = await direct.knowledgeLegacyOwnerPage("loop", "", 1, reviewNow);
+  expect(expected).toEqual({ empty: false, ids: ["first"], next: "first" });
+  expect(await worker.knowledgeLegacyOwnerPage("loop", "", 1, reviewNow)).toEqual(expected);
+  expect(await worker.knowledgeLegacyOwnerPage("loop", expected.next, 2, reviewNow)).toEqual({
+    empty: false,
+    ids: ["second"],
+    next: "",
+  });
 });
 
 it("nominates a loop for outcome-policy revalidation on the worker as on the handle", async () => {

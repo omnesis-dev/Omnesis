@@ -38,6 +38,7 @@
 
 import { instantSafeEnd } from "@omnesis/agent";
 import { cognitionAuthoredSqlExclusion } from "../../brain/cognition-authored.js";
+import { brainSourceInclusionSql } from "../../brain/source-exclusion.js";
 import { judgedNotWorthSql } from "../dates/mention-judgements.js";
 import { MENTION_MAX_SPAN_DAYS } from "../dates/mention-bounds.js";
 import { resolveTemporalRange } from "./temporal-range.js";
@@ -283,7 +284,7 @@ export function readMentionPage(
   after: MentionSortKey | null,
   limit: number,
   compare: (left: MentionSortKey, right: MentionSortKey) => number,
-  options: { hideUnworthy?: boolean } = {},
+  options: { hideUnworthy?: boolean; excludedSources?: readonly string[] } = {},
 ): MentionPage {
   const empty: MentionPage = { items: [], total: 0, totalCapped: false };
   const events = !input.kinds?.length || input.kinds.includes(MENTION_KIND);
@@ -304,11 +305,14 @@ export function readMentionPage(
   const endTo = days.lastStartingBefore(range.toExclusiveMs + 1);
 
   const authored = cognitionAuthoredSqlExclusion("d.source_id");
-  const shared = [
-    "d.dates_extracted_at IS NOT NULL",
-    ...(authored.sql ? [authored.sql] : []),
-    FIRST_OF_ITS_BOUNDS,
-  ];
+  const shared = ["d.dates_extracted_at IS NOT NULL", ...(authored.sql ? [authored.sql] : [])];
+  const sharedValues: unknown[] = [...authored.params];
+  if (options.excludedSources?.length) {
+    const allowed = brainSourceInclusionSql(options.excludedSources, "d.source_id");
+    shared.push(allowed.sql);
+    sharedValues.push(...allowed.params);
+  }
+  shared.push(FIRST_OF_ITS_BOUNDS);
   if (!input.documentIds?.length && !input.entityIds?.length) {
     // Documents the caller names speak for themselves, whatever their worth.
     // The primary-key lookup goes before the thread's correlated subquery.
@@ -317,7 +321,6 @@ export function readMentionPage(
   }
   if (!events) shared.push(IS_DEADLINE);
   if (!deadlines) shared.push(`NOT ${IS_DEADLINE}`);
-  const sharedValues: unknown[] = [...authored.params];
   const addIn = (column: string, selected: readonly string[] | undefined) => {
     if (!selected?.length) return;
     shared.push(`${column} IN (${placeholders(selected)})`);

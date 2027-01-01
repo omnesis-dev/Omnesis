@@ -27,6 +27,8 @@ afterEach(async () => {
 }, 60_000);
 
 const preference = "Maya Reeves prefers written agendas for meetings.";
+// The verifier must be able to attribute a different exact quote to each original.
+const confirmation = "For meetings, Maya Reeves prefers an agenda in writing.";
 const extra = "Maya Reeves prefers morning calls.";
 const firstDoc = email({
   externalId: "profile-agenda-first",
@@ -36,7 +38,7 @@ const firstDoc = email({
 const secondDoc = email({
   externalId: "profile-agenda-second",
   title: "Observatory agenda confirmation",
-  content: preference,
+  content: confirmation,
 });
 const thirdDoc = email({
   externalId: "profile-compact",
@@ -129,7 +131,7 @@ it("requires a complete profile read, blocks growth before verification and atom
                 call("annotation_search", { personId: person }),
                 call(
                   "annotate_person",
-                  annotation(ctx.subject!, "agenda-observation-b", preference, preference),
+                  annotation(ctx.subject!, "agenda-observation-b", confirmation, confirmation),
                 ),
               ],
             }),
@@ -169,7 +171,7 @@ it("requires a complete profile read, blocks growth before verification and atom
                 expect(page.annotations[0]!.evidence).toEqual(
                   expect.arrayContaining([
                     { docId: firstSource, quote: preference },
-                    { docId: secondSource, quote: preference },
+                    { docId: secondSource, quote: confirmation },
                   ]),
                 );
                 return { calls: prefix };
@@ -200,7 +202,7 @@ it("requires a complete profile read, blocks growth before verification and atom
                   }),
                   call("annotate_person", {
                     ...annotation(firstSource, "meeting-preference", preference, preference),
-                    additionalEvidence: [{ docId: secondSource, quote: preference }],
+                    additionalEvidence: [{ docId: secondSource, quote: confirmation }],
                     supersedes: [firstId, secondId],
                     reconciliationReason:
                       "Both observations independently record the same preference; retain both source supports in one fact.",
@@ -208,7 +210,7 @@ it("requires a complete profile read, blocks growth before verification and atom
                   call("annotation_search", { personId: person }),
                   call("annotate_person", {
                     ...annotation(firstSource, "meeting-preference", preference, preference),
-                    additionalEvidence: [{ docId: secondSource, quote: preference }],
+                    additionalEvidence: [{ docId: secondSource, quote: confirmation }],
                     supersedes: ref("annotate_person", "id", 2),
                   }),
                 ],
@@ -297,7 +299,7 @@ it("requires a complete profile read, blocks growth before verification and atom
         operation: "replace",
         predecessors: expect.arrayContaining([
           { id: firstId, kind: "agenda-observation-a", text: preference },
-          { id: secondId, kind: "agenda-observation-b", text: preference },
+          { id: secondId, kind: "agenda-observation-b", text: confirmation },
         ]),
         retained_profile: [],
       },

@@ -165,7 +165,23 @@ it("bounds consecutive context handoffs that settle nothing", () => {
   expect(getCognitionRun(db, "fourth")).toBeNull();
 });
 
-it("never continues a tool-capped segment that settled nothing, whatever the stall allowance", () => {
-  const input = { ...continuation(), maxStalledHandoffs: 5 };
-  expect(continueKnowledgeRun(db, input)).toBe(false);
-});
+it.each(["tool_iteration_cap", "partial_progress"] as const)(
+  "never continues %s without progress, whatever the stall allowance",
+  (reason) => {
+    const input = { ...continuation(), reason, maxStalledHandoffs: 5 };
+    expect(continueKnowledgeRun(db, input)).toBe(false);
+  },
+);
+
+it.each(["deferred", "completed", "abandoned"] as const)(
+  "leaves a batch that became %s alone after a clean stop",
+  (status) => {
+    const input = continuation();
+    settleFirst();
+    db.prepare("UPDATE knowledge_batches SET status=? WHERE id='batch'").run(status);
+    expect(continueKnowledgeRun(db, { ...input, reason: "partial_progress" })).toBe(false);
+    expect(getCognitionRun(db, "successor")).toBeNull();
+    expect(getCognitionRun(db, "run")?.status).toBe("pending");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM cognition_spend").get()).toEqual({ n: 0 });
+  },
+);

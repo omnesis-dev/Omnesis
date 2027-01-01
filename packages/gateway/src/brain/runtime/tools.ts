@@ -34,7 +34,16 @@ import { z } from "zod";
 import { TEMPORAL_KINDS } from "@omnesis/core";
 import { summaryExcerpt } from "@omnesis/agent";
 import { raceAbort } from "../decision-call.js";
-import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
+import { brainTasksAllowed, taskAccessDenied } from "../task-isolation.js";
+import {
+  observationReadRequired,
+  observationReadRevisions,
+} from "../knowledge/source-read-receipts.js";
+import {
+  knowledgeSourceRevisionSql,
+  readKnowledgeSourceRevision,
+} from "../knowledge/source-revision.js";
+import { recordSourceUse } from "../knowledge/source-use.js";
 import { annotationEntailmentFailures } from "../../inference/annotation-entailment.js";
 import {
   VERIFIER_CALL_LIMIT_MS,
@@ -49,6 +58,8 @@ import {
   type OutcomeWriteFence,
 } from "../storage/outcome-write-fence.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
+import { isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { readSourceWithMetadata } from "../knowledge/source-evidence.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
 import { documentRecordContext } from "../record-check/document-context.js";
 import {
@@ -73,12 +84,15 @@ import {
   findOpenObservationsForLoops,
   listObservations,
   listOpenObservations,
+  staleObservationIds,
 } from "../storage/observations.js";
 import { searchOpenLoopsByIdentity } from "../reconcile/identity-candidates.js";
+import { overlapExpiry } from "../storage/temporal-observation.js";
 import { partitionPersonRefs, resolveLoopPersonRef } from "../person-refs.js";
-import { containsNormalizedForContent } from "../quote-match.js";
+import { containsNormalizedForContent, uniqueQuotePassage } from "../quote-match.js";
 import {
   getDocAnnotation,
+  docAnnotationIdsOnExcludedSources,
   listDocAnnotationEvidence,
   listAnnotationsUnderReviewForDoc,
   listLiveAnnotationsForDoc,
@@ -86,11 +100,11 @@ import {
   type AnnotationClaimBasis,
   type AnnotationEvidenceInput,
   type AnnotationVerificationState,
-  type DocAnnotationRow,
   type UpdateDocAnnotationPatch,
 } from "../storage/annotations.js";
 import {
   getPersonAnnotation,
+  personAnnotationIdsOnExcludedSources,
   findUnchangedPersonAnnotation,
   DEFAULT_PERSON_PROFILE_BUDGET,
   getPersonProfileStats,
@@ -123,6 +137,7 @@ import {
   listTemporalAnnotationsForLoop,
   queryTemporalAnnotationReconcileCandidates,
   type TemporalAnnotation,
+  type UpdateTemporalAnnotationPatch,
 } from "../../enrichment/temporal-annotations/storage.js";
 import { isOwnedTask } from "../storage/types.js";
 import { readChangeFeedback } from "../tasks/change-feedback.js";
@@ -135,7 +150,11 @@ import {
 } from "../tasks/auto-apply.js";
 import { TASK_NOTE_HISTORY, type TaskChecks } from "../tasks/task-checks.js";
 import { isWithheldSuggestion } from "../storage/interest.js";
-import { jointContextualEvidence } from "./annotation-gate-evidence.js";
+import {
+  captureAnnotationCheck,
+  assertAnnotationCheck,
+  type AnnotationCheck,
+} from "../storage/annotation-check.js";
 import { assessPersonWithdrawal } from "./person-withdrawal.js";
 import { PersonProfileReads } from "./person-profile-reads.js";
 import type { TaskProposeGate, TaskProposeVerdict } from "../tasks/task-propose.js";
@@ -143,6 +162,7 @@ import type { InterestLookup } from "../interest/engine.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ObservationScoringInput, ObservationScoringResult } from "../observations/noting.js";
 import type { ConsumedAnnotationRef, RunConsumptionTracker } from "./consumption.js";
+import type { TemporalReview } from "../reconcile/temporal-review.js";
 import type { IdentityCandidate } from "../reconcile/identity-candidates.js";
 import type Database from "better-sqlite3";
 import type {
@@ -171,9 +191,10 @@ function summaryField(args: unknown, key: string): string | undefined {
   const value = (args as Record<string, unknown> | null)?.[key];
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
-function loopTitleSummary(db: Database.Database, args: unknown): string {
+function loopTitleSummary(deps: CognitionToolDeps, args: unknown): string {
+  if (!brainTasksAllowed(deps)) return "";
   const id = summaryField(args, "id");
-  return id ? (getOpenLoop(db, id)?.title ?? "") : "";
+  return id ? (getOpenLoop(deps.db, id)?.title ?? "") : "";
 }
 function docAnnotationSummary(db: Database.Database, args: unknown): string {
   const id = summaryField(args, "id");
@@ -183,8 +204,13 @@ function personAnnotationSummary(db: Database.Database, args: unknown): string {
   const id = summaryField(args, "id");
   return id ? summaryExcerpt(getPersonAnnotation(db, id)?.claimText ?? "") : "";
 }
-function temporalAnnotationSummary(db: Database.Database, args: unknown): string {
+function temporalAnnotationSummary(
+  db: Database.Database,
+  args: unknown,
+  fence?: BrainSourceFence,
+): string {
   const id = summaryField(args, "annotationId");
+  if (id && fence?.excludedTemporalAnnotations([id]).size) return "";
   return id ? summaryExcerpt(getTemporalAnnotationById(db, id)?.sentence ?? "") : "";
 }
 function documentTitleSummary(db: Database.Database, id: string): string {
@@ -235,6 +261,10 @@ export type CognitionWriteOps = Pick<
 >;
 
 export interface CognitionToolDeps {
+  /** Restrict exploratory reflection to one grounded, additive observation. */
+  noticing?: boolean;
+  /** At most one observation for this pair of temporal annotation revisions. */
+  temporalReview?: Pick<TemporalReview, "observationId" | "observationList" | "authorize">;
   tasksEnabled?: () => boolean;
   personProfileReads?: PersonProfileReads;
   /** Source-owned speaker/provenance check in addition to document quote matching. */
@@ -271,14 +301,14 @@ export interface CognitionToolDeps {
    */
   triggeringLoopId?: string;
   /**
-   * The documents this run is about — a data run's datum, or a loop-scoped
-   * check's target-loop docs. `open_loop_search` gathers identity-based
-   * reconcile candidates (shared people / thread / linked docs / nearby
-   * deadline) from these before the lexical overlay. Empty/absent for runs
-   * with no single datum focus (feedback, most daily) → search stays
-   * lexical + semantic exactly as before.
+   * A datum, a loop's documents or the batch's current source work.
+   * `open_loop_search` uses these to match people, threads, linked docs
+   * and nearby deadlines before the lexical overlay. Without seeds the
+   * search stays lexical and semantic.
    */
   seedDocIds?: readonly string[];
+  /** Only a data or bootstrap run has an implicit source for task changes. */
+  singleDatum?: boolean;
   /** 1-hop neighbour fanout for identity reconcile (config-derived). */
   reconcileNeighborFanout?: number;
   /** Deadline-proximity window (ms) for identity reconcile (config-derived). */
@@ -574,9 +604,14 @@ const additionalEvidenceField = z
 function vetAdditionalEvidence(
   db: Db,
   items: readonly AnnotationEvidenceInput[],
+  primaryId: string,
+  primary: EvidenceDoc,
 ): ToolResult | null {
+  if (!items.length) return null;
+  const documents = new Map([[primaryId, primary]]);
   for (const [i, item] of items.entries()) {
-    const doc = fetchEvidenceDoc(db, item.docId);
+    const doc = documents.get(item.docId) ?? fetchEvidenceDoc(db, item.docId);
+    if (doc) documents.set(item.docId, doc);
     if (doc === null) {
       return {
         kind: "error",
@@ -602,17 +637,29 @@ function vetAdditionalEvidence(
   return null;
 }
 
-/** Call only after the source-read and quote-membership firewalls pass. */
-function annotationGateEvidence(
-  db: Db,
-  atoms: readonly { docId: string; quote: string }[],
-  structured = true,
-): string {
-  return (structured ? annotationEvidenceFrame : jointContextualEvidence)(
-    atoms.map((atom) => ({
-      quote: atom.quote,
-      source: fetchEvidenceDoc(db, atom.docId)?.content ?? "",
-    })),
+/** Resolve normalized quotes back to the cited originals. Surrounding
+ * text is never an alternative witness for a missing or ambiguous quote. */
+function annotationGateEvidence(db: Db, atoms: readonly AnnotationEvidenceInput[]): string {
+  // An annotation may cite nine different passages in one long file.
+  // Hold a single source per ID, only for this synchronous snapshot.
+  const documents = new Map<string, NonNullable<ReturnType<typeof readSourceWithMetadata>>>();
+  return annotationEvidenceFrame(
+    atoms.map((atom) => {
+      const doc = documents.get(atom.docId) ?? readSourceWithMetadata(db, atom.docId);
+      if (doc) documents.set(atom.docId, doc);
+      const selected = doc && uniqueQuotePassage(doc.content, atom.quote, doc.contentHash);
+      if (!doc || !selected)
+        throw new KnowledgeStorageError(
+          "reference_invalid",
+          "Quote one unambiguous passage from each original. Include enough surrounding words to distinguish repeats.",
+        );
+      return {
+        quote: selected.quote,
+        source: doc.content,
+        position: selected.start,
+        metadata: doc.sourceMetadata,
+      };
+    }),
   );
 }
 
@@ -700,6 +747,7 @@ async function runEntailmentGate(
   now: number,
   callerSignal?: AbortSignal,
   recheck = false,
+  beforeVerify?: () => void,
 ): Promise<EntailmentGateOutcome> {
   callerSignal?.throwIfAborted();
   const background =
@@ -731,6 +779,9 @@ async function runEntailmentGate(
       ? { kind: "pass", state: "unverified", verifiedAt: null }
       : { kind: "pass", state: null, verifiedAt: null };
   }
+  // A source change while the verifier was resolving is a read conflict,
+  // not an unavailable verifier. Keep it outside the transport catch.
+  beforeVerify?.();
   try {
     // Gate-level deadline: the transports bound their own requests unevenly
     // (HTTP tightly, others less so), and one hung verifier call must not
@@ -740,7 +791,12 @@ async function runEntailmentGate(
     // trades a few seconds of gateway latency per write until the local
     // models move off-thread.)
     const verdict = await raceAbort(
-      verifier.verify({ ...input, signal, ...(background ? { background } : {}) }),
+      verifier.verify({
+        ...input,
+        signal,
+        ...(beforeVerify ? { beforeAttempt: beforeVerify } : {}),
+        ...(background ? { background } : {}),
+      }),
       signal,
     );
     if (verdict.label === "entailment") {
@@ -755,6 +811,7 @@ async function runEntailmentGate(
     };
   } catch (err) {
     callerSignal?.throwIfAborted();
+    if (err instanceof KnowledgeStorageError) throw err;
     deps.log.warn(
       `entailment verification failed — marking write unverified: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -779,7 +836,10 @@ function reviseVerificationStamp(
   claimChanged: boolean,
   now: number,
 ): { verificationState?: "verified" | "unverified"; lastVerifiedAt?: number | null } {
-  if (gate.state === null) return { lastVerifiedAt: now };
+  if (gate.state === null)
+    return claimChanged
+      ? { verificationState: "unverified", lastVerifiedAt: now }
+      : { lastVerifiedAt: now };
   if (gate.state === "unverified" && !claimChanged) return {};
   return { verificationState: gate.state, lastVerifiedAt: gate.verifiedAt };
 }
@@ -868,7 +928,7 @@ function entailmentRefusal(
 /**
  * The temporal-annotation conditional teeth: when a write declares its grounding
  * (`evidence: {docId, quote}`), the quote must appear in that document and
- * the entailment gate must find it establishes the entry's sentence. Cheap
+ * the entailment gate must test both the entry and its effective interval. Cheap
  * checks first, gate last; a write without evidence is never gated (pure
  * scheduling / self-sourced entries stay legal). Returns null on pass — the
  * teeth are write-time only; no verification stamp is stored.
@@ -901,45 +961,99 @@ function vetTemporalSourceEvidence(
   return null;
 }
 
+type EntryInterval = Pick<
+  TemporalAnnotation,
+  "canonical" | "precision" | "intervalStartMs" | "intervalEndMs"
+>;
+function temporalClaim(sentence: string, kind: string | null, interval: EntryInterval) {
+  // Include both endpoints of a range. Keep the stored civil precision, so
+  // an entry about a month cannot be verified as an exact appointment.
+  const [start, end] = interval.canonical?.split(" .. ") ?? [];
+  function describe(part: string | undefined, key: "startMs" | "endMs", ms: number) {
+    const bounds = part && expandCanonical(part);
+    // Older rows may contain impossible or reversed input. Never verify
+    // a different day than the index actually returns.
+    if (bounds && bounds.precision !== "instant" && bounds[key] === ms) return part;
+    return new Date(ms).toISOString();
+  }
+  const first = describe(start, "startMs", interval.intervalStartMs);
+  const label =
+    interval.precision === "range"
+      ? first + " .. " + describe(end, "endMs", interval.intervalEndMs)
+      : first;
+  return `[${kind ?? "entry"}, ${interval.precision} ${label}${interval.precision === "range" ? " inclusive" : ""}] ${sentence}`;
+}
+
+function temporalWriteConflict(error: unknown) {
+  if (error instanceof KnowledgeStorageError && error.code === "revision_conflict")
+    return { kind: "error" as const, code: error.code, message: error.message };
+  throw error;
+}
+
+type AssessedTimeEvidence = { docId: string; quote: string; sourceRevision: string };
+
 async function vetTemporalAnnotationEvidence(
-  deps: Pick<CognitionToolDeps, "db" | "getEntailmentVerifier" | "log">,
+  deps: Pick<
+    CognitionToolDeps,
+    "db" | "getEntailmentVerifier" | "log" | "validateAnnotationEvidence"
+  >,
   evidence: { docId: string; quote: string },
-  sentence: string,
+  claim: string,
   now: number,
-  signal?: AbortSignal,
-): Promise<ToolResult | null> {
+  signal: AbortSignal | undefined,
+  visible: () => boolean,
+  assessValue?: () => Promise<ToolResult | null>,
+): Promise<ToolResult | AssessedTimeEvidence> {
   signal?.throwIfAborted();
+  if (!visible()) return notFound("evidence document", evidence.docId);
+  const revision = readKnowledgeSourceRevision(deps.db, evidence.docId);
   const refusal = vetTemporalSourceEvidence(deps.db, evidence);
   if (refusal) return refusal;
-  const revision = readKnowledgeSourceRevision(deps.db, evidence.docId);
+  const requireCurrent = () => {
+    signal?.throwIfAborted();
+    if (
+      !visible() ||
+      !isKnowledgeEvidenceReadable(deps.db, evidence.docId) ||
+      readKnowledgeSourceRevision(deps.db, evidence.docId) !== revision
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "The source changed during assessment. Read it again.",
+      );
+  };
+  if (revision === null) return notFound("evidence document", evidence.docId);
+  // A literal quote can be present in a conversation without an eligible
+  // speaker. Ask the same source validator used for other annotations.
+  if (deps.validateAnnotationEvidence) {
+    const rejected = await deps.validateAnnotationEvidence(evidence.docId, evidence.quote);
+    if (rejected) return { kind: "error", ...rejected };
+  }
+  requireCurrent();
+  if (assessValue) {
+    const dropped = await assessValue();
+    if (dropped) return dropped;
+    requireCurrent();
+  }
   const gate = await runEntailmentGate(
     deps,
-    { claim: sentence, evidence: evidence.quote },
+    { claim, evidence: evidence.quote },
     now,
     signal,
+    false,
+    requireCurrent,
   );
-  signal?.throwIfAborted();
-  if (
-    !isKnowledgeEvidenceReadable(deps.db, evidence.docId) ||
-    readKnowledgeSourceRevision(deps.db, evidence.docId) !== revision
-  )
-    return {
-      kind: "error",
-      code: "revision_conflict",
-      message:
-        "Temporal source evidence changed during assessment; reread and reconcile before retrying.",
-    };
+  requireCurrent();
   if (gate.kind === "refused") {
     return {
       kind: "error",
       code: "evidence_does_not_entail_claim",
       message:
-        `the evidence quote does not establish this entry's sentence (verifier ` +
+        `the quote does not establish the entry and its time (verifier ` +
         `verdict: ${gate.verdict}) — reword the sentence to what the quote actually ` +
         `supports, or cite stronger evidence`,
     };
   }
-  return null;
+  return { ...evidence, sourceRevision: revision };
 }
 
 /**
@@ -1100,6 +1214,7 @@ function loopToModelJson(
     ledger: boolean;
     matchedBy?: readonly string[];
     temporalAnnotations?: boolean;
+    excludedSources?: readonly string[];
   },
 ): unknown {
   return {
@@ -1138,9 +1253,11 @@ function loopToModelJson(
     // their echoes minimal.
     ...(opts.temporalAnnotations
       ? {
-          temporalAnnotations: listTemporalAnnotationsForLoop(db, loop.id).map(
-            loopTemporalAnnotationHint,
-          ),
+          temporalAnnotations: listTemporalAnnotationsForLoop(
+            db,
+            loop.id,
+            opts.excludedSources,
+          ).map(loopTemporalAnnotationHint),
         }
       : {}),
     // How reconcile surfaced this loop — identity tags (`person:…`,
@@ -1338,6 +1455,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         ? (args as { query: string }).query
         : undefined,
     async invoke(rawArgs): Promise<ToolResult> {
+      if (!brainTasksAllowed(deps)) return taskAccessDenied();
       const parsed = openLoopSearchSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const limit = parsed.data.limit ?? 8;
@@ -1410,6 +1528,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         // (unscoped) search never sees open-loop documents.
         filters: { documentTypes: ["open-loop"] },
       });
+      // Never release the lexical matches or read retired tasks after a live opt-out.
+      if (!brainTasksAllowed(deps)) return taskAccessDenied();
       const externalIdStmt = db.prepare<[string], { external_id: string }>(
         "SELECT external_id FROM documents WHERE id = ?",
       );
@@ -1425,12 +1545,14 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         surface(loopId, loop, ["semantic"]);
       }
 
+      const excludedSources = deps.sourceFence?.entries() ?? [];
       const loops = order.slice(0, limit).map((id) => {
         const e = seen.get(id)!;
         return loopToModelJson(db, e.loop, {
           ledger: false,
           matchedBy: e.tags,
           temporalAnnotations: true,
+          excludedSources,
         });
       });
 
@@ -1460,16 +1582,21 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "Fetch one open loop's full JSON — every field plus the complete " +
       "run-stamped ledger history and attached-observation summaries.",
     schema: openLoopFetchSchema,
-    summarize: (args) => loopTitleSummary(db, args),
+    summarize: (args) => loopTitleSummary(deps, args),
     // eslint-disable-next-line @typescript-eslint/require-await -- sync sqlite reads behind the async ToolHandle contract
     async invoke(rawArgs): Promise<ToolResult> {
+      if (!brainTasksAllowed(deps)) return taskAccessDenied();
       const parsed = openLoopFetchSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const loop = getOpenLoop(db, parsed.data.id);
       if (!loop) return notFound("open loop", parsed.data.id);
       return ok(
         "open_loop.fetched",
-        loopToModelJson(db, loop, { ledger: true, temporalAnnotations: true }),
+        loopToModelJson(db, loop, {
+          ledger: true,
+          temporalAnnotations: true,
+          excludedSources: deps.sourceFence?.entries() ?? [],
+        }),
       );
     },
   };
@@ -1622,6 +1749,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       await mirror.refresh(id);
       mutatedLoopIds.add(id);
       log.info(`Brain run ${runId} created open loop ${id}: ${a.title}`);
+      recordSourceUse(ctx)?.(loop.docs);
       return ok("open_loop.created", {
         loop: loopToModelJson(db, loop, { ledger: false }),
         // Only an enforced verdict is the model's business: it says whether
@@ -1747,7 +1875,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "importance and decay checks always apply directly.",
     schema: openLoopUpdateSchema,
     mutates: true,
-    summarize: (args) => summaryField(args, "title") ?? loopTitleSummary(db, args),
+    summarize: (args) => summaryField(args, "title") ?? loopTitleSummary(deps, args),
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = openLoopUpdateSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
@@ -1834,12 +1962,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           [...new Set([...(docsPart?.known ?? []), ...existing.docs])],
           ctx.abortSignal,
           outcomeFence,
-          [
-            ...new Set([
-              ...(docsPart?.known ?? []).filter((docId) => !existing.docs.includes(docId)),
-              ...(deps.seedDocIds ?? []),
-            ]),
-          ],
+          newDocs,
         );
         if (refused) return refused;
       }
@@ -1877,17 +2000,23 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           : deadDependenciesResult(persisted.dead);
       let updated = persisted.value;
       if (!updated) return notFound("open loop", id);
+      // Preserve the links actually supplied and saved by this write.
+      // A later read may include documents attached by another action.
+      const linked = new Set(updated.docs);
+      const supplied = userTask ? newDocs.slice(0, capacity) : newDocs;
+      const savedSources = new Set(supplied.filter((doc) => linked.has(doc)));
       let applied: { resolved: boolean } | null = null;
       let notApplied: string | null = null;
       let skipped = false;
       if (proposal && rest.reason && feedback) {
         const evidenceDocs = [
-          ...new Set([
-            ...(docsPart?.known ?? []).filter((docId) => !existing.docs.includes(docId)),
-            ...(deps.seedDocIds ?? []),
-            ...(evidence?.quotes.map((q) => q.docId) ?? []),
-          ]),
+          ...new Set([...newDocs, ...(evidence?.quotes.map((q) => q.docId) ?? [])]),
         ];
+        // Search seeds can belong to unrelated reviews even in a one-item batch.
+        if (!evidenceDocs.length && deps.singleDatum) {
+          const datum = deps.seedDocIds?.[0];
+          if (datum) evidenceDocs.push(datum);
+        }
         const { authored, latestEventSeq, cautious } = feedback;
         const plan = planTaskAutoApply({
           enabled: deps.taskAutoApply === true,
@@ -1939,8 +2068,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           skipped = "skip" in decision;
           notApplied = verdict?.why ?? decision.why;
         }
-        if (!applied && !skipped)
-          await writeGate.proposeTaskChange(
+        if (!applied && !skipped) {
+          const saved = await writeGate.proposeTaskChange(
             id,
             {
               ...proposal,
@@ -1951,8 +2080,17 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             },
             clock(),
           );
+          if (!saved) {
+            skipped = true;
+            notApplied = "the task changed before the proposal could be saved";
+          }
+        }
+        // A proposal or applied change persists its own evidence, including
+        // documents that did not fit on the task. A refusal saves none.
+        if (!skipped) for (const doc of evidenceDocs) savedSources.add(doc);
         updated = getOpenLoop(db, id) ?? updated;
       }
+      recordSourceUse(ctx)?.([...savedSources]);
       await mirror.refresh(id);
       mutatedLoopIds.add(id);
       // Resolve cascade: a loop moving to a resolved state (done/dismissed)
@@ -2043,7 +2181,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "partial work instead of duplicating it). Bumps last_update.",
     schema: ledgerAppendSchema,
     mutates: true,
-    summarize: (args) => loopTitleSummary(db, args),
+    summarize: (args) => loopTitleSummary(deps, args),
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = ledgerAppendSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
@@ -2099,7 +2237,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "are deleted with it.",
     schema: openLoopDeleteSchema,
     mutates: true,
-    summarize: (args) => loopTitleSummary(db, args),
+    summarize: (args) => loopTitleSummary(deps, args),
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = openLoopDeleteSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
@@ -2131,42 +2269,48 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
   };
 
   // ---- observation_list ----
+  const singleObservationId = deps.noticing
+    ? `obs_reflection_${runId}`
+    : deps.temporalReview?.observationId;
   const observationListSchema = z.object({}).strict();
   const observationList: ToolHandle = {
     name: "observation_list",
-    description:
-      "List the observations still waiting for a morning brief, plus those shipped in the " +
-      "last three days. Read this before noting an observation so you never note the same " +
-      "thing twice; supersede an outdated one instead.",
+    description: singleObservationId
+      ? "Read waiting and recently shipped observations first. Skip subjects already covered."
+      : "List the observations still waiting for a morning brief, plus those shipped in the " +
+        "last three days. Read this before noting an observation so you never note the same " +
+        "thing twice; supersede an outdated one instead.",
     schema: observationListSchema,
 
     summarize: () => "",
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = observationListSchema.safeParse(rawArgs ?? {});
       if (!parsed.success) return invalidArgs(parsed.error);
+      const tasks = brainTasksAllowed(deps);
       const view = (o: ObservationRow) => ({
         id: o.id,
         summary: o.summary,
         why: o.why,
         state: o.state,
-        ...(deps.tasksEnabled?.() === false ? {} : { relatedLoopIds: o.relatedLoopIds }),
+        ...(tasks ? { relatedLoopIds: o.relatedLoopIds } : {}),
         citations: o.citations,
         windowStart: msToIso(o.windowStart),
         relevantUntil: msToIso(o.relevantUntil),
         notedAt: msToIso(o.createdAt),
       });
       const since = clock() - 3 * 86_400_000;
+      const open = listOpenObservations(db);
+      const recent = listObservations(db, { states: ["shipped"], limit: 50 }).filter(
+        (o) => (o.shippedAt ?? 0) >= since,
+      );
+      // Single-observation reviews use this list to skip duplicates. Other callers
+      // still need the invalidated observations to review or replace.
+      const stale = singleObservationId ? staleObservationIds(db, [...open, ...recent]) : undefined;
+      const include = (o: ObservationRow) =>
+        !stale?.has(o.id) && (tasks || o.relatedLoopIds.length === 0);
       return ok("observation.list", {
-        observations: listOpenObservations(db)
-          .filter((o) => deps.tasksEnabled?.() !== false || o.relatedLoopIds.length === 0)
-          .map(view),
-        recentlyShipped: listObservations(db, { states: ["shipped"], limit: 50 })
-          .filter(
-            (o) =>
-              (o.shippedAt ?? 0) >= since &&
-              (deps.tasksEnabled?.() !== false || o.relatedLoopIds.length === 0),
-          )
-          .map(view),
+        observations: open.filter(include).map(view),
+        recentlyShipped: recent.filter(include).map(view),
       });
     },
   };
@@ -2182,6 +2326,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .describe("A VERBATIM quote from docId that establishes the observation."),
     })
     .strict();
+  const observationClaims = z.array(observationClaimSchema).max(8);
   const observationNoteSchema = z
     .object({
       summary: z
@@ -2195,9 +2340,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .default("")
         .describe("Why it might matter to the user, in one sentence. Empty when obvious."),
       citations: idList.min(1).describe("Original source documents the observation rests on."),
-      claims: z
-        .array(observationClaimSchema)
-        .max(8)
+      claims: observationClaims
         .default([])
         .describe("Verbatim quotes that establish the observation, checked before it ships."),
       relatedLoopIds: idList.optional().describe("Loops this observation concerns."),
@@ -2213,35 +2356,89 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       annotationDependencies: annotationDependenciesField,
     })
     .strict();
+  let observationWriting = false;
   const observationNote: ToolHandle = {
     name: "observation_note",
-    description:
-      "Note something the user may want to hear in tomorrow's morning brief. Nothing you " +
-      "note reaches the user directly: the morning run rechecks every observation, ranks " +
-      "them, and decides what to say. Note only what the user probably does not already " +
-      "know and would act on. Read observation_list first and supersede rather than " +
-      "duplicate. Cite original sources; quote what establishes the observation.",
-    schema: observationNoteSchema,
+    description: singleObservationId
+      ? "Note one new observation for the morning brief to recheck. Read observation_list and each complete original first. Include a verbatim quote from every citation."
+      : "Note something the user may want to hear in tomorrow's morning brief. Nothing you " +
+        "note reaches the user directly: the morning run rechecks every observation, ranks " +
+        "them, and decides what to say. Note only what the user probably does not already " +
+        "know and would act on. Read observation_list first and supersede rather than " +
+        "duplicate. Cite original sources; quote what establishes the observation.",
+    schema: singleObservationId
+      ? observationNoteSchema.omit({ supersedes: true }).extend({
+          claims: observationClaims.min(1),
+        })
+      : observationNoteSchema,
     mutates: true,
     summarize: (args) => (args as { summary?: string })?.summary,
-    async invoke(rawArgs): Promise<ToolResult> {
+    async invoke(rawArgs, context): Promise<ToolResult> {
       const parsed = observationNoteSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
       const dependencies = selectDeclaredDependencies(a.annotationDependencies);
       if (!dependencies.ok) return dependencies.result;
       const now = clock();
-      const relevantUntil = a.relevantUntil === undefined ? null : isoToMs(a.relevantUntil);
+      const review = deps.temporalReview?.authorize(a.citations);
+      if (review?.kind === "error") return review;
+      const requested = a.relevantUntil === undefined ? null : isoToMs(a.relevantUntil);
+      const relevantUntil = review
+        ? Math.min(requested ?? Infinity, overlapExpiry(review.pair))
+        : requested;
       if (relevantUntil !== null && relevantUntil <= now)
         return {
           kind: "error",
           code: "invalid_args",
           message: "relevantUntil has already passed — do not note what no longer matters",
         };
+      if (
+        singleObservationId &&
+        (a.supersedes !== undefined ||
+          a.citations.some((id) => !a.claims.some((claim) => claim.docId === id)))
+      ) {
+        return {
+          kind: "error",
+          code: "invalid_args",
+          message: "This review requires one quote per citation and cannot replace observations.",
+        };
+      }
+      const reads = singleObservationId ? observationReadRevisions(context) : undefined;
+      if (singleObservationId && !reads) return observationReadRequired();
+      const observationSources: Array<{ id: string; sourceId: string; revision: string }> = [];
       const citations: string[] = [];
+      // Snapshot every citation before scoring, including ordinary maintenance
+      // notes without quotes. A transcript can document what a speaker said,
+      // but is not independent evidence for a proactive observation.
+      const original = db.prepare<
+        [string],
+        { source_id: string; harness: string | null; revision: string }
+      >(
+        `SELECT d.source_id,json_extract(d.metadata,'$.extra.harness') AS harness,
+         ${knowledgeSourceRevisionSql()} AS revision FROM documents d WHERE d.id=?`,
+      );
       for (const docId of new Set(a.citations)) {
-        const doc = isKnowledgeEvidenceReadable(db, docId) ? fetchEvidenceDoc(db, docId) : null;
-        if (!doc) return notFound("document", docId);
+        if (!isKnowledgeEvidenceReadable(db, docId)) return notFound("document", docId);
+        const source = original.get(docId);
+        if (!source) return notFound("document", docId);
+        if (singleObservationId && reads?.get(docId) !== source.revision)
+          return observationReadRequired();
+        if (
+          source.harness ||
+          deps.sourceFence?.excludesSource(source.source_id) ||
+          isCognitionAuthoredDocument(source.source_id)
+        ) {
+          return {
+            kind: "error",
+            code: "evidence_not_found",
+            message: "Ground the observation in original documents outside agent conversations.",
+          };
+        }
+        observationSources.push({
+          id: docId,
+          sourceId: source.source_id,
+          revision: source.revision,
+        });
         citations.push(docId);
       }
       for (const claim of a.claims) {
@@ -2251,18 +2448,21 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             code: "invalid_args",
             message: `claim quotes ${claim.docId}, which is not among citations`,
           };
-        const doc = fetchEvidenceDoc(db, claim.docId)!;
-        if (!quoteInEvidence(doc, claim.quote))
+        const doc = fetchEvidenceDoc(db, claim.docId);
+        if (!doc) return notFound("document", claim.docId);
+        if (doc.generated || !uniqueQuotePassage(doc.content, claim.quote, doc.contentHash))
           return {
             kind: "error",
             code: "evidence_not_found",
-            message: `quote not found in ${claim.docId} — quote the source text exactly`,
+            message: `quote not found unambiguously in ${claim.docId} — include enough exact text to identify one passage`,
           };
       }
       const loops = partitionLoopIds(db, a.relatedLoopIds ?? []);
-      const open = new Set(listOpenObservations(db).map((o) => o.id));
+      const open = new Set(a.supersedes?.length ? listOpenObservations(db).map((o) => o.id) : []);
       const superseded = (a.supersedes ?? []).filter((id) => open.has(id));
-      const id = `obs_${idGen()}`;
+      // A retry gets the same primary key. The in-process guard also covers
+      // multiple parallel tool calls while the write is awaiting its receipt.
+      const id = singleObservationId ?? `obs_${idGen()}`;
       const userAuthored = citationsAuthoredBySelf(db, citations);
       const windowStart = a.windowStart === undefined ? null : isoToMs(a.windowStart);
       const noted = deps.scoreObservation
@@ -2277,31 +2477,72 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             notedAt: now,
           })
         : { scores: null, wouldPushAt: null };
-      const result = await deps.writeGate.createObservation(
-        {
-          id,
-          createdByRun: runId,
-          summary: a.summary,
-          why: a.why,
-          userAuthored,
-          windowStart,
-          relevantUntil,
-          citations,
-          relatedLoopIds: loops.known,
-          claims: a.claims.map((c) => ({ ...c, verification: "unverified" as const })),
-          notedScores: noted.scores,
-          wouldPushAt: noted.wouldPushAt,
-        },
-        dependencyContext(dependencies.refs),
-        now,
-      );
-      if (!result.ok) return deadDependenciesResult(result.dead);
+      const writeAt = review ? clock() : now;
+      if (singleObservationId && !observationReadRevisions(context))
+        return observationReadRequired();
+      if (
+        deps.sourceFence?.excludedDocuments(citations).size ||
+        (review &&
+          (deps.tasksEnabled?.() === false ||
+            (relevantUntil !== null && relevantUntil <= writeAt) ||
+            deps.sourceFence?.excludedTemporalAnnotations(review.pair.map((side) => side.id)).size))
+      )
+        return {
+          kind: "error",
+          code: "revision_conflict",
+          message: "The evidence changed while scoring. Re-read it first.",
+        };
+      if (singleObservationId) {
+        if (observationWriting || db.prepare("SELECT 1 FROM observations WHERE id=?").get(id)) {
+          return {
+            kind: "error",
+            code: "already_noted",
+            message: "This pass already proposed an observation. Stop here.",
+          };
+        }
+        observationWriting = true;
+      }
+      const result = await deps.writeGate
+        .createObservation(
+          {
+            id,
+            createdByRun: runId,
+            summary: a.summary,
+            why: a.why,
+            userAuthored,
+            windowStart,
+            relevantUntil,
+            citations,
+            relatedLoopIds: loops.known,
+            claims: a.claims.map((c) => ({ ...c, verification: "unverified" as const })),
+            notedScores: noted.scores,
+            wouldPushAt: noted.wouldPushAt,
+          },
+          {
+            ...dependencyContext(dependencies.refs),
+            observationSources,
+            ...(review ? { temporalPair: review.pair } : {}),
+          },
+          writeAt,
+        )
+        .finally(() => {
+          observationWriting = false;
+        });
+      if (!result.ok)
+        return result.conflict
+          ? {
+              kind: "error",
+              code: "revision_conflict",
+              message: "The evidence changed before the observation was saved. Re-read it first.",
+            }
+          : deadDependenciesResult(result.dead);
       for (const sid of superseded)
         await deps.writeGate.transitionObservation(
           sid,
           { state: "dropped", reason: "superseded" },
           now,
         );
+      recordSourceUse(context)?.(citations);
       return ok("observation.noted", {
         id,
         userAuthored,
@@ -2760,11 +3001,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
     }
     const end = expandCanonical(until);
     if (!end) return { error: `'${until}' is not a YYYY[-MM[-DD]] date or ISO instant` };
-    const lo = Math.min(start.startMs, end.startMs);
-    const hi = Math.max(start.endMs, end.endMs);
+    if (end.startMs < start.startMs || end.endMs < start.endMs)
+      return { error: "until must not precede when or shorten the first period" };
     return {
-      intervalStartMs: lo,
-      intervalEndMs: hi,
+      intervalStartMs: start.startMs,
+      intervalEndMs: end.endMs,
       precision: "range",
       canonical: `${when} .. ${until}`,
     };
@@ -2893,7 +3134,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .optional()
         .describe(
           "Grounding for a DOCUMENT-DERIVED entry: the write verifies the quote " +
-            "appears in the document and establishes the sentence, links the " +
+            "appears in the document and checks the sentence and time, links the " +
             "document as a source, and persists the quote as the entry's " +
             "grounding — survival across source-document edits is checked " +
             "against it. REQUIRED whenever documentIds are supplied (the add " +
@@ -2921,7 +3162,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "projection or annotation already carries the same interval and fact. " +
       "Pass evidence {docId, quote} whenever the " +
       "entry derives from a document — the quote is verified against " +
-      "the document and the sentence at write time, then persisted as the " +
+      "the document and, when available, verified against the sentence and time, then saved as the " +
       "entry's grounding. The sentence states only what the source displays, " +
       "scoped to the section it appears in — never an exhaustive or negative " +
       "claim ('only', 'no X') inferred from what a source fails to show. " +
@@ -3019,6 +3260,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
                 probe.endMs,
                 OVERLAP_PROBE_MAX_SPAN_MS,
                 OVERLAP_CANDIDATE_LIMIT,
+                deps.sourceFence?.entries(),
               );
         }
         if (overlapping.length > 0 || loopDeadlineCandidates.length > 0) {
@@ -3061,15 +3303,6 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         }
       }
       ctx.abortSignal?.throwIfAborted();
-      // Cheap evidence validation precedes either paid gate. The current source
-      // generation is rechecked after value admission before verifier exposure.
-      if (a.evidence !== undefined) {
-        const refusal = vetTemporalSourceEvidence(db, a.evidence);
-        if (refusal !== null) return refusal;
-      }
-      const evidenceRevision = a.evidence
-        ? readKnowledgeSourceRevision(db, a.evidence.docId)
-        : undefined;
       const docIdInputs = [
         ...new Set([...(a.documentIds ?? []), ...(a.evidence ? [a.evidence.docId] : [])]),
       ];
@@ -3077,64 +3310,61 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const loops = partitionLoopIds(db, a.loopIds ?? []);
       const people = partitionPersonRefs(db, a.personIds ?? []);
       const id = `ta_${idGen()}`;
-      // Only document-grounded entries are checked; a self-sourced scheduling
-      // entry is the agent's own bookkeeping.
+      const visible = () => !deps.sourceFence?.excludedDocuments(docIdInputs).size;
+      let approvedEvidence: AssessedTimeEvidence | undefined;
       if (a.evidence !== undefined) {
-        const dropped = await recordCheckRefusal(
+        const evidence = a.evidence;
+        const checked = await vetTemporalAnnotationEvidence(
           deps,
-          {
-            recordId: id,
-            record: { type: "timeline", kind: a.kind ?? null, text: a.sentence },
-            documentId: a.evidence.docId,
-            ...(payloadCapture ? { payloadCapture } : {}),
-          },
-          ctx.abortSignal,
-        );
-        if (dropped !== null) return dropped;
-      }
-      ctx.abortSignal?.throwIfAborted();
-      if (a.evidence !== undefined) {
-        if (
-          !isKnowledgeEvidenceReadable(db, a.evidence.docId) ||
-          readKnowledgeSourceRevision(db, a.evidence.docId) !== evidenceRevision
-        )
-          return {
-            kind: "error",
-            code: "revision_conflict",
-            message:
-              "Temporal source evidence changed during value assessment; reread and reconcile before retrying.",
-          };
-        const refusal = await vetTemporalAnnotationEvidence(
-          deps,
-          a.evidence,
-          a.sentence,
+          evidence,
+          temporalClaim(a.sentence, a.kind ?? null, interval),
           clock(),
           ctx.abortSignal,
-        );
-        if (refusal !== null) return refusal;
+          visible,
+          () =>
+            recordCheckRefusal(
+              deps,
+              {
+                recordId: id,
+                record: { type: "timeline", kind: a.kind ?? null, text: a.sentence },
+                documentId: evidence.docId,
+                ...(payloadCapture ? { payloadCapture } : {}),
+              },
+              ctx.abortSignal,
+            ),
+        ).catch(temporalWriteConflict);
+        if ("kind" in checked) return checked;
+        approvedEvidence = checked;
+        if (a.projectionIds?.length) {
+          const invalid = await validateProjectionLinks(a.projectionIds, interval, ctx.abortSignal);
+          if (invalid) return invalid;
+        }
       }
       ctx.abortSignal?.throwIfAborted();
-      const annotation = await writeGate.createTemporalAnnotation(
-        {
-          id,
-          intervalStartMs: interval.intervalStartMs,
-          intervalEndMs: interval.intervalEndMs,
-          precision: interval.precision,
-          canonical: interval.canonical,
-          sentence: a.sentence,
-          kind: a.kind ?? null,
-          documentIds: known,
-          loopIds: loops.known,
-          personIds: people.known,
-          projectionIds: a.projectionIds ?? [],
-          ...(a.evidence !== undefined
-            ? { evidence: [{ docId: a.evidence.docId, quote: a.evidence.quote }] }
-            : {}),
-          createdByRun: runId,
-        },
-        clock(),
-      );
+      if (!visible()) return notFound("temporal source", id);
+      const annotation = await writeGate
+        .createTemporalAnnotation(
+          {
+            id,
+            intervalStartMs: interval.intervalStartMs,
+            intervalEndMs: interval.intervalEndMs,
+            precision: interval.precision,
+            canonical: interval.canonical,
+            sentence: a.sentence,
+            kind: a.kind ?? null,
+            documentIds: known,
+            loopIds: loops.known,
+            personIds: people.known,
+            projectionIds: a.projectionIds ?? [],
+            ...(approvedEvidence ? { evidence: [approvedEvidence] } : {}),
+            createdByRun: runId,
+          },
+          clock(),
+        )
+        .catch(temporalWriteConflict);
+      if ("code" in annotation) return annotation;
       log.info(`Brain run ${runId} added temporal annotation ${id} (${interval.canonical})`);
+      recordSourceUse(ctx)?.(annotation.documentIds);
       return ok("temporal_annotation.added", {
         id: annotation.id,
         when: interval.canonical,
@@ -3184,8 +3414,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       evidence: timeEvidenceSchema
         .optional()
         .describe(
-          "Grounding for a DOCUMENT-DERIVED edit: verified against the entry's " +
-            "(new or standing) sentence at write time, then persisted as the " +
+          "Required to change a document-derived entry's sentence, kind or time. " +
+            "The quote is checked against the resulting sentence and time, then persisted as the " +
             "entry's grounding, REPLACING its previous evidence; the document " +
             "is also linked as a source. Survival across source-document edits " +
             "is checked against it. Omit for self-sourced edits.",
@@ -3224,71 +3454,65 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "change; `documentIds` replaces the annotation's sources. The sentence " +
       "states only what the source displays, scoped to the section it appears " +
       "in — never an exhaustive or negative claim inferred from what a source " +
-      "fails to show; pass `evidence` whenever the edit derives from a document.",
+      "fails to show. Changing a document-derived fact or its time requires `evidence`.",
     schema: temporalAnnotationUpdateSchema,
     mutates: true,
     summarize: (args) =>
-      summaryExcerpt(summaryField(args, "sentence") ?? temporalAnnotationSummary(db, args)),
+      summaryExcerpt(
+        summaryField(args, "sentence") ?? temporalAnnotationSummary(db, args, deps.sourceFence),
+      ),
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = temporalAnnotationUpdateSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
+      if (deps.sourceFence?.excludedTemporalAnnotations([a.annotationId]).size)
+        return notFound("temporal annotation", a.annotationId);
       const standing = getTemporalAnnotationById(db, a.annotationId);
       if (standing === null) return notFound("temporal annotation", a.annotationId);
-      // The add tool's evidence requirement, carried through edits: setting
-      // document links on an entry with no unbroken grounding atom must
-      // supply evidence, or the edit would mint exactly the unverifiable
-      // doc-linked shape temporal_annotation_add refuses. Entries with a
-      // standing unbroken atom keep their grounding, so plain link edits
-      // stay legal.
+      const interval = a.when !== undefined ? resolveEntryInterval(a.when, a.until) : standing;
+      if ("error" in interval)
+        return { kind: "error", code: "invalid_args", message: interval.error };
+      const sentence = a.sentence ?? standing.sentence;
+      const kind = a.kind !== undefined ? a.kind : standing.kind;
+      const factual =
+        sentence !== standing.sentence ||
+        kind !== standing.kind ||
+        interval.intervalStartMs !== standing.intervalStartMs ||
+        interval.intervalEndMs !== standing.intervalEndMs ||
+        interval.precision !== standing.precision ||
+        // Query tools render a UTC spelling of an instant. Its original
+        // offset may differ even when the millisecond is unchanged.
+        (interval.precision !== "instant" && interval.canonical !== standing.canonical);
+      // Updating links does not change a claim. Moving it, changing its
+      // meaning or changing its precision cannot inherit a previous quote.
       if (
-        a.documentIds !== undefined &&
-        a.documentIds.length > 0 &&
-        a.evidence === undefined &&
-        !listTemporalAnnotationEvidence(db, a.annotationId).some((atom) => atom.brokenAt === null)
-      ) {
-        return {
-          kind: "error",
-          code: "invalid_args",
-          message:
-            "documentIds were supplied for an entry with no live grounding quote. " +
-            "Pass evidence {docId, quote} with the link change: quote the verbatim " +
-            "passage that establishes the sentence, so the entry can be checked " +
-            "against future edits.",
-        };
+        !factual &&
+        !a.evidence &&
+        a.documentIds === undefined &&
+        a.loopIds === undefined &&
+        a.personIds === undefined &&
+        a.projectionIds === undefined
+      )
+        return ok("temporal_annotation.updated", { annotationId: a.annotationId });
+      const patch: UpdateTemporalAnnotationPatch = { expectedRevision: standing.revision };
+      if (!a.evidence && (factual || a.documentIds !== undefined)) {
+        const atoms = listTemporalAnnotationEvidence(db, standing.id);
+        if (
+          (factual && (standing.documentIds.length || atoms.length)) ||
+          (a.documentIds !== undefined &&
+            (a.documentIds.length || standing.documentIds.length) &&
+            !atoms.some((atom) => atom.brokenAt === null))
+        )
+          return {
+            kind: "error",
+            code: "invalid_args",
+            message:
+              "Pass evidence {docId, quote} establishing the entry and its time when changing a document-derived fact or replacing links on an ungrounded entry.",
+          };
+        if (a.documentIds !== undefined && (a.documentIds.length || standing.documentIds.length))
+          patch.requireLiveEvidence = true;
       }
-      // The conditional teeth, against the sentence the entry will carry
-      // after this edit (the new one when supplied, else the standing one).
-      // The entry is ALWAYS resolved first — a dead or mistyped id refuses
-      // cheaply here, never after burning an entailment-gate call on the
-      // supplied evidence; the gate call comes last.
-      if (a.evidence !== undefined) {
-        const refusal = await vetTemporalAnnotationEvidence(
-          deps,
-          a.evidence,
-          a.sentence ?? standing.sentence,
-          clock(),
-          ctx.abortSignal,
-        );
-        if (refusal !== null) return refusal;
-      }
-      const patch: {
-        intervalStartMs?: number;
-        intervalEndMs?: number;
-        precision?: TemporalPrecision;
-        canonical?: string;
-        sentence?: string;
-        kind?: string | null;
-        documentIds?: string[];
-        loopIds?: string[];
-        personIds?: string[];
-        projectionIds?: string[];
-        evidence?: Array<{ docId: string; quote: string }>;
-      } = {};
-      if (a.when !== undefined) {
-        const interval = resolveEntryInterval(a.when, a.until);
-        if ("error" in interval)
-          return { kind: "error", code: "invalid_args", message: interval.error };
+      if (factual && a.when !== undefined) {
         patch.intervalStartMs = interval.intervalStartMs;
         patch.intervalEndMs = interval.intervalEndMs;
         patch.precision = interval.precision;
@@ -3299,17 +3523,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       // only the interval moves, revalidate the standing links.
       const projectionIdsToValidate =
         a.projectionIds ?? (a.when !== undefined ? standing.projectionIds : undefined);
-      const invalidProjectionLinks = await validateProjectionLinks(
-        projectionIdsToValidate,
-        {
-          intervalStartMs: patch.intervalStartMs ?? standing.intervalStartMs,
-          intervalEndMs: patch.intervalEndMs ?? standing.intervalEndMs,
-        },
-        ctx.abortSignal,
-      );
-      if (invalidProjectionLinks !== null) return invalidProjectionLinks;
-      if (a.sentence !== undefined) patch.sentence = a.sentence;
-      if (a.kind !== undefined) patch.kind = a.kind;
+      if (factual && a.sentence !== undefined) patch.sentence = a.sentence;
+      if (factual && a.kind !== undefined) patch.kind = a.kind;
       if (a.documentIds !== undefined) patch.documentIds = partitionDocIds(db, a.documentIds).known;
       if (a.loopIds !== undefined) patch.loopIds = partitionLoopIds(db, a.loopIds).known;
       if (a.personIds !== undefined) patch.personIds = partitionPersonRefs(db, a.personIds).known;
@@ -3317,13 +3532,46 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       // Vetted evidence re-grounds the entry: the store replaces the atom set
       // and unions the evidence doc into the entry's source links, so an edit
       // citing one new doc never silently drops the standing links.
+      const proposedDocs = [...(a.documentIds ?? []), ...(a.evidence ? [a.evidence.docId] : [])];
+      const visible = () =>
+        !deps.sourceFence?.excludedTemporalAnnotations([a.annotationId]).size &&
+        !deps.sourceFence?.excludedDocuments(proposedDocs).size;
       if (a.evidence !== undefined) {
-        patch.evidence = [{ docId: a.evidence.docId, quote: a.evidence.quote }];
+        const checked = await vetTemporalAnnotationEvidence(
+          deps,
+          a.evidence,
+          temporalClaim(sentence, kind, interval),
+          clock(),
+          ctx.abortSignal,
+          visible,
+        ).catch(temporalWriteConflict);
+        if ("kind" in checked) return checked;
+        patch.evidence = [checked];
       }
+      const invalidProjectionLinks = await validateProjectionLinks(
+        projectionIdsToValidate,
+        interval,
+        ctx.abortSignal,
+      );
+      if (invalidProjectionLinks !== null) return invalidProjectionLinks;
       ctx.abortSignal?.throwIfAborted();
-      const existed = await writeGate.updateTemporalAnnotation(a.annotationId, patch, clock());
+      if (!visible()) return notFound("temporal annotation", a.annotationId);
+      const existed = await writeGate
+        .updateTemporalAnnotation(a.annotationId, patch, clock())
+        .catch(temporalWriteConflict);
+      if (typeof existed !== "boolean") return existed;
       if (!existed) return notFound("temporal annotation", a.annotationId);
       log.info(`Brain run ${runId} updated temporal annotation ${a.annotationId}`);
+      const record = recordSourceUse(ctx);
+      if (record) {
+        // A replacement list can repeat every old link. Only a new link or
+        // evidence checked on this call demonstrates use in this review.
+        const previous = new Set(standing.documentIds);
+        record([
+          ...(patch.documentIds ?? []).filter((id) => !previous.has(id)),
+          ...(patch.evidence ?? []).map((atom) => atom.docId),
+        ]);
+      }
       return ok("temporal_annotation.updated", { annotationId: a.annotationId });
     },
   };
@@ -3342,10 +3590,12 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "Deterministic temporal projections are read-only and cannot be targeted.",
     schema: temporalAnnotationDeleteSchema,
     mutates: true,
-    summarize: (args) => temporalAnnotationSummary(db, args),
+    summarize: (args) => temporalAnnotationSummary(db, args, deps.sourceFence),
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = temporalAnnotationDeleteSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
+      if (deps.sourceFence?.excludedTemporalAnnotations([parsed.data.annotationId]).size)
+        return notFound("temporal annotation", parsed.data.annotationId);
       const existed = await writeGate.invalidateTemporalAnnotation(
         parsed.data.annotationId,
         clock(),
@@ -3365,7 +3615,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
     openLoopUpdate,
     openLoopLedgerAppend,
     openLoopDelete,
-    observationList,
+    deps.temporalReview?.observationList ?? observationList,
     observationNote,
     observationWithdraw,
     notesAppend,
@@ -3383,6 +3633,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
 export type AnnotationToolDeps = Pick<
   CognitionToolDeps,
   | "backgroundEntailmentRechecks"
+  | "sourceFence"
   | "db"
   | "clock"
   | "runId"
@@ -3413,6 +3664,34 @@ export type AnnotationToolDeps = Pick<
   >;
 };
 
+/** Revisions can inherit documents not named by the tool arguments.
+ * Background runs must check those IDs as well, even in a queued retry. */
+function checkAnnotationAccess(deps: AnnotationToolDeps, sources: readonly string[]) {
+  if (deps.sourceFence?.excludedDocuments(sources).size) excludedAnnotation();
+}
+
+function excludedAnnotation(): never {
+  throw new KnowledgeStorageError(
+    "excluded_source",
+    "A document supporting this annotation is excluded from the Brain. Leave the annotation unchanged.",
+  );
+}
+
+function changedAnnotation(
+  prior: { claimText: string; claimType: string; claimBasis: string },
+  next: {
+    claimText?: string | undefined;
+    claimType?: string | undefined;
+    claimBasis?: string | undefined;
+  },
+) {
+  return (
+    (next.claimText ?? prior.claimText) !== prior.claimText ||
+    (next.claimType ?? prior.claimType) !== prior.claimType ||
+    (next.claimBasis ?? prior.claimBasis) !== prior.claimBasis
+  );
+}
+
 /** Check every evidence atom before an asynchronous verifier or write. */
 async function vetAnnotationSourceEvidence(
   deps: AnnotationToolDeps,
@@ -3420,10 +3699,33 @@ async function vetAnnotationSourceEvidence(
 ): Promise<ToolResult | null> {
   if (!deps.validateAnnotationEvidence) return null;
   for (const atom of atoms) {
+    checkAnnotationAccess(deps, [atom.docId]);
     const refusal = await deps.validateAnnotationEvidence(atom.docId, atom.quote);
     if (refusal) return { kind: "error", ...refusal };
   }
   return null;
+}
+
+/** A separate SQLite connection can write even between two synchronous
+ * reads. Keep the wording, citations and their receipt on one snapshot.
+ * Release it before any asynchronous validation or model work. */
+function readAnnotationRevision<
+  T extends { docId?: string; evidenceDocId: string; evidenceQuote: string },
+>(db: Db, id: string, kind: "doc" | "person", read: (db: Db, id: string) => T | null) {
+  return db.transaction(() => {
+    const existing = read(db, id);
+    if (!existing) return null;
+    const atoms =
+      kind === "doc" ? listDocAnnotationEvidence(db, id) : listPersonAnnotationEvidence(db, id);
+    // Pre-atom annotations still have their scalar primary citation.
+    const citations = (atoms.length ? atoms : [existing]).map(
+      ({ evidenceDocId, evidenceQuote }) => ({ docId: evidenceDocId, quote: evidenceQuote }),
+    );
+    const sources = citations.map((c) => c.docId);
+    if (existing.docId !== undefined) sources.unshift(existing.docId);
+    const check = captureAnnotationCheck(db, sources, { kind, id });
+    return { existing, atoms, citations, check };
+  })();
 }
 
 /** Shared evidence-grounded document/person memory tools, with no Brain runtime. */
@@ -3432,6 +3734,65 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
   const idGen = deps.idGen ?? (() => randomUUID());
   const personProfiles = deps.personProfileReads ?? new PersonProfileReads(db);
   const personBudget = deps.personProfileBudget ?? DEFAULT_PERSON_PROFILE_BUDGET;
+  // Superseding a note depends on both sides, even if the new claim
+  // quotes only sources which are still inside the current scope.
+  function checkOwners(store: "doc" | "person", ids: readonly string[]) {
+    if (!ids.length || !deps.sourceFence) return;
+    const hidden =
+      store === "doc" ? docAnnotationIdsOnExcludedSources : personAnnotationIdsOnExcludedSources;
+    if (hidden(db, ids, deps.sourceFence.entries()).size) excludedAnnotation();
+  }
+  function checkCurrent(check: AnnotationCheck) {
+    checkAnnotationAccess(deps, check.sources);
+    assertAnnotationCheck(db, check);
+  }
+  async function verifyAnnotation(
+    kind: "doc_annotation" | "person_annotation",
+    claim: string,
+    classification: { claimType: string; claimBasis: AnnotationClaimBasis },
+    atoms: readonly AnnotationEvidenceInput[],
+    check: AnnotationCheck,
+    signal: AbortSignal | undefined,
+    options: { recheck?: boolean; retiring?: readonly string[] } = {},
+  ) {
+    const current = () => {
+      signal?.throwIfAborted();
+      if (options.retiring)
+        checkOwners(kind === "doc_annotation" ? "doc" : "person", options.retiring);
+      checkCurrent(check);
+    };
+    current();
+    const verdict = await runEntailmentGate(
+      deps,
+      {
+        claim,
+        context: annotationVerificationContext(kind, classification),
+        assessment: "annotation_atomic",
+        evidence: annotationGateEvidence(db, atoms),
+      },
+      clock(),
+      signal,
+      options.recheck ?? false,
+      current,
+    );
+    current();
+    return verdict;
+  }
+  function guarded(tool: ToolHandle): ToolHandle {
+    return {
+      ...tool,
+      async invoke(args, context) {
+        try {
+          return await tool.invoke(args, context);
+        } catch (error) {
+          if (error instanceof KnowledgeStorageError)
+            return { kind: "error", code: error.code, message: error.message };
+          throw error;
+        }
+      },
+    };
+  }
+
   function profileRefusal(error: unknown): ToolResult | null {
     if (error instanceof KnowledgeStorageError)
       return { kind: "error", code: error.code, message: error.message };
@@ -3559,11 +3920,15 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       const parsed = annotateDurableSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
-      const payloadCapture = captureRecordCheckPayload(deps, [
+      const sources = [
         a.docId,
         a.evidenceDocId,
         ...(a.additionalEvidence ?? []).map((atom) => atom.docId),
-      ]);
+      ];
+      checkAnnotationAccess(deps, sources);
+      const retiring = a.supersedes ? [a.supersedes] : [];
+      checkOwners("doc", retiring);
+      const payloadCapture = captureRecordCheckPayload(deps, sources);
       // Firewall 1: both the subject and the grounding atom must be real docs
       // (grounding on a document, never another annotation — no compounding).
       if (!docExists(db, a.docId)) return notFound("document", a.docId);
@@ -3597,13 +3962,17 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       // The same cheap teeth over every ADDITIONAL grounding atom — all items
       // checked before any verifier call; a refusal names the failing index.
       const additional = a.additionalEvidence ?? [];
-      const additionalRefusal = vetAdditionalEvidence(db, additional);
+      const additionalRefusal = vetAdditionalEvidence(db, additional, a.evidenceDocId, evidence);
       if (additionalRefusal !== null) return additionalRefusal;
-      const sourceRefusal = await vetAnnotationSourceEvidence(deps, [
-        { docId: a.evidenceDocId, quote: a.evidenceQuote },
-        ...additional,
-      ]);
+      const atoms = [{ docId: a.evidenceDocId, quote: a.evidenceQuote }, ...additional];
+      const check = captureAnnotationCheck(
+        db,
+        sources,
+        a.supersedes ? { kind: "doc", id: a.supersedes } : undefined,
+      );
+      const sourceRefusal = await vetAnnotationSourceEvidence(deps, atoms);
       if (sourceRefusal !== null) return sourceRefusal;
+      checkCurrent(check);
       // Firewall 4: cap confidence below certainty — the per-basis ceiling
       // (tighter the further the claim reasons from its evidence), then the
       // global hard cap.
@@ -3653,13 +4022,6 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         );
       }
       ctx.abortSignal?.throwIfAborted();
-      const atoms = [{ docId: a.evidenceDocId, quote: a.evidenceQuote }, ...additional];
-      const sourceVersions = new Map(
-        [a.docId, ...atoms.map((atom) => atom.docId)].map((id) => [
-          id,
-          readKnowledgeSourceRevision(db, id),
-        ]),
-      );
       const id = `anno_${idGen()}`;
       if (a.supersedes === undefined) {
         // Marginal-value checks need the subject, not merely a supporting
@@ -3672,7 +4034,6 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
           isKnowledgeEvidenceReadable(db, a.docId)
         ) {
           const subject = fetchEvidenceDoc(db, a.docId);
-          const atoms = [{ docId: a.evidenceDocId, quote: a.evidenceQuote }, ...additional];
           const currentAtomsReadable = () =>
             atoms.every((atom) => {
               if (!isKnowledgeEvidenceReadable(db, atom.docId)) return false;
@@ -3693,6 +4054,9 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
             }
           }
         }
+        ctx.abortSignal?.throwIfAborted();
+        checkOwners("doc", retiring);
+        checkCurrent(check);
         const dropped = await recordCheckRefusal(
           deps,
           {
@@ -3713,42 +4077,22 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       const currentSourceRefusal = await vetAnnotationSourceEvidence(deps, atoms);
       if (currentSourceRefusal) return currentSourceRefusal;
       ctx.abortSignal?.throwIfAborted();
-      if (
-        [...sourceVersions].some(
-          ([id, version]) =>
-            !isKnowledgeEvidenceReadable(db, id) || readKnowledgeSourceRevision(db, id) !== version,
-        ) ||
-        atoms.some((atom) => {
-          const current = fetchEvidenceDoc(db, atom.docId);
-          return !current || current.generated || !quoteInEvidence(current, atom.quote);
-        })
-      ) {
-        return {
-          kind: "error",
-          code: "revision_conflict",
-          message:
-            "Annotation source evidence changed during value assessment; reread the current sources and reconcile before retrying.",
-        };
-      }
       // Firewall 5 (the entailment gate): the evidence must ESTABLISH the
       // claim, not merely appear in the documents — ONE call judging the
       // claim against the CONCATENATED quotes (a multi-atom grounding is
       // judged jointly, preserving each clause’s factual scope).
-      const gate = await runEntailmentGate(
-        deps,
-        {
-          claim: a.claimText,
-          context: annotationVerificationContext("doc_annotation"),
-          assessment: "annotation_atomic",
-          evidence: annotationGateEvidence(db, [
-            { docId: a.evidenceDocId, quote: a.evidenceQuote },
-            ...additional,
-          ]),
-        },
-        clock(),
+      const gate = await verifyAnnotation(
+        "doc_annotation",
+        a.claimText,
+        { claimType: a.claimType, claimBasis: a.claimBasis },
+        atoms,
+        check,
         ctx.abortSignal,
+        { retiring },
       );
       if (gate.kind === "refused") return entailmentRefusal(gate.verdict, gate.assertions);
+      checkAnnotationAccess(deps, check.sources);
+      checkOwners("doc", retiring);
       ctx.abortSignal?.throwIfAborted();
       const input = {
         id,
@@ -3760,35 +4104,23 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         confidence,
         claimBasis: a.claimBasis,
         createdByRun: runId,
+        check,
         verificationState: gate.state,
         lastVerifiedAt: gate.verifiedAt,
         ...(additional.length > 0 ? { additionalEvidence: additional } : {}),
       };
-      // The superseding create is ONE writer op (create + retire in a single
-      // transaction), so a crash can never leave both claims standing. The
-      // retire half can still be LOST to a concurrent write (the target died
-      // between the validation read above and the serialized write): the
-      // create lands, but the result must say the supersede did not happen —
-      // reporting `supersededId` then would hide a live duplicate.
-      let annotation: DocAnnotationRow;
-      let supersedeLost = false;
-      if (a.supersedes !== undefined) {
-        const res = await writeGate.createDocAnnotationSuperseding(input, a.supersedes, clock());
-        annotation = res.annotation;
-        supersedeLost = !res.superseded;
-      } else {
-        annotation = await writeGate.createDocAnnotation(input, clock());
-      }
-      if (supersedeLost) {
-        log.warn(
-          `Brain run ${runId} created annotation ${annotation.id} but lost the supersede of ${a.supersedes} to a concurrent write`,
-        );
-      }
+      // A concurrent edit or retirement aborts the entire replacement.
+      const annotation =
+        a.supersedes === undefined
+          ? await writeGate.createDocAnnotation(input, clock())
+          : (await writeGate.createDocAnnotationSuperseding(input, a.supersedes, clock()))
+              .annotation;
       deps.consumption?.note("doc", [annotation.id]);
       log.info(
         `Brain run ${runId} annotated doc ${a.docId} (${a.claimType})` +
-          (a.supersedes !== undefined && !supersedeLost ? ` superseding ${a.supersedes}` : ""),
+          (a.supersedes !== undefined ? ` superseding ${a.supersedes}` : ""),
       );
+      recordSourceUse(ctx)?.(atoms.map((atom) => atom.docId));
       return ok("annotation.created", {
         id: annotation.id,
         docId: annotation.docId,
@@ -3796,8 +4128,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         confidence: annotation.confidence,
         claimBasis: annotation.claimBasis,
         ...(additional.length > 0 ? { evidenceCount: 1 + additional.length } : {}),
-        ...(a.supersedes !== undefined && !supersedeLost ? { supersededId: a.supersedes } : {}),
-        ...(supersedeLost ? { supersedeLost: true, guidance: SUPERSEDE_LOST_GUIDANCE } : {}),
+        ...(a.supersedes !== undefined ? { supersededId: a.supersedes } : {}),
         ...(confidence < a.confidence ? { confidenceCappedTo: ceiling } : {}),
       });
     },
@@ -3839,12 +4170,14 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
     mutates: true,
     summarize: (args) =>
       summaryExcerpt(summaryField(args, "claimText") ?? docAnnotationSummary(db, args)),
-    async invoke(rawArgs): Promise<ToolResult> {
+    async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = annotationReviseSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
-      const existing = getDocAnnotation(db, a.id);
-      if (existing === null) return notFound("annotation", a.id);
+      const review = readAnnotationRevision(db, a.id, "doc", getDocAnnotation);
+      if (!review) return notFound("annotation", a.id);
+      const { existing, atoms, citations, check } = review;
+      checkAnnotationAccess(deps, check.sources);
       // Firewall re-check: the immutable grounding must still hold. The evidence
       // doc may have been deleted (cascade) or changed under it.
       const evidence = fetchEvidenceDoc(db, existing.evidenceDocId);
@@ -3898,47 +4231,29 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
           );
         }
       }
-      // The entailment gate re-judges the EFFECTIVE claim (revised wording when
-      // given, the standing wording otherwise) against the annotation's FULL
-      // live evidence set, concatenated exactly as the create gate judged it —
-      // a synthesized claim whose atoms only jointly entail it must remain
-      // re-affirmable. Scalar-mirror fallback covers a row with no atom rows.
-      const atoms = listDocAnnotationEvidence(db, a.id);
-      const sourceRefusal = await vetAnnotationSourceEvidence(
-        deps,
-        atoms.length
-          ? atoms.map((atom) => ({ docId: atom.evidenceDocId, quote: atom.evidenceQuote }))
-          : [{ docId: existing.evidenceDocId, quote: existing.evidenceQuote }],
-      );
+      const sourceRefusal = await vetAnnotationSourceEvidence(deps, citations);
       if (sourceRefusal !== null) return sourceRefusal;
-      const gate = await runEntailmentGate(
-        deps,
+      const gate = await verifyAnnotation(
+        "doc_annotation",
+        a.claimText ?? existing.claimText,
         {
-          claim: a.claimText ?? existing.claimText,
-          context: annotationVerificationContext("doc_annotation"),
-          assessment: "annotation_atomic",
-          evidence: annotationGateEvidence(
-            db,
-            atoms.length > 0
-              ? atoms.map((e) => ({ docId: e.evidenceDocId, quote: e.evidenceQuote }))
-              : [{ docId: existing.evidenceDocId, quote: existing.evidenceQuote }],
-          ),
+          claimType: a.claimType ?? existing.claimType,
+          claimBasis: a.claimBasis ?? existing.claimBasis,
         },
-        clock(),
-        undefined,
-        true,
+        citations,
+        check,
+        ctx.abortSignal,
+        { recheck: true },
       );
       if (gate.kind === "refused") return entailmentRefusal(gate.verdict, gate.assertions);
-      // No verifier configured (state null): the quote firewall above still
-      // mechanically re-checked the evidence, so a successful revise counts
-      // as a re-grounding — advance the last-checked stamp (otherwise the
-      // row would stay permanently due under the re-verification sweep)
-      // while leaving the verification STATE to a configured verifier.
+      checkAnnotationAccess(deps, check.sources);
+      // Only unchanged wording and classification can retain an earlier approval.
       const patch: UpdateDocAnnotationPatch = reviseVerificationStamp(
         gate,
-        a.claimText !== undefined && a.claimText !== existing.claimText,
+        changedAnnotation(existing, a),
         clock(),
       );
+      patch.check = check;
       if (a.claimType !== undefined) patch.claimType = a.claimType;
       if (a.claimText !== undefined) patch.claimText = a.claimText;
       if (a.claimBasis !== undefined) patch.claimBasis = a.claimBasis;
@@ -3946,6 +4261,9 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       const revised = await writeGate.updateDocAnnotation(a.id, patch, clock());
       if (revised === null) return notFound("annotation", a.id);
       log.info(`Brain run ${runId} revised annotation ${a.id}`);
+      recordSourceUse(ctx)?.(
+        atoms.length ? atoms.map((atom) => atom.evidenceDocId) : [existing.evidenceDocId],
+      );
       return ok("annotation.revised", {
         id: revised.id,
         claimType: revised.claimType,
@@ -3972,6 +4290,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = annotationRetractSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
+      checkOwners("doc", [parsed.data.id]);
       const removed = await writeGate.deleteDocAnnotation(parsed.data.id, clock());
       if (!removed) return notFound("annotation", parsed.data.id);
       log.info(`Brain run ${runId} retracted annotation ${parsed.data.id}`);
@@ -4014,6 +4333,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       if (a.id === a.supersededBy) {
         return invalidPureSupersede(`annotation ${a.id} cannot supersede itself`);
       }
+      checkOwners("doc", [a.id, a.supersededBy]);
       const target = getDocAnnotation(db, a.id);
       if (target === null) return notFound("annotation", a.id);
       if (target.invalidatedAt !== null) {
@@ -4269,6 +4589,8 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       const parsed = annotatePersonSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
+      const sources = [a.evidenceDocId, ...(a.additionalEvidence ?? []).map((atom) => atom.docId)];
+      checkAnnotationAccess(deps, sources);
       const payloadGeneration = decisionPayloadErasureGeneration(db);
       const supersedes =
         a.supersedes === undefined
@@ -4276,6 +4598,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
           : typeof a.supersedes === "string"
             ? [a.supersedes]
             : [...new Set(a.supersedes)];
+      checkOwners("person", supersedes);
       // Firewall 1 (person side): the subject must resolve to a known person
       // (walks merge chains / resolves an email through aliases). Unknown → 404.
       const personId = resolveLoopPersonRef(db, a.personId);
@@ -4308,13 +4631,13 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       // The same cheap teeth over every ADDITIONAL grounding atom — all items
       // checked before any verifier call; a refusal names the failing index.
       const additional = a.additionalEvidence ?? [];
-      const additionalRefusal = vetAdditionalEvidence(db, additional);
+      const additionalRefusal = vetAdditionalEvidence(db, additional, a.evidenceDocId, evidence);
       if (additionalRefusal !== null) return additionalRefusal;
-      const sourceRefusal = await vetAnnotationSourceEvidence(deps, [
-        { docId: a.evidenceDocId, quote: a.evidenceQuote },
-        ...additional,
-      ]);
+      const atoms = [{ docId: a.evidenceDocId, quote: a.evidenceQuote }, ...additional];
+      const check = captureAnnotationCheck(db, sources);
+      const sourceRefusal = await vetAnnotationSourceEvidence(deps, atoms);
       if (sourceRefusal !== null) return sourceRefusal;
+      checkCurrent(check);
       // Firewall 5: cap confidence below certainty — the per-basis ceiling,
       // then the global hard cap.
       const { confidence, ceiling } = clampConfidence(deps, a.claimBasis, a.confidence);
@@ -4383,6 +4706,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       }
       const budgetRefusal = preflightProfile(personId, predecessors, a.claimText);
       if (budgetRefusal !== null) return budgetRefusal;
+      checkOwners("person", supersedes);
       const id = `panno_${idGen()}`;
       const judging = db.transaction(() => {
         const profile = readPersonReconciliationContext(
@@ -4434,20 +4758,18 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       // Firewall 6 (the entailment gate): the evidence must ESTABLISH the
       // claim — ONE call judging it against the CONCATENATED quotes (a
       // structured judgment preserves each clause’s factual scope).
-      const gate = await runEntailmentGate(
-        deps,
-        {
-          claim: a.claimText,
-          context: annotationVerificationContext("person_annotation"),
-          assessment: "annotation_atomic",
-          evidence: annotationGateEvidence(db, [
-            { docId: a.evidenceDocId, quote: a.evidenceQuote },
-            ...additional,
-          ]),
-        },
-        clock(),
+      const gate = await verifyAnnotation(
+        "person_annotation",
+        a.claimText,
+        { claimType: a.claimType, claimBasis: a.claimBasis },
+        atoms,
+        check,
+        ctx.abortSignal,
+        { retiring: supersedes },
       );
       if (gate.kind === "refused") return entailmentRefusal(gate.verdict, gate.assertions);
+      checkAnnotationAccess(deps, check.sources);
+      checkOwners("person", supersedes);
       const input = {
         id,
         personId,
@@ -4458,22 +4780,18 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         confidence,
         claimBasis: a.claimBasis,
         createdByRun: runId,
+        check,
         verificationState: gate.state,
         lastVerifiedAt: gate.verifiedAt,
         ...(additional.length > 0 ? { additionalEvidence: additional } : {}),
       };
-      // The superseding create is ONE writer op (create + retire atomically).
-      // As annotate_durable: a retire half lost to a concurrent write must be
-      // reported, never masked behind a `supersededId` echo.
       let annotation: PersonAnnotationRow;
-      let supersedeLost = false;
       if (a.supersedes !== undefined) {
         const writing = await writeProfile(() =>
           writeGate.createPersonAnnotationSuperseding(input, a.supersedes!, clock(), profileBudget),
         );
         if (writing.refusal !== null) return writing.refusal;
         annotation = writing.value.annotation;
-        supersedeLost = !writing.value.superseded;
       } else {
         const writing = await writeProfile(() =>
           writeGate.createPersonAnnotation(input, clock(), profileBudget),
@@ -4481,16 +4799,12 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         if (writing.refusal !== null) return writing.refusal;
         annotation = writing.value;
       }
-      if (supersedeLost) {
-        log.warn(
-          `Brain run ${runId} created person annotation ${annotation.id} but lost the supersede of ${a.supersedes} to a concurrent write`,
-        );
-      }
       deps.consumption?.note("person", [annotation.id]);
       log.info(
         `Brain run ${runId} annotated person ${personId} (${a.claimType})` +
-          (a.supersedes !== undefined && !supersedeLost ? ` superseding ${a.supersedes}` : ""),
+          (a.supersedes !== undefined ? ` superseding ${a.supersedes}` : ""),
       );
+      recordSourceUse(ctx)?.([a.evidenceDocId, ...additional.map((atom) => atom.docId)]);
       return ok("person_annotation.created", {
         id: annotation.id,
         personId: annotation.personId,
@@ -4498,12 +4812,11 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         confidence: annotation.confidence,
         claimBasis: annotation.claimBasis,
         ...(additional.length > 0 ? { evidenceCount: 1 + additional.length } : {}),
-        ...(a.supersedes !== undefined && !supersedeLost
+        ...(a.supersedes !== undefined
           ? typeof a.supersedes === "string"
             ? { supersededId: a.supersedes }
             : { supersededIds: supersedes }
           : {}),
-        ...(supersedeLost ? { supersedeLost: true, guidance: SUPERSEDE_LOST_GUIDANCE } : {}),
         ...(confidence < a.confidence ? { confidenceCappedTo: ceiling } : {}),
       });
     },
@@ -4553,8 +4866,10 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       if (!parsed.success) return invalidArgs(parsed.error);
       const { id, reconciliationReason, ...rest } = parsed.data;
       const payloadGeneration = decisionPayloadErasureGeneration(db);
-      const existing = getPersonAnnotation(db, id);
-      if (existing === null) return notFound("person annotation", id);
+      const review = readAnnotationRevision(db, id, "person", getPersonAnnotation);
+      if (!review) return notFound("person annotation", id);
+      const { existing, atoms, citations, check } = review;
+      checkAnnotationAccess(deps, check.sources);
       // Firewall re-check (as annotation_revise): the immutable grounding must
       // still hold — the evidence doc may have been deleted or changed under it,
       // so a revise can never launder a stale prior back into circulation.
@@ -4609,17 +4924,9 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         const budgetRefusal = preflightProfile(canonicalPerson, [existing], rest.claimText);
         if (budgetRefusal !== null) return budgetRefusal;
       }
-      // The entailment gate re-judges the EFFECTIVE claim against the FULL
-      // live evidence set, concatenated as the create gate judged it (as
-      // annotation_revise); scalar-mirror fallback covers a row with no atoms.
-      const atoms = listPersonAnnotationEvidence(db, id);
-      const sourceRefusal = await vetAnnotationSourceEvidence(
-        deps,
-        atoms.length
-          ? atoms.map((atom) => ({ docId: atom.evidenceDocId, quote: atom.evidenceQuote }))
-          : [{ docId: existing.evidenceDocId, quote: existing.evidenceQuote }],
-      );
+      const sourceRefusal = await vetAnnotationSourceEvidence(deps, citations);
       if (sourceRefusal !== null) return sourceRefusal;
+      checkCurrent(check);
       const effective = {
         claimType: rest.claimType ?? existing.claimType,
         claimText: rest.claimText ?? existing.claimText,
@@ -4708,38 +5015,27 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         );
         if (dropped !== null) return dropped;
       }
-      const gate = await runEntailmentGate(
-        deps,
+      const gate = await verifyAnnotation(
+        "person_annotation",
+        rest.claimText ?? existing.claimText,
         {
-          claim: rest.claimText ?? existing.claimText,
-          context: annotationVerificationContext("person_annotation"),
-          assessment: "annotation_atomic",
-          evidence: annotationGateEvidence(
-            db,
-            atoms.length > 0
-              ? atoms.map((atom) => ({ docId: atom.evidenceDocId, quote: atom.evidenceQuote }))
-              : [{ docId: existing.evidenceDocId, quote: existing.evidenceQuote }],
-          ),
+          claimType: rest.claimType ?? existing.claimType,
+          claimBasis: rest.claimBasis ?? existing.claimBasis,
         },
-        clock(),
-        undefined,
-        true,
+        citations,
+        check,
+        ctx.abortSignal,
+        { recheck: true },
       );
       if (gate.kind === "refused") return entailmentRefusal(gate.verdict, gate.assertions);
+      checkAnnotationAccess(deps, check.sources);
       const patch: UpdatePersonAnnotationPatch = {
         ...(rest.claimType !== undefined ? { claimType: rest.claimType } : {}),
         ...(rest.claimText !== undefined ? { claimText: rest.claimText } : {}),
         ...(rest.claimBasis !== undefined ? { claimBasis: rest.claimBasis } : {}),
         ...(clampedConfidence !== undefined ? { confidence: clampedConfidence } : {}),
-        // A configured verifier re-stamps state + time; with none configured a
-        // successful revise still advances the last-checked stamp (the quote
-        // firewall re-checked the evidence — see annotation_revise) and
-        // leaves the verification state untouched.
-        ...reviseVerificationStamp(
-          gate,
-          rest.claimText !== undefined && rest.claimText !== existing.claimText,
-          clock(),
-        ),
+        check,
+        ...reviseVerificationStamp(gate, changedAnnotation(existing, rest), clock()),
       };
       const writing = await writeProfile(() =>
         writeGate.revisePersonAnnotation(id, patch, clock(), profileBudget),
@@ -4752,6 +5048,9 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       // annotation.revised — after a basis downgrade the agent must see the
       // re-clamped confidence even when nothing was capped.
       const after = getPersonAnnotation(db, id);
+      recordSourceUse(ctx)?.(
+        atoms.length ? atoms.map((atom) => atom.evidenceDocId) : [existing.evidenceDocId],
+      );
       return ok("person_annotation.revised", {
         id,
         ...(after !== null
@@ -4783,6 +5082,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = personAnnotationRetractSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
+      checkOwners("person", [parsed.data.id]);
       const assessment = await assessPersonWithdrawal(
         db,
         personProfiles,
@@ -4790,8 +5090,10 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         parsed.data.id,
         personBudget,
         ctx.abortSignal,
+        (sources) => checkAnnotationAccess(deps, sources),
       );
       if (assessment.refusal) return assessment.refusal;
+      checkOwners("person", [parsed.data.id]);
       const removed = await writeGate.retractPersonAnnotation(
         parsed.data.id,
         clock(),
@@ -4837,6 +5139,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       if (a.id === a.supersededBy) {
         return invalidPureSupersede(`annotation ${a.id} cannot supersede itself`);
       }
+      checkOwners("person", [a.id, a.supersededBy]);
       const target = getPersonAnnotation(db, a.id);
       if (target === null) return notFound("person annotation", a.id);
       if (target.invalidatedAt !== null) {
@@ -4865,8 +5168,10 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         a.id,
         personBudget,
         ctx.abortSignal,
+        (sources) => checkAnnotationAccess(deps, sources),
       );
       if (assessment.refusal) return assessment.refusal;
+      checkOwners("person", [a.id, a.supersededBy]);
       const { superseded } = await writeGate.supersedePersonAnnotationBy(
         a.id,
         a.supersededBy,
@@ -4890,13 +5195,13 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
 
   return [
     annotationSearch,
-    annotateDurable,
-    annotationRevise,
-    annotationRetract,
-    annotationSupersede,
-    annotatePerson,
-    personAnnotationRevise,
-    personAnnotationRetract,
-    personAnnotationSupersede,
+    guarded(annotateDurable),
+    guarded(annotationRevise),
+    guarded(annotationRetract),
+    guarded(annotationSupersede),
+    guarded(annotatePerson),
+    guarded(personAnnotationRevise),
+    guarded(personAnnotationRetract),
+    guarded(personAnnotationSupersede),
   ];
 }

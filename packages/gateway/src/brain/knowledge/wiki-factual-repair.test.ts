@@ -4,10 +4,13 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLogger } from "@omnesis/core";
+import { toolInputJsonSchema } from "@omnesis/agent";
 import { createDecisionPayloadTables } from "../decision-payload.js";
 import { recordCheckPolicyKey } from "../record-check/rubric.js";
 import { WIKI_REPAIR_RUBRIC_VERSION } from "../record-check/wiki-rubric.js";
 import { BRAIN_DEFAULTS, resolveBrainSettings } from "../config.js";
+import { KnowledgeEngine } from "./engine.js";
+import { buildKnowledgeTools } from "./tools.js";
 import { createKnowledgeTables, getKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { snapshotClaimMaintenance } from "./claim-maintenance.js";
@@ -71,6 +74,7 @@ beforeEach(async () => {
     db,
     writeGate: directKnowledgeGate(db),
     getSettings: () => resolveBrainSettings(),
+    currentRecordCheckPolicy: () => policy,
     clock: () => 10,
     log: createLogger("repair-test"),
     getEntailmentVerifier: async () => ({
@@ -137,6 +141,90 @@ it.each(["neutral", "unavailable"] as const)(
     });
   },
 );
+it("offers narrow repair only on equipped maintenance turns and rechecks a changed policy", async () => {
+  const log = createLogger("repair-menu");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  let enforce = true;
+  let available = true;
+  const judge = Object.assign(check(), {
+    needsDocumentContext: () => available,
+    enforcesOutcomePolicy: () => enforce,
+  });
+  const offered = (checkRecord?: CheckRecord, maintenance = true) => {
+    const tools = buildKnowledgeTools(service, {
+      runId: "run",
+      ...(maintenance ? { engine, batchId: "batch" } : {}),
+      checkRecord,
+    });
+    return ["knowledge_save", "knowledge_edit"].map((name) => {
+      const tool = tools.find((candidate) => candidate.name === name)!;
+      const schema = toolInputJsonSchema(tool.schema);
+      const fields = schema.properties?.curationDeferral?.properties;
+      expect(fields).toHaveProperty("reason");
+      return !!fields?.factualRepair;
+    });
+  };
+  expect(offered()).toEqual([false, false]);
+  expect(offered(judge, false)).toEqual([false, false]);
+  expect(offered(judge)).toEqual([true, true]);
+  const lookup = new WikiValueCheck(service, judge);
+  enforce = false;
+  expect(offered(judge)).toEqual([false, false]);
+  await expect(lookup.assess(proposal())).rejects.toThrow(/Do not retry factualRepair/);
+  enforce = true;
+  available = false;
+  expect(offered(judge)).toEqual([false, false]);
+  await expect(lookup.assess(proposal())).rejects.toThrow(/ordinary review/);
+  expect(judge).not.toHaveBeenCalled();
+});
+
+it.each(["shadow", "threshold", "model", "unavailable"])(
+  "blocks a previously approved repair after switching %s during entailment",
+  async (change) => {
+    const input = proposal();
+    input.wikiRepairAssessment = await new WikiValueCheck(service, check()).assess(input);
+    const started = Promise.withResolvers<void>();
+    const paused = Promise.withResolvers<void>();
+    service.deps.getEntailmentVerifier = async () => ({
+      modelId: "verifier",
+      dispose() {},
+      async verify() {
+        started.resolve();
+        await paused.promise;
+        return { label: "entailment", probability: 1 };
+      },
+    });
+    const write = vi.spyOn(service.deps.writeGate, "knowledge.save");
+    const pending = service.save(input);
+    await started.promise;
+    if (change === "unavailable") delete service.deps.currentRecordCheckPolicy;
+    else
+      service.deps.currentRecordCheckPolicy = () =>
+        recordCheckPolicyKey(
+          change === "shadow" ? "shadow" : "enforce",
+          change === "model" ? "new-model" : "fixture",
+          change === "threshold"
+            ? { ...BRAIN_DEFAULTS.thresholds, wikiRepair: 2 }
+            : BRAIN_DEFAULTS.thresholds,
+        );
+    paused.resolve();
+    await expect(pending).rejects.toThrow(/repair policy/);
+    expect(write).not.toHaveBeenCalled();
+    expect(getKnowledgeNode(db, "storage")!.revision).toBe(1);
+    expect(db.prepare("SELECT status FROM knowledge_work WHERE id='work'").get()).toEqual({
+      status: "batched",
+    });
+  },
+);
+
 it("does not treat off/shadow/unavailable or ordinary value passes as repair authorization", async () => {
   for (const result of [
     { save: true as const },

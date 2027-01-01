@@ -1563,7 +1563,7 @@ describe("record check", () => {
           };
         },
       });
-      await tool(list, "annotate_durable").invoke(
+      const result = await tool(list, "annotate_durable").invoke(
         {
           docId: subject,
           claimType: "context",
@@ -1576,8 +1576,11 @@ describe("record check", () => {
         },
         CTX,
       );
-      expect(captured).toHaveLength(1);
-      expect(captured[0]!.documentContext).toBeUndefined();
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(captured).toHaveLength(0);
+      expect(db.prepare("SELECT id FROM doc_annotations WHERE doc_id=?").all(subject)).toHaveLength(
+        0,
+      );
     });
 
     test("a privacy-hidden subject never enters a document check's extra source context", async () => {
@@ -1598,7 +1601,7 @@ describe("record check", () => {
           };
         },
       });
-      await tool(list, "annotate_durable").invoke(
+      const result = await tool(list, "annotate_durable").invoke(
         {
           docId: subject,
           claimType: "context",
@@ -1610,8 +1613,11 @@ describe("record check", () => {
         },
         CTX,
       );
-      expect(captured).toHaveLength(1);
-      expect(captured[0]!.documentContext).toBeUndefined();
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      expect(captured).toHaveLength(0);
+      expect(db.prepare("SELECT id FROM doc_annotations WHERE doc_id=?").all(subject)).toHaveLength(
+        0,
+      );
       expect(JSON.stringify(captured)).not.toContain("source-only private marker");
     });
 

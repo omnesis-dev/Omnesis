@@ -1,0 +1,1550 @@
+[
+  {
+    "id": "fern-ridge",
+    "lang": "en",
+    "question": "For claim F6L-39, where did the climbing hall say they'd put my chalk bag for collection?",
+    "pages": [
+      {
+        "title": "Bouldering",
+        "facts": [
+          "The evening class moved to the slab at the back.",
+          "I could borrow shoes if I left a deposit."
+        ]
+      },
+      {
+        "title": "Lost property",
+        "facts": [
+          "The pool held my goggles at the ticket window until Friday.",
+          "The climbing hall put the chalk bag for claim F6L-39 in the cupboard under the route maps.",
+          "I picked up the striped scarf at the tram depot."
+        ]
+      },
+      { "title": "Repairs", "facts": ["My chalk bag needed a new cord lock."] }
+    ],
+    "expected": [1, 1],
+    "answer": "the cupboard under the route maps"
+  },
+  {
+    "id": "stone-mallow",
+    "lang": "pt",
+    "question": "A ficha do campismo dizia que horas tínhamos de entregar a chave do chalé J4B7?",
+    "pages": [
+      {
+        "title": "Estadia",
+        "facts": [
+          "O chalé J4B7 tinha um beliche no quarto pequeno.",
+          "A receção pedia a entrega da chave do chalé J4B1 até às onze."
+        ]
+      },
+      {
+        "title": "Bicicletas",
+        "facts": [
+          "A chave do cadeado das bicicletas ficou na receção.",
+          "A devolução das bicicletas era até às seis da tarde."
+        ]
+      },
+      {
+        "title": "Cozinha",
+        "facts": [
+          "O campismo emprestava grelhas mediante caução.",
+          "No J4B7 havia uma chaleira elétrica."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "tidal-linen",
+    "lang": "ja",
+    "question": "味噌作りの講習で、仕込み番号みそ7K2の重しには何を使ったんだっけ？",
+    "pages": [
+      {
+        "title": "保存食",
+        "facts": [
+          "仕込み番号みそ7K2の味噌には、二重の袋に入れた塩を重しにした。",
+          "梅干しの重しには平たい石を使った。",
+          "ぬか床をかき混ぜるのは夕食の片付けの後にした。"
+        ]
+      },
+      {
+        "title": "講習会",
+        "facts": ["味噌作りの講習ではエプロンを借りた。", "会場の流しはお湯が出なかった。"]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "二重の袋に入れた塩"
+  },
+  {
+    "id": "cloud-loam",
+    "lang": "de",
+    "question": "Was sollte laut der Mail von der Töpferei auf dem Foto neben der abgesplitterten Schale liegen?",
+    "pages": [
+      {
+        "title": "Geschirr",
+        "facts": [
+          "Die grüne Schale hatte am Rand einen Abplatzer.",
+          "Die Teekanne durfte laut Beipackzettel nur von Hand gespült werden."
+        ]
+      },
+      {
+        "title": "Fotografie",
+        "facts": ["Für die Bilder vom Flohmarkt nahm ich ein kariertes Tuch als Hintergrund."]
+      },
+      {
+        "title": "Reklamationen",
+        "facts": [
+          "Für den Riss im Bilderrahmen reichte dem Laden eine Nahaufnahme.",
+          "Die Töpferei bat für das Foto um eine Münze neben der beschädigten Schale."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "eine Münze"
+  },
+  {
+    "id": "osprey-dawn",
+    "lang": "ar",
+    "question": "كم علبة شاي كانت في الخانة س8 حسب الجرد؟",
+    "pages": [
+      {
+        "title": "مخزن النادي",
+        "facts": [
+          "سجّلنا في جرد مخزن النادي ست علب شاي في الخانة س8.",
+          "كانت علب القهوة في الصف العلوي."
+        ]
+      },
+      {
+        "title": "مطبخ القاعة",
+        "facts": [
+          "ورد في جرد مطبخ القاعة أن الخانة س8 فيها ثلاث علب شاي.",
+          "أعدنا الملاعق الخشبية إلى الدرج الجانبي."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "pepper-slate",
+    "lang": "es",
+    "question": "¿Qué dureza tenían las ruedas de los patines en el pedido R8X04 de la tienda?",
+    "pages": [
+      {
+        "title": "Patinaje",
+        "facts": [
+          "En la pista cubierta me prestaron unas ruedas de 88A.",
+          "Apunté que el freno del patín derecho rozaba al girar."
+        ]
+      },
+      {
+        "title": "Compras deportivas",
+        "facts": [
+          "El pedido R8X40 incluía cuatro ruedas de 85A para el monopatín.",
+          "En el pedido R8X04 figuraban ocho ruedas de 78A para patines.",
+          "La funda del casco llegó en otro paquete."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "78A"
+  },
+  {
+    "id": "elbow-creek",
+    "lang": "ru",
+    "question": "В какой ряд меня пересадили на кукольном спектакле по заявке ТК51В?",
+    "pages": [
+      {
+        "title": "Билеты",
+        "facts": [
+          "По заявке ТК51В меня пересадили в седьмой ряд на кукольном спектакле.",
+          "В старом билете был указан третий ряд."
+        ]
+      },
+      {
+        "title": "Выходные",
+        "facts": [
+          "Перед спектаклем мы оставили самокат в гардеробе.",
+          "Экскурсию по мастерской кукол перенесли на воскресенье."
+        ]
+      },
+      { "title": "Абонемент", "facts": ["На органный концерт нам выделили места в пятом ряду."] }
+    ],
+    "expected": [0, 0],
+    "answer": "седьмой ряд"
+  },
+  {
+    "id": "opal-cedar",
+    "lang": "fr",
+    "question": "Pour la commande de pains aux noix BL09Q, quel jour de retrait la boulangerie avait-elle confirmé ?",
+    "pages": [
+      {
+        "title": "Petit déjeuner",
+        "facts": [
+          "Pour BL09Q, j'avais demandé si je pouvais retirer les pains aux noix le samedi.",
+          "La boulangerie avait confirmé la quantité de douze pains pour BL09Q."
+        ]
+      },
+      {
+        "title": "Commandes",
+        "facts": [
+          "La boulangerie a confirmé le retrait des brioches BL0Q9 pour le vendredi.",
+          "Le moulin livrait la farine le jeudi matin."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "lichen-ember",
+    "lang": "zh",
+    "question": "快递柜通知上说，包裹 QO27M 要从哪个门进去取？",
+    "pages": [
+      {
+        "title": "取件",
+        "facts": ["快递柜短信提醒，取包裹 Q027M 要走北门。", "包裹 QO27M 的取件码只在当天有效。"]
+      },
+      {
+        "title": "小区出入",
+        "facts": [
+          "骑车去物业办事可以走西门。",
+          "搬家车进南门要先登记。",
+          "北门旁的修鞋摊周三休息。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "trout-spruce",
+    "lang": "it",
+    "question": "Come mi aveva consigliato la sarta di segnare l'orlo dei pantaloni di velluto senza lasciare tracce?",
+    "pages": [
+      {
+        "title": "Acquisti",
+        "facts": [
+          "Al mercato ho trovato un avanzo di velluto a coste.",
+          "Il gesso azzurro era in una scatola da sei pezzi."
+        ]
+      },
+      {
+        "title": "Cucito",
+        "facts": [
+          "Ho segnato le tasche del grembiule con il gesso.",
+          "Per non lasciare tracce sul velluto dei pantaloni la sarta suggeriva di segnare l'orlo con un filo da imbastire.",
+          "L'ago doppio mi serviva per la maglia a righe."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "un filo da imbastire"
+  },
+  {
+    "id": "hazel-tide",
+    "lang": "tr",
+    "question": "Boyacının D2V86 iş fişinde bisiklet kadrosu için hangi renk yazıyordu?",
+    "pages": [
+      {
+        "title": "Atölye işleri",
+        "facts": [
+          "D2V86 iş fişinde bisiklet kadrosunun rengi mat vişne olarak geçiyordu.",
+          "Aynı usta bagaj demirini siyaha boyamıştı."
+        ]
+      },
+      {
+        "title": "Bisiklet",
+        "facts": [
+          "Kadro boyanmadan önce üzerindeki beyaz çıkartmaları söktüm.",
+          "Sele borusunun ölçüsünü kâğıda yazıp gidona bağladım."
+        ]
+      },
+      { "title": "Boyalar", "facts": ["D2V68 numuneli kutudan açık gri boya çıktı."] }
+    ],
+    "expected": [0, 0],
+    "answer": "mat vişne"
+  },
+  {
+    "id": "brush-fog",
+    "lang": "sv",
+    "question": "Hur många platser stod det att båten Månskärvan hade i annonsen?",
+    "pages": [
+      {
+        "title": "Segelbåtar",
+        "facts": [
+          "Annonsen för segelbåten Månskärvan angav plats för fem personer.",
+          "Köpet av en begagnad fock blev aldrig av."
+        ]
+      },
+      {
+        "title": "Kanalturen",
+        "facts": [
+          "I annonsen för kanalbåten Månskärvan stod det att den tog tjugo passagerare.",
+          "Vi skulle ha med egen matsäck ombord."
+        ]
+      },
+      { "title": "Hamnen", "facts": ["Gästbryggan hade åtta platser på utsidan."] }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "pear-glen",
+    "lang": "hi",
+    "question": "धुलाई की पर्ची L73P8 में रजाई पर किस तरह का दाग लिखा था?",
+    "pages": [
+      {
+        "title": "घर की सफाई",
+        "facts": [
+          "पर्दे का तेल का दाग घर पर ही निकल गया था।",
+          "रजाई रखने के लिए कपड़े का बड़ा थैला लिया था।"
+        ]
+      },
+      {
+        "title": "धुलाई",
+        "facts": [
+          "L73P8 वाली रजाई का किनारा दो जगह से उधड़ा था।",
+          "दुकान ने शॉल अलग धोने के पैसे लिए थे।",
+          "पर्ची L73P8 पर रजाई के लिए चाय का दाग दर्ज था।"
+        ]
+      }
+    ],
+    "expected": [1, 2],
+    "answer": "चाय का दाग"
+  },
+  {
+    "id": "plume-fern",
+    "lang": "pl",
+    "question": "Ile motków włóczki zużyłam na szalik w jodełkę według notatek po skończeniu robótki?",
+    "pages": [
+      {
+        "title": "Dzianiny",
+        "facts": [
+          "Przed rozpoczęciem szalika w jodełkę kupiłam pięć motków włóczki.",
+          "Po skończeniu szalika w jodełkę zmierzyłam go i miał prawie dwa metry."
+        ]
+      },
+      {
+        "title": "Czapki",
+        "facts": [
+          "Na czapkę do kompletu zużyłam jeden motek.",
+          "Ściągacz w czapce zrobiłam na cieńszych drutach."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "oat-spark",
+    "lang": "ko",
+    "question": "마을 김장 행사 안내문에 빈 김치통은 어디에 먼저 맡기라고 했지?",
+    "pages": [
+      {
+        "title": "마을 행사",
+        "facts": [
+          "김장 행사 때 쓸 배추는 전날 저녁에 도착했다.",
+          "마을 김장 안내문에는 빈 김치통을 우선 강당 무대 왼쪽에 맡기라고 적혀 있었다."
+        ]
+      },
+      {
+        "title": "나눔 장터",
+        "facts": ["빈 유리병은 운동장 입구에서 모았다.", "상자마다 기증한 물건의 종류를 적었다."]
+      },
+      {
+        "title": "김치 보관",
+        "facts": ["작은 김치통 뚜껑에 담근 날짜를 써 뒀다.", "냉장고 아래 칸에는 물김치만 넣었다."]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "강당 무대 왼쪽"
+  },
+  {
+    "id": "hollow-piper",
+    "lang": "nl",
+    "question": "Op welk papier is het binnenwerk van mijn fotoboek afgedrukt volgens de bon van bestelling PV4X6?",
+    "pages": [
+      {
+        "title": "Vakantiefoto’s",
+        "facts": [
+          "Voor de losse afdrukken van de duinen koos ik hoogglans.",
+          "De omslagfoto moest aan de bovenkant iets worden bijgesneden."
+        ]
+      },
+      {
+        "title": "Drukwerk",
+        "facts": [
+          "Op de bon voor PV4X6 stond een linnen band om het fotoboek.",
+          "Voor de uitnodigingen was gebroken wit karton besteld."
+        ]
+      },
+      {
+        "title": "Fotoboek",
+        "facts": [
+          "De drukker vermeldde op de bon van PV4X6 voor het binnenwerk van het fotoboek zijdemat papier van 170 gram."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "zijdemat papier van 170 gram"
+  },
+  {
+    "id": "cliff-lemon",
+    "lang": "fr",
+    "question": "Sur le devis GN6R2 du garage, quelle pièce du coffre proposaient-ils de remplacer ?",
+    "pages": [
+      {
+        "title": "Voiture",
+        "facts": [
+          "J'avais signalé un grincement du coffre en stationnement en pente.",
+          "Le devis GN6R2 prévoyait le remplacement du vérin droit du hayon.",
+          "Le garage a simplement graissé la serrure du coffre lors de la visite."
+        ]
+      },
+      {
+        "title": "Entretien",
+        "facts": ["J'ai gardé dans le coffre la facture du changement des balais d'essuie-glace."]
+      },
+      { "title": "Assurance", "facts": ["L'expert voulait un devis distinct pour le pare-chocs."] }
+    ],
+    "expected": [0, 1],
+    "answer": "vérin droit du hayon"
+  },
+  {
+    "id": "misty-pebble",
+    "lang": "ja",
+    "question": "陶芸展の受付票 H27S に、花器の搬入先は何階と書いてあった？",
+    "pages": [
+      {
+        "title": "陶芸展",
+        "facts": [
+          "受付票 H27S には花器の高さを台座込みで記入した。",
+          "陶芸展の花器の展示場所は二階の窓際だった。"
+        ]
+      },
+      {
+        "title": "搬入",
+        "facts": [
+          "木工展の受付票 H27S は、椅子の搬入先を一階の倉庫と指定していた。",
+          "陶芸展への搬入には折り畳み式の台車を借りた。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "wheat-elm",
+    "lang": "en",
+    "question": "What did I get charged for the extra visit on cat-sitting invoice VP74Y?",
+    "pages": [
+      {
+        "title": "Pet care",
+        "facts": [
+          "The sitter agreed to one extra visit to check the water fountain.",
+          "The usual evening rate in the leaflet was £16."
+        ]
+      },
+      { "title": "Keys", "facts": ["I returned the spare front door key in a padded envelope."] },
+      {
+        "title": "Bills",
+        "facts": [
+          "Invoice VP74Y listed a £4 key return fee.",
+          "The sitter billed £11.50 for the extra cat visit on VP74Y.",
+          "The boarding deposit came back in two instalments."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "£11.50"
+  },
+  {
+    "id": "starling-blue",
+    "lang": "ru",
+    "question": "Какой срок возврата был у проектора по квитанции P81?",
+    "pages": [
+      {
+        "title": "Прокат техники",
+        "facts": [
+          "Квитанция P81-Л обязывала вернуть проектор к вечеру вторника.",
+          "Кабель для ноутбука я взял отдельно."
+        ]
+      },
+      {
+        "title": "Киноклуб",
+        "facts": [
+          "По квитанции P81-М проектор надо было вернуть до обеда в четверг.",
+          "На первом показе мы включили субтитры.",
+          "Экран после показа остался в зале."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "sprout-mercury",
+    "lang": "zh",
+    "question": "我那次试做桂花米糕，笔记里说用什么代替了蒸笼布？",
+    "pages": [
+      { "title": "厨房用品", "facts": ["新蒸笼的竹盖有点松。", "蒸包子用的硅胶垫剪小了一圈。"] },
+      {
+        "title": "点心",
+        "facts": [
+          "试做桂花米糕时没找到蒸笼布，我就在笼底铺了几片粽叶。",
+          "那盘米糕放凉以后才切得整齐。"
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "几片粽叶"
+  },
+  {
+    "id": "jasper-wisp",
+    "lang": "es",
+    "question": "Según el parte del huerto, ¿por qué dejaron de echar restos en la compostera C9N2?",
+    "pages": [
+      {
+        "title": "Compost",
+        "facts": [
+          "Repartimos el compost maduro del cajón grande entre tres bancales.",
+          "En la C9M2 suspendieron las aportaciones porque se había roto la tapa.",
+          "Dejamos de añadir restos a la compostera C9N2 porque había un nido de abejorros dentro."
+        ]
+      },
+      {
+        "title": "Turnos del huerto",
+        "facts": [
+          "El grupo de los lunes se encargaba de recoger las hojas secas.",
+          "La llave del cobertizo se entregaba al acabar cada turno."
+        ]
+      },
+      { "title": "Plagas", "facts": ["A las coles les quitamos las orugas a mano."] }
+    ],
+    "expected": [0, 2],
+    "answer": "había un nido de abejorros dentro"
+  },
+  {
+    "id": "reed-drift",
+    "lang": "de",
+    "question": "Welches Pfand hatte der Kostümfundus auf dem Leihschein K8F57 für den Zylinder vermerkt?",
+    "pages": [
+      { "title": "Bühnenbild", "facts": ["Der Hutständer war eine Leihgabe aus dem Foyer."] },
+      {
+        "title": "Kostüme",
+        "facts": [
+          "Der schwarze Zylinder passte noch mit einem Filzstreifen unter dem Futter.",
+          "Auf Leihschein K8F57 setzte der Fundus für den Zylinder 25 Euro Pfand an."
+        ]
+      },
+      {
+        "title": "Theaterkasse",
+        "facts": [
+          "Die Leihgebühr für den Zylinder betrug acht Euro.",
+          "Für die drei Umhänge zusammen gab es 60 Euro Pfand zurück."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "25 Euro"
+  },
+  {
+    "id": "ink-sand",
+    "lang": "it",
+    "question": "Nel messaggio sul corso di mosaico quanto durava la prova gratuita?",
+    "pages": [
+      {
+        "title": "Mosaico",
+        "facts": [
+          "Il messaggio sul corso di mosaico offriva una prova gratuita su prenotazione.",
+          "Ogni lezione ordinaria di mosaico durava due ore.",
+          "Per il saggio finale avevamo scelto il tema del mare."
+        ]
+      },
+      {
+        "title": "Laboratorio aperto",
+        "facts": [
+          "La prova gratuita di incisione durava quarantacinque minuti.",
+          "Il tavolo per il mosaico era vicino alla porta."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "nectar-lagoon",
+    "lang": "ko",
+    "question": "첫 새벽 탐조 때 쌍안경에 김이 서려서 어떻게 했다고 일지에 적었더라?",
+    "pages": [
+      {
+        "title": "장비 관리",
+        "facts": [
+          "쌍안경 가방에는 작은 제습제를 넣어 뒀다.",
+          "카메라 렌즈에 묻은 물기는 천으로 닦았다."
+        ]
+      },
+      {
+        "title": "탐조 일지",
+        "facts": [
+          "첫 새벽 탐조에서 쌍안경에 김이 서려 잠시 목도리 안에 넣었다.",
+          "해가 뜬 뒤 갈대밭에서 물총새 한 마리를 봤다."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "잠시 목도리 안에 넣었다"
+  },
+  {
+    "id": "gull-delta",
+    "lang": "nl",
+    "question": "Welke toegangspoort wees de organisatie op mijn startbewijs voor de avondloop toe aan vak B17?",
+    "pages": [
+      {
+        "title": "Hardlopen",
+        "facts": [
+          "Mijn startbewijs voor de avondloop gaf vak B17 aan.",
+          "Op de plattegrond stond de finish van de avondloop bij de waterpoort."
+        ]
+      },
+      {
+        "title": "Wandeltocht",
+        "facts": [
+          "De organisatie verwees wandelaars van vak B17 naar de tuinpoort.",
+          "Voor kinderen was er een kortere lus."
+        ]
+      },
+      {
+        "title": "Startbewijzen",
+        "facts": ["De lopers in vak B71 moesten door de spoorpoort naar binnen."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "maple-acorn",
+    "lang": "pt",
+    "question": "Que valor acabou por ser devolvido pelo candeeiro da encomenda FV3D6, segundo o comprovativo?",
+    "pages": [
+      {
+        "title": "Sala",
+        "facts": [
+          "O candeeiro da encomenda FV3D6 tinha custado 42 euros.",
+          "O abajur ficou torto depois da montagem."
+        ]
+      },
+      {
+        "title": "Devoluções",
+        "facts": [
+          "A loja estimou um reembolso de 37 euros pelo candeeiro FV3D6 antes de o receber.",
+          "O comprovativo da encomenda FV3D6 mostrava um reembolso de 15 euros pela moldura."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "denim-thyme",
+    "lang": "sv",
+    "question": "Vad stod det för maskstorlek på följesedeln till myggnätet med artikelnummer MN4D8?",
+    "pages": [
+      {
+        "title": "Stugan",
+        "facts": [
+          "Vi mätte fönsterkarmen två gånger innan vi beställde nätet.",
+          "Rullen med kardborreband räckte till två fönster."
+        ]
+      },
+      {
+        "title": "Inköp",
+        "facts": [
+          "Följesedeln angav en maskstorlek på 0,8 mm för myggnät MN4D8.",
+          "Nätet till bärbuskarna såldes med 15 mm maskor."
+        ]
+      },
+      { "title": "Verktyg", "facts": ["Jag använde en tapetkniv för att skära till myggnätet."] }
+    ],
+    "expected": [1, 0],
+    "answer": "0,8 mm"
+  },
+  {
+    "id": "bay-cotton",
+    "lang": "hi",
+    "question": "मेरी बस बुकिंग N6Q21 के संदेश में साइकिल का पहिया खोलने पर उसे कहाँ रखने को कहा था?",
+    "pages": [
+      {
+        "title": "बस यात्रा",
+        "facts": [
+          "बुकिंग N6Q21 के संदेश में साइकिल का खुला पहिया अपनी सीट के नीचे रखने को कहा गया था।",
+          "साइकिल का बाकी हिस्सा बस की छत पर बाँधा गया था।",
+          "रास्ते में बस केवल एक बार रुकी।"
+        ]
+      },
+      {
+        "title": "साइकिल का सामान",
+        "facts": [
+          "अगले पहिये के लिए मैंने एक पुराना कपड़े का कवर ढूँढ़ लिया था।",
+          "हवा भरने का पंप मेरे बैग की बगल वाली जेब में था।"
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "अपनी सीट के नीचे"
+  },
+  {
+    "id": "quill-heath",
+    "lang": "tr",
+    "question": "Apartman toplantısında çatıdaki yağmur suyunun ne için kullanılmasına karar verilmişti?",
+    "pages": [
+      {
+        "title": "Bahçe",
+        "facts": ["Fidanları sulamak için yağmur suyu biriktirmeyi teklif etmiştim."]
+      },
+      {
+        "title": "Çatı",
+        "facts": [
+          "Usta çatıdaki oluğun eğimini düzeltti.",
+          "Yağmur suyu deposu için iki ayrı fiyat aldık."
+        ]
+      },
+      {
+        "title": "Toplantı notları",
+        "facts": [
+          "Apartman toplantısında çatıdan toplanan yağmur suyunun avluyu yıkamak için kullanılmasına karar verildi.",
+          "Merdivenlerin boyanması bir sonraki toplantıya kaldı."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "avluyu yıkamak"
+  },
+  {
+    "id": "silk-pencil",
+    "lang": "ar",
+    "question": "ما البديل الذي وافق عليه المخبز للسمسم في طلب الكعك KH37R؟",
+    "pages": [
+      {
+        "title": "طلبات المخبز",
+        "facts": [
+          "كان سعر طلب الكعك KH37R يشمل التغليف في علب صغيرة.",
+          "وافق المخبز على رش حبة البركة بدل السمسم على كعك الطلب KH37R."
+        ]
+      },
+      {
+        "title": "وصفات",
+        "facts": [
+          "جرّبت في البيت رش بذور الكتان على الكعك.",
+          "كانت عجينة الخبز تحتاج إلى قليل من الزيت."
+        ]
+      },
+      { "title": "ضيافة", "facts": ["طلبنا من المخبز ترك أرغفة الفطور بلا سمسم."] }
+    ],
+    "expected": [0, 1],
+    "answer": "حبة البركة"
+  },
+  {
+    "id": "lagoon-lark",
+    "lang": "pl",
+    "question": "Który kolor farby ostatecznie wybraliśmy do wnęki w przedpokoju?",
+    "pages": [
+      {
+        "title": "Remont",
+        "facts": [
+          "Na lewej ścianie wnęki w przedpokoju wypróbowaliśmy kolor lniany.",
+          "Po prawej stronie tej samej wnęki zrobiliśmy próbkę koloru piaskowego."
+        ]
+      },
+      {
+        "title": "Zakupy",
+        "facts": [
+          "Do sypialni wybraliśmy ostatecznie farbę w kolorze lnianym.",
+          "W sklepie poprosiłam o odłożenie obu próbek do przedpokoju."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "glade-moss",
+    "lang": "pl",
+    "question": "Czym według opisu w katalogu obito siedzisko fotela na aukcji A7R52?",
+    "pages": [
+      {
+        "title": "Aukcje",
+        "facts": [
+          "Na aukcji A7R25 sprzedawano dwa krzesła z siedziskami ze skaju.",
+          "W opisie fotela z aukcji A7R52 podano, że siedzisko obito wełnianym suknem.",
+          "Oparcie tego fotela było z plecionki rattanowej."
+        ]
+      },
+      {
+        "title": "Meble",
+        "facts": [
+          "W warsztacie zamówiłam próbki granatowego weluru.",
+          "Po odkręceniu nóżek fotel zmieścił się w windzie."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "wełnianym suknem"
+  },
+  {
+    "id": "sleet-coral",
+    "lang": "tr",
+    "question": "Bilette K54T kodlu atölye için başlangıç saati kaçtı?",
+    "pages": [
+      {
+        "title": "Kış şenliği",
+        "facts": [
+          "Kış şenliği biletinde K54T kodlu kukla atölyesinin başlangıcı 13.30 olarak yazıyordu.",
+          "Şenlikte sıcak içecekler girişte dağıtıldı."
+        ]
+      },
+      {
+        "title": "Kitap günleri",
+        "facts": [
+          "Cilt atölyesine eski bir defter götürdüm.",
+          "Kitap günleri biletinde K54T kodlu cilt atölyesi saat 11.00'de başlıyordu."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "dust-brook",
+    "lang": "de",
+    "question": "Wie viel Geld hat das Café laut Abrechnung beim Sommerfest an die Bücherei gespendet?",
+    "pages": [
+      {
+        "title": "Sommerfest",
+        "facts": [
+          "Das Café nahm laut Abrechnung beim Sommerfest 340 Euro ein.",
+          "Der Bücherflohmarkt spendete der Bücherei beim Sommerfest 90 Euro."
+        ]
+      },
+      {
+        "title": "Bücherei",
+        "facts": [
+          "Zum Herbstbasar überwies das Café der Bücherei eine Spende von 120 Euro.",
+          "Von den Spenden wollte die Bücherei Sitzkissen kaufen."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "twig-marsh",
+    "lang": "zh",
+    "question": "补鞋店给取鞋单 X8L52 的那双短靴换了哪一边的拉链？",
+    "pages": [
+      {
+        "title": "衣物修补",
+        "facts": ["补鞋店只给取鞋单 X8L52 上的短靴换了左脚的拉链。", "长靴右脚的鞋跟也补过一次。"]
+      },
+      { "title": "换季整理", "facts": ["收短靴的时候我把旧报纸塞进了靴筒。"] },
+      {
+        "title": "杂费",
+        "facts": ["取鞋单 X8L52 的费用里包括一小盒无色鞋油。", "皮包换拉链另收了工钱。"]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "左脚"
+  },
+  {
+    "id": "dune-willow",
+    "lang": "fr",
+    "question": "Dans le compte rendu du jardin partagé, qu'avait-on décidé de faire des courges fendues après la grêle ?",
+    "pages": [
+      {
+        "title": "Récoltes",
+        "facts": [
+          "On a pesé les courges intactes avant de les répartir entre les familles.",
+          "La grêle a aussi abîmé les dernières tomates."
+        ]
+      },
+      {
+        "title": "Cuisine",
+        "facts": ["J'ai congelé le reste de ma soupe de courge dans deux bocaux."]
+      },
+      {
+        "title": "Jardin partagé",
+        "facts": [
+          "Le don des courges fendues à la cantine a été évoqué en réunion.",
+          "Après la grêle, le groupe a voté pour transformer les courges fendues en soupe sur place."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "transformer les courges fendues en soupe sur place"
+  },
+  {
+    "id": "pond-flint",
+    "lang": "en",
+    "question": "What was the actual running time of the short film on the final programme for screening S7E2?",
+    "pages": [
+      {
+        "title": "Film club",
+        "facts": [
+          "The final programme for screening S7E2 gave the short film a start time of six.",
+          "We booked a twenty-minute slot for the director's questions after the short."
+        ]
+      },
+      {
+        "title": "Editing",
+        "facts": [
+          "The rough cut of the short for S7E2 ran to fourteen minutes.",
+          "The sound editor took out the wind noise on the pier."
+        ]
+      },
+      { "title": "Projections", "facts": ["The main feature at S7E2 ran for eighty minutes."] }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "wren-flax",
+    "lang": "it",
+    "question": "Per il lotto di semi Z3P96, a che profondità diceva di seminare la bustina?",
+    "pages": [
+      {
+        "title": "Orto",
+        "facts": [
+          "Per i ravanelli avevo tracciato solchi di un centimetro.",
+          "I primi fagiolini erano spuntati sul lato più caldo dell'aiuola."
+        ]
+      },
+      {
+        "title": "Semi",
+        "facts": [
+          "Ho conservato la bustina del lotto Z3P96 nel quaderno dell'orto.",
+          "La bustina dei fagiolini Z3P96 indicava una profondità di semina di tre centimetri.",
+          "Per le zucche c'era un disegno con la distanza tra le piante."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "tre centimetri"
+  },
+  {
+    "id": "fjord-mint",
+    "lang": "hi",
+    "question": "कुम्हार ने ऑर्डर M4D82 के दीयों की पैकिंग के लिए किस चीज़ का इस्तेमाल किया था, जैसा उसने संदेश में बताया था?",
+    "pages": [
+      {
+        "title": "त्योहार",
+        "facts": [
+          "मैंने सीढ़ियों पर रखे दीयों में सरसों का तेल डाला था।",
+          "बचे हुए दीये मैंने अखबार में लपेट कर रख दिए थे।"
+        ]
+      },
+      { "title": "मिट्टी के बर्तन", "facts": ["कुल्हड़ों की पहली खेप पुआल के बीच रखकर भेजी गई थी।"] },
+      {
+        "title": "डिलीवरी",
+        "facts": [
+          "कुम्हार ने बताया कि उसने ऑर्डर M4D82 के दीये लकड़ी के बुरादे में पैक किए थे।",
+          "दिए गए समय से एक दिन पहले ही डिब्बा आ गया था।"
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "लकड़ी के बुरादे"
+  },
+  {
+    "id": "linen-grove",
+    "lang": "es",
+    "question": "¿Qué dimensiones tenía la obra titulada «Nube de corcho» según la ficha de la muestra?",
+    "pages": [
+      {
+        "title": "Grabados",
+        "facts": [
+          "La ficha de la muestra daba unas medidas de 20 por 30 cm para el grabado «Nube de corcho».",
+          "El papel del grabado tenía los bordes irregulares."
+        ]
+      },
+      {
+        "title": "Esculturas",
+        "facts": [
+          "La peana estaba incluida en el precio de venta.",
+          "Según la ficha de la muestra, la escultura «Nube de corcho» medía 40 por 25 por 12 cm."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "tarn-ochre",
+    "lang": "ar",
+    "question": "أين طلبوا مني ترك عربة الأطفال قبل عرض الدمى في تعليمات التذكرة H8B62؟",
+    "pages": [
+      {
+        "title": "المسرح",
+        "facts": [
+          "طلبوا في تعليمات التذكرة H8B62 ترك عربة الأطفال خلف شباك التذاكر قبل عرض الدمى.",
+          "كان باب الدخول إلى العرض في آخر الممر.",
+          "سمحوا لنا بالجلوس على الوسائد في الصف الأول."
+        ]
+      },
+      {
+        "title": "رحلات الأطفال",
+        "facts": [
+          "في المتحف تركت العربة بجوار خزانة المعاطف.",
+          "استعرنا من المكتبة حقيبة قصص للرحلة."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "خلف شباك التذاكر"
+  },
+  {
+    "id": "thrush-flower",
+    "lang": "nl",
+    "question": "Waarom werd volgens het verslag de tweede partij appelsap met code AP61K apart gezet?",
+    "pages": [
+      {
+        "title": "Fruitpers",
+        "facts": [
+          "Voor partij AP61K gebruikten we ook de kleine appels uit de boomgaard.",
+          "De pers moest na elke ronde worden schoongespoeld."
+        ]
+      },
+      {
+        "title": "Voorraad",
+        "facts": [
+          "We hielden de eerste partij apart voor het oogstfeest.",
+          "De tweede partij appelsap AP61K ging apart omdat de doppen niet goed sloten.",
+          "Het perensap stond op de onderste plank."
+        ]
+      },
+      { "title": "Oogstfeest", "facts": ["De kraamhouder haalde de lege flessen na afloop op."] }
+    ],
+    "expected": [1, 1],
+    "answer": "de doppen niet goed sloten"
+  },
+  {
+    "id": "poppy-brass",
+    "lang": "pt",
+    "question": "Nas notas do ensaio do coro, o que ficou combinado para dar a entrada quando faltasse o piano?",
+    "pages": [
+      {
+        "title": "Instrumentos",
+        "facts": [
+          "O afinador só pôde ver o piano depois do concerto.",
+          "O teclado emprestado não tinha suporte."
+        ]
+      },
+      {
+        "title": "Concerto",
+        "facts": [
+          "A abertura do concerto ficou a cargo do quarteto de cordas.",
+          "O coro entrava pela porta lateral."
+        ]
+      },
+      {
+        "title": "Ensaios",
+        "facts": [
+          "No ensaio do coro combinámos dar a entrada com duas palmas quando não houvesse piano.",
+          "Gravámos o refrão mais devagar para estudar em casa."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "duas palmas"
+  },
+  {
+    "id": "winter-moth",
+    "lang": "ko",
+    "question": "여름 수영 교실 등록증 D39K에 적힌 토요일 초급반 담당 강사의 수모 색은 뭐였지?",
+    "pages": [
+      {
+        "title": "수영 강습",
+        "facts": [
+          "여름 교실 등록증 D39K에는 토요일 초급반이 두 번째 레인을 쓴다고 적혀 있었다.",
+          "여름 교실 토요일 중급반 강사는 노란 수모를 썼다."
+        ]
+      },
+      {
+        "title": "수영장 이용",
+        "facts": [
+          "봄 교실 등록증 D39K에 나온 토요일 초급반 강사의 수모는 빨간색이었다.",
+          "자유 수영 때는 천 수모도 허용됐다."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "cove-fern",
+    "lang": "ru",
+    "question": "Что было указано в акте R62F9 как причина протечки под кухонной мойкой?",
+    "pages": [
+      {
+        "title": "Кухня",
+        "facts": [
+          "До прихода мастера я думал, что треснул сифон.",
+          "После ремонта дно шкафа под мойкой сушили целый день."
+        ]
+      },
+      {
+        "title": "Сантехника",
+        "facts": [
+          "По акту R62F9 причиной протечки под кухонной мойкой стала изношенная прокладка смесителя.",
+          "Шланг под раковиной в ванной заменили по отдельной заявке."
+        ]
+      },
+      { "title": "Расходы", "facts": ["В стоимость выезда вошла проверка давления воды."] }
+    ],
+    "expected": [1, 0],
+    "answer": "изношенная прокладка смесителя"
+  },
+  {
+    "id": "meadow-flute",
+    "lang": "sv",
+    "question": "Vilken kod till cykelförrådets dörr fick jag i välkomstbrevet för stuga R5B?",
+    "pages": [
+      {
+        "title": "Stughelg",
+        "facts": [
+          "Välkomstbrevet för stuga R5B angav 4218 som kod till nyckelboxen.",
+          "I brevet stod det att cykelförrådets dörr hade ett eget kodlås."
+        ]
+      },
+      {
+        "title": "Cykeluthyrning",
+        "facts": [
+          "Koden till låset på min hyrda cykel var 2317.",
+          "Vi fick lämna hjälmarna i cykelförrådet efter turen."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "amber-grass",
+    "lang": "ja",
+    "question": "フィルム現像の注文 FG28P で、写真店から受け取ったスキャン画像の形式は何だった？",
+    "pages": [
+      {
+        "title": "写真店",
+        "facts": [
+          "フィルムの現像と同時に注文した紙焼きは光沢仕上げだった。",
+          "注文 FG28P のフィルムのスキャン画像は写真店から TIFF 形式で受け取った。"
+        ]
+      },
+      {
+        "title": "写真の整理",
+        "facts": [
+          "家族に配る分だけ画像を JPEG に変換した。",
+          "古いネガは撮影した季節ごとに封筒に分けた。"
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "TIFF"
+  },
+  {
+    "id": "hickory-foam",
+    "lang": "fr",
+    "question": "Sur le bordereau de prêt Q7N4 de la ludothèque, quel élément manquait déjà dans le jeu de piste ?",
+    "pages": [
+      {
+        "title": "Médiathèque",
+        "facts": [
+          "Le bordereau Q7N4 de la médiathèque signalait un livret absent dans le coffret de disques."
+        ]
+      },
+      {
+        "title": "Jeux de société",
+        "facts": [
+          "Au retour du jeu de piste on a retrouvé les cartes sous le plateau.",
+          "Les dés du jeu de pirates étaient dans un petit sac en tissu."
+        ]
+      },
+      {
+        "title": "Ludothèque",
+        "facts": [
+          "La ludothèque proposait un prêt de trois semaines pour le jeu de piste.",
+          "Le bordereau de prêt Q7N4 de la ludothèque signalait dès le départ l'absence de la boussole du jeu de piste."
+        ]
+      }
+    ],
+    "expected": [2, 1],
+    "answer": "la boussole"
+  },
+  {
+    "id": "clover-mist",
+    "lang": "sv",
+    "question": "Vilket material hade jag antecknat för varpen i vävprovet V6G31?",
+    "pages": [
+      {
+        "title": "Vävning",
+        "facts": [
+          "I vävprov V6G31 använde jag oblekt lin i varpen.",
+          "Inslaget i V6G31 bestod av remsor från gamla bomullslakan.",
+          "Nästa prov fick en tätare kant."
+        ]
+      },
+      {
+        "title": "Kursmaterial",
+        "facts": [
+          "I kursavgiften ingick en härva blått ullgarn.",
+          "Vi fick låna skyttlar av vävstugan."
+        ]
+      }
+    ],
+    "expected": [0, 0],
+    "answer": "oblekt lin"
+  },
+  {
+    "id": "pine-blossom",
+    "lang": "ru",
+    "question": "На каком этаже по схеме ярмарки находился мой стенд B1L6 с открытками?",
+    "pages": [
+      {
+        "title": "Ярмарка",
+        "facts": [
+          "На схеме ярмарки стенд B116 с керамикой был отмечен на втором этаже.",
+          "Мой стенд B1L6 с открытками стоял рядом с лестницей."
+        ]
+      },
+      {
+        "title": "Подготовка",
+        "facts": [
+          "Коробки с открытками я оставил у входа на первом этаже до начала монтажа.",
+          "Организаторы выдали мне две настольные лампы."
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "cotton-tower",
+    "lang": "hi",
+    "question": "दर्जी की पर्ची पर नीले परदे की तैयार लंबाई कितनी लिखी थी?",
+    "pages": [
+      {
+        "title": "परदे",
+        "facts": [
+          "दर्जी की पर्ची में नीले परदे की चौड़ाई सवा मीटर थी।",
+          "हरे परदे की तैयार लंबाई दो मीटर लिखी थी।"
+        ]
+      },
+      {
+        "title": "कमरे की नाप",
+        "facts": [
+          "खिड़की की छड़ से फर्श की दूरी ढाई मीटर निकली थी।",
+          "नीले परदे को फर्श से थोड़ा ऊपर रखने की बात हुई थी।"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "glow-oak",
+    "lang": "es",
+    "question": "En la nota que dejé sobre la excursión a las salinas, ¿en qué punto dimos la vuelta por el viento?",
+    "pages": [
+      {
+        "title": "Senderismo",
+        "facts": [
+          "El plan era llegar hasta la caseta del fondo de las salinas.",
+          "En la excursión a las salinas dimos la vuelta en el segundo puente de madera por las ráfagas de viento.",
+          "Comimos al abrigo del muro del aparcamiento."
+        ]
+      },
+      {
+        "title": "Mapas",
+        "facts": [
+          "La ruta corta de las salinas terminaba en el mirador.",
+          "Marqué en el plano una fuente cerca del primer puente."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "el segundo puente de madera"
+  },
+  {
+    "id": "spruce-wax",
+    "lang": "ja",
+    "question": "回覧板では、集会所の大掃除に持っていく雑巾は一人何枚だった？",
+    "pages": [
+      {
+        "title": "町内会",
+        "facts": [
+          "回覧板には集会所の大掃除に雑巾を持参するよう書いてあった。",
+          "集会所の窓拭きは二人一組で行った。"
+        ]
+      },
+      {
+        "title": "学校行事",
+        "facts": [
+          "校舎の大掃除のお知らせでは雑巾は一人二枚だった。",
+          "体育館の掃除用にバケツを三個借りた。"
+        ]
+      },
+      { "title": "買い物", "facts": ["集会所用の雑巾は十枚入りを一袋買った。"] }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "atlas-dove",
+    "lang": "pt",
+    "question": "No aviso do cacifo E8M25 da piscina, para onde levaram o que ficou lá dentro depois da limpeza?",
+    "pages": [
+      {
+        "title": "Piscina",
+        "facts": [
+          "A piscina avisou que ia esvaziar os cacifos para a limpeza anual.",
+          "As toucas esquecidas nos duches iam para a receção."
+        ]
+      },
+      {
+        "title": "Objetos perdidos",
+        "facts": [
+          "O aviso da piscina dizia que o conteúdo do cacifo E8M25 tinha sido levado para a sala dos nadadores-salvadores.",
+          "Encontrei os óculos no fundo da mochila."
+        ]
+      }
+    ],
+    "expected": [1, 0],
+    "answer": "a sala dos nadadores-salvadores"
+  },
+  {
+    "id": "lupine-rock",
+    "lang": "de",
+    "question": "Welchen Abholrhythmus hatte die Gärtnerei in der Bestätigung für die Gemüsekiste GX82P zugesagt?",
+    "pages": [
+      {
+        "title": "Gemüsekiste",
+        "facts": [
+          "Im Prospekt war eine wöchentliche Abholung als Standard angegeben.",
+          "Für die Gemüsekiste GX82P bestätigte die Gärtnerei eine Abholung alle zwei Wochen.",
+          "Zur ersten Abholung brauchte ich eine eigene Tasche."
+        ]
+      },
+      { "title": "Markt", "facts": ["Der Stand der Gärtnerei war samstags am Brunnen."] },
+      { "title": "Haushaltskosten", "facts": ["Die Rechnung für GX82P kam einmal im Monat."] }
+    ],
+    "expected": [0, 1],
+    "answer": "alle zwei Wochen"
+  },
+  {
+    "id": "rust-wren",
+    "lang": "en",
+    "question": "In my notes from setting up the wildlife camera, what did I wedge under it to get the birdbath in shot?",
+    "pages": [
+      {
+        "title": "Back garden",
+        "facts": [
+          "I levelled the birdbath with a loose paving slab.",
+          "The spare flowerpots went behind the shed."
+        ]
+      },
+      {
+        "title": "Camera setup",
+        "facts": [
+          "The first pictures showed the hedge and hardly any water.",
+          "I wedged a folded beer mat under the wildlife camera to get the birdbath in frame."
+        ]
+      },
+      {
+        "title": "Bird sightings",
+        "facts": ["Two blackbirds came down to bathe just before dusk."]
+      },
+      {
+        "title": "Repairs",
+        "facts": [
+          "A rubber washer stopped the bracket turning in the wind.",
+          "I used a scrap of hose to protect the cable."
+        ]
+      }
+    ],
+    "expected": [1, 1],
+    "answer": "a folded beer mat"
+  },
+  {
+    "id": "fog-petal",
+    "lang": "pl",
+    "question": "Jaką opłatę za wniesienie regału podano w potwierdzeniu dostawy D58W3?",
+    "pages": [
+      {
+        "title": "Transport",
+        "facts": [
+          "Przewóz regału pod sam budynek wyceniono na 70 zł.",
+          "Potwierdzenie dostawy D58W3 zawierało dopłatę 35 zł za wniesienie regału.",
+          "Na przyjazd kierowcy czekałam przy bramie."
+        ]
+      },
+      {
+        "title": "Montaż",
+        "facts": [
+          "Za skręcenie regału zapłaciłam osobno 50 zł.",
+          "Do ściany przymocowaliśmy go dwoma kątownikami."
+        ]
+      }
+    ],
+    "expected": [0, 1],
+    "answer": "35 zł"
+  },
+  {
+    "id": "ash-lotus",
+    "lang": "tr",
+    "question": "Karavan ilanında T9A4 modelinde kaç kişilik yatak olduğu yazıyordu?",
+    "pages": [
+      {
+        "title": "Karavanlar",
+        "facts": [
+          "İlanda T9A4 modelinin yolculuk için dört kişilik oturma yeri olduğu belirtilmişti.",
+          "T9A4 modelinde masanın altına eşya konabiliyordu.",
+          "T9A4L modelinde üç kişilik yatak vardı."
+        ]
+      },
+      {
+        "title": "Kamp",
+        "facts": ["Kamp yerinde karavan başına en fazla beş kişi kabul ediliyordu."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "cedar-pool",
+    "lang": "it",
+    "question": "Dove ci avevano spostato per la lezione di acquerello del turno AQ5V3 nell'avviso per la pioggia?",
+    "pages": [
+      {
+        "title": "Laboratori",
+        "facts": [
+          "Il programma iniziale prevedeva la lezione di acquerello nel cortile.",
+          "Per il turno AQ5V3 avevo già ritirato il blocco di carta."
+        ]
+      },
+      {
+        "title": "Spazi comuni",
+        "facts": ["La veranda era riservata al corso di disegno dal vero."]
+      },
+      {
+        "title": "Avvisi",
+        "facts": [
+          "L'avviso per la pioggia spostava il turno AQ5V3 di acquerello nella serra piccola.",
+          "L'incontro di lettura è stato invece annullato."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "nella serra piccola"
+  },
+  {
+    "id": "field-ibis",
+    "lang": "ko",
+    "question": "수리 내역을 보면 접수 번호 JS42N인 우쿨렐레에서 몇 번 줄의 줄감개를 교체했어?",
+    "pages": [
+      {
+        "title": "연습 기록",
+        "facts": [
+          "우쿨렐레 1번 줄이 합주 중에 끊어졌다.",
+          "새 줄을 끼우고 나서 낮은 음부터 다시 맞췄다."
+        ]
+      },
+      {
+        "title": "악기 수리",
+        "facts": [
+          "접수 번호 JS42N인 우쿨렐레는 3번 줄의 줄감개를 교체했다.",
+          "2번 줄의 줄감개는 나사만 조였다."
+        ]
+      },
+      { "title": "소모품", "facts": ["가방에 넣어 둘 여분의 줄을 한 세트 샀다."] }
+    ],
+    "expected": [1, 0],
+    "answer": "3번 줄"
+  },
+  {
+    "id": "gale-pine",
+    "lang": "zh",
+    "question": "看当时的寄存凭条，编号 X17 的那箱书一共寄存了几天？",
+    "pages": [
+      {
+        "title": "行李寄存",
+        "facts": [
+          "寄存凭条上，编号 X17A 的那箱旧书存了五天。",
+          "另一张凭条显示，编号 X17B 的一箱书存了三天。"
+        ]
+      },
+      {
+        "title": "搬家",
+        "facts": [
+          "我拿了几只水果箱来装书。",
+          "贴着 X17 字样的袋子里是被褥。",
+          "搬家那周我在旅馆住了四晚。"
+        ]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  },
+  {
+    "id": "violet-birch",
+    "lang": "ar",
+    "question": "ما الذي اتفقنا على وضعه فوق الطاولات لحمايتها من الشمع في ورشة صناعة الشموع، حسب محضر التحضير؟",
+    "pages": [
+      {
+        "title": "المشتريات",
+        "facts": ["اشترينا ورق زبدة لتغليف الشموع الجاهزة.", "احتفظت بصناديق الكرتون لنقل الأدوات."]
+      },
+      {
+        "title": "تجهيز القاعة",
+        "facts": [
+          "اقترحت في البداية فرش الطاولات بورق الجرائد.",
+          "وضعنا المشمع على الأرض عند المدخل."
+        ]
+      },
+      {
+        "title": "ورشة الشموع",
+        "facts": [
+          "اتفقنا في اجتماع التحضير للورشة على تغطية الطاولات بمفارش قطنية قديمة لحمايتها من الشمع.",
+          "كان لكل طاولة إبريق واحد لصب الشمع."
+        ]
+      }
+    ],
+    "expected": [2, 0],
+    "answer": "مفارش قطنية قديمة"
+  },
+  {
+    "id": "salt-kestrel",
+    "lang": "nl",
+    "question": "Hoeveel deelnemers stonden er volgens de presentielijst echt op het ijs bij de eerste schaatsles van groep G2W8?",
+    "pages": [
+      {
+        "title": "Inschrijvingen",
+        "facts": [
+          "Voor groep G2W8 hadden zich twaalf deelnemers ingeschreven.",
+          "Twee mensen stonden op de wachtlijst."
+        ]
+      },
+      {
+        "title": "Schaatslessen",
+        "facts": [
+          "De presentielijst van de tweede les van G2W8 telde tien schaatsers.",
+          "Tijdens de eerste les van G2W8 oefenden we langs de kant."
+        ]
+      },
+      {
+        "title": "Materiaal",
+        "facts": ["De trainer bracht voor de eerste les acht leenhelmen mee."]
+      }
+    ],
+    "expected": null,
+    "answer": ""
+  }
+]

@@ -19,6 +19,11 @@ import {
   MAX_TIME_ZONE_SHIFT_MS,
 } from "@omnesis/core";
 import { projectionRevision } from "../temporal-projections/derive.js";
+import {
+  brainSourceInclusionSql,
+  temporalAnnotationInclusionSql,
+} from "../../brain/source-exclusion.js";
+import { countPendingDateExtraction } from "../dates/storage.js";
 import { readMentionPage, type MentionPage } from "./temporal-mentions.js";
 import { annotationMatchesScope, normalizedAnnotationBounds } from "./annotation-scope.js";
 import { resolveTemporalRange } from "./temporal-range.js";
@@ -145,6 +150,7 @@ function readDocumentProjections(
   db: Db,
   input: TemporalQueryInput,
   range: { fromMs: number; toExclusiveMs: number },
+  excluded: readonly string[],
 ): RankedTemporalItem[] {
   const where = ["start_ms < ?", "end_exclusive_ms > ?"];
   const values: unknown[] = [
@@ -156,6 +162,11 @@ function readDocumentProjections(
     where.push(`${column} IN (${placeholders(selected)})`);
     values.push(...selected);
   };
+  if (excluded.length) {
+    const allowed = brainSourceInclusionSql(excluded, "source_id");
+    where.push(allowed.sql);
+    values.push(...allowed.params);
+  }
   addIn("source_id", input.sourceIds);
   addIn("kind", input.kinds);
   addIn("modality", input.modalities);
@@ -225,6 +236,7 @@ function readAnnotations(
   input: TemporalQueryInput,
   range: { fromMs: number; toExclusiveMs: number },
   anchoredOnly: boolean,
+  excluded: readonly string[],
 ): RankedTemporalItem[] {
   // Coarse canonical periods are persisted on a UTC anchor and interpreted
   // in the caller's zone. Widen the storage prefilter before normalizing.
@@ -253,6 +265,11 @@ function readAnnotations(
   } else {
     where.push("e.interval_start_ms < ?", "e.interval_end_ms >= ?");
     values.push(highMs, lowMs);
+  }
+  if (excluded.length) {
+    const allowed = temporalAnnotationInclusionSql(excluded);
+    where.push(allowed.sql);
+    values.push(...allowed.params);
   }
   if (input.kinds?.length) {
     where.push(
@@ -409,6 +426,8 @@ function readAnnotations(
 }
 
 export interface TemporalStoreWindowRequest {
+  /** Background policy, applied before normalization, counts and cursor selection. */
+  excludedSources?: readonly string[];
   /** The query with its statuses defaulted, as the service resolved it. */
   input: TemporalQueryInput;
   range: { fromMs: number; toExclusiveMs: number };
@@ -433,23 +452,37 @@ export interface TemporalStoreWindow {
   ranked: RankedTemporalItem[];
   /** One page of mentions past the cursor, or null when mentions were not asked for. */
   mentions: MentionPage | null;
+  /** Scoped extraction backlog for a window with mention coverage. */
+  pendingDocuments?: number;
 }
 
 export function readTemporalStoreWindow(
   db: Db,
   request: TemporalStoreWindowRequest,
 ): TemporalStoreWindow {
-  const { input, range, after, limit, hideUnworthy, anchoredOnly } = request;
+  const { input, range, after, limit, hideUnworthy, anchoredOnly, excludedSources = [] } = request;
   const origins = new Set(request.origins);
   const ranked: RankedTemporalItem[] = [];
-  if (origins.has("projection")) ranked.push(...readDocumentProjections(db, input, range));
+  if (origins.has("projection"))
+    ranked.push(...readDocumentProjections(db, input, range, excludedSources));
   if (origins.has("annotation")) {
-    ranked.push(...readAnnotations(db, input, range, anchoredOnly));
+    ranked.push(...readAnnotations(db, input, range, anchoredOnly, excludedSources));
   }
   const mentions = origins.has("mention")
-    ? readMentionPage(db, input, range, after, limit, compareKeys, { hideUnworthy })
+    ? readMentionPage(db, input, range, after, limit, compareKeys, {
+        hideUnworthy,
+        excludedSources,
+      })
     : null;
-  return { ranked, mentions };
+  // Counting a scoped backlog may visit every pending document. Keep it on
+  // the same read worker as the page and skip it for search's anchored lane.
+  return mentions && !anchoredOnly
+    ? {
+        ranked,
+        mentions,
+        pendingDocuments: countPendingDateExtraction(db, input.sourceIds, excludedSources),
+      }
+    : { ranked, mentions };
 }
 
 /**

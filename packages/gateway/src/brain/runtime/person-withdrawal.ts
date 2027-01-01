@@ -19,6 +19,20 @@ import type { CheckRecord } from "../record-check/check.js";
 import type { ToolResult } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
+// A UTF-16 character budget permits at most three UTF-8 bytes per
+// code unit. octet_length can reject a very large original from the
+// SQLite record header, before copying even one body into the gateway.
+function fitsWithdrawalPacket(db: Database.Database, ids: readonly string[]) {
+  if (!ids.length || ids.length > 32) return false;
+  const bytes = db
+    .prepare<[string], { n: number; size: number }>(
+      `SELECT count(*) n,sum(octet_length(content)+coalesce(octet_length(title),0)) size
+   FROM documents WHERE id IN (SELECT value FROM json_each(?)) AND content IS NOT NULL`,
+    )
+    .get(JSON.stringify(ids));
+  return bytes?.n === ids.length && bytes.size <= 3 * 64000;
+}
+
 /** Each destructive proposal assesses the current snapshot, including across continuations. */
 export async function assessPersonWithdrawal(
   db: Database.Database,
@@ -27,6 +41,7 @@ export async function assessPersonWithdrawal(
   id: string,
   budget: PersonProfileBudget,
   signal?: AbortSignal,
+  checkAccess?: (ids: readonly string[]) => void,
 ): Promise<{ budget?: PersonProfileBudget; refusal?: ToolResult }> {
   if (!check) return {};
   const snapshot = db.transaction(() => {
@@ -34,6 +49,9 @@ export async function assessPersonWithdrawal(
     if (!owner) return null;
     const receipt = reads.require(owner.personId, budget);
     const profile = readPersonReconciliationContext(db, owner.personId, [id], "withdraw");
+    // A withdrawal assesses the profile that would remain. Its sources
+    // can be entirely different from those of the note being removed.
+    checkAccess?.(profile.sourceIds);
     const atoms = listPersonAnnotationEvidence(db, id).map((a) => ({
       docId: a.evidenceDocId,
       quote: a.evidenceQuote,
@@ -49,7 +67,7 @@ export async function assessPersonWithdrawal(
     );
     const context = personRecordContext(owner.personId, atoms, profile.reconciliation);
     // No cropped prose is presented as complete destructive context.
-    if (payloadCapture && profile.sourceIds.length <= 32) {
+    if (payloadCapture && fitsWithdrawalPacket(db, profile.sourceIds)) {
       const sources = profile.sourceIds.map(
         (sourceId) =>
           db.prepare("SELECT id,title,content FROM documents WHERE id=?").get(sourceId) as
@@ -65,7 +83,7 @@ export async function assessPersonWithdrawal(
           content: s!.content,
         }));
     }
-    return { owner, receipt, context, payloadCapture };
+    return { owner, receipt, context, payloadCapture, sourceIds: profile.sourceIds };
   })();
   if (!snapshot) return {};
   const result = await check(
@@ -80,6 +98,7 @@ export async function assessPersonWithdrawal(
     },
     signal,
   );
+  checkAccess?.(snapshot.sourceIds);
   if (!result.save)
     return {
       refusal: {

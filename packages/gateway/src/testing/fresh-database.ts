@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { writeFileSync } from "node:fs";
+import Database from "better-sqlite3";
 import { createDatabase, type GatewayDatabaseOptions } from "../db.js";
 
 type GatewayDb = ReturnType<typeof createDatabase>;
@@ -23,6 +24,15 @@ function migratedSchemaImage(): Buffer {
     }
   }
   return schemaImage;
+}
+
+/** An isolated in-memory copy for repository tests that need tables and
+ * foreign keys only. Use createFreshTestDatabase for connection setup,
+ * encryption, WAL or tests with separate readers and writers. */
+export function createFreshTestMemoryDatabase(): Database.Database {
+  const db = new Database(migratedSchemaImage());
+  db.pragma("foreign_keys = ON");
+  return db;
 }
 
 /**

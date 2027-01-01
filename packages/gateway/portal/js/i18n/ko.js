@@ -3,6 +3,7 @@
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
 import { brainRuns } from "./ko/brain-runs.js";
+import { brainInspection } from "./ko/brain-inspection.js";
 import { brainRecords } from "./ko/brain-records.js";
 import { shell } from "./ko/shell.js";
 import { sources } from "./ko/sources.js";
@@ -17,6 +18,7 @@ import { accessFlow } from "./ko/access-flow.js";
 export const ko = {
   ...brainRuns,
   ...brainRecords,
+  ...brainInspection,
   ...shell,
   "brain.index.title": "Brain 작동 방식",
   "brain.index.evidence": "Brain은 새 근거를 읽고 이전 기록도 탐색할 수 있습니다.",

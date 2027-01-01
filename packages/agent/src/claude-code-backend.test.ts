@@ -40,6 +40,11 @@ import {
 } from "./claude-code-backend.js";
 import { agentFailureScope } from "./http-error.js";
 import { setActivityMarker } from "./activity.js";
+import { CitationReads } from "./tools/citation-reads.js";
+import { createFetchManyTool } from "./tools/fetch-many.js";
+import { createAnnotateManyTool } from "./tools/annotate-many.js";
+import { dispatchContext } from "./backend.js";
+import type { DocumentPort } from "./tools/types.js";
 import type { ToolHandle, TurnInput } from "./backend.js";
 import type { AgentEvent, ToolResult } from "@omnesis/core";
 
@@ -57,11 +62,15 @@ function scratch(): string {
 }
 
 function tool(name: string, fn: (args: unknown) => ToolResult): ToolHandle {
+  return asyncTool(name, (args) => Promise.resolve(fn(args)));
+}
+
+function asyncTool(name: string, invoke: ToolHandle["invoke"]): ToolHandle {
   return {
     name,
     description: `synthetic ${name}`,
     schema: z.object({ query: z.string() }),
-    invoke: (args) => Promise.resolve(fn(args)),
+    invoke,
   };
 }
 
@@ -541,6 +550,42 @@ process.on('SIGTERM', () => child.kill('SIGTERM'));
 });
 
 describe("Claude Code runtime against a scripted CLI", () => {
+  it.each([true, false])(
+    "rechecks context at initialization and before handing over the user message (allowed=%s)",
+    async (allowed) => {
+      const { runtime, records } = setup();
+      const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+      let current = false;
+      const onDispatch = vi.fn();
+      const refresh = vi.fn(async () => {
+        await Promise.resolve();
+        current = true;
+      });
+      const events = await collect(
+        backend.runTurn(
+          input({
+            systemPrompt: "stale instructions",
+            userMessage: "stale question",
+            [dispatchContext]: {
+              refresh,
+              read: () => ({
+                systemPrompt: current ? "active instructions" : "stale",
+                userMessage: "fresh question",
+              }),
+              guardStart: () => Object.assign(() => allowed, { onDispatch }),
+            },
+          }),
+        ),
+      );
+      const wire = records()[0]!.received;
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(JSON.stringify(wire)).toContain("active instructions");
+      expect(JSON.stringify(wire)).not.toMatch(/stale|dispatchContext|guardStart/);
+      expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
+      expect(onDispatch).toHaveBeenCalledTimes(Number(allowed));
+      expect(end(events).stopReason).toBe(allowed ? "end_turn" : "canceled");
+    },
+  );
   it("probes the version, the login and the model catalog", async () => {
     const { runtime } = setup();
     expect(await runtime.probeVersion()).toMatchObject({ version: "2.1.296", supported: true });
@@ -1319,14 +1364,18 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     };
   }
 
-  async function deliver(outcome: ToolResult) {
+  function deliver(outcome: ToolResult) {
+    return deliverCall(tool("search_many", () => outcome));
+  }
+
+  async function deliverCall(handle: ToolHandle, toolTimeoutMs?: number) {
     const { runtime } = setup({
       OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
       OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
     });
     const events = await collect(
-      new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
-        input({ tools: [tool("search_many", () => outcome)] }),
+      new ClaudeCodeBackend({ model: "sonnet", runtime, toolTimeoutMs }).runTurn(
+        input({ tools: [handle] }),
       ),
     );
     expect(end(events).stopReason).toBe("end_turn");
@@ -1344,6 +1393,312 @@ describe("Claude Code tool results within the CLI's output limits", () => {
       recorded: recorded[0]!,
     };
   }
+
+  function documents() {
+    const reads = new CitationReads();
+    const { sessionId, messageId } = input();
+    const context = { sessionId, messageId };
+    const port: DocumentPort = {
+      async fetch(documentId, opts) {
+        const focused = opts?.knowledgeFocus || opts?.focusedReferences?.(documentId)?.length;
+        return {
+          ref: { documentId, sourceId: "notes", sourceType: "notes" },
+          document: {
+            id: documentId,
+            content: "Opening line.".padEnd(60_000, "x") + "Final line.",
+          },
+          readSnapshot: {
+            documentId,
+            version: "1",
+            ...(focused ? { focusedAuthorities: new Map([["selector", "proof"]]) } : {}),
+          },
+        };
+      },
+    };
+    const fetch = createFetchManyTool({ port, citationReads: reads });
+    const annotate = createAnnotateManyTool({
+      port,
+      citationReads: reads,
+      checkOwnerQuotes: () => true,
+    });
+    const cite = async (documentId: string, quote?: string) => {
+      const output = await annotate.invoke({ annotations: [{ documentId, quote }] }, context);
+      if (output.kind !== "annotate.batch") throw new Error("expected citations");
+      return output.items[0];
+    };
+    return { reads, fetch, annotate, context, cite };
+  }
+
+  const echoModes = [
+    "complete",
+    "text",
+    "missing",
+    "truncated",
+    "error",
+    "compacted",
+    "unlinked",
+    "retry",
+    "same-request",
+    "no-request-id",
+  ];
+  function echoOptions(mode: string) {
+    return {
+      OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+      OMNESIS_FAKE_CLAUDE_TOOL_ECHO: mode,
+      ...(mode === "same-request" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "msg_shared" } : {}),
+      ...(mode === "no-request-id" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "" } : {}),
+    };
+  }
+
+  it.each(echoModes)(
+    "requires an acknowledged read from a prior model request to cite a survey result (%s)",
+    async (mode) => {
+      const { reads, fetch, annotate, context } = documents();
+      expect(reads.requireSurveyReads(context, ["candidate"])).toBe(true);
+      const { runtime } = setup({
+        ...echoOptions(mode),
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({
+          documents: [{ documentId: "candidate", maxContentChars: 24 }],
+        }),
+        OMNESIS_FAKE_CLAUDE_CITATIONS: JSON.stringify({
+          annotations: [
+            { documentId: "candidate", quote: "Opening line." },
+            { documentId: "ordinary", quote: "Opening line." },
+            { documentId: "ordinary", quote: "Never written." },
+          ],
+        }),
+      });
+      const events = await collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
+          input({ tools: [fetch, annotate], caller: { kind: "operator" } }),
+        ),
+      );
+      expect(end(events).stopReason).toBe("end_turn");
+      const batches = events.flatMap((event) =>
+        event.type === "agent.tool.result" && event.payload.result.kind === "annotate.batch"
+          ? [event.payload.result.items]
+          : [],
+      );
+      const denied = { kind: "error", code: "citation_read_required" };
+      const ordinary = { kind: "annotate.recorded", documentId: "ordinary" };
+      const delivered = mode === "complete" || mode === "text";
+      // The CLI can finish a fetch and echo it before dispatching another
+      // block of the same model response. The second attempt is a new request.
+      expect(batches).toMatchObject([
+        [denied, ordinary, denied],
+        [
+          delivered ? { kind: "annotate.recorded", documentId: "candidate" } : denied,
+          ordinary,
+          denied,
+        ],
+      ]);
+      expect(reads.snapshot(context)).toHaveLength(delivered ? 1 : 0);
+    },
+  );
+
+  it.each([...echoModes, "cancel"])(
+    "withholds structured receipts until a new request after an intact echo (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const committed: string[] = [];
+      const observed: string[][] = [];
+      const read = asyncTool("knowledge_reference", async (_, ctx) => {
+        const data = { text: "Fictional rigging report" };
+        const delivery = ctx.structuredReadDelivery!;
+        delivery.stage(data, () => committed.push("first"));
+        delivery.stage({ ...data }, () => committed.push("other packet"));
+        delivery.stage(data, () => committed.push("second"));
+        return { kind: "structured", resultType: "knowledge_reference", data };
+      });
+      // The fake CLI calls this handle once as a sibling of the read, then
+      // again on its next response. Inspect the actual authority at dispatch.
+      const observe = tool("annotate_many", () => {
+        observed.push([...committed]);
+        if (mode === "cancel") controller.abort();
+        return { kind: "annotate.batch", items: [] };
+      });
+      const { runtime } = setup({
+        ...echoOptions(mode),
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "rigging" }),
+        OMNESIS_FAKE_CLAUDE_CITATIONS: JSON.stringify({ query: "verify" }),
+      });
+      const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+      const events = await collect(
+        backend.runTurn(input({ tools: [read, observe] }), controller.signal),
+      );
+      const accepted = mode === "complete" || mode === "text" ? ["first", "second"] : [];
+      expect(end(events).stopReason).toBe(mode === "cancel" ? "canceled" : "end_turn");
+      expect(observed).toEqual(mode === "cancel" ? [[]] : [[], accepted]);
+      expect(committed).toEqual(accepted);
+    },
+  );
+
+  it("stops the turn without forwarding a failed receipt callback's private details", async () => {
+    const { runtime } = setup({
+      ...echoOptions("complete"),
+      OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "rigging" }),
+    });
+    const remaining = vi.fn();
+    const read = asyncTool("knowledge_reference", async (_, ctx) => {
+      const data = { text: "Rigging report" };
+      ctx.structuredReadDelivery!.stage(data, () => {
+        throw new Error("private receipt detail");
+      });
+      ctx.structuredReadDelivery!.stage(data, remaining);
+      return { kind: "structured", resultType: "knowledge_reference", data };
+    });
+    const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+    const events = await collect(backend.runTurn(input({ tools: [read] })));
+    expect(end(events)).toMatchObject({
+      stopReason: "error",
+      failure: { code: "claude_code_runtime_error" },
+    });
+    expect(JSON.stringify(events)).not.toContain("private receipt detail");
+    expect(remaining).not.toHaveBeenCalled();
+  });
+
+  it.each(["complete", "cut", "replaced", "timeout"])(
+    "commits structured reads only for the exact packet delivered intact (%s)",
+    async (mode) => {
+      const commit = vi.fn();
+      const data = { text: "start".padEnd(mode === "cut" ? 50_000 : 20, "x") + "final line" };
+      const { delivered, recorded } = await deliverCall(
+        asyncTool("knowledge_reference", async (_, ctx) => {
+          expect(ctx.structuredReadDelivery?.maxCharacters).toBe(
+            CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
+          );
+          ctx.structuredReadDelivery!.stage(data, commit);
+          expect(commit).not.toHaveBeenCalled();
+          const signal = ctx.abortSignal!;
+          if (mode === "timeout" && !signal.aborted)
+            await new Promise<void>((resolve) =>
+              signal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+          return {
+            kind: "structured",
+            resultType: "knowledge_reference",
+            data: mode === "replaced" ? { ...data } : data,
+          };
+        }),
+        mode === "timeout" ? 5 : undefined,
+      );
+      expect(recorded).toMatchObject({ kind: "structured", data });
+      expect(delivered.includes("final line")).toBe(mode !== "cut");
+      expect(commit).toHaveBeenCalledTimes(mode === "complete" ? 1 : 0);
+    },
+  );
+
+  it("a cut focused read grants no proof, even with the complete document in the timeline", async () => {
+    const { reads, fetch, context, cite } = documents();
+    const { delivered, recorded } = await deliverCall(
+      asyncTool("knowledge_fetch", (_, ctx) =>
+        fetch.invoke(
+          { documents: [{ documentId: "page" }] },
+          { ...ctx, knowledgeFocus: { question: "Opening line?" } },
+        ),
+      ),
+    );
+    expect(delivered).toContain("Opening line.");
+    expect(delivered).not.toContain("Final line.");
+    expect(JSON.stringify(recorded)).toContain("Final line.");
+    expect(reads.snapshot(context)).toEqual([]);
+    expect(reads.focusedReferences(context)?.("page")).toEqual([]);
+    expect(await cite("page")).toMatchObject({ code: "citation_read_required" });
+    // Paging can recover the first passage without approving the rest.
+    await fetch.invoke({ documents: [{ documentId: "page", maxContentChars: 20 }] }, context);
+    expect(await cite("page", "Opening line.")).toMatchObject({ kind: "annotate.recorded" });
+    expect(await cite("page", "Final line.")).toMatchObject({ code: "citation_read_required" });
+  });
+
+  it("commits only delivered recall positions, even with repeated ids and a second authorization gate", async () => {
+    const { reads, fetch, context, cite } = documents();
+    const { recorded, delivered } = await deliverCall(
+      asyncTool("knowledge_recall", async (_, ctx) => {
+        const allowed: Array<() => void> = [];
+        const result = await fetch.invoke(
+          {
+            documents: [
+              { documentId: "original", maxContentChars: 30_000 },
+              { documentId: "original", contentOffset: 30_000 },
+              { documentId: "other", maxContentChars: 12 },
+            ],
+          },
+          {
+            ...ctx,
+            recallSnippets: new Map(),
+            deliverRecallRead: (commit) => allowed.push(commit),
+          },
+        );
+        // The recall parent reserves the entire batch before releasing its
+        // callbacks. Without the reservation, no delivery is ever checked.
+        expect(reads.requireSurveyReads(ctx, ["original", "other"])).toBe(true);
+        for (const commit of allowed.reverse()) commit();
+        expect(reads.snapshot(context)).toEqual([]);
+        return result;
+      }),
+    );
+    expect(recorded).toMatchObject({
+      items: [
+        { kind: "document" },
+        { code: "result_too_large", retryDocumentId: "original" },
+        { code: "result_too_large", retryDocumentId: "other" },
+      ],
+    });
+    expect(delivered).toContain("fetch_many");
+    expect(delivered).toContain("retryDocumentId");
+    expect(delivered).not.toContain("documents from position");
+    expect(reads.snapshot(context)).toMatchObject([
+      { documentId: "original", full: false, spans: [{ offset: 0, length: 30_000 }] },
+    ]);
+    expect(await cite("original", "Opening line.")).toMatchObject({ kind: "annotate.recorded" });
+    expect(await cite("original", "Final line.")).toMatchObject({ code: "citation_read_required" });
+    expect(await cite("other", "Opening")).toMatchObject({ code: "citation_read_required" });
+  });
+
+  it("recovers a recall by id when even the first item did not fit", async () => {
+    const { reads, fetch, context } = documents();
+    const { delivered } = await deliverCall(
+      asyncTool("knowledge_recall", (_, ctx) =>
+        fetch.invoke(
+          { documents: [{ documentId: "original" }] },
+          { ...ctx, recallSnippets: new Map() },
+        ),
+      ),
+    );
+    expect(delivered).toContain("fetch_many");
+    expect(JSON.parse(delivered)).toMatchObject({
+      items: [{ code: "result_too_large", retryDocumentId: "original" }],
+    });
+    expect(delivered).not.toContain("fewer documents per call");
+    expect(reads.snapshot(context)).toEqual([]);
+  });
+
+  it.each([false, true])(
+    "checks cancellation after a focused read is staged (timeout %s)",
+    async (expire) => {
+      const { reads, fetch, context, cite } = documents();
+      const { recorded } = await deliverCall(
+        asyncTool("knowledge_fetch", async (_, ctx) => {
+          const result = await fetch.invoke(
+            { documents: [{ documentId: "page", maxContentChars: 20 }] },
+            { ...ctx, knowledgeFocus: { question: "Opening line?" } },
+          );
+          const signal = ctx.abortSignal!;
+          if (expire && !signal.aborted)
+            await new Promise<void>((resolve) =>
+              signal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+          return result;
+        }),
+        expire ? 5 : undefined,
+      );
+      expect(recorded).toMatchObject({ items: [{ kind: "document" }] });
+      expect(reads.focusedReferences(context)?.("page")).toEqual(expire ? [] : ["selector"]);
+      expect(await cite("page", "Opening line.")).toMatchObject(
+        expire ? { code: "citation_read_required" } : { kind: "annotate.recorded" },
+      );
+    },
+  );
 
   it("hands a normal-size result to the model unchanged", async () => {
     const outcome = {

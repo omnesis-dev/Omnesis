@@ -5,8 +5,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
-import { UnsupportedSearchFilterError } from "@omnesis/agent";
+import { CitationReads, UnsupportedSearchFilterError, type ToolContext } from "@omnesis/agent";
+import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
+import { createAnnotateTool } from "@omnesis/agent/src/tools/annotate.js";
+import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { CAPTION_LABEL } from "@omnesis/types";
+import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
+import { relatedOriginals } from "../brain/knowledge/related-originals.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { setDocumentCaption } from "../data/document-captions.js";
 import { setLabFlag } from "../lab/store.js";
 import { LEDGER_PROFILE, publishProfile } from "../access/filter-test-utils.js";
@@ -19,6 +25,8 @@ import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { createDocAnnotation } from "../brain/storage/annotations.js";
 import { createOpenLoop } from "../brain/storage/open-loops.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
+import { recallTool } from "./knowledge-recall.js";
+import { AgentService } from "./service.js";
 import {
   createGatewayDocumentByUrlPort,
   createGatewayDocumentPort,
@@ -184,7 +192,291 @@ function seedMemoryDocument() {
   );
 }
 
+describe("structural pointers for owner recall", () => {
+  test("uses both directions, excludes generated and prose links and returns no body", () => {
+    for (const id of ["message", "earlier", "latest", "external", "enclosure"]) {
+      insertDocument({
+        id,
+        sourceId: "files:one",
+        title: id + " heading",
+        content: "not a delivered read",
+      });
+    }
+    insertGatewayAuthoredDocument({
+      id: "derived",
+      sourceId: OMNESIS_CHAT_SOURCE_ID,
+      content: "a conversation",
+    });
+    seedLink("message", "replies-to", "earlier");
+    seedLink("latest", "succeeds", "message");
+    seedLink("message", "part-of-thread", "earlier");
+    seedLink("message", "references", "external");
+    seedLink("message", "contains", "enclosure");
+    seedLink("derived", "replies-to", "message");
+    const hits = relatedOriginals(db, ["message", "message", "missing"]);
+    expect(hits.map((h) => [h.edge, h.ref.documentId])).toEqual([
+      ["replies-to", "earlier"],
+      ["succeeds", "latest"],
+      ["contains", "enclosure"],
+    ]);
+    expect(hits[0]!.ref).toEqual({
+      documentId: "earlier",
+      sourceId: "files:one",
+      sourceType: "files",
+      title: "earlier heading",
+      ts: Date.parse("2026-03-01"),
+      documentType: "file",
+    });
+    expect(relatedOriginals(db, ["derived"])).toEqual([]);
+  });
+  function citedTogether(supportLogic: "all" | "any" = "all") {
+    for (const id of ["request", "confirmation", "condition", "elsewhere", "follow"])
+      insertDocument({ id, sourceId: "files:" + id, title: id, content: "some original" });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "plan",
+        kind: "wiki",
+        title: "Private summary",
+        claims: [{ id: "main", supportLogic }],
+        expectedRevision: 0,
+        markdown:
+          '<claim id="main" refs="source:request source:confirmation source:condition">Synthesized clause.</claim>\n<claim id="side" refs="source:elsewhere">Another clause.</claim>',
+        inputVersions: {
+          "source:request": "hash-request",
+          "source:confirmation": "hash-confirmation",
+          "source:condition": "hash-condition",
+          "source:elsewhere": "hash-elsewhere",
+        },
+      },
+      42,
+    );
+  }
+  test.each(["all", "any"] as const)(
+    "retains the %s condition even when a peer is already a structural lead",
+    (logic) => {
+      citedTogether(logic);
+      seedLink("confirmation", "replies-to", "request");
+      const links = relatedOriginals(db, ["request"]);
+      expect(links.map((l) => l.edge)).toEqual(["replies-to", "co-support"]);
+      const groups = links.flatMap((link) => link.joint ?? []).map((group) => group.slice().sort());
+      expect(groups).toEqual(logic === "all" ? [["condition", "confirmation", "request"]] : []);
+    },
+  );
+
+  test("uses a current claim to find its originals without exposing the wiki or its other claims", () => {
+    citedTogether();
+    const query = { question: "Synthesized clause", at: Date.parse("2026-04-01") };
+    const related = () => relatedOriginals(db, [], query);
+    expect(related()).toEqual([]);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    const hits = related();
+    expect(hits.map((x) => x.ref.documentId).sort()).toEqual([
+      "condition",
+      "confirmation",
+      "request",
+    ]);
+    expect(hits.every((x) => x.edge === "claim")).toBe(true);
+    expect(JSON.stringify(hits)).not.toMatch(/Synthesized|Private summary|some original|elsewhere/);
+    expect(relatedOriginals(db, [])).toEqual([]);
+    expect(relatedOriginals(db, [], { ...query, question: "Synthesized" })).toEqual([]);
+    db.exec("UPDATE knowledge_nodes SET title='A replacement heading' WHERE id='plan'");
+    expect(related()).toEqual([]);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(related()).toHaveLength(3);
+    db.exec("UPDATE documents SET content_hash='changed' WHERE id='condition'");
+    expect(related()).toEqual([]);
+  });
+
+  function independentClauses() {
+    const ids = ["dispatch", "terms", "distractor"];
+    for (const id of ids)
+      insertDocument({ id, sourceId: "files:" + id, title: id, content: "Original " + id });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "display",
+        title: "Catalogue",
+        kind: "wiki",
+        expectedRevision: 0,
+        markdown: [
+          '<claim id="trip" refs="source:dispatch">The bronze weathervane leaves next week.</claim>',
+          '<claim id="care" refs="source:terms">The bronze weathervane needs a sealed crate.</claim>',
+          '<claim id="else" refs="source:distractor">A bronze plinth needs padding.</claim>',
+        ].join("\n"),
+        inputVersions: Object.fromEntries(ids.map((id) => ["source:" + id, "hash-" + id])),
+      },
+      42,
+    );
+  }
+  test("connects a search result to a separately cited rule only in a survey", () => {
+    independentClauses();
+    const focus = { question: "Packing instructions", at: Date.parse("2026-03-12") };
+    const leads = () => relatedOriginals(db, ["dispatch"], focus);
+    expect(leads()).toEqual([]); // pending index
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(relatedOriginals(db, ["dispatch"])).toEqual([]);
+    expect(relatedOriginals(db, [], focus)).toEqual([]);
+    expect(leads().map((hit) => [hit.edge, hit.ref.documentId])).toEqual([["claim", "terms"]]);
+    expect(JSON.stringify(leads())).not.toMatch(
+      /dispatch|Catalogue|weathervane|Original|distractor/,
+    );
+    db.exec("UPDATE knowledge_nodes SET title='Packing list' WHERE id='display'");
+    expect(leads()).toEqual([]);
+  });
+  test.each([
+    "UPDATE documents SET content_hash='changed' WHERE id='dispatch'",
+    "UPDATE documents SET content_hash='changed' WHERE id='terms'",
+    "UPDATE knowledge_claims SET verification='rejected' WHERE id='trip'",
+    "UPDATE knowledge_claims SET verification='stale' WHERE id='care'",
+    "INSERT INTO removed_sources(id,removed_at) VALUES('files:terms',1)",
+    "INSERT INTO removed_sources(id,removed_at) VALUES('files:dispatch',1)",
+    "UPDATE knowledge_nodes SET validity='stale' WHERE id='display'",
+    "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}' WHERE id='display'",
+  ])("withholds the survey bridge if either claim becomes ineligible on %s", (statement) => {
+    independentClauses();
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    const leads = () =>
+      relatedOriginals(db, ["dispatch"], { question: "Packing instructions", at: 42 });
+    expect(leads()).toHaveLength(1);
+    db.exec(statement);
+    expect(leads()).toEqual([]);
+  });
+
+  test("reserves the fifth neighbor only for completing an entire current claim", () => {
+    const peers = ["peer1", "peer2", "peer3", "peer4", "peer5"];
+    const ids = ["seed", ...peers];
+    for (const id of [...ids, "distractor"])
+      insertDocument({ id, sourceId: "files:" + id, title: id, content: "Evidence" });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "group",
+        kind: "wiki",
+        title: "Installation",
+        expectedRevision: 0,
+        markdown:
+          '<claim id="parts" refs="' +
+          ids.map((id) => "source:" + id).join(" ") +
+          '">Requires these parts.</claim>',
+        inputVersions: Object.fromEntries(ids.map((id) => ["source:" + id, "hash-" + id])),
+        claims: [{ id: "parts", supportLogic: "all" }],
+      },
+      42,
+    );
+    const links = relatedOriginals(db, ["seed"]);
+    expect(links.map((l) => l.ref.documentId).sort()).toEqual(peers);
+    expect(links.flatMap((l) => l.joint ?? []).map((group) => group.slice().sort())).toEqual([
+      ids.slice().sort(),
+    ]);
+    seedLink("seed", "replies-to", "distractor");
+    expect(relatedOriginals(db, ["seed"]).map((l) => l.ref.documentId)).toEqual(["distractor"]);
+  });
+  test("uses one current clause to find originals across sources without returning page text, sibling claims or deeper hops", () => {
+    citedTogether();
+    seedLink("confirmation", "replies-to", "follow");
+    const links = relatedOriginals(db, ["request"]);
+    expect(links.map((l) => [l.edge, l.ref.documentId])).toEqual([
+      ["co-support", "condition"],
+      ["co-support", "confirmation"],
+    ]);
+    expect(JSON.stringify(links)).not.toMatch(
+      /Private summary|Synthesized|some original|elsewhere|follow/,
+    );
+    expect(relatedOriginals(db, ["confirmation"])[0]?.ref.documentId).toBe("follow");
+  });
+  test.each([
+    "UPDATE knowledge_nodes SET validity='stale'",
+    "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}'",
+    "UPDATE knowledge_claims SET verification='rejected'",
+    "UPDATE knowledge_claims SET verification='stale'",
+    "UPDATE documents SET content_hash='changed' WHERE id='condition'",
+    "INSERT INTO removed_sources(id,removed_at) VALUES('files:confirmation',1)",
+    "UPDATE documents SET metadata='{\"documentType\":\"knowledge\"}',source_id='brain-knowledge' WHERE id='confirmation'",
+  ])("suppresses the entire co-support path on %s", (statement) => {
+    citedTogether();
+    expect(relatedOriginals(db, ["request"])).toHaveLength(2);
+    db.exec(statement);
+    expect(relatedOriginals(db, ["request"])).toEqual([]);
+  });
+  test("bounds popular threads by edge window, seed count and remaining space", () => {
+    const add = (id: string) =>
+      insertDocument({ id, sourceId: "files:one", title: id, content: "Draft" });
+    for (const id of ["topic", "update", "other", "sibling"]) add(id);
+    seedLink("topic", "replies-to", "update");
+    seedLink("sibling", "replies-to", "other");
+    for (let i = 0; i < 12; i++) {
+      add("r" + i);
+      seedLink("r" + i, "part-of-thread", "topic");
+    }
+    expect(
+      relatedOriginals(db, ["topic", "missing", "absent", "other"]).map((h) => h.ref.documentId),
+    ).toEqual(["update", "r10", "r11", "r8"]);
+  });
+});
 describe("maintained knowledge read boundary", () => {
+  test("reads the original source's update time separately from local writes and scheduled events", async () => {
+    const id = "scene-card";
+    insertDocument({
+      id,
+      sourceId: "files:scene",
+      title: "Sound check",
+      content: "Replace the broken stand.",
+    });
+    const created = "2026-06-16T12:30:00.000Z",
+      edited = "2026-06-17T01:18:00+05:30",
+      updated = "2026-06-19T15:30:07.000Z",
+      start = "2026-06-25T20:00:00.000Z";
+    db.prepare(
+      "UPDATE documents SET metadata=?, source_created_at=?, source_updated_at=?, updated_at=? WHERE id=?",
+    ).run(
+      JSON.stringify({ documentType: "event", extra: { start } }),
+      created,
+      edited,
+      updated,
+      id,
+    );
+    const docs = createGatewayDocumentPort(db);
+    const original = await docs.fetch(id, { originalsOnly: true });
+    expect(original?.ref).toMatchObject({ ts: Date.parse(created), eventAt: Date.parse(start) });
+    expect(original?.document).toMatchObject({
+      sourceCreatedAt: created,
+      sourceUpdatedAt: edited,
+      updatedAt: updated,
+      metadata: { documentType: "event", extra: { start } },
+    });
+    const ordinary = await docs.fetch(id);
+    expect(ordinary?.document).toMatchObject({ sourceUpdatedAt: edited });
+    expect(ordinary?.readSnapshot).toEqual(original?.readSnapshot);
+    const advance = db.prepare("UPDATE documents SET source_updated_at=? WHERE id=?");
+    advance.run("2026-06-17T02:00:00.000Z", id);
+    const changed = await docs.fetch(id, { originalsOnly: true });
+    expect(changed?.readSnapshot?.version).not.toBe(original?.readSnapshot?.version);
+    expect(changed?.document).toMatchObject({ sourceUpdatedAt: "2026-06-17T02:00:00.000Z" });
+    for (const time of [
+      "2026-06-17T02:00:00+0545",
+      "2026-06-17T02:00Z",
+      "2026-06-17T02:00:00,007Z",
+    ]) {
+      advance.run(time, id);
+      expect((await docs.fetch(id))?.document).toMatchObject({ sourceUpdatedAt: time });
+    }
+    for (const invalid of [
+      "",
+      "unknown",
+      "2026-06-17",
+      "2026-02-31T07:33:11Z",
+      "2026-06-17T02:00:00+22:00",
+      "2026-06-17T02:00:00.1234567890Z",
+      "2026-06-17T02:00:00.000Z" + " ".repeat(5000),
+    ]) {
+      advance.run(invalid, id);
+      const missing = await docs.fetch(id, { originalsOnly: true });
+      expect(missing?.document).not.toHaveProperty("sourceUpdatedAt");
+      expect(missing?.document).toMatchObject({ updatedAt: updated });
+    }
+  });
+
   function seed() {
     seedMemoryDocument();
     insertGatewayAuthoredDocument({
@@ -201,6 +493,535 @@ describe("maintained knowledge read boundary", () => {
     seedLink("doc-memory", "references", "wiki-mirror");
     seedLink("doc-memory", "references", "loop-mirror");
   }
+
+  test("screens generated copies before a bounded original search and avoids unused graph and memory overlays", async () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    try {
+      seed();
+      insertGatewayAuthoredDocument({
+        id: "draft",
+        sourceId: OMNESIS_CHAT_SOURCE_ID,
+        content: "draft",
+      });
+      const copies = Array.from({ length: 24 }, (_, i) => ({
+        documentId: i % 2 ? "wiki-mirror" : "draft",
+        sourceId: i % 2 ? "brain-knowledge" : OMNESIS_CHAT_SOURCE_ID,
+      }));
+      const search = vi.fn(
+        async ({ limit }: { limit: number }, grant?: { sourceIds: string[] }) => ({
+          timing: { totalMs: 1 },
+          results: [...copies, { documentId: "doc-memory", sourceId: "files:test" }]
+            .filter((row) => !grant || grant.sourceIds.includes(row.sourceId))
+            .slice(0, limit)
+            .map((row) => ({
+              ...row,
+              documentType: "file",
+              title: "Draft",
+              chunkText: "Draft",
+              refCount: 2,
+              score: 1,
+            })),
+        }),
+      );
+      const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+      const result = await port.search({ query: "Draft", limit: 16, originalsOnly: true });
+      expect(result.results.map((r) => r.documentId)).toEqual(["doc-memory"]);
+      expect(search).toHaveBeenCalledWith(
+        expect.objectContaining({ cognitiveProjection: false }),
+        expect.objectContaining({ sourceIds: ["files:test"] }),
+        expect.objectContaining({ agentContext: false }),
+      );
+      const row = result.results[0]!;
+      for (const key of [
+        "refCount",
+        "annotations",
+        "openLoops",
+        "temporalAnnotations",
+        "breadcrumb",
+        "provenance",
+      ])
+        expect(row).not.toHaveProperty(key);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test.each([true, false])(
+    "automatic recall fences oversized originals until explicit recovery with includeLeads=%s",
+    async (includeLeads) => {
+      const sourceId = "files:test";
+      insertDocument({
+        id: "broadside",
+        sourceId,
+        title: "Wayside fair",
+        content: "ë".repeat(90_000),
+      });
+      insertDocument({
+        id: "guide",
+        sourceId,
+        title: "Wayside fair guide",
+        content: "Open at noon.",
+      });
+      const search = async () => ({
+        timing: { totalMs: 1 },
+        results: ["broadside", "guide"].map((documentId) => ({
+          documentId,
+          sourceId,
+          title: "Wayside fair",
+          score: 1,
+        })),
+      });
+      const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+      const docs = createGatewayDocumentPort(db);
+      const reads = new CitationReads();
+      const batch = createFetchManyTool({ port: docs, citationReads: reads });
+      const turn = {
+        sessionId: "session",
+        messageId: "turn",
+        caller: { kind: "operator" as const },
+      };
+      const result = await recallTool(port, batch, () => true, undefined, Date.now, reads).invoke(
+        { question: "Wayside fair", includeLeads },
+        turn,
+      );
+      if (result.kind !== "document.batch") throw Error("Expected a batch");
+      expect(result.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: "error",
+            message: expect.stringContaining("fetch_many"),
+            retryDocumentId: "broadside",
+          }),
+          expect.objectContaining({
+            kind: "document",
+            ref: expect.objectContaining({ documentId: "guide" }),
+          }),
+        ]),
+      );
+      expect(reads.snapshot(turn).map((r) => r.documentId)).toEqual(["guide"]);
+      expect(reads.requiresRead(turn, "broadside")).toBe(true);
+      const annotate = createAnnotateTool({
+        port: docs,
+        citationReads: reads,
+        checkOwnerQuotes: () => true,
+      });
+      expect(
+        await annotate.invoke({ documentId: "broadside", note: "Opening time" }, turn),
+      ).toMatchObject({ kind: "error", code: "citation_read_required" });
+      const retry = await batch.invoke(
+        { documents: [{ documentId: "broadside", maxContentChars: 512 }] },
+        turn,
+      );
+      expect(retry).toMatchObject({
+        kind: "document.batch",
+        items: [{ kind: "document", document: { content: "ë".repeat(512) } }],
+      });
+      expect(reads.snapshot(turn)).toContainEqual(
+        expect.objectContaining({ documentId: "broadside", full: false }),
+      );
+    },
+  );
+
+  function seedPalette() {
+    insertGatewayAuthoredDocument({
+      id: "interview",
+      sourceId: OMNESIS_CHAT_SOURCE_ID,
+      content: "I chose indigo.",
+    });
+    insertDocument({
+      id: "swatch",
+      sourceId: "files:studio",
+      title: "Palette",
+      content: "The indigo sample arrived.",
+    });
+  }
+
+  test("withholds a first-turn explicit read changed while a search-only sibling resolves", async () => {
+    seedPalette();
+    const port = createGatewayDocumentPort(db);
+    const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+    const citationReads = new CitationReads();
+    const turn = {
+      sessionId: "palette",
+      messageId: "first",
+      caller: { kind: "operator" as const },
+    };
+    const read = createFetchManyTool({ port, citationReads });
+    const documents = [{ documentId: "interview" }];
+    expect(await read.invoke({ documents }, turn)).toMatchObject({ items: [{ kind: "document" }] });
+    const cite = createAnnotateManyTool({
+      port: {
+        async fetch(id, options) {
+          if (id === "swatch") {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            db.exec(
+              "UPDATE documents SET content='I chose red.',content_hash='v2' WHERE id='interview'",
+            );
+          }
+          return port.fetch(id, options);
+        },
+      },
+      citationReads,
+      checkOwnerQuotes: () => true,
+      originalsCurrent: search.originalsCurrent,
+    });
+    const annotations = [
+      { documentId: "interview", quote: "I chose indigo." },
+      { documentId: "swatch", quote: "The indigo sample arrived." },
+    ];
+    const result = await cite.invoke({ annotations }, turn);
+    expect(result).toMatchObject({
+      items: [{ code: "citation_read_required" }, { kind: "annotate.recorded" }],
+    });
+    expect(JSON.stringify(result)).not.toContain("I chose indigo.");
+    expect(citationReads.snapshot(turn).map((r) => r.documentId)).toEqual(["interview"]);
+    expect(search.originalSnapshot?.(["interview"])).toBeNull();
+    await read.invoke({ documents }, turn);
+    expect(
+      await cite.invoke(
+        { annotations: [{ documentId: "interview", quote: "I chose red." }] },
+        turn,
+      ),
+    ).toMatchObject({
+      items: [{ kind: "annotate.recorded" }],
+    });
+  });
+
+  test.each([
+    "enabled",
+    "disabled",
+    "changed",
+    "removed",
+    "opt-out",
+    "recalled",
+    "new-survey",
+  ] as const)(
+    "explicit follow-up reads can cite chat from a mixed opening without admitting it as a new original (%s)",
+    async (mode) => {
+      seedPalette();
+      const reads = new CitationReads();
+      const docs = createGatewayDocumentPort(db);
+      const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+      expect(search.originalSnapshot?.(["interview"])).toBeNull();
+      const turn = {
+        sessionId: "palette",
+        messageId: "follow-up",
+        caller: { kind: "operator" as const },
+        priorRecallIds: new Set(["swatch", "interview"]),
+      };
+      if (mode === "recalled") expect(reads.requireSurveyReads(turn, ["interview"])).toBe(true);
+      const fetch = createFetchManyTool({ port: docs, citationReads: reads });
+      const documents = [{ documentId: "interview" }, { documentId: "swatch" }];
+      const fetched = await fetch.invoke({ documents }, turn);
+      expect(fetched).toMatchObject({ items: [{ kind: "document" }, { kind: "document" }] });
+      let enabled = mode !== "disabled";
+      const cite = createAnnotateManyTool({
+        port: docs,
+        citationReads: reads,
+        checkOwnerQuotes: () => enabled,
+        originalsCurrent: search.originalsCurrent,
+      });
+      const publication: { check?: () => void } = {};
+      const result = await cite.invoke(
+        {
+          annotations: [
+            { documentId: "interview", quote: "I chose indigo." },
+            { documentId: "swatch", quote: "The indigo sample arrived." },
+          ],
+        },
+        { ...turn, citationPublication: publication },
+      );
+      if (mode === "changed")
+        db.prepare("UPDATE documents SET content_hash='edited' WHERE id='interview'").run();
+      if (mode === "removed")
+        db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run(
+          OMNESIS_CHAT_SOURCE_ID,
+        );
+      if (mode === "new-survey") expect(reads.requireSurveyReads(turn, ["interview"])).toBe(true);
+      if (mode === "opt-out") enabled = false;
+      publication.check?.();
+      const ok = { kind: "annotate.recorded" };
+      const error = { kind: "error", code: "citation_read_required" };
+      expect(result).toMatchObject({
+        items: [
+          mode === "enabled" || mode === "disabled" ? ok : error,
+          mode === "opt-out" ? error : ok,
+        ],
+      });
+      expect(search.originalSnapshot?.(["interview"])).toBeNull();
+    },
+  );
+
+  test("original reads omit memory overlays, preserve citation versions and reject removed sources before cleanup", async () => {
+    seed();
+    insertDocument({ id: "peer", sourceId: "files:other", title: "Update", content: "corrected" });
+    seedLink("peer", "replies-to", "doc-memory");
+    const docs = createGatewayDocumentPort(db);
+    const current = await docs.fetch("doc-memory");
+    const original = await docs.fetch("doc-memory", { originalsOnly: true });
+    expect(current?.ref.annotations?.length).toBeGreaterThan(0);
+    expect(original?.readSnapshot).toEqual(current?.readSnapshot);
+    expect(original?.ref).not.toHaveProperty("annotations");
+    expect(original?.ref).not.toHaveProperty("snippet");
+    expect(original?.document).not.toHaveProperty("knowledgeContext");
+    expect(await docs.fetch("wiki-mirror", { originalsOnly: true })).toBeNull();
+    const search = vi.fn(async () => ({
+      timing: { totalMs: 1 },
+      results: [
+        {
+          documentId: "doc-memory",
+          sourceId: "files:test",
+          score: 1,
+          title: "Workshop",
+          chunkText: "draft",
+        },
+      ],
+    }));
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    expect(port.originalSnapshot?.(["doc-memory"])).toBeTruthy();
+    const peer = {
+      documentId: "peer",
+      sourceId: "files:other",
+      revision: port.originalRevision?.("peer") ?? undefined,
+    };
+    const originals = [
+      {
+        documentId: "doc-memory",
+        sourceId: "files:test",
+        revision: original?.readSnapshot?.sourceRevision,
+      },
+      peer,
+    ];
+    expect(port.originalsCurrent?.(originals)).toBe(true);
+    expect(port.originalsCurrent?.([{ ...peer, revision: undefined }])).toBe(false);
+    expect(port.originalsCurrent?.([{ ...peer, sourceId: "files:prior" }])).toBe(false);
+    db.prepare(
+      "INSERT OR REPLACE INTO knowledge_source_revisions(document_id,content_hash,generation,deleted,updated_at) VALUES('peer','v',7,0,1)",
+    ).run();
+    expect(port.originalsCurrent?.(originals)).toBe(false);
+    peer.revision = port.originalRevision?.("peer") ?? undefined;
+    expect(port.originalsCurrent?.(originals)).toBe(true);
+    expect(relatedOriginals(db, ["peer"])).toHaveLength(1);
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run("files:test");
+    expect(relatedOriginals(db, ["peer"])).toEqual([]);
+    expect(port.originalSnapshot?.(["peer", "doc-memory"])).toBeNull();
+    expect(port.originalsCurrent?.(originals)).toBe(false);
+    expect((await port.search({ query: "draft", originalsOnly: true })).results).toEqual([]);
+    expect(await docs.fetch("doc-memory", { originalsOnly: true })).toBeNull();
+    db.prepare(
+      "INSERT OR REPLACE INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at) VALUES('peer','v',1,1)",
+    ).run();
+    expect(await docs.fetch("peer", { originalsOnly: true })).toBeNull();
+  });
+  test("repeated 16-hit original checks reject oversized fields before parsing metadata or slicing titles", () => {
+    const large = "é".repeat(128 * 1024);
+    const padding = JSON.stringify({ padding: large, documentType: "file" });
+    const hit = (documentId: string) => ({
+      documentId,
+      sourceId: "files:test",
+      sourceType: "files",
+      snippet: "Draft",
+    });
+    const update = db.prepare("UPDATE documents SET metadata=? WHERE id=?");
+    const hits = Array.from({ length: 16 }, (_, i) => {
+      const id = "large-" + i;
+      insertDocument({
+        id,
+        sourceId: "files:test",
+        title: i % 2 ? large : "Draft",
+        content: "Draft",
+      });
+      if (i % 2 === 0) update.run(padding, id);
+      return hit(id);
+    });
+    insertDocument({ id: "small", sourceId: "files:test", title: "Draft", content: "Draft" });
+    const port = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+    // Count expensive operations on this test connection. Leave octet_length
+    // native so SQLite can use record headers even for overflow values.
+    const calls = { validate: 0, extract: 0, slice: 0 };
+    db.function("json_valid", { deterministic: true }, (_value: unknown) => {
+      calls.validate++;
+      return 1;
+    });
+    db.function("json_extract", { deterministic: true }, (_value: unknown, _path: unknown) => {
+      calls.extract++;
+      return "file";
+    });
+    db.function(
+      "substr",
+      { deterministic: true },
+      (_value: unknown, _start: unknown, _length: unknown) => {
+        calls.slice++;
+        return "Draft";
+      },
+    );
+    const ids = hits.map((h) => h.documentId);
+    for (let i = 0; i < 10; i++) {
+      expect(port.originalSnapshot?.(ids)).toBeNull();
+      expect(port.originalPreviews?.(hits)).toBeNull();
+    }
+    expect(calls).toEqual({ validate: 0, extract: 0, slice: 0 });
+    // A repeated ID keeps its place in the fingerprint. The next delivery
+    // fence must read it anew, once for the entire preview.
+    const snapshot = port.originalSnapshot?.(ids.map(() => "small"));
+    expect(JSON.parse(snapshot!)).toHaveLength(16);
+    expect(calls).toEqual({ validate: 1, extract: 1, slice: 1 });
+    expect(port.originalPreviews?.([hit("small")])?.[0]?.snippet).toBe("Draft");
+    expect(calls).toEqual({ validate: 2, extract: 2, slice: 2 });
+  });
+
+  test("original filters use UTF-8 byte limits and recheck edits while ordinary reads remain available", async () => {
+    const title = "🟡".repeat(1024);
+    const sourceId = "files:test";
+    const id = "record";
+    insertDocument({ id, sourceId, title, content: "Draft" });
+    insertDocument({ id: "peer", sourceId, title: "Peer", content: "Reply" });
+    seedLink("peer", "replies-to", id);
+    const hit = { documentId: id, sourceId, sourceType: "files", title: "Old title", score: 1 };
+    const search = async () => ({ timing: { totalMs: 1 }, results: [hit] });
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    const docs = createGatewayDocumentPort(db);
+    const edit = db.prepare("UPDATE documents SET title=?,metadata=? WHERE id=?");
+    const metadata = (suffix: string) => JSON.stringify({ padding: suffix, documentType: "file" });
+    const padding = "x".repeat(16 * 1024 - Buffer.byteLength(metadata("")));
+    edit.run(title, metadata(padding), id);
+    expect(port.originalPreviews?.([hit])?.[0]?.title).toBe("🟡".repeat(128));
+    expect(relatedOriginals(db, ["peer"])).toHaveLength(1);
+    for (const [name, extra] of [
+      [title + "!", ""],
+      ["Draft", padding.slice(1) + "é"],
+    ] as const) {
+      edit.run(name, metadata(extra), id);
+      expect(port.originalSnapshot?.([id])).toBeNull();
+      expect(port.originalPreviews?.([hit])).toBeNull();
+      expect((await port.search({ query: "Draft", originalsOnly: true })).results).toEqual([]);
+      expect(relatedOriginals(db, ["peer"])).toEqual([]);
+      expect(await docs.fetch(id, { originalsOnly: true })).toBeNull();
+      expect((await docs.fetch(id))?.ref.title).toBe(name);
+    }
+    edit.run("Updated", metadata(""), id);
+    expect(port.originalPreviews?.([hit])?.[0]?.title).toBe("Updated");
+  });
+
+  test("a stale search hit cannot carry an original across a source boundary", async () => {
+    insertDocument({ id: "old", sourceId: "files:old", title: "Old", content: "Draft" });
+    insertDocument({ id: "moved", sourceId: "files:new", title: "Moved", content: "Draft" });
+    const search = async () => ({
+      timing: { totalMs: 1 },
+      results: ["old", "moved"].map((documentId) => ({
+        documentId,
+        sourceId: "files:old",
+        title: "Draft",
+        score: 1,
+      })),
+    });
+    const port = createGatewaySearchPort(
+      { search } as unknown as SearchPipeline,
+      undefined,
+      db,
+      restrictedAuthorization("allowlist", ["files:old"]),
+    );
+    const found = await port.search({ query: "Draft", originalsOnly: true });
+    expect(found.results.map((hit) => hit.documentId)).toEqual(["old"]);
+  });
+
+  test("original search cannot widen a source grant even when no sources remain", async () => {
+    seed();
+    const search = vi.fn(async () => ({ timing: { totalMs: 1 }, results: [] }));
+    const port = createGatewaySearchPort(
+      { search } as unknown as SearchPipeline,
+      undefined,
+      db,
+      restrictedAuthorization("allowlist", ["brain-knowledge"]),
+    );
+    expect(port.originalPreviews).toBeUndefined();
+    await port.search({ query: "Draft", originalsOnly: true });
+    expect(search).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ sourceIds: ["\u0000omnesis:no-authorized-source"] }),
+      expect.anything(),
+    );
+  });
+
+  test("surveys expose only live titles, dates and passages even when the index lags an edit", async () => {
+    const passage = "The revised meeting is in the auditorium.";
+    for (const [id, content] of [
+      ["changed", "New meeting details."],
+      ["match", "Earlier unrelated text. " + passage],
+      ["large", "x".repeat(18000) + passage],
+      ["linked", "A structural link carries no excerpt."],
+      ["condition", "A reply requires a separate approval."],
+    ] as const)
+      insertDocument({ id, sourceId: "files:test", title: "Current " + id, content });
+    const search = vi.fn(async () => ({
+      timing: { totalMs: 1 },
+      results: ["changed", "match", "large"].map((documentId) => ({
+        documentId,
+        sourceId: "files:test",
+        sourceCreatedAt: "2021-01-01",
+        documentType: "old-type",
+        title: "Outdated",
+        chunkText: documentId === "changed" ? "Outdated details." : passage,
+        score: 1,
+      })),
+    }));
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    const fetch = vi.fn();
+    const tool = recallTool(
+      port,
+      { name: "fetch_many", description: "", schema: {} as never, invoke: fetch },
+      () => true,
+      async () => [
+        {
+          edge: "claim",
+          ref: {
+            documentId: "condition",
+            sourceId: "sample:previous",
+            sourceType: "sample",
+            title: "Outdated",
+          },
+        },
+        {
+          from: "changed",
+          edge: "replies-to",
+          ref: {
+            documentId: "linked",
+            sourceId: "sample:previous",
+            sourceType: "sample",
+            title: "Outdated",
+          },
+        },
+      ],
+      Date.now,
+      new CitationReads(),
+    );
+    const result = await tool.invoke(
+      { question: "meeting", survey: true },
+      { sessionId: "session", messageId: "turn", caller: { kind: "operator" } },
+    );
+    if (result.kind !== "search.results") throw Error("missing survey");
+    expect(result.results).toHaveLength(5);
+    const hits = new Map(result.results.map((hit) => [hit.documentId, hit]));
+    for (const [id, hit] of hits) {
+      expect(hit).toMatchObject({
+        title: "Current " + id,
+        sourceId: "files:test",
+        sourceType: "files",
+        documentType: "file",
+        ts: Date.parse("2026-03-01"),
+      });
+    }
+    expect(hits.get("changed")?.snippet).toBe("New meeting details.");
+    expect(hits.get("match")?.snippet).toBe(passage);
+    expect(hits.get("large")?.snippet).toBeUndefined();
+    expect(hits.get("linked")?.snippet).toBeUndefined();
+    expect(hits.get("condition")?.snippet).toBe("A reply requires a separate approval.");
+    expect(JSON.stringify(result)).not.toContain("Outdated");
+    expect(JSON.stringify(result)).not.toContain("sample:previous");
+    expect(fetch).not.toHaveBeenCalled();
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run("files:test");
+    expect(port.originalPreviews?.(result.results)).toBeNull();
+  });
 
   test("search excludes projections before ranking and withholds loop overlays", async () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
@@ -324,6 +1145,161 @@ describe("createGatewayDocumentPort.fetch", () => {
       },
     });
     expect(after?.readSnapshot?.version).toBe(before?.readSnapshot?.version);
+    const automatic = await port.fetch("invented-photo", { originalsOnly: true });
+    expect(automatic?.document).toMatchObject({ content: "harbour.png" });
+    expect(automatic?.document).not.toHaveProperty("caption");
+    expect(automatic?.readSnapshot?.version).toBe(after?.readSnapshot?.version);
+  });
+
+  function devicePhoto() {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    publishProfile(db, "camera", 1, {
+      ...LEDGER_PROFILE,
+      deviceCaption: { linePrefix: "Phone says: " },
+    });
+    const photo = {
+      id: "coast-photo",
+      sourceId: "camera:test",
+      title: "Coast",
+      content: "Phone says: cliff\nDistant sail",
+    };
+    insertDocument(photo);
+    return photo;
+  }
+
+  test.each(["appears", "disappears", "enabled", "disabled"])(
+    "withdraws delayed reads and citations when picture visibility changes (%s)",
+    async (change) => {
+      const { id, sourceId, content } = devicePhoto();
+      const description = "A boat by the coast.";
+      describePicture(id, change === "appears" ? "" : description);
+      setLabFlag(db, "imageUnderstanding", change !== "enabled");
+      const visible = change === "disappears" || change === "disabled";
+      const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+      search.search = async ({ query }) => ({
+        query,
+        durationMs: 0,
+        results: [{ documentId: id, sourceId, sourceType: "camera", title: "Coast" }],
+      });
+      const port = createGatewayDocumentPort(db);
+      const reads = new CitationReads();
+      const fetch = createFetchManyTool({ port, citationReads: reads });
+      const recall = recallTool(search, fetch, () => true, undefined, Date.now, reads);
+      const cite = createAnnotateManyTool({
+        port,
+        citationReads: reads,
+        checkOwnerQuotes: () => true,
+        originalsCurrent: search.originalsCurrent,
+      });
+      const turn = { sessionId: "photo", messageId: "cite", caller: { kind: "operator" as const } };
+      const waiting = { ...turn, messageId: "recall" };
+      const delivery: NonNullable<ToolContext["citationPublication"]> = {};
+      const publication: NonNullable<ToolContext["citationPublication"]> = {};
+      const before = await recall.invoke(
+        { question: "Coast" },
+        { ...waiting, citationPublication: delivery },
+      );
+      expect(before).toMatchObject({
+        items: [{ document: { content: visible ? "Distant sail" : content } }],
+      });
+      await fetch.invoke({ documents: [{ documentId: id }] }, turn);
+      const annotations = [
+        { documentId: id, quote: visible ? "Distant sail" : "Phone says: cliff" },
+      ];
+      const result = await cite.invoke(
+        { annotations },
+        { ...turn, citationPublication: publication },
+      );
+      expect(result).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+      if (change === "appears" || change === "disappears")
+        describePicture(id, visible ? "" : description);
+      else setLabFlag(db, "imageUnderstanding", !visible);
+      expect((await port.fetch(id))?.document).toMatchObject({
+        content: visible ? content : "Distant sail",
+      });
+      publication.check?.();
+      expect(result).toMatchObject({ items: [{ code: "citation_read_required" }] });
+      expect(delivery.check?.()).toMatchObject({ code: "recall_unavailable" });
+      expect(reads.snapshot(waiting)).toEqual([]);
+    },
+  );
+
+  test("checks the delivered caption state again before releasing a cited reply", async () => {
+    const { id, sourceId } = devicePhoto();
+    describePicture(id, "");
+    const checks: boolean[] = [];
+    const finished = Promise.withResolvers<void>();
+    const service = new AgentService({
+      ports: {
+        search: createGatewaySearchPort({} as SearchPipeline, undefined, db),
+        document: createGatewayDocumentPort(db),
+      },
+      systemPrompt: "test",
+      labEnabled: () => true,
+      backendFactory: () => ({
+        name: "scripted",
+        model: "scripted",
+        async *runTurn(input) {
+          const turn = { sessionId: input.sessionId, messageId: input.messageId };
+          const read = input.tools.find((t) => t.name === "fetch_many")!;
+          const cite = input.tools.find((t) => t.name === "annotate_many")!;
+          const check = () => cite.canFinishWithCitations!(turn, [{ documentId: id, sourceId }]);
+          const ctx = { ...turn, caller: input.caller };
+          await read.invoke({ documents: [{ documentId: id }] }, ctx);
+          const result = await cite.invoke(
+            { annotations: [{ documentId: id, quote: "Phone says: cliff" }] },
+            ctx,
+          );
+          if (result.kind !== "annotate.batch" || result.items[0]?.kind !== "annotate.recorded")
+            throw Error("Expected a current citation");
+          checks.push(check());
+          describePicture(id, "A harbour.");
+          checks.push(check());
+          yield { type: "agent.message.end", payload: { ...turn, stopReason: "end_turn" } };
+        },
+      }),
+      broadcastEvent: (event) => {
+        if (event.type === "agent.message.end") finished.resolve();
+      },
+    });
+    try {
+      const { sessionId } = await service.createSession("fixture", {
+        caller: { kind: "operator" },
+      });
+      service.sendMessage("fixture", sessionId, "What does the photo show?");
+      await finished.promise;
+      expect(checks).toEqual([true, false]);
+    } finally {
+      await service.dispose();
+    }
+  });
+
+  test("does not reuse a partial receipt when a device description shifts the body", async () => {
+    const { id } = devicePhoto();
+    const port = createGatewayDocumentPort(db);
+    const before = (await port.fetch(id, { originalsOnly: true }))!;
+    const reads = new CitationReads();
+    const turn = { sessionId: "a", messageId: "one" };
+    reads.record(turn, before, false, { offset: 0, length: 12 });
+    describePicture(id, "A boat by the coast.");
+    const after = (await port.fetch(id))!;
+    expect(after.document).toMatchObject({ content: "Distant sail" });
+    expect(after.ref.snippet).toBe("Distant sail");
+    const search = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+    const oldHit = { ...before.ref, snippet: "Phone says: cliff" };
+    const preview = search.originalPreviews?.([oldHit])?.[0];
+    expect(preview?.snippet).toBe("Distant sail");
+    expect(preview).not.toHaveProperty("imageDescription");
+    expect(search.originalPreviews?.([before.ref], new Set([id]))?.[0]?.snippet).toBe(
+      "Distant sail",
+    );
+    expect(reads.resolveDetailed(turn, after, "Distant sail")).toMatchObject({
+      ok: false,
+      reason: "changed",
+    });
+    const automatic = (await port.fetch(id, { originalsOnly: true }))!;
+    expect(automatic.document).not.toHaveProperty("caption");
+    expect(automatic.readSnapshot?.version).toBe(after.readSnapshot?.version);
   });
 
   test.each(["share", "hide"] as const)(

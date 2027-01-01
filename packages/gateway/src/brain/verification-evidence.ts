@@ -5,11 +5,8 @@
  * Preserve source framing around selected quotes. Callers must first validate
  * source readability and quote membership; this helper grants no access.
  */
-export function contextualEvidence(quote: string, source: string): string {
-  if (source.trim() === quote.trim()) return quote;
-  if (source.length <= 3_000)
-    return JSON.stringify({ quote, source_context: source, truncated: false });
-  const position = source.indexOf(quote);
+export function selectedPassage(quote: string, source: string, position: number) {
+  if (source.length <= 3_000) return { text: source, truncated: false, offset: position };
   const spans = [
     [0, 700],
     ...(position >= 0
@@ -23,13 +20,33 @@ export function contextualEvidence(quote: string, source: string): string {
     if (previous && span[0]! <= previous[1]!) previous[1] = Math.max(previous[1]!, span[1]!);
     else merged.push([...span]);
   }
+  let text = "";
+  let offset = -1;
+  for (const [start, end] of merged) {
+    if (text) text += "\n[Source passage omitted]\n";
+    if (start! <= position && position < end!) offset = text.length + position - start!;
+    text += source.slice(start, end);
+  }
+  return { text, truncated: merged.length > 1, offset };
+}
+
+export function contextualEvidence(
+  quote: string,
+  source: string,
+  position = source.indexOf(quote),
+): string {
+  if (source.trim() === quote.trim()) return quote;
+  const { text, truncated } = selectedPassage(quote, source, position);
   return JSON.stringify({
     quote,
-    source_context: merged
-      .map(([start, end]) => source.slice(start, end))
-      .join("\n[Source passage omitted]\n"),
-    truncated: true,
-    limitation: "Omitted passages may qualify this quote; this excerpt cannot establish absence.",
+    source_context: text,
+    truncated,
+    ...(truncated
+      ? {
+          limitation:
+            "Omitted passages may qualify this quote; this excerpt cannot establish absence.",
+        }
+      : {}),
   });
 }
 

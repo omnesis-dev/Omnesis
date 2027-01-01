@@ -24,8 +24,11 @@ import {
 } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../../db.js";
+import { LlmJudgeEntailmentVerifier } from "../../inference/entailment-loader.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
+import { InterestEngine } from "../interest/engine.js";
+import { queueKnowledgeOwnerReview } from "../knowledge/owner-sync.js";
 import { listDecisionsForRun } from "../storage/decisions.js";
 import {
   listMorningBriefItems,
@@ -247,7 +250,26 @@ describe("recheckObservations", () => {
       expect(result.dropped).toEqual([{ id: "obs_removed", reason: "stale" }]);
     });
 
-    test("drops as stale when a claim's quote is gone from its edited document", async () => {
+    test("a correction invalidates old evidence even when the original quote remains", async () => {
+      const quote = "Workshop venue confirmed for the 14th.";
+      note("obs_prior", {
+        citations: [docA, docB],
+        claims: [{ docId: docB, quote, verification: "entailed" }],
+      });
+      const corrected = doc("b", `${quote} Correction: the venue is now booked for the 16th.`);
+      upsertDocuments(db, [corrected]);
+      note("obs_current", {
+        citations: [docB],
+        claims: [{ docId: docB, quote: "booked for the 16th", verification: "unverified" }],
+      });
+      upsertDocuments(db, [corrected]);
+      const result = await run(deps());
+      expect(result.dropped).toEqual([{ id: "obs_prior", reason: "stale" }]);
+      expect(result.shipped.map((o) => o.id)).toEqual(["obs_current"]);
+      expect(listMorningBriefItems(db, DAY).map((i) => i.observationId)).toEqual(["obs_current"]);
+    });
+
+    test("legacy citations use a known later correction and otherwise still check quotes", async () => {
       note("obs_edited", {
         claims: [{ docId: docA, quote: "due on Friday the 3rd", verification: "unverified" }],
       });
@@ -255,9 +277,56 @@ describe("recheckObservations", () => {
         claims: [{ docId: docA, quote: "studio rent invoice", verification: "unverified" }],
       });
       upsertDocuments(db, [doc("a", "The studio rent invoice has been paid.", "Rent invoice")]);
+      note("obs_corrected", { citations: [docB] });
+      upsertDocuments(db, [doc("b", "Workshop venue confirmed for the 14th. Update: cancelled.")]);
+      db.prepare("UPDATE observation_citations SET source_generation=NULL").run();
+      db.prepare("UPDATE knowledge_source_revisions SET updated_at=? WHERE document_id=?").run(
+        T0,
+        docA,
+      );
+      db.prepare("UPDATE knowledge_source_revisions SET updated_at=? WHERE document_id=?").run(
+        T0 + 1,
+        docB,
+      );
       const result = await run(deps());
-      expect(result.dropped).toEqual([{ id: "obs_edited", reason: "stale" }]);
+      expect(result.dropped).toEqual([
+        { id: "obs_corrected", reason: "stale" },
+        { id: "obs_edited", reason: "stale" },
+      ]);
       expect(result.shipped.map((o) => o.id)).toEqual(["obs_quote_kept"]);
+    });
+
+    test("a correction during verification cannot enter the ranked list", async () => {
+      const v = verifier({ label: "contradiction" });
+      note("obs_prior", {
+        citations: [docB],
+        claims: [
+          { docId: docB, quote: "venue confirmed for the 14th", verification: "unverified" },
+        ],
+      });
+      const result = await run(
+        deps({
+          getEntailmentVerifier: async () => {
+            upsertDocuments(db, [
+              doc("b", "Workshop venue confirmed for the 14th. Update: cancelled."),
+            ]);
+            return v.capability;
+          },
+        }),
+      );
+      expect(v.verify).not.toHaveBeenCalled();
+      expect(result.dropped).toEqual([{ id: "obs_prior", reason: "stale" }]);
+      expect(result.shipped).toEqual([]);
+      expect(listMorningBriefItems(db, DAY)).toEqual([]);
+    });
+
+    test("a pending source review keeps a detached citation out of the brief", async () => {
+      note("obs_review", { citations: [] });
+      queueKnowledgeOwnerReview(db, "observation", "obs_review", NOW);
+      note("obs_uncited", { citations: [], userAuthored: true });
+      const result = await run(deps());
+      expect(result.dropped).toEqual([{ id: "obs_review", reason: "stale" }]);
+      expect(result.shipped.map((o) => o.id)).toEqual(["obs_uncited"]);
     });
 
     test("drops as stale when its knowledge node went stale", async () => {
@@ -311,6 +380,215 @@ describe("recheckObservations", () => {
       expect(result).toEqual({ shipped: [], held: [], dropped: [] });
       expect(requests).toHaveLength(0);
       expect(listMorningBriefItems(db, DAY)).toEqual([]);
+    });
+  });
+
+  describe("live permissions and cancellation", () => {
+    describe.each(["interest lookup", "verifier resolution"])("during %s", (stage) => {
+      test.each(["source removal", "deletion", "removal and return", "pending document"])(
+        "%s prevents dispatch",
+        async (change) => {
+          note("obs_a");
+          const erase = () => {
+            if (change === "deletion") {
+              db.prepare("DELETE FROM documents WHERE id=?").run(docA);
+            } else if (change === "pending document") {
+              db.prepare(
+                `INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+                 SELECT provider_id,source_id,external_id,stream_id,? FROM documents WHERE id=?`,
+              ).run(NOW, docA);
+            } else {
+              db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES('mail-fixture',?)").run(
+                NOW,
+              );
+              if (change === "removal and return")
+                db.exec("DELETE FROM removed_sources WHERE id='mail-fixture'");
+            }
+          };
+          const v = verifier({ label: "contradiction" });
+          const { decision, requests } = scriptedDecision({});
+          const result = run(
+            deps({
+              getDecision: () => (stage === "interest lookup" ? decision : null),
+              interest: {
+                lookup: async () => {
+                  erase();
+                  return null;
+                },
+              },
+              getEntailmentVerifier: async () => {
+                if (stage === "verifier resolution") erase();
+                return v.capability;
+              },
+            }),
+          );
+          if (change === "pending document")
+            expect((await result).dropped).toEqual([{ id: "obs_a", reason: "stale" }]);
+          else await expect(result).rejects.toThrow("permissions changed");
+          expect(requests).toEqual([]);
+          expect(v.verify).not.toHaveBeenCalled();
+          expect(listMorningBriefItems(db, DAY)).toEqual([]);
+        },
+      );
+    });
+
+    test.each(["source", "tasks", "shutdown"])(
+      "a %s change during interest lookup stops the first decision and the rest of the batch",
+      async (change) => {
+        loop("loop_rent");
+        note("obs_a", { relatedLoopIds: ["loop_rent"] });
+        note("obs_b", { relatedLoopIds: ["loop_rent"] });
+        const controller = new AbortController();
+        const excluded: string[] = [];
+        let tasks = true;
+        const lookup = vi.fn(async () => {
+          if (change === "source") excluded.push("mail-fixture");
+          if (change === "tasks") tasks = false;
+          if (change === "shutdown") controller.abort(new Error("shutting down"));
+          return null;
+        });
+        const { decision, requests } = scriptedDecision({});
+        const resolveVerifier = vi.fn(async () => null);
+        const d = deps({
+          sourceFence: createBrainSourceFence(db, () => excluded),
+          tasksEnabled: () => tasks,
+          interest: { lookup },
+          getDecision: () => decision,
+          getEntailmentVerifier: resolveVerifier,
+        });
+        await expect(run(d, controller.signal)).rejects.toThrow(
+          change === "shutdown" ? "shutting down" : "permissions changed",
+        );
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(requests).toEqual([]);
+        expect(resolveVerifier).not.toHaveBeenCalled();
+        expect(listMorningBriefItems(db, DAY)).toEqual([]);
+      },
+    );
+
+    test.each(["exclusion", "correction"])(
+      "stops a verifier repair after a source %s",
+      async (change) => {
+        note("obs_a");
+        const excluded: string[] = [];
+        const complete = vi.fn(() => {
+          if (change === "exclusion") excluded.push("mail-fixture");
+          else upsertDocuments(db, [doc("a", "Rent invoice moved to Monday.")]);
+          return Promise.resolve({ text: "malformed", usage: null });
+        });
+        const judge = new LlmJudgeEntailmentVerifier({
+          completer: { modelId: "scripted", complete, dispose() {} },
+          getPromptStyle: () => "judge",
+        });
+        const result = run(
+          deps({
+            sourceFence: createBrainSourceFence(db, () => excluded),
+            getEntailmentVerifier: async () => judge,
+          }),
+        );
+        if (change === "exclusion") await expect(result).rejects.toThrow("permissions changed");
+        else expect((await result).dropped).toEqual([{ id: "obs_a", reason: "stale" }]);
+        expect(complete).toHaveBeenCalledOnce();
+        expect(listMorningBriefItems(db, DAY)).toEqual([]);
+      },
+    );
+
+    test("rechecks source permissions between verifier resolution and dispatch", async () => {
+      note("obs_a");
+      note("obs_b");
+      let excluded: string[] = [];
+      const v = verifier({ label: "contradiction" });
+      const resolveVerifier = vi.fn(async () => {
+        excluded = ["mail-fixture"];
+        return v.capability;
+      });
+      const d = deps({
+        sourceFence: createBrainSourceFence(db, () => excluded),
+        getEntailmentVerifier: resolveVerifier,
+      });
+      await expect(run(d)).rejects.toThrow("permissions changed");
+      expect(resolveVerifier).toHaveBeenCalledTimes(1);
+      expect(v.verify).not.toHaveBeenCalled();
+      expect(getObservation(db, "obs_a")?.state).toBe("live");
+      expect(listMorningBriefItems(db, DAY)).toEqual([]);
+    });
+
+    test("a change while scoring stops verification and skips later decisions", async () => {
+      note("obs_a");
+      note("obs_b");
+      const levels = { consequence: 3, timing: 0, already_known: 0 };
+      const { decision, requests } = scriptedDecision({ obs_a: levels, obs_b: levels });
+      const excluded: string[] = [];
+      recordSpend.mockImplementationOnce(async () => {
+        excluded.push("mail-fixture");
+      });
+      const resolveVerifier = vi.fn(async () => null);
+      await expect(
+        run(
+          deps({
+            getDecision: () => decision,
+            sourceFence: createBrainSourceFence(db, () => excluded),
+            getEntailmentVerifier: resolveVerifier,
+          }),
+        ),
+      ).rejects.toThrow("permissions changed");
+      expect(requests).toHaveLength(1);
+      expect(resolveVerifier).not.toHaveBeenCalled();
+      expect(listMorningBriefItems(db, DAY)).toEqual([]);
+    });
+
+    test("an excluded task source hides linked observations and task reactions only", async () => {
+      loop("loop_open");
+      loop("loop_done", "done");
+      note("obs_open", { relatedLoopIds: ["loop_open"] });
+      note("obs_done", { relatedLoopIds: ["loop_done"] });
+      const summary = "Workshop booking confirmed";
+      note("obs_free", { summary });
+      const interest = new InterestEngine({
+        db,
+        writeGate: directWriteGate(db),
+        getEmbedder: () => null,
+        enabled: () => true,
+        clock: () => NOW,
+        idGen: randomUUID,
+        log,
+      });
+      await interest.record({
+        kind: "task",
+        polarity: 1,
+        source: "task_accepted",
+        subjectText: summary,
+        loopId: "loop_open",
+      });
+      await interest.record({
+        kind: "observation",
+        polarity: -1,
+        source: "brief_not_interested",
+        subjectText: summary,
+      });
+      const { decision, requests } = scriptedDecision({
+        [summary]: { consequence: 3, timing: 0, already_known: 0 },
+      });
+      const result = await run(
+        deps({
+          sourceFence: createBrainSourceFence(db, () => ["open-loops"]),
+          tasksEnabled: () => true,
+          getDecision: () => decision,
+          interest,
+        }),
+      );
+      expect(result.held.sort()).toEqual(["obs_done", "obs_open"]);
+      expect(result.dropped).toEqual([]);
+      expect(result.shipped.map((o) => o.id)).toEqual(["obs_free"]);
+      expect(requests).toMatchObject([
+        {
+          state: {
+            observation: summary,
+            sinceNoted: null,
+            owner_interest: { positive: [], negative: [{ source: "brief_not_interested" }] },
+          },
+        },
+      ]);
     });
   });
 
@@ -523,6 +801,58 @@ describe("recheckObservations", () => {
       { docId: docA, quote: "rent invoice is due on Friday", verification: "unverified" as const },
     ];
 
+    test.each(["chat", "harness", "ambiguous"] as const)(
+      "drops a legacy %s citation even without a verifier",
+      async (scenario) => {
+        const quote = "Rent invoice is due on Friday";
+        const content =
+          scenario === "ambiguous" ? "Example. " + quote + " Later. " + quote.toLowerCase() : quote;
+        upsertDocuments(db, [
+          {
+            ...doc("past", content),
+            sourceId: SourceId(scenario === "chat" ? "omnesis-chat" : "mail-fixture"),
+          },
+        ]);
+        const id = docId("past");
+        if (scenario === "harness")
+          db.prepare(
+            "UPDATE documents SET metadata=json_set(metadata,'$.extra.harness','fixture') WHERE id=?",
+          ).run(id);
+        note("obs_legacy", {
+          citations: [id],
+          claims: [{ docId: id, quote, verification: "entailed" }],
+        });
+        const result = await run(deps());
+        expect(result.shipped).toEqual([]);
+        expect(result.dropped).toEqual([{ id: "obs_legacy", reason: "stale" }]);
+        expect(listMorningBriefItems(db, DAY)).toEqual([]);
+      },
+    );
+    test("sends each cited quote as a required separate premise, with its original casing and neighbors", async () => {
+      const quote = "Example only. Rent invoice is due on Friday.";
+      upsertDocuments(db, [doc("middle", "x".repeat(29000) + quote + "w".repeat(29000))]);
+      const id = docId("middle");
+      note("obs_joint", {
+        citations: [id, docB],
+        claims: [
+          { docId: id, quote: "rent invoice is due on friday", verification: "unverified" },
+          { docId: docB, quote: "venue confirmed for the 14th", verification: "unverified" },
+        ],
+      });
+      const v = verifier({ label: "entailment" });
+      await run(deps({ getEntailmentVerifier: async () => v.capability }));
+      expect(v.verify).toHaveBeenCalledOnce();
+      const parts = JSON.parse(v.verify.mock.calls[0]![0].evidence).evidenceParts as string[];
+      expect(parts).toHaveLength(2);
+      expect(JSON.parse(parts[0]!).sources[0]).toMatchObject({
+        authority: "selected_quote",
+        text: expect.stringContaining(quote),
+        selectedQuotes: ["Rent invoice is due on Friday"],
+      });
+      expect(JSON.parse(parts[1]!).sources[0].selectedQuotes).toEqual([
+        "venue confirmed for the 14th",
+      ]);
+    });
     test("an entailed observation ships with its claims marked entailed", async () => {
       note("obs_claim", { claims: claims() });
       const v = verifier({ label: "entailment" });
@@ -554,6 +884,26 @@ describe("recheckObservations", () => {
       },
     );
 
+    test("a retried note cannot carry an old positive stamp after an unavailable check", async () => {
+      note("obs_old", {
+        claims: claims().map((c) => ({ ...c, verification: "entailed" as const })),
+      });
+      const result = await run(deps({ getEntailmentVerifier: async () => null }));
+      expect(result.shipped.map((o) => o.claims)).toEqual([claims()]);
+      expect(getObservation(db, "obs_old")?.claims).toEqual(claims());
+    });
+    test("a correction while awaiting the verdict cannot refresh its old stamp", async () => {
+      note("obs_inflight", { claims: claims() });
+      const v = verifier({ label: "entailment" });
+      v.verify.mockImplementationOnce(async () => {
+        upsertDocuments(db, [doc("a", "Rent invoice is due on Friday. Update: moved to Monday.")]);
+        return { label: "entailment" } as EntailVerdict;
+      });
+      const result = await run(deps({ getEntailmentVerifier: async () => v.capability }));
+      expect(result.shipped).toEqual([]);
+      expect(result.dropped).toEqual([{ id: "obs_inflight", reason: "stale" }]);
+      expect(getObservation(db, "obs_inflight")?.claims).toEqual(claims());
+    });
     test("an unconfigured verifier ships unverified", async () => {
       note("obs_claim", { claims: claims() });
       const result = await run(deps({ getEntailmentVerifier: async () => null }));

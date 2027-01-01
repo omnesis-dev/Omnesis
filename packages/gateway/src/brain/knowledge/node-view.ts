@@ -26,7 +26,7 @@ export interface EditableClaimState {
   validUntil: number | null;
 }
 
-export type KnowledgeNodeView = Omit<KnowledgeNode, "metadata"> & {
+export type KnowledgeNodeView = Omit<KnowledgeNode, "metadata" | "plainText"> & {
   metadata: EditableMetadata;
   claims: EditableClaimState[];
   readOnly: {
@@ -53,12 +53,15 @@ const READ_ONLY_NOTE =
 export function knowledgeNodeView(
   node: KnowledgeNode & { claims: KnowledgeClaim[] },
 ): KnowledgeNodeView {
-  const { metadata, claims, ...rest } = node;
+  // The service supplies reading text or tagged editing text as
+  // markdown. A second copy can push a complete page past the cutoff.
+  const { metadata, claims, plainText: _plainText, ...rest } = node;
   const editable: EditableMetadata = {};
   const review: KnowledgeNodeView["readOnly"]["review"] = {};
   for (const [key, value] of Object.entries(metadata) as Array<
     [keyof KnowledgeReviewMetadata, never]
   >) {
+    if (key === "quietReviews") continue;
     if ((EDITABLE_METADATA_KEYS as readonly string[]).includes(key))
       editable[key as keyof EditableMetadata] = value;
     else review[key as keyof typeof review] = value;
@@ -109,6 +112,7 @@ const ECHO_HINTS: Record<"claim" | "metadata" | "node", Record<string, string>> 
       "reviewDecision",
       "reviewReason",
       "reviewDecidedAt",
+      "quietReviews",
       "reviewRequests",
     ].map((key) => [key, REVIEW_ECHO]),
   ),

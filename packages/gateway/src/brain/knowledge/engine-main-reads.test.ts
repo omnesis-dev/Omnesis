@@ -16,8 +16,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability } from "@omnesis/core";
+import { setLabFlag } from "../../lab/store.js";
 import { createDatabase } from "../../db.js";
 import { resolveBrainSettings } from "../config.js";
 import {
@@ -40,6 +41,7 @@ beforeEach(() => {
   handles = [];
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const handle of handles) handle.close();
   for (const suffix of ["", "-wal", "-shm", "-journal"])
     if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
@@ -52,7 +54,9 @@ function open(): Database.Database {
 }
 
 it("reads the knowledge ledgers on the main handle only through index seeks", async () => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   const writer = open();
+  setLabFlag(writer, "tasks", true);
   const insert = writer.prepare(
     `INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
      VALUES(?,'fixture','fixture-notes',?,?,?,?,?,?,?,?)`,
@@ -142,6 +146,11 @@ it("reads the knowledge ledgers on the main handle only through index seeks", as
 
 /** Statements the engine runs only through its selection reads. */
 const OFF_MAIN: Array<[string, RegExp]> = [
+  ["legacy owner conversion", /LEFT JOIN knowledge_conversion_deferrals/],
+  [
+    "obsolete route scan",
+    /FROM knowledge_routing_hints h\s+WHERE \(h\.source_id,h\.source_revision/,
+  ],
   ["planning window", /FROM knowledge_work WHERE status='pending' ORDER BY due_at,created_at,id/],
   ["batch recovery", /LEFT JOIN cognition_runs r ON r\.id=b\.run_id/],
   ["payload capture", /WITH RECURSIVE ancestors/],

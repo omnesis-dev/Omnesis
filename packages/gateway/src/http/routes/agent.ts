@@ -36,6 +36,7 @@ import { z } from "zod";
 
 import { UNATTRIBUTED_CALLER } from "@omnesis/agent";
 import { scope } from "../scope.js";
+import { inspectionSession } from "../inspection-session.js";
 import { validateJson } from "../validate.js";
 import { answerBody, briefItemReactionBody } from "../schemas/index.js";
 import {
@@ -265,7 +266,8 @@ export interface AgentRoutesDeps {
   agentModelDisplay?: () => ModelDisplay;
   /**
    * The agent integration a paired device is, or null when the device is not
-   * one — a phone, the operator's own machine, an unpaired caller.
+   * one — a phone, the operator's own machine, an unpaired caller. An
+   * empty slug means the device can no longer be attributed.
    *
    * The same question the subscription routes ask before compiling a watch,
    * asked here for a different reason: it decides which audience a session
@@ -317,6 +319,12 @@ export function withCallerResolver(
   return deps;
 }
 
+// Cookies have no device identity of their own. Their original credential
+// still determines which audience an answer or conversation speaks for.
+function credentialDevice(auth: AuthContext) {
+  return auth.authMethod === "portal-session" ? auth.credentialDeviceId : auth.deviceId;
+}
+
 /**
  * Who owns a `/answer` request, what it may be answered from, and the device
  * authority its release is checked against.
@@ -346,7 +354,7 @@ function answerCaller(
 } {
   const tokenId = auth.tokenId;
   if (!tokenId) throw new BadRequestError("missing token id");
-  const deviceId = auth.authMethod === "portal-session" ? auth.credentialDeviceId : auth.deviceId;
+  const deviceId = credentialDevice(auth);
   if (!deviceId) return { ownerId: tokenAnswerOwnerId(tokenId) };
   if (!deps.deviceAnswerScope) {
     throw new ServiceUnavailableError("device answer access is not configured on this gateway");
@@ -425,8 +433,8 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
    * Which audience a session speaks for.
    *
    * A request arriving on a device that declares itself an agent integration is
-   * that integration; everything else — a portal cookie, a phone, an admin
-   * token minted for the operator's own use — is the operator. The declaration
+   * that integration, including via a portal cookie. A phone or an admin
+   * token minted for the operator's own use speaks for the operator. The declaration
    * is the device's own capability rather than anything the request asserts, so
    * a caller cannot name itself into a different audience.
    *
@@ -437,16 +445,16 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
    * enforce was unreachable in production. So a missing resolver is not a quiet
    * fallback to the widest audience — it fails closed to nobody and says so.
    */
-  const toolCallerOf = (c: { get: (k: "auth") => { deviceId: string | null } }): ToolCaller => {
+  const toolCallerOf = (c: { get: (k: "auth") => AuthContext }): ToolCaller => {
     if (!deps.harnessOf) {
       log.error(
         "agent routes mounted without a caller resolver — every caller speaks for nobody until the gateway supplies one (see withCallerResolver)",
       );
       return UNATTRIBUTED_CALLER;
     }
-    const deviceId = c.get("auth").deviceId;
+    const deviceId = credentialDevice(c.get("auth"));
     const harness = deviceId ? (deps.harnessOf(deviceId) ?? null) : null;
-    return harness ? { kind: "integration", slug: harness } : { kind: "operator" };
+    return harness !== null ? { kind: "integration", slug: harness } : { kind: "operator" };
   };
 
   // Always responds 200, even when the agent harness is disabled, so
@@ -648,7 +656,9 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     if (!id) throw new BadRequestError("conversation id required");
     const rec = await service.loadConversation(id);
     if (!rec) throw new NotFoundError(`no conversation ${id}`);
-    return c.json(rec);
+    // The internal receipt belongs only to the source projection.
+    const { lastOwnerTurn: _lastOwnerTurn, ...transcript } = rec;
+    return c.json(transcript);
   });
 
   app.get("/agent/conversations/:id/messages", scope.admin(), async (c) => {
@@ -855,6 +865,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
       }
       try {
         const result = service.sendMessage(callerOf(c), sessionId, body.text, {
+          caller: toolCallerOf(c),
           deepResearch: body.deepResearch === true,
           notifyAfterMs: body.notifyAfterMs,
         });
@@ -897,8 +908,15 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     validateJson(submissionInputSchema),
     async (c) => {
       try {
+        const caller = toolCallerOf(c);
         return c.json(
-          await requireService().submitMessage(callerOf(c), c.req.param("id"), c.req.valid("json")),
+          await requireService().submitMessage(
+            callerOf(c),
+            c.req.param("id"),
+            c.req.valid("json"),
+            caller,
+            caller.kind === "operator" ? inspectionSession(c.get("auth")) : undefined,
+          ),
           202,
         );
       } catch (error) {
@@ -919,6 +937,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
             callerOf(c),
             c.req.param("id"),
             c.req.valid("json").submissionIds,
+            toolCallerOf(c),
           ),
           202,
         );
@@ -933,7 +952,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     const sessionId = c.req.param("id");
     if (!sessionId) throw new BadRequestError("session id required");
     try {
-      const result = service.cancelSession(callerOf(c), sessionId);
+      const result = service.cancelSession(callerOf(c), sessionId, toolCallerOf(c));
       return c.json(result);
     } catch (err) {
       throw mapAgentError(err);

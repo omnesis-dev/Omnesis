@@ -14,13 +14,17 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { upsertDocuments } from "../../db.js";
+import { deleteDocumentsByIds } from "../../data/repositories/DocumentRepository.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { advanceKnowledgeOwnerSync } from "../knowledge/owner-sync.js";
+import { getKnowledgeNode } from "../knowledge/storage.js";
 import { createObservation } from "../storage/observations.js";
 import { markMorningBriefSent, replaceMorningBriefItems } from "../storage/morning-brief-items.js";
 import { applyTaskCommand, autoApplyTaskChange, readTaskAuthorship } from "../storage/tasks.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import { cognitionSpendDay } from "../storage/spend.js";
 import { resolveBrainSettings } from "../config.js";
+import { morningTaskLinesCurrent } from "./delta-prime.js";
 import {
   readDigestInputs,
   renderAutoAppliedTaskLines,
@@ -233,6 +237,9 @@ describe("readDigestInputs", () => {
   test("an open observation not on today's list is not an input", () => {
     createObservation(db, { id: "obs_unranked", createdByRun: "r", summary: "Held back." }, NOW);
     expect(readDigestInputs(db, NOW, settings(), EMPTY_HORIZON, TODAY).hasInputs).toBe(false);
+    const packet = readDigestInputs(db, NOW, settings(), horizonWith("Workshop"), TODAY);
+    expect(packet.hasInputs).toBe(true);
+    expect(packet.deltaPrime).not.toContain("Held back.");
   });
 
   test("a loop coming due alone is an input", () => {
@@ -251,6 +258,89 @@ describe("readDigestInputs", () => {
     const inputs = readDigestInputs(db, NOW, settings(), EMPTY_HORIZON, TODAY);
     expect(inputs.deltaPrime).toContain("Return the library books");
     expect(inputs.hasInputs).toBe(true);
+  });
+
+  test("a deleted original removes a suggestion from the brief throughout review", () => {
+    const doc = insertDoc("notice", "Return the telescope");
+    const task = {
+      id: "suggestion",
+      createdByRun: "r",
+      title: "Return the telescope",
+      confidence: 0.8,
+      importance: 1,
+      deadline: TODAY,
+      docs: [doc],
+    };
+    createOpenLoop(db, task, NOW);
+    const cfg = { ...settings(), primeMaxLoops: 1 };
+    const read = () => readDigestInputs(db, NOW, cfg, EMPTY_HORIZON, TODAY);
+    const draft = read();
+    expect(draft.hasInputs).toBe(true);
+    expect(draft.deltaPrime).toContain(task.title);
+    const excluded = { ...cfg, excludedSources: ["gmail-test"] };
+    expect(readDigestInputs(db, NOW, excluded, EMPTY_HORIZON, TODAY).hasInputs).toBe(false);
+    expect(morningTaskLinesCurrent(db, draft.taskLines!, excluded)).toBe(false);
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,?)").run("gmail-test", NOW);
+    expect(read().hasInputs).toBe(false);
+    expect(morningTaskLinesCurrent(db, draft.taskLines!, cfg)).toBe(false);
+    db.prepare("DELETE FROM removed_sources WHERE id=?").run("gmail-test");
+    expect(deleteDocumentsByIds(db, [doc])).toEqual([doc]);
+    expect(read().hasInputs).toBe(false);
+    expect(read().deltaPrime).not.toContain(task.title);
+    expect(morningTaskLinesCurrent(db, draft.taskLines!, cfg)).toBe(false);
+
+    createOpenLoop(
+      db,
+      {
+        ...task,
+        id: "current",
+        title: "Post the ballot",
+        docs: [],
+        deadline: cognitionSpendDay(NOW + DAY),
+        importance: 0.1,
+      },
+      NOW,
+    );
+    const checkSelection = () => {
+      const packet = read();
+      expect(packet.hasInputs).toBe(true);
+      expect(packet.deltaPrime).toContain("Post the ballot");
+      expect(packet.deltaPrime).not.toContain("additional due");
+      expect(packet.deltaPrime).not.toContain(task.title);
+    };
+    checkSelection();
+    advanceKnowledgeOwnerSync(db, 10, NOW);
+    expect(getKnowledgeNode(db, task.id)?.validity).toBe("stale");
+    checkSelection();
+  });
+
+  test("source review keeps deadlines the owner created or accepted", () => {
+    const doc = insertDoc("permit", "Update the permit");
+    const task = {
+      createdByRun: "r",
+      title: "Update the permit",
+      confidence: 0.8,
+      importance: 1,
+      deadline: TODAY,
+      docs: [doc],
+    };
+    createOpenLoop(db, { ...task, id: "created", origin: "user" }, NOW);
+    createOpenLoop(db, { ...task, id: "accepted" }, NOW);
+    const accept = {
+      surface: "tasks",
+      runId: "user:tasks",
+      kind: "accept",
+      id: "accepted",
+    } as const;
+    expect(applyTaskCommand(db, accept, NOW).ok).toBe(true);
+    expect(deleteDocumentsByIds(db, [doc])).toEqual([doc]);
+    const read = () => readDigestInputs(db, NOW, settings(), EMPTY_HORIZON, TODAY);
+    const draft = read();
+    expect(draft.hasInputs).toBe(true);
+    expect(draft.taskLines!.lines.map(({ id }) => id)).toEqual(["accepted", "created"]);
+    advanceKnowledgeOwnerSync(db, 10, NOW);
+    expect(read().taskLines).toEqual(draft.taskLines);
+    expect(morningTaskLinesCurrent(db, draft.taskLines!, settings())).toBe(true);
   });
 
   test("a loop merely touched recently is context, never a reason to send", () => {
@@ -322,6 +412,26 @@ describe("renderAutoAppliedTaskLines", () => {
     const inputs = readDigestInputs(db, NOW, settings(), EMPTY_HORIZON, TODAY);
     expect(inputs.autoAppliedLines).toHaveLength(1);
     expect(inputs.hasInputs).toBe(false);
+  });
+
+  test("only displayed automatic changes invalidate a draft when undone", () => {
+    const changes = Array.from({ length: 11 }, (_, index) => {
+      const id = `entry-${index}`;
+      userTask(id, `Archive entry ${index}`, NOW);
+      return autoComplete(id, "Filed.", NOW);
+    });
+    const inputs = readDigestInputs(db, NOW, settings(), horizonWith("Workshop"), TODAY);
+    expect(inputs.autoAppliedLines).toHaveLength(11);
+    expect(inputs.autoAppliedLines.at(-1)).toBe("- … and 1 more");
+    expect(inputs.autoAppliedLines.join("\n")).not.toContain("Archive entry 0");
+    const current = () => morningTaskLinesCurrent(db, inputs.taskLines!, settings());
+    const undo = (seq: number) =>
+      applyTaskCommand(db, { surface: "tasks", runId: "user:tasks", kind: "undo", seq }, NOW);
+    expect(current()).toBe(true);
+    expect(undo(changes[0]!).ok).toBe(true);
+    expect(current()).toBe(true);
+    expect(undo(changes[1]!).ok).toBe(true);
+    expect(current()).toBe(false);
   });
 
   test("before the first brief, looks back one day", () => {

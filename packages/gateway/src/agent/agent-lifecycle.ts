@@ -49,16 +49,23 @@ import { LiveAnswerTranscripts } from "../privacy/answer-live.js";
 import { PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { PrivacyAdminService } from "../privacy/admin-service.js";
 import { PrivacyReviewer } from "../privacy/reviewer.js";
+import { BRAIN_DEFAULTS } from "../brain/config.js";
+import { prepareDecisionPayloadErasureReader } from "../brain/decision-payload.js";
 import { cognitionSpendDay } from "../brain/storage/spend.js";
 import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import {
   KNOWLEDGE_CONTEXT_READS,
+  readOwnerOrientation,
+  readOwnerProfile,
+  readPageNote,
+  readRelatedOriginals,
   type KnowledgeContextReads,
 } from "../brain/knowledge/context-reads.js";
-import { namedPagesNote } from "../brain/knowledge/page-directory.js";
 import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
+import { readAnalyticsSchedule } from "../brain/knowledge/orientation-analytics.js";
+import { originalFence, ownerDataVersion, ownerDispatchStamp } from "./returning-store.js";
 import {
   createExternalAnswerTools,
   resolveExternalAnswerContext,
@@ -76,6 +83,7 @@ import { StoredConversationReader } from "./conversation-reader.js";
 import {
   buildSystemPrompt,
   renderSourceRestrictedAnswerSection,
+  renderProfileSection,
   rendersTimeline,
 } from "./system-prompt.js";
 import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
@@ -171,6 +179,9 @@ export interface AgentServiceDeps {
   getOperatorInstructions?: () => string;
   getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   getKnowledgeRootMaxChars?: () => number;
+  getExcludedSources?: () => readonly string[];
+  brainClock?: () => number;
+  getProfileBudget?: () => { maxFacts: number; maxCharacters: number };
   /** Snapshot at service construction; restart after changing the config. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
 }
@@ -454,6 +465,7 @@ export function createAgentService(
       analyticsDb,
       options.authorization,
       options.scopeReads,
+      options.memoryWrites ? "identity" : "full",
     );
     const sourceTypes = permittedSourceTypes(options.authorization);
     const experimental = restricted ? false : experimentalVisible();
@@ -462,15 +474,20 @@ export function createAgentService(
     // what may actually leave the machine is still the privacy reviewer's call.
     const operatorInstructions = deps.getOperatorInstructions?.() ?? "";
     const [rootContext, pageDirectory] =
-      restricted || !knowledgeReads
+      restricted || !knowledgeReads || context.refreshOwnerOrientation
         ? ["", ""]
         : await Promise.all([
-            knowledgeContextReads.knowledgeRootContext(deps.getKnowledgeRootMaxChars?.()),
+            knowledgeContextReads.knowledgeRootContext(
+              deps.getKnowledgeRootMaxChars?.(),
+              deps.brainClock?.() ?? Date.now(),
+              deps.getExcludedSources?.() ?? [],
+            ),
             knowledgeContextReads.knowledgePageDirectory(),
           ]);
     const prompt = buildSystemPrompt({
       audience: options.audience,
       now: new Date(),
+      refreshOwnerDate: context.refreshOwnerDate,
       timeZone: context.timeZone,
       locale: context.locale ?? deps.getLocale?.(),
       catalog,
@@ -484,6 +501,7 @@ export function createAgentService(
       selfPersonId,
       knowledgeRootContext: rootContext + pageDirectory,
       knowledgeReads: knowledgeReads && !options.authorization?.scopePolicies.length,
+      ownerRecall: !options.authorization && context.ownerRecall === true,
       memoryWrites: options.memoryWrites === true && !restricted,
       temporal: !restricted,
       messageCounts: !restricted,
@@ -495,20 +513,58 @@ export function createAgentService(
     });
     return prompt;
   };
+  const contextDispatchStamp = ownerDispatchStamp(db);
   return new AgentService({
+    contextDispatchStamp,
     labEnabled: (id) => labFeatureEnabled(db, id),
+    contextErasureGeneration: prepareDecisionPayloadErasureReader(db),
+    ownerClock: deps.brainClock ?? Date.now,
+    ownerOrientation: knowledgeReads
+      ? {
+          originalFence: originalFence(db),
+          dispatchStamp: contextDispatchStamp,
+          dataVersion: ownerDataVersion(db),
+          settings: () => ({
+            rootMaxChars:
+              deps.getKnowledgeRootMaxChars?.() ?? BRAIN_DEFAULTS.knowledge.rootMaxChars,
+            excludedSources: deps.getExcludedSources?.() ?? [],
+          }),
+          // Preserve readable knowledge without consulting calendars or task tables.
+          retained: (request, signal) =>
+            readOwnerOrientation(knowledgeContextReads, { ...request, retainedOnly: true }, signal),
+          schedule: (request, signal) => readAnalyticsSchedule(analyticsDb, request, signal),
+          read: (request, signal) => readOwnerOrientation(knowledgeContextReads, request, signal),
+        }
+      : undefined,
     backendFactory,
     useBrainKnowledgeMode,
-    namedPagesNote: knowledgeReads ? (message) => namedPagesNote(db, message) : undefined,
+    profileSection: async (query, signal) => {
+      const profile = await readOwnerProfile(
+        knowledgeContextReads,
+        query,
+        deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
+        signal,
+        (deps.brainClock ?? Date.now)(),
+      );
+      return typeof profile === "string"
+        ? renderProfileSection(profile)
+        : { ...profile, text: renderProfileSection(profile.text) };
+    },
+    relatedOriginals: knowledgeReads
+      ? (ids, focus, signal) => readRelatedOriginals(knowledgeContextReads, ids, focus, signal)
+      : undefined,
+    namedPagesNote: knowledgeReads
+      ? (message, suggest, signal) =>
+          readPageNote(knowledgeContextReads, message.slice(0, 8192), suggest, signal)
+      : undefined,
     ports: createGatewayAgentPorts(deps),
     // Function form so today's date, the live analytics catalog, and the
     // configured-source list are all fresh on every session-create.
     // Source-specific knowledge (table schemas, available `source:`
     // filter values) is pulled from the registry here so nothing in the
     // prompt template knows about any individual provider.
-    // Stable built-in guidance precedes live catalog, memory, root and caller
-    // date context, preserving its prefix across session-context changes.
-    // A live session retains its prompt until a profile switch or disk resume.
+    // Attended owner prompts defer the date and, when Brain is enabled,
+    // orientation to the per-turn tail. Keep the shared prefix stable.
     systemPrompt: (profile, context) =>
       buildLiveSystemPrompt(context, {
         audience: "interactive",
@@ -552,6 +608,7 @@ export function createAgentService(
     // conversation is debounce-upserted as a corpus document. No-ops
     // cleanly when the runtime is absent.
     onTurnComplete: omnesisChatRuntime?.onTurnEnd,
+    refreshAfterRedaction: omnesisChatRuntime?.refreshAfterRedaction,
     ensureConversationEvidence: omnesisChatRuntime
       ? (sessionId) => omnesisChatRuntime.ensureConversationEvidence(sessionId)
       : undefined,
@@ -667,6 +724,8 @@ export interface AgentLifecycleDeps {
   sourceBrowseReads?: SourceBrowseReads;
   /** Read worker for the maintained pages a system prompt opens with; absent, they read on `db`. */
   knowledgeContextReads?: KnowledgeContextReads;
+  /** Also drives the interactive owner's date in synthetic replays. */
+  brainClock?: () => number;
   /** Read worker for the Privacy page's exchange pages. */
   privacyExchangeReads?: PrivacyExchangeReads;
   /** Worker-coordinated bounded index cleanup for activity retention. */
@@ -1060,8 +1119,18 @@ export class AgentLifecycle {
     return createAgentService(
       {
         db: this.deps.db,
+        brainClock: this.deps.brainClock,
+        getExcludedSources: () => this.deps.configStore.get().brain?.excludedSources ?? [],
         useBrainKnowledgeMode:
           this.deps.configStore.get().agent?.useBrainKnowledgeMode ?? "check_stale_claims",
+        getProfileBudget: () => {
+          const configured = this.deps.configStore.get().brain?.annotations?.personProfile;
+          const defaults = BRAIN_DEFAULTS.annotations.personProfile;
+          return {
+            maxFacts: configured?.maxFacts ?? defaults.maxFacts,
+            maxCharacters: configured?.maxCharacters ?? defaults.maxCharacters,
+          };
+        },
         getKnowledgeRootMaxChars: () =>
           this.deps.configStore.get().brain?.knowledge?.rootMaxChars ?? 8000,
         searchPipeline: this.deps.searchPipeline,

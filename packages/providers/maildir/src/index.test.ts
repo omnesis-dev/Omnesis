@@ -192,7 +192,7 @@ describe("document event profile", () => {
     deliverMessage(
       join(root, "INBOX"),
       "2.b.host",
-      "From: <jamie.lopez@example.org>\r\nTo: maya.reeves@example.com\r\nSubject: Plain note\r\nMessage-ID: <p@example.org>\r\n\r\nNothing special.",
+      "From: <jamie.lopez@example.org>\r\nTo: maya.reeves@example.com\r\nSubject: Plain note\r\nMessage-ID: <p@example.org>\r\nIn-Reply-To: <r@example.org>\r\n\r\nNothing special.",
       { flags: "S" },
     );
     deliverMessage(
@@ -245,6 +245,12 @@ describe("document event profile", () => {
 
     // "Absent, never false, on the rest."
     const plain = documents.find((d) => d.title === "Plain note")!;
+    const paths = maildirDocumentEventProfile.messageReply!;
+    expect(plain.metadata.documentType).toBe(paths.documentType);
+    expect(read(plain, paths.messageIdPath)).toBe("p@example.org");
+    expect(read(plain, paths.inReplyToPath)).toBe("r@example.org");
+    expect(read(receipt, paths.messageIdPath)).toBe("r@example.org");
+    expect(paths.draftPath).toBeUndefined();
     for (const path of ["extra.flagged", "extra.answered", "bulkMail", "automatedSender"]) {
       expect(read(plain, path), `${path} on a plain message`).toBeUndefined();
     }

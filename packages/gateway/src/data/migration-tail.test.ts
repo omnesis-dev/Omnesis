@@ -320,6 +320,8 @@ function undoDecisionAnchors(db: Db): void {
 
 /** Undo migration 200: no ignored suggestions, and notes name no task. */
 function undoTaskSuggestions(db: Db): void {
+  db.exec("DROP INDEX IF EXISTS knowledge_active_deadlines");
+  db.exec("DROP INDEX IF EXISTS knowledge_active_plans");
   for (const [table, column] of [
     ["open_loops", "ignored"],
     ["note_entries", "task_id"],

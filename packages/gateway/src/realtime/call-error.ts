@@ -139,6 +139,7 @@ export function transportCallError(reason: string, error?: unknown): RealtimeCal
   if (error instanceof AgentError) {
     if (
       error.code === "session_busy" ||
+      error.code === "session_expired" ||
       error.code === "session_not_found" ||
       error.code === "context_window_exceeded"
     )

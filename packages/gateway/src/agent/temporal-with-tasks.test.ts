@@ -6,7 +6,14 @@ import { z } from "zod";
 import { AgentService } from "./service.js";
 import { withTodaysTasks } from "./temporal-with-tasks.js";
 import type { AgentEvent, ToolResult } from "@omnesis/core";
-import type { ChatBackend, DocumentPort, SearchPort, ToolHandle, TurnInput } from "@omnesis/agent";
+import type {
+  ChatBackend,
+  DocumentPort,
+  SearchPort,
+  ToolContext,
+  ToolHandle,
+  TurnInput,
+} from "@omnesis/agent";
 
 const ctx = { sessionId: "S", messageId: "M" };
 const TODAY = "2026-03-14";
@@ -89,6 +96,41 @@ describe("temporal_query with today's tasks", () => {
     };
     const failed = withTodaysTasks([failing, taskListTool()], now);
     expect((await temporalOf(failed).invoke({}, ctx)).kind).toBe("error");
+  });
+
+  it("refreshes only today's overlay and keeps the temporal result on a Tasks opt-out", async () => {
+    let enabled = true;
+    const list = taskListTool();
+    const delayed: ToolHandle = {
+      ...list,
+      invoke: (args, context) => {
+        context.citationPublication!.check = () =>
+          enabled
+            ? { kind: "structured", resultType: "task.list", data: { ...tasksData, tasks: [] } }
+            : { kind: "error", code: "feature_disabled", message: "Tasks are disabled." };
+        return list.invoke(args, context);
+      },
+    };
+    const read = async (window: typeof londonDay) => {
+      const publication: NonNullable<ToolContext["citationPublication"]> = {};
+      const tool = temporalOf(withTodaysTasks([temporalTool(window), delayed], now));
+      const initial = await tool.invoke({}, { ...ctx, citationPublication: publication });
+      return { initial, publish: () => publication.check?.() ?? initial };
+    };
+    const today = await read(londonDay);
+    const previous = await read({
+      ...londonDay,
+      start: "2026-03-13T00:00:00Z",
+      endExclusive: londonDay.start,
+    });
+    expect(today.initial).toMatchObject({ data: { tasks: { tasks: tasksData.tasks } } });
+    expect(today.publish()).toMatchObject({
+      resultType: "temporal.results",
+      data: { window: londonDay, tasks: { view: "today", tasks: [] } },
+    });
+    enabled = false;
+    expect(previous.publish()).toEqual(previous.initial);
+    expect(today.publish()).toEqual(await temporalTool(londonDay).invoke({}, ctx));
   });
 
   it("is a no-op without task tools", async () => {

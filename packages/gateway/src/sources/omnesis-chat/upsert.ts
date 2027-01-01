@@ -147,10 +147,9 @@ export class ConversationUpserter {
   ): Promise<void> {
     const record = await loader();
     if (!record) return; // deleted between enqueue and run
-    const doc = buildDocumentInput(record);
     const rendered = renderConversation(record);
     await this.writeGate.upsertConversationDocument(
-      doc,
+      buildDocumentInput(record, rendered),
       conversationEvidenceProjection(rendered),
       renderedCitationsToInputs(rendered.citations),
     );
@@ -162,8 +161,10 @@ export class ConversationUpserter {
  * deterministic given the same record. Exposed for the backfill task
  * which writes records inline without going through the debouncer.
  */
-export function buildDocumentInput(record: ConversationRecord): DocumentInput {
-  const { body, items } = renderConversation(record);
+export function buildDocumentInput(
+  record: ConversationRecord,
+  { body, items } = renderConversation(record),
+): DocumentInput {
   const contentHash = createHash("sha256").update(body).digest("hex");
   const people: PersonMention[] = [
     // Resolves to the canonical self person at people-resolution time.

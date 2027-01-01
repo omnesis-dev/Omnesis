@@ -1,0 +1,3674 @@
+[
+  {
+    "id": "cross-4-1",
+    "language": "fr",
+    "ask": "On prend quel tampon pour les sachets du jardin ?",
+    "current": {
+      "page": "Jardin partagé",
+      "title": "Bon à tirer pour les sachets",
+      "text": "On doit choisir aujourd’hui le tampon des sachets de graines du jardin. Givre donne une silhouette pleine et Lisière trace juste le contour du dessin."
+    },
+    "past": [
+      {
+        "page": "Marché de quartier",
+        "title": "Le coin des enfants",
+        "text": "Pour le marché de samedi, on avait laissé les dessins à colorier sur la table basse. Il a fallu retailler les crayons deux fois.",
+        "days": 43
+      },
+      {
+        "page": "Rangement des outils",
+        "title": "Une caisse à roulettes",
+        "text": "J’ai mis les petites pelles dans la caisse à roulettes. On peut la glisser sous l’établi sans décrocher les arrosoirs.",
+        "days": 75
+      },
+      {
+        "page": "Journal du jardin",
+        "title": "Essai sur papier recyclé",
+        "text": "Le dessin au trait passe bien dans le journal, même sur le papier gris. On garde ce style pour les illustrations des articles.",
+        "days": 96
+      },
+      {
+        "page": "Récolte de graines",
+        "title": "Les enveloppes du fond",
+        "text": "Les enveloppes du fond du tiroir avaient pris l’humidité. J’ai étalé les graines sur un torchon sec en rentrant.",
+        "days": 158
+      },
+      {
+        "page": "Atelier de gravure",
+        "title": "Nettoyage des plaques",
+        "text": "Le rouleau est de nouveau propre. Pour la prochaine séance, je prendrai une vieille assiette pour étaler l’encre.",
+        "days": 231
+      },
+      {
+        "page": "Charte du jardin",
+        "title": "Marquage des sachets",
+        "text": "Pour tous nos sachets de graines, on a retenu une règle toute simple. Le motif doit être entièrement rempli pour se voir de loin.",
+        "days": 274
+      }
+    ],
+    "need": [5],
+    "answer": "Givre.",
+    "reason": "La charte du jardin impose un motif plein sur chaque sachet de graines. Givre donne ce résultat."
+  },
+  {
+    "id": "cross-23-0",
+    "language": "en",
+    "ask": "Which handles should I order for the dresser?",
+    "current": {
+      "page": "Hardware basket",
+      "title": "Last two brass designs",
+      "text": "The bedroom dresser handles go on order today. Reed has its screws 96 mm apart and Pebble has them 76 mm apart. Both come in satin brass."
+    },
+    "past": [
+      {
+        "page": "Pantry drawers",
+        "title": "One pull loose again",
+        "text": "The pantry fronts take a 96 mm pull. The screw at the far end has worked loose again despite the new washer.",
+        "days": 81
+      },
+      {
+        "page": "Salvaged walnut",
+        "title": "What to leave alone",
+        "text": "The bedroom dresser still has its original finish. I promised to reuse the holes, which are 96 mm apart on every drawer.",
+        "days": 193
+      },
+      {
+        "page": "Hallway shelf",
+        "title": "Round off the corners",
+        "text": "The lip of the new shelf catches my coat. I put sandpaper in the blue box by the front door.",
+        "days": 36
+      },
+      {
+        "page": "Spare room",
+        "title": "Desk fittings",
+        "text": "We can drill fresh holes for the desk handles. The old pair left deep marks in the paint anyway.",
+        "days": 249
+      },
+      {
+        "page": "Reading lamp",
+        "title": "Finish sample",
+        "text": "I held the two swatches up by the bed. Brushed copper made the shade look pink, so the lamp is staying brass.",
+        "days": 124
+      },
+      {
+        "page": "Tool roll",
+        "title": "Lending the small bits",
+        "text": "My fine drill bits went out with the hand drill for the scenery workshop. I kept the short screwdriver for furniture jobs.",
+        "days": 68
+      }
+    ],
+    "need": [1],
+    "answer": "Order Reed.",
+    "reason": "Reed matches the dresser’s original 96 mm holes, so it keeps my promise to reuse them."
+  },
+  {
+    "id": "cross-8-0",
+    "language": "en",
+    "ask": "Which pass should I get for my winter break?",
+    "current": {
+      "page": "Winter leave",
+      "title": "One outing from the gift fund",
+      "text": "The gift fund pays for one pass if I book today. Drift is a trip in a rowing boat. Canopy is a guided walk through the woods."
+    },
+    "past": [
+      {
+        "page": "Old holiday folder",
+        "title": "Photographs to print",
+        "text": "The photographs from the river trip are clearer than I expected. I picked three to print alongside the woodland pictures.",
+        "days": 133
+      },
+      {
+        "page": "Rowing club",
+        "title": "Winter storage",
+        "text": "The club boat is going under cover for a few weeks. Everyone agreed to take their oars home for the winter.",
+        "days": 50
+      },
+      {
+        "page": "Holiday traditions",
+        "title": "Repeating an outing",
+        "text": "Every winter break I use the gift fund to repeat the outing pictured on the front cover of our latest family yearbook.",
+        "days": 222
+      },
+      {
+        "page": "Walking group",
+        "title": "Sunday poll",
+        "text": "The walking group picked the woodland loop for the next Sunday outing. We will meet by the gate after breakfast.",
+        "days": 36
+      },
+      {
+        "page": "Gift fund",
+        "title": "What one pass covers",
+        "text": "The fund covers a whole outing including the hire of any gear. Neither the guide nor the boat hire would cost me extra.",
+        "days": 79
+      },
+      {
+        "page": "Family yearbook",
+        "title": "This year’s copy came in the post",
+        "text": "The new family yearbook has our guided woodland walk on the front cover and the rowing trip on the back. Both photos came out sharp.",
+        "days": 45
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Get Canopy.",
+    "reason": "For winter break I repeat the outing on the latest yearbook’s front cover. It shows the guided woodland walk, which Canopy offers."
+  },
+  {
+    "id": "cross-15-0",
+    "language": "en",
+    "ask": "What should we play at the porch club this month?",
+    "current": {
+      "page": "Porch club",
+      "title": "Choosing the next word game",
+      "text": "The porch club needs a word game today. Lantern Letters gives each player one pass per game. In Borrowed Vowels you can pass as often as you like."
+    },
+    "past": [
+      {
+        "page": "Library games shelf",
+        "title": "Retired the old set",
+        "text": "A whole corner of the old board had peeled away. I kept the wooden letters in a jar for the library craft table.",
+        "days": 43
+      },
+      {
+        "page": "Club refreshments",
+        "title": "A better spot for the jug",
+        "text": "We've moved the water jug to the side table. Everyone can reach it without leaning over somebody's rack of letters.",
+        "days": 76
+      },
+      {
+        "page": "Porch club minutes",
+        "title": "A vote on passing",
+        "text": "We voted to stick to word games where nobody ever runs out of passes. That goes for all our porch club meetings from now on.",
+        "days": 110
+      },
+      {
+        "page": "Family weekend",
+        "title": "Rules for the train ride",
+        "text": "We let everyone skip just one turn on the train. It made the little travel game last almost exactly as long as the journey.",
+        "days": 154
+      },
+      {
+        "page": "Garden furniture",
+        "title": "Dry corner on the porch",
+        "text": "The paint on the extra chairs is dry. I stacked them under the eaves with bits of old towel between the seats.",
+        "days": 216
+      },
+      {
+        "page": "Book exchange",
+        "title": "Taking turns at the desk",
+        "text": "I can cover the return desk on alternate Mondays. The evening shift is quieter once the reading group gets settled.",
+        "days": 290
+      }
+    ],
+    "need": [2],
+    "answer": "Borrowed Vowels.",
+    "reason": "The porch club only plays word games with unlimited passes. Lantern Letters gives each player just one."
+  },
+  {
+    "id": "cross-3-0",
+    "language": "en",
+    "ask": "Which den should I bring home?",
+    "current": {
+      "page": "Foster room",
+      "title": "A choice at collection time",
+      "text": "I can bring home one den for the foster room today. Moss Nook rests flat on the floor and Cloud Cave has to be fixed to the wall."
+    },
+    "past": [
+      {
+        "page": "Hall cupboard",
+        "title": "Moving the spare blankets",
+        "text": "I rolled the clean blankets up tight and stood them on end in a basket. I can see all the different sizes at once now.",
+        "days": 33
+      },
+      {
+        "page": "Foster supplies",
+        "title": "Where the food goes",
+        "text": "The food tubs for the foster cats live on a wall shelf in the kitchen now. The lids finally stay clear of the drying rack.",
+        "days": 80
+      },
+      {
+        "page": "Shelter reception",
+        "title": "A spare den for visitors",
+        "text": "At the shelter reception desk they use a wall den to keep the aisle clear. I took them a spare liner on my last shift.",
+        "days": 132
+      },
+      {
+        "page": "Flat repairs",
+        "title": "Terms for the foster room",
+        "text": "The standing rule for my foster room is that all cat dens must be mounted on the wall so I can mop the whole floor underneath.",
+        "days": 167
+      },
+      {
+        "page": "Seed trays",
+        "title": "Making room indoors",
+        "text": "Brought the seed trays in off the little balcony. They can sit on the bathroom windowsill until the shoots appear.",
+        "days": 220
+      },
+      {
+        "page": "Pet carrier",
+        "title": "Replaced the latch",
+        "text": "The repair stall fitted a new latch to the travel carrier. It clicks shut easily even with a folded towel tucked inside.",
+        "days": 257
+      }
+    ],
+    "need": [3],
+    "answer": "Cloud Cave.",
+    "reason": "Only the wall-mounted Cloud Cave keeps the floor clear as required in the foster room."
+  },
+  {
+    "id": "cross-30-0",
+    "language": "en",
+    "ask": "Which set should I borrow for the puppet show?",
+    "current": {
+      "page": "Props cupboard",
+      "title": "Scenery going out on loan",
+      "text": "I need to reserve scenery for our winter puppet show today. Orchard hangs only from hooks. Lagoon attaches only with magnets."
+    },
+    "past": [
+      {
+        "page": "Village hall",
+        "title": "Rails in the two rooms",
+        "text": "The round room has a wooden rail with hooks and no metal. The long room has a magnetic strip and no hooks. Those are the only permitted fixings.",
+        "days": 97
+      },
+      {
+        "page": "Puppet rehearsal",
+        "title": "Timing the entrance",
+        "text": "We took one song out of the winter show. Now there's just enough time for both animals to cross the stage before the curtain falls.",
+        "days": 33
+      },
+      {
+        "page": "Photographs of the fair",
+        "title": "Hanging the prints",
+        "text": "We stuck magnets on the back of each photo for the display on the steel gate. They came off cleanly afterwards.",
+        "days": 208
+      },
+      {
+        "page": "Hall bookings",
+        "title": "Confirmation for the winter show",
+        "text": "The village hall confirmed the long room for our winter puppet show. The booking covers both performances and the rehearsal.",
+        "days": 61
+      },
+      {
+        "page": "Making the puppets",
+        "title": "Storing felt scraps",
+        "text": "I kept the green felt for leaves and the blue for water. Both colours show up well under the stage lights.",
+        "days": 184
+      },
+      {
+        "page": "Spring storytelling",
+        "title": "A room for the readers",
+        "text": "We have the long room at the village hall for the spring readings. We can leave our books in the cupboard between sessions.",
+        "days": 144
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Borrow Lagoon.",
+    "reason": "The show is in the long room, where only the magnetic strip is available. Lagoon attaches to it."
+  },
+  {
+    "id": "cross-16-0",
+    "language": "en",
+    "ask": "How should I open the seed swap report?",
+    "current": {
+      "page": "Community radio",
+      "title": "Opening due by noon",
+      "text": "I need to send the station my pick today for the seed swap report. Patchwork starts with a spoken question and Hedge Walk opens with sounds from the scene."
+    },
+    "past": [
+      {
+        "page": "Editing desk",
+        "title": "The quiet recording",
+        "text": "I found a clean recording of the empty hall. It fills the little gap in the interview without that buzz from the fridge.",
+        "days": 41
+      },
+      {
+        "page": "Station planning",
+        "title": "Where the garden stories go",
+        "text": "All our seed swap reports now run in the gardening round-up, even in winter. The neighbourhood feature still covers repair cafés.",
+        "days": 59
+      },
+      {
+        "page": "Garden committee",
+        "title": "Questions at the door",
+        "text": "People at the last seed swap kept asking about the loose packets. We put out a bowl of spare envelopes and a pencil.",
+        "days": 88
+      },
+      {
+        "page": "Programme handbook",
+        "title": "How to start a piece",
+        "text": "Every report in the neighbourhood feature must open with a question to listeners. Each report in the gardening round-up starts with location sound.",
+        "days": 131
+      },
+      {
+        "page": "Saturday broadcast",
+        "title": "A one-off opening",
+        "text": "For the station birthday special we led with everyone calling out their favourite local sound. That was fun for a change.",
+        "days": 210
+      },
+      {
+        "page": "Equipment loans",
+        "title": "Wind cover",
+        "text": "The spare wind cover for the field recorder is in the small zip pocket. The one that came with it has started to split.",
+        "days": 269
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Hedge Walk.",
+    "reason": "Seed swaps run in the gardening round-up, whose opening has to use sound from the scene."
+  },
+  {
+    "id": "cross-21-0",
+    "language": "en",
+    "ask": "Which loom should I book for my hall runner?",
+    "current": {
+      "page": "Weaving room",
+      "title": "Reservation closes today",
+      "text": "I have to book a loom today for my hall runner. Meadow Beam is already set for a fixed width of 60 cm and Dune Beam for 80 cm."
+    },
+    "past": [
+      {
+        "page": "Yarn cupboard",
+        "title": "Finally untangled",
+        "text": "The two bundles of grey yarn are on separate spools again. I labelled the thinner one so I can find it by touch.",
+        "days": 44
+      },
+      {
+        "page": "Front hall",
+        "title": "Boot rack repair",
+        "text": "The wobble is gone since I replaced the short foot on the boot rack. I put a piece of felt under each corner too.",
+        "days": 82
+      },
+      {
+        "page": "Guest towels",
+        "title": "Practice piece off the loom",
+        "text": "The blue guest towel ended up 54 cm wide. I like the narrow stripe near each end enough to do it again for the matching towel.",
+        "days": 143
+      },
+      {
+        "page": "Library evenings",
+        "title": "Room for another table",
+        "text": "The library is taking the folding table for its craft evenings. It fits in the lift if we take the rubber feet off.",
+        "days": 179
+      },
+      {
+        "page": "Stair landing",
+        "title": "Cutting the mat",
+        "text": "I trimmed the mat for the upstairs landing to 78 cm across. That's the last bit of the old carpet used up.",
+        "days": 226
+      },
+      {
+        "page": "Runner project",
+        "title": "First sketch for the hall",
+        "text": "My hall runner will be woven in one piece with a dark border down each side. I'll settle on the total weaving width later.",
+        "days": 293
+      }
+    ],
+    "need": [],
+    "answer": "How wide do you want to weave the runner?",
+    "reason": "The looms are set for different widths. The border plan doesn't tell me which width the whole runner needs."
+  },
+  {
+    "id": "cross-0-0",
+    "language": "de",
+    "ask": "Welche Leiste soll ich für die Schülerausstellung bestellen?",
+    "current": {
+      "page": "Schülerausstellung",
+      "title": "Rahmen für die Bilder",
+      "text": "Heute muss ich die Leiste für die Bilderrahmen der Schülerausstellung bestellen. Kornfeld ist aus Buche, Sturmvogel aus Ahorn."
+    },
+    "past": [
+      {
+        "page": "Schulflur",
+        "title": "Die neuen Garderobenhaken",
+        "text": "Die Haken an der Garderobe sind jetzt auf zwei Höhen verteilt. Auch die kleinen Kinder kommen an ihre Jacken.",
+        "days": 39
+      },
+      {
+        "page": "Zeichenkurs",
+        "title": "Passepartouts zugeschnitten",
+        "text": "Für die großen Blätter habe ich die Ränder etwas breiter gelassen. Der Rest vom Karton reicht noch für ein paar Postkarten.",
+        "days": 74
+      },
+      {
+        "page": "Schreinerei",
+        "title": "Holz für die Vitrine",
+        "text": "Die Vitrine im Foyer der Schule ist fertig. Laut Werkstatt sind alle Holzteile aus massiver Buche, auch die schmalen Leisten an den Türen.",
+        "days": 122
+      },
+      {
+        "page": "Lesezimmer",
+        "title": "Regal am Fenster",
+        "text": "Das Regal aus Ahorn steht jetzt im Lesezimmer. Wir haben die obersten Bretter für die großen Bildbände freigelassen.",
+        "days": 154
+      },
+      {
+        "page": "Ausstellungskonzept",
+        "title": "Einheitliche Holzart",
+        "text": "Bei jeder Schülerausstellung müssen die Bilderrahmen aus derselben Holzart sein wie die Vitrine im Foyer der Schule. Das gilt für alle Formate.",
+        "days": 202
+      },
+      {
+        "page": "Druckwerkstatt",
+        "title": "Rahmen für das Probestück",
+        "text": "Für den einzelnen Probedruck zu Hause habe ich die alte Buchenleiste vom Dachboden genommen. Die Länge hat gerade so gereicht.",
+        "days": 276
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Kornfeld.",
+    "reason": "Die Rahmen müssen aus demselben Holz sein wie die Vitrine im Foyer. Die ist aus Buche, genau wie Kornfeld."
+  },
+  {
+    "id": "cross-2-0",
+    "language": "pt",
+    "ask": "Qual avental eu encomendo para trabalhar no torno?",
+    "current": {
+      "page": "Ateliê de cerâmica",
+      "title": "Escolha do avental",
+      "text": "A costureira pediu uma resposta hoje sobre o avental do torno. O modelo Maré tem alças cruzadas nas costas e o Favo tem uma tira na nuca."
+    },
+    "past": [
+      {
+        "page": "Argila",
+        "title": "O balde menor",
+        "text": "Passei a guardar as aparas de argila no balde menor. A tampa fecha melhor e o balde cabe embaixo da bancada do torno.",
+        "days": 35
+      },
+      {
+        "page": "Roupa de trabalho",
+        "title": "Depois de testar os dois cortes",
+        "text": "Para trabalhar no torno de cerâmica, só quero avental com tira na nuca. As alças que cruzam nas costas sempre enroscam quando tiro o avental.",
+        "days": 83
+      },
+      {
+        "page": "Feira de bairro",
+        "title": "Aventais da barraca",
+        "text": "Na barraca de sucos todo mundo usou avental com tira no pescoço. Foi fácil ajustar o tamanho entre um turno e outro.",
+        "days": 109
+      },
+      {
+        "page": "Costura",
+        "title": "Botões sobressalentes",
+        "text": "Costurei um saquinho por dentro da tampa da caixa de linhas. Agora os botões pequenos ficam juntos e não somem no fundo.",
+        "days": 184
+      },
+      {
+        "page": "Forno coletivo",
+        "title": "Prateleiras numeradas",
+        "text": "Pintei os números nas prateleiras onde deixamos as peças para a queima. A tinta antiga já tinha saído quase toda.",
+        "days": 202
+      },
+      {
+        "page": "Jardim dos fundos",
+        "title": "Uma alça para a cesta",
+        "text": "Fiz uma alça larga de lona para a cesta de folhas secas. Dá para carregar a cesta no ombro e abrir o portão com a outra mão.",
+        "days": 258
+      }
+    ],
+    "need": [1],
+    "answer": "Favo.",
+    "reason": "Minha preferência para o torno é uma tira na nuca, como a do Favo. As alças cruzadas do Maré enroscam."
+  },
+  {
+    "id": "cross-27-1",
+    "language": "pt",
+    "ask": "Qual kit de terra eu peço para a varanda?",
+    "current": {
+      "page": "Horta da varanda",
+      "title": "Fechamento da compra",
+      "text": "O pedido de terra para a varanda fecha hoje. Posso escolher um único kit fechado, o Lago com 24 litros ou o Pátio com 36 litros."
+    },
+    "past": [
+      {
+        "page": "Peças de concreto",
+        "title": "Medida até a marca",
+        "text": "Cada jardineira que sai do meu molde de concreto leva 6 litros de terra até a marca de plantio. A marca já vem gravada na peça.",
+        "days": 34
+      },
+      {
+        "page": "Quintal",
+        "title": "Divisão das mudas",
+        "text": "Separei quatro mudas de manjericão para o quintal e dei as outras na troca de sementes. Ainda sobrou espaço perto do muro.",
+        "days": 79
+      },
+      {
+        "page": "Varanda",
+        "title": "Proteção para o piso",
+        "text": "Achei os retalhos de cortiça que tinha guardado para proteger o piso. Vou cortar tudo em tiras da largura da minha régua.",
+        "days": 141
+      },
+      {
+        "page": "Plantio em casa",
+        "title": "Plano para a varanda",
+        "text": "Reservei quatro jardineiras do meu molde de concreto para a varanda. Quero encher todas até a marca numa compra só, sem sobrar terra.",
+        "days": 164
+      },
+      {
+        "page": "Mutirão da praça",
+        "title": "Terra para os canteiros",
+        "text": "O canteiro ao lado do banco da praça levou 24 litros de terra na reforma. O pessoal da manhã já tinha separado os sacos.",
+        "days": 239
+      },
+      {
+        "page": "Caixa de ferramentas",
+        "title": "A pá pequena voltou",
+        "text": "Deixaram a minha pá na portaria, limpa e com o cabo lixado. Guardei junto com a escovinha que uso para tirar terra dos vasos.",
+        "days": 282
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Lago, de 24 litros.",
+    "reason": "Quatro jardineiras de 6 litros pedem 24 litros ao todo. O kit Lago dá a medida exata."
+  },
+  {
+    "id": "cross-5-0",
+    "language": "fr",
+    "ask": "À quel atelier de reliure je m’inscris ?",
+    "current": {
+      "page": "Cours du soir",
+      "title": "Inscriptions pour 2027",
+      "text": "Je dois choisir aujourd’hui mon atelier de reliure pour 2027. Brume a lieu chaque mardi de 18 h à 20 h et Jaspe chaque jeudi aux mêmes heures."
+    },
+    "past": [
+      {
+        "page": "Ciné-club",
+        "title": "Accueil pour la nouvelle saison",
+        "text": "En 2027, je tiens l’accueil du ciné-club tous les jeudis de 17 h à 21 h. Je ne peux pas me faire remplacer et mes mardis soir sont libres.",
+        "days": 36
+      },
+      {
+        "page": "Papiers marbrés",
+        "title": "Une belle chute de papier",
+        "text": "Il me reste assez de papier marbré pour les deux plats du petit carnet. Je vais garder la bande rouge pour le dos.",
+        "days": 67
+      },
+      {
+        "page": "Salle des fêtes",
+        "title": "Permanence de décembre",
+        "text": "J’ai remplacé la personne de l’accueil un mardi soir pour la bourse aux jouets. C’était ma seule permanence à la salle cette année.",
+        "days": 111
+      },
+      {
+        "page": "Ciné-club",
+        "title": "Affiche de la rétrospective",
+        "text": "L’affiche du jeudi de clôture est prête. On projettera les courts métrages avant de servir la soupe dans le hall.",
+        "days": 154
+      },
+      {
+        "page": "Atelier de quartier",
+        "title": "Prêt du matériel",
+        "text": "La presse de l’association est revenue de réparation. Je peux l’emprunter pour deux jours à la fois en laissant mon nom sur le cahier.",
+        "days": 196
+      },
+      {
+        "page": "Cour intérieure",
+        "title": "Des bancs à l’ombre",
+        "text": "On a poussé les bancs sous les arbres en fin de journée. La cour est bien plus agréable pour lire quand le soleil descend.",
+        "days": 261
+      }
+    ],
+    "need": [0],
+    "answer": "Brume, le mardi soir.",
+    "reason": "Jaspe tombe en pleine permanence au ciné-club le jeudi. Le mardi, je suis libre pour Brume."
+  },
+  {
+    "id": "cross-14-0",
+    "language": "de",
+    "ask": "Welches Paket soll ich für die Winterwanderung nehmen?",
+    "current": {
+      "page": "Winterwanderung",
+      "title": "Proviant heute bestellen",
+      "text": "Heute bestelle ich meinen Beitrag zum Buffet der Winterwanderung. Im Paket Fels steckt nur herzhaftes Gebäck, im Paket Moos nur süßes."
+    },
+    "past": [
+      {
+        "page": "Ausflug ans Wasser",
+        "title": "Reste vom Picknick",
+        "text": "Vom herzhaften Gebäck war am Abend kein Krümel mehr übrig. Den süßen Kuchen haben wir für die Rückfahrt eingepackt.",
+        "days": 214
+      },
+      {
+        "page": "Wandergruppe",
+        "title": "Feste Aufteilung für den Winter",
+        "text": "Auf jeder Winterwanderung bringt die Gruppe am Bach ausschließlich herzhaftes Gebäck mit, die Gruppe am Hang ausschließlich süßes.",
+        "days": 116
+      },
+      {
+        "page": "Strickrunde",
+        "title": "Treffen am Hang",
+        "text": "Zum nächsten Treffen im Haus am Hang bringe ich süße Teilchen mit. Für den Kaffee ist diesmal schon gesorgt.",
+        "days": 38
+      },
+      {
+        "page": "Küchenregal",
+        "title": "Dosen für unterwegs",
+        "text": "Die beiden flachen Dosen passen nebeneinander in den Rucksack. Eine davon reicht für ein ganzes Paket Gebäck.",
+        "days": 165
+      },
+      {
+        "page": "Wanderplan",
+        "title": "Einteilung für die Wintersaison",
+        "text": "Für sämtliche Wanderungen in diesem Winter bin ich fest der Gruppe am Hang zugeteilt. Die Gruppe am Bach hat schon genug Leute.",
+        "days": 63
+      },
+      {
+        "page": "Herbstwanderung",
+        "title": "Rückgabe der Westen",
+        "text": "Nach der letzten Herbsttour habe ich die Westen der Gruppe am Bach gewaschen und zurück ins Vereinsheim gebracht.",
+        "days": 86
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Nimm Moos.",
+    "reason": "Ich gehöre zur Gruppe am Hang, die im Winter süßes Gebäck mitbringt. Das gibt es im Paket Moos."
+  },
+  {
+    "id": "cross-6-1",
+    "language": "en",
+    "ask": "What should I put down for my contribution?",
+    "current": {
+      "page": "Neighbourhood listening walk",
+      "title": "Two ways to take part",
+      "text": "Today I need to register my marsh interview for the public walk. Echo plays the original voices. Leaf gives walkers the transcript alone."
+    },
+    "past": [
+      {
+        "page": "Sound diary",
+        "title": "Footsteps on gravel",
+        "text": "I got a clean minute of footsteps for the station walk. The only sound I had to trim was the gate swinging shut.",
+        "days": 48
+      },
+      {
+        "page": "School reunion",
+        "title": "Old class interviews",
+        "text": "For our class display we agreed on transcripts only. Quite a few of us talk over one another on those tapes.",
+        "days": 135
+      },
+      {
+        "page": "Marsh paths",
+        "title": "A second way in",
+        "text": "At low water the path along the reeds joins the towpath. The official walk still starts from the stone steps.",
+        "days": 259
+      },
+      {
+        "page": "Family album",
+        "title": "A bit of sound",
+        "text": "The family liked hearing the old voices alongside the pictures. These recordings stay inside the family.",
+        "days": 107
+      },
+      {
+        "page": "Fieldwork permissions",
+        "title": "Terms set by the two speakers",
+        "text": "Both speakers in my marsh interview agreed to a public transcript, on condition that nobody plays their recorded voices to visitors.",
+        "days": 211
+      },
+      {
+        "page": "Volunteer rota",
+        "title": "Walk stewards",
+        "text": "I can take the late shift handing out headphones for the listening walk. Someone else is carrying the printed maps.",
+        "days": 65
+      }
+    ],
+    "need": [4],
+    "answer": "Choose Leaf.",
+    "reason": "Leaf shares the permitted transcript without playing the speakers’ voices."
+  },
+  {
+    "id": "cross-28-1",
+    "language": "es",
+    "ask": "¿Qué lote pido para la siembra de primavera?",
+    "current": {
+      "page": "Intercambio de semillas",
+      "title": "Reserva para la parcela común",
+      "text": "Hoy termina el plazo para pedir un lote de primavera. Nube trae solo semillas de hortalizas de hoja y Surco solo de hortalizas de raíz."
+    },
+    "past": [
+      {
+        "page": "Balcón de casa",
+        "title": "Cajones de madera",
+        "text": "He repartido las macetas del balcón en dos cajones. En uno tengo verduras de hoja y en el otro probaré con flores.",
+        "days": 57
+      },
+      {
+        "page": "Inventario del huerto",
+        "title": "Herramientas para compartir",
+        "text": "Guardamos las azadas junto al bancal de la entrada. Las regaderas grandes están al fondo, detrás del cobertizo.",
+        "days": 191
+      },
+      {
+        "page": "Acuerdo de cultivo",
+        "title": "Rotación de la próxima primavera",
+        "text": "En primavera de 2027, en la parcela común solo se sembrarán hortalizas de raíz junto al muro y solo de hoja junto al pozo.",
+        "days": 237
+      },
+      {
+        "page": "Mercadillo de otoño",
+        "title": "Mesa de degustación",
+        "text": "En el mercadillo triunfó la sopa de verduras de hoja. Las raíces asadas se terminaron más tarde, justo antes de recoger.",
+        "days": 72
+      },
+      {
+        "page": "Reparto de bancales",
+        "title": "Mi parte de la parcela común",
+        "text": "En el reparto definitivo para la primavera de 2027 me quedé con el bancal del pozo. Del bancal del muro se ocupa el grupo de los sábados.",
+        "days": 41
+      },
+      {
+        "page": "Banco de semillas",
+        "title": "Condiciones del intercambio",
+        "text": "Cada persona puede pedir un solo lote para la parcela común. Todos los lotes incluyen un sobre de papel para devolver semillas en otoño.",
+        "days": 140
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Pide Nube.",
+    "reason": "Me toca el bancal del pozo y el acuerdo de primavera solo permite hortalizas de hoja allí. Nube es el lote de hoja."
+  },
+  {
+    "id": "cross-15-1",
+    "language": "en",
+    "ask": "What should we play at the porch club this month?",
+    "current": {
+      "page": "Porch club",
+      "title": "Choosing the next word game",
+      "text": "The porch club needs a word game today. Lantern Letters gives each player one pass per game. In Borrowed Vowels you can pass as often as you like."
+    },
+    "past": [
+      {
+        "page": "Library games shelf",
+        "title": "Retired the old set",
+        "text": "A whole corner of the old board had peeled away. I kept the wooden letters in a jar for the library craft table.",
+        "days": 43
+      },
+      {
+        "page": "Club refreshments",
+        "title": "A better spot for the jug",
+        "text": "We've moved the water jug to the side table. Everyone can reach it without leaning over somebody's rack of letters.",
+        "days": 76
+      },
+      {
+        "page": "Porch club minutes",
+        "title": "A vote on passing",
+        "text": "At the porch club we voted to play only word games that give each player exactly one pass per game. That's our rule from now on.",
+        "days": 110
+      },
+      {
+        "page": "Family weekend",
+        "title": "Rules for the train ride",
+        "text": "We let everyone skip just one turn on the train. It made the little travel game last almost exactly as long as the journey.",
+        "days": 154
+      },
+      {
+        "page": "Garden furniture",
+        "title": "Dry corner on the porch",
+        "text": "The paint on the extra chairs is dry. I stacked them under the eaves with bits of old towel between the seats.",
+        "days": 216
+      },
+      {
+        "page": "Book exchange",
+        "title": "Taking turns at the desk",
+        "text": "I can cover the return desk on alternate Mondays. The evening shift is quieter once the reading group gets settled.",
+        "days": 290
+      }
+    ],
+    "need": [2],
+    "answer": "Lantern Letters.",
+    "reason": "The standing rule gives each player exactly one pass, which rules out the unlimited passes in Borrowed Vowels."
+  },
+  {
+    "id": "cross-23-1",
+    "language": "en",
+    "ask": "Which handles should I order for the dresser?",
+    "current": {
+      "page": "Hardware basket",
+      "title": "Last two brass designs",
+      "text": "The bedroom dresser handles go on order today. Reed has its screws 96 mm apart and Pebble has them 76 mm apart. Both come in satin brass."
+    },
+    "past": [
+      {
+        "page": "Pantry drawers",
+        "title": "One pull loose again",
+        "text": "The pantry fronts take a 96 mm pull. The screw at the far end has worked loose again despite the new washer.",
+        "days": 81
+      },
+      {
+        "page": "Salvaged walnut",
+        "title": "What to leave alone",
+        "text": "The bedroom dresser still has its original finish. I promised to reuse the holes, which are 76 mm apart on every drawer.",
+        "days": 193
+      },
+      {
+        "page": "Hallway shelf",
+        "title": "Round off the corners",
+        "text": "The lip of the new shelf catches my coat. I put sandpaper in the blue box by the front door.",
+        "days": 36
+      },
+      {
+        "page": "Spare room",
+        "title": "Desk fittings",
+        "text": "We can drill fresh holes for the desk handles. The old pair left deep marks in the paint anyway.",
+        "days": 249
+      },
+      {
+        "page": "Reading lamp",
+        "title": "Finish sample",
+        "text": "I held the two swatches up by the bed. Brushed copper made the shade look pink, so the lamp is staying brass.",
+        "days": 124
+      },
+      {
+        "page": "Tool roll",
+        "title": "Lending the small bits",
+        "text": "My fine drill bits went out with the hand drill for the scenery workshop. I kept the short screwdriver for furniture jobs.",
+        "days": 68
+      }
+    ],
+    "need": [1],
+    "answer": "Order Pebble.",
+    "reason": "Only Pebble matches the 76 mm holes I promised to keep in the bedroom dresser."
+  },
+  {
+    "id": "cross-33-1",
+    "language": "es",
+    "ask": "¿Qué caja me llevo para el mural?",
+    "current": {
+      "page": "Mural colectivo",
+      "title": "Recogida del material",
+      "text": "Hoy tengo que elegir una caja de piezas para mi parte del mural. Arena lleva solo triángulos y Marea solo cuadrados. Cubren la misma superficie."
+    },
+    "past": [
+      {
+        "page": "Cerámica en casa",
+        "title": "Prueba con los posavasos",
+        "text": "Los cuadrados que sobraron del curso me sirvieron para dos posavasos. Los triángulos pequeños siguen en una bolsa.",
+        "days": 169
+      },
+      {
+        "page": "Patio del centro",
+        "title": "Turnos de limpieza",
+        "text": "En enero me toca barrer la zona de la fuente. El equipo de la tarde se encargará de los bancos y de la entrada.",
+        "days": 67
+      },
+      {
+        "page": "Bocetos aprobados",
+        "title": "Formas del mural del patio",
+        "text": "En el diseño definitivo del mural, la franja inferior se hace solo con cuadrados y la superior solo con triángulos.",
+        "days": 139
+      },
+      {
+        "page": "Taller de mosaico",
+        "title": "Herramientas comunes",
+        "text": "Las pinzas del taller sirven para las dos formas de pieza que vamos a usar. Quedaron guardadas en el cajón azul.",
+        "days": 51
+      },
+      {
+        "page": "Jornada de puertas abiertas",
+        "title": "Muestras para la mesa",
+        "text": "Voy a llevar un tablero con triángulos y otro con cuadrados a la mesa de demostraciones. El público podrá probar las dos formas.",
+        "days": 32
+      },
+      {
+        "page": "Reunión de artistas",
+        "title": "Reparto final del trabajo",
+        "text": "Me he quedado con la tarea de traer los bocetos del mural del patio. Las demás personas se repartirán el transporte de las herramientas.",
+        "days": 85
+      }
+    ],
+    "need": [],
+    "answer": "¿Te corresponde la franja inferior o la superior del mural?",
+    "reason": "El diseño fija una forma para cada franja, pero llevar los bocetos no indica en cuál vas a trabajar."
+  },
+  {
+    "id": "cross-32-0",
+    "language": "fr",
+    "ask": "Quel fil je choisis pour le bonnet ?",
+    "current": {
+      "page": "Tricot en famille",
+      "title": "Dernières pelotes de la saison",
+      "text": "Il faut choisir aujourd’hui le fil du bonnet de mon neveu. Brume est en pure laine et Écume en pur coton. La grosseur et le prix sont identiques."
+    },
+    "past": [
+      {
+        "page": "Tiroir des chaussettes",
+        "title": "Reprise au talon",
+        "text": "J’ai repris mes chaussettes de marche avec un reste de laine. Le fil était un peu trop épais pour finir la pointe.",
+        "days": 173
+      },
+      {
+        "page": "Cadeaux faits main",
+        "title": "Les envies de mon neveu",
+        "text": "Pour la housse de son coussin, mon neveu m’a demandé du coton uniquement. Il aimerait aussi une fermeture sur le côté.",
+        "days": 38
+      },
+      {
+        "page": "Cercle de tricot",
+        "title": "Échantillons du bonnet",
+        "text": "Le modèle de bonnet donne la bonne taille avec les deux fils. J’ai gardé les échantillons dans le sac à ouvrage.",
+        "days": 102
+      },
+      {
+        "page": "Armoire du couloir",
+        "title": "Tri avant le déménagement",
+        "text": "Mon neveu a retrouvé son bonnet à pompon sous la pile de foulards. On a rempli deux cartons avec les affaires d’hiver.",
+        "days": 260
+      },
+      {
+        "page": "Marché solidaire",
+        "title": "Étiquettes des dons",
+        "text": "Les bonnets en laine du stand ont tous une étiquette cousue à la main. Les pochettes en coton ont une petite carte.",
+        "days": 149
+      },
+      {
+        "page": "Cours de couture",
+        "title": "Les doublures du groupe",
+        "text": "Pour les sacs du cours, on nous demande une doublure en coton. J’ai mis de côté un drap assez grand pour tout le groupe.",
+        "days": 63
+      }
+    ],
+    "need": [],
+    "answer": "Ton neveu a-t-il demandé une matière pour son bonnet, du coton ou de la laine ?",
+    "reason": "La demande de coton concerne la housse du coussin. Les deux fils conviennent au modèle et rien ne précise la matière du bonnet."
+  },
+  {
+    "id": "cross-35-0",
+    "language": "it",
+    "ask": "Quale tovaglia prendo per la cena?",
+    "current": {
+      "page": "Cena dei vicini",
+      "title": "Scelta della biancheria",
+      "text": "Oggi devo prenotare la tovaglia per la cena dei vicini. Ginestra è su misura per un tavolo rotondo e Malva per uno quadrato. Costano uguale."
+    },
+    "past": [
+      {
+        "page": "Sala comune",
+        "title": "Arredi dopo la consegna",
+        "text": "Nella sala comune ci sono due tavoli della stessa capienza, uno rotondo e uno quadrato. Li teniamo in due angoli diversi.",
+        "days": 188
+      },
+      {
+        "page": "Compleanno in famiglia",
+        "title": "Posti a tavola",
+        "text": "Per il compleanno abbiamo usato il tavolo rotondo della sala comune. Le sedie pieghevoli sono tornate nello sgabuzzino.",
+        "days": 53
+      },
+      {
+        "page": "Cucito",
+        "title": "Bordi a mano",
+        "text": "Ho finito il bordo della tovaglia quadrata per la cucina di casa. Il filo avanzato basta per un paio di tovaglioli.",
+        "days": 236
+      },
+      {
+        "page": "Cene del cortile",
+        "title": "Piatti e bicchieri",
+        "text": "Per le prossime cene dei vicini useremo i piatti bianchi e i bicchieri bassi. Si trovano nello scaffale vicino al lavello.",
+        "days": 79
+      },
+      {
+        "page": "Prenotazioni della sala",
+        "title": "Accordo con il custode",
+        "text": "Il custode ci ha riservato il tavolo quadrato per la prossima riunione di condominio. Troveremo la chiave nella bacheca.",
+        "days": 41
+      },
+      {
+        "page": "Gruppo di lettura",
+        "title": "Cambio di disposizione",
+        "text": "Il gruppo di lettura ora usa sempre il tavolo rotondo. Terminato l’incontro, lo rimettiamo al suo posto vicino alla porta.",
+        "days": 128
+      }
+    ],
+    "need": [],
+    "answer": "Quale tavolo avete prenotato per la cena dei vicini, quello rotondo o quello quadrato?",
+    "reason": "La prenotazione del tavolo quadrato riguarda la riunione di condominio. Per la cena manca la scelta del tavolo."
+  },
+  {
+    "id": "cross-5-1",
+    "language": "fr",
+    "ask": "À quel atelier de reliure je m’inscris ?",
+    "current": {
+      "page": "Cours du soir",
+      "title": "Inscriptions pour 2027",
+      "text": "Je dois choisir aujourd’hui mon atelier de reliure pour 2027. Brume a lieu chaque mardi de 18 h à 20 h et Jaspe chaque jeudi aux mêmes heures."
+    },
+    "past": [
+      {
+        "page": "Ciné-club",
+        "title": "Accueil pour la nouvelle saison",
+        "text": "Je rempile à l’accueil du ciné-club en 2027. On me confiera un soir fixe par semaine de 17 h à 21 h, mais le jour reste à choisir.",
+        "days": 36
+      },
+      {
+        "page": "Papiers marbrés",
+        "title": "Une belle chute de papier",
+        "text": "Il me reste assez de papier marbré pour les deux plats du petit carnet. Je vais garder la bande rouge pour le dos.",
+        "days": 67
+      },
+      {
+        "page": "Salle des fêtes",
+        "title": "Permanence de décembre",
+        "text": "J’ai remplacé la personne de l’accueil un mardi soir pour la bourse aux jouets. C’était ma seule permanence à la salle cette année.",
+        "days": 111
+      },
+      {
+        "page": "Ciné-club",
+        "title": "Affiche de la rétrospective",
+        "text": "L’affiche du jeudi de clôture est prête. On projettera les courts métrages avant de servir la soupe dans le hall.",
+        "days": 154
+      },
+      {
+        "page": "Atelier de quartier",
+        "title": "Prêt du matériel",
+        "text": "La presse de l’association est revenue de réparation. Je peux l’emprunter pour deux jours à la fois en laissant mon nom sur le cahier.",
+        "days": 196
+      },
+      {
+        "page": "Cour intérieure",
+        "title": "Des bancs à l’ombre",
+        "text": "On a poussé les bancs sous les arbres en fin de journée. La cour est bien plus agréable pour lire quand le soleil descend.",
+        "days": 261
+      }
+    ],
+    "need": [],
+    "answer": "Quel soir seras-tu de permanence au ciné-club en 2027 ?",
+    "reason": "Les deux ateliers ont les mêmes horaires et le soir de permanence reste à fixer. Je ne peux pas encore les départager."
+  },
+  {
+    "id": "cross-21-1",
+    "language": "en",
+    "ask": "Which loom should I book for my hall runner?",
+    "current": {
+      "page": "Weaving room",
+      "title": "Reservation closes today",
+      "text": "I have to book a loom today for my hall runner. Meadow Beam is already set for a fixed width of 60 cm and Dune Beam for 80 cm."
+    },
+    "past": [
+      {
+        "page": "Yarn cupboard",
+        "title": "Finally untangled",
+        "text": "The two bundles of grey yarn are on separate spools again. I labelled the thinner one so I can find it by touch.",
+        "days": 44
+      },
+      {
+        "page": "Front hall",
+        "title": "Boot rack repair",
+        "text": "The wobble is gone since I replaced the short foot on the boot rack. I put a piece of felt under each corner too.",
+        "days": 82
+      },
+      {
+        "page": "Guest towels",
+        "title": "Practice piece off the loom",
+        "text": "The blue guest towel ended up 54 cm wide. I like the narrow stripe near each end enough to do it again for the matching towel.",
+        "days": 143
+      },
+      {
+        "page": "Library evenings",
+        "title": "Room for another table",
+        "text": "The library is taking the folding table for its craft evenings. It fits in the lift if we take the rubber feet off.",
+        "days": 179
+      },
+      {
+        "page": "Stair landing",
+        "title": "Cutting the mat",
+        "text": "I trimmed the mat for the upstairs landing to 78 cm across. That's the last bit of the old carpet used up.",
+        "days": 226
+      },
+      {
+        "page": "Runner project",
+        "title": "First sketch for the hall",
+        "text": "I'm set on weaving my hall runner in one piece exactly 80 cm wide, borders included. I've drawn the dark stripe down each side.",
+        "days": 293
+      }
+    ],
+    "need": [5],
+    "answer": "Dune Beam.",
+    "reason": "Dune Beam is set for the full 80 cm I want in one piece. Meadow Beam is set for just 60 cm."
+  },
+  {
+    "id": "cross-7-0",
+    "language": "es",
+    "ask": "¿Qué ruta reservo para la salida del taller de fotografía?",
+    "current": {
+      "page": "Taller de fotografía",
+      "title": "Último día para reservar",
+      "text": "Hoy tenemos que elegir la ruta para la salida del taller de fotografía. Madreselva termina en el muelle y Enebro acaba en el mirador."
+    },
+    "past": [
+      {
+        "page": "Álbum del barrio",
+        "title": "La foto de la barandilla",
+        "text": "Al final guardé la toma de la barandilla del mirador con la sombra larga. Se distingue cada remache incluso en la copia pequeña.",
+        "days": 37
+      },
+      {
+        "page": "Préstamo de material",
+        "title": "Fundas para los trípodes",
+        "text": "La biblioteca nos ha cosido asas nuevas en las fundas de los trípodes. Las viejas se habían deshilachado por las costuras.",
+        "days": 62
+      },
+      {
+        "page": "Transporte del taller",
+        "title": "Vuelta de las salidas",
+        "text": "En todas las salidas de fotografía nos recoge la furgoneta de la biblioteca. La ruta tiene que acabar justo donde nos espera la furgoneta.",
+        "days": 118
+      },
+      {
+        "page": "Paseo de dibujo",
+        "title": "La vuelta del domingo",
+        "text": "El domingo pasado los del grupo de dibujo volvieron con la furgoneta del museo. Les dio tiempo a ver la puesta de sol desde allí.",
+        "days": 159
+      },
+      {
+        "page": "Montaje de la muestra",
+        "title": "Copias para el pasillo",
+        "text": "Pusimos las fotos del muelle junto a la puerta de la sala. En la pared de enfrente las luces se reflejaban en los cristales.",
+        "days": 208
+      },
+      {
+        "page": "Acuerdo de transporte",
+        "title": "Paradas fijas de las furgonetas",
+        "text": "Para recoger a los talleres, la furgoneta de la biblioteca solo para en el muelle y la del museo solo en el mirador. Son paradas fijas.",
+        "days": 268
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Madreselva.",
+    "reason": "Nos recoge la furgoneta de la biblioteca y solo para en el muelle. Allí acaba Madreselva."
+  },
+  {
+    "id": "cross-22-1",
+    "language": "en",
+    "ask": "What should I pick for the school loan?",
+    "current": {
+      "page": "School music loans",
+      "title": "One instrument for the term",
+      "text": "My school loan form is due today. Ember is a small drum and Brook is a flute. Both are available for the whole of the new term."
+    },
+    "past": [
+      {
+        "page": "School music handbook",
+        "title": "Instrument loans by ensemble",
+        "text": "For the January 2027 term, members of the dawn ensemble must return cases to the office. Members of the dusk ensemble use the hall cupboard.",
+        "days": 226
+      },
+      {
+        "page": "Community concert",
+        "title": "Seats in the hall",
+        "text": "For the concert I sat just behind the flute players. The drums were on the raised platform near the far wall.",
+        "days": 50
+      },
+      {
+        "page": "Music cupboard",
+        "title": "Returning the old case",
+        "text": "I returned last term’s drum in its padded case. The school checked the straps before putting it back on the shelf.",
+        "days": 157
+      },
+      {
+        "page": "Practice space",
+        "title": "Room for the new term",
+        "text": "I can practise either flute or drum in the small room on the ground floor. The caretaker gave me a key for the whole term.",
+        "days": 76
+      },
+      {
+        "page": "End of term play",
+        "title": "Sound effects",
+        "text": "The director wants a flute for the birds and a drum for the footsteps. All the sound effects will come from the stage crew.",
+        "days": 111
+      },
+      {
+        "page": "Ensemble placements",
+        "title": "Final list for the new term",
+        "text": "I landed a place in the school’s dawn ensemble for the coming term. Rehearsals start the first week back.",
+        "days": 37
+      }
+    ],
+    "need": [],
+    "answer": "Does the dawn ensemble require a particular instrument, or do you get to choose?",
+    "reason": "The placement is known, but the ensemble instructions only cover returning cases. Last term’s instrument sets no requirement for this term."
+  },
+  {
+    "id": "cross-1-1",
+    "language": "en",
+    "ask": "Which one should I choose for our gate?",
+    "current": {
+      "page": "Number plates",
+      "title": "Samples back from the engraver",
+      "text": "Today’s the deadline to pick our front gate plate. Cinder has a matt finish and Flare is glossy. Both show our number in black on white."
+    },
+    "past": [
+      {
+        "page": "Potting shed",
+        "title": "Labels on the drawers",
+        "text": "The glossy labels on the seed drawers wipe clean easily. I found three more sheets tucked behind the pots.",
+        "days": 279
+      },
+      {
+        "page": "Gate repairs",
+        "title": "Old screws",
+        "text": "The screws from the old number plate are still in the kitchen drawer. Either new plate will cover the old marks.",
+        "days": 113
+      },
+      {
+        "page": "Courtyard agreement",
+        "title": "What has to match",
+        "text": "The courtyard agreement requires a matt finish on every communal bin label. Owners can put their own numbers on the lids.",
+        "days": 157
+      },
+      {
+        "page": "Lettering project",
+        "title": "Choosing the paint",
+        "text": "I gave the little wooden letters on the indoor noticeboard a matt coat so they look like the rest of the board.",
+        "days": 70
+      },
+      {
+        "page": "Household errands",
+        "title": "Names for the parcel shelf",
+        "text": "I copied the house numbers onto paper slips for the shared parcel shelf. There’s a spare stack by the window.",
+        "days": 31
+      },
+      {
+        "page": "Community workshop",
+        "title": "Engraving demonstration",
+        "text": "Both sample finishes held up to the cleaning cloth. The engraver said the price depends on size alone.",
+        "days": 203
+      }
+    ],
+    "need": [],
+    "answer": "Either could work. Is there a required finish for the gate numbers, or do you prefer matt or gloss?",
+    "reason": "The agreement covers bin labels. Nothing establishes a finish for the front gate number."
+  },
+  {
+    "id": "cross-12-1",
+    "language": "fr",
+    "ask": "Lequel je commande pour nos retrouvailles ?",
+    "current": {
+      "page": "Retrouvailles des cousins",
+      "title": "Le dessert à réserver",
+      "text": "Il faut commander le gâteau aujourd’hui. Le Verger a un cœur de marmelade d’orange et la Clairière un cœur de praliné. Même biscuit aux amandes."
+    },
+    "past": [
+      {
+        "page": "Goûter du dimanche",
+        "title": "Fond de pot",
+        "text": "J’ai fini la marmelade d’orange dans les petits chaussons du goûter. La pâte a bien tenu à la cuisson.",
+        "days": 42
+      },
+      {
+        "page": "Repas de quartier",
+        "title": "Essai pour le buffet",
+        "text": "Le gâteau au praliné se coupe bien en petites parts. Pour le buffet de la rue, on garde cette recette.",
+        "days": 169
+      },
+      {
+        "page": "Album de famille",
+        "title": "Photos du pique-nique",
+        "text": "La photo de tous les cousins sous les amandiers ira en couverture. Je garde celle de la tablée pour la dernière page.",
+        "days": 88
+      },
+      {
+        "page": "Vaisselle en prêt",
+        "title": "Le grand plat rond",
+        "text": "Le grand plat à gâteau est de retour dans le buffet. Le couvercle est emballé à part dans un torchon.",
+        "days": 238
+      },
+      {
+        "page": "Atelier de pâtisserie",
+        "title": "Un biscuit plus léger",
+        "text": "En séparant les blancs des jaunes, j’ai enfin obtenu un biscuit aux amandes assez souple pour le rouler.",
+        "days": 120
+      },
+      {
+        "page": "Pacte entre cousins",
+        "title": "La tradition qui reste",
+        "text": "Pour toutes nos retrouvailles, les cousins m’ont fait promettre de choisir un gâteau fourré au praliné, quelle que soit sa forme.",
+        "days": 276
+      }
+    ],
+    "need": [5],
+    "answer": "Commande la Clairière.",
+    "reason": "Le cœur de praliné de la Clairière respecte la promesse faite aux cousins pour chaque réunion."
+  },
+  {
+    "id": "cross-26-0",
+    "language": "fr",
+    "ask": "Quel panier je prends pour ma tournée ?",
+    "current": {
+      "page": "Livraison des livres",
+      "title": "Deux paniers disponibles",
+      "text": "Je réserve aujourd’hui un panier pour ma tournée des livres de janvier à vélo. Le Jonc se fixe uniquement au guidon et le Saule uniquement à l’arrière."
+    },
+    "past": [
+      {
+        "page": "Bibliothèque de rue",
+        "title": "Lots pour janvier",
+        "text": "J’ai réparti les livres de janvier en petits lots de même poids. Chaque lot tient dans un seul panier, même avec la housse.",
+        "days": 102
+      },
+      {
+        "page": "Roulement des bénévoles",
+        "title": "Attribution des vélos",
+        "text": "Pour toutes mes livraisons de livres de janvier, on m’a attribué le vélo crème. Le vélo gris reste à la disposition du remplaçant.",
+        "days": 65
+      },
+      {
+        "page": "Courses du samedi",
+        "title": "Panier à recoudre",
+        "text": "La doublure du panier arrière de mon vélo personnel s’est déchirée près de la poignée. J’ai mis une pièce de toile côté droit.",
+        "days": 230
+      },
+      {
+        "page": "Entretien du local",
+        "title": "Crochets pour les casques",
+        "text": "On a gardé les crochets du fond pour les casques de prêt. Les paniers peuvent sécher sur la grille à côté de la porte.",
+        "days": 120
+      },
+      {
+        "page": "Tournée des repas",
+        "title": "Vélo du matin",
+        "text": "Pour les repas de janvier, je roule le matin sur le vélo gris. La caisse isotherme reste sur place après chaque service.",
+        "days": 49
+      },
+      {
+        "page": "Atelier des bénévoles",
+        "title": "Supports sur les deux vélos",
+        "text": "Sur le vélo crème, le seul support de panier est au guidon. Sur le gris, il est à l’arrière. Les cadres ne permettent aucun autre montage.",
+        "days": 177
+      }
+    ],
+    "need": [1, 5],
+    "answer": "Prends le Jonc.",
+    "reason": "Pour les livres, j’ai le vélo crème. Son seul support se trouve au guidon, ce qui convient au Jonc."
+  },
+  {
+    "id": "cross-11-1",
+    "language": "en",
+    "ask": "Which return shuttle should I book?",
+    "current": {
+      "page": "Lantern parade",
+      "title": "Seat reservations closing",
+      "text": "I need to book my ride home from the lantern parade today. Heron picks up only at the mill, Otter only at the boathouse. Both leave at nine."
+    },
+    "past": [
+      {
+        "page": "Parade stewards",
+        "title": "End of the two shifts",
+        "text": "After the winter lantern parade the banner team signs out at the mill and the lantern team at the boathouse. We all have to board where we sign out.",
+        "days": 90
+      },
+      {
+        "page": "River walk",
+        "title": "Evening buses",
+        "text": "We caught the bus by the mill after the summer walk. On clear nights the last stretch along the river is lovely.",
+        "days": 240
+      },
+      {
+        "page": "Woodwork group",
+        "title": "Frames for the parade",
+        "text": "Our group made frames for the banners and the lanterns in equal numbers. We stacked everything in the hall for collection.",
+        "days": 61
+      },
+      {
+        "page": "Winter festival",
+        "title": "Final list of volunteers",
+        "text": "My place on the lantern team is confirmed for the winter lantern parade. I’ll collect the poles before the first float sets off.",
+        "days": 104
+      },
+      {
+        "page": "Parade stewards",
+        "title": "Travel vouchers",
+        "text": "Our travel vouchers cover either shuttle home from the lantern parade. I put mine in the clear pocket of my bag.",
+        "days": 45
+      },
+      {
+        "page": "Boathouse keys",
+        "title": "Loan for the open day",
+        "text": "I handed the spare keys back after the boathouse open day. The keeper checked the tag and locked them away.",
+        "days": 146
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Book Otter.",
+    "reason": "I’m on the parade’s lantern team, which has to board at the boathouse. Only Otter picks up there."
+  },
+  {
+    "id": "cross-29-1",
+    "language": "en",
+    "ask": "Which buns should we get for the Sunday cart?",
+    "current": {
+      "page": "Sunday bun cart",
+      "title": "Winter fair order",
+      "text": "Today we have to pick one batch for our Sunday cart at the winter fair. Elm Moons come in twelves and Bittern Stars in eights."
+    },
+    "past": [
+      {
+        "page": "Music room",
+        "title": "New stand for the bell",
+        "text": "The old music stand doubles as a shelf for the little bell. The conductor tried it on Sunday and it didn't rattle.",
+        "days": 32
+      },
+      {
+        "page": "Choir lists",
+        "title": "Numbers set for the concert season",
+        "text": "Through March 2027 the junior choir has eight singers and the adult choir has twelve. Both choirs will turn out in full for every event.",
+        "days": 68
+      },
+      {
+        "page": "Friday refreshments",
+        "title": "Just the helpers",
+        "text": "We split a tray of eight rolls among the helpers at Friday's fair rehearsal. The singers had already gone home.",
+        "days": 102
+      },
+      {
+        "page": "Community hall",
+        "title": "Clearing the stage",
+        "text": "Pushed the painted flats behind the curtain and put the spare steps back in the cupboard. The dance group can use the whole stage again.",
+        "days": 153
+      },
+      {
+        "page": "Fair volunteers",
+        "title": "Our regular Sunday round",
+        "text": "At every fair the Sunday cart serves just the junior choir. We have to supply exactly one bun per singer with no extras.",
+        "days": 197
+      },
+      {
+        "page": "Garden stall",
+        "title": "A use for the shallow trays",
+        "text": "The spare baking trays are just the right depth for the pots of tiny herbs. I lined each one with newspaper to catch the drips.",
+        "days": 262
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Bittern Stars.",
+    "reason": "The Sunday round covers the junior choir alone. Eight singers need eight buns, exactly one batch of Bittern Stars."
+  },
+  {
+    "id": "cross-24-1",
+    "language": "fr",
+    "ask": "Quelle formule retenir pour mon prochain article ?",
+    "current": {
+      "page": "Gazette du quartier",
+      "title": "Bouclage du numéro de janvier",
+      "text": "Je dois rendre mon article de janvier aujourd’hui. La formule Portrait comporte un entretien et la formule Balade un itinéraire commenté."
+    },
+    "past": [
+      {
+        "page": "Comité de rédaction",
+        "title": "Répartition définitive de janvier",
+        "text": "Pour la gazette de janvier, je signe la double page centrale. Les deux nouvelles recrues se partagent la dernière page.",
+        "days": 56
+      },
+      {
+        "page": "Archives du quartier",
+        "title": "Plans à consulter",
+        "text": "J’ai repéré deux itinéraires dans les archives et obtenu l’accord pour reproduire les plans dans la gazette.",
+        "days": 133
+      },
+      {
+        "page": "Radio associative",
+        "title": "Émission de janvier",
+        "text": "Le premier sujet de janvier sera un entretien avec une relieuse. Il faut garder cinq minutes à la fin pour les questions.",
+        "days": 72
+      },
+      {
+        "page": "Anciennes éditions",
+        "title": "Le hors-série de juin",
+        "text": "Dans le hors-série, on avait mis un itinéraire en dernière page. Le comité s’était donné carte blanche pour cette édition unique.",
+        "days": 249
+      },
+      {
+        "page": "Charte de la gazette",
+        "title": "Rubriques fixes pour toute l’année",
+        "text": "Pour chaque numéro de 2027, la double page centrale doit proposer un itinéraire commenté et la dernière page un entretien.",
+        "days": 101
+      },
+      {
+        "page": "Carnet de reportage",
+        "title": "Accords des artisans",
+        "text": "Les deux artisans que j’ai rencontrés sont d’accord pour un entretien écrit. Je peux aussi utiliser leurs photos dans un parcours du quartier.",
+        "days": 34
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Retiens la formule Balade.",
+    "reason": "J’ai la double page centrale. La charte y prévoit un itinéraire commenté, ce qui correspond à la formule Balade."
+  },
+  {
+    "id": "cross-33-0",
+    "language": "es",
+    "ask": "¿Qué caja me llevo para el mural?",
+    "current": {
+      "page": "Mural colectivo",
+      "title": "Recogida del material",
+      "text": "Hoy tengo que elegir una caja de piezas para mi parte del mural. Arena lleva solo triángulos y Marea solo cuadrados. Cubren la misma superficie."
+    },
+    "past": [
+      {
+        "page": "Cerámica en casa",
+        "title": "Prueba con los posavasos",
+        "text": "Los cuadrados que sobraron del curso me sirvieron para dos posavasos. Los triángulos pequeños siguen en una bolsa.",
+        "days": 169
+      },
+      {
+        "page": "Patio del centro",
+        "title": "Turnos de limpieza",
+        "text": "En enero me toca barrer la zona de la fuente. El equipo de la tarde se encargará de los bancos y de la entrada.",
+        "days": 67
+      },
+      {
+        "page": "Bocetos aprobados",
+        "title": "Formas del mural del patio",
+        "text": "En el diseño definitivo del mural, la franja inferior se hace solo con cuadrados y la superior solo con triángulos.",
+        "days": 139
+      },
+      {
+        "page": "Taller de mosaico",
+        "title": "Herramientas comunes",
+        "text": "Las pinzas del taller sirven para las dos formas de pieza que vamos a usar. Quedaron guardadas en el cajón azul.",
+        "days": 51
+      },
+      {
+        "page": "Jornada de puertas abiertas",
+        "title": "Muestras para la mesa",
+        "text": "Voy a llevar un tablero con triángulos y otro con cuadrados a la mesa de demostraciones. El público podrá probar las dos formas.",
+        "days": 32
+      },
+      {
+        "page": "Reunión de artistas",
+        "title": "Reparto final del trabajo",
+        "text": "Me he quedado con la franja inferior del mural del patio. Las demás personas se repartirán la franja superior.",
+        "days": 85
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Llévate Marea.",
+    "reason": "Te corresponde la franja inferior, que lleva únicamente cuadrados según el diseño aprobado. Marea trae cuadrados."
+  },
+  {
+    "id": "cross-25-1",
+    "language": "it",
+    "ask": "Quale cornice prendo per l’incisione?",
+    "current": {
+      "page": "Ordine dal corniciaio",
+      "title": "Due modelli con gancio fisso",
+      "text": "Devo scegliere oggi per l’incisione del faro. Vela si appende solo in verticale e Riva solo in orizzontale. La misura interna è la stessa."
+    },
+    "past": [
+      {
+        "page": "Stampe in soffitta",
+        "title": "La vecchia veduta del porto",
+        "text": "La veduta del porto è orizzontale. Il vetro è ancora buono, ma sul retro della cornice manca un gancio.",
+        "days": 283
+      },
+      {
+        "page": "Parete dello studio",
+        "title": "Spazio libero",
+        "text": "Ho spostato la mensola sopra la scrivania. Ora accanto alla finestra c’è posto per una cornice in entrambi i versi.",
+        "days": 94
+      },
+      {
+        "page": "Mostra del circolo",
+        "title": "Cartellini delle opere",
+        "text": "Per i cartellini abbiamo scelto un formato verticale, anche per le opere più larghe che alte.",
+        "days": 146
+      },
+      {
+        "page": "Cartella delle incisioni",
+        "title": "Controllo prima di incorniciare",
+        "text": "Ho steso l’incisione del faro sul tavolo. È un rettangolo più largo che alto, con la firma lungo il bordo inferiore.",
+        "days": 67
+      },
+      {
+        "page": "Regali di famiglia",
+        "title": "Pacchetto per la cena",
+        "text": "Ho incartato la piccola fotografia verticale del faro per la cena di famiglia. L’incisione resta a casa mia.",
+        "days": 32
+      },
+      {
+        "page": "Laboratorio di disegno",
+        "title": "Una prova a matita",
+        "text": "Lo schizzo della scogliera funziona meglio in orizzontale. Rifaccio la linea del mare prima di passare al colore.",
+        "days": 208
+      }
+    ],
+    "need": [3],
+    "answer": "Prendi Riva.",
+    "reason": "L’incisione è più larga che alta e Riva si appende in orizzontale."
+  },
+  {
+    "id": "cross-32-1",
+    "language": "fr",
+    "ask": "Quel fil je choisis pour le bonnet ?",
+    "current": {
+      "page": "Tricot en famille",
+      "title": "Dernières pelotes de la saison",
+      "text": "Il faut choisir aujourd’hui le fil du bonnet de mon neveu. Brume est en pure laine et Écume en pur coton. La grosseur et le prix sont identiques."
+    },
+    "past": [
+      {
+        "page": "Tiroir des chaussettes",
+        "title": "Reprise au talon",
+        "text": "J’ai repris mes chaussettes de marche avec un reste de laine. Le fil était un peu trop épais pour finir la pointe.",
+        "days": 173
+      },
+      {
+        "page": "Cadeaux faits main",
+        "title": "Les envies de mon neveu",
+        "text": "Pour le bonnet que je lui tricote, mon neveu m’a demandé de la laine uniquement. Il aimerait aussi un revers assez large.",
+        "days": 38
+      },
+      {
+        "page": "Cercle de tricot",
+        "title": "Échantillons du bonnet",
+        "text": "Le modèle de bonnet donne la bonne taille avec les deux fils. J’ai gardé les échantillons dans le sac à ouvrage.",
+        "days": 102
+      },
+      {
+        "page": "Armoire du couloir",
+        "title": "Tri avant le déménagement",
+        "text": "Mon neveu a retrouvé son bonnet à pompon sous la pile de foulards. On a rempli deux cartons avec les affaires d’hiver.",
+        "days": 260
+      },
+      {
+        "page": "Marché solidaire",
+        "title": "Étiquettes des dons",
+        "text": "Les bonnets en laine du stand ont tous une étiquette cousue à la main. Les pochettes en coton ont une petite carte.",
+        "days": 149
+      },
+      {
+        "page": "Cours de couture",
+        "title": "Les doublures du groupe",
+        "text": "Pour les sacs du cours, on nous demande une doublure en coton. J’ai mis de côté un drap assez grand pour tout le groupe.",
+        "days": 63
+      }
+    ],
+    "need": [1],
+    "answer": "Choisis Brume.",
+    "reason": "Ton neveu veut un bonnet tout en laine. Seul le fil Brume répond à sa demande."
+  },
+  {
+    "id": "cross-18-1",
+    "language": "es",
+    "ask": "¿En qué grupo me apunto?",
+    "current": {
+      "page": "Taller de torno",
+      "title": "Cierre de la matrícula",
+      "text": "Hoy tengo que elegir grupo para el taller semanal de torno. Barro se reúne los martes y Arcilla los jueves, siempre de seis a ocho de la tarde."
+    },
+    "past": [
+      {
+        "page": "Huerto vecinal",
+        "title": "Una tarde de riego",
+        "text": "El jueves pasado cubrí el riego de seis a siete. Era un favor puntual porque se había averiado el sistema automático.",
+        "days": 109
+      },
+      {
+        "page": "Gimnasio del barrio",
+        "title": "Cambio de hora",
+        "text": "Dejé el grupo de los martes por la tarde. Ahora voy temprano los sábados y luego hago la compra de la semana.",
+        "days": 251
+      },
+      {
+        "page": "Sala de lectura",
+        "title": "Turno fijo de cierre",
+        "text": "Durante todo 2027 me toca cerrar la sala cada jueves. Tengo que estar allí de cinco a ocho de la tarde y no admiten cambios.",
+        "days": 52
+      },
+      {
+        "page": "Estantería del salón",
+        "title": "Hueco para las piezas",
+        "text": "Bajé los libros grandes a la balda inferior. Arriba queda espacio para las piezas que haga en el taller de torno.",
+        "days": 135
+      },
+      {
+        "page": "Centro cultural",
+        "title": "Préstamo de delantales",
+        "text": "Los delantales del aula de cerámica se pueden usar en cualquier grupo. Al acabar la clase hay que colgarlos fuera.",
+        "days": 201
+      },
+      {
+        "page": "Grupo de paseo",
+        "title": "Salida de prueba",
+        "text": "La ruta de prueba del martes acabó a las siete de la tarde. El resto de las salidas serán los domingos por la mañana.",
+        "days": 79
+      }
+    ],
+    "need": [2],
+    "answer": "Apúntate a Barro.",
+    "reason": "El cierre obligatorio de los jueves coincide con Arcilla. Barro se reúne los martes."
+  },
+  {
+    "id": "cross-29-0",
+    "language": "en",
+    "ask": "Which buns should we get for the Sunday cart?",
+    "current": {
+      "page": "Sunday bun cart",
+      "title": "Winter fair order",
+      "text": "Today we have to pick one batch for our Sunday cart at the winter fair. Elm Moons come in twelves and Bittern Stars in eights."
+    },
+    "past": [
+      {
+        "page": "Music room",
+        "title": "New stand for the bell",
+        "text": "The old music stand doubles as a shelf for the little bell. The conductor tried it on Sunday and it didn't rattle.",
+        "days": 32
+      },
+      {
+        "page": "Choir lists",
+        "title": "Numbers set for the concert season",
+        "text": "Through March 2027 the junior choir has eight singers and the adult choir has twelve. Both choirs will turn out in full for every event.",
+        "days": 68
+      },
+      {
+        "page": "Friday refreshments",
+        "title": "Just the helpers",
+        "text": "We split a tray of eight rolls among the helpers at Friday's fair rehearsal. The singers had already gone home.",
+        "days": 102
+      },
+      {
+        "page": "Community hall",
+        "title": "Clearing the stage",
+        "text": "Pushed the painted flats behind the curtain and put the spare steps back in the cupboard. The dance group can use the whole stage again.",
+        "days": 153
+      },
+      {
+        "page": "Fair volunteers",
+        "title": "Our regular Sunday round",
+        "text": "At every fair the Sunday cart serves just the adult choir. We have to supply exactly one bun per singer with no extras.",
+        "days": 197
+      },
+      {
+        "page": "Garden stall",
+        "title": "A use for the shallow trays",
+        "text": "The spare baking trays are just the right depth for the pots of tiny herbs. I lined each one with newspaper to catch the drips.",
+        "days": 262
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Elm Moons.",
+    "reason": "The cart owes one bun to each of twelve adult singers, so the batch of twelve fits exactly."
+  },
+  {
+    "id": "cross-11-0",
+    "language": "en",
+    "ask": "Which return shuttle should I book?",
+    "current": {
+      "page": "Lantern parade",
+      "title": "Seat reservations closing",
+      "text": "I need to book my ride home from the lantern parade today. Heron picks up only at the mill, Otter only at the boathouse. Both leave at nine."
+    },
+    "past": [
+      {
+        "page": "Parade stewards",
+        "title": "End of the two shifts",
+        "text": "After the winter lantern parade the banner team signs out at the mill and the lantern team at the boathouse. We all have to board where we sign out.",
+        "days": 90
+      },
+      {
+        "page": "River walk",
+        "title": "Evening buses",
+        "text": "We caught the bus by the mill after the summer walk. On clear nights the last stretch along the river is lovely.",
+        "days": 240
+      },
+      {
+        "page": "Woodwork group",
+        "title": "Frames for the parade",
+        "text": "Our group made frames for the banners and the lanterns in equal numbers. We stacked everything in the hall for collection.",
+        "days": 61
+      },
+      {
+        "page": "Winter festival",
+        "title": "Final list of volunteers",
+        "text": "My place on the banner team is confirmed for the winter market. I’ll collect the poles before the first stall opens.",
+        "days": 104
+      },
+      {
+        "page": "Parade stewards",
+        "title": "Travel vouchers",
+        "text": "Our travel vouchers cover either shuttle home from the lantern parade. I put mine in the clear pocket of my bag.",
+        "days": 45
+      },
+      {
+        "page": "Boathouse keys",
+        "title": "Loan for the open day",
+        "text": "I handed the spare keys back after the boathouse open day. The keeper checked the tag and locked them away.",
+        "days": 146
+      }
+    ],
+    "need": [],
+    "answer": "Are you on the banner team or the lantern team for the parade?",
+    "reason": "The market assignment leaves the parade team unknown. Each parade team has its own mandatory boarding point."
+  },
+  {
+    "id": "cross-22-0",
+    "language": "en",
+    "ask": "What should I pick for the school loan?",
+    "current": {
+      "page": "School music loans",
+      "title": "One instrument for the term",
+      "text": "My school loan form is due today. Ember is a small drum and Brook is a flute. Both are available for the whole of the new term."
+    },
+    "past": [
+      {
+        "page": "School music handbook",
+        "title": "Instrument loans by ensemble",
+        "text": "For the January 2027 term, members of the dawn ensemble must borrow a drum. Members of the dusk ensemble must borrow a flute.",
+        "days": 226
+      },
+      {
+        "page": "Community concert",
+        "title": "Seats in the hall",
+        "text": "For the concert I sat just behind the flute players. The drums were on the raised platform near the far wall.",
+        "days": 50
+      },
+      {
+        "page": "Music cupboard",
+        "title": "Returning the old case",
+        "text": "I returned last term’s drum in its padded case. The school checked the straps before putting it back on the shelf.",
+        "days": 157
+      },
+      {
+        "page": "Practice space",
+        "title": "Room for the new term",
+        "text": "I can practise either flute or drum in the small room on the ground floor. The caretaker gave me a key for the whole term.",
+        "days": 76
+      },
+      {
+        "page": "End of term play",
+        "title": "Sound effects",
+        "text": "The director wants a flute for the birds and a drum for the footsteps. All the sound effects will come from the stage crew.",
+        "days": 111
+      },
+      {
+        "page": "Ensemble placements",
+        "title": "Final list for the new term",
+        "text": "I landed a place in the school’s dawn ensemble for the coming term. Rehearsals start the first week back.",
+        "days": 37
+      }
+    ],
+    "need": [0, 5],
+    "answer": "Pick Ember.",
+    "reason": "My place is in the dawn ensemble. Its members have to borrow a drum, and Ember is the drum."
+  },
+  {
+    "id": "cross-13-0",
+    "language": "es",
+    "ask": "¿Qué cesta me conviene para repartir el pan?",
+    "current": {
+      "page": "Bici de reparto",
+      "title": "Dos cestas por encargo",
+      "text": "Hoy elijo la cesta para llevar el pan en la bici de reparto. El modelo Junco se fija al manillar y el modelo Espiga va sobre la rueda trasera."
+    },
+    "past": [
+      {
+        "page": "Taller de bicis",
+        "title": "El timbre viejo",
+        "text": "Probé a girar el timbre hacia dentro y por fin lo alcanzo con el pulgar. Guardé la arandela de repuesto en la bolsa de herramientas.",
+        "days": 46
+      },
+      {
+        "page": "Huerto de la escuela",
+        "title": "El paseo con los niños",
+        "text": "Para la excursión llevamos las plantas delante, en las cestas del manillar de las bicis prestadas. Así se veían las flores por el camino.",
+        "days": 95
+      },
+      {
+        "page": "Pedidos de pan",
+        "title": "Bolsas de tela",
+        "text": "Dejé secar las bolsas de tela en el tendedero del patio. Ya caben todas dobladas en el cajón de la mesa de reparto.",
+        "days": 123
+      },
+      {
+        "page": "Patio común",
+        "title": "Aparcabicis recién pintado",
+        "text": "Han pintado el soporte de las bicis y se distinguen mejor las ranuras para las ruedas. Las de los extremos son algo más anchas.",
+        "days": 178
+      },
+      {
+        "page": "Mis repartos",
+        "title": "Dónde llevar la carga",
+        "text": "En mis repartos de pan quiero llevar siempre la cesta detrás del sillín. Prefiero dejar el manillar libre en todas las rutas.",
+        "days": 219
+      },
+      {
+        "page": "Despensa",
+        "title": "Una cesta para las servilletas",
+        "text": "Lavé la cesta baja que usábamos para las servilletas y la dejé en la balda de arriba. Las asas aún aguantan bien.",
+        "days": 278
+      }
+    ],
+    "need": [4],
+    "answer": "Espiga.",
+    "reason": "Quiero llevar el pan detrás del sillín y dejar libre el manillar. Espiga se monta sobre la rueda trasera."
+  },
+  {
+    "id": "cross-25-0",
+    "language": "it",
+    "ask": "Quale cornice prendo per l’incisione?",
+    "current": {
+      "page": "Ordine dal corniciaio",
+      "title": "Due modelli con gancio fisso",
+      "text": "Devo scegliere oggi per l’incisione del faro. Vela si appende solo in verticale e Riva solo in orizzontale. La misura interna è la stessa."
+    },
+    "past": [
+      {
+        "page": "Stampe in soffitta",
+        "title": "La vecchia veduta del porto",
+        "text": "La veduta del porto è orizzontale. Il vetro è ancora buono, ma sul retro della cornice manca un gancio.",
+        "days": 283
+      },
+      {
+        "page": "Parete dello studio",
+        "title": "Spazio libero",
+        "text": "Ho spostato la mensola sopra la scrivania. Ora accanto alla finestra c’è posto per una cornice in entrambi i versi.",
+        "days": 94
+      },
+      {
+        "page": "Mostra del circolo",
+        "title": "Cartellini delle opere",
+        "text": "Per i cartellini abbiamo scelto un formato verticale, anche per le opere più larghe che alte.",
+        "days": 146
+      },
+      {
+        "page": "Cartella delle incisioni",
+        "title": "Controllo prima di incorniciare",
+        "text": "Ho steso l’incisione del faro sul tavolo. È un rettangolo più alto che largo, con la firma lungo il bordo inferiore.",
+        "days": 67
+      },
+      {
+        "page": "Regali di famiglia",
+        "title": "Pacchetto per la cena",
+        "text": "Ho incartato la piccola fotografia verticale del faro per la cena di famiglia. L’incisione resta a casa mia.",
+        "days": 32
+      },
+      {
+        "page": "Laboratorio di disegno",
+        "title": "Una prova a matita",
+        "text": "Lo schizzo della scogliera funziona meglio in orizzontale. Rifaccio la linea del mare prima di passare al colore.",
+        "days": 208
+      }
+    ],
+    "need": [3],
+    "answer": "Prendi Vela.",
+    "reason": "Il foglio del faro è più alto che largo. Solo Vela si appende in verticale."
+  },
+  {
+    "id": "cross-34-0",
+    "language": "pt",
+    "ask": "Qual placa eu mando fazer para a oficina de bicicletas?",
+    "current": {
+      "page": "Oficina de bicicletas",
+      "title": "Encomenda da placa",
+      "text": "Preciso escolher hoje a placa de entrada da oficina de bicicletas. No modelo Jatobá a seta aponta para a esquerda e no Pitanga, para a direita."
+    },
+    "past": [
+      {
+        "page": "Associação do bairro",
+        "title": "Portão no dia da festa",
+        "text": "No dia da festa, as barracas de comida entraram pelo portão da praça. A equipe da oficina veio a pé bem cedo para ajudar.",
+        "days": 41
+      },
+      {
+        "page": "Mapa do pátio",
+        "title": "Caminho até a oficina",
+        "text": "Para chegar à oficina de bicicletas, quem entra pelo portão da rua vira à esquerda. Pelo portão da praça, a oficina fica à direita de quem entra.",
+        "days": 93
+      },
+      {
+        "page": "Oficina de bicicletas",
+        "title": "Ferramentas na parede",
+        "text": "Agora as chaves menores ficam no painel da esquerda. Pendurei as bombas do outro lado para as mangueiras não cobrirem os ganchos.",
+        "days": 134
+      },
+      {
+        "page": "Horta coletiva",
+        "title": "Placas para as ervas",
+        "text": "Os nomes das ervas foram pintados à mão em ripas de madeira. A chuva apagou um pouco as letras perto da torneira.",
+        "days": 183
+      },
+      {
+        "page": "Recepção do público",
+        "title": "Acesso nas próximas temporadas",
+        "text": "A placa vai no portão dos visitantes, de frente para quem entra, e deve indicar a primeira curva. Ainda não decidimos qual portão usar.",
+        "days": 227
+      },
+      {
+        "page": "Bicicletário",
+        "title": "Lugar para as bicicletas de carga",
+        "text": "A faixa amarela no chão separa a área das bicicletas de carga. Ainda dá para passar com o carrinho de ferramentas ao lado.",
+        "days": 280
+      }
+    ],
+    "need": [],
+    "answer": "Por qual portão vão entrar os visitantes da oficina?",
+    "reason": "A primeira curva muda conforme o portão. Ainda não sei se a placa vai na entrada da rua ou na da praça."
+  },
+  {
+    "id": "cross-24-0",
+    "language": "fr",
+    "ask": "Quelle formule retenir pour mon prochain article ?",
+    "current": {
+      "page": "Gazette du quartier",
+      "title": "Bouclage du numéro de janvier",
+      "text": "Je dois rendre mon article de janvier aujourd’hui. La formule Portrait comporte un entretien et la formule Balade un itinéraire commenté."
+    },
+    "past": [
+      {
+        "page": "Comité de rédaction",
+        "title": "Répartition définitive de janvier",
+        "text": "Pour la gazette de janvier, je signe la dernière page. Les deux nouvelles recrues se partagent la double page centrale.",
+        "days": 56
+      },
+      {
+        "page": "Archives du quartier",
+        "title": "Plans à consulter",
+        "text": "J’ai repéré deux itinéraires dans les archives et obtenu l’accord pour reproduire les plans dans la gazette.",
+        "days": 133
+      },
+      {
+        "page": "Radio associative",
+        "title": "Émission de janvier",
+        "text": "Le premier sujet de janvier sera un entretien avec une relieuse. Il faut garder cinq minutes à la fin pour les questions.",
+        "days": 72
+      },
+      {
+        "page": "Anciennes éditions",
+        "title": "Le hors-série de juin",
+        "text": "Dans le hors-série, on avait mis un itinéraire en dernière page. Le comité s’était donné carte blanche pour cette édition unique.",
+        "days": 249
+      },
+      {
+        "page": "Charte de la gazette",
+        "title": "Rubriques fixes pour toute l’année",
+        "text": "Pour chaque numéro de 2027, la double page centrale doit proposer un itinéraire commenté et la dernière page un entretien.",
+        "days": 101
+      },
+      {
+        "page": "Carnet de reportage",
+        "title": "Accords des artisans",
+        "text": "Les deux artisans que j’ai rencontrés sont d’accord pour un entretien écrit. Je peux aussi utiliser leurs photos dans un parcours du quartier.",
+        "days": 34
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Retiens la formule Portrait.",
+    "reason": "Je signe la dernière page de janvier, où la charte de 2027 impose un entretien. C’est la formule Portrait."
+  },
+  {
+    "id": "cross-27-0",
+    "language": "pt",
+    "ask": "Qual kit de terra eu peço para a varanda?",
+    "current": {
+      "page": "Horta da varanda",
+      "title": "Fechamento da compra",
+      "text": "O pedido de terra para a varanda fecha hoje. Posso escolher um único kit fechado, o Lago com 24 litros ou o Pátio com 36 litros."
+    },
+    "past": [
+      {
+        "page": "Peças de concreto",
+        "title": "Medida até a marca",
+        "text": "Cada jardineira que sai do meu molde de concreto leva 6 litros de terra até a marca de plantio. A marca já vem gravada na peça.",
+        "days": 34
+      },
+      {
+        "page": "Quintal",
+        "title": "Divisão das mudas",
+        "text": "Separei quatro mudas de manjericão para o quintal e dei as outras na troca de sementes. Ainda sobrou espaço perto do muro.",
+        "days": 79
+      },
+      {
+        "page": "Varanda",
+        "title": "Proteção para o piso",
+        "text": "Achei os retalhos de cortiça que tinha guardado para proteger o piso. Vou cortar tudo em tiras da largura da minha régua.",
+        "days": 141
+      },
+      {
+        "page": "Plantio em casa",
+        "title": "Plano para a varanda",
+        "text": "Reservei seis jardineiras do meu molde de concreto para a varanda. Quero encher todas até a marca numa compra só, sem sobrar terra.",
+        "days": 164
+      },
+      {
+        "page": "Mutirão da praça",
+        "title": "Terra para os canteiros",
+        "text": "O canteiro ao lado do banco da praça levou 24 litros de terra na reforma. O pessoal da manhã já tinha separado os sacos.",
+        "days": 239
+      },
+      {
+        "page": "Caixa de ferramentas",
+        "title": "A pá pequena voltou",
+        "text": "Deixaram a minha pá na portaria, limpa e com o cabo lixado. Guardei junto com a escovinha que uso para tirar terra dos vasos.",
+        "days": 282
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Pátio, de 36 litros.",
+    "reason": "As seis jardineiras da varanda levam 6 litros cada. São 36 litros para chegar à marca sem sobrar terra."
+  },
+  {
+    "id": "cross-31-1",
+    "language": "de",
+    "ask": "Welchen Stand soll ich mir für den Saatgutmarkt sichern?",
+    "current": {
+      "page": "Saatgutmarkt",
+      "title": "Standwahl",
+      "text": "Heute ist Standwahl für den Saatgutmarkt. Kranich liegt vormittags in der Sonne und nachmittags im Schatten. Bei Wiesel ist es genau umgekehrt."
+    },
+    "past": [
+      {
+        "page": "Gartenverein",
+        "title": "Der Tisch für die Tauschbörse",
+        "text": "Der Klapptisch für die Tauschbörse hat ein neues Scharnier. Wir haben ihn zur Probe im Hof aufgestellt und mit Büchern beladen.",
+        "days": 45
+      },
+      {
+        "page": "Marktplanung",
+        "title": "Beim Aufbau",
+        "text": "Auf dem Saatgutmarkt kommt für mich nur ein Stand infrage, der vormittags im Schatten liegt. Sonst blendet mich die Sonne beim Sortieren.",
+        "days": 87
+      },
+      {
+        "page": "Nachbarschaftsfest",
+        "title": "Kuchenstand am Eingang",
+        "text": "Beim Straßenfest war die Morgensonne am Kuchenstand richtig angenehm. Nach dem Mittagessen haben wir den Schirm aufgespannt.",
+        "days": 125
+      },
+      {
+        "page": "Sortenliste",
+        "title": "Beschriftung der Tüten",
+        "text": "Die kleinen Tüten für die Bohnen sind beschriftet. Auf die größeren passt sogar noch eine kurze Anleitung zur Aussaat.",
+        "days": 166
+      },
+      {
+        "page": "Fensterbank",
+        "title": "Platz für die Anzuchtschalen",
+        "text": "Für die flachen Schalen ist am Küchenfenster genug Platz. Dort kommt erst am Nachmittag für ein paar Stunden die Sonne hin.",
+        "days": 193
+      },
+      {
+        "page": "Marktkasse",
+        "title": "Kleingeld sortiert",
+        "text": "Ich habe die Münzen in kleine Stoffbeutel sortiert. Die passen nebeneinander ins vordere Fach meiner alten Umhängetasche.",
+        "days": 253
+      }
+    ],
+    "need": [1],
+    "answer": "Stand Wiesel.",
+    "reason": "Vormittags brauche ich Schatten am Stand. Dann liegt Kranich in der Sonne und Wiesel im Schatten."
+  },
+  {
+    "id": "cross-26-1",
+    "language": "fr",
+    "ask": "Quel panier je prends pour ma tournée ?",
+    "current": {
+      "page": "Livraison des livres",
+      "title": "Deux paniers disponibles",
+      "text": "Je réserve aujourd’hui un panier pour ma tournée des livres de janvier à vélo. Le Jonc se fixe uniquement au guidon et le Saule uniquement à l’arrière."
+    },
+    "past": [
+      {
+        "page": "Bibliothèque de rue",
+        "title": "Lots pour janvier",
+        "text": "J’ai réparti les livres de janvier en petits lots de même poids. Chaque lot tient dans un seul panier, même avec la housse.",
+        "days": 102
+      },
+      {
+        "page": "Roulement des bénévoles",
+        "title": "Attribution des vélos",
+        "text": "Pour toutes mes livraisons de livres de janvier, on m’a attribué le vélo crème. Le vélo gris reste à la disposition du remplaçant.",
+        "days": 65
+      },
+      {
+        "page": "Courses du samedi",
+        "title": "Panier à recoudre",
+        "text": "La doublure du panier arrière de mon vélo personnel s’est déchirée près de la poignée. J’ai mis une pièce de toile côté droit.",
+        "days": 230
+      },
+      {
+        "page": "Entretien du local",
+        "title": "Crochets pour les casques",
+        "text": "On a gardé les crochets du fond pour les casques de prêt. Les paniers peuvent sécher sur la grille à côté de la porte.",
+        "days": 120
+      },
+      {
+        "page": "Tournée des repas",
+        "title": "Vélo du matin",
+        "text": "Pour les repas de janvier, je roule le matin sur le vélo gris. La caisse isotherme reste sur place après chaque service.",
+        "days": 49
+      },
+      {
+        "page": "Atelier des bénévoles",
+        "title": "Supports sur les deux vélos",
+        "text": "Sur le vélo crème, le seul support de panier est à l’arrière. Sur le gris, il est au guidon. Les cadres ne permettent aucun autre montage.",
+        "days": 177
+      }
+    ],
+    "need": [1, 5],
+    "answer": "Prends le Saule.",
+    "reason": "Le vélo crème m’est réservé pour les livres en janvier. Son unique support est à l’arrière, où se fixe le Saule."
+  },
+  {
+    "id": "cross-14-1",
+    "language": "de",
+    "ask": "Welches Paket soll ich für die Winterwanderung nehmen?",
+    "current": {
+      "page": "Winterwanderung",
+      "title": "Proviant heute bestellen",
+      "text": "Heute bestelle ich meinen Beitrag zum Buffet der Winterwanderung. Im Paket Fels steckt nur herzhaftes Gebäck, im Paket Moos nur süßes."
+    },
+    "past": [
+      {
+        "page": "Ausflug ans Wasser",
+        "title": "Reste vom Picknick",
+        "text": "Vom herzhaften Gebäck war am Abend kein Krümel mehr übrig. Den süßen Kuchen haben wir für die Rückfahrt eingepackt.",
+        "days": 214
+      },
+      {
+        "page": "Wandergruppe",
+        "title": "Feste Aufteilung für den Winter",
+        "text": "Auf jeder Winterwanderung bringt die Gruppe am Bach ausschließlich süßes Gebäck mit, die Gruppe am Hang ausschließlich herzhaftes.",
+        "days": 116
+      },
+      {
+        "page": "Strickrunde",
+        "title": "Treffen am Hang",
+        "text": "Zum nächsten Treffen im Haus am Hang bringe ich süße Teilchen mit. Für den Kaffee ist diesmal schon gesorgt.",
+        "days": 38
+      },
+      {
+        "page": "Küchenregal",
+        "title": "Dosen für unterwegs",
+        "text": "Die beiden flachen Dosen passen nebeneinander in den Rucksack. Eine davon reicht für ein ganzes Paket Gebäck.",
+        "days": 165
+      },
+      {
+        "page": "Wanderplan",
+        "title": "Einteilung für die Wintersaison",
+        "text": "Für sämtliche Wanderungen in diesem Winter bin ich fest der Gruppe am Hang zugeteilt. Die Gruppe am Bach hat schon genug Leute.",
+        "days": 63
+      },
+      {
+        "page": "Herbstwanderung",
+        "title": "Rückgabe der Westen",
+        "text": "Nach der letzten Herbsttour habe ich die Westen der Gruppe am Bach gewaschen und zurück ins Vereinsheim gebracht.",
+        "days": 86
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Nimm Fels.",
+    "reason": "Ich bin im Winter in der Gruppe am Hang. Diese Gruppe bringt ausschließlich herzhaftes Gebäck mit, das im Paket Fels steckt."
+  },
+  {
+    "id": "cross-17-0",
+    "language": "en",
+    "ask": "Which grip should I order for my print drawer?",
+    "current": {
+      "page": "Print storage",
+      "title": "Grip order",
+      "text": "I have to order the print drawer grip today. Cove needs two screw holes 9 cm apart and Petal needs them 11 cm apart."
+    },
+    "past": [
+      {
+        "page": "Studio wall",
+        "title": "Level at last",
+        "text": "The rail for hanging wet prints is level now. I put the short strings at the end nearest the sink so they don't catch on the tap.",
+        "days": 54
+      },
+      {
+        "page": "Workshop table",
+        "title": "A different handle",
+        "text": "The tool drawer in my worktable takes a handle with screws 9 cm apart. I saved its original brass one in the odds and ends tin.",
+        "days": 79
+      },
+      {
+        "page": "Paper stock",
+        "title": "Using the last offcuts",
+        "text": "The offcuts from the big prints are about right for little labels. I've stacked them under the cutting mat to flatten the curl.",
+        "days": 138
+      },
+      {
+        "page": "Old furniture",
+        "title": "Drawer for storing prints",
+        "text": "I'm taking a drawer from the pine chest to keep my prints in. I want the grip to use the existing screw holes without any new drilling.",
+        "days": 173
+      },
+      {
+        "page": "Repair club",
+        "title": "Donation box",
+        "text": "Someone dropped off a bag of wooden knobs at the repair club. I sorted them by size for the children's coat rack project.",
+        "days": 214
+      },
+      {
+        "page": "Chest measurements",
+        "title": "Before taking them apart",
+        "text": "Every drawer on the oak chest has screw holes 9 cm apart for the grip. I measured the pine chest too and all its drawers are 11 cm apart.",
+        "days": 272
+      }
+    ],
+    "need": [3, 5],
+    "answer": "Petal.",
+    "reason": "My print drawer is from the pine chest. Its existing holes are 11 cm apart, exactly the spacing Petal needs."
+  },
+  {
+    "id": "cross-28-0",
+    "language": "es",
+    "ask": "¿Qué lote pido para la siembra de primavera?",
+    "current": {
+      "page": "Intercambio de semillas",
+      "title": "Reserva para la parcela común",
+      "text": "Hoy termina el plazo para pedir un lote de primavera. Nube trae solo semillas de hortalizas de hoja y Surco solo de hortalizas de raíz."
+    },
+    "past": [
+      {
+        "page": "Balcón de casa",
+        "title": "Cajones de madera",
+        "text": "He repartido las macetas del balcón en dos cajones. En uno tengo verduras de hoja y en el otro probaré con flores.",
+        "days": 57
+      },
+      {
+        "page": "Inventario del huerto",
+        "title": "Herramientas para compartir",
+        "text": "Guardamos las azadas junto al bancal de la entrada. Las regaderas grandes están al fondo, detrás del cobertizo.",
+        "days": 191
+      },
+      {
+        "page": "Acuerdo de cultivo",
+        "title": "Rotación de la próxima primavera",
+        "text": "En primavera de 2027, en la parcela común solo se sembrarán hortalizas de raíz junto al muro y solo de hoja junto al pozo.",
+        "days": 237
+      },
+      {
+        "page": "Mercadillo de otoño",
+        "title": "Mesa de degustación",
+        "text": "En el mercadillo triunfó la sopa de verduras de hoja. Las raíces asadas se terminaron más tarde, justo antes de recoger.",
+        "days": 72
+      },
+      {
+        "page": "Reparto de bancales",
+        "title": "Mi parte de la parcela común",
+        "text": "En el reparto definitivo para la primavera de 2027 me quedé con el bancal del muro. Del bancal del pozo se ocupa el grupo de los sábados.",
+        "days": 41
+      },
+      {
+        "page": "Banco de semillas",
+        "title": "Condiciones del intercambio",
+        "text": "Cada persona puede pedir un solo lote para la parcela común. Todos los lotes incluyen un sobre de papel para devolver semillas en otoño.",
+        "days": 140
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Pide Surco.",
+    "reason": "Me corresponde el bancal del muro, reservado en primavera para las hortalizas de raíz. Surco contiene esas semillas."
+  },
+  {
+    "id": "cross-10-1",
+    "language": "en",
+    "ask": "Which slot should I take for the puppet shows?",
+    "current": {
+      "page": "Saturday puppets",
+      "title": "Two regular key slots",
+      "text": "I have to claim a weekly Saturday hall entry slot today for my puppet shows. The Lark slot lets me in at 13:45 and the Plover slot at 14:15."
+    },
+    "past": [
+      {
+        "page": "Scenery bag",
+        "title": "The moon folds flat",
+        "text": "The hinged moon now fits beside the little painted doors. I used a loop of ribbon to stop it unfolding in the bag.",
+        "days": 36
+      },
+      {
+        "page": "School visit",
+        "title": "Earlier curtain for one day",
+        "text": "The school matinee on Wednesday started at 13:00 so the children could catch the bus. We took the short show and left the castle at home.",
+        "days": 66
+      },
+      {
+        "page": "Puppet set-up",
+        "title": "Agreement with the hall",
+        "text": "For every Saturday show I need the full 45 minutes before curtain to set up in the hall. The previous group has the room right up to that point.",
+        "days": 127
+      },
+      {
+        "page": "Rehearsal keys",
+        "title": "Dance room only",
+        "text": "The dancers keep the key to the upstairs practice room until 14:15 on Fridays. We usually rehearse in the kitchen while we wait.",
+        "days": 168
+      },
+      {
+        "page": "Costume box",
+        "title": "A few spare sleeves",
+        "text": "Made tiny cuffs from the scraps of checked cloth. There are enough to give both bakers a change of sleeves between scenes.",
+        "days": 213
+      },
+      {
+        "page": "Show calendar",
+        "title": "Weekly start time",
+        "text": "We've settled on a fixed curtain time of 14:30 for all my Saturday puppet shows at the hall. The booking runs through the end of 2027.",
+        "days": 284
+      }
+    ],
+    "need": [2, 5],
+    "answer": "The Lark slot at 13:45.",
+    "reason": "For a 14:30 curtain, 45 minutes of set-up puts entry at 13:45. That's also when the previous group leaves."
+  },
+  {
+    "id": "cross-31-0",
+    "language": "de",
+    "ask": "Welchen Stand soll ich mir für den Saatgutmarkt sichern?",
+    "current": {
+      "page": "Saatgutmarkt",
+      "title": "Standwahl",
+      "text": "Heute ist Standwahl für den Saatgutmarkt. Kranich liegt vormittags in der Sonne und nachmittags im Schatten. Bei Wiesel ist es genau umgekehrt."
+    },
+    "past": [
+      {
+        "page": "Gartenverein",
+        "title": "Der Tisch für die Tauschbörse",
+        "text": "Der Klapptisch für die Tauschbörse hat ein neues Scharnier. Wir haben ihn zur Probe im Hof aufgestellt und mit Büchern beladen.",
+        "days": 45
+      },
+      {
+        "page": "Marktplanung",
+        "title": "Beim Aufbau",
+        "text": "Für den Aufbau beim Saatgutmarkt hat mir der Verein einen Klapptisch zugesagt. Die Kisten für die Samentüten bringe ich selbst mit.",
+        "days": 87
+      },
+      {
+        "page": "Nachbarschaftsfest",
+        "title": "Kuchenstand am Eingang",
+        "text": "Beim Straßenfest war die Morgensonne am Kuchenstand richtig angenehm. Nach dem Mittagessen haben wir den Schirm aufgespannt.",
+        "days": 125
+      },
+      {
+        "page": "Sortenliste",
+        "title": "Beschriftung der Tüten",
+        "text": "Die kleinen Tüten für die Bohnen sind beschriftet. Auf die größeren passt sogar noch eine kurze Anleitung zur Aussaat.",
+        "days": 166
+      },
+      {
+        "page": "Fensterbank",
+        "title": "Platz für die Anzuchtschalen",
+        "text": "Für die flachen Schalen ist am Küchenfenster genug Platz. Dort kommt erst am Nachmittag für ein paar Stunden die Sonne hin.",
+        "days": 193
+      },
+      {
+        "page": "Marktkasse",
+        "title": "Kleingeld sortiert",
+        "text": "Ich habe die Münzen in kleine Stoffbeutel sortiert. Die passen nebeneinander ins vordere Fach meiner alten Umhängetasche.",
+        "days": 253
+      }
+    ],
+    "need": [],
+    "answer": "Wann möchtest du am Stand Sonne und wann Schatten haben?",
+    "reason": "Ich kenne den Sonnenverlauf an beiden Ständen. Aus den Absprachen zum Aufbau ergibt sich keine Vorliebe für einen der beiden."
+  },
+  {
+    "id": "cross-13-1",
+    "language": "es",
+    "ask": "¿Qué cesta me conviene para repartir el pan?",
+    "current": {
+      "page": "Bici de reparto",
+      "title": "Dos cestas por encargo",
+      "text": "Hoy elijo la cesta para llevar el pan en la bici de reparto. El modelo Junco se fija al manillar y el modelo Espiga va sobre la rueda trasera."
+    },
+    "past": [
+      {
+        "page": "Taller de bicis",
+        "title": "El timbre viejo",
+        "text": "Probé a girar el timbre hacia dentro y por fin lo alcanzo con el pulgar. Guardé la arandela de repuesto en la bolsa de herramientas.",
+        "days": 46
+      },
+      {
+        "page": "Huerto de la escuela",
+        "title": "El paseo con los niños",
+        "text": "Para la excursión llevamos las plantas delante, en las cestas del manillar de las bicis prestadas. Así se veían las flores por el camino.",
+        "days": 95
+      },
+      {
+        "page": "Pedidos de pan",
+        "title": "Bolsas de tela",
+        "text": "Dejé secar las bolsas de tela en el tendedero del patio. Ya caben todas dobladas en el cajón de la mesa de reparto.",
+        "days": 123
+      },
+      {
+        "page": "Patio común",
+        "title": "Aparcabicis recién pintado",
+        "text": "Han pintado el soporte de las bicis y se distinguen mejor las ranuras para las ruedas. Las de los extremos son algo más anchas.",
+        "days": 178
+      },
+      {
+        "page": "Mis repartos",
+        "title": "Dónde llevar la carga",
+        "text": "En mis repartos de pan quiero llevar siempre la cesta en el manillar para tener los pedidos a la vista mientras pedaleo.",
+        "days": 219
+      },
+      {
+        "page": "Despensa",
+        "title": "Una cesta para las servilletas",
+        "text": "Lavé la cesta baja que usábamos para las servilletas y la dejé en la balda de arriba. Las asas aún aguantan bien.",
+        "days": 278
+      }
+    ],
+    "need": [4],
+    "answer": "Junco.",
+    "reason": "La cesta de reparto tiene que ir en el manillar para que pueda ver los pedidos. Ahí se fija Junco."
+  },
+  {
+    "id": "cross-16-1",
+    "language": "en",
+    "ask": "How should I open the seed swap report?",
+    "current": {
+      "page": "Community radio",
+      "title": "Opening due by noon",
+      "text": "I need to send the station my pick today for the seed swap report. Patchwork starts with a spoken question and Hedge Walk opens with sounds from the scene."
+    },
+    "past": [
+      {
+        "page": "Editing desk",
+        "title": "The quiet recording",
+        "text": "I found a clean recording of the empty hall. It fills the little gap in the interview without that buzz from the fridge.",
+        "days": 41
+      },
+      {
+        "page": "Station planning",
+        "title": "Where the garden stories go",
+        "text": "All our seed swap reports now run in the neighbourhood feature, even in winter. The gardening round-up still covers allotment news.",
+        "days": 59
+      },
+      {
+        "page": "Garden committee",
+        "title": "Questions at the door",
+        "text": "People at the last seed swap kept asking about the loose packets. We put out a bowl of spare envelopes and a pencil.",
+        "days": 88
+      },
+      {
+        "page": "Programme handbook",
+        "title": "How to start a piece",
+        "text": "Every report in the neighbourhood feature must open with a question to listeners. Each report in the gardening round-up starts with location sound.",
+        "days": 131
+      },
+      {
+        "page": "Saturday broadcast",
+        "title": "A one-off opening",
+        "text": "For the station birthday special we led with everyone calling out their favourite local sound. That was fun for a change.",
+        "days": 210
+      },
+      {
+        "page": "Equipment loans",
+        "title": "Wind cover",
+        "text": "The spare wind cover for the field recorder is in the small zip pocket. The one that came with it has started to split.",
+        "days": 269
+      }
+    ],
+    "need": [1, 3],
+    "answer": "Patchwork.",
+    "reason": "Seed swaps are part of the neighbourhood feature, so the opening has to ask listeners a question."
+  },
+  {
+    "id": "cross-10-0",
+    "language": "en",
+    "ask": "Which slot should I take for the puppet shows?",
+    "current": {
+      "page": "Saturday puppets",
+      "title": "Two regular key slots",
+      "text": "I have to claim a weekly Saturday hall entry slot today for my puppet shows. The Lark slot lets me in at 13:45 and the Plover slot at 14:15."
+    },
+    "past": [
+      {
+        "page": "Scenery bag",
+        "title": "The moon folds flat",
+        "text": "The hinged moon now fits beside the little painted doors. I used a loop of ribbon to stop it unfolding in the bag.",
+        "days": 36
+      },
+      {
+        "page": "School visit",
+        "title": "Earlier curtain for one day",
+        "text": "The school matinee on Wednesday started at 13:00 so the children could catch the bus. We took the short show and left the castle at home.",
+        "days": 66
+      },
+      {
+        "page": "Puppet set-up",
+        "title": "Agreement with the hall",
+        "text": "For every Saturday show I need the full 45 minutes before curtain to set up in the hall. The previous group has the room right up to that point.",
+        "days": 127
+      },
+      {
+        "page": "Rehearsal keys",
+        "title": "Dance room only",
+        "text": "The dancers keep the key to the upstairs practice room until 14:15 on Fridays. We usually rehearse in the kitchen while we wait.",
+        "days": 168
+      },
+      {
+        "page": "Costume box",
+        "title": "A few spare sleeves",
+        "text": "Made tiny cuffs from the scraps of checked cloth. There are enough to give both bakers a change of sleeves between scenes.",
+        "days": 213
+      },
+      {
+        "page": "Show calendar",
+        "title": "Weekly start time",
+        "text": "We've settled on a fixed curtain time of 15:00 for all my Saturday puppet shows at the hall. The booking runs through the end of 2027.",
+        "days": 284
+      }
+    ],
+    "need": [2, 5],
+    "answer": "The Plover slot at 14:15.",
+    "reason": "The hall is ours for the 45 minutes before the 15:00 curtain, so I need entry at 14:15."
+  },
+  {
+    "id": "cross-18-0",
+    "language": "es",
+    "ask": "¿En qué grupo me apunto?",
+    "current": {
+      "page": "Taller de torno",
+      "title": "Cierre de la matrícula",
+      "text": "Hoy tengo que elegir grupo para el taller semanal de torno. Barro se reúne los martes y Arcilla los jueves, siempre de seis a ocho de la tarde."
+    },
+    "past": [
+      {
+        "page": "Huerto vecinal",
+        "title": "Una tarde de riego",
+        "text": "El jueves pasado cubrí el riego de seis a siete. Era un favor puntual porque se había averiado el sistema automático.",
+        "days": 109
+      },
+      {
+        "page": "Gimnasio del barrio",
+        "title": "Cambio de hora",
+        "text": "Dejé el grupo de los martes por la tarde. Ahora voy temprano los sábados y luego hago la compra de la semana.",
+        "days": 251
+      },
+      {
+        "page": "Sala de lectura",
+        "title": "Turno fijo de cierre",
+        "text": "Durante todo 2027 me toca cerrar la sala cada martes. Tengo que estar allí de cinco a ocho de la tarde y no admiten cambios.",
+        "days": 52
+      },
+      {
+        "page": "Estantería del salón",
+        "title": "Hueco para las piezas",
+        "text": "Bajé los libros grandes a la balda inferior. Arriba queda espacio para las piezas que haga en el taller de torno.",
+        "days": 135
+      },
+      {
+        "page": "Centro cultural",
+        "title": "Préstamo de delantales",
+        "text": "Los delantales del aula de cerámica se pueden usar en cualquier grupo. Al acabar la clase hay que colgarlos fuera.",
+        "days": 201
+      },
+      {
+        "page": "Grupo de paseo",
+        "title": "Salida de prueba",
+        "text": "La ruta de prueba del martes acabó a las siete de la tarde. El resto de las salidas serán los domingos por la mañana.",
+        "days": 79
+      }
+    ],
+    "need": [2],
+    "answer": "Elige Arcilla.",
+    "reason": "El turno fijo del martes impide asistir a Barro. Arcilla se reúne los jueves."
+  },
+  {
+    "id": "cross-35-1",
+    "language": "it",
+    "ask": "Quale tovaglia prendo per la cena?",
+    "current": {
+      "page": "Cena dei vicini",
+      "title": "Scelta della biancheria",
+      "text": "Oggi devo prenotare la tovaglia per la cena dei vicini. Ginestra è su misura per un tavolo rotondo e Malva per uno quadrato. Costano uguale."
+    },
+    "past": [
+      {
+        "page": "Sala comune",
+        "title": "Arredi dopo la consegna",
+        "text": "Nella sala comune ci sono due tavoli della stessa capienza, uno rotondo e uno quadrato. Li teniamo in due angoli diversi.",
+        "days": 188
+      },
+      {
+        "page": "Compleanno in famiglia",
+        "title": "Posti a tavola",
+        "text": "Per il compleanno abbiamo usato il tavolo rotondo della sala comune. Le sedie pieghevoli sono tornate nello sgabuzzino.",
+        "days": 53
+      },
+      {
+        "page": "Cucito",
+        "title": "Bordi a mano",
+        "text": "Ho finito il bordo della tovaglia quadrata per la cucina di casa. Il filo avanzato basta per un paio di tovaglioli.",
+        "days": 236
+      },
+      {
+        "page": "Cene del cortile",
+        "title": "Piatti e bicchieri",
+        "text": "Per le prossime cene dei vicini useremo i piatti bianchi e i bicchieri bassi. Si trovano nello scaffale vicino al lavello.",
+        "days": 79
+      },
+      {
+        "page": "Prenotazioni della sala",
+        "title": "Accordo con il custode",
+        "text": "Il custode ci ha riservato il tavolo quadrato per la prossima cena dei vicini. Troveremo la chiave nella bacheca.",
+        "days": 41
+      },
+      {
+        "page": "Gruppo di lettura",
+        "title": "Cambio di disposizione",
+        "text": "Il gruppo di lettura ora usa sempre il tavolo rotondo. Terminato l’incontro, lo rimettiamo al suo posto vicino alla porta.",
+        "days": 128
+      }
+    ],
+    "need": [4],
+    "answer": "Prendi Malva.",
+    "reason": "Per la cena dei vicini è prenotato il tavolo quadrato. Malva è fatta su misura per quel tavolo."
+  },
+  {
+    "id": "cross-17-1",
+    "language": "en",
+    "ask": "Which grip should I order for my print drawer?",
+    "current": {
+      "page": "Print storage",
+      "title": "Grip order",
+      "text": "I have to order the print drawer grip today. Cove needs two screw holes 9 cm apart and Petal needs them 11 cm apart."
+    },
+    "past": [
+      {
+        "page": "Studio wall",
+        "title": "Level at last",
+        "text": "The rail for hanging wet prints is level now. I put the short strings at the end nearest the sink so they don't catch on the tap.",
+        "days": 54
+      },
+      {
+        "page": "Workshop table",
+        "title": "A different handle",
+        "text": "The tool drawer in my worktable takes a handle with screws 9 cm apart. I saved its original brass one in the odds and ends tin.",
+        "days": 79
+      },
+      {
+        "page": "Paper stock",
+        "title": "Using the last offcuts",
+        "text": "The offcuts from the big prints are about right for little labels. I've stacked them under the cutting mat to flatten the curl.",
+        "days": 138
+      },
+      {
+        "page": "Old furniture",
+        "title": "Drawer for storing prints",
+        "text": "I'll save a drawer from either the pine or the oak chest for my prints and reuse the existing holes. I haven't picked the drawer yet.",
+        "days": 173
+      },
+      {
+        "page": "Repair club",
+        "title": "Donation box",
+        "text": "Someone dropped off a bag of wooden knobs at the repair club. I sorted them by size for the children's coat rack project.",
+        "days": 214
+      },
+      {
+        "page": "Chest measurements",
+        "title": "Before taking them apart",
+        "text": "Every drawer on the oak chest has screw holes 9 cm apart for the grip. I measured the pine chest too and all its drawers are 11 cm apart.",
+        "days": 272
+      }
+    ],
+    "need": [],
+    "answer": "Which chest did the print drawer come from?",
+    "reason": "The oak and pine drawers need different spacings. I don't know which set of holes the grip has to fit."
+  },
+  {
+    "id": "cross-3-1",
+    "language": "en",
+    "ask": "Which den should I bring home?",
+    "current": {
+      "page": "Foster room",
+      "title": "A choice at collection time",
+      "text": "I can bring home one den for the foster room today. Moss Nook rests flat on the floor and Cloud Cave has to be fixed to the wall."
+    },
+    "past": [
+      {
+        "page": "Hall cupboard",
+        "title": "Moving the spare blankets",
+        "text": "I rolled the clean blankets up tight and stood them on end in a basket. I can see all the different sizes at once now.",
+        "days": 33
+      },
+      {
+        "page": "Foster supplies",
+        "title": "Where the food goes",
+        "text": "The food tubs for the foster cats live on a wall shelf in the kitchen now. The lids finally stay clear of the drying rack.",
+        "days": 80
+      },
+      {
+        "page": "Shelter reception",
+        "title": "A spare den for visitors",
+        "text": "At the shelter reception desk they use a wall den to keep the aisle clear. I took them a spare liner on my last shift.",
+        "days": 132
+      },
+      {
+        "page": "Flat repairs",
+        "title": "Terms for the foster room",
+        "text": "The landlord's standing condition is that all cat dens in my foster room sit on the floor. No wall fixings for them.",
+        "days": 167
+      },
+      {
+        "page": "Seed trays",
+        "title": "Making room indoors",
+        "text": "Brought the seed trays in off the little balcony. They can sit on the bathroom windowsill until the shoots appear.",
+        "days": 220
+      },
+      {
+        "page": "Pet carrier",
+        "title": "Replaced the latch",
+        "text": "The repair stall fitted a new latch to the travel carrier. It clicks shut easily even with a folded towel tucked inside.",
+        "days": 257
+      }
+    ],
+    "need": [3],
+    "answer": "Moss Nook.",
+    "reason": "My landlord requires floor-standing dens in the foster room. Cloud Cave needs wall fixings."
+  },
+  {
+    "id": "cross-6-0",
+    "language": "en",
+    "ask": "What should I put down for my contribution?",
+    "current": {
+      "page": "Neighbourhood listening walk",
+      "title": "Two ways to take part",
+      "text": "Today I need to register my marsh interview for the public walk. Echo plays the original voices. Leaf gives walkers the transcript alone."
+    },
+    "past": [
+      {
+        "page": "Sound diary",
+        "title": "Footsteps on gravel",
+        "text": "I got a clean minute of footsteps for the station walk. The only sound I had to trim was the gate swinging shut.",
+        "days": 48
+      },
+      {
+        "page": "School reunion",
+        "title": "Old class interviews",
+        "text": "For our class display we agreed on transcripts only. Quite a few of us talk over one another on those tapes.",
+        "days": 135
+      },
+      {
+        "page": "Marsh paths",
+        "title": "A second way in",
+        "text": "At low water the path along the reeds joins the towpath. The official walk still starts from the stone steps.",
+        "days": 259
+      },
+      {
+        "page": "Family album",
+        "title": "A bit of sound",
+        "text": "The family liked hearing the old voices alongside the pictures. These recordings stay inside the family.",
+        "days": 107
+      },
+      {
+        "page": "Fieldwork permissions",
+        "title": "Terms set by the two speakers",
+        "text": "Both speakers in my marsh interview gave permission for public playback of their voices but ruled out sharing any written version.",
+        "days": 211
+      },
+      {
+        "page": "Volunteer rota",
+        "title": "Walk stewards",
+        "text": "I can take the late shift handing out headphones for the listening walk. Someone else is carrying the printed maps.",
+        "days": 65
+      }
+    ],
+    "need": [4],
+    "answer": "Register it under Echo.",
+    "reason": "The two speakers allowed public playback of the interview but excluded a written version."
+  },
+  {
+    "id": "cross-1-0",
+    "language": "en",
+    "ask": "Which one should I choose for our gate?",
+    "current": {
+      "page": "Number plates",
+      "title": "Samples back from the engraver",
+      "text": "Today’s the deadline to pick our front gate plate. Cinder has a matt finish and Flare is glossy. Both show our number in black on white."
+    },
+    "past": [
+      {
+        "page": "Potting shed",
+        "title": "Labels on the drawers",
+        "text": "The glossy labels on the seed drawers wipe clean easily. I found three more sheets tucked behind the pots.",
+        "days": 279
+      },
+      {
+        "page": "Gate repairs",
+        "title": "Old screws",
+        "text": "The screws from the old number plate are still in the kitchen drawer. Either new plate will cover the old marks.",
+        "days": 113
+      },
+      {
+        "page": "Courtyard agreement",
+        "title": "What has to match",
+        "text": "The courtyard agreement requires a matt finish on every front gate number. Owners can pick their own lettering.",
+        "days": 157
+      },
+      {
+        "page": "Lettering project",
+        "title": "Choosing the paint",
+        "text": "I gave the little wooden letters on the indoor noticeboard a matt coat so they look like the rest of the board.",
+        "days": 70
+      },
+      {
+        "page": "Household errands",
+        "title": "Names for the parcel shelf",
+        "text": "I copied the house numbers onto paper slips for the shared parcel shelf. There’s a spare stack by the window.",
+        "days": 31
+      },
+      {
+        "page": "Community workshop",
+        "title": "Engraving demonstration",
+        "text": "Both sample finishes held up to the cleaning cloth. The engraver said the price depends on size alone.",
+        "days": 203
+      }
+    ],
+    "need": [2],
+    "answer": "Choose Cinder.",
+    "reason": "The courtyard agreement requires matt gate numbers. Cinder has the required finish."
+  },
+  {
+    "id": "cross-0-1",
+    "language": "de",
+    "ask": "Welche Leiste soll ich für die Schülerausstellung bestellen?",
+    "current": {
+      "page": "Schülerausstellung",
+      "title": "Rahmen für die Bilder",
+      "text": "Heute muss ich die Leiste für die Bilderrahmen der Schülerausstellung bestellen. Kornfeld ist aus Buche, Sturmvogel aus Ahorn."
+    },
+    "past": [
+      {
+        "page": "Schulflur",
+        "title": "Die neuen Garderobenhaken",
+        "text": "Die Haken an der Garderobe sind jetzt auf zwei Höhen verteilt. Auch die kleinen Kinder kommen an ihre Jacken.",
+        "days": 39
+      },
+      {
+        "page": "Zeichenkurs",
+        "title": "Passepartouts zugeschnitten",
+        "text": "Für die großen Blätter habe ich die Ränder etwas breiter gelassen. Der Rest vom Karton reicht noch für ein paar Postkarten.",
+        "days": 74
+      },
+      {
+        "page": "Schreinerei",
+        "title": "Holz für die Vitrine",
+        "text": "Die Vitrine im Foyer der Schule ist fertig. Laut Werkstatt sind alle Holzteile aus massivem Ahorn, auch die schmalen Leisten an den Türen.",
+        "days": 122
+      },
+      {
+        "page": "Lesezimmer",
+        "title": "Regal am Fenster",
+        "text": "Das Regal aus Ahorn steht jetzt im Lesezimmer. Wir haben die obersten Bretter für die großen Bildbände freigelassen.",
+        "days": 154
+      },
+      {
+        "page": "Ausstellungskonzept",
+        "title": "Einheitliche Holzart",
+        "text": "Bei jeder Schülerausstellung müssen die Bilderrahmen aus derselben Holzart sein wie die Vitrine im Foyer der Schule. Das gilt für alle Formate.",
+        "days": 202
+      },
+      {
+        "page": "Druckwerkstatt",
+        "title": "Rahmen für das Probestück",
+        "text": "Für den einzelnen Probedruck zu Hause habe ich die alte Buchenleiste vom Dachboden genommen. Die Länge hat gerade so gereicht.",
+        "days": 276
+      }
+    ],
+    "need": [2, 4],
+    "answer": "Sturmvogel.",
+    "reason": "Für die Rahmen ist die Holzart der Vitrine im Foyer vorgegeben. Sie ist aus Ahorn, daher passt Sturmvogel."
+  },
+  {
+    "id": "cross-9-0",
+    "language": "en",
+    "ask": "Which cover should I tell them to use for my stool?",
+    "current": {
+      "page": "Bedroom stool",
+      "title": "The two swatches came",
+      "text": "I owe the upholsterer a choice today for my bedroom stool. Tulip Run stays the same colour brushed either way. Rye Patch goes light or dark."
+    },
+    "past": [
+      {
+        "page": "Bedroom seating",
+        "title": "What I liked about the old bench",
+        "text": "For any seat in my bedroom I want a fabric that changes shade when I sweep my hand over it. I could draw stripes on that old bench.",
+        "days": 38
+      },
+      {
+        "page": "Mending pile",
+        "title": "The missing button turned up",
+        "text": "Found the spare coat button in a tin of curtain hooks. I've sewn it back on and left the tin by the sewing basket.",
+        "days": 73
+      },
+      {
+        "page": "Dining chairs",
+        "title": "After the party",
+        "text": "We all agreed on plain fabric that never shows brush marks for the dining seats. It's just for that set of six.",
+        "days": 108
+      },
+      {
+        "page": "Brushes",
+        "title": "Cleaning up after staining",
+        "text": "I got the stain out of the little brush at last. The wide one has gone stiff, so it's been demoted to sweeping the bench.",
+        "days": 161
+      },
+      {
+        "page": "Hallway shelf",
+        "title": "A better height",
+        "text": "Moved the shelf up a notch. There’s room to stand the tall boots underneath it now without folding the tops over.",
+        "days": 229
+      },
+      {
+        "page": "Guest room",
+        "title": "Testing the curtain lining",
+        "text": "Held the dark lining up to the window this morning. It blocks enough light for a nap even without the blind down.",
+        "days": 281
+      }
+    ],
+    "need": [0],
+    "answer": "Rye Patch.",
+    "reason": "I want the colour on bedroom seats to change when I brush it. Only Rye Patch does that."
+  },
+  {
+    "id": "cross-19-0",
+    "language": "en",
+    "ask": "Which design makes sense for my work apron?",
+    "current": {
+      "page": "Stitching circle",
+      "title": "Apron patterns on the cutting table",
+      "text": "I have to choose today for my work apron. Wren ties with a bow behind the back, while Dipper has a side buckle by the left hip."
+    },
+    "past": [
+      {
+        "page": "Bench routine",
+        "title": "Keeping my hands free",
+        "text": "For a work apron I insist on a fastening I can reach at the side. Reaching behind myself with dusty hands ruins my shirt.",
+        "days": 176
+      },
+      {
+        "page": "Shared kitchen",
+        "title": "The aprons for visitors",
+        "text": "All the loan aprons for the kitchen have long ties at the back. We can adjust those easily between visitors.",
+        "days": 55
+      },
+      {
+        "page": "Cycle bag",
+        "title": "Spare buckle",
+        "text": "Saved the little buckle from the old saddlebag in case the one on the outside pocket cracks.",
+        "days": 96
+      },
+      {
+        "page": "Printmaking",
+        "title": "Ink spots",
+        "text": "An apron with a deep pocket would have saved me a trip upstairs. My pencils rolled underneath the drying rack twice.",
+        "days": 282
+      },
+      {
+        "page": "Puppet costumes",
+        "title": "Bows on the jackets",
+        "text": "The audience can see the backs of the puppets in the mirror scene. I want a blue bow on each jacket.",
+        "days": 130
+      },
+      {
+        "page": "Fabric remnants",
+        "title": "Two lengths of canvas",
+        "text": "I washed the navy canvas for my work apron twice before taking it to the circle. There’s enough for either pattern.",
+        "days": 34
+      }
+    ],
+    "need": [0],
+    "answer": "Go with Dipper.",
+    "reason": "Dipper’s side buckle is the only fastening that meets my rule for work aprons."
+  },
+  {
+    "id": "cross-8-1",
+    "language": "en",
+    "ask": "Which pass should I get for my winter break?",
+    "current": {
+      "page": "Winter leave",
+      "title": "One outing from the gift fund",
+      "text": "The gift fund pays for one pass if I book today. Drift is a trip in a rowing boat. Canopy is a guided walk through the woods."
+    },
+    "past": [
+      {
+        "page": "Old holiday folder",
+        "title": "Photographs to print",
+        "text": "The photographs from the river trip are clearer than I expected. I picked three to print alongside the woodland pictures.",
+        "days": 133
+      },
+      {
+        "page": "Rowing club",
+        "title": "Winter storage",
+        "text": "The club boat is going under cover for a few weeks. Everyone agreed to take their oars home for the winter.",
+        "days": 50
+      },
+      {
+        "page": "Holiday traditions",
+        "title": "Repeating an outing",
+        "text": "Every winter break I use the gift fund to repeat the outing pictured on the back cover of our latest family yearbook.",
+        "days": 222
+      },
+      {
+        "page": "Walking group",
+        "title": "Sunday poll",
+        "text": "The walking group picked the woodland loop for the next Sunday outing. We will meet by the gate after breakfast.",
+        "days": 36
+      },
+      {
+        "page": "Gift fund",
+        "title": "What one pass covers",
+        "text": "The fund covers a whole outing including the hire of any gear. Neither the guide nor the boat hire would cost me extra.",
+        "days": 79
+      },
+      {
+        "page": "Family yearbook",
+        "title": "This year’s copy came in the post",
+        "text": "The new family yearbook has our guided woodland walk on the front cover and the rowing trip on the back. Both photos came out sharp.",
+        "days": 45
+      }
+    ],
+    "need": [2, 5],
+    "answer": "Get Drift.",
+    "reason": "I use the winter gift fund for the outing on the latest yearbook’s back cover. That is the rowing trip covered by Drift."
+  },
+  {
+    "id": "cross-20-0",
+    "language": "es",
+    "ask": "¿Qué sobres pido para mandar los carnés del club?",
+    "current": {
+      "page": "Correspondencia del club",
+      "title": "Pedido para los carnés",
+      "text": "Hoy cierro el pedido de sobres para enviar los carnés. El modelo Carrizo lleva la ventanilla a la izquierda y el modelo Tilo a la derecha."
+    },
+    "past": [
+      {
+        "page": "Secretaría del club",
+        "title": "Cómo enviar los carnés",
+        "text": "Cada carné va siempre con la hoja de alta, incluso al renovar. El domicilio ha de verse por la ventanilla sin girar ni volver a doblar la hoja.",
+        "days": 31
+      },
+      {
+        "page": "Biblioteca del club",
+        "title": "Tarjetas de préstamo",
+        "text": "Cambiamos el sello de las tarjetas de préstamo al margen izquierdo. Ya no tapa la fecha que apunta a mano quien se lleva un libro.",
+        "days": 89
+      },
+      {
+        "page": "Material de oficina",
+        "title": "Se acabó el rollo de cinta",
+        "text": "Abrí el último rollo de cinta para cerrar la caja de camisetas. He apuntado dos rollos más en la lista de la compra.",
+        "days": 129
+      },
+      {
+        "page": "Cuotas",
+        "title": "Recibos que se entregan en mano",
+        "text": "Los recibos de la rifa se pueden recoger en el mostrador de la derecha. Están ordenados por número de socio en la carpeta verde.",
+        "days": 154
+      },
+      {
+        "page": "Impresos definitivos",
+        "title": "Datos para el envío",
+        "text": "En el club usaremos siempre estos formatos. La hoja de alta lleva el domicilio a la derecha y la de cuotas lo lleva a la izquierda.",
+        "days": 218
+      },
+      {
+        "page": "Encuentro anual",
+        "title": "Carpetas para la entrada",
+        "text": "A cada visitante le dimos una carpeta con el plano del recinto y el horario de las charlas. Sobraron unos cuantos planos.",
+        "days": 299
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Tilo.",
+    "reason": "El carné viaja con la hoja de alta. Esa hoja lleva el domicilio a la derecha y Tilo tiene ahí la ventanilla."
+  },
+  {
+    "id": "cross-4-0",
+    "language": "fr",
+    "ask": "On prend quel tampon pour les sachets du jardin ?",
+    "current": {
+      "page": "Jardin partagé",
+      "title": "Bon à tirer pour les sachets",
+      "text": "On doit choisir aujourd’hui le tampon des sachets de graines du jardin. Givre donne une silhouette pleine et Lisière trace juste le contour du dessin."
+    },
+    "past": [
+      {
+        "page": "Marché de quartier",
+        "title": "Le coin des enfants",
+        "text": "Pour le marché de samedi, on avait laissé les dessins à colorier sur la table basse. Il a fallu retailler les crayons deux fois.",
+        "days": 43
+      },
+      {
+        "page": "Rangement des outils",
+        "title": "Une caisse à roulettes",
+        "text": "J’ai mis les petites pelles dans la caisse à roulettes. On peut la glisser sous l’établi sans décrocher les arrosoirs.",
+        "days": 75
+      },
+      {
+        "page": "Journal du jardin",
+        "title": "Essai sur papier recyclé",
+        "text": "Le dessin au trait passe bien dans le journal, même sur le papier gris. On garde ce style pour les illustrations des articles.",
+        "days": 96
+      },
+      {
+        "page": "Récolte de graines",
+        "title": "Les enveloppes du fond",
+        "text": "Les enveloppes du fond du tiroir avaient pris l’humidité. J’ai étalé les graines sur un torchon sec en rentrant.",
+        "days": 158
+      },
+      {
+        "page": "Atelier de gravure",
+        "title": "Nettoyage des plaques",
+        "text": "Le rouleau est de nouveau propre. Pour la prochaine séance, je prendrai une vieille assiette pour étaler l’encre.",
+        "days": 231
+      },
+      {
+        "page": "Charte du jardin",
+        "title": "Marquage des sachets",
+        "text": "Sur tous les sachets de graines du jardin, on tient à ne tracer que le contour du dessin. Les enfants pourront le colorier chez eux.",
+        "days": 274
+      }
+    ],
+    "need": [5],
+    "answer": "Lisière.",
+    "reason": "Les enfants doivent pouvoir colorier le dessin sur chaque sachet. Le tampon Lisière n’en trace que le contour."
+  },
+  {
+    "id": "cross-20-1",
+    "language": "es",
+    "ask": "¿Qué sobres pido para mandar los carnés del club?",
+    "current": {
+      "page": "Correspondencia del club",
+      "title": "Pedido para los carnés",
+      "text": "Hoy cierro el pedido de sobres para enviar los carnés. El modelo Carrizo lleva la ventanilla a la izquierda y el modelo Tilo a la derecha."
+    },
+    "past": [
+      {
+        "page": "Secretaría del club",
+        "title": "Cómo enviar los carnés",
+        "text": "Cada carné va con la hoja de cuotas, incluso el de un socio nuevo. El domicilio ha de verse por la ventanilla sin girar ni volver a doblar la hoja.",
+        "days": 31
+      },
+      {
+        "page": "Biblioteca del club",
+        "title": "Tarjetas de préstamo",
+        "text": "Cambiamos el sello de las tarjetas de préstamo al margen izquierdo. Ya no tapa la fecha que apunta a mano quien se lleva un libro.",
+        "days": 89
+      },
+      {
+        "page": "Material de oficina",
+        "title": "Se acabó el rollo de cinta",
+        "text": "Abrí el último rollo de cinta para cerrar la caja de camisetas. He apuntado dos rollos más en la lista de la compra.",
+        "days": 129
+      },
+      {
+        "page": "Cuotas",
+        "title": "Recibos que se entregan en mano",
+        "text": "Los recibos de la rifa se pueden recoger en el mostrador de la derecha. Están ordenados por número de socio en la carpeta verde.",
+        "days": 154
+      },
+      {
+        "page": "Impresos definitivos",
+        "title": "Datos para el envío",
+        "text": "En el club usaremos siempre estos formatos. La hoja de alta lleva el domicilio a la derecha y la de cuotas lo lleva a la izquierda.",
+        "days": 218
+      },
+      {
+        "page": "Encuentro anual",
+        "title": "Carpetas para la entrada",
+        "text": "A cada visitante le dimos una carpeta con el plano del recinto y el horario de las charlas. Sobraron unos cuantos planos.",
+        "days": 299
+      }
+    ],
+    "need": [0, 4],
+    "answer": "Carrizo.",
+    "reason": "La hoja de cuotas que acompaña al carné lleva el domicilio a la izquierda. La ventanilla de Carrizo coincide con él."
+  },
+  {
+    "id": "cross-7-1",
+    "language": "es",
+    "ask": "¿Qué ruta reservo para la salida del taller de fotografía?",
+    "current": {
+      "page": "Taller de fotografía",
+      "title": "Último día para reservar",
+      "text": "Hoy tenemos que elegir la ruta para la salida del taller de fotografía. Madreselva termina en el muelle y Enebro acaba en el mirador."
+    },
+    "past": [
+      {
+        "page": "Álbum del barrio",
+        "title": "La foto de la barandilla",
+        "text": "Al final guardé la toma de la barandilla del mirador con la sombra larga. Se distingue cada remache incluso en la copia pequeña.",
+        "days": 37
+      },
+      {
+        "page": "Préstamo de material",
+        "title": "Fundas para los trípodes",
+        "text": "La biblioteca nos ha cosido asas nuevas en las fundas de los trípodes. Las viejas se habían deshilachado por las costuras.",
+        "days": 62
+      },
+      {
+        "page": "Transporte del taller",
+        "title": "Vuelta de las salidas",
+        "text": "En las salidas de fotografía nos recoge la biblioteca o el museo. La ruta tiene que acabar donde pare la furgoneta y aún no sabemos cuál vendrá.",
+        "days": 118
+      },
+      {
+        "page": "Paseo de dibujo",
+        "title": "La vuelta del domingo",
+        "text": "El domingo pasado los del grupo de dibujo volvieron con la furgoneta del museo. Les dio tiempo a ver la puesta de sol desde allí.",
+        "days": 159
+      },
+      {
+        "page": "Montaje de la muestra",
+        "title": "Copias para el pasillo",
+        "text": "Pusimos las fotos del muelle junto a la puerta de la sala. En la pared de enfrente las luces se reflejaban en los cristales.",
+        "days": 208
+      },
+      {
+        "page": "Acuerdo de transporte",
+        "title": "Paradas fijas de las furgonetas",
+        "text": "Para recoger a los talleres, la furgoneta de la biblioteca solo para en el muelle y la del museo solo en el mirador. Son paradas fijas.",
+        "days": 268
+      }
+    ],
+    "need": [],
+    "answer": "¿Nos recogerá la furgoneta de la biblioteca o la del museo?",
+    "reason": "Cada furgoneta tiene una parada distinta y la ruta debe acabar en esa parada. Falta saber cuál viene."
+  },
+  {
+    "id": "cross-34-1",
+    "language": "pt",
+    "ask": "Qual placa eu mando fazer para a oficina de bicicletas?",
+    "current": {
+      "page": "Oficina de bicicletas",
+      "title": "Encomenda da placa",
+      "text": "Preciso escolher hoje a placa de entrada da oficina de bicicletas. No modelo Jatobá a seta aponta para a esquerda e no Pitanga, para a direita."
+    },
+    "past": [
+      {
+        "page": "Associação do bairro",
+        "title": "Portão no dia da festa",
+        "text": "No dia da festa, as barracas de comida entraram pelo portão da praça. A equipe da oficina veio a pé bem cedo para ajudar.",
+        "days": 41
+      },
+      {
+        "page": "Mapa do pátio",
+        "title": "Caminho até a oficina",
+        "text": "Para chegar à oficina de bicicletas, quem entra pelo portão da rua vira à esquerda. Pelo portão da praça, a oficina fica à direita de quem entra.",
+        "days": 93
+      },
+      {
+        "page": "Oficina de bicicletas",
+        "title": "Ferramentas na parede",
+        "text": "Agora as chaves menores ficam no painel da esquerda. Pendurei as bombas do outro lado para as mangueiras não cobrirem os ganchos.",
+        "days": 134
+      },
+      {
+        "page": "Horta coletiva",
+        "title": "Placas para as ervas",
+        "text": "Os nomes das ervas foram pintados à mão em ripas de madeira. A chuva apagou um pouco as letras perto da torneira.",
+        "days": 183
+      },
+      {
+        "page": "Recepção do público",
+        "title": "Acesso nas próximas temporadas",
+        "text": "Os visitantes da oficina vão usar sempre o portão da rua. A placa fica nesse portão, de frente para quem entra, e deve indicar a primeira curva.",
+        "days": 227
+      },
+      {
+        "page": "Bicicletário",
+        "title": "Lugar para as bicicletas de carga",
+        "text": "A faixa amarela no chão separa a área das bicicletas de carga. Ainda dá para passar com o carrinho de ferramentas ao lado.",
+        "days": 280
+      }
+    ],
+    "need": [1, 4],
+    "answer": "Jatobá.",
+    "reason": "Os visitantes entram pelo portão da rua e precisam virar à esquerda para chegar à oficina. É a direção da seta do Jatobá."
+  },
+  {
+    "id": "cross-19-1",
+    "language": "en",
+    "ask": "Which design makes sense for my work apron?",
+    "current": {
+      "page": "Stitching circle",
+      "title": "Apron patterns on the cutting table",
+      "text": "I have to choose today for my work apron. Wren ties with a bow behind the back, while Dipper has a side buckle by the left hip."
+    },
+    "past": [
+      {
+        "page": "Bench routine",
+        "title": "Keeping my hands free",
+        "text": "For a work apron I insist on a soft bow behind my back. A hard fastening at the hip catches when I lean over the bench.",
+        "days": 176
+      },
+      {
+        "page": "Shared kitchen",
+        "title": "The aprons for visitors",
+        "text": "All the loan aprons for the kitchen have long ties at the back. We can adjust those easily between visitors.",
+        "days": 55
+      },
+      {
+        "page": "Cycle bag",
+        "title": "Spare buckle",
+        "text": "Saved the little buckle from the old saddlebag in case the one on the outside pocket cracks.",
+        "days": 96
+      },
+      {
+        "page": "Printmaking",
+        "title": "Ink spots",
+        "text": "An apron with a deep pocket would have saved me a trip upstairs. My pencils rolled underneath the drying rack twice.",
+        "days": 282
+      },
+      {
+        "page": "Puppet costumes",
+        "title": "Bows on the jackets",
+        "text": "The audience can see the backs of the puppets in the mirror scene. I want a blue bow on each jacket.",
+        "days": 130
+      },
+      {
+        "page": "Fabric remnants",
+        "title": "Two lengths of canvas",
+        "text": "I washed the navy canvas for my work apron twice before taking it to the circle. There’s enough for either pattern.",
+        "days": 34
+      }
+    ],
+    "need": [0],
+    "answer": "Choose Wren.",
+    "reason": "Wren has the soft back tie I insist on and avoids a hard buckle at the hip."
+  },
+  {
+    "id": "cross-12-0",
+    "language": "fr",
+    "ask": "Lequel je commande pour nos retrouvailles ?",
+    "current": {
+      "page": "Retrouvailles des cousins",
+      "title": "Le dessert à réserver",
+      "text": "Il faut commander le gâteau aujourd’hui. Le Verger a un cœur de marmelade d’orange et la Clairière un cœur de praliné. Même biscuit aux amandes."
+    },
+    "past": [
+      {
+        "page": "Goûter du dimanche",
+        "title": "Fond de pot",
+        "text": "J’ai fini la marmelade d’orange dans les petits chaussons du goûter. La pâte a bien tenu à la cuisson.",
+        "days": 42
+      },
+      {
+        "page": "Repas de quartier",
+        "title": "Essai pour le buffet",
+        "text": "Le gâteau au praliné se coupe bien en petites parts. Pour le buffet de la rue, on garde cette recette.",
+        "days": 169
+      },
+      {
+        "page": "Album de famille",
+        "title": "Photos du pique-nique",
+        "text": "La photo de tous les cousins sous les amandiers ira en couverture. Je garde celle de la tablée pour la dernière page.",
+        "days": 88
+      },
+      {
+        "page": "Vaisselle en prêt",
+        "title": "Le grand plat rond",
+        "text": "Le grand plat à gâteau est de retour dans le buffet. Le couvercle est emballé à part dans un torchon.",
+        "days": 238
+      },
+      {
+        "page": "Atelier de pâtisserie",
+        "title": "Un biscuit plus léger",
+        "text": "En séparant les blancs des jaunes, j’ai enfin obtenu un biscuit aux amandes assez souple pour le rouler.",
+        "days": 120
+      },
+      {
+        "page": "Pacte entre cousins",
+        "title": "La tradition qui reste",
+        "text": "Pour toutes nos retrouvailles, les cousins m’ont fait promettre de choisir un gâteau fourré à la marmelade d’orange, quelle que soit sa forme.",
+        "days": 276
+      }
+    ],
+    "need": [5],
+    "answer": "Commande le Verger.",
+    "reason": "Le Verger est le seul gâteau fourré à la marmelade d’orange, comme promis aux cousins."
+  },
+  {
+    "id": "cross-9-1",
+    "language": "en",
+    "ask": "Which cover should I tell them to use for my stool?",
+    "current": {
+      "page": "Bedroom stool",
+      "title": "The two swatches came",
+      "text": "I owe the upholsterer a choice today for my bedroom stool. Tulip Run stays the same colour brushed either way. Rye Patch goes light or dark."
+    },
+    "past": [
+      {
+        "page": "Bedroom seating",
+        "title": "What I liked about the old bench",
+        "text": "For every seat in my bedroom I've ruled out cloth that changes shade when I brush it. Seeing handprints on the old bench drove me mad.",
+        "days": 38
+      },
+      {
+        "page": "Mending pile",
+        "title": "The missing button turned up",
+        "text": "Found the spare coat button in a tin of curtain hooks. I've sewn it back on and left the tin by the sewing basket.",
+        "days": 73
+      },
+      {
+        "page": "Dining chairs",
+        "title": "After the party",
+        "text": "We all agreed on plain fabric that never shows brush marks for the dining seats. It's just for that set of six.",
+        "days": 108
+      },
+      {
+        "page": "Brushes",
+        "title": "Cleaning up after staining",
+        "text": "I got the stain out of the little brush at last. The wide one has gone stiff, so it's been demoted to sweeping the bench.",
+        "days": 161
+      },
+      {
+        "page": "Hallway shelf",
+        "title": "A better height",
+        "text": "Moved the shelf up a notch. There’s room to stand the tall boots underneath it now without folding the tops over.",
+        "days": 229
+      },
+      {
+        "page": "Guest room",
+        "title": "Testing the curtain lining",
+        "text": "Held the dark lining up to the window this morning. It blocks enough light for a nap even without the blind down.",
+        "days": 281
+      }
+    ],
+    "need": [0],
+    "answer": "Tulip Run.",
+    "reason": "My bedroom seating has to keep a steady colour when brushed, which rules out Rye Patch."
+  },
+  {
+    "id": "cross-2-1",
+    "language": "pt",
+    "ask": "Qual avental eu encomendo para trabalhar no torno?",
+    "current": {
+      "page": "Ateliê de cerâmica",
+      "title": "Escolha do avental",
+      "text": "A costureira pediu uma resposta hoje sobre o avental do torno. O modelo Maré tem alças cruzadas nas costas e o Favo tem uma tira na nuca."
+    },
+    "past": [
+      {
+        "page": "Argila",
+        "title": "O balde menor",
+        "text": "Passei a guardar as aparas de argila no balde menor. A tampa fecha melhor e o balde cabe embaixo da bancada do torno.",
+        "days": 35
+      },
+      {
+        "page": "Roupa de trabalho",
+        "title": "Depois de testar os dois cortes",
+        "text": "Para usar no torno de cerâmica, só quero avental de alças cruzadas nas costas. A tira na nuca me incomoda quando me inclino.",
+        "days": 83
+      },
+      {
+        "page": "Feira de bairro",
+        "title": "Aventais da barraca",
+        "text": "Na barraca de sucos todo mundo usou avental com tira no pescoço. Foi fácil ajustar o tamanho entre um turno e outro.",
+        "days": 109
+      },
+      {
+        "page": "Costura",
+        "title": "Botões sobressalentes",
+        "text": "Costurei um saquinho por dentro da tampa da caixa de linhas. Agora os botões pequenos ficam juntos e não somem no fundo.",
+        "days": 184
+      },
+      {
+        "page": "Forno coletivo",
+        "title": "Prateleiras numeradas",
+        "text": "Pintei os números nas prateleiras onde deixamos as peças para a queima. A tinta antiga já tinha saído quase toda.",
+        "days": 202
+      },
+      {
+        "page": "Jardim dos fundos",
+        "title": "Uma alça para a cesta",
+        "text": "Fiz uma alça larga de lona para a cesta de folhas secas. Dá para carregar a cesta no ombro e abrir o portão com a outra mão.",
+        "days": 258
+      }
+    ],
+    "need": [1],
+    "answer": "Maré.",
+    "reason": "No torno, quero as alças cruzadas nas costas. O Maré tem esse corte e deixa a nuca livre."
+  },
+  {
+    "id": "cross-30-1",
+    "language": "en",
+    "ask": "Which set should I borrow for the puppet show?",
+    "current": {
+      "page": "Props cupboard",
+      "title": "Scenery going out on loan",
+      "text": "I need to reserve scenery for our winter puppet show today. Orchard hangs only from hooks. Lagoon attaches only with magnets."
+    },
+    "past": [
+      {
+        "page": "Village hall",
+        "title": "Rails in the two rooms",
+        "text": "The round room has a wooden rail with hooks and no metal. The long room has a magnetic strip and no hooks. Those are the only permitted fixings.",
+        "days": 97
+      },
+      {
+        "page": "Puppet rehearsal",
+        "title": "Timing the entrance",
+        "text": "We took one song out of the winter show. Now there's just enough time for both animals to cross the stage before the curtain falls.",
+        "days": 33
+      },
+      {
+        "page": "Photographs of the fair",
+        "title": "Hanging the prints",
+        "text": "We stuck magnets on the back of each photo for the display on the steel gate. They came off cleanly afterwards.",
+        "days": 208
+      },
+      {
+        "page": "Hall bookings",
+        "title": "Confirmation for the winter show",
+        "text": "The village hall confirmed the round room for our winter puppet show. The booking covers both performances and the rehearsal.",
+        "days": 61
+      },
+      {
+        "page": "Making the puppets",
+        "title": "Storing felt scraps",
+        "text": "I kept the green felt for leaves and the blue for water. Both colours show up well under the stage lights.",
+        "days": 184
+      },
+      {
+        "page": "Spring storytelling",
+        "title": "A room for the readers",
+        "text": "We have the long room at the village hall for the spring readings. We can leave our books in the cupboard between sessions.",
+        "days": 144
+      }
+    ],
+    "need": [0, 3],
+    "answer": "Borrow Orchard.",
+    "reason": "The winter show is booked in the round room. Its only permitted fixing is the hook rail, which fits Orchard."
+  }
+]

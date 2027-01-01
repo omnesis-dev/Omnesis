@@ -10,8 +10,8 @@
  *
  * The model is substituted at the production `agent`-role seam with a
  * scripted OpenAI-compatible server that records every system message and
- * answers with plain text. No inference happens; the assertions are on what
- * the gateway sent.
+ * can request a real journal lookup. The tests inspect what the gateway
+ * delivered before and after task changes without any model inference.
  */
 
 import "./synth-env.js";
@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import {
+  safeParse,
   startOpenAiServer,
   type OpenAiServerHandle,
   type WireMessage,
@@ -44,14 +45,28 @@ describe("a conversation about a task", () => {
   let harness: SyntheticE2EHarness;
   let model: OpenAiServerHandle;
   let systemPrompts: string[];
+  const outcomeQuestion = "Did I collect the pottery order?";
+  const journalReads: unknown[] = [];
 
   beforeAll(async () => {
     systemPrompts = [];
     model = await startOpenAiServer({
       modelId: MODEL_ID,
-      respond: (messages: readonly WireMessage[]) => {
+      respond: (messages: readonly WireMessage[], request) => {
         const system = messages.find((m) => m.role === "system")?.content;
         if (typeof system === "string") systemPrompts.push(system);
+        if (
+          request.tools.includes("task_list") &&
+          messages.some(
+            (message) => message.role === "user" && message.content?.includes(outcomeQuestion),
+          )
+        ) {
+          const result = messages.find((message) => message.role === "tool");
+          if (!result)
+            return { kind: "tool", name: "task_list", args: { resolvedQuery: "pottery order" } };
+          journalReads.push(safeParse(result.content));
+          return { kind: "text", text: "I checked the task journal." };
+        }
         return { kind: "text", text: "It is due on the 20th." };
       },
     });
@@ -71,6 +86,49 @@ describe("a conversation about a task", () => {
     await harness?.destroy();
     await model?.close();
   });
+
+  test(
+    "ordinary chat with Tasks alone reads a completed task and loses that result on reopening",
+    async () => {
+      const { task } = await harness.gatewayJson<TaskResp>("/tasks", {
+        method: "POST",
+        body: JSON.stringify({ title: "Collect the pottery order" }),
+      });
+      const action = `/tasks/${task.id}/actions`;
+      const note = "The bowl was chipped. I took a replacement.";
+      await harness.gatewayJson(action, {
+        method: "POST",
+        body: JSON.stringify({ action: "complete", note }),
+      });
+      const read = async () => {
+        const { sessionId } = await harness.gatewayJson<{ sessionId: string }>("/agent/sessions", {
+          method: "POST",
+          body: "{}",
+        });
+        await sendTurn(harness, sessionId, outcomeQuestion);
+      };
+      await read();
+      await harness.gatewayJson(action, {
+        method: "POST",
+        body: JSON.stringify({ action: "reopen" }),
+      });
+      await read();
+      expect(journalReads).toMatchObject([
+        {
+          kind: "structured",
+          resultType: "task.list",
+          data: {
+            tasks: [
+              { id: task.id, state: "done", completionNote: note, resolvedAt: expect.any(String) },
+            ],
+            truncated: false,
+          },
+        },
+        { kind: "structured", resultType: "task.list", data: { tasks: [], truncated: false } },
+      ]);
+    },
+    2 * TURN_TIMEOUT_MS + 30_000,
+  );
 
   test("opens empty and grounds every turn in the task as it stands", async () => {
     // ── The capability clients check before offering the action ──────────

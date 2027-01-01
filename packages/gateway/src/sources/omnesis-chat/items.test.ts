@@ -13,6 +13,8 @@ import {
   type DocumentItem,
 } from "@omnesis/types";
 
+import { archiveDailyBrief, serializedConversation } from "../../agent/daily-brief-history.js";
+import { parseConversationRecord } from "../../agent/conversation-store.js";
 import { readDocumentItems } from "../../data/document-items.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { upsertConversationDocument } from "./document-writer.js";
@@ -204,6 +206,37 @@ describe("items of a conversation", () => {
     test("every message of an ordinary conversation carries the conversation's creation", () => {
       const { items } = rendered(makeRecord());
       expect(items.map((item) => item.at)).toEqual(Array(4).fill("2026-05-23T10:00:00.000Z"));
+    });
+
+    test("after reopening 62 days the second brief still dates its reply", () => {
+      const messages: ChatMessage[] = [];
+      const briefs = [];
+      for (let i = 0; i < 62; i++) {
+        const sentAt = new Date(Date.UTC(2026, 1, 1 + i, 7)).toISOString();
+        const ref = {
+          day: sentAt.slice(0, 10),
+          messageIndex: messages.length,
+          messageId: "brief-" + i,
+          sentAt,
+        };
+        const text = assistant("Day " + i);
+        if (i < 2) archiveDailyBrief(text, ref);
+        else briefs.push(ref);
+        messages.push(text);
+        if (i === 1) messages.push(user("Thanks"));
+      }
+      const record = makeRecord({
+        messages,
+        origin: { kind: "daily_brief", runId: "daily", briefs },
+      });
+      const saved = parseConversationRecord(record.id, serializedConversation(record))!;
+      const { items } = rendered(saved);
+      expect(items.slice(0, 4).map((item) => item.at)).toEqual([
+        "2026-02-01T07:00:00.000Z",
+        "2026-02-02T07:00:00.000Z",
+        "2026-02-02T07:00:00.000Z",
+        "2026-02-03T07:00:00.000Z",
+      ]);
     });
 
     test("a Morning brief conversation dates a message by the latest brief sent before it", () => {

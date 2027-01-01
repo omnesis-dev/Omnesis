@@ -29,7 +29,7 @@ const INSTANT =
 
 /** The annotation this module writes, recognised when it directly follows an instant. */
 const ANNOTATION =
-  /(?<=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,9})?)?(?:Z|[+-](?:0\d|1[0-4]):?\d{2})) \(\d{2}:\d{2} [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,3}, [A-Za-z0-9_+\-/]+\)/gu;
+  /(?<=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,9})?)?(?:Z|[+-](?:0\d|1[0-4]):?\d{2})) \(\d{2}:\d{2} [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2,3}(?: -?\d{1,5})?, [A-Za-z0-9_+\-/]+\)/gu;
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -41,6 +41,8 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
       weekday: "short",
       day: "numeric",
       month: "short",
+      year: "numeric",
+      era: "short",
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -51,10 +53,14 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
 }
 
 /** `18:28 Sun 18 Oct, Europe/London` for one instant in one zone. */
-function localTimeLabel(instant: Date, timeZone: string): string {
+function localTimeLabel(instant: Date, timeZone: string, writtenYear: number): string {
   const parts: Record<string, string> = {};
   for (const part of formatterFor(timeZone).formatToParts(instant)) parts[part.type] = part.value;
-  return `${parts.hour}:${parts.minute} ${parts.weekday} ${parts.day} ${parts.month}, ${timeZone}`;
+  // Compare with the source offset's calendar year. UTC may already be on
+  // the other side of the year boundary. Intl names ISO year zero as 1 BC.
+  const year = parts.era === "BC" ? 1 - Number(parts.year) : Number(parts.year);
+  const suffix = year === writtenYear ? "" : ` ${year}`;
+  return `${parts.hour}:${parts.minute} ${parts.weekday} ${parts.day} ${parts.month}${suffix}, ${timeZone}`;
 }
 
 /** Whether the text before `offset` is a URL token the instant belongs to. */
@@ -80,6 +86,18 @@ function calendarDateExists(match: string): boolean {
   return probe.getUTCMonth() === month - 1 && probe.getUTCDate() === day;
 }
 
+const WHOLE_INSTANT = new RegExp("^(?:" + INSTANT.source + ")$", "u");
+
+function parsedInstant(match: string): Date | undefined {
+  const instant = new Date(match.replace(",", "."));
+  return Number.isNaN(instant.getTime()) || !calendarDateExists(match) ? undefined : instant;
+}
+
+/** Check a single source field against exactly the instants shown in local time. */
+export function isAnnotatableInstant(value: string): boolean {
+  return WHOLE_INSTANT.test(value) && parsedInstant(value) !== undefined;
+}
+
 /**
  * Append the wall-clock time in `timeZone` to every instant in `text`.
  * `timeZone` must already be a resolved IANA name (see `normalizeTimeZone`).
@@ -90,16 +108,16 @@ export function annotateLocalTimes(text: string, timeZone: string): string {
     const end = offset + match.length;
     if (text.startsWith(" (", end)) {
       ANNOTATION.lastIndex = 0;
-      // An annotation is at most ~55 characters: the label plus the longest
+      // An annotation is at most ~60 characters: the label plus the longest
       // zone name in the database.
       const rest = text.slice(offset, end + 64);
       const already = ANNOTATION.exec(rest);
       if (already && already.index === match.length) return match;
     }
     if (insideUrl(text, offset)) return match;
-    const instant = new Date(match.replace(",", "."));
-    if (Number.isNaN(instant.getTime()) || !calendarDateExists(match)) return match;
-    return `${match} (${localTimeLabel(instant, timeZone)})`;
+    const instant = parsedInstant(match);
+    if (!instant) return match;
+    return `${match} (${localTimeLabel(instant, timeZone, Number(match.slice(0, 4)))})`;
   });
 }
 
