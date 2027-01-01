@@ -80,6 +80,7 @@ export type {
   ConfigParseResult,
   InferConfig,
 } from "./config-schema.js";
+export * from "./chat-files/index.js";
 export * from "./define-source.js";
 export * from "./filter-lists.js";
 export * from "./filter-paths.js";

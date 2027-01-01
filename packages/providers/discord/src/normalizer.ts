@@ -7,7 +7,12 @@
  * million one-line documents.
  */
 
-import { cleanPersonName, computeContentHash } from "@omnesis/core";
+import {
+  cleanPersonName,
+  computeContentHash,
+  describeChatPicture,
+  transcriptionPlaceholderNote,
+} from "@omnesis/core";
 import { renderItemizedParts } from "@omnesis/types";
 import {
   channelDayExternalId,
@@ -27,7 +32,7 @@ import type {
   ItemWriter,
   PersonMention,
 } from "@omnesis/types";
-import type { ChannelRef, DiscordMessage, DiscordUser } from "./types.js";
+import type { ChannelRef, DiscordAttachment, DiscordMessage, DiscordUser } from "./types.js";
 
 export interface NormalizeContext {
   providerId: ProviderId;
@@ -126,19 +131,48 @@ export function renderMentions(content: string, mentions: DiscordUser[] | undefi
     .replace(/<a?:(\w+):\d+>/g, ":$1:");
 }
 
+/** What stands in the body for an attachment's file. */
+function attachmentPlaceholder(a: DiscordAttachment): string {
+  const note = a.heard?.placeholder
+    ? ` — ${transcriptionPlaceholderNote(a.heard.placeholder)}`
+    : "";
+  return `[Attachment: ${a.filename}${note}]`;
+}
+
+/** The line a picture, video or PDF without text is found by. */
+export function describeDiscordPicture(
+  channel: ChannelRef,
+  msg: DiscordMessage,
+  mimeType: string,
+  selfUserId: string | undefined,
+): string {
+  return describeChatPicture({
+    mimeType,
+    chat: channelLabel(channel),
+    isGroup: true,
+    ...(msg.author.id === selfUserId ? {} : { sender: displayName(msg.author) }),
+    date: utcDay(msg.timestamp),
+    time: formatTime(msg.timestamp),
+  });
+}
+
 /**
  * Write one message the way a day shows it: the first line of the message it
  * answers, the time and author, the text, a placeholder per attachment and
- * embed, and an edit marker. Only the text goes through `text`. Writes
- * nothing for a message with no text, attachment or embed.
+ * embed, and an edit marker. What a recording says follows its placeholder.
+ * Only the sender's own words go through `text`; a message without text whose
+ * first attachment is a transcribed recording has that transcript as its
+ * words. Writes nothing for a message with no text, attachment or embed.
  */
 function writeMessage(msg: DiscordMessage, w: ItemWriter): void {
   const text = renderMentions(msg.content, msg.mentions).trim();
-  const placeholders: string[] = [];
-  for (const a of msg.attachments ?? []) placeholders.push(`[Attachment: ${a.filename}]`);
+  const placeholders: Array<{ shown: string; spoken?: string }> = [];
+  for (const a of msg.attachments ?? []) {
+    placeholders.push({ shown: attachmentPlaceholder(a), spoken: a.heard?.transcript });
+  }
   for (const e of msg.embeds ?? []) {
     const label = e.title?.trim() || e.url || descriptionLabel(e.description);
-    if (label) placeholders.push(`[Embed: ${label}]`);
+    if (label) placeholders.push({ shown: `[Embed: ${label}]` });
   }
   if (!text && placeholders.length === 0) return;
 
@@ -149,9 +183,13 @@ function writeMessage(msg: DiscordMessage, w: ItemWriter): void {
   }
   w.append(`**${formatTime(msg.timestamp)}** ${displayName(msg.author)}: `);
   w.text(text);
-  placeholders.forEach((placeholder, index) =>
-    w.append(text || index > 0 ? ` ${placeholder}` : placeholder),
-  );
+  placeholders.forEach(({ shown, spoken }, index) => {
+    w.append(text || index > 0 ? ` ${shown}` : shown);
+    if (!spoken) return;
+    w.append(" ");
+    if (!text && index === 0) w.transcript(spoken);
+    else w.append(spoken);
+  });
   if (msg.edited_timestamp) w.append(" _(edited)_");
 }
 
@@ -234,8 +272,12 @@ export function normalizeChannelDay(
         at: toIso(m.timestamp),
         author: itemAuthor(m, self),
         flags,
-        // Taken over what the author typed, so a mentioned person's new name is not an edit.
-        fingerprintOf: m.content,
+        // Taken over what the author typed and said, so a mentioned person's new
+        // name is not an edit.
+        fingerprintOf: [
+          m.content,
+          ...(m.attachments ?? []).flatMap((a) => a.heard?.transcript ?? []),
+        ].join("\n"),
       };
       const ref = answered(m);
       if (ref && ref.id !== m.id) {
