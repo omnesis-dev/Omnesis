@@ -6,13 +6,16 @@ package dev.omnesis.android.ui.agent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.transport.dto.AgentDocRef
 import dev.omnesis.android.transport.dto.AgentToolResult
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -116,6 +119,61 @@ class AgentToolSlotSuppressionTest {
 
         compose.onNodeWithText("The four checks agree.").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithTextCount("Run SQL"))
+    }
+
+    @Test
+    fun recall_rolls_through_originals_then_dismisses_and_flushes_once() {
+        val args = """{"question":"Atlas exhibit?","limit":2}"""
+        fun document(id: String, line: String) = AgentToolResult.DocumentResult(
+            AgentDocRef(documentId = id, sourceId = "notes:local"),
+            AgentToolResult.DocumentResult.DocBody(line),
+        )
+        val call = AgentToolCall(
+            toolCallId = "recall",
+            tool = "knowledge_recall",
+            args = Json.parseToJsonElement(args),
+            argsSummary = args,
+            argsKnown = true,
+            result = AgentToolResult.DocumentBatch(
+                listOf(document("first", "East gallery"), document("second", "Opens Friday")),
+            ),
+        )
+        val flushed = mutableListOf<String>()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OmnesisTheme {
+                ToolCard(call, pillRun = null, catalog = catalog, onFlushEphemeral = { flushed.add(it) }, onOpenDocument = {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText("Recall context").assertIsDisplayed()
+        compose.onNodeWithText("Atlas exhibit?").assertIsDisplayed()
+        compose.onNodeWithText(args).assertDoesNotExist()
+        compose.onNodeWithText("East gallery").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(450)
+        compose.onNodeWithText("East gallery").assertIsNotDisplayed()
+        compose.onNodeWithText("Opens Friday").assertIsDisplayed()
+        assertEquals(emptyList<String>(), flushed)
+
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("Recall context").assertDoesNotExist()
+        assertEquals(listOf("recall"), flushed)
+    }
+
+    @Test
+    fun remounting_a_streaming_turn_does_not_replay_dismissed_recall() {
+        val call = AgentToolCall(
+            toolCallId = "recall",
+            tool = "knowledge_recall",
+            argsKnown = true,
+            result = AgentToolResult.SearchResults(),
+            tailDismissed = true,
+        )
+        compose.mainClock.autoAdvance = false
+        renderTurn(listOf(AgentPart.Tool(call), AgentPart.Text("East gallery")))
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText("East gallery").assertIsDisplayed()
+        compose.onNodeWithText("Recall context").assertDoesNotExist()
     }
 
     @Test

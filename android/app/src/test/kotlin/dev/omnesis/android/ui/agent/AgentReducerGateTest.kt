@@ -213,6 +213,23 @@ class AgentReducerGateTest {
     }
 
     @Test
+    fun recall_holds_following_text_until_its_single_card_flushes() {
+        for (result in listOf(AgentToolResult.DocumentBatch(), AgentToolResult.SearchResults(), AgentToolResult.ErrorResult())) {
+            val state = reduce(
+                AgentChatState(), start(),
+                toolStart("recall", "knowledge_recall"),
+                AgentEvent.ToolResult(S, M, "recall", result, 1.0),
+                text("Follow-up."),
+            )
+            assertTrue(state.texts().isEmpty())
+            assertEquals(1, state.tool("recall").pendingTail.size)
+            val flushed = AgentReducer.flushEphemeralTail(state, "recall")
+            assertEquals("Follow-up.", flushed.texts().single().text)
+            assertTrue(flushed.tool("recall").tailDismissed)
+        }
+    }
+
+    @Test
     fun interactive_memory_tool_uses_the_ephemeral_causality_gate() {
         var s = reduce(
             AgentChatState(), start(),

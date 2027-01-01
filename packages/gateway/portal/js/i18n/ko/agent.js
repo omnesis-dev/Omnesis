@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "맥락 불러오기",
+  "agent.tools.recallUnavailable": "맥락을 불러올 수 없음",
+
   "agent.decision.subjectUnavailable": "대상을 알 수 없음",
   "agent.decision.untitled": "제목 없음",
   "agent.cloudInference.enableError": "클라우드 추론을 켤 수 없습니다.",

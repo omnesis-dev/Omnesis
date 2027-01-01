@@ -8,7 +8,7 @@ import { openDocument, showSettings } from "../links.js";
 import { AnswerText } from "./answer-text.js";
 import { fields, words } from "./events.js";
 import { citationsOf } from "./history.js";
-import { toolArgument, toolCard, toolLines, toolScope } from "./tools.js";
+import { toolArgument, toolCard, toolScope } from "./tools.js";
 import { latestThought } from "./transcript.js";
 import type { App } from "../../app/app.js";
 import type { DocumentPictures } from "../../library/document-pictures.js";
@@ -19,6 +19,10 @@ const COPIED_MS = 1_500;
 
 /** How many of the sources a researcher reached stand beside its name. */
 const MOST_SOURCES = 5;
+
+// Both desktop hosts choose the matching outline when the window changes theme.
+const brain = (stroke: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.4a3.4 3.4 0 0 0-6.8 0v.7a4.2 4.2 0 0 0-2 6.4 4.4 4.4 0 0 0 2.1 7.3A3.6 3.6 0 0 0 12 18V5.4Zm0 0a3.4 3.4 0 0 1 6.8 0v.7a4.2 4.2 0 0 1 2 6.4 4.4 4.4 0 0 1-2.1 7.3A3.6 3.6 0 0 1 12 18M5.2 6.1q0 2 2.3 2.6m11.3-2.6q0 2-2.3 2.6M3.2 12.5q1-1 2.5-1m15.1 1q-1-1-2.5-1M7 16a3 3 0 0 0 3-3m7 3a3 3 0 0 1-3-3"/></svg>`;
 
 /** A symbol beside secondary text, readable on light and dark. */
 export const SECONDARY_ICON = "#7C8794";
@@ -61,6 +65,7 @@ export class TurnsView {
   readonly #actions: TurnActions;
   readonly #changed: () => void;
   readonly #pictures: DocumentPictures;
+  readonly #brain: Icon;
   readonly #drawn = new Map<string, Drawn>();
   /** Failures whose details show, by the turn they belong to. */
   readonly #expanded = new Set<string>();
@@ -71,6 +76,10 @@ export class TurnsView {
 
   constructor(app: App, pictures: DocumentPictures, actions: TurnActions, changed: () => void) {
     this.#app = app;
+    this.#brain = {
+      asset: app.runtime.asset("image/svg+xml", brain("#000000"), "ask-brain"),
+      darkAsset: app.runtime.asset("image/svg+xml", brain("#ffffff"), "ask-brain-dark"),
+    };
     this.#pictures = pictures;
     this.#actions = actions;
     this.#changed = changed;
@@ -301,8 +310,7 @@ export class TurnsView {
   #activity(card: ActivityCard): UiNode {
     const { label = "", symbol } = toolCard(card.tool);
     const scope = toolScope(card.args);
-    const failed = card.result?.kind === "error";
-    const line = card.result && !failed ? toolLines(card.result)[card.line] : undefined;
+    const line = card.lines[card.line];
     const icon: Icon | undefined = line?.sourceId
       ? bareIcon(sourceIdentity(this.#app, line.sourceId).icon)
       : line?.symbol && { symbol: line.symbol };
@@ -311,9 +319,9 @@ export class TurnsView {
       kind: "look",
       title: label,
       detail: toolArgument(card.args, card.summary) || undefined,
-      icon: { symbol },
+      icon: symbol === "brain" ? this.#brain : { symbol },
       scope: scope === undefined ? undefined : bareIcon(sourceIdentity(this.#app, scope).icon),
-      state: card.phase === "running" ? "running" : failed ? "failed" : "done",
+      state: card.phase === "running" ? "running" : card.failed ? "failed" : "done",
       fading: card.phase === "fading" || undefined,
       current: line?.text,
       currentIcon:
@@ -408,9 +416,7 @@ export function documentsPassing(turns: readonly Turn[]): string[] {
   return (turns.at(-1)?.parts ?? []).flatMap((part) => {
     if (part.kind === "researcher") return part.documents.map(({ id }) => id);
     if (part.kind !== "tool") return [];
-    return part.cards.flatMap(({ result }) =>
-      result ? toolLines(result).flatMap(({ documentId }) => documentId ?? []) : [],
-    );
+    return part.cards.flatMap(({ lines }) => lines.flatMap(({ documentId }) => documentId ?? []));
   });
 }
 

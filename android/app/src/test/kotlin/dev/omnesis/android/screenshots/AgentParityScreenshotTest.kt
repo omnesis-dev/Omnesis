@@ -91,6 +91,7 @@ import dev.omnesis.android.ui.agent.LocalAgentTimersFrozen
 import dev.omnesis.android.ui.agent.ReportArtifact
 import dev.omnesis.android.ui.agent.ResearchWorkspace
 import dev.omnesis.android.ui.agent.SlashCommand
+import dev.omnesis.android.ui.agent.ToolCard
 import dev.omnesis.android.ui.agent.TrailTimeline
 import dev.omnesis.android.ui.agent.UserBubble
 import dev.omnesis.android.ui.common.CursorPagingState
@@ -1706,6 +1707,51 @@ class AgentParityScreenshotTest {
             )
         }()
     }
+
+    @Composable
+    private fun recallCards() {
+        val ref = docRef("atlas", "Atlas exhibit planning notes")
+        val document = AgentToolResult.DocumentResult(
+            ref,
+            AgentToolResult.DocumentResult.DocBody("The exhibit opens in the east gallery."),
+        )
+        val failure = AgentToolResult.ErrorResult("unavailable")
+        val results = listOf(
+            null,
+            AgentToolResult.DocumentBatch(listOf(failure, document)),
+            AgentToolResult.SearchResults(results = listOf(ref)),
+            AgentToolResult.DocumentBatch(),
+            failure,
+        )
+        slotHost {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                results.forEachIndexed { index, result ->
+                    ToolCard(
+                        call = AgentToolCall(
+                            toolCallId = "recall-$index",
+                            tool = "knowledge_recall",
+                            args = args("question" to "Where is the Atlas exhibit?"),
+                            argsKnown = true,
+                            result = result,
+                        ),
+                        pillRun = null,
+                        catalog = catalog,
+                        onFlushEphemeral = {},
+                        onOpenDocument = {},
+                        freeze = true,
+                    )
+                }
+            }
+        }()
+    }
+
+    @Test
+    fun agent_ephemeral_recall_dark() =
+        capture("agent_parity_ephemeral_recall_dark", dark = true) { recallCards() }
+
+    @Test
+    fun agent_ephemeral_recall_light() =
+        capture("agent_parity_ephemeral_recall_light", dark = false) { recallCards() }
 
     // --- a wiki read: the shared document card, titled while pending ---
 

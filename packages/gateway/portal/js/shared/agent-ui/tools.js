@@ -30,7 +30,7 @@ import {
   LOOP_GLYPH,
 } from "./glyphs.js";
 /** Browser-only renderer shared by native Find and the portal. Host navigation stays injected. */
-import { flattenTrailDocs, normaliseRow, formatSqlCell } from "./tool-values.js";
+import { flattenTrailDocs, normaliseRow, formatSqlCell, recallRows } from "./tool-values.js";
 export { flattenTrailDocs, normaliseRow, formatSqlCell } from "./tool-values.js";
 
 import { EphemeralActionCard } from "./actions.js";
@@ -138,38 +138,41 @@ export function createAgentToolRenderer({
   }
 
   function EphemeralSearchCard({ call, dispatch }) {
-    const hasResult = call.result?.kind === "search.results";
+    const recall = call.tool === "knowledge_recall";
     const resultArrived = ephemeralResultArrived(call);
-    const results = hasResult
-      ? (call.result.results || []).slice(0, EPHEMERAL_SEARCH_RESULTS_MAX)
-      : [];
+    const results = recall
+      ? recallRows(call.result)
+      : call.result?.kind === "search.results"
+        ? (call.result.results || []).slice(0, EPHEMERAL_SEARCH_RESULTS_MAX)
+            .map((ref) => ({ ref, text: ref.title || "Untitled" }))
+        : [];
     const { currentIndex, phase } = useRollingRotation(resultArrived, results.length, {
       expedite: (call.pendingTail?.length ?? 0) > 0 || ephemeralHasFollowingText(call),
       postText: ephemeralHasFollowingText(call),
       onDone: () => dispatch?.({ kind: "ephemeral-tail-flush", toolCallId: call.toolCallId }),
     });
-    const query = call.args?.query || call.argsSummary || "";
+    const query = recall
+      ? (typeof call.args?.question === "string" ? call.args.question.trim() : "")
+      : call.args?.query || call.argsSummary || "";
     return html`
     <${EphemeralCard} phase=${phase}>
       <${EphemeralHeader}
-        glyph=${SEARCH_GLYPH}
-        label=${toolCardLabel(call.tool)}
+        glyph=${recall ? toolCardGlyph(call.tool) : SEARCH_GLYPH}
+        label=${recall ? t("agent.tools.recall") : toolCardLabel(call.tool)}
         monospaceArg=${query}
         showSpinner=${!resultArrived}
       />
       ${
-        hasResult && results.length > 0
+        results.length > 0
           ? html`<${RollingSlot}
               items=${results}
               currentIndex=${currentIndex}
               slotHeight=${EPHEMERAL_SLOT_HEIGHT}
-              itemView=${(ref) => html`
+              itemView=${({ ref, text }) => html`
                 <div class="agent-ephemeral-result">
-                  <span class="agent-ephemeral-result-icon"
-                    >${documentIcon(ref)}</span
-                  >
-                  <span class="agent-ephemeral-result-title">${ref.title || "Untitled"}</span>
-                  ${loopChip(ref)}
+                  ${ref && html`<span class="agent-ephemeral-result-icon">${documentIcon(ref)}</span>`}
+                  <span class="agent-ephemeral-result-title">${text}</span>
+                  ${!recall && loopChip(ref)}
                 </div>
               `}
             />`
@@ -662,6 +665,7 @@ export function createAgentToolRenderer({
     const Component =
       {
         search_documents: EphemeralSearchCard,
+        knowledge_recall: EphemeralSearchCard,
         fetch_document: EphemeralDocumentCard,
         knowledge_fetch: EphemeralDocumentCard,
         run_sql: EphemeralSqlCard,

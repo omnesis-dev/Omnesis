@@ -20,6 +20,7 @@ import { SEARCH_GLYPH, DOC_GLYPH, SQL_GLYPH, TRAIL_GLYPH, BOLT_GLYPH, PEOPLE_GLY
 import { actionToolLabel } from "../../shared/agent-ui/actions.js";
 import { EPHEMERAL_CARD_TOOLS, SILENT_CARD_TOOLS, toolCardLabel } from "../../shared/agent-ui/tool-card-table.js";
 import { toolCardGlyph } from "../../shared/agent-ui/tool-cards.js";
+import { recallRows } from "../../shared/agent-ui/tool-values.js";
 export { ephemeralResultArrived } from "../../shared/agent-ui/lifecycle.js";
 
 import { useState, useRef, useEffect } from "preact/hooks";
@@ -349,6 +350,9 @@ export function renderPart(part, key, citations, dispatch, pillRuns, thinkingAct
         return html`<${StaticToolCard} key=${key} call=${part} />`;
       }
       if (live && (EPHEMERAL_TOOLS.has(part.tool) || EPHEMERAL_CARD_TOOLS.has(part.tool))) {
+        // A stop during input_start leaves no result to dismiss the spinner.
+        // Cards with a result still need to release any queued answer text.
+        if (turnDone && part.tool === "knowledge_recall" && part.result == null) return null;
         return sharedTools.renderToolPart(part, key, dispatch, followingText);
       }
       return html`<${ToolCallChip} key=${key} call=${part} citations=${citations} />`;
@@ -452,6 +456,7 @@ const EPHEMERAL_TOOLS = new Set([
   "search_documents",
   "fetch_document",
   "knowledge_fetch",
+  "knowledge_recall",
   "run_sql",
   "trace_connections",
   "lookup_people",
@@ -637,6 +642,14 @@ function StaticToolCard({ call }) {
           ),
         );
     }
+  } else if (tool === "knowledge_recall") {
+    glyph = toolCardGlyph(tool);
+    label = t("agent.tools.recall");
+    arg = "";
+    matched = call.result != null;
+    items = recallRows(call.result).map(({ ref, text }) =>
+      row(ref ? documentIcon(ref) : null, ref?.title || text, ref?.documentId ? docHref(ref.documentId) : null),
+    );
   } else if (tool === "fetch_document" || tool === "knowledge_fetch") {
     glyph = toolCardGlyph(tool);
     label = toolCardLabel(tool);

@@ -3,13 +3,13 @@
 
 /**
  * How each agent tool call reads in a conversation transcript — the one table
- * the portal, iOS and Android renderers all follow.
+ * the portal, mobile and desktop renderers follow.
  *
  * Each client draws its own cards natively, so each keeps its own copy of
  * this table in its own language. The copies cannot drift silently: the table
  * is written to `wire-fixtures/agent-tool-cards.json` and every client's test
  * suite checks its copy against those bytes. Changing how a tool reads means
- * editing this table, regenerating the fixtures, and updating all three
+ * editing this table, regenerating the fixtures, and updating the affected
  * clients in the same change.
  *
  * Every tool the conversational agent can call has an entry; the gateway's
@@ -35,6 +35,7 @@ export type AgentToolIcon =
   | "search"
   | "document"
   | "wiki"
+  | "brain"
   | "sql"
   | "trail"
   | "people"
@@ -73,12 +74,14 @@ const persistent = (label: string, icon: AgentToolIcon): AgentToolCard => ({
 });
 
 export const AGENT_TOOL_CARDS: Readonly<Record<string, AgentToolCard>> = Object.freeze({
-  // Retrieval. The batch tools draw one card per child, as the singular tool.
+  // Search and fetch batches draw one card per child. Recall has no child
+  // events and rolls the returned documents through one transient card.
   search_many: ephemeral("Search", "search"),
   search_documents: ephemeral("Search", "search"),
   fetch_many: ephemeral("Open document", "document", true),
   fetch_document: ephemeral("Open document", "document", true),
   knowledge_fetch: ephemeral("Read wiki page", "wiki", true),
+  knowledge_recall: ephemeral("Recall context", "brain", true),
   run_sql: ephemeral("Run SQL", "sql"),
   trace_connections: ephemeral("Trace connections", "trail"),
   entity_context: ephemeral("Gather context", "trail"),

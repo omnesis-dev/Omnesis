@@ -6760,6 +6760,10 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view, name: "78-agent-ephemeral-document-slot")
     }
 
+    func testAgentEphemeralRecall() {
+        snapshot(AgentRecallPreview(), name: "78e-agent-ephemeral-recall", size: CGSize(width: 393, height: 420))
+    }
+
     func testAgentEphemeralWikiRead() {
         let store = AppStore.preview(agentPreview: .init())
         for (call, index, name) in [

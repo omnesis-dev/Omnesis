@@ -266,6 +266,10 @@
   color: var(--accent);
   flex-shrink: 0;
 }
+.agent-recall-glyph {
+  color: var(--text-primary);
+  color: light-dark(#000, #fff);
+}
 .agent-ephemeral-trailing {
   margin-left: auto;
   display: inline-flex;

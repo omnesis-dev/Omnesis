@@ -1569,6 +1569,7 @@ describe("chatMessagesToTurns", () => {
           { kind: "tool_use", toolCallId: "t2", tool: "fetch_document", args: { documentId: "d-1" } },
           { kind: "tool_use", toolCallId: "t3", tool: "run_sql", args: { sql: "SELECT 1" } },
           { kind: "tool_use", toolCallId: "t4", tool: "trace_connections", args: { seedIds: ["d-1"] } },
+          { kind: "tool_use", toolCallId: "t5", tool: "knowledge_recall", args: { question: "Where are the notes?" } },
         ],
       },
       {
@@ -1578,6 +1579,7 @@ describe("chatMessagesToTurns", () => {
           { kind: "tool_result", toolCallId: "t2", result: { kind: "document", ref: { documentId: "d-1" } } },
           { kind: "tool_result", toolCallId: "t3", result: { kind: "sql.rows", columns: [], rows: [], rowCount: 0 } },
           { kind: "tool_result", toolCallId: "t4", result: { kind: "event_trail.built", seeds: [], events: [], truncated: false, stats: { visited: 0, elapsedMs: 0, maxDepthReached: 0 } } },
+          { kind: "tool_result", toolCallId: "t5", result: { kind: "document.batch", items: [] } },
         ],
       },
       { role: "assistant", parts: [{ kind: "text", text: "Done." }] },

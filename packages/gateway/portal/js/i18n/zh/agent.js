@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "回顾相关信息",
+  "agent.tools.recallUnavailable": "无法获取相关信息",
+
   "agent.decision.subjectUnavailable": "主题不可用",
   "agent.decision.untitled": "无标题",
   "agent.cloudInference.enableError": "无法启用云端推理。",

@@ -52,6 +52,63 @@ final class AgentToolCardsTests: XCTestCase {
         XCTAssertEqual(AgentToolCards.symbol(for: "knowledge_fetch"), "book.pages")
     }
 
+    func testRecallUsesOneRollingBrainCard() {
+        let tool = "knowledge_recall"
+        XCTAssertEqual(AgentToolCards.label(for: tool), "Recall context")
+        XCTAssertEqual(AgentToolCards.symbol(for: tool), "brain")
+        XCTAssertEqual(AgentToolCards.card(for: tool)?.scrollsContent, true)
+        XCTAssertTrue(agentEphemeralTools.contains(tool))
+        XCTAssertFalse(agentBatchTools.contains(tool))
+    }
+
+    func testRecallRollsOpenedBodiesInOrderWithoutErrorsOrUnopenedLeads() throws {
+        let data = Data(#"""
+        {"kind":"document.batch","items":[
+          {"kind":"document","ref":{"documentId":"a","sourceType":"notes","sourceId":"notes","title":"Kites"},
+           "document":{"content":" \n  Blue needs a spar.  \nCheck the tail."}},
+          {"kind":"error","code":"fetch_failed","message":"Internal details"},
+          {"kind":"document","ref":{"documentId":"b","sourceType":"notes","sourceId":"notes","title":"Supplies"},
+           "document":{"content":"\n\t"}},
+          {"kind":"document","ref":{"documentId":"c","sourceType":"notes","sourceId":"notes","snippet":"Spare string"},
+           "document":{}}
+        ],"unopened":[{"documentId":"unread","sourceId":"notes","sourceType":"notes","title":"Only a lead"}]}
+        """#.utf8)
+        let result = try JSONDecoder().decode(AgentToolResult.self, from: data)
+        let rows = agentRecallRows(result)
+        XCTAssertEqual(rows.compactMap { $0.ref?.documentId }, ["a", "b", "c"])
+        XCTAssertEqual(rows.map(\.text), ["Blue needs a spar.", "Supplies", "Spare string"])
+    }
+
+    func testRecallSurveyShowsBoundedTitlesAndSnippets() {
+        let hits = (0 ..< 14).map { index in
+            AgentDocRef(
+                documentId: "hit-\(index)",
+                sourceType: "notes",
+                sourceId: "notes",
+                title: index == 0 ? "Kite inventory" : " ",
+                snippet: String(repeating: "x", count: 300)
+            )
+        }
+        let result = AgentToolResult.searchResults(query: "Kites", durationMs: 3, candidates: hits.count, results: hits)
+        let rows = agentRecallRows(result)
+        XCTAssertEqual(rows.compactMap(\.ref), Array(hits.prefix(12)))
+        XCTAssertEqual(rows.first?.text, "Kite inventory")
+        XCTAssertEqual(rows.last?.text, String(repeating: "x", count: 200))
+    }
+
+    func testRecallPendingEmptyAndFailedResultsNeverExposeToolPayloads() {
+        XCTAssertTrue(agentRecallRows(nil).isEmpty)
+        let survey = AgentToolResult.searchResults(query: "Kites", durationMs: 3, candidates: 0, results: [])
+        for result in [survey, .documentBatch(items: [])] {
+            XCTAssertEqual(agentRecallRows(result), [.init(ref: nil, text: String(localized: "No results"))])
+        }
+        let error = AgentToolResult.error(code: "fetch_failed", message: "Internal details")
+        let unknown = AgentToolResult.unknown(kind: "future", raw: JSONAny(value: ["private": "value"]))
+        for result in [error, .documentBatch(items: [error]), unknown] {
+            XCTAssertEqual(agentRecallRows(result), [.init(ref: nil, text: String(localized: "Unavailable"))])
+        }
+    }
+
     func testDocumentAndPersonMemoryActionsStayDistinct() {
         for (document, person, verb) in [
             ("annotate_durable", "annotate_person", "Remember"),
