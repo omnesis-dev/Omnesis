@@ -414,17 +414,19 @@ function wordsOf(r: RenderedMessage): string[] {
   return [r.text, ...r.message.attachments.map(spokenText)].filter((piece) => piece.length > 0);
 }
 
-/** The line a picture without text is found by; `parent` is its day's document. */
+/** The line a picture, video or PDF without text is found by; `parent` is its day's document. */
 export function describeBeeperPicture(
   chat: BeeperChat,
   parent: DocumentInput,
   message: BeeperMessage,
+  mimeType: string,
 ): string {
   const named = String(parent.metadata.extra?.chatName ?? "");
   const listed = chat.participants.find((user) => user.id === message.senderID);
   const sender =
     personName(message.senderName) ?? (listed ? displayName(listed) : undefined) ?? "someone";
   return describeChatPicture({
+    mimeType,
     chat: named,
     isGroup: chat.isGroup,
     ...(message.isSender ? {} : { sender }),
