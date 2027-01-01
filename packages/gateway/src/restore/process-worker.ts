@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { deserialize } from "node:v8";
-import { Worker } from "node:worker_threads";
+
 import { applyPrivateUmask, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 
 // This process retains stdin as a parent-liveness channel while native database
 // work executes on its worker thread. Parent loss kills the whole owned process,
@@ -48,7 +49,7 @@ process.stdin.on("data", (value: Buffer) => {
       refuse();
     }
     const entry = resolveWorkerEntry("./worker.ts", import.meta.url, "../workers/register-tsx.mjs");
-    const worker = new Worker(entry.url, {
+    const worker = new AddonSafeWorker(entry.url, {
       workerData: input,
       execArgv: entry.execArgv,
       stdout: true,

@@ -19,8 +19,8 @@
  * snapshots via MVCC — no coordination needed.
  */
 
-import { Worker } from "node:worker_threads";
 import { createLogger } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { TaskExecutionError } from "../types.js";
 import { getActivePriority } from "../../priority.js";
 import { DEFAULT_BACKGROUND_WORKER_NICE } from "../../workers/worker-priority.js";
@@ -28,6 +28,7 @@ import { shutdownWorker } from "../../workers/shutdown-worker.js";
 import type { TaskRunner } from "../runner.js";
 import type { Task, TaskContext, TaskOutcome } from "../types.js";
 import type { IoInit, IoToMain, MainToIo } from "../../workers/protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:scheduler:io");
 
@@ -126,7 +127,7 @@ export class IoTaskRunner implements TaskRunner {
 
   constructor(opts: IoTaskRunnerOptions) {
     this.concurrency = opts.concurrency ?? 1;
-    this.createWorker = opts.createWorker ?? ((url, o) => new Worker(url, o));
+    this.createWorker = opts.createWorker ?? ((url, o) => new AddonSafeWorker(url, o));
     this.opts = {
       gatewayDbPath: opts.gatewayDbPath,
       gatewayDbKeyHex: opts.gatewayDbKeyHex,

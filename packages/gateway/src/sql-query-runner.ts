@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
 import { assertNever, createLogger, parseDuration, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import type { SqliteQueryRead, SqliteQueryRequest } from "./sqlite-catalog.js";
 import type {
   MainToSqlQuery,
   SqlQueryToMain,
   SqlQueryWorkerData,
 } from "./workers/sql-query-protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:sql");
 
@@ -249,7 +250,7 @@ export class SqlQueryRunner {
         ? { cacheSizeBytes: this.options.cacheSizeBytes }
         : {}),
     };
-    const worker = new Worker(entry.url, { execArgv: entry.execArgv, workerData: data });
+    const worker = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv, workerData: data });
     // An idle or abandoned thread must never hold the gateway process open.
     worker.unref();
     const slot: Slot = { worker, ready: false, job: null, idleTimer: null };

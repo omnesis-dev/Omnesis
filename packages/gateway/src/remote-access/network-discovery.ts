@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
 import { platform, type networkInterfaces } from "node:os";
 import {
   createLogger,
@@ -12,6 +11,7 @@ import {
   tailscaleIsRunningStatus,
   type NetworkIdentity,
 } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { hasUnconfirmedProcessCleanup } from "../process-launcher/index.js";
 import { runHostTailscale } from "./host-tailscale.js";
 
@@ -42,7 +42,7 @@ async function snapshot(): Promise<Snapshot> {
     import.meta.url,
     "../workers/register-tsx.mjs",
   );
-  const worker = new Worker(entry.url, { execArgv: entry.execArgv });
+  const worker = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv });
   try {
     return await new Promise<Snapshot>((resolve, reject) => {
       const timer = setTimeout(

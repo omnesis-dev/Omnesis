@@ -13,13 +13,13 @@
  * log warning rather than silent search failure.
  */
 
-import { Worker } from "node:worker_threads";
 import {
   assertNever,
   createLogger,
   resolveWorkerEntry,
   type ConfidentialInferenceConfig,
 } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { UNLIMITED_MAX_AGE } from "@omnesis/config";
 import { ambientAnswerProfiler, type AnswerProfiler } from "../privacy/answer-profile.js";
 import { shutdownWorker } from "./shutdown-worker.js";
@@ -39,6 +39,7 @@ import type {
   MainToIndexer,
   IndexerToMain,
 } from "./protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:indexer-worker");
 
@@ -271,7 +272,7 @@ export class IndexerWorkerProxy implements Embedder {
     // so the worker's `.js` specifiers resolve back to `.ts` source);
     // compiled mode runs the emitted dist sibling directly.
     const entry = resolveWorkerEntry("./indexer-worker.ts", import.meta.url, "./register-tsx.mjs");
-    this.worker = new Worker(entry.url, { execArgv: entry.execArgv });
+    this.worker = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv });
     this.worker.on("message", (msg: IndexerToMain) => this.handleMessage(msg));
     this.worker.on("error", (err) => {
       log.error(`worker error: ${err.message ?? String(err)}`);

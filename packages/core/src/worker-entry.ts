@@ -36,7 +36,7 @@ export function isCompiledModule(importMetaUrl: string): boolean {
 export interface WorkerEntry {
   /** Resolved URL of the worker entry file (`.ts` in source mode, `.js` compiled). */
   url: URL;
-  /** `execArgv` for `new Worker(...)` — the tsx preload in source mode, empty compiled. */
+  /** `execArgv` for `new AddonSafeWorker(...)` — the tsx preload in source mode, empty compiled. */
   execArgv: string[];
 }
 

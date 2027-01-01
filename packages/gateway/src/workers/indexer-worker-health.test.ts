@@ -8,9 +8,11 @@ import type { EventEmitter } from "node:events";
 import type { MainToIndexer } from "./protocol.js";
 
 const workers: EventEmitter[] = [];
-vi.mock("node:worker_threads", async () => {
+vi.mock("node:worker_threads", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:worker_threads")>();
   const { EventEmitter } = await import("node:events");
   return {
+    ...actual,
     Worker: class extends EventEmitter {
       constructor() {
         super();

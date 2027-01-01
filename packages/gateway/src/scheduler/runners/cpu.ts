@@ -12,13 +12,14 @@
  */
 
 import { availableParallelism } from "node:os";
-import { Worker } from "node:worker_threads";
 import { createLogger } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { TaskExecutionError } from "../types.js";
 import { DEFAULT_BACKGROUND_WORKER_NICE } from "../../workers/worker-priority.js";
 import type { TaskRunner } from "../runner.js";
 import type { Task, TaskContext, TaskOutcome } from "../types.js";
 import type { CpuInit, CpuToMain, MainToCpu } from "../../workers/protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:scheduler:cpu");
 
@@ -89,7 +90,7 @@ export class CpuTaskRunner implements TaskRunner {
     if (this.slots.length > 0) return this.readyPromise;
 
     for (let i = 0; i < this.concurrency; i++) {
-      const worker = new Worker(this.opts.workerUrl, {
+      const worker = new AddonSafeWorker(this.opts.workerUrl, {
         execArgv: this.opts.workerExecArgv,
       });
       const slot: WorkerSlot = {

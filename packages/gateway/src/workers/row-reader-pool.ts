@@ -14,9 +14,9 @@
 
 import { randomUUID } from "node:crypto";
 import { availableParallelism } from "node:os";
-import { Worker } from "node:worker_threads";
 
 import { createLogger, type WorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { formatMemory } from "../memory-budget.js";
 import type {
   MainToRowReader,
@@ -24,6 +24,7 @@ import type {
   RowReaderLink,
   RowReaderToMain,
 } from "./row-reader-protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:row-readers");
 
@@ -149,7 +150,7 @@ export class RowReaderPool {
 
   private start(): void {
     const { entry, indexDbPath, indexDbKeyHex } = this.opts;
-    const worker = new Worker(entry.url, {
+    const worker = new AddonSafeWorker(entry.url, {
       execArgv: entry.execArgv,
       workerData: {
         channel: this.link.channel,

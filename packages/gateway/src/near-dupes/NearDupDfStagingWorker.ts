@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
-
 import { assertNever, createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { PendingRequest } from "../workers/pending-request.js";
 import { DEFAULT_BACKGROUND_WORKER_NICE } from "../workers/worker-priority.js";
 import { MAX_DF_STAGING_PAIRS_PER_MESSAGE } from "../workers/near-dup-df-staging-protocol.js";
@@ -13,6 +12,7 @@ import type {
   NearDupDfStagingToMain,
   NearDupDfStagingWorkerData,
 } from "../workers/near-dup-df-staging-protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:near-dupes:df-staging");
 const OPERATION_TIMEOUT_MS = 10 * 60_000;
@@ -59,7 +59,7 @@ export class NearDupDfStagingWorker {
       ...(options.stagingKey ? { stagingKeyHex: options.stagingKey.toString("hex") } : {}),
       backgroundWorkerNice: options.backgroundWorkerNice ?? DEFAULT_BACKGROUND_WORKER_NICE,
     };
-    this.worker = new Worker(entry.url, { execArgv: entry.execArgv, workerData: data });
+    this.worker = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv, workerData: data });
     this.worker.on("message", (message: NearDupDfStagingToMain) => this.handleMessage(message));
     this.worker.on("error", (error) => this.failAll(error));
     this.worker.on("exit", (code) => {

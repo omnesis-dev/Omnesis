@@ -41,7 +41,6 @@
  * is rejected with a 409.
  */
 
-import { Worker } from "node:worker_threads";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -59,6 +58,7 @@ import {
   resolveWorkerEntry,
   type SecretStoreBackend,
 } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { GATEWAY_VERSION } from "../../version.js";
 import { ConflictError, ServiceUnavailableError } from "../errors.js";
 import type {
@@ -423,7 +423,10 @@ export class ExportService {
       "../../workers/register-tsx.mjs",
     );
     return new Promise((resolve, reject) => {
-      const worker = new Worker(entry.url, { workerData: input, execArgv: entry.execArgv });
+      const worker = new AddonSafeWorker(entry.url, {
+        workerData: input,
+        execArgv: entry.execArgv,
+      });
       let settled = false;
       const settle = (fn: () => void) => {
         if (settled) return;

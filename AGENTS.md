@@ -335,6 +335,7 @@ version label as evidence of historical compatibility.
 - All `@omnesis/*` packages version in **lockstep** (one product version, served on `GET /health`, printed by `omnesis --version`, tagged `vX.Y.Z`).
 - Repo manifests stay **src-pointing** (`main`/`exports`/`bin` → `src/*.ts`); `scripts/release/` transforms them to `dist/*.js` at publish-stage time, never in the repo.
 - Code that spawns a sibling worker thread or subprocess must use `resolveWorkerEntry` / `resolveSubprocessEntry` from `@omnesis/core` so it works both under tsx (dev) and compiled (published).
+- Start every worker thread as an `AddonSafeWorker` (`@omnesis/core/addon-safe-worker`), never a plain `Worker`: stopping a thread, or exiting, while it loads a native addon such as `better-sqlite3` aborts the whole process, and `AddonSafeWorker` makes both wait for the load.
 
 ## Restarting running services
 

@@ -1616,6 +1616,7 @@ Every internal-discriminator switch ends with `default: assertNever(x);` so addi
 The same code runs two ways: as TypeScript source under tsx (dev, source installs) and as compiled `dist/*.js` (published npm packages). Repo manifests stay **src-pointing** (`main`/`types`/`exports`/`bin` → `src/*.ts`, workspace siblings pinned `"*"`); `scripts/release/transform-manifest.mjs` rewrites them to `dist` + the lockstep version at publish-stage time, never in the repo. Two rules keep code working in both modes:
 
 - Any spawn of a sibling worker thread or subprocess goes through `resolveWorkerEntry` / `resolveSubprocessEntry` from `@omnesis/core` — they pick the `.ts`-under-tsx entry in dev and the emitted `.js` sibling when compiled. A hardcoded `new URL("./worker.ts", import.meta.url)` is a regression.
+- Every worker thread is an `AddonSafeWorker` from `@omnesis/core/addon-safe-worker`. A thread stopped by `terminate()` or by the process exiting while it loads a native addon aborts the process with `napi_fatal_error`; the class's shared gate makes the stop wait for the load, and `packages/core/src/addon-safe-worker.test.ts` fails on a plain `new Worker(` in product code.
 - Module-relative asset paths (the gateway's `portal/`, package.json reads) must resolve from both `src/` and `dist/` — both sit one level below the package root, so `..`-anchored paths are safe.
 
 The standalone agent integration bundles generated `@omnesis/platform` Windows

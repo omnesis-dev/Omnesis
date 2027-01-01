@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
 import { createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { MIGRATION_KEY_PATTERN } from "../data/keyed-migrations.js";
 import type { MigrationProgress } from "../data/migrations.js";
 import type {
@@ -92,7 +92,10 @@ function runStorageWorker(
     "../workers/register-tsx.mjs",
   );
   return new Promise((resolve, reject) => {
-    const worker = new Worker(entry.url, { execArgv: entry.execArgv, workerData: request });
+    const worker = new AddonSafeWorker(entry.url, {
+      execArgv: entry.execArgv,
+      workerData: request,
+    });
     let result: { frames: number; ms: number } | GatewayIndexBootResult | undefined;
     let failure: Error | undefined;
     const terminate = (): void => {
