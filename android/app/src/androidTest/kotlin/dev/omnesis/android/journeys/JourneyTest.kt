@@ -7,6 +7,7 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -33,6 +34,7 @@ import dev.omnesis.android.DebugPairingSeed
 import dev.omnesis.android.MainActivity
 import java.util.UUID
 import java.util.regex.Pattern
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -40,7 +42,11 @@ import org.junit.rules.TestRule
 
 /** What every journey needs: the gateway, the app paired to it, and steps that wait for what they act on. */
 abstract class JourneyTest {
-    protected val compose: ComposeTestRule = createEmptyComposeRule()
+    // The default unconfined dispatcher can run a frame on the worker
+    // publishing a status update, racing Android's layout pass. Queue
+    // effects for the test clock, which advances on the UI thread.
+    @OptIn(ExperimentalTestApi::class)
+    protected val compose: ComposeTestRule = createEmptyComposeRule(effectContext = StandardTestDispatcher())
 
     @get:Rule
     val rules: TestRule = RuleChain
