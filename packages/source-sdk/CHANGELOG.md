@@ -1,5 +1,13 @@
 # @omnesis/source-sdk
 
+## 0.10.7
+
+### Patch Changes
+
+- @omnesis/config@0.10.7
+  - @omnesis/core@0.10.7
+  - @omnesis/types@0.10.7
+
 ## 0.10.6
 
 ### Patch Changes
