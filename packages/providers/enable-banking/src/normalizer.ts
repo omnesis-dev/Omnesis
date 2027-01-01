@@ -128,8 +128,10 @@ function transactionDescription(txn: EbTransaction): string | null {
  * fetching details, which may change every time the list is retrieved.
  *
  * Neither key is fully stable in practice. Some banks re-issue an
- * `entry_reference`, and a correction to a hash-keyed transaction changes its
- * hash. `supersededKeys` retires the row such a change leaves behind.
+ * `entry_reference`, or move the booking date a hash is made from;
+ * `supersededKeys` retires the row that leaves behind. A transaction whose
+ * amount, description or counterparty the bank corrects cannot be told from a
+ * different one, so both rows stay.
  *
  * `hashCounts` carries the per-window occurrence counters (only tuples that
  * actually needed the hash fallback) and is mutated in place.
@@ -172,30 +174,57 @@ function contentFields(txn: EbTransaction, signedAmount: string | null): string[
   ];
 }
 
+/** A content key a row may be stored under from an earlier version. */
+interface FormerContentKey {
+  key: string;
+  /** The booking date that version gave the row. */
+  date: string;
+}
+
 /**
- * The key a row stored without an `entry_reference` may carry from before keys
- * were derived from content alone, or null when it would be the same one.
+ * The content key an earlier version gave a transaction that has neither an
+ * `entry_reference` nor a `transaction_id`. It dated a missing booking date by
+ * the value date. Every such transaction is counted, whatever its dates, since
+ * the occurrence index depends on all of them.
  */
-function formerTransactionKey(
+function formerContentKey(
   txn: EbTransaction,
   accountKey: string,
   signedAmount: string | null,
   hashCounts: Record<string, number>,
-): string | null {
-  if (txn.entry_reference) return null;
-  if (txn.transaction_id) return txn.transaction_id;
-  if (txn.booking_date || !txn.value_date || !txn.transaction_date) return null;
-  if (txn.value_date === txn.transaction_date) return null;
-  return contentKey(txn, txn.value_date, accountKey, signedAmount, hashCounts, "former:");
+): FormerContentKey | null {
+  if (txn.entry_reference || txn.transaction_id) return null;
+  const date = txn.booking_date ?? txn.value_date ?? transactionBookingDate(txn);
+  return { key: contentKey(txn, date, accountKey, signedAmount, hashCounts, "former:"), date };
+}
+
+/**
+ * The former content keys a finished window may retire. One that the window
+ * lists as a current key belongs to another transaction, and one dated before
+ * the window may belong to a transaction the window could not list.
+ */
+export function retirableFormerKeys(
+  formerKeys: Record<string, string>,
+  hashCounts: Record<string, number>,
+  dateFrom: string,
+): string[] {
+  return Object.entries(formerKeys)
+    .filter(([key, date]) => {
+      const split = key.lastIndexOf("-");
+      const listed = hashCounts[key.slice(0, split)] ?? 0;
+      return date >= dateFrom && Number(key.slice(split + 1)) >= listed;
+    })
+    .map(([key]) => key);
 }
 
 /**
  * What one transaction says, without the identifier the bank gave it. Dated by
  * the value date where there is one: banks that re-issue a reference can move
- * the booking date with it, while the value date stays.
+ * the booking date with it, while the value date stays. An account that sends
+ * no booking dates may repeat one value date all month, so it is not used there.
  */
 function transactionFingerprint(txn: EbTransaction, signedAmount: string | null): string {
-  const date = txn.value_date ?? transactionBookingDate(txn);
+  const date = (txn.booking_date && txn.value_date) || transactionBookingDate(txn);
   const tuple = [date, ...contentFields(txn, signedAmount)].join("|");
   return createHash("sha256").update(tuple).digest("hex").slice(0, 16);
 }
@@ -483,8 +512,14 @@ export interface ProcessTransactionsResult {
   skipped: string[];
   /** The page's records, for noticing later that the bank re-issued a key. */
   seen: SeenTransactions;
-  /** Keys these same transactions may be stored under from an earlier version. */
-  formerKeys: string[];
+  /** `transaction_id`s an earlier version stored these transactions under. */
+  formerIds: string[];
+  /**
+   * Content keys an earlier version may have used, with the date it stored.
+   * They can be another transaction's current key, so only a finished window
+   * can tell which to retire: see `retirableFormerKeys`.
+   */
+  formerContentKeys: Record<string, string>;
 }
 
 /** The later of two YYYY-MM-DD dates, either of which may be absent. */
@@ -514,7 +549,8 @@ export function processTransactionsPage(
   let nonBooked = 0;
   const cutoffDate = opts.dataCutoff?.slice(0, 10);
   const seen: SeenTransactions = {};
-  const formerKeys: string[] = [];
+  const formerIds: string[] = [];
+  const formerContentKeys: Record<string, string> = {};
 
   for (const txn of transactions) {
     if (txn.status && txn.status !== BOOKED_STATUS) {
@@ -535,7 +571,7 @@ export function processTransactionsPage(
         signedAmount,
         opts.hashCounts,
       );
-      const formerKey = formerTransactionKey(
+      const formerKey = formerContentKey(
         txn,
         opts.account.account_key,
         signedAmount,
@@ -558,7 +594,10 @@ export function processTransactionsPage(
       records.push(record);
       documents.push(document);
       // Only a stored transaction can replace another one.
-      if (formerKey) formerKeys.push(formerKey);
+      if (!txn.entry_reference && txn.transaction_id) formerIds.push(txn.transaction_id);
+      if (formerKey && formerKey.key !== transactionKey) {
+        formerContentKeys[formerKey.key] = formerKey.date;
+      }
       seen[transactionKey] = `${bookingDate} ${transactionFingerprint(txn, signedAmount)}`;
       maxBookingDate = laterDate(maxBookingDate, bookingDate);
     } catch (err) {
@@ -577,6 +616,7 @@ export function processTransactionsPage(
     nonBooked,
     skipped,
     seen,
-    formerKeys: formerKeys.filter((key) => !(key in seen)),
+    formerIds: formerIds.filter((key) => !(key in seen)),
+    formerContentKeys,
   };
 }

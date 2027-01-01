@@ -255,28 +255,15 @@ function stableAccountKey(account: EbSessionAccount): string | null {
  * currency balances of one IBAN can share. Accounts that share one get the
  * currency added, so neither overwrites the other's rows, history cache or
  * watermark. `previous` is the consent being renewed: an account keeps the key
- * it already has, whatever else the new consent lists.
+ * its rows are stored under, even one it shares, because a new key would store
+ * its history a second time.
  */
 export function toStoredAccounts(
   accounts: EbSessionAccount[],
   previous: readonly StoredSessionAccount[] = [],
 ): { stored: StoredSessionAccount[]; unreadable: number } {
-  const stored: StoredSessionAccount[] = [];
-  const taken = new Set<string>();
-  const priorKeys = new Set(previous.map((a) => a.account_key));
+  const listed: { hash: string; account: StoredSessionAccount }[] = [];
   let unreadable = 0;
-  const distinctKey = (hash: string, currency: string | null): string => {
-    const suffixed = `${hash}:${currency ?? "other"}`;
-    if (priorKeys.has(suffixed)) return suffixed;
-    const holder = previous.find((a) => a.account_key === hash);
-    const heldByAnother =
-      holder !== undefined &&
-      holder.currency !== currency &&
-      accounts.some(
-        (a) => stableAccountKey(a) === hash && (a.currency ?? null) === holder.currency,
-      );
-    return taken.has(hash) || heldByAnother ? suffixed : hash;
-  };
   for (const account of accounts) {
     const hash = stableAccountKey(account);
     if (!hash || !account.uid) {
@@ -284,23 +271,65 @@ export function toStoredAccounts(
       unreadable++;
       continue;
     }
-    const accountKey = distinctKey(hash, account.currency ?? null);
-    if (taken.has(accountKey)) {
-      log.warn("Skipping session account the consent lists twice");
-      continue;
-    }
-    taken.add(accountKey);
-    stored.push({
-      account_key: accountKey,
+    const stored: StoredSessionAccount = {
+      account_key: hash,
       uid: account.uid,
       iban: account.account_id?.iban ?? null,
       currency: account.currency ?? null,
       name: account.name ?? null,
       cash_account_type: account.cash_account_type ?? null,
       product: account.product ?? null,
-    });
+    };
+    if (listed.some((other) => other.hash === hash && isSameAccount(other.account, stored))) {
+      log.warn("Skipping session account the consent lists twice");
+      continue;
+    }
+    listed.push({ hash, account: stored });
   }
-  return { stored, unreadable };
+
+  // Keys already in use first, each given out once.
+  const unclaimed = [...previous];
+  const keys = new Map<StoredSessionAccount, string>();
+  const claim = (sameCurrency: (a: string | null, b: string | null) => boolean): void => {
+    for (const { hash, account } of listed) {
+      if (keys.has(account)) continue;
+      const index = unclaimed.findIndex(
+        (prior) =>
+          (prior.account_key === hash || prior.account_key.startsWith(`${hash}:`)) &&
+          sameCurrency(prior.currency, account.currency),
+      );
+      if (index >= 0) keys.set(account, unclaimed.splice(index, 1)[0].account_key);
+    }
+  };
+  claim((a, b) => a === b);
+  // A bank may name the currency in one consent and not in the next.
+  claim((a, b) => a === null || b === null);
+
+  // A key whose account this consent leaves out still has that account's rows.
+  const taken = new Set([...keys.values(), ...unclaimed.map((prior) => prior.account_key)]);
+  for (const { hash, account } of listed) {
+    if (keys.has(account)) continue;
+    const suffixed = `${hash}:${account.currency ?? "other"}`;
+    let key = taken.has(hash) ? suffixed : hash;
+    for (let n = 2; taken.has(key); n++) key = `${suffixed}:${n}`;
+    taken.add(key);
+    keys.set(account, key);
+  }
+  return {
+    stored: listed.map(({ account }) => ({ ...account, account_key: keys.get(account)! })),
+    unreadable,
+  };
+}
+
+/** Whether two entries with one hash are a single account listed twice. */
+function isSameAccount(a: StoredSessionAccount, b: StoredSessionAccount): boolean {
+  return (
+    a.uid === b.uid ||
+    (a.currency === b.currency &&
+      a.name === b.name &&
+      a.product === b.product &&
+      a.cash_account_type === b.cash_account_type)
+  );
 }
 
 // ── Connecting a bank ───────────────────────────────────────────────

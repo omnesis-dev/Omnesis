@@ -356,7 +356,7 @@ export const bankTransactionsSchema: AnalyticsTableSchema = {
       name: "transaction_key",
       type: "VARCHAR",
       description:
-        "Stable per-account transaction key (entry_reference, else transaction_id, else a content " +
+        "Stable per-account transaction key (entry_reference, else a content " +
         "hash over date/amount/currency/description/counterparty). Content-hash keys carry an " +
         "inherent caveat: a bank-side amendment to such a row changes its hash, so the amended " +
         "version inserts as a new row alongside the stale original.",

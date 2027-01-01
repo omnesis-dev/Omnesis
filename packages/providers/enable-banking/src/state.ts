@@ -24,9 +24,9 @@
  *   `onUnreadable` no longer has anything to protect. From here on, losing
  *   the cursor and restarting at `{ phase: "accounts" }` walks bootstrap
  *   again, finds no cache, and falls back to `bootstrapFromNetwork`'s 90-day
- *   window — cheap, and it changes nothing already on disk, because nothing
- *   in this source ever deletes a `bank_transactions` row for going
- *   unmentioned; it only ever upserts.
+ *   window — cheap, and it loses nothing already on disk: this source never
+ *   deletes a `bank_transactions` row for going unmentioned, only one whose
+ *   transaction it has just stored under another key.
  *
  * So the two halves of "what does re-bootstrapping cost" are: mid-bootstrap,
  * a redundant re-drain of a cache that is still sitting right there; after
@@ -35,12 +35,14 @@
  * compromise, it is what this design already does on its own worst day (a
  * crash between "the last cached page drained" and "the next cursor write").
  *
- * The fields not bounded by account count are `recentSeen` and `windowSeen`,
- * which hold the transactions of the overlap window, and `windowHashCounts` —
- * occurrence counts for transactions that arrive without an `entry_reference`
- * and have to be deduplicated by content hash instead. That one accumulates across every page of one account's
- * bootstrap walk before being dropped when that account finishes
- * (`advanceBootstrapAccount` does not carry it forward), so its ceiling is
+ * The fields not bounded by account count are `recentSeen`, `windowSeen` and
+ * `unfinishedSeen`, which hold the transactions of the overlap window, and
+ * `windowHashCounts` and `windowFormerKeys` — occurrence counts and earlier
+ * keys for transactions that arrive without an `entry_reference` and have to
+ * be deduplicated by content hash instead. Those two accumulate across every
+ * page of one account's bootstrap walk before being dropped when that account
+ * finishes
+ * (`advanceBootstrapAccount` does not carry it forward), so their ceiling is
  * sized against one account's full history, not the whole connection.
  *
  * Every field the phase machine has added since this source shipped
@@ -118,7 +120,9 @@ export const enableBankingStateSpec: SourceStateSpec<EnableBankingCursor> = {
     if (!isOptionalString(value.windowStrategy)) return null;
     if (!isOptionalString(value.windowRestartedAt)) return null;
     if (!isOptionalStringMap(value.windowSeen)) return null;
+    if (!isOptionalStringMap(value.windowFormerKeys)) return null;
     if (!isOptionalSeenByAccount(value.recentSeen)) return null;
+    if (!isOptionalSeenByAccount(value.unfinishedSeen)) return null;
     if (!isOptionalString(value.lastBalancesDate)) return null;
     if (value.incStage !== undefined && !IN_STAGES.has(value.incStage as string)) return null;
     if (!isOptionalNumber(value.incrementalAccountIndex)) return null;

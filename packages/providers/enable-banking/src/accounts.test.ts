@@ -19,6 +19,7 @@ import {
 } from "./session.js";
 import { EnableBankingRequestError } from "./client.js";
 import { validateEnableBankingCursor } from "./types.js";
+import { computeTransactionKey } from "./normalizer.js";
 import type { EnableBankingTransport, GetTransactionsParams } from "./client.js";
 import type {
   EbBalance,
@@ -403,6 +404,7 @@ describe("phase: bootstrap", () => {
       continuationKey: "ck-stale",
       windowMaxBookingDate: "2026-05-10",
       windowHashCounts: { abc: 2 },
+      windowSeen: {},
       lastBookingDates: {},
     };
 
@@ -678,6 +680,7 @@ describe("phase: incremental", () => {
       continuationKey: "ck-dead",
       windowMaxBookingDate: "2026-05-27",
       windowHashCounts: { abc: 1 },
+      windowSeen: {},
     });
 
     const restartPage = await source.syncStructured(staleCursor);
@@ -756,6 +759,25 @@ describe("phase: incremental", () => {
     await expect(makeSource().syncStructured(incrementalCursor())).rejects.toMatchObject({
       kind: "unknown",
     });
+  });
+
+  test("a bank that refuses every account fails the sync, and a retry asks for all of them", async () => {
+    const refused = new SyncError("unknown", "refused");
+    client = new (class extends FakeClient {
+      override async getTransactions(uid: string): Promise<EbTransactionsPage> {
+        this.transactionsCalls.push({ uid, params: {} });
+        throw refused;
+      }
+    })();
+    const source = makeSource();
+    await expect(source.syncStructured(incrementalCursor())).rejects.toBe(refused);
+    await expect(source.syncStructured({ phase: "bootstrap" })).rejects.toBe(refused);
+    expect(client.transactionsCalls.map((c) => c.uid)).toEqual([
+      "uid-eur-1",
+      "uid-usd-1",
+      "uid-eur-1",
+      "uid-usd-1",
+    ]);
   });
 
   test("a continuation key that keeps being refused restarts the window once, not forever", async () => {
@@ -1093,5 +1115,128 @@ describe("a bank that changes a transaction's identifier", () => {
       .map((r) => r.transaction_key);
     expect(Object.keys(first.cursor?.recentSeen?.["hash-eur"] ?? {})).toEqual(keys);
     expect(run.pages.flatMap((p) => deletionKeysFor(p, "bank_transactions"))).toEqual([]);
+  });
+});
+
+describe("rows stored under another key", () => {
+  /** The EUR account's rows, each page's stored before its deletions apply. */
+  function applyTo(
+    stored: Map<string, string>,
+    pages: Awaited<ReturnType<typeof runTick>>["pages"],
+  ) {
+    for (const page of pages) {
+      for (const row of rowsFor(page, "bank_transactions")) {
+        if (row.account_key === "hash-eur") {
+          stored.set(String(row.transaction_key), String(row.booking_date));
+        }
+      }
+      for (const id of page.deletedExternalIds ?? []) stored.delete(id.replace("hash-eur:", ""));
+    }
+    return stored;
+  }
+  const settled: EnableBankingCursor = {
+    phase: "incremental",
+    lastBalancesDate: utcDateOf(NOW),
+    lastBookingDates: { "hash-eur": "2026-05-25", "hash-usd": "2026-05-25" },
+  };
+  /** A card purchase as some banks list it: every value date is the first of the month. */
+  const ride = (date: string) =>
+    txn({
+      entry_reference: null,
+      booking_date: null,
+      value_date: "2026-05-01",
+      transaction_date: date,
+    });
+  const oldKey = (index: number) => {
+    const counts: Record<string, number> = {};
+    const dated = txn({ entry_reference: null, booking_date: "2026-05-01" });
+    const keys = [0, 1].map(() => computeTransactionKey(dated, "hash-eur", "-23.40", counts));
+    return keys[index];
+  };
+
+  test("a key another transaction now uses is never retired, whichever page lists it", async () => {
+    for (const pages of [
+      [[ride("2026-05-01")], [ride("2026-05-20")]],
+      [[ride("2026-05-20")], [ride("2026-05-01")]],
+      [[ride("2026-05-01"), ride("2026-05-20")]],
+    ]) {
+      client = new FakeClient();
+      client.transactionPagesByUid.set(
+        "uid-eur-1",
+        pages.map((transactions, i) => ({
+          transactions,
+          ...(i + 1 < pages.length ? { continuation_key: `ck-${i}` } : {}),
+        })),
+      );
+      const earlier = new Map([
+        [oldKey(0), "2026-05-01"],
+        [oldKey(1), "2026-05-01"],
+      ]);
+      const cursor = { ...settled, lastBookingDates: { "hash-eur": "2026-05-01" } };
+      const stored = applyTo(earlier, (await runTick(makeSource(), cursor)).pages);
+      expect([...stored.values()].sort()).toEqual(["2026-05-01", "2026-05-20"]);
+    }
+  });
+
+  test("a former key dated before the window is left alone", async () => {
+    client.transactionPagesByUid.set("uid-eur-1", [{ transactions: [ride("2026-05-28")] }]);
+    const earlier = new Map([[oldKey(0), "2026-05-01"]]);
+    const stored = applyTo(earlier, (await runTick(makeSource(), settled)).pages);
+    expect([...stored.values()].sort()).toEqual(["2026-05-01", "2026-05-28"]);
+  });
+
+  test("a window an earlier version left halfway starts over and replaces its rows", async () => {
+    const byId = (id: string) =>
+      txn({
+        entry_reference: null,
+        transaction_id: id,
+        booking_date: "2026-05-28",
+        remittance_information: [id],
+      });
+    client.transactionPagesByUid.set("uid-eur-1", [
+      { transactions: [byId("T1")], continuation_key: "ck-2" },
+      { transactions: [byId("T2")] },
+    ]);
+    const stored = applyTo(
+      new Map([["T1", "2026-05-28"]]),
+      (
+        await runTick(makeSource(), {
+          ...settled,
+          incStage: "transactions",
+          incrementalAccountIndex: 0,
+          continuationKey: "ck-old",
+        })
+      ).pages,
+    );
+    expect(client.transactionsCalls[0].params.continuationKey).toBeUndefined();
+    expect(stored.size).toBe(2);
+    expect(stored.has("T1")).toBe(false);
+  });
+
+  test("a window given up halfway still has its rows replaced by a later one", async () => {
+    let refuse = true;
+    let reference = "before";
+    client = new (class extends FakeClient {
+      override async getTransactions(
+        uid: string,
+        params: GetTransactionsParams = {},
+      ): Promise<EbTransactionsPage> {
+        if (uid !== "uid-eur-1") return { transactions: [] };
+        if (params.continuationKey && refuse) throw new SyncError("transient", "HTTP 503");
+        return {
+          transactions: [txn({ entry_reference: reference, booking_date: "2026-05-28" })],
+          ...(refuse ? { continuation_key: "ck-1" } : {}),
+        };
+      }
+    })();
+    const first = await runTick(makeSource(), { ...settled, recentSeen: { "hash-eur": {} } });
+    const stored = applyTo(new Map(), first.pages);
+    expect([...stored.keys()]).toEqual(["before"]);
+
+    refuse = false;
+    reference = "after";
+    const second = await runTick(makeSource(), first.cursor);
+    expect([...applyTo(stored, second.pages).keys()]).toEqual(["after"]);
+    expect(second.cursor?.unfinishedSeen).toBeUndefined();
   });
 });

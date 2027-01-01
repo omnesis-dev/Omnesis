@@ -82,6 +82,8 @@ export interface LunchflowCursor extends SyncCursor {
   lastDates?: Record<string, string>;
   /** UTC date (YYYY-MM-DD) of the last balances snapshot. */
   lastBalancesDate?: string;
+  /** Balances phase: a balance failed this time and is worth asking for again. */
+  balancesMissed?: boolean;
   /**
    * Per-account (by account id) currency, learned from the account's
    * transactions/balance. `GET /accounts` can omit an account's currency, so

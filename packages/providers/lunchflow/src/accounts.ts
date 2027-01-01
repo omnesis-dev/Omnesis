@@ -84,6 +84,15 @@ function accountFailureIssue(
   };
 }
 
+/** Whether an account stays unreadable until the owner acts in Lunch Flow. */
+function isAccountUnread(err: unknown): boolean {
+  return (
+    err instanceof LunchflowAccountGoneError ||
+    (err instanceof LunchflowAccountUnavailableError &&
+      err.errorCode === LUNCHFLOW_RECONNECTION_REQUIRED)
+  );
+}
+
 /** The name an account goes by, as the owner sees it in Lunch Flow. */
 function accountName(account: LunchflowCursorAccount): string {
   return account.name ?? account.institutionName ?? `Account ${account.id}`;
@@ -209,7 +218,14 @@ export class LunchflowAccountsSource {
 
   // ── Phase: transactions (per-account fanout) ──────────────────────
 
-  private async transactionsPage(cursor: LunchflowCursor): Promise<Result> {
+  /**
+   * `skipped` holds the accounts this same page already could not read, and the
+   * first failure worth retrying among them.
+   */
+  private async transactionsPage(
+    cursor: LunchflowCursor,
+    skipped: { count: number; failure?: unknown } = { count: 0 },
+  ): Promise<Result> {
     const accounts = cursor.accounts ?? [];
     const accountIndex = cursor.accountIndex ?? 0;
 
@@ -258,16 +274,21 @@ export class LunchflowAccountsSource {
       // The watermark stays where it was, so the next sync asks for the same
       // window again.
       const issue = accountFailureIssue(account, "transactions", err);
-      // With no other account to read, a failed request is a failed sync, which
-      // the collector retries and reports as one.
-      if (accounts.length === 1 && issue?.code === "lunchflow-transactions-unavailable") throw err;
+      const count = skipped.count + 1;
+      const failure = skipped.failure ?? (isAccountUnread(err) ? undefined : err);
+      // With no account read at all, a failed request is a failed sync, which
+      // the collector retries and reports as one. Accounts are skipped within
+      // one page, so the cursor still stands at the first of them.
+      if (count === accounts.length && failure) throw failure;
       log.warn(
         `Lunch Flow account ${account.id}: transactions unavailable (${(err as Error).message}) — skipping`,
       );
-      return {
-        ...this.advanceTransactions(cursor, accounts, accountIndex, cursor.lastDates ?? {}),
-        issues: issue ? [issue] : [],
-      };
+      const next: LunchflowCursor = { ...cursor, accountIndex: accountIndex + 1 };
+      const page =
+        accountIndex + 1 < accounts.length
+          ? await this.transactionsPage(next, { count, failure })
+          : { cursor: next, hasMore: true };
+      return { ...page, issues: [...(issue ? [issue] : []), ...(page.issues ?? [])] };
     }
 
     const hashCounts: Record<string, number> = {};
@@ -311,26 +332,6 @@ export class LunchflowAccountsSource {
     };
   }
 
-  /** Advance past an account that produced no rows (skipped/gone). */
-  private advanceTransactions(
-    cursor: LunchflowCursor,
-    accounts: LunchflowCursorAccount[],
-    accountIndex: number,
-    lastDates: Record<string, string>,
-  ): Result {
-    return {
-      cursor: {
-        phase: "transactions",
-        accounts,
-        accountIndex: accountIndex + 1,
-        lastDates,
-        lastBalancesDate: cursor.lastBalancesDate,
-        currencies: cursor.currencies ?? {},
-      },
-      hasMore: true,
-    };
-  }
-
   // ── Phase: balances (once per UTC day, ends the tick) ─────────────
 
   private async balancesPage(cursor: LunchflowCursor): Promise<Result> {
@@ -339,12 +340,13 @@ export class LunchflowAccountsSource {
     const snapshotDate = utcDateOf(this.now());
 
     if (accountIndex >= accounts.length) {
-      // All balances snapshotted — record the date and end the tick.
+      // End the tick. The day counts as done only when every balance arrived;
+      // otherwise the next sync asks again.
       return {
         cursor: {
           phase: "accounts",
           lastDates: cursor.lastDates ?? {},
-          lastBalancesDate: snapshotDate,
+          lastBalancesDate: cursor.balancesMissed ? cursor.lastBalancesDate : snapshotDate,
           currencies: cursor.currencies ?? {},
         },
         hasMore: false,
@@ -355,6 +357,7 @@ export class LunchflowAccountsSource {
     let records: Record<string, unknown>[] = [];
     let balanceCurrency: string | null | undefined;
     let issue: SyncIssue | null = null;
+    let missed = false;
     try {
       const balance = await this.client.getBalance(account.id);
       balanceCurrency = balance.currency;
@@ -369,6 +372,7 @@ export class LunchflowAccountsSource {
       if (record) records = [record];
     } catch (err) {
       issue = accountFailureIssue(account, "balance", err);
+      missed = !isAccountUnread(err);
       log.warn(
         `Lunch Flow account ${account.id}: balance unavailable (${(err as Error).message}) — skipping`,
       );
@@ -383,6 +387,7 @@ export class LunchflowAccountsSource {
         accountIndex: accountIndex + 1,
         lastDates: cursor.lastDates ?? {},
         lastBalancesDate: cursor.lastBalancesDate,
+        balancesMissed: cursor.balancesMissed || missed || undefined,
         // The balance is the authoritative currency source — refine the map.
         currencies: rememberCurrency(cursor.currencies, account.id, balanceCurrency),
       },

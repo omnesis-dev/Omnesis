@@ -359,11 +359,44 @@ describe("an account that cannot be read", () => {
     expect(recordsFor(pages, "lunchflow_balances")).toHaveLength(1);
   });
 
+  test("a balance that failed is asked for again at the next sync, and reported until it arrives", async () => {
+    const client = makeFullClient();
+    client.balanceErrors.set("481", serverError);
+    const first = await runTick(makeSource(client), null);
+    const again = await runTick(makeSource(client), first.cursor);
+    for (const { pages } of [first, again]) {
+      expect(pages.flatMap((p) => p.issues ?? [])).toEqual([
+        expect.objectContaining({ code: "lunchflow-balance-unavailable" }),
+      ]);
+    }
+    client.balanceErrors.clear();
+    const clean = await runTick(makeSource(client), again.cursor);
+    expect(recordsFor(clean.pages, "lunchflow_balances")).toHaveLength(2);
+    expect(clean.pages.flatMap((p) => p.issues ?? [])).toEqual([]);
+
+    // Done for the day, and an account only the owner can fix does not reopen it.
+    client.balanceCalls = [];
+    await runTick(makeSource(client), clean.cursor);
+    expect(client.balanceCalls).toEqual([]);
+    client.goneAccounts.add("902");
+    const gone = await runTick(makeSource(client), { phase: "accounts" });
+    expect(gone.cursor?.lastBalancesDate).toBeDefined();
+  });
+
   test("fails the sync when it is the only account, or when every account is affected", async () => {
     const only = makeFullClient();
     only.accounts = [ACCT_481];
     only.transactionErrors.set("481", serverError);
     await expect(runTick(makeSource(only), null)).rejects.toBe(serverError);
+
+    const outage = makeFullClient();
+    outage.transactionErrors.set("481", serverError);
+    outage.transactionErrors.set("902", serverError);
+    const source = makeSource(outage);
+    const { cursor } = await source.syncStructured(null);
+    await expect(source.syncStructured(cursor)).rejects.toBe(serverError);
+    await expect(source.syncStructured(cursor)).rejects.toBe(serverError);
+    expect(outage.transactionsCalls.map((c) => c.accountId)).toEqual(["481", "902", "481", "902"]);
 
     const limited = makeFullClient();
     const rateLimit = new SyncError("rate-limit", "slow down");

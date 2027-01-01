@@ -102,8 +102,22 @@ export interface EnableBankingCursor extends SyncCursor {
    * for the same window without end.
    */
   windowRestartedAt?: string;
-  /** Transactions the current account window has listed so far. */
+  /**
+   * Transactions the current account window has listed so far. Written by every
+   * page of a window, so a window in progress without it was started by a
+   * version that stored other keys.
+   */
   windowSeen?: SeenTransactions;
+  /**
+   * Content keys an earlier version may have stored this window's transactions
+   * under, each with the booking date it gave them.
+   */
+  windowFormerKeys?: Record<string, string>;
+  /**
+   * Per-account (by account_key) the transactions a window stored before it was
+   * given up, until a later window of that account completes.
+   */
+  unfinishedSeen?: Record<string, SeenTransactions>;
   /**
    * Per-account (by account_key) the transactions listed by earlier windows
    * that the next one covers again, so a transaction coming back under another

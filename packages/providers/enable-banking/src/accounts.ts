@@ -11,6 +11,7 @@ import {
   balancesToRecords,
   laterDate,
   processTransactionsPage,
+  retirableFormerKeys,
   seenSince,
   supersededKeys,
 } from "./normalizer.js";
@@ -113,6 +114,7 @@ interface ProcessedPage {
   documents: DocumentInput[];
   /** Keys of stored rows this page replaces. */
   retiredKeys: string[];
+  windowFormerKeys?: Record<string, string>;
   windowMaxBookingDate?: string;
   windowHashCounts: Record<string, number>;
   windowSeen: SeenTransactions;
@@ -157,16 +159,17 @@ export class EnableBankingAccountsSource {
       this.migratedConsent = session.session_id;
     }
 
-    const phase = cursor?.phase ?? "accounts";
+    const from = withKnownWindow(cursor);
+    const phase = from?.phase ?? "accounts";
     switch (phase) {
       case "accounts":
-        return this.accountsPage(session, cursor);
+        return this.accountsPage(session, from);
       case "bootstrap":
-        return this.bootstrapPage(session, cursor ?? { phase: "bootstrap" });
+        return this.bootstrapPage(session, from ?? { phase: "bootstrap" });
       case "balances":
-        return this.initialBalancesPage(session, cursor ?? { phase: "balances" });
+        return this.initialBalancesPage(session, from ?? { phase: "balances" });
       case "incremental":
-        return this.incrementalPage(session, cursor ?? { phase: "incremental" });
+        return this.incrementalPage(session, from ?? { phase: "incremental" });
     }
   }
 
@@ -198,9 +201,11 @@ export class EnableBankingAccountsSource {
 
   // ── Phase: bootstrap ──────────────────────────────────────────────
 
+  /** `failed` counts the accounts this same page already could not read. */
   private async bootstrapPage(
     session: StoredSession,
     cursor: EnableBankingCursor,
+    failed = 0,
   ): Promise<Result> {
     const accountIndex = cursor.accountIndex ?? 0;
     if (accountIndex >= session.accounts.length) {
@@ -226,9 +231,9 @@ export class EnableBankingAccountsSource {
     });
 
     if (marker !== null) {
-      return this.bootstrapFromCache(session, reached("full"), account, cacheDir, marker);
+      return this.bootstrapFromCache(session, reached("full"), account, cacheDir, marker, failed);
     }
-    return this.bootstrapFromNetwork(session, reached("window"));
+    return this.bootstrapFromNetwork(session, reached("window"), failed);
   }
 
   /** Drain the raw pages the auth flow prefetched (full history, offline). */
@@ -238,6 +243,7 @@ export class EnableBankingAccountsSource {
     account: StoredSessionAccount,
     cacheDir: string,
     marker: BootstrapMarker,
+    failed: number,
   ): Promise<Result> {
     // Stale cache: the marker belongs to a consent other than the current
     // one (e.g. a re-consent whose prefetch died before reaching this
@@ -248,14 +254,7 @@ export class EnableBankingAccountsSource {
         `Bootstrap cache for ${this.accountId} account …${account.account_key.slice(-6)} belongs to a previous consent; falling back to ${FALLBACK_WINDOW_DAYS}d network fetch`,
       );
       invalidateBootstrapCache(cacheDir);
-      return this.bootstrapFromNetwork(session, {
-        ...cursor,
-        cachePageIndex: undefined,
-        continuationKey: undefined,
-        windowMaxBookingDate: undefined,
-        windowHashCounts: undefined,
-        windowSeen: undefined,
-      });
+      return this.bootstrapFromNetwork(session, withoutWindow(cursor), failed);
     }
 
     // Stale cursor: it records the consent epoch it started draining, and a
@@ -337,6 +336,7 @@ export class EnableBankingAccountsSource {
   private async bootstrapFromNetwork(
     session: StoredSession,
     cursor: EnableBankingCursor,
+    failed: number,
   ): Promise<Result> {
     const accountIndex = cursor.accountIndex ?? 0;
     const account = session.accounts[accountIndex];
@@ -359,23 +359,32 @@ export class EnableBankingAccountsSource {
             phase: "bootstrap",
             accountIndex,
             bootstrapSessionId: cursor.bootstrapSessionId,
-            ...carriedState(cursor),
+            ...givenUpState(cursor, account),
           },
           err,
         );
       }
-      const issue = this.transactionsIssue(session, account, err);
-      const moreAccounts = accountIndex + 1 < session.accounts.length;
-      return {
-        issues: [issue],
-        cursor: {
-          phase: moreAccounts ? "bootstrap" : "balances",
-          accountIndex: moreAccounts ? accountIndex + 1 : undefined,
-          bootstrapSessionId: moreAccounts ? cursor.bootstrapSessionId : undefined,
-          ...carriedState(cursor),
-        },
-        hasMore: true,
-      };
+      const issue = this.transactionsIssue(session, account, err, failed);
+      if (accountIndex + 1 >= session.accounts.length) {
+        return {
+          issues: [issue],
+          cursor: { phase: "balances", ...givenUpState(cursor, account) },
+          hasMore: true,
+        };
+      }
+      return withIssue(
+        issue,
+        await this.bootstrapPage(
+          session,
+          {
+            phase: "bootstrap",
+            accountIndex: accountIndex + 1,
+            bootstrapSessionId: cursor.bootstrapSessionId,
+            ...givenUpState(cursor, account),
+          },
+          failed + 1,
+        ),
+      );
     }
     const processed = this.processPage(session, account, cursor, page.transactions);
 
@@ -405,6 +414,7 @@ export class EnableBankingAccountsSource {
       account,
       processed,
       fallbackWindowCoverage(account.account_key),
+      dateFrom,
     );
   }
 
@@ -415,12 +425,14 @@ export class EnableBankingAccountsSource {
     account: StoredSessionAccount,
     processed: ProcessedPage,
     coverage: { coverage: HistoryCoverage; detail: string; coverageSubject?: string },
+    /** Where the window began; the cached history has no lower bound. */
+    dateFrom = "",
   ): Result {
     const accountIndex = cursor.accountIndex ?? 0;
-    const completed = this.completeWindow(cursor, account, processed, undefined);
+    const completed = this.completeWindow(cursor, account, processed, dateFrom);
     const moreAccounts = accountIndex + 1 < session.accounts.length;
     return {
-      ...this.transactionOutput(account, processed, completed.supersededKeys),
+      ...this.transactionOutput(account, processed, completed.replacedKeys),
       progress: {
         phase: moreAccounts ? "bootstrap" : "balances",
         processed: processed.records.length,
@@ -508,9 +520,11 @@ export class EnableBankingAccountsSource {
     return this.incrementalTransactionsPage(session, cursor);
   }
 
+  /** `failed` counts the accounts this same page already could not read. */
   private async incrementalTransactionsPage(
     session: StoredSession,
     cursor: EnableBankingCursor,
+    failed = 0,
   ): Promise<Result> {
     const accountIndex = cursor.incrementalAccountIndex ?? 0;
     if (accountIndex >= session.accounts.length) {
@@ -564,6 +578,7 @@ export class EnableBankingAccountsSource {
           dateFrom,
           {
             ...baseIncrementalCursor(cursor),
+            ...givenUpState(cursor, account),
             incStage: "transactions",
             incrementalAccountIndex: accountIndex,
           },
@@ -572,19 +587,19 @@ export class EnableBankingAccountsSource {
       }
       // The watermark stays where it was, so the next sync asks for the whole
       // window again.
-      const issue = this.transactionsIssue(session, account, err);
-      const moreAccounts = accountIndex + 1 < session.accounts.length;
-      return {
-        issues: [issue],
-        cursor: moreAccounts
-          ? {
-              ...baseIncrementalCursor(cursor),
-              incStage: "transactions",
-              incrementalAccountIndex: accountIndex + 1,
-            }
-          : baseIncrementalCursor(cursor),
-        hasMore: moreAccounts,
-      };
+      const issue = this.transactionsIssue(session, account, err, failed);
+      const next = { ...baseIncrementalCursor(cursor), ...givenUpState(cursor, account) };
+      if (accountIndex + 1 >= session.accounts.length) {
+        return { issues: [issue], cursor: next, hasMore: false };
+      }
+      return withIssue(
+        issue,
+        await this.incrementalTransactionsPage(
+          session,
+          { ...next, incStage: "transactions", incrementalAccountIndex: accountIndex + 1 },
+          failed + 1,
+        ),
+      );
     }
     const processed = this.processPage(session, account, cursor, page.transactions);
 
@@ -612,7 +627,7 @@ export class EnableBankingAccountsSource {
     const completed = this.completeWindow(cursor, account, processed, dateFrom);
     const moreAccounts = accountIndex + 1 < session.accounts.length;
     return {
-      ...this.transactionOutput(account, processed, completed.supersededKeys),
+      ...this.transactionOutput(account, processed, completed.replacedKeys),
       // Said on every page: an empty list is what clears the report of an
       // account that could not be read on an earlier sync.
       issues: [],
@@ -684,15 +699,17 @@ export class EnableBankingAccountsSource {
   /**
    * The report for an account whose transactions could not be fetched, so the
    * bank's other accounts still sync. Throws instead when the failure stops
-   * the whole connection, or when this account is all the connection has and
-   * the sync would otherwise call itself a success.
+   * the whole connection, or when no account could be read and the sync would
+   * otherwise call itself a success. Accounts are skipped within one page, so
+   * the cursor then still stands at the first of them and a retry asks for all.
    */
   private transactionsIssue(
     session: StoredSession,
     account: StoredSessionAccount,
     err: unknown,
+    failed: number,
   ): SyncIssue {
-    if (!isAccountScopedFailure(err) || session.accounts.length === 1) throw err;
+    if (!isAccountScopedFailure(err) || failed + 1 === session.accounts.length) throw err;
     const subject = accountSubject(account);
     log.warn(
       `Transactions for ${this.accountId} ${subject} unavailable (${err.message}); syncing the other accounts`,
@@ -827,7 +844,10 @@ export class EnableBankingAccountsSource {
       documents: processed.documents,
       // Rows stored by an earlier version can sit under another key. Once an
       // account has a recorded window, its rows are all under current ones.
-      retiredKeys: previous ? [] : processed.formerKeys,
+      retiredKeys: previous ? [] : processed.formerIds,
+      windowFormerKeys: previous
+        ? undefined
+        : { ...(cursor.windowFormerKeys ?? {}), ...processed.formerContentKeys },
       windowMaxBookingDate,
       windowHashCounts: hashCounts,
       windowSeen,
@@ -845,14 +865,14 @@ export class EnableBankingAccountsSource {
   /**
    * Close an account's window: promote its watermark, and retire the rows the
    * bank now lists under another key. `dateFrom` is where the window began, or
-   * undefined for a first walk.
+   * empty when it had no lower bound.
    */
   private completeWindow(
     cursor: EnableBankingCursor,
     account: StoredSessionAccount,
     processed: ProcessedPage,
-    dateFrom: string | undefined,
-  ): { carried: ReturnType<typeof carriedState>; supersededKeys: string[] } {
+    dateFrom: string,
+  ): { carried: ReturnType<typeof carriedState>; replacedKeys: string[] } {
     const key = account.account_key;
     const carried = carriedState(cursor);
     // Never past today: a bank can book ahead, and a window starting from a
@@ -861,17 +881,26 @@ export class EnableBankingAccountsSource {
       earlierDate(carried.lastBookingDates[key], utcDateOf(this.now())),
       earlierDate(processed.windowMaxBookingDate, utcDateOf(this.now())),
     );
-    const previous = carried.recentSeen?.[key] ?? {};
-    const superseded = supersededKeys(previous, processed.windowSeen, dateFrom ?? "");
+    const { [key]: unfinished, ...otherUnfinished } = carried.unfinishedSeen ?? {};
+    const previous = { ...(carried.recentSeen?.[key] ?? {}), ...(unfinished ?? {}) };
+    const superseded = supersededKeys(previous, processed.windowSeen, dateFrom);
     const gone = new Set(superseded);
     const listed = {
       ...Object.fromEntries(Object.entries(previous).filter(([k]) => !gone.has(k))),
       ...processed.windowSeen,
     };
     return {
-      supersededKeys: superseded,
+      replacedKeys: [
+        ...superseded,
+        ...retirableFormerKeys(
+          processed.windowFormerKeys ?? {},
+          processed.windowHashCounts,
+          dateFrom,
+        ),
+      ],
       carried: {
         ...carried,
+        unfinishedSeen: Object.keys(otherUnfinished).length > 0 ? otherUnfinished : undefined,
         lastBookingDates: watermark
           ? { ...carried.lastBookingDates, [key]: watermark }
           : carried.lastBookingDates,
@@ -887,9 +916,9 @@ export class EnableBankingAccountsSource {
   private transactionOutput(
     account: StoredSessionAccount,
     processed: ProcessedPage,
-    superseded: string[] = [],
+    replaced: string[] = [],
   ): Pick<Result, "analytics" | "documents" | "deletedExternalIds"> {
-    const retired = [...processed.retiredKeys, ...superseded];
+    const retired = [...new Set([...processed.retiredKeys, ...replaced])];
     return {
       analytics: {
         tableName: bankTransactionsSchema.tableName,
@@ -937,7 +966,52 @@ function carriedState(cursor: EnableBankingCursor | null) {
     lastBookingDates: cursor?.lastBookingDates ?? {},
     bootstrapReach: cursor?.bootstrapReach,
     recentSeen: cursor?.recentSeen,
+    unfinishedSeen: cursor?.unfinishedSeen,
   };
+}
+
+/** `carriedState` when the account's window is given up, with what it stored. */
+function givenUpState(cursor: EnableBankingCursor, account: StoredSessionAccount) {
+  const carried = carriedState(cursor);
+  const stored = cursor.windowSeen ?? {};
+  if (Object.keys(stored).length === 0) return carried;
+  const key = account.account_key;
+  return {
+    ...carried,
+    unfinishedSeen: {
+      ...(carried.unfinishedSeen ?? {}),
+      [key]: { ...(carried.unfinishedSeen?.[key] ?? {}), ...stored },
+    },
+  };
+}
+
+/** The cursor at the start of the window it is in. */
+function withoutWindow(cursor: EnableBankingCursor): EnableBankingCursor {
+  return {
+    ...cursor,
+    cachePageIndex: undefined,
+    continuationKey: undefined,
+    windowStrategy: undefined,
+    windowMaxBookingDate: undefined,
+    windowHashCounts: undefined,
+    windowSeen: undefined,
+    windowFormerKeys: undefined,
+  };
+}
+
+/**
+ * A window in progress without `windowSeen` stored its first pages under keys
+ * an earlier version derived. It starts over, so those rows are listed again
+ * and replaced rather than left beside their new ones.
+ */
+function withKnownWindow(cursor: EnableBankingCursor | null): EnableBankingCursor | null {
+  const inProgress = cursor?.continuationKey !== undefined || cursor?.cachePageIndex !== undefined;
+  return cursor && inProgress && !cursor.windowSeen ? withoutWindow(cursor) : cursor;
+}
+
+/** A page with the report of an account skipped on the way to it. */
+function withIssue(issue: SyncIssue, page: Result): Result {
+  return { ...page, issues: [issue, ...(page.issues ?? [])] };
 }
 
 /** What a window carries from one of its pages to the next. */
@@ -946,6 +1020,7 @@ function windowState(processed: ProcessedPage) {
     windowMaxBookingDate: processed.windowMaxBookingDate,
     windowHashCounts: processed.windowHashCounts,
     windowSeen: processed.windowSeen,
+    windowFormerKeys: processed.windowFormerKeys,
   };
 }
 
@@ -958,6 +1033,7 @@ function emptyPage(cursor: EnableBankingCursor): ProcessedPage {
     windowMaxBookingDate: cursor.windowMaxBookingDate,
     windowHashCounts: cursor.windowHashCounts ?? {},
     windowSeen: cursor.windowSeen ?? {},
+    windowFormerKeys: cursor.windowFormerKeys,
   };
 }
 

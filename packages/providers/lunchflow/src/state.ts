@@ -92,6 +92,8 @@ export const lunchflowStateSpec: SourceStateSpec<LunchflowCursor> = {
     if (!isOptionalNumber(value.accountIndex)) return null;
     if (!isOptionalStringMap(value.lastDates)) return null;
     if (!isOptionalString(value.lastBalancesDate)) return null;
+    if (value.balancesMissed !== undefined && typeof value.balancesMissed !== "boolean")
+      return null;
     if (!isOptionalStringMap(value.currencies)) return null;
     return value as unknown as LunchflowCursor;
   },
