@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +20,7 @@ import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.SearchNotice
 import dev.omnesis.android.transport.dto.SearchResponse
 import dev.omnesis.android.transport.dto.SearchResultItem
+import dev.omnesis.android.transport.dto.SearchTiming
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -119,5 +121,29 @@ class SearchPagingTest {
         compose.runOnIdle { status = results(0 until 42).copy(paging = SearchPaging(1, "budget", complete = true)) }
         compose.onNodeWithText("Try again").assertDoesNotExist()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("42 results"))
+    }
+
+    @Test
+    fun `the diagnostics do not repeat the number of results`() {
+        val found = results(0 until 1).copy(
+            paging = SearchPaging(1, "budget", complete = true),
+            response = SearchResponse(
+                results = items(0 until 1),
+                timing = SearchTiming(totalMs = 187.0, bm25Candidates = 50, vectorCandidates = 40),
+            ),
+        )
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SearchContent(
+                    state = SearchViewModel.State(query = "budget", lastQuery = "budget", hasSearched = true, status = found),
+                    connection = ConnectionState.Connected("d1", "Studio Northstar", listOf("read")),
+                    onOpenMenu = {}, onQueryChange = {}, onSearch = {}, onOpenDocument = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("search.count").assertTextEquals("1 result")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("vec 40"))
+        compose.onNodeWithText("187ms").assertExists()
+        compose.onAllNodesWithText("1 result").fetchSemanticsNodes().let { assertTrue(it.size <= 1) }
     }
 }

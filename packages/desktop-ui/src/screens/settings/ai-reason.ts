@@ -18,7 +18,10 @@ interface Unusable {
   reasonCode?: string | null | undefined;
 }
 
-/** Why a model can’t be used and what to do, for a reason the library names. */
+/**
+ * Why a model can’t be used and what to do, for a reason the library names. The work waits for the
+ * owner then: nothing goes on by itself.
+ */
 export const knownReason = (unusable: Unusable | undefined): string | undefined =>
   WORDS.get(unusable?.reasonCode ?? "");
 

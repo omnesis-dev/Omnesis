@@ -54,7 +54,7 @@ struct DesktopSourceProblem: Equatable {
     /// Never promote a collector's diagnostic dump into the headline.
     func summary(device: String?) -> String {
         guard let device else { return title }
-        return "On \(DesktopSourceText.inSentence(device)): \(title)"
+        return "On \(DesktopSourceText.collectorInSentence(device)): \(title)"
     }
 
     struct Remedy: Hashable {
@@ -81,7 +81,7 @@ struct DesktopSourceReconnectCard: View {
     var body: some View {
         DesktopStatusCard(
             kind: .attention,
-            title: "Reconnect \(DesktopSourceText.inSentence(device))",
+            title: "Reconnect \(DesktopSourceText.collectorInSentence(device))",
             message: "Omnesis can’t collect \(name) there until you do.",
             icon: icon
         ) {

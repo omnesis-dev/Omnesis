@@ -121,6 +121,10 @@ function windowLine(window: z.infer<typeof timeWindow>, timeZone: string): strin
   return `${window.text} → ${first === last ? first : `${first} – ${last}`}`;
 }
 
+function counted(count: number, noun: string, formats: Formats): string {
+  return `${formats.number(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function stageLine(report: Stage, formats: Formats, model?: string | null): string {
   if (report.status === "skipped") return report.reason ? `skipped — ${report.reason}` : "skipped";
   const split = [
@@ -129,7 +133,7 @@ function stageLine(report: Stage, formats: Formats, model?: string | null): stri
   ].filter(Boolean);
   const parts = [
     model,
-    report.candidates != null && `${formats.number(report.candidates)} candidates`,
+    report.candidates != null && counted(report.candidates, "candidate", formats),
     report.durationMs != null && `${report.durationMs}ms`,
     report.eventDocuments != null && `${formats.number(report.eventDocuments)} about the window`,
     report.ranking === "time" && "listed by time",
@@ -139,7 +143,7 @@ function stageLine(report: Stage, formats: Formats, model?: string | null): stri
 }
 
 function fusionLine(report: Stage, formats: Formats): string {
-  const results = `${formats.number(report.resultCount ?? 0)} results`;
+  const results = counted(report.resultCount ?? 0, "result", formats);
   if (report.method === "bm25-only") return `BM25-only → ${results}`;
   if (report.method !== "rrf") return results;
   const settings = [
@@ -159,7 +163,6 @@ const timed = (ms: number | null | undefined, candidates: number | null | undefi
 /** How the library read a search and what each of its stages did: what the web portal shows. */
 export function searchDiagnostics(
   { query, timing, stages, models }: Explained,
-  results: number,
   { formats, timeZone }: { formats: Formats; timeZone: string },
 ): Children {
   const windows = query?.temporal?.windows ?? [];
@@ -176,7 +179,6 @@ export function searchDiagnostics(
   const ran = lines.filter(([, , text]) => text);
   const line = (name: string, title: string, subtitle: string) =>
     ui.row({ name: `search-diagnostics-${name}`, title, subtitle });
-  const found = `${formats.number(results)} ${results === 1 ? "result" : "results"}`;
   return [
     ui.group(
       { key: "diagnostics-query", name: "search-diagnostics-query", title: "Query" },
@@ -191,7 +193,7 @@ export function searchDiagnostics(
         key: "diagnostics-stages",
         name: "search-diagnostics-stages",
         title: "Stages",
-        description: timing?.totalMs == null ? found : `${found} in ${timing.totalMs}ms`,
+        description: timing?.totalMs == null ? undefined : `Took ${timing.totalMs}ms`,
       },
       ran.length > 0
         ? ran.map(([name, title, text]) => line(name, title, text as string))

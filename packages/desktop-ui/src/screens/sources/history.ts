@@ -142,7 +142,7 @@ export class HistoryImportScreen extends Screen {
         !local &&
           ui.text({
             tone: "secondary",
-            text: `Folders and files are on ${deviceInSentence(app, deviceId)}, the computer that collects ${sourceName(app, this.#source)}.`,
+            text: `Folders and files are on ${deviceInSentence(app, deviceId)}, which collects ${sourceName(app, this.#source)}.`,
           }),
         this.#visible.map((field) =>
           sourceField(app, {

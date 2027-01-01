@@ -309,8 +309,9 @@ describe("search", () => {
     expect(line("vector")).toBe("example-embed · 50 candidates · 21ms · (embed=9ms, sql=11ms)");
     expect(line("temporal")).toBe("3 candidates · 7 about the window · listed by time");
     expect(line("image")).toBe("9 candidates · 5ms");
-    expect(line("fusion")).toBe("RRF(k=60, bm25=1, vector=1, image=1) → 1 results");
-    expect(ui.get("search-diagnostics-stages").props.description).toBe("1 result in 1774ms");
+    expect(line("fusion")).toBe("RRF(k=60, bm25=1, vector=1, image=1) → 1 result");
+    expect(ui.get("search-diagnostics-stages").props.description).toBe("Took 1774ms");
+    expect(ui.get("search-count").props.text).toBe("1 result");
     expect(ui.text()).toContain(
       "BM25: #4 · Vec: #1 · Image: #2 · Match strength: 0.71 · RRF: 0.0325 · Final: 0.0500",
     );

@@ -1,0 +1,8 @@
+{
+  "journeys": ["watches"],
+  "notNeeded": {
+    "portal": "The portal's sentence changes in its language catalogs, Linux and Windows already say library, and the phones' request page has no such sentence.",
+    "phones": "The portal's sentence changes in its language catalogs, Linux and Windows already say library, and the phones' request page has no such sentence.",
+    "linux-windows": "The portal's sentence changes in its language catalogs, Linux and Windows already say library, and the phones' request page has no such sentence."
+  }
+}

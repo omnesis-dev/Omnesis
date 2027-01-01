@@ -828,6 +828,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "Iniciado. O modelo está descrevendo de novo todas as imagens guardadas.",
   "settings.models.caption.loadError": "Não foi possível ler o estado das descrições de imagens.",
   "settings.models.caption.unavailable": "Não é possível descrever imagens agora. Seu gateway tentará de novo sozinho.",
+  "settings.models.caption.stopped": "Não é possível descrever imagens agora.",
   "settings.models.caption.assignTitle": "Usar {model} para as descrições de imagens?",
   "settings.models.caption.assignBody": "Uma descrição de cada imagem é escrita e guardada neste gateway.",
   "settings.models.caption.remoteBody": "{recipient} receberá as cópias pequenas das suas imagens, incluindo fotos do celular e imagens de mensagens, e-mails e arquivos. Os originais não são enviados.",

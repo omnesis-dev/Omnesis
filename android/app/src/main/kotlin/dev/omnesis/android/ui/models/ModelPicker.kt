@@ -147,7 +147,12 @@ fun ModelPickerContent(
                 val search = imageSearch?.takeIf { cap.role == IMAGE_EMBEDDER_ROLE && it.phase != ImageSearchStatus.Phase.UNKNOWN }
                 val captions = pictures.captions?.takeIf { cap.role == IMAGE_CAPTIONER_ROLE && it.phase != ImageCaptionsStatus.Phase.UNKNOWN }
                 // The pages about pictures say what waits among the rest of their status.
-                if (pending != null && search == null && captions == null) ModelPendingSection(pending, modelRoleTitle(cap))
+                if (pending != null && search == null && captions == null) {
+                    ModelPendingSection(
+                        pending, modelRoleTitle(cap),
+                        needsOwner = modelReasonRes(overview.inference.assignments[cap.role]?.reasonCode) != null,
+                    )
+                }
                 search?.let {
                     ImageSearchProgress(
                         it, offersOlder = !pictures.older.isNullOrEmpty(), pending = pending,

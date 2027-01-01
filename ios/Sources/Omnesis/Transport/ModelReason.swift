@@ -27,7 +27,8 @@ extension ResolvedAssignment {
         ModelReason.text(reason, code: reasonCode)
     }
 
-    /// Whether `plainReason` is the app's own sentence, which already says what to do next.
+    /// Whether `plainReason` is the app's own sentence, which says what the owner must do
+    /// next. Nothing goes on by itself until then.
     public var saysWhatToDo: Bool {
         ModelReason.text(nil, code: reasonCode) != nil
     }
@@ -37,10 +38,20 @@ extension ImageSearchStatus {
     public var plainReason: String? {
         ModelReason.text(reason, code: reasonCode)
     }
+
+    /// As for an assignment.
+    public var saysWhatToDo: Bool {
+        ModelReason.text(nil, code: reasonCode) != nil
+    }
 }
 
 extension ImageCaptionsStatus {
     public var plainReason: String? {
         ModelReason.text(reason, code: reasonCode)
+    }
+
+    /// As for an assignment.
+    public var saysWhatToDo: Bool {
+        ModelReason.text(nil, code: reasonCode) != nil
     }
 }

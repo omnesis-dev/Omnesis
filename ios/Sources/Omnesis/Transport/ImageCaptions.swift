@@ -197,6 +197,8 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         case .ready:
             guard images > 0 else { return String(localized: "No small copies yet. New pictures get one as they sync.") }
             return PictureCopy.described(described)
+        case .unavailable where saysWhatToDo:
+            return String(localized: "Pictures can't be described right now.")
         case .unavailable:
             return String(localized: """
             Pictures can't be described right now. Your gateway will try again by itself.

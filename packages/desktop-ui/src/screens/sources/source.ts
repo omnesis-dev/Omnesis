@@ -26,6 +26,7 @@ import {
 } from "./health.js";
 import {
   accountLabel,
+  collectorInSentence,
   deviceInSentence,
   deviceName,
   hereOrThere,
@@ -227,7 +228,7 @@ export class SourceScreen extends Screen {
         message: policy.canResume
           ? "What it collected stays searchable."
           : `What it collected stays searchable. Reconnect ${
-              away ? deviceInSentence(app, away) : "a computer"
+              away ? collectorInSentence(app, away, source) : "a computer"
             } to resume it.`,
         actions: policy.canResume
           ? this.#button(source, "resume", "Resume", undefined, { style: "suggested" })
@@ -241,7 +242,7 @@ export class SourceScreen extends Screen {
       });
     }
     const groups = problemGroups(app, [source]);
-    if (groups.length === 0) return this.#offline(policy);
+    if (groups.length === 0) return this.#offline(source, policy);
     return groups.map((group, index) =>
       problemCard(app, group, {
         actions: this.#actions,
@@ -258,13 +259,13 @@ export class SourceScreen extends Screen {
   }
 
   /** Why nothing new comes in, without the owner having done anything wrong. */
-  #offline({ members }: SourcePolicy): UiNode | undefined {
+  #offline(source: SourceRow, { members }: SourcePolicy): UiNode | undefined {
     const app = this.#app;
     if (app.library.health.get(this.#id)?.state !== "unavailable") return undefined;
     const [only] = members;
     const collector =
       members.length === 1 && only !== undefined
-        ? deviceInSentence(app, only)
+        ? collectorInSentence(app, only, source)
         : "the devices collecting it";
     return ui.statusCard({
       name: "source-settings-offline",
@@ -328,7 +329,7 @@ export class SourceScreen extends Screen {
               kind: noticeKinds[severity] ?? "off",
               title:
                 all.length > 1 && deviceId
-                  ? `On ${deviceInSentence(app, deviceId)}: ${title}`
+                  ? `On ${collectorInSentence(app, deviceId, source)}: ${title}`
                   : title,
               message: [detail, ...(steps ?? [])].filter(Boolean).join(" ") || undefined,
               actions: this.#answers(source, deviceId ?? source.deviceId, notice),

@@ -90,7 +90,7 @@ struct DesktopCollectionAccessCard: View {
                     title: "Omnesis can’t check this access in advance",
                     message: canTryAnyway
                         ? "Continue, and Omnesis tells you if anything can’t be read."
-                        : "Update Omnesis on \(computer == "This Mac" ? "this Mac" : computer) to continue.",
+                        : "Update Omnesis on \(DesktopSourceText.collectorInSentence(computer)) to continue.",
                     icon: icon
                 ) { tryAnyway }
             default:
@@ -119,7 +119,7 @@ struct DesktopCollectionAccessCard: View {
             DesktopStatusCard(
                 kind: .off, title: title,
                 message: local ? "Omnesis will keep checking access on this Mac."
-                    : "Make sure \(computer) is on and awake. Omnesis keeps checking.",
+                    : "Make sure \(DesktopSourceText.collectorInSentence(computer)) is on and awake. Omnesis keeps checking.",
                 icon: icon
             ) {
                 if local, let api = store.api {
@@ -146,7 +146,7 @@ struct DesktopCollectionAccessCard: View {
         if !local {
             DesktopStatusCard(
                 kind: .attention,
-                title: "Allow Omnesis to read \(sourceName) on \(computer)",
+                title: "Allow Omnesis to read \(sourceName) on \(DesktopSourceText.collectorInSentence(computer))",
                 message: "Give access on that computer. This page updates by itself.",
                 icon: icon
             ).accessibilityIdentifier("collection-access-remote")

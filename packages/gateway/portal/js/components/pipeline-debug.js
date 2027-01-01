@@ -108,11 +108,11 @@ function FusionRow({ branch, report }) {
     const params = [];
     if (report.rrfK != null) params.push(`k=${report.rrfK}`);
     if (weights.length) params.push(weights.join(", "));
-    summary = t("debug.pipeline.rrfSummary", { params: params.join(", "), count: report.resultCount });
+    summary = t("debug.pipeline.rrfSummary", { params: params.join(", "), count: report.resultCount ?? 0 });
   } else if (report.method === "bm25-only") {
-    summary = t("debug.pipeline.bm25Summary", { count: report.resultCount });
+    summary = t("debug.pipeline.bm25Summary", { count: report.resultCount ?? 0 });
   } else {
-    summary = t("debug.pipeline.genericSummary", { count: report.resultCount });
+    summary = t("debug.pipeline.genericSummary", { count: report.resultCount ?? 0 });
   }
   return html`
     <div class="pipeline-row">
@@ -140,10 +140,9 @@ export function formatTemporalWindow(w) {
 export function PipelineDebug({ response }) {
   if (!response) return null;
 
-  const { query, timing, models, results, stages } = response;
+  const { query, timing, models, stages } = response;
   const embeddingModel = models?.embedding;
   const filters = formatFilters(query.parsedFilters);
-  const resultCount = results ? results.length : 0;
 
   // Which stages does the response claim to have considered? `stages` is
   // the structured report; when absent (older server / unit tests) we
@@ -226,7 +225,7 @@ export function PipelineDebug({ response }) {
       </div>
 
       <div class="pipeline-footer">
-        ${t("debug.pipeline.footer", { count: resultCount, noun: t(resultCount === 1 ? "debug.pipeline.resultSingular" : "debug.pipeline.resultPlural"), ms: timing.totalMs })}
+        ${t("debug.pipeline.footer", { ms: timing.totalMs })}
       </div>
     </div>
   `;

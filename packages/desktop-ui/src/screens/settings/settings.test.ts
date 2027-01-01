@@ -420,6 +420,22 @@ describe("access away from home", () => {
     expect(ui.text()).not.toContain("Not online");
   });
 
+  it("says when the library’s secure address couldn’t be set up, and offers to reconnect", async () => {
+    tests.library
+      .on("GET", "/admin/cloud-relay", { ...relay, certificate: { state: "failed" } })
+      .on("POST", "/admin/cloud-relay/reconnect", {});
+    const { ui } = await tests.open();
+    await ui.act("settings-connection");
+    expect(ui.get("connection-status").props).toMatchObject({
+      kind: "attention",
+      title: "Other devices can’t reach your library",
+      message: "Its secure address couldn’t be set up. Your library still works here.",
+    });
+    expect(ui.get("library-connection-reconnect").props.title).toBe("Reconnect");
+    await ui.act("library-connection-reconnect");
+    expect(tests.library.to("POST", "/admin/cloud-relay/reconnect")).toHaveLength(1);
+  });
+
   it("does not call a connection good before its address was checked", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
     const waiting = await tests.open("general", { ...home, remoteRoute: undefined });

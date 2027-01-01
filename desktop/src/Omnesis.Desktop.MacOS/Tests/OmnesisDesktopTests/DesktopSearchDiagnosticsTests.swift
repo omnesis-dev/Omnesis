@@ -44,7 +44,7 @@ final class DesktopSearchDiagnosticsTests: XCTestCase {
             "Time window: 12 candidates · 3ms · 4 about the window · listed by time",
             "Fusion: RRF(k=60, bm25=1, vector=1.5, time=0.5) → 30 results",
         ])
-        XCTAssertEqual(shown.summary, "1 result in 187ms")
+        XCTAssertEqual(shown.summary, "Took 187ms")
         XCTAssertEqual(
             try DesktopSearchDiagnostics.scores(response(explained).results[0].scoreBreakdown),
             "BM25: #4 · Vec: #1 · Time: #2 · RRF: 0.0325 · Rank bonus: +0.050 · Type: 1.100x · Final: 0.0831"
@@ -68,14 +68,28 @@ final class DesktopSearchDiagnosticsTests: XCTestCase {
         )
     }
 
+    func testOneResultIsCountedAsOne() throws {
+        for (count, candidates, results) in [(1, "1 candidate", "1 result"), (2, "2 candidates", "2 results")] {
+            for (method, before) in [("rrf", "RRF() → "), ("bm25-only", "BM25-only → "), ("vector-only", "")] {
+                let found = try DesktopSearchDiagnostics(response("""
+                {"results":[],"stages":{"bm25":{"status":"ran","candidates":\(count)},
+                 "fusion":{"status":"ran","method":"\(method)","resultCount":\(count)}}}
+                """))
+                XCTAssertEqual(found.stages.map(\.text), [candidates, before + results])
+            }
+        }
+    }
+
     func testALibraryThatReportsNoStagesStillSaysHowLongItTook() throws {
         let timed = try DesktopSearchDiagnostics(response(
             #"{"results":[],"timing":{"totalMs":12,"bm25Ms":4,"bm25Candidates":0}}"#
         ))
         XCTAssertEqual(timed.query.map(\.text), ["none"])
         XCTAssertEqual(timed.stages.map(\.text), ["0 candidates · 4ms"])
-        XCTAssertEqual(timed.summary, "0 results in 12ms")
-        XCTAssertEqual(try DesktopSearchDiagnostics(response(#"{"results":[]}"#)).stages.map(\.text), ["no stages ran"])
+        XCTAssertEqual(timed.summary, "Took 12ms")
+        let silent = try DesktopSearchDiagnostics(response(#"{"results":[]}"#))
+        XCTAssertEqual(silent.stages.map(\.text), ["no stages ran"])
+        XCTAssertNil(silent.summary)
         XCTAssertEqual(DesktopSearchDiagnostics.scores(nil), "")
     }
 

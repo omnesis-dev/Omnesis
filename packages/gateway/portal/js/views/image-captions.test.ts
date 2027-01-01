@@ -177,6 +177,17 @@ describe("Image descriptions on the Models tab", () => {
     expect(button("Try these again")).toBeUndefined();
   });
 
+  it("promises no retry while the owner has to choose another model", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "unavailable", described: 310, reason: "Unknown backend.", reasonCode: "service_removed" }));
+    await open();
+    expect([...host.querySelector(".image-search-status").children].map((line) => line.textContent)).toEqual([
+      "Pictures can't be described right now.",
+      "310 pictures described",
+      "The service this used was removed. Choose another model.",
+    ]);
+  });
+
   it("says the earlier descriptions still serve when it stops in the middle of describing again", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageCaptions.mockResolvedValue(captions({ state: "unavailable", described: 0, waiting: 310, again: 310 }));

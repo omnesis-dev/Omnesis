@@ -155,7 +155,8 @@ struct ModelPickerSheet: View {
                         role: cap.role, imageSearch: searching, descriptions: imageDescriptions, work: pictureWork, pending: pending
                     )
                 } else if let pending, pending.headline != nil {
-                    Section { ModelPendingRows(pending: pending) }.groupedRows()
+                    let assignment = overview.inference.assignments[cap.role]
+                    Section { ModelPendingRows(pending: pending, saysItContinues: assignment?.saysWhatToDo == true) }.groupedRows()
                 }
                 recentlyUsed
                 providers

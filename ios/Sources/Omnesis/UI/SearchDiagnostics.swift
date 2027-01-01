@@ -239,10 +239,6 @@ struct SearchPipelineFooter: View {
                         .scaledFont(size: 10, design: .monospaced)
                         .foregroundStyle(Theme.textMuted)
                 }
-                Spacer()
-                Text("\(response.results.count) result\(response.results.count == 1 ? "" : "s")")
-                    .scaledFont(size: 10, design: .monospaced)
-                    .foregroundStyle(Theme.textSecondary)
             }
             .padding(.top, 2)
         }

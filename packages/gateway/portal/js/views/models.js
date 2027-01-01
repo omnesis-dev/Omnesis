@@ -70,7 +70,7 @@ import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
-import { modelReasonText } from "../lib/model-reason.js";
+import { modelReasonText, needsOwner } from "../lib/model-reason.js";
 import { isModelStarting, modelChosen, modelCleared } from "../lib/model-starting.js";
 import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole, isImageRole, offersImageModels, httpModelSource } from "../lib/backend-options.js";
 import {
@@ -747,7 +747,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, p
         ${!enabled && sourceLabel ? html`<span class="cap-model-source">${sourceLabel}</span>` : null}
       </div>
 
-      ${isImageRole(role) ? null : html`<${ModelPendingSection} entry=${pending?.[role]} title=${cap?.title ?? role} />`}
+      ${isImageRole(role) ? null : html`<${ModelPendingSection} entry=${pending?.[role]} title=${cap?.title ?? role} goesOn=${!needsOwner(assignment)} />`}
 
       <div class="cap-detail-actions">
         <button class="btn-primary" onClick=${onOpenPicker}>${t("settings.models.cap.chooseModel")}</button>

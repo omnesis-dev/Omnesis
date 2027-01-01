@@ -224,6 +224,11 @@ final class DesktopGallerySourcePageTests: XCTestCase {
             try await page.shows(id: "source-settings-fix")
             try await page.hides("Omnesis couldn’t open these settings")
         }
+        let unnamed = Gallery.kind("notes", "Notes")
+        try await photograph("page-paused-away", paused, [], kind: unnamed, devices: [Gallery.device("local")]) { page in
+            try await page.shows("What it collected stays searchable. Reconnect the computer that collects it to resume it.")
+            try await page.shows("No computer that collects it is connected. Its own settings can change once one connects.")
+        }
     }
 
     func testOnlyTheHistoryIsLeft() async throws {

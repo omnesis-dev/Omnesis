@@ -51,20 +51,32 @@ export function accountLabel(
 export const thisCollector = (app: App): string | undefined =>
   app.library.api.connection.collectorDeviceId;
 
-export function deviceName(app: App, id: string, source?: SourceRow): string {
-  if (id === thisCollector(app)) return app.words.ThisComputer;
-  const device = app.library.devices?.find((row) => row.id === id);
-  const archived = source?.archivedDevices?.find(({ deviceId }) => deviceId === id);
-  return device?.name ?? archived?.name ?? "Another computer";
-}
+/** The name the library knows a computer by. It no longer lists one that was removed. */
+const knownName = (app: App, id: string, source?: SourceRow): string | undefined =>
+  app.library.devices?.find((row) => row.id === id)?.name ??
+  source?.archivedDevices?.find(({ deviceId }) => deviceId === id)?.name ??
+  undefined;
+
+export const deviceName = (app: App, id: string, source?: SourceRow): string =>
+  id === thisCollector(app)
+    ? app.words.ThisComputer
+    : (knownName(app, id, source) ?? "Another computer");
 
 /** In the middle of a sentence. */
 export const deviceInSentence = (app: App, id: string): string =>
-  id === thisCollector(app) ? app.words.thisComputer : deviceName(app, id);
+  id === thisCollector(app) ? app.words.thisComputer : (knownName(app, id) ?? "another computer");
+
+/** In a sentence about `source`, the computer `id` that collects it. */
+export const collectorInSentence = (app: App, id: string, source?: SourceRow): string =>
+  id === thisCollector(app)
+    ? app.words.thisComputer
+    : (knownName(app, id, source) ?? "the computer that collects it");
 
 /** In a menu item or a button, whose words start with capitals. */
 export const deviceInTitle = (app: App, id: string): string =>
-  id === thisCollector(app) ? app.words.thisComputerTitle : deviceName(app, id);
+  id === thisCollector(app)
+    ? app.words.thisComputerTitle
+    : (knownName(app, id) ?? "Another Computer");
 
 /** Points at a computer the sentence or its row already names. */
 export const hereOrThere = (app: App, id: string): "here" | "there" =>

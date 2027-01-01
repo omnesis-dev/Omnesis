@@ -2029,6 +2029,7 @@
     <string name="image_search_confirm_action">Отправлять копии и использовать</string>
     <string name="image_description_byline_unnamed">Написано ИИ. Возможны ошибки.</string>
     <string name="image_captions_unavailable">Сейчас изображения нельзя описать. Ваш gateway сам повторит попытку.</string>
+    <string name="image_captions_stopped">Сейчас изображения нельзя описать.</string>
     <string name="image_captions_recipient">Ваш gateway отправляет маленькие копии на %1$s, где составляется описание каждого изображения.</string>
     <string name="resync_content_whole_source_note">%1$s; источник читается заново целиком</string>
     <string name="image_description_title">Описание изображения</string>

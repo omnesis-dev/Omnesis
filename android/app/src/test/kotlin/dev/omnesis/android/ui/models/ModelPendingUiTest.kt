@@ -94,6 +94,15 @@ class ModelPendingUiTest {
         exists(goesOn)
     }
 
+    @Test fun work_whose_service_was_removed_does_not_say_that_it_goes_on() {
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { pending?.let { ModelPendingSection(it, "Embedder", needsOwner = true) } }
+        }
+        change(ModelPending("embedder", 1_240, "paused", "document", 98_000))
+        exists("1,240 documents waiting")
+        absent(goesOn)
+    }
+
     @Test fun with_nothing_to_do_it_says_so_also_in_a_state_it_does_not_know() {
         showSection()
         for (state in listOf("idle", "working", "resting")) {
@@ -190,6 +199,23 @@ class ModelPendingUiTest {
         // The first sentence says already that the gateway tries again.
         absent(goesOn)
         absent("pictures described")
+    }
+
+    @Test fun pictures_whose_service_was_removed_only_ask_for_another_model() {
+        showPictures(describer, captions = ImageCaptionsStatus("unavailable", described = 1_850, images = 9_000, waiting = 7_150, reason = "Unknown backend.", reasonCode = "service_removed"))
+        change(ModelPending(IMAGE_CAPTIONER_ROLE, 7_150, "paused", "picture", 9_000))
+        exists("Pictures can’t be described right now.")
+        exists(REMOVED_BACKEND_WORDS)
+        absent("try again by itself")
+        absent(goesOn)
+    }
+
+    @Test fun image_search_whose_service_was_removed_only_asks_for_another_model() {
+        showPictures(searcher, ImageSearchStatus("unavailable", images = 9_000, embedded = 3_400, reason = "Unknown backend.", reasonCode = "service_removed"))
+        change(ModelPending(IMAGE_EMBEDDER_ROLE, 5_600, "paused", "picture", 9_000))
+        exists(REMOVED_BACKEND_WORDS)
+        exists("5,600 pictures waiting")
+        absent(goesOn)
     }
 
     @Test fun descriptions_written_again_still_say_that_the_earlier_ones_stay() {

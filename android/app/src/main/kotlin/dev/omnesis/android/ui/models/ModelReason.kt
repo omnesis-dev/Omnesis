@@ -8,7 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.R
 
-/** The app's own words for a reason the gateway names; null for one this build does not know. */
+/**
+ * The app's own words for a reason the gateway names, which say what the owner must do first; null
+ * for one this build does not know.
+ */
 @StringRes
 internal fun modelReasonRes(code: String?): Int? = when (code) {
     "service_removed" -> R.string.model_reason_service_removed

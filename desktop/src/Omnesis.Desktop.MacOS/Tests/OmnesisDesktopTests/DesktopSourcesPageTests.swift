@@ -70,6 +70,10 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(DesktopSourceText.computer("d1", devices: devices, localId: "d1"), "This Mac")
         XCTAssertEqual(DesktopSourceText.computer("d2", devices: devices, localId: "d1"), "Studio iMac")
         XCTAssertEqual(DesktopSourceText.computer("example-collector-7", devices: devices, localId: "d1"), "Another computer")
+        let names = ["This Mac", "Studio iMac", "Another computer"]
+        XCTAssertEqual(names.map(DesktopSourceText.inSentence), ["this Mac", "Studio iMac", "another computer"])
+        XCTAssertEqual(names.map(DesktopSourceText.collectorInSentence), ["this Mac", "Studio iMac", "the computer that collects it"])
+        XCTAssertEqual(names.map(DesktopSourceText.inTitle), ["This Mac", "Studio iMac", "Another Computer"])
         XCTAssertEqual(DesktopSourceText.count(1, unitName: "emails"), "1 email")
         XCTAssertEqual(DesktopSourceText.count(1, unitName: "address"), "1 address")
         XCTAssertEqual(DesktopSourceText.count(1200, unitName: nil).filter(\.isNumber), "1200")

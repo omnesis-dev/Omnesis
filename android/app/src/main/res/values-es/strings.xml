@@ -1995,6 +1995,7 @@
     <string name="image_search_confirm_action">Enviar copias y usar</string>
     <string name="image_description_byline_unnamed">Escrita por IA. Puede ser incorrecta.</string>
     <string name="image_captions_unavailable">Ahora mismo no se pueden describir imágenes. Tu gateway volverá a intentarlo por sí solo.</string>
+    <string name="image_captions_stopped">Ahora mismo no se pueden describir imágenes.</string>
     <string name="image_captions_recipient">Tu gateway envía las copias pequeñas a %1$s, donde se escribe una descripción de cada imagen.</string>
     <string name="resync_content_whole_source_note">%1$s; se vuelve a leer toda la fuente</string>
     <string name="image_description_title">Descripción de la imagen</string>

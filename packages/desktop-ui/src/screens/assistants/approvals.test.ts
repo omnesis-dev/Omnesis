@@ -517,6 +517,54 @@ describe("watches", () => {
     },
   );
 
+  it.each([
+    {
+      check: "could not complete",
+      cause: "request_failed",
+      rationale: "",
+      says: "The automatic privacy check could not complete, so it left the decision to you.",
+      answer: "watch-request-approve",
+      decision: "approve",
+    },
+    {
+      check: "was not sure enough to decide",
+      cause: "low_confidence",
+      rationale: "The crossing may say where you are going.",
+      says: "The privacy check was not sure enough to decide, so it left the decision to you.",
+      answer: "watch-request-deny",
+      decision: "deny",
+    },
+  ])(
+    "leaves the decision to the owner when the privacy check $check",
+    async ({ cause, rationale, says, answer, decision }) => {
+      library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [request] });
+      library.on("GET", "/admin/privacy/subscription-approvals/w1", {
+        approval: {
+          ...detail,
+          // Without it the check stands higher on the page.
+          firingEstimate: null,
+          privacyReview: {
+            policyFamilyId: "guarded",
+            policyFamilyName: "Guarded",
+            findings: [],
+            rationale,
+            fallbackCause: cause,
+          },
+        },
+      });
+      library.on("POST", "/admin/privacy/subscription-approvals/w1/resolve", {});
+      await open();
+      await ui.act("approval-watch-request-w1");
+      expect(ui.text()).toContain(says);
+      expect(ui.find("watch-request-check-reason")?.props.text).toBe(rationale || undefined);
+      expect(ui.find("watch-request-approve")).toBeDefined();
+      expect(ui.find("watch-request-deny")).toBeDefined();
+      await ui.act(answer);
+      const sent = library.to("POST", "/admin/privacy/subscription-approvals/w1/resolve");
+      expect(sent.map(({ body }) => body)).toEqual([{ decision }]);
+    },
+  );
+
   it("is found in a library that does not count what waits", async () => {
     library.on("GET", "/admin/watch/pending-decisions", () => {
       throw refusal(404);

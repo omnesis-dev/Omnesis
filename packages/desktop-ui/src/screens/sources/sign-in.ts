@@ -21,7 +21,7 @@ import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { paramShape, settingShape, sourceField, type FieldShape } from "./fields.js";
 import { spokenError } from "./health.js";
-import { deviceName, thisCollector } from "./identity.js";
+import { collectorInSentence, deviceName, thisCollector } from "./identity.js";
 import { prose } from "./prose.js";
 import { fieldInSentence, matches } from "./settings-editing.js";
 import type { ReturnWay } from "@omnesis/core";
@@ -785,7 +785,7 @@ export class SignIn extends Model {
    */
   #handOver(url: string, instructions: string | null | undefined, accepts: boolean): Children {
     const app = this.#app;
-    const computer = deviceName(app, this.#request.deviceId);
+    const computer = collectorInSentence(app, this.#request.deviceId);
     const choices = accepts || this.#ways.length > 0 || !!this.#otherWay;
     return [
       ui.statusCard({

@@ -15,7 +15,8 @@ struct DesktopSearchDiagnostics: Equatable {
 
     let query: [Line]
     let stages: [Line]
-    let summary: String
+    /// How long it took, from a library that says so.
+    let summary: String?
 
     init(_ response: SearchResponse, timeZone: TimeZone = .current) {
         let read = response.query
@@ -43,9 +44,7 @@ struct DesktopSearchDiagnostics: Equatable {
         ].compactMap { $0 }
         stages = ran.isEmpty ? [Line(id: "none", title: "None", text: "no stages ran")] : ran
 
-        let count = response.results.count
-        let found = "\(count.formatted()) \(count == 1 ? "result" : "results")"
-        summary = timing?.totalMs.map { "\(found) in \(Self.milliseconds($0))" } ?? found
+        summary = timing?.totalMs.map { "Took \(Self.milliseconds($0))" }
     }
 
     /// "BM25: #4 · Vec: #1 · Final: 0.0325": the ranks and scores behind one result.
@@ -73,10 +72,14 @@ struct DesktopSearchDiagnostics: Equatable {
         "\(value.formatted(.number.precision(.fractionLength(0 ... 1))))ms"
     }
 
+    private static func counted(_ count: Int, _ noun: String) -> String {
+        "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
+    }
+
     /// A library that reports no stages still says how long the two searches took.
     private static func timed(_ duration: Double?, _ candidates: Int?, model: String? = nil) -> String? {
         guard let duration else { return nil }
-        return [model, candidates.map { "\($0.formatted()) candidates" }, milliseconds(duration)]
+        return [model, candidates.map { counted($0, "candidate") }, milliseconds(duration)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -88,7 +91,7 @@ struct DesktopSearchDiagnostics: Equatable {
         ].compactMap { $0 }
         let parts = [
             model,
-            report.candidates.map { "\($0.formatted()) candidates" },
+            report.candidates.map { counted($0, "candidate") },
             report.durationMs.map(milliseconds),
             report.eventDocuments.map { "\($0.formatted()) about the window" },
             report.ranking == "time" ? "listed by time" : nil,
@@ -98,7 +101,7 @@ struct DesktopSearchDiagnostics: Equatable {
     }
 
     private static func fusion(_ report: SearchResponse.StageReport) -> String {
-        let results = "\((report.resultCount ?? 0).formatted()) results"
+        let results = counted(report.resultCount ?? 0, "result")
         if report.method == "bm25-only" { return "BM25-only → \(results)" }
         guard report.method == "rrf" else { return results }
         let settings = [

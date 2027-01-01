@@ -274,9 +274,11 @@ describe("image descriptions", () => {
       state({ state: "unavailable", reason, reasonCode: "service_removed" }),
     );
     await page();
-    expect(ui.get("image-descriptions-reason").props.text).toBe(
-      "The service this used was removed. Choose another model.",
+    expect(ui.get("image-descriptions-state").props.message).toMatch(
+      /^The service this used was removed\. Choose another model\./,
     );
+    expect(ui.find("image-descriptions-reason")).toBeUndefined();
+    expect(ui.text()).not.toContain("try again by itself");
   });
 
   it("try the failed pictures again without a question, where the library can", async () => {

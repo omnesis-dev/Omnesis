@@ -18,7 +18,11 @@ struct ImageSearchProgressRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PictureProgressRows(pending: pending, counts: status.state == .indexing || status.state == .ready) {
+            PictureProgressRows(
+                pending: pending,
+                counts: status.state == .indexing || status.state == .ready,
+                saysItContinues: status.saysWhatToDo
+            ) {
                 Text(headline)
                     .font(.body)
                     .foregroundStyle(status.state == .unavailable ? Theme.warning : Theme.textPrimary)

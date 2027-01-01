@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isAbort } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { deviceInSentence, sourceName, thisCollector } from "./identity.js";
+import { collectorInSentence, sourceName, thisCollector } from "./identity.js";
 import type { App } from "../../app/app.js";
 
 const POLL_MS = 3_000;
@@ -137,7 +137,7 @@ export class AccessCheck extends Model {
     const app = this.#app;
     const { deviceId, descriptorId, accountId } = this.target;
     const name = sourceName(app, { type: descriptorId, accountId: accountId ?? "" });
-    const where = deviceInSentence(app, deviceId);
+    const where = collectorInSentence(app, deviceId);
     const needs = (this.#observation?.requirements ?? [])
       .filter(({ blocking }) => blocking)
       .map(({ summary }) => summary);

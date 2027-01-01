@@ -20,8 +20,11 @@ export function ModelProgressBar({ label, done, total }) {
   ><span style=${`width: ${percent}%`}></span></div>`;
 }
 
-/** What waits for a model that is chosen. `children` sits at the end of the headline. */
-export function WaitingWork({ entry, title, children }) {
+/**
+ * What waits for a model that is chosen. `children` sits at the end of the headline. `goesOn` is false
+ * while the owner has to act before the model can run.
+ */
+export function WaitingWork({ entry, title, goesOn = true, children }) {
   const progress = pendingProgress(entry);
   return html`
     <div class="image-search-line">
@@ -32,12 +35,12 @@ export function WaitingWork({ entry, title, children }) {
       ? html`<${ModelProgressBar} label=${title} ...${progress} />
           <p class="model-pending-done">${t("settings.models.pending.done", { done: formatNumber(progress.done), total: formatNumber(progress.total) })}</p>`
       : null}
-    ${entry.state === "paused" ? html`<p>${t("settings.models.pending.paused")}</p>` : null}
+    ${entry.state === "paused" && goesOn ? html`<p>${t("settings.models.pending.paused")}</p>` : null}
   `;
 }
 
 /** The whole section, for a capability that shows nothing else about its work. */
-export function ModelPendingSection({ entry, title }) {
+export function ModelPendingSection({ entry, title, goesOn }) {
   if (!entry) return null;
   const { role, state, pending } = entry;
   if (state === "off") {
@@ -47,7 +50,7 @@ export function ModelPendingSection({ entry, title }) {
   }
   return html`<div class="image-search-status model-pending">
     ${isWaiting(entry)
-      ? html`<${WaitingWork} entry=${entry} title=${title} />`
+      ? html`<${WaitingWork} entry=${entry} title=${title} goesOn=${goesOn} />`
       : html`<strong>${t("settings.models.pending.none")}</strong>`}
     ${role === "ocr" ? html`<p>${t("settings.models.pending.ocrNote")}</p>` : null}
   </div>`;

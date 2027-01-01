@@ -112,6 +112,12 @@ final class DesktopGalleryModelPicturesTests: XCTestCase {
         ]) { page in
             try await page.shows("The model server is not answering.")
         }
+        try await descriptions("service-gone", [
+            "state": "unavailable", "described": 310, "waiting": 930, "reason": "Unknown backend.", "reasonCode": "service_removed",
+        ]) { page in
+            try await page.shows("The service this used was removed. Choose another model.")
+            try await page.hides("try again by itself")
+        }
         try await descriptions("question", assigned: false, ["state": "off", "described": 0]) { page in
             try await page.press("model-choice-image-captioner-studio/see")
             try await page.shows(id: "image-descriptions-existing")

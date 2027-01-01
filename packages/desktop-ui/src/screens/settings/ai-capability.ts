@@ -113,7 +113,10 @@ export class CapabilityScreen extends Screen {
       this.#work.card(),
       this.#current(capability, overview, current),
       (!pictures || pending?.state === "off") &&
-        pendingCard(this.#app, pending, this.#role === "ocr" ? READ_WHILE_SYNCING : undefined),
+        pendingCard(this.#app, pending, {
+          note: this.#role === "ocr" ? READ_WHILE_SYNCING : undefined,
+          needsOwner: knownReason(overview.inference.assignments[this.#role]) !== undefined,
+        }),
       this.#role === IMAGE_ROLE &&
         this.#ai.images.render(
           overview.capabilities.some(({ role }) => role === CAPTION_ROLE),

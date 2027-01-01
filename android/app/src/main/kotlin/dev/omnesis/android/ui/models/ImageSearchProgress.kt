@@ -79,7 +79,12 @@ internal fun ImageSearchProgress(
             if (stopped || !counted) {
                 Text(headline, style = MaterialTheme.typography.bodyLarge, color = if (stopped) c.warning else c.textPrimary)
             }
-            if (pending != null) ModelPendingLines(pending, stringResource(R.string.model_role_image_search), explained = stopped || !counted)
+            if (pending != null) {
+                ModelPendingLines(
+                    pending, stringResource(R.string.model_role_image_search),
+                    explained = stopped || !counted, goesOnSaid = modelReasonRes(status.reasonCode) != null,
+                )
+            }
             if (status.phase == ImageSearchStatus.Phase.INDEXING && status.images > 0 && !counted) {
                 ShareBar(status.embedded.toFloat() / status.images)
             }

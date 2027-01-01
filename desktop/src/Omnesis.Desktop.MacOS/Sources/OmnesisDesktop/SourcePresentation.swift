@@ -166,7 +166,7 @@ struct DesktopSourceStatus: Equatable {
         case "synced", "completed": return Self(kind: .ready, label: "Up to date")
         // A push source can stay idle between deliveries even after it has sent many items.
         case "idle" where source.pushBased == true: return Self(kind: .ready, label: "Automatic")
-        case "idle": return Self(kind: .working, label: "Awaiting sync")
+        case "idle": return Self(kind: .working, label: "Starts soon")
         case "rate-limited": return Self(kind: .working, label: "Retrying soon")
         case "paused": return Self(kind: .paused, label: "Paused")
         case "unavailable": return Self(kind: .off, label: "Computer offline")
@@ -229,15 +229,32 @@ enum DesktopSourceText {
             : "What it already collected stays in your library. \(others) collecting."
     }
 
+    /// What stands for the name of a computer the library no longer lists.
+    private static let unknownComputer = "Another computer"
+
     static func computer(_ id: String?, devices: [DesktopDevice], localId: String?, hosts: [DesktopDescriptor.Host] = []) -> String {
-        guard let id, !id.isEmpty else { return "Another computer" }
+        guard let id, !id.isEmpty else { return unknownComputer }
         if id == localId { return "This Mac" }
-        return devices.first(where: { $0.id == id })?.name ?? hosts.first(where: { $0.id == id })?.name ?? "Another computer"
+        return devices.first(where: { $0.id == id })?.name ?? hosts.first(where: { $0.id == id })?.name ?? unknownComputer
     }
 
     /// A device's name as it reads inside a sentence.
     static func inSentence(_ name: String) -> String {
-        name == "This Mac" ? "this Mac" : name
+        switch name {
+        case "This Mac": "this Mac"
+        case unknownComputer: "another computer"
+        default: name
+        }
+    }
+
+    /// The name of the computer that collects a source, inside a sentence about that source.
+    static func collectorInSentence(_ name: String) -> String {
+        name == unknownComputer ? "the computer that collects it" : inSentence(name)
+    }
+
+    /// A device's name in a button, whose words start with capitals.
+    static func inTitle(_ name: String) -> String {
+        name == unknownComputer ? "Another Computer" : name
     }
 
     /// A field's label as it reads inside a sentence: "User name" is "user name", "API key" stays.

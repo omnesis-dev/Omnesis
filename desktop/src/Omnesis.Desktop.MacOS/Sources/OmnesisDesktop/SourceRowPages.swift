@@ -101,6 +101,10 @@ struct DesktopHistoryImportPage: View {
         source.deviceId == api.connection.collectorDeviceId
     }
 
+    private var computer: String {
+        DesktopSourceText.computer(source.deviceId, devices: store.devices, localId: api.connection.collectorDeviceId)
+    }
+
     var body: some View {
         DesktopPage(
             title: spec.label,
@@ -120,7 +124,7 @@ struct DesktopHistoryImportPage: View {
                     }
                     if !onThisMac {
                         Text(
-                            "Paths are on \(DesktopSourceText.computer(source.deviceId, devices: store.devices, localId: api.connection.collectorDeviceId)), the computer that collects \(descriptor.name)."
+                            "Paths are on \(DesktopSourceText.inSentence(computer)), which collects \(descriptor.name)."
                         )
                         .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)

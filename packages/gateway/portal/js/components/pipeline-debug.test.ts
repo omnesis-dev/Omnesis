@@ -68,6 +68,7 @@ describe("verbose search pipeline", () => {
     expect(text).toContain("Time:last week → 2026-09-28 – 2026-10-04");
     expect(text).toContain("Time window:12 candidates · 30ms · 3 about the window");
     expect(text).toContain("time=1");
+    expect(host.querySelector(".pipeline-footer").textContent.trim()).toBe("Took 120ms");
   });
 
   it("names a one-day window by its day", () => {
@@ -93,6 +94,23 @@ describe("verbose search pipeline", () => {
     render(h(ScoreDetails, { breakdown: { imageRank: 2, imageStrength: 0.714, finalScore: 0.03 } }), host);
     expect(host.textContent).toContain("#2");
     expect(host.textContent).toContain("Match strength: 0.71");
+  });
+
+  it.each([
+    [{ method: "rrf", rrfK: 60, bm25Weight: 1 }, "RRF(k=60, bm25=1) → "],
+    [{ method: "bm25-only" }, "BM25-only → "],
+    [{ method: "vector-only" }, ""],
+  ])("counts one result and several (%o)", (fusion, before) => {
+    const shown = (count) => {
+      const stages = {
+        bm25: { status: "ran", candidates: count },
+        fusion: { status: "ran", ...fusion, resultCount: count },
+      };
+      render(h(PipelineDebug, { response: { query: { original: "boats" }, timing: { totalMs: 80 }, results: [], stages } }), host);
+      return [...host.querySelectorAll(".pipeline-val")].map((row) => row.textContent.trim());
+    };
+    expect(shown(1)).toEqual(expect.arrayContaining(["1 candidate", `${before}1 result`]));
+    expect(shown(2)).toEqual(expect.arrayContaining(["2 candidates", `${before}2 results`]));
   });
 
   it("shows a result's rank in the temporal lane", () => {

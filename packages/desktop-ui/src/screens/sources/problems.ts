@@ -6,7 +6,14 @@ import { needsReconnecting } from "../devices/kinds.js";
 import { openReconnect } from "../devices/reconnect.js";
 import { copyable } from "../copyable.js";
 import { sourceProblems, type SourceProblem } from "./health.js";
-import { accountLabel, deviceInSentence, deviceName, sourceIcon, sourceName } from "./identity.js";
+import {
+  accountLabel,
+  collectorInSentence,
+  deviceInSentence,
+  deviceName,
+  sourceIcon,
+  sourceName,
+} from "./identity.js";
 import { sourcePolicy } from "./policy.js";
 import { SourceSetupScreen } from "./setup.js";
 import { policyOf, type SourceActions } from "./actions.js";
@@ -194,7 +201,7 @@ export function problemCard(app: App, group: ProblemGroup, options: ProblemOptio
           ? `${name} needs you on ${where}`
           : `${name} can’t be collected on ${where}`,
       message: access
-        ? `Allow it on ${where}. Collection resumes by itself.`
+        ? `Allow it on ${collectorInSentence(app, deviceId, source)}. Collection resumes by itself.`
         : [reason, !guides && !TRIES.test(reason ?? "") && "Omnesis keeps trying."]
             .filter(Boolean)
             .join(" ") || undefined,

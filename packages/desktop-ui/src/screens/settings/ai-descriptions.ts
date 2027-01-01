@@ -11,7 +11,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { CHARGES } from "./ai-images.js";
 import { listed } from "./ai-older-pictures.js";
 import { pendingText, waitingWork, type PendingWork } from "./ai-pending.js";
-import { modelReason } from "./ai-reason.js";
+import { knownReason, modelReason } from "./ai-reason.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -131,23 +131,29 @@ export class ImageDescriptions extends Model {
 
   #progress(state: State, pending: PendingWork | undefined): UiNode {
     if (state.state === "unavailable") {
+      const needed = knownReason(state);
       return ui.statusCard(
         {
           name: "image-descriptions-state",
           kind: "attention",
           title: "Pictures can’t be described right now",
-          message: `Your library will try again by itself.${
-            state.described > 0 ? ` ${pictures(this.#app, state.described)} described.` : ""
-          }${state.again > 0 ? ` ${EARLIER_SERVE}` : ""}`,
+          message: [
+            needed ?? "Your library will try again by itself.",
+            state.described > 0 && `${pictures(this.#app, state.described)} described.`,
+            state.again > 0 && EARLIER_SERVE,
+          ]
+            .filter(Boolean)
+            .join(" "),
         },
         pendingText(this.#app, pending),
-        ui.text({
-          key: "reason",
-          name: "image-descriptions-reason",
-          style: "caption",
-          tone: "secondary",
-          text: modelReason(state) ?? "The chosen model isn’t responding.",
-        }),
+        needed === undefined &&
+          ui.text({
+            key: "reason",
+            name: "image-descriptions-reason",
+            style: "caption",
+            tone: "secondary",
+            text: modelReason(state) ?? "The chosen model isn’t responding.",
+          }),
       );
     }
     const describing = state.state === "describing";

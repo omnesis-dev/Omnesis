@@ -13,6 +13,9 @@ const KEY_BY_CODE = new Map([
   ["remote_inference_disabled", "settings.models.reason.outsideOff"],
 ]);
 
+/** Whether the owner has to act before the model can run: nothing goes on by itself until then. */
+export const needsOwner = (unusable) => KEY_BY_CODE.has(unusable?.reasonCode);
+
 /**
  * What to say about an assignment, a service or a picture status that cannot be
  * used. One without a code known here, as an older gateway sends, keeps its own

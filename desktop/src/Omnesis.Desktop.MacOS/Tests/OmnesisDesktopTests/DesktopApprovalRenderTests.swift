@@ -147,7 +147,7 @@ final class DesktopApprovalRenderTests: XCTestCase {
         try await render(DesktopWatchRequestView(request: store.approvals.watchRequests[0], model: DesktopWatchRequestModel(detail: detail)),
                          "approvals-watch-request", store: store) {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve this watch?", in: $0))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Claude wants a watch on your private index.", in: $0))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Claude wants a watch on your private library.", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Approve Watch", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Don’t Allow", in: $0))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Workflow handle", in: $0))

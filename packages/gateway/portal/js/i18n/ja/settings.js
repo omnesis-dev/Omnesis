@@ -820,6 +820,7 @@ export const settings = {
   "settings.models.caption.redescribeStarted": "開始しました。モデルが保存済みのすべての画像の説明を書き直しています。",
   "settings.models.caption.loadError": "画像の説明の状態を読み取れませんでした。",
   "settings.models.caption.unavailable": "現在、画像の説明を書けません。gatewayが自動的に再試行します。",
+  "settings.models.caption.stopped": "現在、画像の説明を書けません。",
   "settings.models.caption.assignTitle": "画像の説明に{model}を使いますか？",
   "settings.models.caption.assignBody": "各画像の説明が書かれ、このgatewayに保存されます。",
   "settings.models.caption.remoteBody": "{recipient}は、スマートフォンの写真やメッセージ・メール・ファイルの画像を含む、あなたの画像の小さなコピーを受け取ります。元の画像は送信されません。",
