@@ -52,7 +52,7 @@ TESTS=(
 
 cleanup() {
   OMNESIS_CONFIG_DIR="$DEMO_CONFIG_DIR" OMNESIS_GATEWAY_PORT="$GATEWAY_PORT" \
-    bash scripts/start-demo-gateway.sh stop >/dev/null 2>&1 || true
+    bash scripts/synth-gateway.sh stop >/dev/null 2>&1 || true
   case "$RUN_ROOT" in
     /tmp/omnesis-app-store-screenshots.*) rm -rf -- "$RUN_ROOT" ;;
   esac
@@ -85,7 +85,7 @@ wait_for_gateway() {
 wait_for_index() {
   local attempts=0 ready credential="$1"
   while true; do
-    ready="$(curl -sfk "https://localhost:$GATEWAY_PORT/index/stats" \
+    ready="$(curl --max-time 5 -sfk "https://localhost:$GATEWAY_PORT/index/stats" \
       -H "Authorization: Bearer $credential" 2>/dev/null \
       | node -e '
           let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
@@ -164,8 +164,16 @@ capture_family() {
 
 export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
 echo "==> Starting isolated synthetic gateway"
+# The search screenshot uses a fixed keyword query. On a host without the
+# optional model, an implicit embedder reports model-missing without the
+# document total. Select keyword indexing explicitly and still require every
+# document. This directory is new, so no demo reset should erase the config.
+mkdir -p "$DEMO_CONFIG_DIR"
+printf '%s\n' '{"inference":{"assignments":{"agent":"replay","privacy-reviewer":"replay","embedder":null}}}' \
+  > "$DEMO_CONFIG_DIR/omnesis.json"
+OMNESIS_SYNTH_PRE_DISCOVERED=1 OMNESIS_DEV_REAL_SOURCES=0 OMNESIS_AGENT_FIXTURE="" \
 OMNESIS_CONFIG_DIR="$DEMO_CONFIG_DIR" OMNESIS_GATEWAY_PORT="$GATEWAY_PORT" \
-  bash scripts/start-demo-gateway.sh start >/dev/null
+  bash scripts/synth-gateway.sh start >/dev/null
 wait_for_gateway
 
 token="$(read_instance_token "$DEMO_CONFIG_DIR")"

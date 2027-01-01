@@ -178,17 +178,26 @@ mkdir() { return 0; }
 rmdir() { return 0; }
 rm() { return 92; }
 mktemp() { printf '%s' "$FIXTURE_ROOT"; }
-bash() { if [[ "$2" == start ]]; then echo 'fictional demo login'; fi; }
+bash() {
+  if [[ "$2" == start ]]; then
+    printf '%s' "$1:$OMNESIS_SYNTH_PRE_DISCOVERED:$OMNESIS_DEV_REAL_SOURCES" > "$FIXTURE_ROOT/launcher"
+    echo 'fictional demo login'
+  fi
+}
 openssl() { echo 'SHA256 Fingerprint=AB:CD'; }
 curl() {
   case "$*" in
     */health*) return 0 ;;
     */index/stats*) printf '%s' "$*" > "$FIXTURE_ROOT/request"
-      echo '{"totalGatewayDocs":7,"totalIndexed":7}' ;;
+      if [[ -e "$FIXTURE_ROOT/indexing" ]]; then
+        echo '{"totalGatewayDocs":7,"totalIndexed":7}'
+      else
+        echo '{"totalGatewayDocs":7,"totalIndexed":3}'
+      fi ;;
     *) return 93 ;;
   esac
 }
-sleep() { return 94; }
+sleep() { [[ ! -e "$FIXTURE_ROOT/indexing" ]] && echo waiting > "$FIXTURE_ROOT/indexing"; }
 source "$1"`,
       "fixture",
       bashFixturePath(resolve("scripts/generate-ios-app-store-screenshots.sh")),
@@ -200,12 +209,19 @@ source "$1"`,
         ...process.env,
         FIXTURE_ROOT: bashFixturePath(dir),
         OMNESIS_GATEWAY_PORT: "43123",
+        OMNESIS_DEV_REAL_SOURCES: "1",
+        OMNESIS_SYNTH_PRE_DISCOVERED: "0",
         OMNESIS_SECRET_STORE: "file",
       }),
     },
   );
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(42);
+  expect(readFileSync(join(dir, "launcher"), "utf8")).toBe("scripts/synth-gateway.sh:1:0");
+  expect(readFileSync(join(dir, "indexing"), "utf8").trim()).toBe("waiting");
+  expect(JSON.parse(readFileSync(join(gateway, "omnesis.json"), "utf8"))).toEqual({
+    inference: { assignments: { agent: "replay", "privacy-reviewer": "replay", embedder: null } },
+  });
   expect(readFileSync(join(dir, "request"), "utf8")).toContain("Authorization: Bearer " + token);
   expect(JSON.parse(readFileSync(join(dir, "pairing.json"), "utf8"))).toMatchObject({
     url: "https://localhost:43123",
