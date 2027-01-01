@@ -49,10 +49,11 @@ import {
 import { recallTool } from "./knowledge-recall.js";
 import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import { withoutOwnerContext } from "./optional-context.js";
 import { previewBrainContext, type BrainContextPreview } from "./brain-context-preview.js";
 import { BrainTurnInspector, type BrainTurnInspection } from "./brain-turn-inspection.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
-import { withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
+import { KNOWLEDGE_READ_SOURCE_IDS, withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
 import { withLabTools, type LabEnabled } from "./lab-tools.js";
 import { withTodaysTasks } from "./temporal-with-tasks.js";
 import { normalizeAnswerProse } from "./answer-prose.js";
@@ -3732,14 +3733,14 @@ export class AgentService {
 
     // A live shortcut or inspection cannot follow the conversation into
     // background work, a voice profile or a different caller's turn.
-    const attended = () =>
+    const attendedChat = () =>
       this.sessions.get(sessionId) === entry &&
       entry.callerId === callerId &&
       entry.promptProfile === "interactive" &&
       !entry.unattended &&
-      !entry.meta.origin &&
       !this.voiceMutationBatches.has(sessionId) &&
       !this.deepResearchActive.has(sessionId);
+    const attended = () => attendedChat() && !entry.meta.origin;
     const returning =
       !opts.backend &&
       !opts.owner &&
@@ -3765,6 +3766,14 @@ export class AgentService {
     try {
       started = entry.session.send(text, {
         signal: opts.signal,
+        recallSources:
+          !opts.backend &&
+          !opts.owner &&
+          attendedChat() &&
+          this.offersRecall(entry.session.caller) &&
+          !withoutOwnerContext(text)
+            ? KNOWLEDGE_READ_SOURCE_IDS
+            : undefined,
         ...(opts.backend ? { backend: opts.backend } : {}),
         submissionIds: opts.submissionIds,
         modelNote: opts.modelNote,

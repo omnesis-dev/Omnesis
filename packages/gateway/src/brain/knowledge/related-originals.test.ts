@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { relatedOriginals } from "./related-originals.js";
 import { saveKnowledgeNode } from "./storage.js";
 import { queryPlan, recordStatements } from "./test-utils.js";
@@ -89,4 +90,21 @@ it("seeks from source to supporting claims and back to every dependency without 
   expect(plans).not.toContainEqual(
     expect.stringMatching(/TEMP B-TREE|SCAN knowledge_dependencies/),
   );
+});
+
+it("offers the supporting originals of a matching page only on request while the sources are current", () => {
+  const db = permitHistory();
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const focus = { question: "What permission was granted?", at: 3 };
+  const leads = (leadQuery?: string) =>
+    relatedOriginals(db, ["manual"], { ...focus, direct: { candidates: ["manual"], leadQuery } })
+      .filter((hit) => hit.edge === "claim")
+      .map((hit) => hit.ref.documentId)
+      .sort();
+  expect(leads()).toEqual([]);
+  expect(leads(focus.question)).toEqual([]);
+  const translated = focus.question + " Kiln access";
+  expect(leads(translated)).toEqual(["permit", "request"]);
+  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('fixture:permit',3)");
+  expect(leads(translated)).toEqual([]);
 });

@@ -58,6 +58,34 @@ function evidenceText({ title, snippet }: DocRef) {
   return [title?.slice(0, 192), snippet?.slice(0, 640)].join(" ");
 }
 
+// Separate lookups for a name and a short qualifier can each fill an
+// entire page with one-sided matches. Try their intersection too. Only
+// quote plain words actually in the question. Never parse an arbitrary
+// model string as a filter or turn a reference number into a phrase.
+export function combinedClues(question: string, subjects: readonly string[]) {
+  if (subjects.length !== 2 || routingReferences(question).size) return;
+  const parts = subjects.map((s) => s.trim().replace(/\s+/gu, " "));
+  if (parts.some((s) => !/^[\p{L}\p{M}\p{N}]+(?: [\p{L}\p{M}\p{N}]+){0,5}$/u.test(s))) return;
+  const phrase = parts.find((s) => s.includes(" "));
+  const qualifier = parts.find((s) => !s.includes(" "));
+  if (!phrase || !qualifier) return;
+  const tokens = (s: string) =>
+    s
+      .normalize("NFC")
+      .toLowerCase()
+      .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const request = " " + tokens(question).join(" ") + " ";
+  if (parts.some((part) => !request.includes(" " + tokens(part).join(" ") + " "))) return;
+  const terms = new Set(words(phrase));
+  const extra = words(qualifier);
+  if (terms.size < 2 || !extra.length || overlap(new Set(extra), terms)) return;
+  for (const term of extra) terms.add(term);
+  return {
+    query: `"${phrase}" "${qualifier}"`,
+    matches: (hit: DocRef) => overlap(terms, new Set(words(evidenceText(hit)))) === terms.size,
+  };
+}
+
 function coversCalendar(labels: Set<string>, calendar: Set<string>) {
   return !labels.size || overlap(labels, calendar) === labels.size;
 }

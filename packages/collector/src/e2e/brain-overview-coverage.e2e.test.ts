@@ -85,6 +85,7 @@ function follow({ systemPrompt, history, message }: ConversationContext) {
     if (sources.length === expected) {
       calls.push(
         call("fetch_many", { documents: sources.map((documentId) => ({ documentId })) }),
+        call("search_many", { queries: [{ query: message }] }),
         call("annotate_many", {
           annotations: sources.map((documentId, i) => ({
             documentId,
@@ -235,7 +236,7 @@ it("starts a broad question from two projects, follows both links and loses an o
   expect(before.first?.observations).toHaveLength(16);
   expect(before.first?.observations.slice(0, 2)).toEqual([{ text: archive[0] }, { text: recital }]);
   expect(before.first?.relatedPages.map((p) => p.ref)).toEqual(["wiki:albums", "wiki:quartet"]);
-  expect(before.tools).toEqual(["fetch_many", "fetch_many", "annotate_many"]);
+  expect(before.tools).toEqual(["fetch_many", "fetch_many", "search_many", "annotate_many"]);
   expect(before.citations).toMatchObject([
     { documentId: pictures, quote: archive[0] },
     { documentId: sound, quote: recital },
@@ -312,7 +313,7 @@ it("reaches the ninth subject from a whole overview and drops its route on corre
   expect(before.view?.text).toBe(projects.map(([, , text]) => text).join("\n\n"));
   expect(before.view?.relatedPages).toHaveLength(8);
   expect(before.view?.relatedPages[0]?.ref).toBe("wiki:press");
-  expect(before.tools).toEqual(["fetch_many", "fetch_many", "annotate_many"]);
+  expect(before.tools).toEqual(["fetch_many", "fetch_many", "search_many", "annotate_many"]);
   expect(before.citations).toMatchObject([
     { documentId: chapters.at(-1)!.source, quote: projects.at(-1)![2] },
   ]);

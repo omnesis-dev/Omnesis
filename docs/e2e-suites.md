@@ -115,7 +115,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-consequences.e2e.test.ts` follows a conclusion through a challenged premise to the original in owner chat. `brain-proof-authority.e2e.test.ts` reviews a dependent first, checks that its premise keeps its qualifications, and repairs both in order.
 
-- `brain-recall.e2e.test.ts` + `brain-recall-bridge.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow an original to its correction or to an independently cited rule, verify which reads and quotes reached an owner turn, and recheck after edits, withdrawals and Brain opt-out).
+- `brain-recall.e2e.test.ts` + `brain-recall-bridge.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow a provisional answer through an independent search and correction, reject premature citations, verify the same originals with the Brain on and off, and recheck after edits or withdrawals).
 
 - `brain-candidate-exclusion.e2e.test.ts` + `brain-noticing-limits.e2e.test.ts` (hide and restore a proposal across source changes and narrow later searches after refusals while keeping the last page verified).
 

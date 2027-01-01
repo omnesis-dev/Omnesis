@@ -57,10 +57,14 @@ function formatInZone(zone: string) {
 
 /** Retain canonical hit values that fit after adding local times. Apply at
  * delivery for the stored turn, and on replay if the reader's zone changes. */
-export function visibleUnopenedHits(hits: readonly DocRef[], timeZone?: string): DocRef[] {
+export function visibleUnopenedHits(
+  hits: readonly DocRef[],
+  timeZone?: string,
+  budget: number = MAX_UNOPENED_CHARACTERS,
+): DocRef[] {
   const zone = resolvedZone(timeZone);
   const annotate = zone ? formatInZone(zone) : undefined;
-  let remaining = MAX_UNOPENED_CHARACTERS - 1;
+  let remaining = Math.min(budget, MAX_UNOPENED_CHARACTERS) - 1;
   return hits.filter((hit) => {
     const cost = JSON.stringify(hit, annotate).length + 1;
     if (cost > remaining) return false;

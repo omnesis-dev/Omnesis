@@ -1023,51 +1023,54 @@ describe("maintained knowledge read boundary", () => {
     expect(port.originalPreviews?.(result.results)).toBeNull();
   });
 
-  test("search excludes projections before ranking and withholds loop overlays", async () => {
-    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
-    try {
-      seed();
-      const search = vi.fn(async () => ({
-        timing: { totalMs: 1 },
-        results: [
-          {
-            documentId: "doc-memory",
-            sourceId: "files:test",
-            documentType: "file",
-            title: "Project notes",
-            chunkText: "Draft",
-            score: 1,
-          },
-          {
-            documentId: "wiki-mirror",
-            sourceId: "brain-knowledge",
-            documentType: "knowledge",
-            title: "Derived plan",
-            chunkText: "Plan",
-            score: 1,
-          },
-        ],
-      }));
-      const result = await createGatewaySearchPort(
-        { search } as unknown as SearchPipeline,
-        undefined,
-        db,
-        undefined,
-        false,
-      ).search({ query: "project" });
-      expect(search).toHaveBeenCalledWith(
-        expect.objectContaining({ cognitiveProjection: false }),
-        expect.objectContaining({ sourceIds: ["files:test"] }),
-        expect.anything(),
-      );
-      expect(result.results.map((item) => item.documentId)).toEqual(["doc-memory"]);
-      expect(result.results[0]?.openLoops).toBeUndefined();
-      expect(result.results[0]?.annotations).toHaveLength(1);
-      expect(result.results[0]?.breadcrumb).toBeUndefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+  test.each(["off", "checking"] as const)(
+    "search excludes projections before ranking and withholds loop overlays (%s)",
+    async (mode) => {
+      vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+      try {
+        seed();
+        const search = vi.fn(async () => ({
+          timing: { totalMs: 1 },
+          results: [
+            {
+              documentId: "doc-memory",
+              sourceId: "files:test",
+              documentType: "file",
+              title: "Project notes",
+              chunkText: "Draft",
+              score: 1,
+            },
+            {
+              documentId: "wiki-mirror",
+              sourceId: "brain-knowledge",
+              documentType: "knowledge",
+              title: "Derived plan",
+              chunkText: "Plan",
+              score: 1,
+            },
+          ],
+        }));
+        const result = await createGatewaySearchPort(
+          { search } as unknown as SearchPipeline,
+          undefined,
+          db,
+          undefined,
+          mode === "checking",
+        ).search({ query: "project", omitKnowledge: mode === "checking" });
+        expect(search).toHaveBeenCalledWith(
+          expect.objectContaining({ cognitiveProjection: false }),
+          expect.objectContaining({ sourceIds: ["files:test"] }),
+          expect.anything(),
+        );
+        expect(result.results.map((item) => item.documentId)).toEqual(["doc-memory"]);
+        expect(result.results[0]?.openLoops).toBeUndefined();
+        expect(result.results[0]?.annotations).toHaveLength(1);
+        expect(result.results[0]?.breadcrumb).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   test("blocks loop documents, URL lookup and graph seeds while preserving source reads", async () => {
     seed();

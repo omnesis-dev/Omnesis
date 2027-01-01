@@ -245,6 +245,7 @@ it("bounds qualified loop answers and requires fetching the maintained projectio
   expect(description).toContain("only exact returned");
   expect(description).toContain("Missing policy or source_checks");
   expect(description).toContain("source checks even when verifiedSupport is nonempty");
+  expect(description).toContain("never waives an independent search");
   expect(description).toContain("current-status questions and conflicts");
   expect(description).toContain("fetch knowledgeContext.documentId with fetch_many first");
   expect(description).toContain("loop: is not a document alias");

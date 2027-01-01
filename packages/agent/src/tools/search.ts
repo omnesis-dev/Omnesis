@@ -171,6 +171,7 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
         const r = await deps.port.search(
           {
             query: args.query,
+            ...(ctx.omitKnowledge ? { omitKnowledge: true } : {}),
             filters: args.filters,
             limit: args.limit ?? defaultLimit,
             currentConversationId: ctx.sessionId,

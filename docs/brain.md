@@ -112,8 +112,8 @@ With the Brain enabled and knowledge reads allowed, the owner's chat can call
 limit. The tool uses the same clock as the owner’s prompt, including on a new
 turn after local midnight. For a broad question the prompt starts from the
 life overview. For precise facts it can use originals opened this turn, batch known
-document IDs or use this tool when it lacks those IDs. Filtered searches
-can fill gaps. The tool searches the originals through the ordinary search port,
+document IDs or use this tool when it lacks those IDs. The tool searches
+the originals through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
 through `fetch_many`. From up to three leading hits the reader can follow
 resolved replies, revisions, thread, event and containment links one step.
@@ -224,13 +224,43 @@ primary part and omits known drafts, ambiguous identifiers and threads above
 truncated identifiers and unmarked drafts limit what this can establish.
 These hints carry no citation authority.
 
+In ordinary owner chat the model should send a short provisional answer
+as soon as the Brain offers a useful, unambiguous clue. It should preserve
+the degree of uncertainty, name the Brain and continue in the same turn.
+The final answer to a document question calls for an independent
+`search_many` with the user's clues whether the Brain is on or off.
+The model can add separate searches using a name, code or adjacent subject
+from a page. It should inspect decisive originals, check later replies and
+explain any correction. Explicit source limits still apply.
+
+The session also checks the order of tools. In an eligible owner turn with
+the Brain and search available, opening an automatic source passage, using
+recall or reading a maintained page activates a citation check. An attempt
+to annotate before an independent search returns `original_search_required`
+without recording citations or accepting the proposed final answer.
+While the check is pending, search uses the same scope as a turn with
+the Brain off. Maintained pages and loop projections cannot crowd out a
+record before ranking. Prior conversations remain searchable.
+A completed search in this turn counts even if it came first or found
+nothing. If every match came from a maintained page or loop, the agent
+must search again. A recall survey, an entirely failed batch or a previous
+turn's search cannot satisfy the check. It grants no read authority. The model
+still chooses the queries and controls free text, including the early
+update and uncited replies. Recognized requests to omit owner context
+skip this extra check.
+
 For a comparison or a change of plan, `includeLeads: true` can put up
 to eight other records beside the direct reads. These unopened hits share
-4,000 serialized characters including any local time labels. They come
-from the same searches. They are dropped first when a host has to shorten
-a result. A failed automatic read can also return a `retryDocumentId`.
+4,000 serialized characters including any local time labels. On a first
+direct lookup with four or more slots, a multiword name and a separate
+single keyword in the question can also run together as quoted phrases.
+Only results showing both clues join the original rankings. If that extra
+query fails, the independent results remain available. The same page cues
+used in a survey can suggest originals cited by a matching claim, even
+when the searches miss. A lead alone takes no direct read slot.
+A failed automatic read can also return a `retryDocumentId`.
 When shrinking a large result the host first fits the same number of bodies,
-then preserves as many short retry IDs as the remaining space permits.
+then fits short retry IDs and as many unopened previews as still fit.
 Neither exposure authorizes a citation. A reply that reuses an earlier
 turn's recall result, preview or retry ID must open the original again.
 The check follows retained conversation history across restarts. A failed
@@ -3393,7 +3423,8 @@ conversations in the portal and apps, Deep Research replies, and Answer candidat
 agent wrote. Answer candidates still pass the privacy reviewer, which decides what
 may leave the machine, not whether the answer is true. The agent opens relevant pages and follows `knowledgeContext.answerPolicy`.
 Only `verified_support` permits direct use of the exact returned statements,
-with all their qualifications. For other prose or a `source_checks` policy,
+with all their qualifications. This permission to cite a page does not
+waive the independent search in owner chat. For other prose or a `source_checks` policy,
 read the supporting records in `knowledgeContext.provenance`.
 
 ### Event time and historical questions

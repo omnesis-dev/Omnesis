@@ -72,10 +72,43 @@ describe("fitToolResultForModel", () => {
     expect(kept.shrink).toMatchObject({ omittedItems: 0, cut: false });
     expect(withHits.unopened).toHaveLength(1);
     const shorter = fitToolResultForModel(withHits, full.length - 1, options);
-    expect(shorter.result).not.toHaveProperty("unopened");
+    // Keeping the retry identifier freed room for a lead. No body is
+    // dropped in order to make a preview fit.
+    expect(shorter.result).toMatchObject({ unopened: withHits.unopened });
     expect(shorter.shrink).toMatchObject({ omittedItems: 1, cut: false });
     expect(shorter.text).toContain("fetch_many");
     expect(shorter.result).toMatchObject({ items: [direct.items[0], { retryDocumentId: "b" }] });
+  });
+
+  it("keeps only whole leads that fit after serializing the direct reads in the caller's zone", () => {
+    const options = { toolName: "knowledge_recall", timeZone: "Pacific/Auckland" };
+    const hit = (documentId: string, snippet: string) => ({
+      documentId,
+      sourceType: "fixture",
+      sourceId: "fixture",
+      snippet,
+    });
+    const one = hit("one", "2025-05-18T08:24:01Z");
+    const skip = hit("skip", "Long ".repeat(30));
+    const last = hit("two", "Ready");
+    const direct = { kind: "document.batch" as const, items: [document("read")] };
+    const batch = { ...direct, unopened: [one, skip, last] };
+    const expected = { ...direct, unopened: [one, last] };
+    const limit = serializeToolResultForModel(expected, options).length;
+    const fitted = fitToolResultForModel(batch, limit, options);
+    expect(fitted.result).toEqual(expected);
+    expect(fitted.text).toEqual(serializeToolResultForModel(expected, options));
+    expect(fitted.shrink).toMatchObject({
+      deliveredCharacters: limit,
+      omittedItems: 0,
+      cut: false,
+    });
+    expect(fitToolResultForModel(batch, limit - 1, options).result).toEqual({
+      ...direct,
+      unopened: [one],
+    });
+    expect(fitToolResultForModel(batch, 36, options).shrink?.cut).toBe(true);
+    expect(batch.unopened).toHaveLength(3);
   });
 
   it("keeps a recovery id in every omitted recall slot, including a prior failed read", () => {

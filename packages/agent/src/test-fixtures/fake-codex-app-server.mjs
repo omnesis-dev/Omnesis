@@ -304,6 +304,7 @@ rl.on("line", (line) => {
 });
 
 function runScenario() {
+  if (scenario === "recall-check") return recallCheck();
   if (scenario.startsWith("proof-")) return readAndCite();
   if (scenario === "watchdog-recovery") {
     const marker = `${logPath}.silent`;
@@ -590,6 +591,47 @@ function runScenario() {
       complete("completed");
     },
   );
+}
+
+// A separate response boundary follows every tool. Try to cite the same
+// passage before and after searching the corpus independently.
+function recallCheck() {
+  const annotations = [{ documentId: "chart", quote: "Indigo" }];
+  const calls = [
+    ["knowledge_recall", { question: "Which pigment is on the chart?" }],
+    ["annotate_many", { annotations }],
+    ["search_many", { queries: [{ query: "pigment chart" }] }],
+    ["annotate_many", { annotations }],
+  ];
+  function step(i) {
+    if (i >= calls.length) {
+      complete("completed");
+      return;
+    }
+    const [tool, args] = calls[i];
+    const callId = "recall-" + i;
+    serverRequest(
+      "item/tool/call",
+      { threadId, turnId, callId, tool, arguments: args },
+      (response) => {
+        log("tool_call_response", response);
+        notify("item/completed", {
+          threadId,
+          turnId,
+          item: {
+            type: "dynamicToolCall",
+            id: callId,
+            tool,
+            status: response.result.success ? "completed" : "failed",
+            ...response.result,
+          },
+        });
+        notifyUsage();
+        step(i + 1);
+      },
+    );
+  }
+  step(0);
 }
 
 // A streamed Responses message may ask for its next tool even after Codex

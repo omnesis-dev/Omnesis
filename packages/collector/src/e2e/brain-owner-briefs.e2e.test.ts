@@ -135,17 +135,15 @@ function openedBookings(systemPrompt: string) {
 function confirmBooking({ systemPrompt }: ConversationContext) {
   const [row] = openedBookings(systemPrompt);
   const source = row?.at(-2);
-  return {
-    calls: source?.startsWith("source:")
-      ? [
-          call("annotate_many", {
-            annotations: [{ documentId: source.slice(7), quote: row![2] }],
-            finalAnswer: row![0]?.startsWith(sunday) ? earlierBooking : confirmation,
-          }),
-        ]
-      : [],
-    finalText: "No current booking found.",
-  };
+  const calls = [call("search_many", { queries: [{ query: "collect copper plates" }] })];
+  if (source?.startsWith("source:"))
+    calls.push(
+      call("annotate_many", {
+        annotations: [{ documentId: source.slice(7), quote: row![2] }],
+        finalAnswer: row![0]?.startsWith(sunday) ? earlierBooking : confirmation,
+      }),
+    );
+  return { calls, finalText: "No current booking found." };
 }
 
 async function ownerRequest(question = query) {
@@ -172,6 +170,17 @@ async function ownerRequest(question = query) {
     return busy ? null : call;
   });
   const conversation = await bench.obs.conversation(id);
+  // Language practice needs no lookup. For factual questions, check
+  // the originals even when the opening prompt already has an OPEN row.
+  if (!question.startsWith(greeting)) {
+    expect(request.emitted).toMatchObject({ kind: "tool", name: "search_many" });
+    expect(
+      conversation.messages.flatMap((m) => m.parts).find((p) => p.kind === "tool_result")?.result,
+    ).toMatchObject({
+      kind: "search.batch",
+      items: expect.arrayContaining([expect.objectContaining({ kind: "search.results" })]),
+    });
+  }
   return {
     id,
     prompt: request.context.systemPrompt,
@@ -262,13 +271,14 @@ function confirmDecision({ systemPrompt }: ConversationContext) {
       ? [{ documentId: r[3].slice(7), quote: r[2]! }]
       : [],
   );
-  return {
-    calls:
-      annotations.length === 2
-        ? [call("annotate_many", { annotations, finalAnswer: answerWithSources })]
-        : [],
-    finalText: "Check the latest equipment sheet.",
-  };
+  const calls = [
+    call("search_many", {
+      queries: [{ query: "paper theatre easel" }, { query: "theatre dolly limits" }],
+    }),
+  ];
+  if (annotations.length === 2)
+    calls.push(call("annotate_many", { annotations, finalAnswer: answerWithSources }));
+  return { calls, finalText: "Check the latest equipment sheet." };
 }
 
 it("lets one owner answer cite both the new decision and the old requirement until either changes", async () => {

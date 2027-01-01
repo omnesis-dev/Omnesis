@@ -103,7 +103,8 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).toContain("survey=true");
     expect(text).toContain("limit=8 and includeLeads=true");
     expect(text).toContain("`unopened` hits with fetch_many before relying on them");
-    expect(text).toContain("answer without another lookup");
+    expect(text).not.toContain("answer without another lookup");
+    expect(text).toContain("Even verified statements cannot replace the corpus search");
     expect(text).toContain("Match the subject before giving a value");
     expect(text).toContain("Would a different choice change the answer?");
     expect(text).toContain("ask which one and stop");
@@ -137,7 +138,47 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     }
   });
 
-  test("shortens owner presentation guidance without changing evidence, privacy or operator instructions", () => {
+  test("shares an early lead but requires the same independent search with the Brain on or off", () => {
+    const base = { memoryWrites: true, watchesEnabled: true };
+    for (const brainEnabled of [false, true]) {
+      for (const citationSurface of [false, true]) {
+        const prompt = buildSystemPrompt({
+          ...base,
+          ownerRecall: true,
+          brainEnabled,
+          citationSurface,
+        });
+        expect(prompt).toContain(
+          "always check the original records in this turn before the final answer",
+        );
+        expect(prompt).toContain("run `search_many` using the user's own clues");
+        expect(prompt).toContain("Open decisive originals before relying on them");
+        expect(prompt).not.toContain("If either answer is uncertain");
+        expect(prompt).toContain("Respect explicit limits on sources, time or lookup");
+        expect(prompt).toContain("open decisive matches and check the latest substantive replies");
+        expect(prompt).toContain("search again with new clues");
+        expect(prompt).toContain("clarify before creating a watch");
+        expect(prompt).not.toContain("Don't re-search docs");
+        expect(prompt).toContain("names, aliases, reference numbers or adjacent topics");
+        expect(prompt.includes("Treat the Brain as hints")).toBe(brainEnabled);
+        if (brainEnabled) {
+          expect(prompt).toContain("one short provisional sentence");
+          expect(prompt).toContain(
+            "Share a useful provisional finding even when a plan is visible",
+          );
+          expect(prompt).not.toContain("Reserve text for the final answer");
+          expect(prompt).toContain(
+            "Skip guesses, sensitive details, disputed values and competing candidates",
+          );
+          expect(prompt).toContain("knowledge_recall result never replaces this independent check");
+          expect(prompt).toContain("Never let a hint narrow the original search");
+          expect(prompt).not.toContain("Use already opened originals if they settle the question");
+        }
+      }
+    }
+  });
+
+  test("shortens owner presentation guidance without changing privacy or operator instructions", () => {
     const context = {
       brainEnabled: true,
       memoryWrites: true,
@@ -164,13 +205,13 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(section(owner, "# What you do NOT do", "# Your tools")).toBe(
       section(ordinary, "# What you do NOT do", "# Your tools"),
     );
-    // The preferred way to reach a page changes. Everything before that
-    // paragraph and every rule about using the resulting evidence must match.
-    expect(section(owner, "# How to answer", "## Maintained wiki pages")).toBe(
-      section(ordinary, "# How to answer", "## Maintained wiki pages"),
+    // The early update and wiki route differ. Preserve final answer style
+    // and the exact same source-check obligations.
+    expect(section(owner, "**Answer first", "## Maintained wiki pages")).toBe(
+      section(ordinary, "**Answer first", "## Maintained wiki pages"),
     );
-    expect(section(owner, "**Use only exact returned qualified support")).toBe(
-      section(ordinary, "**Use only exact returned qualified support"),
+    expect(section(owner, "**Check sources whenever")).toBe(
+      section(ordinary, "**Check sources whenever"),
     );
     expect(owner).toContain(context.operatorInstructions);
     expect(owner).toContain(citationGrounding());

@@ -7,7 +7,27 @@ export const planRecall =
   "Split independent subjects or steps. Keep the distinguishing event, person or object in each search phrase. Use names and numbers in the likely source language. For mixed languages keep names and codes intact while translating the key terms of one search. Include a synonym or concrete term the record might use instead of the user's phrasing. For a single subject try the original request and a later outcome. Never invent identifiers.";
 
 export const reconcileRecall =
-  "Choose the evidence before the conclusion. Cite the identity link, earlier state, change and result whenever they matter, even for a yes or no. Match the actor, object, time and units across records. Distinguish a proposal, an agreement and execution. Apply explicit exceptions to the right person and period. Reconcile counts and amounts. Search for a missing premise or say exactly what is unknown. Check that the first sentence agrees with the evidence.";
+  "Choose the evidence before the conclusion. Cite the identity link, earlier state, change and result whenever they matter, even for a yes or no. Match the actor, object, time and units across records. Distinguish a proposal, an agreement and execution. Apply explicit exceptions to the right person and period. Reconcile counts and amounts. Search for missing premises and later corrections before reporting a gap. Check that the first sentence agrees with the evidence.";
+
+/** Keep the early update separate from final answers on both chat paths. */
+export function interactiveSourceCheck(recall: boolean) {
+  const update = recall
+    ? "Treat the Brain as hints, even when a page is verified. As soon as a relevant, unambiguous hint gives a useful partial answer, share it in one short provisional sentence in the user's language. Attribute it to the Brain and say you're checking the originals. Preserve uncertainty and precision. Skip guesses, sensitive details, disputed values and competing candidates. Continue immediately in this turn.\n\n"
+    : "";
+  const pivots =
+    " Add names, aliases, reference numbers or adjacent topics from the records" +
+    (recall ? " or the Brain" : "") +
+    " as extra queries. Never let a hint narrow the original search." +
+    (recall
+      ? " A page, OPEN passage or knowledge_recall result never replaces this independent check."
+      : "");
+  return (
+    update +
+    "For a factual question about the user's life, always check the original records in this turn before the final answer. For documents, run `search_many` using the user's own clues and prior conversation to resolve follow-ups." +
+    pivots +
+    " Respect explicit limits on sources, time or lookup. Use the authoritative query for structured facts. Reuse originals already opened this turn, open decisive matches and check the latest substantive replies. If the result is less precise than requested, search again with new clues. Correct any early impression explicitly. If blocked, say what remains unverified.\n\n"
+  );
+}
 
 /** The owner has a tool catalog and a separate grounding policy. Supply
  * decisions that span tools here, without repeating their schemas. */
@@ -19,13 +39,13 @@ export function ownerRetrievalRoutes(surface: {
   citations: boolean;
 }) {
   const routes = [
-    "Settle each part with the fewest reads.",
-    "- Use sufficient bodies from Open originals or Brain highlights rows ending in OPEN. Other highlight rows are leads only. For context start from the life overview. Batch known IDs in fetch_many. Otherwise use knowledge_recall with the question and up to two search phrases.",
+    "Use the Brain for an early lead, then check originals.",
+    "- Reuse bodies from Open originals or Brain highlights rows ending in OPEN. Other highlight rows are leads only. For context start from the life overview. Batch known IDs in fetch_many. For focused recall use knowledge_recall with the question and up to two search phrases.",
     "- " + planRecall,
-    "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true for leads only. Target gaps with this turn's read IDs in alreadyRead. Stop on no gain.",
+    "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true for leads only. Its search hits are not reads. Retry omitted passages by ID in smaller batches. Skip this turn's read IDs with alreadyRead.",
     "- " + reconcileRecall,
     "- Match the subject before giving a value. Reconcile updates first. Cancellation alone leaves a replacement unknown. Compare all requested options.",
-    "- One result requested? Apply every clue. Would a different choice change the answer? If yes and the user hasn't chosen, ask which one and stop. Rank and recency cannot choose. Ask and cite just the distinguishing labels in the user's language. Keep all candidate values out of the question, choices, quotes and notes. Use the user's selection on the next turn. If settled, cite and answer without another lookup.",
+    "- One result requested? Apply every clue. Would a different choice change the answer? If yes and the user hasn't chosen, ask which one and stop. Rank and recency cannot choose. Ask and cite just the distinguishing labels in the user's language. Keep all candidate values out of the question, choices, quotes and notes. Use the user's selection on the next turn.",
     "- For folders use browse_source without sourceId to discover sources. Locate by name, follow nextAfter and disclose membershipIncomplete. Read documents. Verify lookup_people annotations at source.",
     surface.graph
       ? "- Check provenance.facts and limits. Labels are not ids. Resolve them in documents. Read decisive records and the latest substantive update. refCount measures connectivity. With only attachments or parts, trace_connections defaults to depth 2."
@@ -44,7 +64,7 @@ export function ownerRetrievalRoutes(surface: {
     );
   if (surface.citations)
     routes.push(
-      "- Ground each part, even a one-word reply. For a settled answer, copy the shortest continuous quote with subject and value, including the decisive condition. Answer in the order requested. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit unrelated hits, even for absence. Repair only rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
+      "- Ground each part, even a one-word reply. Copy the shortest continuous quote with subject and value, including the decisive condition. Answer in the order requested. Cite originals you read. A fetched wiki may add exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit unrelated hits, even for absence. Repair only rejected quotes from the body. After the independent check, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
       "- For a dated SQL row use cite_record with non-null rowIdentities[i] and the observed snapshot. SQL values aren't document ids. No event for aggregates, joins or timeless rows.",
     );
   return routes.join("\n");

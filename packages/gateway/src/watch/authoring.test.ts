@@ -127,6 +127,71 @@ function deps(overrides: Partial<AuthorWatchDeps> = {}): {
   };
 }
 
+describe("withdrawing a watch request", () => {
+  it("skips compilation when the requester stops before the ontology is ready", async () => {
+    const turn = new AbortController();
+    const compile = vi.fn<NonNullable<AuthorWatchDeps["compile"]>>();
+    const d = deps({
+      compile,
+      ontology: async () => {
+        turn.abort();
+        return ontology;
+      },
+    });
+    const result = await authorWatch(d.deps, {
+      request: "Tell me when a parcel ships",
+      authoredBy: "operator",
+      signal: turn.signal,
+    });
+    expect(result).toEqual({ status: "withdrawn" });
+    expect(compile).not.toHaveBeenCalled();
+    expect(d.order).toEqual([]);
+  });
+
+  it("leaves a watch and its runtime state intact when stopped in the write queue", async () => {
+    const d = deps();
+    const turn = new AbortController();
+    const queued = Promise.withResolvers<void>();
+    const grant = Promise.withResolvers<void>();
+    d.deps.writes.run = async (write) => {
+      queued.resolve();
+      await grant.promise;
+      return write();
+    };
+    const pending = authorWatch(d.deps, {
+      request: "Tell me when a parcel ships",
+      authoredBy: "operator",
+      replaces: "existing",
+      signal: turn.signal,
+    });
+    await queued.promise;
+    turn.abort();
+    grant.resolve();
+    expect(await pending).toEqual({ status: "withdrawn" });
+    expect(d.order).toEqual([]);
+    expect(d.stored).toEqual([]);
+  });
+
+  it("finishes arming a definition written before the requester stopped", async () => {
+    const d = deps();
+    const turn = new AbortController();
+    const put = d.deps.definitions.put.bind(d.deps.definitions);
+    d.deps.definitions.put = (watch, surface) => {
+      put(watch, surface);
+      turn.abort();
+    };
+    const result = await authorWatch(d.deps, {
+      request: "Tell me when a parcel ships",
+      authoredBy: "operator",
+      delivery: { kind: "omnesis-notify" },
+      signal: turn.signal,
+    });
+    expect(result.status).toBe("installed");
+    expect(d.order).toEqual(["definition", "anchor"]);
+    expect(d.stored).toHaveLength(1);
+  });
+});
+
 describe("a sentence becomes a running watch", () => {
   it("reports an unknown firing estimate before storing or arming the watch", async () => {
     const d = deps();

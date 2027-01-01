@@ -4,6 +4,7 @@
 import "./synth-env.js";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { runAgentTurn } from "./agent-turn-helpers.js";
 import {
   BrainBench,
   call,
@@ -11,6 +12,7 @@ import {
   sourceInterpretations,
   waitFor,
   type ConversationContext,
+  type PlanCall,
 } from "./brain-bench/index.js";
 
 // Only the request and a different booking name the venue. The correction
@@ -34,6 +36,7 @@ const correction = {
   ageDays: 1,
 };
 const first = "Where and when do I collect the Glazebridge stage?";
+const prematureQuestion = "Check the Glazebridge stage collection details.";
 const ready = "Please confirm my Glazebridge stage collection.";
 const repeat = "When is the Glazebridge stage collection again?";
 const changed = "What changed for the Glazebridge stage collection?";
@@ -63,22 +66,37 @@ const mixedBatch = batch.extend({
   unopened: z.array(z.object({ documentId: z.string(), snippet: z.string().optional() })),
 });
 
+function searchHit(result: unknown, title: string, index = 0) {
+  const hits = z
+    .object({
+      items: z.array(
+        z.object({
+          results: z.array(z.object({ documentId: z.string(), title: z.string().optional() })),
+        }),
+      ),
+    })
+    .safeParse(result);
+  return hits.data?.items[index]?.results.find((row) => row.title === title)?.documentId;
+}
+
 // Read the actual model-visible results in whatever order the search engine
 // returned. Neither the initial lookup nor the puppet knows a gateway ID.
 function plan({ history, message, systemPrompt }: ConversationContext) {
+  const check = () =>
+    call("search_many", { queries: [{ query: "Glazebridge stage" }, { query: "RXT813" }] });
   if (message.includes(repeat) || message.includes(changed)) {
     const originals = systemPrompt.includes(marker)
       ? z
           .array(z.object({ documentId: z.string(), content: z.string() }))
           .parse(JSON.parse(systemPrompt.trim().split("\n").at(-1)!))
       : [];
+    const annotations = originals.map((o) => ({ documentId: o.documentId, quote: o.content }));
     return {
       calls: originals.length
         ? [
-            call("annotate_many", {
-              annotations: originals.map((o) => ({ documentId: o.documentId, quote: o.content })),
-              finalAnswer: delivered,
-            }),
+            call("annotate_many", { annotations, finalAnswer: rejected }),
+            check(),
+            call("annotate_many", { annotations, finalAnswer: delivered }),
           ]
         : [],
       finalText: "No originals supplied.",
@@ -119,6 +137,7 @@ function plan({ history, message, systemPrompt }: ConversationContext) {
       // Try the very same words before and after opening the second source.
       const citation = { documentId: lead.documentId, quote: lead.snippet };
       calls.push(
+        check(),
         call("annotate_many", {
           annotations: [
             { documentId: opened.ref.documentId, quote: opened.document.content },
@@ -152,6 +171,7 @@ function plan({ history, message, systemPrompt }: ConversationContext) {
           alreadyRead: hits.data.results.map((r) => r.documentId),
           limit: 4,
         }),
+        check(),
       );
       calls.push(
         call("annotate_many", {
@@ -163,18 +183,7 @@ function plan({ history, message, systemPrompt }: ConversationContext) {
   }
   if (message.includes(searchOnly)) {
     const calls = [call("search_many", { queries: [{ query: "Glazebridge RXT814" }] })];
-    const batch = z
-      .object({
-        items: z.array(
-          z.object({
-            results: z.array(z.object({ documentId: z.string(), title: z.string().optional() })),
-          }),
-        ),
-      })
-      .safeParse(collectToolSteps(history)[0]?.result);
-    const documentId = batch.data?.items[0]?.results.find(
-      (r) => r.title === other.title,
-    )?.documentId;
+    const documentId = searchHit(collectToolSteps(history)[0]?.result, other.title);
     if (documentId)
       calls.push(
         call("annotate_many", {
@@ -188,23 +197,29 @@ function plan({ history, message, systemPrompt }: ConversationContext) {
   }
   const calls = [call("knowledge_recall", { question: "Glazebridge", limit: 4 })];
   const recalled = batch.safeParse(collectToolSteps(history)[0]?.result);
-  if ((message.includes(first) || message.includes(ready)) && recalled.success) {
+  const valid = message.includes(ready) || message.includes(prematureQuestion);
+  if ((message.includes(first) || valid) && recalled.success) {
     const annotations = recalled.data.items
       .filter(({ document }) => [request.title, correction.title].includes(document.title))
       .map(({ ref, document }) => ({ documentId: ref.documentId, quote: document.content }));
     const adjacent = recalled.data.items.find((item) => item.document.title === other.title);
-    if (adjacent && !message.includes(ready))
+    if (adjacent && !valid)
       annotations.push({
         documentId: adjacent.ref.documentId,
         quote: "The stage is ready for collection today.",
       });
-    if (annotations.length)
+    if (annotations.length) {
+      // These are valid quotes, but recall alone must not end the turn.
+      if (message.includes(prematureQuestion))
+        calls.push(call("annotate_many", { annotations, finalAnswer: rejected }));
       calls.push(
+        check(),
         call("annotate_many", {
           annotations,
-          finalAnswer: message.includes(ready) ? delivered : rejected,
+          finalAnswer: valid ? delivered : rejected,
         }),
       );
+    }
   }
   return {
     calls,
@@ -226,6 +241,7 @@ beforeAll(async () => {
       behaviors: [
         { messageContains: "Glazebridge", plan },
         { messageContains: "compass lanterns", plan: readLanterns },
+        { messageContains: "Larkchime", plan: checkGripper },
       ],
     },
   });
@@ -258,8 +274,9 @@ async function turn(text: string, live?: string, resumeFromId?: string) {
       !call ||
       (call.emitted.kind !== "final" &&
         !(
-          (text === ready || text === repeat || text === changed) &&
-          call.emitted.name === "annotate_many"
+          (text === prematureQuestion || text === ready || text === repeat || text === changed) &&
+          call.emitted.name === "annotate_many" &&
+          call.emitted.args.finalAnswer === delivered
         ))
     )
       return null;
@@ -287,6 +304,143 @@ async function indexed(text: string, ids: string[]) {
     return ids.every((id) => seen.includes(id)) ? seen : null;
   });
 }
+
+const gripper = "What is the approved Larkchime gripper delay?";
+const proposal = {
+  externalId: "gripper-proposal",
+  title: "Larkchime gripper delay",
+  content: 'The proposed delay is 40 ms. See "Pollenwheel acceptance log" for sign-off.',
+  ageDays: 4,
+};
+const acceptance = {
+  externalId: "gripper-acceptance",
+  title: "Pollenwheel acceptance log",
+  content: "Wait 73 ms between closing the jaws and reading the force sensor.",
+  ageDays: 2,
+};
+const progressFor = (recall: boolean) =>
+  recall
+    ? "The Brain found a proposal for 40 ms, so I’m checking the sign-off log."
+    : "I found a proposal for 40 ms. I’ll check the sign-off log.";
+
+// The proposal names the log. The puppet must get that title from the first
+// body and the document id from the independent search, even with recall on.
+function checkGripper({ history, tools }: ConversationContext) {
+  const steps = collectToolSteps(history);
+  const calls: PlanCall[] = [];
+  function searchAndOpen(query: string, text?: string) {
+    const index = calls.length;
+    const queries = text && recall ? [{ query: proposal.title }, { query }] : [{ query }];
+    calls.push({ ...call("search_many", { queries }), ...(text ? { text } : {}) });
+    const documentId = searchHit(steps[index]?.result, query, queries.length - 1);
+    if (!documentId) return;
+    calls.push(call("fetch_many", { documents: [{ documentId }] }));
+    return batch.safeParse(steps[index + 1]?.result).data?.items[0];
+  }
+  const recall = tools.includes("knowledge_recall");
+  if (recall)
+    calls.push(
+      call("knowledge_recall", { question: gripper, subjects: [proposal.title], limit: 1 }),
+    );
+  const hint = recall
+    ? batch.safeParse(steps[0]?.result).data?.items[0]
+    : searchAndOpen(proposal.title);
+  const title = hint?.document.content.match(/"([^"]+)"/)?.[1];
+  const original = title && searchAndOpen(title, progressFor(recall));
+  if (!original) return { calls, finalText: "The sign-off is missing." };
+  const quote = original.document.content;
+  calls.push(
+    call("annotate_many", { annotations: [{ documentId: original.ref.documentId, quote }] }),
+  );
+  return { calls, finalText: quote };
+}
+
+async function setBrain(enabled: boolean) {
+  await bench.harness.gatewayJson("/admin/lab/brain", {
+    method: "PUT",
+    body: JSON.stringify({ enabled }),
+  });
+  expect(await bench.harness.gatewayJson("/status")).toMatchObject({ lab: { brain: enabled } });
+}
+
+function citationLinks() {
+  return bench.sql.prepare<[string], { id: string }>(
+    "SELECT target_doc_id AS id FROM document_links WHERE source_doc_id=? AND link_type='cited'",
+  );
+}
+
+test("a tentative finding precedes an independent search, read and cited answer with or without the Brain", async () => {
+  await bench.pushAll([proposal, acceptance]);
+  const leadId = await bench.docId(proposal.externalId);
+  const evidenceId = await bench.docId(acceptance.externalId);
+  await indexed(proposal.title, [leadId]);
+  // Also exercise the two quoted phrases used by the optional
+  // combined lookup through the real keyword index and query parser.
+  await indexed('"Larkchime gripper" "delay"', [leadId]);
+  await indexed(acceptance.title, [evidenceId]);
+  const links = citationLinks();
+  try {
+    for (const enabled of [true, false]) {
+      await setBrain(enabled);
+      const progress = progressFor(enabled);
+      const { session, events } = await runAgentTurn(bench.harness, gripper);
+      const sequence = events.flatMap(({ type, payload }) => {
+        if (type === "agent.tool.start") return [payload.tool];
+        if (type === "agent.tool.result") {
+          const reads = batch.safeParse(payload.result).data;
+          return (
+            reads?.items.map(({ ref, document }) => ({
+              read: ref.documentId,
+              content: document.content,
+            })) ?? []
+          );
+        }
+        if (type === "agent.text.delta") return [payload.delta];
+        if (type === "agent.citation") return [{ cited: payload.documentId, quote: payload.quote }];
+        if (type === "agent.message.end") return [payload.stopReason];
+        return [];
+      });
+      expect(sequence).toEqual([
+        ...(enabled ? ["knowledge_recall"] : ["search_many", "fetch_many"]),
+        { read: leadId, content: proposal.content },
+        progress,
+        "search_many",
+        "fetch_many",
+        { read: evidenceId, content: acceptance.content },
+        "annotate_many",
+        { cited: evidenceId, quote: acceptance.content },
+        acceptance.content,
+        "end_turn",
+      ]);
+
+      const chat = await bench.docId(session.sessionId);
+      expect(
+        await waitFor("a durable citation to the sign-off", () => {
+          const edges = links.all(chat);
+          return edges.length ? edges.map((edge) => edge.id) : null;
+        }),
+      ).toEqual([evidenceId]);
+      const saved = await bench.obs.conversation(session.sessionId);
+      const parts = saved.messages.flatMap((message) => message.parts);
+      expect(parts.filter((part) => part.kind === "text").map((part) => part.text)).toEqual([
+        gripper,
+        progress,
+        acceptance.content,
+      ]);
+      const results = parts
+        .filter((part) => part.kind === "tool_result")
+        .map((part) => part.result);
+      if (enabled) expect(searchHit(results.at(-3), proposal.title)).toBe(leadId);
+      expect(searchHit(results.at(-3), acceptance.title, enabled ? 1 : 0)).toBe(evidenceId);
+      expect(results.at(-1)).toMatchObject({
+        kind: "annotate.batch",
+        items: [{ kind: "annotate.recorded", documentId: evidenceId, quote: acceptance.content }],
+      });
+    }
+  } finally {
+    await setBrain(true);
+  }
+}, 120_000);
 
 const collection = "When is the collection window for my woven compass lanterns?";
 const unclear = "When is the collection window for my compass lanterns?";
@@ -379,10 +533,10 @@ test("a cold recall follows a ticket to its correction, cites only read original
   expect(await indexed("Glazebridge", [originalId, otherId])).not.toContain(changedId);
 
   const { steps, sessionId } = await turn(first);
-  expect(steps.map((s) => s.name)).toEqual(["knowledge_recall", "annotate_many"]);
+  expect(steps.map((s) => s.name)).toEqual(["knowledge_recall", "search_many", "annotate_many"]);
   // The result in the next model request includes the exact quotes but
   // never an independent preview from the same document.
-  expect(JSON.stringify(steps[1]!.result)).not.toContain('"snippet":');
+  expect(JSON.stringify(steps[2]!.result)).not.toContain('"snippet":');
   const found = batch.parse(steps[0]!.result);
   expect(steps[0]!.result).toMatchObject({
     items: expect.arrayContaining([
@@ -395,7 +549,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   expect(found.items.map((item) => item.ref.documentId).sort()).toEqual(
     [originalId, otherId, changedId].sort(),
   );
-  expect(steps[1]!.result).toMatchObject({
+  expect(steps[2]!.result).toMatchObject({
     kind: "annotate.batch",
     items: expect.arrayContaining([
       expect.objectContaining({
@@ -415,9 +569,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   // Wait for the separate conversation projection. A search hit and even a
   // successful fetch of the adjacent booking must not create a citation edge.
   const chat = await bench.docId(sessionId);
-  const cited = bench.sql.prepare<[string], { id: string }>(
-    "SELECT target_doc_id AS id FROM document_links WHERE source_doc_id=? AND link_type='cited'",
-  );
+  const cited = citationLinks();
   expect(
     await waitFor("two durable source citations", () => {
       const edges = cited.all(chat);
@@ -428,17 +580,41 @@ test("a cold recall follows a ticket to its correction, cites only read original
   // Invalid siblings withhold the draft and the model answers normally.
   expect(JSON.stringify(await bench.obs.conversation(sessionId))).not.toContain(rejected);
 
-  // Every source read and quoted. The second call both validates and
-  // answers. Reopen the saved conversation to check the ordinary transcript.
+  // Every source read and quoted. Only the call after the independent
+  // search can validate and answer. An early draft never enters the chat.
+  const guarded = await turn(prematureQuestion);
+  const attempts = bench.conversationCalls.filter((c) =>
+    c.context.message.includes(prematureQuestion),
+  );
+  expect(attempts.map((c) => (c.emitted.kind === "tool" ? c.emitted.name : "final"))).toEqual([
+    "knowledge_recall",
+    "annotate_many",
+    "search_many",
+    "annotate_many",
+  ]);
+  const premature = {
+    kind: "error",
+    code: "original_search_required",
+    message: expect.stringContaining("search_many"),
+  };
+  expect(guarded.steps[1]?.result).toMatchObject(premature);
+  const afterCheck = await bench.obs.conversation(guarded.sessionId);
+  expect(JSON.stringify(afterCheck)).not.toContain(rejected);
+  expect(afterCheck.messages.at(-1)?.parts.at(-1)).toMatchObject({ kind: "text", text: delivered });
+
+  // Any tool refusal excludes the whole turn from later automatic reads.
+  // Follow the ordinary success path to learn both originals together.
   const fast = await turn(ready);
   const quickChat = await bench.docId(fast.sessionId);
   const saved = await bench.obs.conversation(fast.sessionId);
   const fastCalls = bench.conversationCalls.filter((c) => c.context.message.includes(ready));
   expect(fastCalls.map((c) => (c.emitted.kind === "tool" ? c.emitted.name : "final"))).toEqual([
     "knowledge_recall",
+    "search_many",
     "annotate_many",
   ]);
   expect(JSON.stringify(saved)).not.toContain("finalAnswer");
+  expect(JSON.stringify(saved)).not.toContain(rejected);
   expect(
     saved.messages
       .flatMap((m) => m.parts)
@@ -452,11 +628,16 @@ test("a cold recall follows a ticket to its correction, cites only read original
     }),
   ).toEqual([originalId, changedId].sort());
   // A fresh conversation receives the two cited originals, never the
-  // other booking or the previous answer. Its first call can cite and finish.
+  // other booking or the previous answer. These still need a fresh check.
   expect(fastCalls[0]!.context.systemPrompt).not.toContain(marker);
   const back = await turn(repeat);
   const round = bench.conversationCalls.filter((c) => c.context.message.includes(repeat));
-  expect(round).toHaveLength(1);
+  expect(round.map((c) => (c.emitted.kind === "tool" ? c.emitted.name : "final"))).toEqual([
+    "annotate_many",
+    "search_many",
+    "annotate_many",
+  ]);
+  expect(back.steps[0]?.result).toMatchObject(premature);
   expect(round[0]?.context.systemPrompt).toContain(marker);
   expect(round[0]?.context.systemPrompt).toContain(request.content);
   expect(round[0]?.context.systemPrompt).toContain(correction.content);
@@ -465,6 +646,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   expect(round[0]?.emitted).toMatchObject({ kind: "tool", name: "annotate_many" });
   const persisted = await bench.obs.conversation(back.sessionId);
   expect(JSON.stringify(persisted)).not.toContain(marker);
+  expect(JSON.stringify(persisted)).not.toContain(rejected);
   expect(
     persisted.messages
       .flatMap((m) => m.parts)
@@ -473,7 +655,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   ).toBe(delivered);
   const backChat = await bench.docId(back.sessionId);
   expect(
-    await waitFor("two linked originals on a first-round answer", () => {
+    await waitFor("two linked originals on an independently checked answer", () => {
       const ids = cited.all(backChat).map((r) => r.id);
       return ids.length >= 2 ? ids.sort() : null;
     }),
@@ -483,6 +665,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
     "knowledge_recall",
     "fetch_many",
     "knowledge_recall",
+    "search_many",
     "annotate_many",
   ]);
   expect(choice.steps[0]!.result).toMatchObject({
@@ -500,7 +683,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
       .items.map((r) => r.ref.documentId)
       .sort(),
   ).toEqual([originalId, otherId].sort());
-  expect(choice.steps[3]!.result).toMatchObject({
+  expect(choice.steps[4]!.result).toMatchObject({
     kind: "annotate.batch",
     items: [{ kind: "annotate.recorded", documentId: changedId, quote: correction.content }],
   });
@@ -508,6 +691,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   const mixed = await turn(alternatives);
   expect(mixed.steps.map((s) => s.name)).toEqual([
     "knowledge_recall",
+    "search_many",
     "annotate_many",
     "fetch_many",
     "annotate_many",
@@ -519,16 +703,16 @@ test("a cold recall follows a ticket to its correction, cites only read original
     [originalId, otherId, changedId].sort(),
   );
   const lead = shown.unopened.find((hit) => hit.snippet)!;
-  expect(mixed.steps[1]!.result).toMatchObject({
+  expect(mixed.steps[2]!.result).toMatchObject({
     items: [
       { kind: "annotate.recorded", documentId: openedId },
       { kind: "error", code: "citation_read_required" },
     ],
   });
-  const secondRead = batch.parse(mixed.steps[2]!.result).items[0]!;
+  const secondRead = batch.parse(mixed.steps[3]!.result).items[0]!;
   expect(secondRead.ref.documentId).toBe(lead.documentId);
   expect(secondRead.document.content).toContain(lead.snippet);
-  expect(mixed.steps[3]!.result).toMatchObject({
+  expect(mixed.steps[4]!.result).toMatchObject({
     items: [{ kind: "annotate.recorded", documentId: lead.documentId, quote: lead.snippet }],
   });
   const reopened = await bench.obs.conversation(mixed.sessionId);
@@ -575,10 +759,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   expect(survivors.map((item) => item.ref.documentId).sort()).toEqual([originalId, otherId].sort());
   expect(JSON.stringify(survivors)).not.toContain("Thursday");
 
-  await bench.harness.gatewayJson("/admin/lab/brain", {
-    method: "PUT",
-    body: JSON.stringify({ enabled: false }),
-  });
+  await setBrain(false);
   expect((await turn(disabled)).steps).toMatchObject([
     { name: "knowledge_recall", result: { kind: "error", code: "unknown_tool" } },
   ]);

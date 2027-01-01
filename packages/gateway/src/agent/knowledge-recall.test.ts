@@ -11,7 +11,7 @@ import {
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { toolResultSchema } from "@omnesis/core";
 import { recallDocuments, recallTool, surveyPassage } from "./knowledge-recall.js";
-import { words } from "./knowledge-recall-ranking.js";
+import { combinedClues, words } from "./knowledge-recall-ranking.js";
 import type { SearchPort, ToolContext, ToolHandle } from "@omnesis/agent";
 
 const ctx: ToolContext = {
@@ -107,6 +107,164 @@ it("reserves a place for both sides of a comparison despite an uneven number of 
     ctx,
   );
   expect(ids).toEqual(["a0", "b"]);
+});
+
+it("tries a plain name with its qualifier without surrendering either independent search", async () => {
+  const question = "Which filter fits the indigo spectrometer?";
+  const subjects = ["indigo spectrometer", "filter"];
+  const joint = '"indigo spectrometer" "filter"';
+  const port = fixture((query) => {
+    if (query === joint)
+      return [
+        ref("weak", "The filter drawer"),
+        ref("generated", "indigo spectrometer filter", "brain-knowledge"),
+        ref("right", "indigo spectrometer filter specification"),
+        ref("right", "indigo spectrometer filter specification"),
+      ];
+    return Array.from({ length: 16 }, (_, i) =>
+      query === "filter"
+        ? ref("mesh-" + i, "Spare filter")
+        : ref("meter-" + i, "indigo spectrometer manual"),
+    );
+  });
+  const input = { question, subjects, limit: 6 };
+  const { ids, previews } = await recallDocuments(port, { ...input, includeLeads: true }, ctx);
+  expect(ids.slice(0, 3)).toEqual(["meter-0", "mesh-0", "right"]);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect([...ids, ...previews!.map((hit) => hit.documentId)]).not.toContain("weak");
+  expect(ids).not.toContain("generated");
+  expect(port.search).toHaveBeenCalledTimes(4);
+  expect(port.search).toHaveBeenCalledWith(
+    expect.objectContaining({
+      query: joint,
+      literal: false,
+      originalsOnly: true,
+      limit: 16,
+      currentConversationId: "turn",
+      timeZone: "UTC",
+    }),
+    expect.any(AbortSignal),
+  );
+  for (const extra of [
+    {},
+    { survey: true, includeLeads: true },
+    { limit: 2, includeLeads: true },
+    { alreadyRead: ["mesh-0"], includeLeads: true },
+  ]) {
+    vi.mocked(port.search).mockClear();
+    const ordinary = await recallDocuments(port, { ...input, ...extra }, ctx);
+    expect(port.search).toHaveBeenCalledTimes(3);
+    expect(ordinary.ids).not.toContain("right");
+  }
+});
+
+it("keeps optional matches out of code follow-ups and preserves the literal results on failure", async () => {
+  const request = {
+    question: "Which filter fits the indigo spectrometer?",
+    subjects: ["indigo spectrometer", "filter"],
+    limit: 4,
+    includeLeads: true,
+  };
+  for (const fail of [false, true]) {
+    const port = fixture((query) => {
+      if (query === "MW661") throw new Error("unplanned lookup");
+      if (query.startsWith('"')) {
+        if (fail) throw new Error("busy");
+        return [ref("joint", "indigo spectrometer filter MW661")];
+      }
+      return [ref("literal", "indigo spectrometer")];
+    });
+    const result = await recallDocuments(port, request, ctx);
+    expect(result.ids).toContain("literal");
+    expect(result.ids.includes("joint")).toBe(!fail);
+    expect(port.search).toHaveBeenCalledTimes(4);
+  }
+});
+
+it("bounds extra search time and ignores snapshots arriving after the deadline", async () => {
+  const late = Promise.withResolvers<Awaited<ReturnType<SearchPort["search"]>>>();
+  const port = fixture(() => [ref("base", "Ceramic register")]);
+  let stopped: AbortSignal | undefined;
+  const ordinary = port.search;
+  port.search = (input, stop) => {
+    if (input.literal) return ordinary(input, stop);
+    stopped = stop;
+    return late.promise;
+  };
+  port.originalSnapshot = (ids) => JSON.stringify(ids);
+  const input = {
+    question: "Which filter fits the indigo spectrometer?",
+    subjects: ["indigo spectrometer", "filter"],
+    includeLeads: true,
+  };
+  vi.useFakeTimers();
+  try {
+    const call = recallDocuments(port, input, ctx);
+    await vi.advanceTimersByTimeAsync(151);
+    const result = await call;
+    expect(stopped?.aborted).toBe(true);
+    expect(result.ids).toEqual(["base"]);
+    const snapshot = JSON.stringify(result.captured);
+    late.resolve({
+      query: "joint",
+      durationMs: 170,
+      results: [ref("late", "indigo spectrometer filter")],
+    });
+    await late.promise;
+    expect(JSON.stringify(result.captured)).toBe(snapshot);
+    const cancel = new AbortController();
+    const attempt = recallDocuments(port, input, { ...ctx, abortSignal: cancel.signal });
+    cancel.abort();
+    await expect(attempt).rejects.toMatchObject({ name: "AbortError" });
+    expect(stopped?.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a translated page cue when one unrelated original matches the question", async () => {
+  const port = fixture(() => [ref("image", "Ceramic display")]);
+  port.originalSnapshot = (ids) => JSON.stringify(ids);
+  const question = "What permission does the studio have?";
+  const alias = "Accès au four";
+  const related = vi.fn(async () => [
+    { edge: "claim" as const, ref: ref("permit", "Kiln permit") },
+  ]);
+  const result = await recallDocuments(
+    port,
+    { question, subjects: [alias], includeLeads: true },
+    ctx,
+    () => true,
+    related,
+  );
+  expect(related).toHaveBeenCalledWith(
+    ["image"],
+    expect.objectContaining({
+      question,
+      direct: expect.objectContaining({ leadQuery: expect.stringContaining(alias) }),
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(result.ids).toEqual(["image"]);
+  expect(result.previews?.map((r) => r.documentId)).toEqual(["permit"]);
+});
+
+it("quotes only contiguous original words, without adding identifiers or parsing filters", () => {
+  const question = "Which filter fits the indigo spectrometer?";
+  for (const pair of [
+    ["indigo spectrometer", "source:box"],
+    ["indigo spectrometer", 'filter"'],
+    ["indigo spectrometer", "Indigo"],
+    ["indigo spectrometer", "adapter"],
+    ["indigo and spectrometer", "filter"],
+    ["spectrometer indigo", "filter"],
+    ["indigo spectrometer", "filter basket"],
+  ])
+    expect(combinedClues(question, pair)).toBeUndefined();
+  expect(combinedClues(question + " ACK-847", ["indigo spectrometer", "filter"])).toBeUndefined();
+  expect(
+    combinedClues("Quel filtre pour le prisme ambré ?", ["Filtre", "Prisme ambré"])?.query,
+  ).toBe('"Prisme ambré" "Filtre"');
 });
 
 it("fails closed for a non-owner, a missing audience, invalid input and a feature disabled during search", async () => {
@@ -621,6 +779,30 @@ it.each([false, true])(
   },
 );
 
+it.each([1, 4])("offers a corrective reply ahead of page leads with %i reads", async (limit) => {
+  const question = "Lantern hinge";
+  const records = Array.from({ length: 15 }, (_, i) => ref("entry" + i, question));
+  const correction = ref("change", "Revised part");
+  const port = fixture(() => [...records, correction]);
+  const result = await recallDocuments(
+    port,
+    { question, includeLeads: true, limit },
+    ctx,
+    undefined,
+    async () => [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        edge: "claim" as const,
+        ref: ref("page" + i, "Hinge drawing"),
+      })),
+      { edge: "replies-to", from: limit === 1 ? "entry0" : "entry2", ref: correction },
+    ],
+  );
+  expect(result.ids[0]).toBe("entry0");
+  expect(result.ids.length).toBe(limit);
+  expect(result.previews?.[0]?.documentId).toBe("change");
+  expect(result.previews?.[1]?.documentId).toBe("page0");
+});
+
 it.each(["co-support", "part-of-thread"] as const)(
   "requests a fresh preview for an untitled %s link alongside a crowded search",
   async (edge) => {
@@ -1053,7 +1235,7 @@ it("stores and fences only the mixed hits that fit after time annotations", asyn
     expect(reads.requiresRead(ctx, "sheet-" + i)).toBe(visible.includes("sheet-" + i));
 });
 
-it("reserves only the reads when a host can fit the entire batch except the alternatives", async () => {
+it("reserves precisely the reads and partial set of alternatives that fit the host", async () => {
   const before = await mixedRecall().tool.invoke(mixedRequest, ctx);
   if (before.kind !== "document.batch" || !before.unopened?.length)
     throw Error("missing alternatives");
@@ -1070,7 +1252,9 @@ it("reserves only the reads when a host can fit the entire batch except the alte
       .map((r) => r.documentId)
       .sort(),
   ).toEqual(["sheet-0", "sheet-1"]);
-  for (const hit of before.unopened) expect(reads.requiresRead(ctx, hit.documentId)).toBe(false);
+  for (const [index, hit] of before.unopened.entries()) {
+    expect(reads.requiresRead(ctx, hit.documentId)).toBe(index < before.unopened.length - 1);
+  }
   expect(reads.requiresRead(ctx, "sheet-0")).toBe(true);
 });
 
@@ -1321,6 +1505,77 @@ it("puts optional wiki leads in a survey even on a keyword miss, without grantin
   await tool.invoke({ question }, ctx);
   expect(link).toHaveBeenCalledTimes(1);
   expect(fetch.invoke).not.toHaveBeenCalled();
+});
+
+it.each([1, 2, 6])("keeps page-only leads unopened even with %i available reads", async (limit) => {
+  const port = fixture(() => []);
+  const fetch = batch();
+  const reads = new CitationReads();
+  const link = vi.fn(async () => [
+    { edge: "claim" as const, ref: ref("order", "Stage delivery") },
+    { edge: "claim" as const, ref: ref("copy", "Generated", "brain-knowledge") },
+  ]);
+  let revision = "v1";
+  port.originalSnapshot = () => revision;
+  const tool = recallTool(
+    port,
+    fetch,
+    () => true,
+    link,
+    () => 123,
+    reads,
+  );
+  const publication: NonNullable<ToolContext["citationPublication"]> = {};
+  const result = await tool.invoke(
+    { question: "quiet rehearsal", limit, includeLeads: true },
+    { ...ctx, citationPublication: publication },
+  );
+  expect(result).toMatchObject({
+    kind: "document.batch",
+    items: [],
+    unopened: [{ documentId: "order" }],
+  });
+  expect(fetch.invoke).not.toHaveBeenCalled();
+  expect(reads.requiresRead(ctx, "order")).toBe(true);
+  expect(reads.requiresRead(ctx, "copy")).toBe(false);
+  expect(reads.deliveredSourceRevision(ctx, "order")).toBeFalsy();
+  revision = "v2";
+  expect(publication.check?.()).toMatchObject({ kind: "error", code: "recall_unavailable" });
+});
+
+it("keeps the keyword read and offers page-only leads on direct reads and retries", async () => {
+  const port = fixture(() => [ref("desk", "Stage desk")]);
+  port.originalSnapshot = (ids) => JSON.stringify(ids);
+  const link = vi.fn(async () => [
+    { edge: "claim" as const, ref: ref("order", "Stage delivery") },
+    { edge: "claim" as const, ref: ref("desk", "Stage desk") },
+    { edge: "claim" as const, ref: ref("prior", "Stage note") },
+  ]);
+  for (const limit of [1, 2, 6]) {
+    const request = { question: "stage desk", includeLeads: true, limit };
+    const { ids, previews } = await recallDocuments(port, request, ctx, () => true, link, 123);
+    expect(ids).toEqual(["desk"]);
+    expect(previews?.map((hit) => hit.documentId)).toEqual(["order", "prior"]);
+    if (limit === 6)
+      expect(link).toHaveBeenLastCalledWith(
+        ["desk"],
+        expect.objectContaining({
+          direct: expect.objectContaining({ leadQuery: request.question }),
+        }),
+        expect.any(AbortSignal),
+      );
+    const retry = await recallDocuments(
+      port,
+      { ...request, alreadyRead: ["prior"] },
+      ctx,
+      () => true,
+      link,
+      123,
+      () => true,
+    );
+    expect(retry.ids).toEqual(["desk"]);
+    expect(retry.previews?.map((hit) => hit.documentId)).toEqual(["order"]);
+  }
 });
 
 // A current document can share a weak query term with many older hits.

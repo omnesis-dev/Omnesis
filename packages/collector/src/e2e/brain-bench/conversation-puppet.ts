@@ -28,6 +28,8 @@ import {
 
 /** What a conversation behavior sees of the turn it is asked to perform. */
 export interface ConversationContext {
+  /** Tool names offered to the model on this request. */
+  tools: readonly string[];
   /** The user's latest message, as the model received it. */
   message: string;
   /** Every system message, joined — where per-conversation context lands. */
@@ -60,9 +62,13 @@ function contentOf(message: WireMessage | undefined): string {
 }
 
 /** Read one conversation turn from the wire messages. */
-export function readConversationContext(messages: readonly WireMessage[]): ConversationContext {
+export function readConversationContext(
+  messages: readonly WireMessage[],
+  tools: readonly string[] = [],
+): ConversationContext {
   const userIndex = messages.findLastIndex((m) => m.role === "user");
   return {
+    tools,
     message: contentOf(messages[userIndex]),
     systemPrompt: messages
       .filter((m) => m.role === "system")
@@ -76,8 +82,9 @@ export function readConversationContext(messages: readonly WireMessage[]): Conve
 export function decideConversationTurn(
   messages: readonly WireMessage[],
   behaviors: readonly ConversationBehavior[],
+  tools: readonly string[] = [],
 ): NextTurn {
-  const ctx = readConversationContext(messages);
+  const ctx = readConversationContext(messages, tools);
   const behavior = behaviors.find((b) => ctx.message.includes(b.messageContains));
   if (!behavior)
     return { kind: "final", text: "No scripted conversation behavior; nothing to do." };
@@ -92,12 +99,14 @@ export async function startConversationPuppet(opts: {
   const calls: ConversationPuppetCall[] = [];
   const handle = await startOpenAiServer({
     modelId: CONVERSATION_PUPPET_MODEL_ID,
-    respond: (messages) => {
-      const turn = decideConversationTurn(messages, opts.behaviors);
-      calls.push({ at: Date.now(), context: readConversationContext(messages), emitted: turn });
-      return turn.kind === "tool"
-        ? { kind: "tool", name: turn.name, args: turn.args }
-        : { kind: "text", text: turn.text };
+    respond: (messages, { tools }) => {
+      const turn = decideConversationTurn(messages, opts.behaviors, tools);
+      calls.push({
+        at: Date.now(),
+        context: readConversationContext(messages, tools),
+        emitted: turn,
+      });
+      return turn.kind === "tool" ? turn : { kind: "text", text: turn.text };
     },
   });
   return { ...handle, calls };
