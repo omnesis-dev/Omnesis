@@ -2520,7 +2520,7 @@
     <string name="backends_check_status">状態を確認</string>
     <string name="backends_codex_remove">Codexを削除</string>
     <string name="backends_codex_remove_title">Codexを削除しますか？</string>
-    <string name="backends_codex_remove_text">gatewayのコンピューターでCodexからログアウトします。Codexのモデルを使う機能は、別のモデルを選ぶまで動作しなくなります。</string>
+    <string name="backends_codex_remove_text">gatewayのコンピューターでCodexからログアウトします。エージェントのモデルがデフォルトの機能は、利用可能な場合はそのモデルに戻ります。Codexのモデルを使うその他の機能は、別のモデルを選ぶまで動作しなくなります。</string>
     <string name="backends_key_about">gatewayはこのキーを保管し、%1$sの呼び出しに使います。キーが再び表示されることはありません。</string>
     <string name="backends_set_key">キーを設定</string>
     <string name="backends_replace_key">キーを置き換える</string>

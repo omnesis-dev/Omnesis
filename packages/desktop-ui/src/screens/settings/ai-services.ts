@@ -949,7 +949,7 @@ class ChatGptScreen extends Screen {
       name: "chatgpt-sign-out-confirm",
       title: "Sign out of ChatGPT?",
       message:
-        "Anything that uses ChatGPT stops until you sign in again or choose another model. ChatGPT on your other apps stays signed in.",
+        "Work that normally uses your model for answers goes back to it, if that isn’t ChatGPT too. Anything else that uses ChatGPT stops until you choose another model. ChatGPT on your other apps stays signed in.",
       action: "Sign Out",
       destructive: true,
     });

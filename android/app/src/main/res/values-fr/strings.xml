@@ -2557,7 +2557,7 @@
     <string name="backends_check_status">Vérifier l’état</string>
     <string name="backends_codex_remove">Retirer Codex</string>
     <string name="backends_codex_remove_title">Retirer Codex ?</string>
-    <string name="backends_codex_remove_text">Codex est déconnecté sur l’ordinateur du gateway. Tout ce qui utilise ses modèles cesse de fonctionner jusqu’à ce que vous en choisissiez un autre.</string>
+    <string name="backends_codex_remove_text">Codex est déconnecté sur l’ordinateur du gateway. Les fonctionnalités qui utilisent par défaut le modèle de l’agent l’utilisent à nouveau, s’il est disponible. Tout le reste de ce qui utilise les modèles Codex cesse de fonctionner jusqu’à ce que vous en choisissiez un autre.</string>
     <string name="backends_key_about">Le gateway conserve cette clé et l’utilise pour appeler %1$s. Elle n’est plus jamais affichée.</string>
     <string name="backends_set_key">Configurer la clé</string>
     <string name="backends_replace_key">Remplacer la clé</string>

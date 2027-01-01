@@ -2557,7 +2557,7 @@
     <string name="backends_check_status">Comprobar estado</string>
     <string name="backends_codex_remove">Quitar Codex</string>
     <string name="backends_codex_remove_title">¿Quitar Codex?</string>
-    <string name="backends_codex_remove_text">Se cierra la sesión de Codex en el ordenador del gateway. Todo lo que usa sus modelos dejará de funcionar hasta que elijas otro.</string>
+    <string name="backends_codex_remove_text">Se cierra la sesión de Codex en el ordenador del gateway. Las funciones que usan el modelo del agente de forma predeterminada volverán a usarlo si está disponible. Todo lo demás que usa modelos de Codex dejará de funcionar hasta que elijas otro.</string>
     <string name="backends_key_about">El gateway guarda esta clave y la usa para llamar a %1$s. No se vuelve a mostrar.</string>
     <string name="backends_set_key">Configurar clave</string>
     <string name="backends_replace_key">Reemplazar clave</string>

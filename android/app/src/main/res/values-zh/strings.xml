@@ -2520,7 +2520,7 @@
     <string name="backends_check_status">检查状态</string>
     <string name="backends_codex_remove">移除 Codex</string>
     <string name="backends_codex_remove_title">移除 Codex？</string>
-    <string name="backends_codex_remove_text">Codex 将在 gateway 所在的电脑上退出登录。使用其模型的功能将停止工作，直到你选择其他模型。</string>
+    <string name="backends_codex_remove_text">Codex 将在 gateway 所在的电脑上退出登录。默认使用 Agent 模型的功能将在该模型可用时恢复使用它。其他使用 Codex 模型的功能将停止工作，直到你选择其他模型。</string>
     <string name="backends_key_about">gateway 会保存此密钥并用它调用 %1$s。密钥不会再次显示。</string>
     <string name="backends_set_key">设置密钥</string>
     <string name="backends_replace_key">更换密钥</string>
