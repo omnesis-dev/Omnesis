@@ -8,7 +8,11 @@ import {
   ManagedDesktopNearbyCleanupError,
   managedDesktopNearbySnapshotSchema,
 } from "@omnesis/core";
-import { desktopNearbyProvider, type DesktopNearbyProvider } from "./nearby-lookup.js";
+import {
+  closeNearbyProvider,
+  desktopNearbyProvider,
+  type DesktopNearbyProvider,
+} from "./nearby-lookup.js";
 import type { ChildProcess } from "node:child_process";
 import type { DesktopProfile } from "./environment.js";
 
@@ -115,14 +119,8 @@ export function desktopCollectorNearbyParent(
       child.off("exit", disconnected);
       lifetime.removeEventListener("abort", disconnected);
       const pending = current?.done;
-      try {
-        await provider.close();
-      } catch (error) {
-        if (!(error instanceof ManagedDesktopNearbyCleanupError)) throw error;
-        // Keep the daemon's control listener and runtime-owner lease alive. No replacement or clean
-        // daemon exit can follow until this exact native query supplies physical joined evidence.
-        await provider.joinRetained();
-      }
+      // Keeps the daemon's control listener and runtime-owner lease alive until the query is over.
+      await closeNearbyProvider(provider);
       await pending;
     })());
   const disconnected = () => {
