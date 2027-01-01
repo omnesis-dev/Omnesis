@@ -56,6 +56,7 @@ import { withPreviews, type PreviewLookup } from "../../previews/attach.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
 import { documentsRateLimiter } from "../../rate-limit.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
+import type { RecentPageStart, RecentPosition } from "../../data/recent-items.js";
 import type { RouteApp } from "./types.js";
 import type { DocumentService } from "../services/DocumentService.js";
 import type { DocumentPreviewService } from "../../previews/service.js";
@@ -101,13 +102,21 @@ function parseRecentDocumentCursor(
 }
 
 type SourceRecentCursor =
-  | { kind: "documents"; sourceId: string; sourceCreatedAt: string; id: string }
+  | ({ kind: "documents"; sourceId: string } & RecentPageStart)
   | {
       kind: "analytics";
       sourceId: string;
       table: string;
       after: AnalyticsRecentCursor;
     };
+
+function recentPosition(value: unknown): RecentPosition | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { sourceCreatedAt, id } = value as Record<string, unknown>;
+  return typeof sourceCreatedAt === "string" && typeof id === "string"
+    ? { sourceCreatedAt, id }
+    : undefined;
+}
 
 function parseSourceRecentCursor(
   raw: string | undefined,
@@ -127,6 +136,7 @@ function parseSourceRecentCursor(
         sourceId,
         sourceCreatedAt: value.sourceCreatedAt,
         id: value.id,
+        since: recentPosition(value.since),
       };
     }
     if (
@@ -644,6 +654,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
                 kind: "documents",
                 sourceCreatedAt: cursor.sourceCreatedAt,
                 id: cursor.id,
+                since: cursor.since,
               }
             : { kind: "analytics", table: cursor.table, after: cursor.after }
           : undefined,

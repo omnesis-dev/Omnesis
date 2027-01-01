@@ -20,6 +20,10 @@ final class RecentDocumentTests: XCTestCase {
         XCTAssertEqual(chat.latestAt, "2026-01-01T12:00:00Z")
         XCTAssertEqual(chat.attachments.map(\.title), ["Plan.pdf"])
         XCTAssertEqual(chat.otherAttachments, 29)
+        let without = chat.removingAttachment(id: "plan")
+        XCTAssertEqual(without.attachments, [])
+        XCTAssertEqual(without.otherAttachments, 29)
+        XCTAssertEqual(chat.removingAttachment(id: "elsewhere"), chat)
     }
 
     func testADocumentWithoutReadableAttachmentsHasNone() throws {

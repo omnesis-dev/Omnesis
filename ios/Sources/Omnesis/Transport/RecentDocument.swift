@@ -30,6 +30,15 @@ extension RecentDocument {
         max((attachmentCount ?? 0) - attachments.count, 0)
     }
 
+    /// The document once one of its listed files is deleted.
+    public func removingAttachment(id: String) -> RecentDocument {
+        guard attachments.contains(where: { $0.id == id }) else { return self }
+        var document = self
+        document.attachments.removeAll { $0.id == id }
+        document.attachmentCount = attachmentCount.map { $0 - 1 }
+        return document
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, sourceId, externalId, title, contentPreview, documentType
         case relevanceScore, sourceCreatedAt, sourceUpdatedAt, preview

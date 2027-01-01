@@ -1968,6 +1968,7 @@
         <item quantity="one">%1$d weiterer Anhang</item>
         <item quantity="other">%1$d weitere Anhänge</item>
     </plurals>
+    <string name="document_attachment_untitled">Unbenannter Anhang</string>
     <string name="document_picture_of">Bild von %1$s</string>
     <string name="document_picture_enlarge">Bild vergrößern</string>
     <string name="document_picture_close">Schließen</string>

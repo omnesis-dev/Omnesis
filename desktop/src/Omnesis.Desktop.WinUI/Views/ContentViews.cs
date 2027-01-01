@@ -590,12 +590,13 @@ internal sealed class ThumbnailsView : WinView<ThumbnailsProps>
             more.HorizontalAlignment = HorizontalAlignment.Center;
             more.VerticalAlignment = VerticalAlignment.Center;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
-            Grid place = new() { Width = Width, Height = Height };
+            // The frame has the size of a tile, its line included.
+            Grid place = new() { Width = Width - 2, Height = Height - 2 };
             place.Children.Add(picture);
             place.Children.Add(icon.Element);
             place.Children.Add(more);
-            Border frame = new() { Child = place, CornerRadius = new CornerRadius(6) };
-            frame.Wear(null, ("Background", "OmnesisSelectedBrush"));
+            Border frame = new() { Child = place, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) };
+            frame.Wear(null, ("Background", "OmnesisChoiceBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
             StackPanel content = new() { Width = Width, Spacing = 4 };
             content.Children.Add(frame);
             content.Children.Add(title);

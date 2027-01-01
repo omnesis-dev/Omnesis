@@ -270,10 +270,10 @@ struct SourceRecentDocumentsView: View {
         }
     }
 
-    /// Drop a now-deleted row from the loaded list in place — no refetch.
+    /// Drop a now-deleted document or attached file from the loaded list in place — no refetch.
     private func removeDoc(id: String) {
         guard case .documents(let docs)? = response else { return }
-        response = .documents(docs.filter { $0.id != id })
+        response = .documents(docs.filter { $0.id != id }.map { $0.removingAttachment(id: id) })
     }
 }
 
@@ -448,7 +448,7 @@ struct RecentDocumentItem<Menu: View>: View {
             .buttonStyle(.plain)
             .contextMenu(menuItems: menu)
             if !doc.attachments.isEmpty {
-                RecentDocumentAttachments(doc: doc)
+                RecentDocumentAttachments(doc: doc, onDeleted: onDeleted)
             }
         }
         .overlay(alignment: .leading) {
@@ -482,6 +482,7 @@ private struct RecentDocumentAttachments: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let doc: RecentDocument
+    let onDeleted: (String) -> Void
 
     private var scale: CGFloat {
         DocumentAttachmentTile.scale(at: dynamicTypeSize)
@@ -496,7 +497,9 @@ private struct RecentDocumentAttachments: View {
             LazyHStack(alignment: .top, spacing: Theme.Spacing.sm * scale) {
                 ForEach(doc.attachments) { attachment in
                     NavigationLink {
-                        DocumentDetailView(documentId: attachment.id, presetTitle: attachment.displayName)
+                        DocumentDetailView(
+                            documentId: attachment.id, presetTitle: attachment.displayName, onDeleted: onDeleted
+                        )
                     } label: {
                         tile(attachment)
                     }
@@ -505,7 +508,7 @@ private struct RecentDocumentAttachments: View {
                 }
                 if doc.otherAttachments > 0 {
                     NavigationLink {
-                        DocumentDetailView(documentId: doc.id, presetTitle: doc.title)
+                        DocumentDetailView(documentId: doc.id, presetTitle: doc.title, onDeleted: onDeleted)
                     } label: {
                         others
                     }

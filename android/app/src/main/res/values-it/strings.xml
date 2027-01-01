@@ -1959,6 +1959,7 @@
         <item quantity="many">%1$d altri allegati</item>
         <item quantity="other">%1$d altri allegati</item>
     </plurals>
+    <string name="document_attachment_untitled">Allegato senza titolo</string>
     <string name="document_picture_of">Immagine di %1$s</string>
     <string name="document_picture_enlarge">Ingrandisci l’immagine</string>
     <string name="document_picture_close">Chiudi</string>

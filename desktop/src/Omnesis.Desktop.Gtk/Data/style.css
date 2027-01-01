@@ -846,7 +846,7 @@ textview.omn-composer-text > text {
 }
 
 .omn-thumbnail-frame {
-  background: @palette_selected;
+  background: @palette_surface;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px @palette_border;
 }

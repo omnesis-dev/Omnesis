@@ -5,6 +5,7 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.WinUI.Views;
 
 namespace Omnesis.Desktop.WinUI.Controls;
 

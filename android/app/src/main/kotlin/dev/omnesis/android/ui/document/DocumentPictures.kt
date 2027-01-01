@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -77,8 +78,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.FileTypeIcon
+import dev.omnesis.android.designsystem.components.MiddleEllipsisText
 import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
@@ -446,32 +449,36 @@ fun AttachmentPictures(
 ) {
     if (attachments.isEmpty()) return
     val c = OmTheme.colors
+    val scale = pictureScale()
+    val width = ATTACHMENT_WIDTH * scale
+    val height = ATTACHMENT_HEIGHT * scale
     LazyRow(modifier.fillMaxWidth(), contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
         items(attachments, key = { it.id }) { attachment ->
             Column(
                 Modifier
-                    .width(ATTACHMENT_WIDTH)
+                    .width(width)
                     .clickable(role = Role.Button) { onOpenDocument(attachment.id) }
                     .testTag("document.attachmentPicture"),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                DocumentPictureThumbnail(attachment.preview, width = ATTACHMENT_WIDTH, height = ATTACHMENT_HEIGHT) {
+                DocumentPictureThumbnail(attachment.preview, width = width, height = height) {
                     val shape = RoundedCornerShape(OmRadius.small)
                     Box(
                         Modifier
-                            .size(ATTACHMENT_WIDTH, ATTACHMENT_HEIGHT)
+                            .size(width, height)
                             .clip(shape)
                             .background(c.bgSecondary)
                             .border(1.dp, c.borderLight, shape),
                         contentAlignment = Alignment.Center,
-                    ) { FileTypeIcon(mimeType = attachment.mimeType, filename = attachment.title, size = 30.dp) }
+                    ) { FileTypeIcon(mimeType = attachment.mimeType, filename = attachment.title, size = 30.dp * scale) }
                 }
-                Text(
-                    attachment.title.ifBlank { attachment.attachmentId },
-                    fontSize = 11.sp,
+                // The middle gives way, so the extension of a long name stays in sight.
+                val name = attachment.displayName()
+                MiddleEllipsisText(
+                    name,
+                    style = LocalTextStyle.current.copy(fontSize = 11.sp),
                     color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { text = AnnotatedString(name) },
                 )
             }
         }
@@ -480,7 +487,7 @@ fun AttachmentPictures(
                 val label = pluralStringResource(R.plurals.document_more_attachments, others, others)
                 Box(
                     Modifier
-                        .size(ATTACHMENT_WIDTH, ATTACHMENT_HEIGHT)
+                        .size(width, height)
                         .clip(RoundedCornerShape(OmRadius.small))
                         .background(c.bgTertiary)
                         .clickable(role = Role.Button, onClick = onOpenOthers)
@@ -502,16 +509,23 @@ fun AttachmentPictures(
     }
 }
 
+/** The name to show for an attached file, which its source may not have given. */
+@Composable
+internal fun DocumentAttachment.displayName(): String = title.ifBlank { stringResource(R.string.document_attachment_untitled) }
+
 private val ATTACHMENT_WIDTH = 104.dp
 private val ATTACHMENT_HEIGHT = 78.dp
 
 /** How far a picture grows with the reader's text size, so it still leaves the words their room. */
 private const val MAX_PICTURE_SCALE = 1.5f
 
+@Composable
+private fun pictureScale(): Float = LocalDensity.current.fontScale.coerceIn(1f, MAX_PICTURE_SCALE)
+
 /** The picture of a result found by what it shows: the evidence for the match, so larger than in other rows. */
 @Composable
 fun MatchedPictureThumbnail(preview: DocumentPreview?, modifier: Modifier = Modifier) {
-    val scale = LocalDensity.current.fontScale.coerceIn(1f, MAX_PICTURE_SCALE)
+    val scale = pictureScale()
     DocumentPictureThumbnail(preview, modifier, width = 96.dp * scale, height = 72.dp * scale)
 }
 

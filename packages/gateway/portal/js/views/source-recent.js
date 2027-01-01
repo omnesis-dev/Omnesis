@@ -242,6 +242,24 @@ function opensInside(href) {
   };
 }
 
+/** How many letters of a long file name stay at its end, for its extension and number. */
+const NAME_END = 8;
+
+/** A file's name, cut in the middle when it is too long. */
+function FileName({ name }) {
+  const letters = [...name];
+  const cut = Math.max(0, letters.length - NAME_END);
+  return html`<span class="source-recent-file-name">
+    <span class="source-recent-file-name-start">${letters.slice(0, cut).join("")}</span>
+    <span class="source-recent-file-name-end">${letters.slice(cut).join("")}</span>
+  </span>`;
+}
+
+/** Brings a file reached with the keyboard wholly into a line that scrolls. */
+function showWhole(e) {
+  e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 /** The files attached to a document, inside its row: each one's picture or type, and its name. */
 function RowFiles({ doc }) {
   const files = doc.attachments ?? [];
@@ -256,7 +274,7 @@ function RowFiles({ doc }) {
         const name = file.title || t("content.attachments.untitled");
         const href = documentPageHref(file.id);
         return html`<li key=${file.id} class="source-recent-file">
-          <a class="source-recent-file-open" href=${href} title=${name} onClick=${opensInside(href)}>
+          <a class="source-recent-file-open" href=${href} title=${name} aria-label=${name} onClick=${opensInside(href)} onFocus=${showWhole}>
             <span class="source-recent-file-thumb">
               <${PreviewThumbnail}
                 preview=${file.preview}
@@ -264,12 +282,12 @@ function RowFiles({ doc }) {
                 fallback=${html`<${FileTypeIcon} mimeType=${file.mimeType} filename=${name} size=${24} />`}
               />
             </span>
-            <span class="source-recent-file-name">${name}</span>
+            <${FileName} name=${name} />
           </a>
         </li>`;
       })}
       ${others > 0 && html`<li class="source-recent-file">
-        <a class="source-recent-file-open" href=${docHref} aria-label=${t("sources.recent.moreFiles", { count: others })} onClick=${opensInside(docHref)}>
+        <a class="source-recent-file-open" href=${docHref} aria-label=${t("sources.recent.moreFiles", { count: others })} onClick=${opensInside(docHref)} onFocus=${showWhole}>
           <span class="source-recent-file-thumb source-recent-file-more">+${formatNumber(others)}</span>
         </a>
       </li>`}
@@ -296,15 +314,16 @@ export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDa
         // handler is absent); other sources keep the delete affordance.
         const manageDay = typeof manageDayForDoc === "function" ? manageDayForDoc(doc) : null;
         const manageHref = manageDay ? manageNotesHref(manageDay) : null;
+        const href = documentPageHref(doc.id);
         return html`
           <li
             key=${doc.id}
             class="source-recent-item"
-            onClick=${() => navigate("/portal/doc/" + encodeURIComponent(doc.id))}
+            onClick=${() => navigate(href)}
           >
             <${PreviewThumbnail} preview=${doc.preview} documentType=${doc.documentType} className="source-recent-item-thumb" fallback=${thumbSlot} />
             <div class="source-recent-item-main">
-              <span class="source-recent-item-title">${doc.title || t("sources.recent.untitled")}</span>
+              <a class="source-recent-item-title" href=${href} onClick=${opensInside(href)}>${doc.title || t("sources.recent.untitled")}</a>
               <${RowSnippet} doc=${doc} />
             </div>
             <div class="source-recent-item-meta">

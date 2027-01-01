@@ -616,7 +616,7 @@ internal sealed class ThumbnailsView : GtkView<ThumbnailsProps>
             frame.SetOverflow(Gtk.Overflow.Hidden);
             frame.AddCssClass("omn-thumbnail-frame");
             title.AddCssClass("caption");
-            title.SetEllipsize(Pango.EllipsizeMode.End);
+            title.SetEllipsize(Pango.EllipsizeMode.Middle);
             title.SetWidthChars(1);
             title.SetMaxWidthChars(1);
             title.SetXalign(0);
