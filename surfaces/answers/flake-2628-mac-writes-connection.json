@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "owed": {
+    "phones": "Check how a change reaches the library on a connection it may be closing for idleness: the iPhone sends reads and changes through one URLSession, and Android decides per client whether OkHttp may recover a failed connection. Linux, Windows and the Mac send each change on a connection of its own and never resend it."
+  }
+}

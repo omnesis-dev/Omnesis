@@ -21,17 +21,17 @@ public final class AgentClient: Sendable {
     public let baseURL: URL
     public let token: String
     private let session: URLSession
+    private let requests: any URLSessionLike
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    /// `URLSession.bytes` requires the concrete type, not our
-    /// `URLSessionLike` protocol. Tests that don't need the stream API
-    /// can instantiate `AgentClient(baseURL:token:)` and just call the
-    /// HTTP methods through the inherited `dispatch` helper.
-    public init(baseURL: URL, token: String, session: URLSession = OmnesisURLSession.shared) {
+    /// The event stream needs the concrete `session`. Every other request goes through `requests`,
+    /// which is `session` unless the caller sends them another way.
+    public init(baseURL: URL, token: String, session: URLSession = OmnesisURLSession.shared, requests: (any URLSessionLike)? = nil) {
         self.baseURL = baseURL
         self.token = token
         self.session = session
+        self.requests = requests ?? session
         self.encoder = JSONEncoder()
         self.decoder = JSONDecoder()
     }
@@ -471,7 +471,7 @@ public final class AgentClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await requests.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw GatewayClient.Error.invalidResponse
         }

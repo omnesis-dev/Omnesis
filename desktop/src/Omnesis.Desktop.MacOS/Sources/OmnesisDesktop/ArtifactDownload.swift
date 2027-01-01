@@ -132,7 +132,8 @@ actor DesktopArtifactDownloader {
     /// The library's answer, once the owner confirmed the request if the library asked for that.
     private func answer(to request: URLRequest, api: DesktopAPI) async throws -> (URLSession.AsyncBytes, URLResponse) {
         let session = api.session
-        let stepUp = GatewayStepUp(request: { try await session.data(for: $0) }, confirm: confirm)
+        let transport = api.transport
+        let stepUp = GatewayStepUp(request: { try await transport.data(for: $0) }, confirm: confirm)
         var answer = try await session.bytes(for: request, delegate: ArtifactRedirectRefusal())
         for _ in 0 ..< GatewayStepUp.maxConfirmations {
             guard (answer.1 as? HTTPURLResponse)?.statusCode == 428 else { break }

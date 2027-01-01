@@ -15,7 +15,7 @@ struct DesktopFilterClient {
     init(context: DesktopAPIContext) {
         self.context = context
         let api = context.api
-        access = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        access = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
     }
 
     func filterEditor(sourceId: String) async throws -> SourceFilterEditor {

@@ -60,7 +60,7 @@ final class DesktopOwnerQuestion {
     func load(context: DesktopAPIContext) async {
         do {
             let state = try await context.perform { api -> State in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 let stats = try await client.peopleStats()
                 if stats.selfDetected { return .answered }
                 let suggestion: Suggestion = try await api.request("GET", "admin/self/candidate")

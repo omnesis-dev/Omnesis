@@ -125,7 +125,7 @@ final class DesktopNotesModel {
     }
 
     private static func client(_ api: DesktopAPI) -> NotesClient {
-        NotesClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        NotesClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
     }
 
     /// A missing first page must offer a retry instead of leaving the composer above placeholders.

@@ -84,7 +84,7 @@ final class DesktopPersonModel {
     func load(id: String, context: DesktopAPIContext) async {
         do {
             let (record, annotations, rules, developer) = try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 let path = try "people/" + pathPart(id)
                 async let record: PersonDetail = api.request("GET", path)
                 async let annotations = Self.optional { try await client.getPersonAnnotations(id: id) }
@@ -131,7 +131,7 @@ final class DesktopPersonModel {
     func loadMoreAnnotations(id: String, context: DesktopAPIContext) async throws {
         guard let cursor = annotationsPage?.nextCursor else { return }
         let page = try await context.perform { api in
-            try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+            try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 .getPersonAnnotations(id: id, cursor: cursor)
         }
         let known = Set(annotations.map(\.id))
@@ -178,7 +178,7 @@ final class DesktopPersonModel {
         for _ in 0 ..< attempts {
             do { try await Task.sleep(for: .seconds(1)) } catch { return false }
             if let person = try? await context.perform({ api in
-                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session).getPerson(id: id)
+                try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport).getPerson(id: id)
             }), done(person) {
                 return true
             }
@@ -234,7 +234,7 @@ final class DesktopPersonModel {
         struct People: Decodable { let docs: [String: DesktopDocumentPeopleSummary] }
         do {
             let (page, rows, people) = try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 let page = try await client.getPersonDocumentsPage(id: id, limit: 30, cursor: cursor)
                 let ids = page.items.map(\.id)
                 guard !ids.isEmpty else { return (page, Rows?.none, People?.none) }

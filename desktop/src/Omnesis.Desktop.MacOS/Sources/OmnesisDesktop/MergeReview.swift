@@ -238,7 +238,7 @@ final class DesktopMergeCandidatesModel {
         if same, ids.count < 2 { throw DesktopAPIError.message("Tick at least two people to merge.") }
         do {
             try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 if same {
                     try await client.mergeCluster(personIds: ids)
                 } else {

@@ -49,7 +49,7 @@ final class DesktopPeopleModel {
         let request = DesktopPeopleRequest(contextID: context.id, query: query)
         do {
             let (page, stats) = try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 async let page = client.listPeoplePage(query: query, limit: 60)
                 async let stats = try? client.peopleStats()
                 let loadedPage = try await page
@@ -83,7 +83,7 @@ final class DesktopPeopleModel {
         defer { loadingMore = false }
         do {
             let page = try await context.perform { api in
-                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 return try await client.listPeoplePage(query: query, limit: 60, cursor: cursor)
             }
             guard generation == current, !Task.isCancelled, context.isCurrent else { return }
@@ -439,7 +439,7 @@ struct DesktopMergePickerView: View {
         actions.run("merge") {
             do {
                 try await context.perform { api in
-                    try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                    try await SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                         .mergeCluster(personIds: [id, other.id])
                 }
             } catch {

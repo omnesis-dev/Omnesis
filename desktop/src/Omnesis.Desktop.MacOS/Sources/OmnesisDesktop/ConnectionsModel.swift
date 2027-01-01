@@ -525,7 +525,7 @@ final class DesktopAgentAuthorization {
         do {
             let found = try await context.perform { api in
                 guard self.isCurrent(identity, code: enteredCode, context: context) else { throw CancellationError() }
-                let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 return try await find(client)
             }
             try context.check()
@@ -643,7 +643,7 @@ final class DesktopAgentAuthorization {
             try await context.perform { api in
                 guard self.isCurrent(identity, code: enteredCode, context: context), self.requestID == identity,
                       self.requestContext === context else { throw CancellationError() }
-                let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+                let client = AccessClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
                 // An edit after dispatch retires presentation, not the server decision already sent.
                 try await client.decide(approvalId: request.request.approvalId, decision: decision)
             }

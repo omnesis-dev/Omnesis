@@ -58,7 +58,7 @@ struct DesktopSourceRecentPage: View {
     /// Reads the list and keeps it current while the page is open.
     private func keepLoaded() async {
         guard let api = store.api else { return }
-        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
+        let client = SearchClient(baseURL: api.connection.url, token: api.connection.token, session: api.transport)
         while !Task.isCancelled {
             let page = try? await client.recentItems(sourceId: source.id, limit: 50)
             guard !Task.isCancelled, store.api === api else { return }
