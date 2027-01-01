@@ -44,7 +44,7 @@ export function ownerRecallCitations(imageUnderstanding?: () => boolean) {
       return batchSchema(annotateSchema(imageUnderstanding).extend({ documentId }));
     },
     description:
-      "Record all supporting citations in one batch for the Timeline. Only bodies supplied by the gateway this turn in Open originals or OPEN rows in Brain highlights count as pre-opened. Fetch unopened leads first. Pair each quote with its own ID. For a clarification, quote only what distinguishes the choices. Omit private values. Cite a read wiki for what its answerPolicy permits. Retry failed items. Acceptance records a citation without certifying a read or the claim.",
+      "Record all supporting citations in one batch for the Timeline. For personal facts, search_many independently before citing, even after recall. Only bodies supplied by the gateway this turn in Open originals or OPEN rows in Brain highlights count as pre-opened. Fetch unopened leads first. Pair each quote with its own ID. For a clarification, quote only what distinguishes the choices. Omit private values. Cite a read wiki for what its answerPolicy permits. Retry failed items. Acceptance records a citation without certifying a read or the claim.",
   };
 }
 

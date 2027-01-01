@@ -117,18 +117,21 @@ export function survey(
   terms?: ReadonlySet<string>,
   alternativesOnly = false,
 ) {
-  const proposed = new Set([...initial, ...focused]);
+  const proposed = new Set(alternativesOnly ? initial : [...initial, ...focused]);
   const votes = surveyRanks(groups, seen, proposed, terms);
-  // A reply found only via a reference or a direct link has no ordinary
-  // rank votes. Leave room for the strongest such lead within the cap.
+  // Reserve space for a reply found via a reference or a direct link.
+  // In a short list, keep its place even if it also ranked far down.
   const link = pool.find(
     ({ ref }) =>
       protectedIds.has(ref.documentId) &&
-      !votes.has(ref.documentId) &&
+      (alternativesOnly || !votes.has(ref.documentId)) &&
       !skip.includes(ref.documentId) &&
       !proposed.has(ref.documentId),
   );
   if (link) proposed.add(link.ref.documentId);
+  // A transport may only have room for one alternative. On a direct
+  // read, put the strongest structural link ahead of optional page cues.
+  if (alternativesOnly) for (const id of focused) proposed.add(id);
   for (const [id] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) proposed.add(id);
   for (const hit of pool) proposed.add(hit.ref.documentId);
   const shortlist = [...proposed]

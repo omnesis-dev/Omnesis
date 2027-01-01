@@ -38,6 +38,9 @@ import type { ToolCaller, ToolContext } from "../backend.js";
 
 export interface SearchPortInput {
   query: string;
+  /** Host-only. Give this search the same scope as a chat without the
+   * Brain. The user can still search previous conversations. */
+  omitKnowledge?: boolean;
   /**
    * The query is prose supplied by code (a claim, a sentence from a page), not
    * something a person typed into a search box: nothing in it is read as
@@ -625,6 +628,8 @@ export type WatchPortRejection =
    * same request may well compile on the next attempt.
    */
   | { reason: "timed_out"; message: string }
+  /** The requesting turn stopped before the watch was written. */
+  | { reason: "canceled" }
   | { reason: "not_found"; watchId: string }
   /** The watch exists but this surface does not author its kind. */
   | { reason: "not_manageable"; watchId: string; message: string }
@@ -665,6 +670,8 @@ function formatWatchRejection(r: WatchPortRejection): string {
       return r.message;
     case "timed_out":
       return r.message;
+    case "canceled":
+      return "The watch request was canceled.";
     case "not_found":
       return `no watch with id ${r.watchId}`;
     case "not_manageable":
@@ -705,7 +712,7 @@ function formatWatchRejection(r: WatchPortRejection): string {
 export interface WatchPort {
   create(
     caller: ToolCaller,
-    input: { request: string; notify?: WatchPortNotify },
+    input: { request: string; notify?: WatchPortNotify; signal?: AbortSignal },
   ): Promise<WatchPortResult>;
   update(
     caller: ToolCaller,
@@ -713,6 +720,7 @@ export interface WatchPort {
       watchId: string;
       request: string;
       notify?: WatchPortNotify;
+      signal?: AbortSignal;
     },
   ): Promise<WatchPortResult>;
   /** Stop watching, and forget what this watch has said. */

@@ -31,7 +31,7 @@ export interface WireMessage {
 /** What one served request should answer with. */
 export type WireReply =
   | { kind: "text"; text: string }
-  | { kind: "tool"; name: string; args: Record<string, unknown> }
+  | { kind: "tool"; name: string; args: Record<string, unknown>; text?: string }
   /**
    * Refuse the call with a provider error, the way a real backend does when
    * the account is out of credit or the key is rejected. The status reaches
@@ -154,7 +154,7 @@ export async function startOpenAiServer(opts: {
           reply.kind === "tool"
             ? {
                 role: "assistant",
-                content: null,
+                content: reply.text ?? null,
                 tool_calls: [
                   {
                     id: `call_${++counter}`,

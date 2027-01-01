@@ -289,6 +289,8 @@ function isRef(v: unknown): v is PlanRef {
 export interface PlanCall {
   tool: string;
   args: Record<string, unknown>;
+  /** Assistant prose in the same completion, before the tool call. */
+  text?: string;
 }
 
 export function call(tool: string, args: Record<string, unknown> = {}): PlanCall {
@@ -407,7 +409,8 @@ export function fetchedTitle(step: ToolStep | undefined): string | null {
 // ── the decision ────────────────────────────────────────────────────────────
 
 export type NextTurn =
-  { kind: "tool"; name: string; args: Record<string, unknown> } | { kind: "final"; text: string };
+  | { kind: "tool"; name: string; args: Record<string, unknown>; text?: string }
+  | { kind: "final"; text: string };
 
 /** Flavours whose subject is a document the puppet fetches before deciding. */
 const DOCUMENT_SUBJECT_FLAVOURS = new Set<RunFlavour>([
@@ -519,6 +522,7 @@ export function emitNextPlanned(
     return {
       kind: "tool",
       name: planned.tool,
+      ...(planned.text ? { text: planned.text } : {}),
       args: DEPENDENCY_TOOLS.has(planned.tool) ? { annotationDependencies: [], ...args } : args,
     };
   }

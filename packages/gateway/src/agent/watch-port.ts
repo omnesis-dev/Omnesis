@@ -272,7 +272,7 @@ export function createGatewayWatchPort(opts: CreateGatewayWatchPortOpts): WatchP
 
   async function author(
     action: "created" | "updated",
-    input: { request: string; notify?: { title?: string; body?: string } },
+    input: Parameters<WatchPort["create"]>[1],
     replaces?: string,
   ): Promise<WatchPortResult> {
     const deps = authoring();
@@ -285,6 +285,7 @@ export function createGatewayWatchPort(opts: CreateGatewayWatchPortOpts): WatchP
         ...(input.notify?.body === undefined ? {} : { body: input.notify.body }),
       },
       ...(replaces === undefined ? {} : { replaces }),
+      ...(input.signal ? { signal: input.signal } : {}),
     });
 
     switch (result.status) {
@@ -319,14 +320,20 @@ export function createGatewayWatchPort(opts: CreateGatewayWatchPortOpts): WatchP
           code: result.codes[0] ?? "unsupported_condition",
           message: result.reasons.join("; "),
         });
-      // Nothing withdraws an agent's compile, so `withdrawn` reads as what it
-      // would mean: nothing was decided.
       case "timed-out":
-      case "withdrawn":
+      case "withdrawn": {
+        // Some backends combine a tool deadline and the turn's stop signal.
+        // Only a timeout should invite a retry.
+        const reason: unknown = input.signal?.reason;
+        const deadlineExpired = reason instanceof Error && reason.name === "TimeoutError";
+        if (result.status === "withdrawn" && !deadlineExpired) {
+          throw new WatchPortError({ reason: "canceled" });
+        }
         throw new WatchPortError({
           reason: "timed_out",
           message: "the compiler ran out of time; the same request may work on another attempt",
         });
+      }
       case "unarmed":
         // The watch exists and is held. Reported as a failure, because the
         // agent asked to be woken and nothing will wake it — and named as the

@@ -370,7 +370,8 @@ it("keeps a comparison's second subject alongside an explicit title only on owne
   expect(note).toContain("answerPolicy");
   expect(note).toContain("verified_support");
   expect(note).toContain("verifiedSupport");
-  expect(note).toContain("originals");
+  expect(note).toContain("independent search_many and original reads");
+  expect(note).not.toContain("can stand alone");
   expect(note.match(/wiki:named/g)).toHaveLength(1);
   db.exec("DELETE FROM documents WHERE id='evidence'");
   expect(namedPagesNote(db, message, true)).toBe("");

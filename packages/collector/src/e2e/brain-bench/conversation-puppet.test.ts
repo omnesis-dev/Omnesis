@@ -76,6 +76,28 @@ describe("the conversation puppet", () => {
     });
   });
 
+  test("reports progress alongside an offered tool without putting prose in its arguments", () => {
+    const text = "I’ll check the inventory.";
+    const next = decideConversationTurn(
+      [{ role: "user", content: "Check the spares" }],
+      [
+        {
+          messageContains: "spares",
+          plan: ({ tools }) => ({
+            calls: tools.map((tool) => ({ ...call(tool, { query: "spares" }), text })),
+          }),
+        },
+      ],
+      ["search_documents"],
+    );
+    expect(next).toEqual({
+      kind: "tool",
+      name: "search_documents",
+      args: { query: "spares" },
+      text,
+    });
+  });
+
   test("an unmatched message ends the turn with a no-op text", () => {
     expect(decideConversationTurn([{ role: "user", content: "hello" }], behaviors)).toMatchObject({
       kind: "final",

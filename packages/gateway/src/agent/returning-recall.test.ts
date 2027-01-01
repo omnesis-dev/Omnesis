@@ -80,9 +80,14 @@ it("reopens confirmed citations only for their owner and leaves fresh search res
   const batches: string[][] = [];
   const notes: unknown[] = [];
   const answers: ToolResult[] = [];
+  const searches: ToolResult[] = [];
   const plan = [
     { tool: "knowledge_recall", args: { question, limit: 3 } },
     { tool: "knowledge_recall", args: { question: follow, limit: 3, alreadyRead: plain } },
+    {
+      tool: "search_many",
+      args: { queries: [{ query: "salt archive slides" }, { query: follow }] },
+    },
     {
       tool: "annotate_many",
       args: {
@@ -105,6 +110,8 @@ it("reopens confirmed citations only for their owner and leaves fresh search res
       openings.push(packet?.section);
       packet?.confirm();
       let i = 0;
+      // The returning owner's OPEN packet replaces the two recall calls.
+      // A fresh search still runs before citing those same originals.
       const steps = batches.length === 0 ? plan : packet ? plan.slice(2) : plan.slice(0, 1);
       for (const { tool, args } of steps) {
         const toolCallId = "call-" + i++;
@@ -122,6 +129,7 @@ it("reopens confirmed citations only for their owner and leaves fresh search res
         pending.select([{ result: released }]);
         pending.confirm(true);
         if (released.kind === "document.batch") batches.push(received(released));
+        else if (released.kind === "search.batch") searches.push(released);
         else answers.push(released);
         yield {
           type: "agent.tool.result",
@@ -174,6 +182,14 @@ it("reopens confirmed citations only for their owner and leaves fresh search res
     await ask("device:owner");
     expect(openings[2]).toContain(seed);
     expect(openings[2]).toContain(peer);
+    const checked = {
+      kind: "search.batch",
+      items: [
+        { kind: "search.results", results: candidates },
+        { kind: "search.results", results: [extra] },
+      ],
+    };
+    expect(searches).toMatchObject([checked, checked]);
     expect(notes.slice(2)).toMatchObject([
       { documentId: anchor.documentId },
       { documentId: extra.documentId },

@@ -364,8 +364,9 @@ export interface AuthorWatchRequest {
   /** Told the compile's progress as it happens, for the owner's live view of it. */
   readonly observeCompile?: CompileObserver;
   /**
-   * Aborted when the asker withdraws the request. The compile stops, and
-   * nothing is installed once it has.
+   * Aborted when the asker withdraws the request. A withdrawal prevents a
+   * new definition or rewrite up to the write itself. Once stored, the watch
+   * must finish arming or be held even if the caller has stopped waiting.
    */
   readonly signal?: AbortSignal;
 }
@@ -608,6 +609,7 @@ export async function authorWatch(
   deps: AuthorWatchDeps,
   input: AuthorWatchRequest,
 ): Promise<AuthorWatchResult> {
+  if (input.signal?.aborted) return { status: "withdrawn" };
   if (deps.enabled && !deps.enabled())
     return {
       status: "conflict",
@@ -672,6 +674,7 @@ async function authorOneWatch(
   }
 
   const ontology = await deps.ontology();
+  if (input.signal?.aborted) return { status: "withdrawn" };
   const result = await compile({
     request: input.request,
     ontology,
@@ -682,8 +685,8 @@ async function authorOneWatch(
     ...(input.observeCompile ? { observe: input.observeCompile } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
   });
-  if (result.status === "timed-out") return { status: "timed-out" };
   if (result.status === "withdrawn" || input.signal?.aborted) return { status: "withdrawn" };
+  if (result.status === "timed-out") return { status: "timed-out" };
   if (result.status === "no-model") return { status: "no-compiler" };
   if (result.status !== "compiled") {
     return {
@@ -725,13 +728,17 @@ async function authorOneWatch(
   // forgetting after would drop the runtime state of the watch just stored
   // rather than of the one it replaced.
   try {
-    const installed = await deps.writes.run(() => {
-      if (deps.enabled && !deps.enabled()) return Promise.resolve(false);
+    const outcome = await deps.writes.run(() => {
+      // The request can be withdrawn while waiting for the write lease.
+      // Keep this check and both mutations in one synchronous section.
+      if (input.signal?.aborted) return Promise.resolve("withdrawn");
+      if (deps.enabled && !deps.enabled()) return Promise.resolve("disabled");
       if (input.replaces !== undefined) deps.forget(input.replaces);
       deps.definitions.put(stored, surface);
-      return Promise.resolve(true);
+      return Promise.resolve("installed");
     });
-    if (!installed)
+    if (outcome === "withdrawn") return { status: "withdrawn" };
+    if (outcome === "disabled")
       return {
         status: "conflict",
         reason: "disabled",

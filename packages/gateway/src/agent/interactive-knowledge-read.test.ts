@@ -176,6 +176,7 @@ it("describes the qualified-support exception without granting original-source c
   const f = setup();
   expect(f.tool.description).toContain("mode=verified_support");
   expect(f.tool.description).toContain("only from exact returned verifiedSupport");
+  expect(f.tool.description).toContain("independently with search_many and original reads");
   expect(f.tool.description).toContain("not unread originals");
   expect(f.tool.description).toContain("mode=source_checks");
   expect(f.tool.description).toContain("even when verifiedSupport is nonempty");

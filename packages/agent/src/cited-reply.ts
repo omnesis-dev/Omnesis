@@ -56,10 +56,13 @@ export function modelResult(result: ToolResult, timeZone: string | undefined, pr
 }
 
 export function unsentReplyResult(raw: string) {
+  const result = JSON.parse(raw);
   return JSON.stringify({
-    ...JSON.parse(raw),
+    ...result,
     replyStatus:
-      "Your draft was not sent. Reopen current sources for original or rejected citations. For a successfully cited wiki, follow its answerPolicy. Reply normally without finalAnswer.",
+      result.kind === "error" && result.code === "original_search_required"
+        ? "Your draft was not sent. Run search_many before settling the answer or submitting citations."
+        : "Your draft was not sent. Reopen current sources for original or rejected citations. For a successfully cited wiki, follow its answerPolicy. Reply normally without finalAnswer.",
   });
 }
 

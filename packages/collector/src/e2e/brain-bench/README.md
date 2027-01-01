@@ -243,8 +243,12 @@ counting only the tool calls since that message. `bench.conversationCalls` recor
 model was given (the latest message, the system prompt, the context window). With a
 `cassetteDir`, `agent: "replay"` serves the directory's `agent`-role cassettes instead.
 
-Use `brain-recall.e2e.test.ts` for an owner search. Its scripted turn checks
-a preview, an actual read, the next lookup and the resulting citations.
+Use `brain-recall.e2e.test.ts` for an owner search. A plan can inspect
+`context.tools` to see which tools the model was offered and include
+`text` on a call to send a progress update before it. The journey checks
+the order of the provisional answer, independent search, original read and
+citations. It also checks that an early citation cannot finish the turn
+and that both Lab settings reach the same corrected original.
 Use `brain-recall-bridge.e2e.test.ts` for separately cited assertions. A
 current claim leads to another original in a survey. The same quotation
 fails before an actual read and succeeds afterwards. Changing the source

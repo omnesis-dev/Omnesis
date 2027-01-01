@@ -19,7 +19,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { WatchPortError, type WatchPort } from "@omnesis/agent";
+import {
+  createWatchCreateTool,
+  createWatchUpdateTool,
+  WatchPortError,
+  type WatchPort,
+} from "@omnesis/agent";
 
 import { Ontology } from "@omnesis/watch";
 import { InFlightRequests } from "../watch/in-flight-requests.js";
@@ -196,6 +201,54 @@ async function rejection(call: Promise<unknown>): Promise<WatchPortError["reject
 }
 
 describe("asking for a watch in conversation", () => {
+  it.each(["create", "update"] as const)(
+    "discards a late compile when the turn stops during watch_%s",
+    async (action) => {
+      const turn = new AbortController();
+      const previous = installed("existing", PUSH);
+      const started = Promise.withResolvers<AbortSignal | undefined>();
+      const finish = Promise.withResolvers<void>();
+      const h = harness({
+        seed: [previous],
+        compile: async ({ signal }) => {
+          started.resolve(signal);
+          // A single-shot compiler may complete even after the turn was stopped.
+          await finish.promise;
+          return {
+            status: "compiled",
+            document: dsl(),
+            diagnostics: [],
+            backtest: null,
+            compileRunId: null,
+          };
+        },
+      });
+      const tool = action === "create" ? createWatchCreateTool(h) : createWatchUpdateTool(h);
+      const pending = tool.invoke(
+        {
+          request: "Tell me when a parcel ships",
+          ...(action === "update" ? { watchId: previous.id } : {}),
+        },
+        { sessionId: "chat", messageId: "reply", caller: OPERATOR, abortSignal: turn.signal },
+      );
+      const signal = await started.promise;
+      turn.abort();
+      finish.resolve();
+      expect(await pending).toMatchObject({ kind: "error", code: "canceled" });
+      expect(signal).toBe(turn.signal);
+      expect(h.order).toEqual([]);
+      expect([...h.watches.values()]).toEqual([previous]);
+    },
+  );
+
+  it("keeps an expired tool deadline distinct from a stopped turn", async () => {
+    const h = harness();
+    const signal = AbortSignal.abort(new DOMException("Deadline reached", "TimeoutError"));
+    const failure = await rejection(h.port.create(OPERATOR, { request: "Send an alert", signal }));
+    expect(failure.reason).toBe("timed_out");
+    expect(h.order).toEqual([]);
+  });
+
   it("installs one that notifies the user, and reads back what it will decide", async () => {
     // The interpretation is the whole iteration loop: the user corrects a
     // misreading in the same conversation, and the proposition is the one part

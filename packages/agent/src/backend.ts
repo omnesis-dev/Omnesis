@@ -136,6 +136,8 @@ export interface ToolPublication {
 }
 
 export interface ToolContext {
+  /** The owner is checking a Brain lead against the ordinary corpus. */
+  omitKnowledge?: boolean;
   /** A proposed owner reply must validate each quotation against a read
    * this turn even if the Brain is switched off during this invocation. */
   requireCitationRead?: boolean;

@@ -78,6 +78,9 @@ beforeAll(async () => {
                   },
                 ],
               }),
+              call("search_many", {
+                queries: [{ query: "Pipe survey" }, { query: "Gauge calibration" }],
+              }),
               call("annotate_many", {
                 annotations: [
                   {
@@ -161,6 +164,7 @@ it("takes an owner from a consequence to its challenged premise and the original
     "knowledge_fetch",
     "fetch_many",
     "fetch_many",
+    "search_many",
     "annotate_many",
   ]);
   expect(steps[0]!.result).toMatchObject({

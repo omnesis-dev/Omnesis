@@ -163,10 +163,11 @@ function plan({ history, message }: ConversationContext) {
     const result = hits.safeParse(collectToolSteps(history)[0]?.result);
     const hit = result.data?.results.find((row) => row.title === packing.title);
     if (hit?.snippet) {
-      // An exact, real snippet must still fail the read-backed reply guard.
-      // Then open the same original and submit the same quote again.
+      // Finding the same preview in an ordinary search still grants no
+      // read. Then open the original and submit the same quote again.
       const annotations = [{ documentId: hit.documentId, quote: hit.snippet }];
       calls.push(
+        call("search_many", { queries: [{ query: keyword }, { query: hit.title }] }),
         call("annotate_many", { annotations }),
         call("annotate_many", { annotations, finalAnswer: draft }),
         call("fetch_many", { documents: [{ documentId: hit.documentId }] }),
@@ -269,21 +270,32 @@ it("follows independent wiki claims for a survey or focused read and drops a cha
   expect(ids(survey.recall)).toEqual([seed, sibling].sort());
   expect(survey.steps.map((s) => s.name)).toEqual([
     "knowledge_recall",
+    "search_many",
     "annotate_many",
     "annotate_many",
     "fetch_many",
     "annotate_many",
   ]);
-  for (const step of survey.steps.slice(1, 3))
+  expect(survey.steps[1]!.result).toMatchObject({
+    kind: "search.batch",
+    items: [
+      { kind: "search.results" },
+      {
+        kind: "search.results",
+        results: expect.arrayContaining([expect.objectContaining({ documentId: sibling })]),
+      },
+    ],
+  });
+  for (const step of survey.steps.slice(2, 4))
     expect(step.result).toMatchObject({
       kind: "annotate.batch",
       items: [{ kind: "error", code: "citation_read_required" }],
     });
-  expect(survey.steps[3]!.result).toMatchObject({
+  expect(survey.steps[4]!.result).toMatchObject({
     kind: "document.batch",
     items: [{ ref: { documentId: sibling }, document: { content: packing.content } }],
   });
-  expect(survey.steps[4]!.result).toMatchObject({
+  expect(survey.steps[5]!.result).toMatchObject({
     kind: "annotate.batch",
     items: [{ kind: "annotate.recorded", documentId: sibling, quote: packing.content }],
   });
