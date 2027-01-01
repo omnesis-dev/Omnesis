@@ -82,7 +82,7 @@ const log = createLogger("provider:whatsapp");
  * can decrypt and download it.
  *
  * Decryption derives keys from the media TYPE — audio (voice notes), images,
- * and documents each use a different HKDF info string — so the rebuilt message
+ * videos and documents each use a different HKDF info string — so the rebuilt message
  * kind must match the original: a voice note rebuilt as a `documentMessage`, or
  * an image rebuilt as a `documentMessage`, would fail to decrypt. The caller
  * guarantees `msg.media.mediaKey` and a `url`/`directPath` are present. Exported
@@ -113,6 +113,21 @@ export function buildMediaDownloadMessage(msg: StoredMessage): proto.IMessage {
         mediaKey,
         mimetype: media.mimetype,
         fileLength: media.fileLength,
+        width: media.width,
+        height: media.height,
+        mediaKeyTimestamp: media.mediaKeyTimestamp,
+      },
+    };
+  }
+  if (msg.type === "video") {
+    return {
+      videoMessage: {
+        url: media.url,
+        directPath: media.directPath,
+        mediaKey,
+        mimetype: media.mimetype,
+        fileLength: media.fileLength,
+        seconds: media.seconds,
         width: media.width,
         height: media.height,
         mediaKeyTimestamp: media.mediaKeyTimestamp,
@@ -196,10 +211,11 @@ function mediaCacheKey(msg: StoredMessage): string {
  * Whether a message is worth eager-downloading on receipt: a fetchable media
  * item (same predicate the drain enrolls — {@link isDownloadableMedia}) that is
  * also small. Large attachments (and unknown-size non-audio) are left to the
- * normal at-drain download so a single big blob can't bloat the RAM cache.
+ * normal at-drain download so a single big blob can't bloat the RAM cache, and
+ * so are videos, which most sources never read.
  */
 export function isEagerEligible(msg: StoredMessage): boolean {
-  if (!isDownloadableMedia(msg)) return false;
+  if (msg.type === "video" || !isDownloadableMedia(msg)) return false;
   const size = msg.media?.fileLength ?? 0;
   if (size > EAGER_MEDIA_MAX_ITEM_BYTES) return false;
   if (size === 0 && msg.type !== "audio") return false; // unknown size: only trust voice notes
@@ -974,7 +990,7 @@ export class WhatsAppProvider implements Provider {
     if (
       msg.media?.mediaKey &&
       (msg.media.url || msg.media.directPath) &&
-      (msg.type === "audio" || msg.type === "image" || msg.type === "document")
+      ["audio", "image", "video", "document"].includes(msg.type)
     ) {
       return buildMediaDownloadMessage(msg);
     }

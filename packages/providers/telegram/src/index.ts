@@ -167,6 +167,7 @@ export function buildTelegramProvider(
         description: "Sync your Telegram chats through your own Telegram API app (QR sign-in)",
         unitName: "messages",
         readsAttachments: true,
+        attachmentPreviews: true,
         pictureCopies: true,
         contentPasses: [
           { content: "pictures", note: "may-miss-expired" },
@@ -240,7 +241,11 @@ export function buildTelegramProvider(
             },
             ...(dataCutoff ? { dataCutoff } : {}),
             ...(host?.ingestion?.phoneRegion ? { phoneRegion: host.ingestion.phoneRegion } : {}),
-            attachmentConfig: resolveAttachmentConfig(sourceConfig, { defaultEnabled: true }),
+            attachmentConfig: resolveAttachmentConfig(sourceConfig, {
+              defaultEnabled: true,
+              includeVideoTypes: host?.includeVideoTypes,
+            }),
+            readsVideos: host?.includeVideoTypes === true,
             ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
             ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
             ...(host?.pictures ? { pictures: host.pictures } : {}),

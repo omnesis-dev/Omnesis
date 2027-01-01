@@ -46,6 +46,9 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     public let sourceSettings: GatewayCapabilityRange?
     /// Reading the work waiting for each model (`GET /admin/models/pending`).
     public let modelPending: GatewayCapabilityRange?
+    /// Some source keeps previews of its attachments, so documents have pictures to show
+    /// whether or not Image Understanding is on.
+    public let attachmentPreviews: GatewayCapabilityRange?
 
     /// The `taskConversations` version this app speaks.
     static let taskConversationsVersion = 1
@@ -64,7 +67,8 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         watchCompileTranscript: GatewayCapabilityRange? = nil,
         watchOwnerPause: GatewayCapabilityRange? = nil,
         sourceSettings: GatewayCapabilityRange? = nil,
-        modelPending: GatewayCapabilityRange? = nil
+        modelPending: GatewayCapabilityRange? = nil,
+        attachmentPreviews: GatewayCapabilityRange? = nil
     ) {
         self.taskConversations = taskConversations
         self.taskNoteCapture = taskNoteCapture
@@ -80,13 +84,14 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         self.watchOwnerPause = watchOwnerPause
         self.sourceSettings = sourceSettings
         self.modelPending = modelPending
+        self.attachmentPreviews = attachmentPreviews
     }
 
     private enum CodingKeys: String, CodingKey {
         case taskConversations, taskNoteCapture, phoneWebCapture, deviceKeyBinding, appStepUp, watchApprovalStepUp
         case accessLevelEditing, ownerActions
         case watchInstructionsDecide, watchTaskConfirm, watchCompileTranscript, watchOwnerPause
-        case sourceSettings, modelPending
+        case sourceSettings, modelPending, attachmentPreviews
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,6 +117,7 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
         watchOwnerPause = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .watchOwnerPause)
         sourceSettings = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .sourceSettings)
         modelPending = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .modelPending)
+        attachmentPreviews = try? container.decodeIfPresent(GatewayCapabilityRange.self, forKey: .attachmentPreviews)
     }
 
     /// Whether this gateway lets the app create and change access levels.
@@ -173,6 +179,11 @@ public struct GatewayCapabilities: Decodable, Equatable, Sendable {
     /// Whether this gateway says how much work waits for each model.
     public var supportsModelPending: Bool {
         modelPending?.contains(1) ?? false
+    }
+
+    /// Whether the owner has a source save previews of its attachments here.
+    public var hasAttachmentPreviews: Bool {
+        attachmentPreviews?.contains(1) ?? false
     }
 
     /// Whether this app can start a chat about a task on this gateway.

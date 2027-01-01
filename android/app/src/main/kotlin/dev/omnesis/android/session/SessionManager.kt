@@ -352,6 +352,10 @@ class SessionManager @Inject constructor(
     private val _lab = MutableStateFlow(dev.omnesis.android.transport.dto.LabFlags())
     val lab = _lab.asStateFlow()
 
+    /** Whether documents show the pictures kept of them; see `StatusSnapshot.documentPictures`. */
+    private val _documentPicturesAvailable = MutableStateFlow(false)
+    val documentPicturesAvailable: StateFlow<Boolean> = _documentPicturesAvailable.asStateFlow()
+
     private val _experimentalEnabled = MutableStateFlow(false)
     val experimentalEnabled: StateFlow<Boolean> = _experimentalEnabled.asStateFlow()
 
@@ -689,6 +693,7 @@ class SessionManager @Inject constructor(
         _experimentalEnabled.value = false
         _labAvailable.value = false
         _lab.value = dev.omnesis.android.transport.dto.LabFlags()
+        _documentPicturesAvailable.value = false
         _developerEnabled.value = false
         tailscaleJoinNotified = false
         _tailscaleEmbed.value = false
@@ -781,6 +786,7 @@ class SessionManager @Inject constructor(
                 val status = gateway.status()
                 if (session?.gateway === gateway) {
                     _lab.value = status.effectiveLabFlags
+                    _documentPicturesAvailable.value = status.documentPictures
                     _imageSearch.value = status.imageSearch
                 }
                 status.imageSearch.takeIf { status.effectiveLabFlags.imageUnderstanding }
@@ -1106,6 +1112,7 @@ class SessionManager @Inject constructor(
         _experimentalEnabled.value = status.experimental
         _labAvailable.value = status.labAvailable
         _lab.value = status.effectiveLabFlags
+        _documentPicturesAvailable.value = status.documentPictures
         _recordingAvailability.value = recordingAvailability(status).also {
             recordingAvailabilityMemory.remember(current.pairing.recordingKey(), it)
         }

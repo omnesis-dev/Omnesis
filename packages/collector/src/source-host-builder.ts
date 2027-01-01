@@ -27,6 +27,7 @@ import type {
   SourceAnalyticsAccess,
   SourceHost,
 } from "@omnesis/source-sdk";
+import type { KeptCopies } from "./previews/picture-desk.js";
 import type { PreviewOutbox } from "./previews/preview-outbox.js";
 
 export interface HostInputs {
@@ -99,25 +100,55 @@ export interface PictureLending {
    * a document. `if-kept` lends it only to a source with such a record.
    */
   declaresPictures: boolean | "if-kept";
+  /** What `host.pictures` keeps copies of now. */
+  keptCopies: KeptCopies;
+  /** Whether videos join the attachments it downloads; see `SourceHost.includeVideoTypes`. */
+  includeVideoTypes: boolean;
+}
+
+/** Whether a source ever has a record of pictures on this machine. */
+export function mayKeepPictures(declared: {
+  documentPreviews?: boolean;
+  pictureCopies?: boolean | "opt-in";
+  attachmentPreviews?: boolean;
+}): boolean {
+  return declared.attachmentPreviews === true || keepsPictureCopies(declared, true);
 }
 
 /**
  * While Image Understanding is off, only a source that makes previews of its
  * own saves any, and `host.pictures` is there only for one that kept pictures
  * while it was on, so the documents it gave them stay.
+ *
+ * A source that can save previews of its attachments keeps those of videos and
+ * PDFs when the owner turned them on. Its photos follow the same setting while
+ * Image Understanding is off; while it is on they are the small copies that
+ * have their own.
  */
 export function pictureLending(
-  declared: { documentPreviews?: boolean; pictureCopies?: boolean | "opt-in" },
-  sourceConfig: { documentPreviews?: boolean } | undefined,
+  declared: {
+    documentPreviews?: boolean;
+    pictureCopies?: boolean | "opt-in";
+    attachmentPreviews?: boolean;
+  },
+  sourceConfig: { documentPreviews?: boolean; attachmentPreviews?: boolean } | undefined,
   imageUnderstanding: boolean,
 ): PictureLending {
+  const copiesPictures = keepsPictureCopies(declared, imageUnderstanding);
+  const declaresPreviews = sourceSavesPreviews(
+    copiesPictures,
+    sourceConfig,
+    pictureCopiesAreOptIn(declared),
+  );
+  const attachments =
+    declared.attachmentPreviews === true && sourceConfig?.attachmentPreviews === true;
   return {
-    declaresPreviews: sourceSavesPreviews(
-      keepsPictureCopies(declared, imageUnderstanding),
-      sourceConfig,
-      pictureCopiesAreOptIn(declared),
-    ),
-    declaresPictures: keepsPictureCopies(declared, true) && (imageUnderstanding || "if-kept"),
+    declaresPreviews,
+    declaresPictures:
+      mayKeepPictures(declared) &&
+      (attachments || (imageUnderstanding && copiesPictures) || "if-kept"),
+    keptCopies: { pictures: copiesPictures ? declaresPreviews : attachments, stills: attachments },
+    includeVideoTypes: attachments,
   };
 }
 
@@ -184,6 +215,7 @@ export function buildSourceHost(
     isTranscriptionVocabularyEnabled: input.isTranscriptionVocabularyEnabled,
     transcribeAudio: input.transcribeAudio,
     includeAudioTypes: input.includeAudioTypes ?? false,
+    includeVideoTypes: input.includeVideoTypes ?? false,
     readSyncState:
       input.gateway &&
       (typeof input.gateway.getSourceBootstrapState === "function" ||
@@ -241,7 +273,7 @@ export function buildSourceHost(
           sourceId: input.sourceId,
           providerId,
           ledgerPath,
-          saving,
+          saving: input.keptCopies ?? { pictures: saving, stills: false },
           storedDocuments: checkExistingExternalIds,
         })
       : undefined,

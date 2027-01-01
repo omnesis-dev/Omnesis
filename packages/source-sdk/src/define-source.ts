@@ -850,6 +850,16 @@ export interface SourceDefinition<
    */
   documentPreviews?: boolean;
   /**
+   * Whether the owner can have this source save a preview of the photos,
+   * videos and PDFs attached to its items ("Save attachment previews", off
+   * until turned on). The source does nothing more for it than hand every such
+   * file to `host.pictures`, which `readAttachmentWithPicture` does, and pass
+   * `host.includeVideoTypes` to `resolveAttachmentConfig`. Every source that
+   * declares `readsAttachments` declares it, except one that makes its own
+   * previews (`documentPreviews`). Defaults to false.
+   */
+  attachmentPreviews?: boolean;
+  /**
    * Whether this source finds pictures attached to its items and hands them to
    * `host.pictures`, which makes and offers a small copy of each. Part of the
    * Image Understanding experiment: while the owner has it off the source is
@@ -1151,6 +1161,8 @@ export interface ProviderSourceEntry<
   conversational?: boolean;
   /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
   documentPreviews?: boolean;
+  /** See `SourceDefinition.attachmentPreviews`. Set per-source within a provider. */
+  attachmentPreviews?: boolean;
   /** See `SourceDefinition.pictureCopies`. Set per-source within a provider. */
   pictureCopies?: boolean | "opt-in";
   /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */

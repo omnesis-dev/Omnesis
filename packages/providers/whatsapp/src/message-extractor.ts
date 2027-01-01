@@ -105,7 +105,8 @@ export function extractMessage(msg: proto.IWebMessageInfo): StoredMessage | null
     };
   }
 
-  // Video
+  // Video. Its download descriptors are preserved like an image's, for the
+  // still a source saves of each video while the owner has it save previews.
   if (message.videoMessage) {
     return {
       ...base,
@@ -118,6 +119,12 @@ export function extractMessage(msg: proto.IWebMessageInfo): StoredMessage | null
         seconds: message.videoMessage.seconds ?? undefined,
         width: message.videoMessage.width ?? undefined,
         height: message.videoMessage.height ?? undefined,
+        url: message.videoMessage.url ?? undefined,
+        directPath: message.videoMessage.directPath ?? undefined,
+        mediaKey: message.videoMessage.mediaKey
+          ? uint8ToBase64(message.videoMessage.mediaKey)
+          : undefined,
+        mediaKeyTimestamp: toNumber(message.videoMessage.mediaKeyTimestamp),
       },
     };
   }

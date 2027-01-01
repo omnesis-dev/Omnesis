@@ -82,6 +82,14 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
     change: "resync",
   },
   {
+    name: "attachmentPreviews",
+    kind: "boolean",
+    label: "Save attachment previews",
+    help: 'Off unless you turn it on. Omnesis then saves a thumbnail of each photo, video and PDF this source finds, which needs "Read attachments" on, and downloads the videos to make theirs. Turning it off keeps the previews already saved.',
+    default: false,
+    change: "resync",
+  },
+  {
     name: "describePictures",
     kind: "boolean",
     label: "Describe pictures",
@@ -134,6 +142,11 @@ const OPT_IN_PICTURE_COPIES_TEXT = {
   default: false,
 };
 
+/** How `attachmentPreviews` reads beside {@link PICTURE_COPIES_TEXT}, which decides for photos. */
+const STILLS_ONLY_TEXT = {
+  help: `Off unless you turn it on. Omnesis then saves a thumbnail of each video and PDF this source finds, which needs "Read attachments" on, and downloads the videos to make theirs. Photos follow "${PICTURE_COPIES_TEXT.label}". Turning it off keeps the previews already saved.`,
+};
+
 export const FRAMEWORK_SETTING_NAMES: ReadonlySet<string> = new Set(
   FRAMEWORK_SETTINGS.map((setting) => setting.name),
 );
@@ -143,6 +156,8 @@ export interface FrameworkSettingsSubject {
   pushBased?: boolean;
   analyticsSchemas?: AnalyticsTableSchema[];
   documentPreviews?: boolean;
+  /** Absent when the source cannot save them, or its collector predates them. */
+  attachmentPreviews?: boolean;
   pictureCopies?: boolean | "opt-in";
   /** Absent when the descriptor comes from a collector that predates it. */
   readsAttachments?: boolean;
@@ -173,7 +188,8 @@ const ATTACHMENT_SETTINGS: ReadonlySet<string> = new Set([
  * - attachment settings only reach a source that reads attachments;
  * - previews only reach a source that makes them, which more sources do while
  *   the Image Understanding experiment is on, and only then can their
- *   pictures be described.
+ *   pictures be described;
+ * - previews of attachments only reach a source that declares it can save them.
  *
  * A descriptor that does not say whether its source reads attachments came
  * from a collector that predates the declaration; the attachment settings
@@ -196,6 +212,8 @@ export function frameworkSettingsFor(
         return descriptor.maxAgeApplies !== false;
       case "documentPreviews":
         return keepsPictureCopies(descriptor, imageUnderstanding);
+      case "attachmentPreviews":
+        return descriptor.attachmentPreviews === true;
       case "describePictures":
         return imageUnderstanding && keepsPictureCopies(descriptor, true);
       default:
@@ -209,6 +227,8 @@ export function frameworkSettingsFor(
         ...setting,
         ...(pictureCopiesAreOptIn(descriptor) ? OPT_IN_PICTURE_COPIES_TEXT : PICTURE_COPIES_TEXT),
       } as FrameworkSettingSpec;
+    if (setting.name === "attachmentPreviews" && keepsPictureCopies(descriptor, imageUnderstanding))
+      return { ...setting, ...STILLS_ONLY_TEXT } as FrameworkSettingSpec;
     return setting;
   });
 }

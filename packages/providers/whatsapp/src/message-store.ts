@@ -136,8 +136,11 @@ function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-/** Message types whose media the collector downloads + processes (transcribe / extract). */
-const PROCESSABLE_MEDIA_TYPES = new Set(["audio", "image", "document"]);
+/**
+ * Message types whose media the collector can download + process. A video is
+ * enrolled like the others and waits until the source reads videos.
+ */
+const PROCESSABLE_MEDIA_TYPES = new Set(["audio", "image", "document", "video"]);
 
 // Shared by the retry sweep and wake timer; filter before either query's LIMIT/MIN.
 // Invalid stored JSON has the same empty-media fallback as rowToMessage().
@@ -147,7 +150,7 @@ const MEDIA_RETRY_ELIGIBILITY = `
   AND (
     (@voiceNotes = 1 AND type = 'audio'
       AND json_extract(CASE WHEN json_valid(media_json) THEN media_json ELSE '{}' END, '$.isVoiceNote') = 1)
-    OR (@attachments = 1 AND type IN ('image', 'document')
+    OR ((@attachments = 1 AND type IN ('image', 'document') OR @videos = 1 AND type = 'video')
       AND COALESCE(json_extract(CASE WHEN json_valid(media_json) THEN media_json ELSE '{}' END, '$.mimetype'), '') != '')
   )`;
 
@@ -609,7 +612,12 @@ export class MessageStore {
   private readonly mediaRetryWakeEnabled: boolean;
   /** Self-rescheduling timer that wakes a sync when a media retry comes due. */
   private mediaRetryTimer: ReturnType<typeof setTimeout> | undefined;
-  private mediaRetryScope = { voiceNotes: 1, attachments: 1, minTimestamp: null as number | null };
+  private mediaRetryScope = {
+    voiceNotes: 1,
+    attachments: 1,
+    videos: 0,
+    minTimestamp: null as number | null,
+  };
 
   // ── Prepared statements (lazily created in #prepare after schema setup) ──
   private stmts!: {
@@ -1149,6 +1157,8 @@ export class MessageStore {
   setMediaRetryScope(scope: {
     voiceNotes: boolean;
     attachments: boolean;
+    /** Videos, read only for the still saved of each; off unless said. */
+    videos?: boolean;
     minTimestamp: number | null;
   }): void {
     // Disabled processing must not requeue old days or wake useless syncs.
@@ -1156,6 +1166,7 @@ export class MessageStore {
     this.mediaRetryScope = {
       voiceNotes: Number(scope.voiceNotes),
       attachments: Number(scope.attachments),
+      videos: Number(scope.videos === true),
       minTimestamp: scope.minTimestamp,
     };
     this.scheduleNextMediaRetry();
@@ -2285,7 +2296,8 @@ export class MessageStore {
    * the current model and re-extracting attachments. Existing transcripts are
    * preserved by `recordMediaOutcome` if a re-download fails, so a resync never
    * loses data. No-key media that can't be fetched self-resolves to
-   * `unavailable` on its first attempt (see the source's attempt guard).
+   * `unavailable` on its first attempt (see the source's attempt guard). A
+   * video archived without a key was never enrolled, and stays a placeholder.
    */
   resetMediaForResync(): void {
     const info = this.db
@@ -2293,7 +2305,9 @@ export class MessageStore {
         `UPDATE messages
          SET media_state = 'pending', media_attempts = 0,
              media_next_attempt = 0, media_last_error = NULL
-         WHERE type IN ('audio', 'image', 'document') AND media_json IS NOT NULL AND deleted = 0`,
+         WHERE media_json IS NOT NULL AND deleted = 0
+           AND (type IN ('audio', 'image', 'document')
+             OR (type = 'video' AND media_state IS NOT NULL))`,
       )
       .run();
     log.info(`Reset ${info.changes} media messages for resync reprocessing`);
@@ -2520,6 +2534,7 @@ export class MessageStore {
    * `transcriberUnavailable`, which is what turns the report into a warning
    * with the fix attached. A voice note given up on because its audio could
    * not be decoded is counted under `unreadable` rather than `unavailable`.
+   * Videos count only while the source reads them.
    * Rows from before the media lifecycle existed carry no state and are not
    * counted; a resync enrolls them.
    */
@@ -2534,12 +2549,14 @@ export class MessageStore {
          FROM messages
          WHERE media_state IN ('pending', 'unavailable') AND deleted = 0
            AND (@minTimestamp IS NULL OR ts >= @minTimestamp)
+           AND (@videos = 1 OR type != 'video')
          GROUP BY s, voice, noTranscriber, unreadable`,
       )
       .all({
         noTranscriberError: TRANSCRIBER_UNAVAILABLE,
         unreadableError: AUDIO_UNREADABLE,
         minTimestamp: this.mediaRetryScope.minTimestamp,
+        videos: this.mediaRetryScope.videos,
       }) as {
       s: "pending" | "unavailable";
       voice: 0 | 1;

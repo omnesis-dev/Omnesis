@@ -186,6 +186,8 @@ export interface WhatsAppMessagesSourceOptions {
   extractAttachment?: AttachmentExtractFn;
   /** Where pictures are handed for their small copies; see `SourcePictures`. */
   pictures?: SourcePictures;
+  /** Whether videos are downloaded for the still the host saves of each. */
+  readsVideos?: boolean;
   downloadMedia?: MediaDownloadFn;
   /**
    * Speech-to-text function (forwards bytes to the gateway). When set, voice
@@ -208,15 +210,26 @@ export interface WhatsAppMessagesSourceOptions {
   isCaughtUp?: () => boolean;
 }
 
-/** The file of a message whose attachment gets documents, or null when it carries none. */
+/**
+ * The file of a message whose attachment gets documents, or null when it
+ * carries none. A video counts while videos are read, and once it has been.
+ */
 function attachmentFile(
   msg: StoredMessage,
+  readsVideos: boolean,
 ): { filename: string; fileLength: number; mimeType: string; stableId: string } | null {
-  if ((msg.type !== "document" && msg.type !== "image") || !msg.media?.mimetype) return null;
+  const video =
+    msg.type === "video" &&
+    msg.mediaState !== undefined &&
+    (readsVideos || msg.mediaState !== "pending");
+  if (!(video || msg.type === "document" || msg.type === "image") || !msg.media?.mimetype) {
+    return null;
+  }
   const fileLength = msg.media.fileLength ?? 0;
   // Images rarely carry a filename; default to "photo" to match the inline
   // placeholder the normalizer renders (`[Image: photo]`).
-  const filename = msg.media.filename ?? (msg.type === "image" ? "photo" : "document");
+  const filename =
+    msg.media.filename ?? (msg.type === "image" ? "photo" : video ? "video" : "document");
   // Recover the real type when the media carries a generic MIME for a
   // recognizable extension (e.g. a .pkpass sent as octet-stream).
   const mimeType = resolveEffectiveMimeType(filename, msg.media.mimetype);
@@ -320,6 +333,7 @@ export class WhatsAppMessagesSource {
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
   private pictures?: SourcePictures;
+  private readonly readsVideos: boolean;
   private downloadMedia?: MediaDownloadFn;
   private transcribeAudio?: AudioTranscribeFn;
   private mediaAttemptsPerPage: number;
@@ -343,6 +357,7 @@ export class WhatsAppMessagesSource {
     this.attachmentConfig = options?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = options?.extractAttachment;
     this.pictures = options?.pictures;
+    this.readsVideos = options?.readsVideos === true;
     this.downloadMedia = options?.downloadMedia;
     this.transcribeAudio = options?.transcribeAudio;
     this.isTranscriptionVocabularyEnabled = options?.isTranscriptionVocabularyEnabled;
@@ -351,10 +366,12 @@ export class WhatsAppMessagesSource {
       throw new Error("mediaAttemptsPerPage must be a positive safe integer");
     }
     this.registerConnectionError = options?.onConnectionError;
+    const readsAttachments =
+      !!this.downloadMedia && this.attachmentConfig.enabled && !!this.extractAttachment;
     this.store.setMediaRetryScope({
       voiceNotes: !!this.downloadMedia && !!this.transcribeAudio,
-      attachments:
-        !!this.downloadMedia && this.attachmentConfig.enabled && !!this.extractAttachment,
+      attachments: readsAttachments,
+      videos: readsAttachments && this.readsVideos,
       minTimestamp: this.dataCutoff ? this.cutoffTimestamp : null,
     });
     this.unregisterConnectionError = options?.offConnectionError;
@@ -517,7 +534,7 @@ export class WhatsAppMessagesSource {
     );
     const wanted = new Map<string, PassFile>();
     for (const msg of messages) {
-      const file = attachmentFile(msg);
+      const file = attachmentFile(msg, this.readsVideos);
       if (!file) continue;
       // Every file takes its number, so the ones wanted get those a render gives them.
       const seq = numberOf(msg, file);
@@ -919,7 +936,7 @@ export class WhatsAppMessagesSource {
     committedSeq: number,
   ): string[] {
     for (const msg of this.store.unrecordedAttachments(chatJid, date)) {
-      const file = attachmentFile(msg);
+      const file = attachmentFile(msg, this.readsVideos);
       if (!file) continue;
       const ids = attachmentDocumentIds(dayId, file.stableId);
       this.store.recordAttachmentDocuments(chatJid, date, msg.id, ids);
@@ -934,8 +951,8 @@ export class WhatsAppMessagesSource {
    * attachment markers and metadata.
    *
    * Audio is handled separately by `transcribeVoiceNotes` (rendered inline as
-   * the message transcript, not as a child doc); video has no extractor — so
-   * both are excluded here. Whether an `image/*` is admitted, and whether OCR
+   * the message transcript, not as a child doc), so it is excluded here. A video
+   * has no text, and is downloaded only for its still. Whether an `image/*` is admitted, and whether OCR
    * actually runs, is governed by the resolved attachment config and the
    * gateway's OCR backend availability — the same path Gmail/Outlook/Drive use.
    *
@@ -967,7 +984,7 @@ export class WhatsAppMessagesSource {
     const numberOf = attachmentNumbering(parentDoc.externalId, messages, published);
 
     for (const msg of messages) {
-      const file = attachmentFile(msg);
+      const file = attachmentFile(msg, this.readsVideos);
       if (!file) continue;
       const { filename, fileLength, mimeType } = file;
       const seq = numberOf(msg, file);

@@ -181,8 +181,9 @@
           machines, and recovery.
         </p>
         <p>
-          Document previews — the page screenshots a browser sends and the thumbnails a Mac
-          collector makes of iMessage photos, videos and PDFs — live in the gateway's preview store
+          Document previews — the page screenshots a browser sends, the thumbnails a Mac collector
+          makes of iMessage photos, videos and PDFs, and those a collector makes of another source's
+          attachments once you turn that on — live in the gateway's preview store
           (<code>previews.db</code>). When encryption at rest is enabled, this store is encrypted
           under its own key like the other databases. A thumbnail is served only while its document
           is readable, and is deleted with it.
@@ -395,7 +396,8 @@
           folder, removed after the decoder has stopped; uncertain cleanup leaves it for review.
           Private OCR working folders whose process completion was not confirmed are retained across
           restarts for review. A Mac collector writes each iMessage thumbnail it makes to an
-          owner-only temporary folder that is removed once the image is read back. Its thumbnail
+          owner-only temporary folder that is removed once the image is read back; so does any
+          collector the video, PDF or HEIC photo it makes an attachment preview of. Its thumbnail
           record (<code>imessage-previews.db</code>, in the source's state folder, owner-only) is
           not encrypted: it holds no images, but it names each attachment and the conversation and
           day it belongs to. Deleting a file is not secure erasure.

@@ -34,6 +34,7 @@ export default defineSource<WhatsAppSyncCursor>({
   unitName: "messages",
   catalogRank: 30,
   readsAttachments: true,
+  attachmentPreviews: true,
   pictureCopies: true,
   contentPasses: [
     { content: "pictures", note: "may-miss-expired" },
@@ -272,13 +273,17 @@ export default defineSource<WhatsAppSyncCursor>({
       log.info(`Connecting WhatsApp account: ${accountId}`);
       await provider.authenticate();
 
-      const attachmentConfig = resolveAttachmentConfig(sourceConfig, { defaultEnabled: true });
+      const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
+        defaultEnabled: true,
+        includeVideoTypes: host?.includeVideoTypes,
+      });
 
       const source = new WhatsAppMessagesSource(provider.getStore(), accountId, {
         dataCutoff,
         attachmentConfig,
         extractAttachment: host?.extractAttachment,
         pictures: host?.pictures,
+        readsVideos: host?.includeVideoTypes === true,
         transcribeAudio: host?.transcribeAudio,
         isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
         downloadMedia: provider.getMediaDownloader(),

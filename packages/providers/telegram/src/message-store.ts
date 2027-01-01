@@ -212,11 +212,16 @@ function isExpired(expiresAt: number | null, at: number): boolean {
 const RENDER_RETRY_MAX_S = 6 * 3600;
 
 /** The media kinds a message is enrolled in the media lifecycle for (`media-retry.ts`). */
-const PROCESSABLE_KINDS_SQL = "'voice', 'photo', 'document'";
+const PROCESSABLE_KINDS_SQL = "'voice', 'photo', 'document', 'video', 'video_note'";
 
 /** `media_json`'s kind, tolerating a row whose JSON does not parse. */
 const MEDIA_KIND_SQL =
   "json_extract(CASE WHEN json_valid(media_json) THEN media_json ELSE '{}' END, '$.kind')";
+
+/** Media of a kind this source processes; see {@link MediaScope}. */
+const MEDIA_IN_SCOPE = `((@voiceNotes = 1 AND ${MEDIA_KIND_SQL} = 'voice')
+    OR (@attachments = 1 AND ${MEDIA_KIND_SQL} IN ('photo', 'document'))
+    OR (@videos = 1 AND ${MEDIA_KIND_SQL} IN ('video', 'video_note')))`;
 
 /**
  * Media a page may attempt: pending, scheduled, surviving, inside the cutoff,
@@ -226,13 +231,14 @@ const MEDIA_KIND_SQL =
 const MEDIA_RETRY_ELIGIBILITY = `
   media_state = 'pending' AND media_next_attempt IS NOT NULL AND deleted = 0
   AND (@minTs IS NULL OR ts >= @minTs)
-  AND ((@voiceNotes = 1 AND ${MEDIA_KIND_SQL} = 'voice')
-    OR (@attachments = 1 AND ${MEDIA_KIND_SQL} IN ('photo', 'document')))`;
+  AND ${MEDIA_IN_SCOPE}`;
 
 /** Which media this source processes; set from what its host offers. */
 export interface MediaScope {
   voiceNotes: boolean;
   attachments: boolean;
+  /** Videos, read only for the still saved of each; off unless said. */
+  videos?: boolean;
   /** Unix seconds; older media is never attempted or counted. */
   minTs?: number;
 }
@@ -1730,8 +1736,7 @@ export class TelegramArchive {
          FROM messages
          WHERE media_state IN ('pending', 'unavailable') AND deleted = 0
            AND (@minTs IS NULL OR ts >= @minTs)
-           AND ((@voiceNotes = 1 AND ${MEDIA_KIND_SQL} = 'voice')
-             OR (@attachments = 1 AND ${MEDIA_KIND_SQL} IN ('photo', 'document')))
+           AND ${MEDIA_IN_SCOPE}
          GROUP BY s, voice, noTranscriber, unreadable`,
       )
       .all({
@@ -1886,11 +1891,13 @@ function mediaIdentity(media: MediaDescriptor | string | null | undefined): stri
 function scopeParams(scope: MediaScope): {
   voiceNotes: number;
   attachments: number;
+  videos: number;
   minTs: number | null;
 } {
   return {
     voiceNotes: scope.voiceNotes ? 1 : 0,
     attachments: scope.attachments ? 1 : 0,
+    videos: scope.videos ? 1 : 0,
     minTs: scope.minTs ?? null,
   };
 }

@@ -16,7 +16,6 @@ import {
   formatConfigIssues,
   frameworkSettingsFor,
   isDrivenByHost,
-  keepsPictureCopies,
   schemaFromSettingSpecs,
 } from "@omnesis/source-sdk";
 import {
@@ -34,7 +33,7 @@ import {
   SourceConfigReconciler,
 } from "./source-config-reconciler.js";
 import { removePictureLedger } from "./previews/picture-desk.js";
-import { accountStateDir, pictureLedgerPath } from "./source-host-builder.js";
+import { accountStateDir, mayKeepPictures, pictureLedgerPath } from "./source-host-builder.js";
 import { newSourceConfigRefusal, setupSources as runSetupSources } from "./source-instantiator.js";
 import type { SourceSetupFailure } from "./source-instantiator.js";
 import type { SourceConfig, AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
@@ -1313,7 +1312,7 @@ export class SourceManager {
       const descriptor = this._descriptors.find((d) => d.id === sourceType);
       if (
         descriptor &&
-        keepsPictureCopies(descriptor, true) &&
+        mayKeepPictures(descriptor) &&
         !anotherEnabledKeyAddresses(this.config.sources, SourceId(key), key)
       ) {
         // A source that was switched off is not registered, so nothing above

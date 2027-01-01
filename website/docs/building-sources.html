@@ -1193,6 +1193,18 @@ const { content, items } = out.finish();</pre>
           setting is turned back on, the source is lent the sink again, and one that wants the
           documents written meanwhile to get their previews offers them on its own schedule.
         </p>
+        <p>
+          A source that only reads attachments does not make previews itself. It declares
+          <code>attachmentPreviews: true</code>, reads each file through
+          <code>readAttachmentWithPicture</code> with <code>host.pictures</code>, and passes
+          <code>host.includeVideoTypes</code> to <code>resolveAttachmentConfig</code>. Omnesis then
+          offers <em>Save attachment previews</em> in the source's settings, off unless the owner
+          turns it on, and the collector makes and uploads a small copy of each photo, video and
+          PDF. While it is off, videos stay out of the allowed types and the source syncs as it
+          would without the declaration. A file no text was read from still gets a document when
+          <code>readAttachmentWithPicture</code> answers <code>describe: true</code>; its content is
+          the line <code>describeMessagePicture</code> or <code>describeChatPicture</code> writes.
+        </p>
 
         <h3 id="content-state">When a reading says less than the stored one</h3>
         <p>

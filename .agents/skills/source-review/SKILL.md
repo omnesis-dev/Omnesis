@@ -600,6 +600,13 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   decides that itself. A failed read never replaces stored text with that
   line. Tests use `fakePictures` and cover no text found, a failed read, a
   picture the host turns down, and a host without `host.pictures`.
+- **Attachment previews.** A source that reads attachments and does not make
+  previews itself declares `attachmentPreviews`, hands videos and PDFs to
+  `readAttachmentWithPicture` like pictures, and passes
+  `host.includeVideoTypes` to `resolveAttachmentConfig`. Without that flag it
+  downloads no video, counts none as waiting, and its output is unchanged; a
+  test covers both. `reads-attachments-contract.test.ts` checks the
+  declaration.
 - **Content state.** A document that holds less than its item does says so in
   `metadata.contentState`: `pending` (content not fetched), `description` (a
   line about the file), `partial` (some text missing). The gateway then keeps

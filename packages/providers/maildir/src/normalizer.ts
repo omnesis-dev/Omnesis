@@ -470,7 +470,7 @@ function childDocuments(
     buildMediaAttachmentDocument(emailDoc, attachment.filename, {
       mimeType,
       sizeBytes: attachment.size,
-      description: describeMessagePicture(emailDoc),
+      description: describeMessagePicture(emailDoc, mimeType),
     }),
   );
   return withDescribedPictures(attachmentDocs, describedDocs);

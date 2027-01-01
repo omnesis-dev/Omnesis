@@ -1126,7 +1126,7 @@ function attachmentDocuments(
       : [
           buildMediaAttachmentDocument(email, filename, {
             ...meta,
-            description: describeMessagePicture(email),
+            description: describeMessagePicture(email, meta.mimeType),
           }),
         ],
   );

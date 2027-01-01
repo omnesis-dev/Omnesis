@@ -174,7 +174,7 @@ export interface DocumentRoutesDeps {
   indexDb?: Db;
   /** Adds each listed document's `preview` when it has one. */
   previews?: DocumentPreviewService;
-  /** The pictures of documents looked up by id; none while Image Understanding is off. */
+  /** The pictures of documents looked up by id; none unless Image Understanding or a source's attachment previews are on. */
   linkedPreviews?: PreviewLookup;
 }
 
@@ -898,7 +898,7 @@ export function mountDocumentRefsRoute(
     documentService: DocumentService;
     /** The pictures of a document's own attachments. */
     previews?: DocumentPreviewService;
-    /** The pictures of the documents it links; none while Image Understanding is off. */
+    /** The pictures of the documents it links; none unless Image Understanding or a source's attachment previews are on. */
     linkedPreviews?: PreviewLookup;
   },
 ): void {

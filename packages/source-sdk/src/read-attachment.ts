@@ -3,6 +3,8 @@
 
 import {
   isPictureMimeType,
+  isStillMimeType,
+  isVideoMimeType,
   type AttachmentExtractFn,
   type AttachmentExtractionConfig,
   type ExtractionResult,
@@ -10,11 +12,14 @@ import {
 import type { DocumentInput, ResyncContent } from "@omnesis/types";
 import type { SourcePictures } from "./source-host.js";
 
+/** A read that is over, so a source does not try the video again for its text. */
+const NO_TEXT_IN_VIDEO: ExtractionResult = { text: "", truncated: false, noText: true };
+
 export interface AttachmentRead {
   /** What the extractor returned; null when nothing could be read. */
   result: ExtractionResult | null;
   /**
-   * The attachment is a picture that held no readable text and is worth a
+   * The attachment is a picture, video or PDF that held no readable text and is worth a
    * document of its own, holding a line that says what it is
    * (`buildMediaAttachmentDocument`).
    */
@@ -22,8 +27,8 @@ export interface AttachmentRead {
 }
 
 /**
- * Read an attachment's text and, when it is a picture, hand it to the host
- * for its small copy.
+ * Read an attachment's text and, when it is a picture, a video or a PDF, hand
+ * it to the host for its small copy. No text is looked for in a video.
  *
  * `externalId` is the id the attachment's document has or would have. Without
  * `pictures` this is the extraction alone. An extractor that throws throws
@@ -54,16 +59,15 @@ export async function readAttachmentWithPicture(
       false;
     return { result: null, describe };
   }
-  if (!host.pictures || !isPictureMimeType(mimeType)) {
+  if (!host.pictures || !(isPictureMimeType(mimeType) || isStillMimeType(mimeType))) {
     return {
       result: await host.extractAttachment(data, mimeType, { maxTextLength }),
       describe: false,
     };
   }
-  const result = await host.extractAttachment(data, mimeType, {
-    maxTextLength,
-    reportUnconfigured: true,
-  });
+  const result = isVideoMimeType(mimeType)
+    ? NO_TEXT_IN_VIDEO
+    : await host.extractAttachment(data, mimeType, { maxTextLength, reportUnconfigured: true });
   const describe = await host.pictures.consider({
     externalId,
     data,

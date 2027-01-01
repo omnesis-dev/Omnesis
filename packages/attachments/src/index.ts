@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export { createAttachmentExtractor } from "./formats/extract.js";
+export { emulatedFfmpegPath, resolveFfmpegPath } from "./ffmpeg-path.js";
 export {
   PictureRenderer,
   type PictureRendering,

@@ -391,9 +391,13 @@ describe("WhatsAppMessagesSource", () => {
       extractAttachment?: AttachmentExtractFn;
       mediaAttemptsPerPage?: number;
       pictures?: SourcePictures;
+      readsVideos?: boolean;
     }) {
       return new WhatsAppMessagesSource(store, undefined, {
-        attachmentConfig: resolveAttachmentConfig({ extractAttachments: true }),
+        attachmentConfig: resolveAttachmentConfig(
+          { extractAttachments: true },
+          { includeVideoTypes: opts.readsVideos },
+        ),
         ...opts,
       });
     }
@@ -519,6 +523,75 @@ describe("WhatsAppMessagesSource", () => {
       // No filename on the image → default "photo", matching the inline placeholder.
       expect(attDoc!.title).toBe("photo");
       expect(attDoc!.content).toBe("I like bananas");
+    });
+
+    describe("videos", () => {
+      const CHAT = "1234@s.whatsapp.net";
+      const video = (id: string, timestamp: number, keys = true): StoredMessage =>
+        makeMsg({
+          id,
+          timestamp,
+          type: "video",
+          text: "",
+          media: {
+            mimetype: "video/mp4",
+            fileLength: 90_000,
+            seconds: 5,
+            ...(keys
+              ? { directPath: `/v/t62.abc/${id}`, mediaKey: "AQID", mediaKeyTimestamp: timestamp }
+              : {}),
+          },
+        });
+      const children = (docs: DocumentInput[]) =>
+        docs.filter((d) => d.metadata.documentType === "attachment");
+      const extractAttachment = vi.fn(async () => null) as unknown as AttachmentExtractFn;
+      const downloading = () =>
+        vi.fn(async () => ({ kind: "ok" as const, data: new Uint8Array([1, 2, 3]) }));
+
+      beforeEach(() => {
+        store.addChats([{ jid: CHAT, name: "Alice", isGroup: false }]);
+      });
+
+      test("stay placeholders, neither downloaded nor waited for, unless read", async () => {
+        const downloadMedia = downloading();
+        const pictures = fakePictures();
+        const attSource = createAttSource({ downloadMedia, extractAttachment, pictures });
+        store.addMessages([video("vid-1", 1709900000)]);
+        const { documents } = await attSource.sync(null);
+        expect(documents).toHaveLength(1);
+        expect(documents[0]!.content).toContain("[Video 0:05]");
+        expect(documents[0]!.metadata.extra?.attachments).toBeUndefined();
+        expect(downloadMedia).not.toHaveBeenCalled();
+        expect(store.hasDueMedia()).toBe(false);
+        expect(store.mediaHealthStats().attachments.pending).toBe(0);
+      });
+
+      test("get a document saying what they are once read, those that waited included", async () => {
+        const downloadMedia = downloading();
+        const off = createAttSource({ downloadMedia, extractAttachment });
+        store.addMessages([video("vid-1", 1709900000), video("keyless", 1709900001, false)]);
+        const before = await off.sync(null);
+        expect(children(before.documents)).toEqual([]);
+
+        const pictures = fakePictures();
+        const on = createAttSource({
+          downloadMedia,
+          extractAttachment,
+          pictures,
+          readsVideos: true,
+        });
+        const after = await on.sync(before.cursor);
+        const [child] = children(after.documents);
+        expect(child!.title).toBe("video");
+        expect(child!.content).toMatch(/^Video sent by .+ on 2024-03-08 at /u);
+        expect(pictures.considered).toEqual([
+          expect.objectContaining({ externalId: child!.externalId, mimeType: "video/mp4" }),
+        ]);
+        // One that came without its key can never be had.
+        expect(downloadMedia).toHaveBeenCalledTimes(1);
+        // Settled: nothing is left to download or to wait for.
+        expect(store.hasDueMedia()).toBe(false);
+      });
     });
 
     describe("pictures no text was read from", () => {

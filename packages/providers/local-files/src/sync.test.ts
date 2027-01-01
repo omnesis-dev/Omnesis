@@ -19,7 +19,7 @@ import { dirname, join, relative } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { hostConfigIssues, nodePathProbe, type SourceInstance } from "@omnesis/source-sdk";
-import { fakeSourceHost } from "@omnesis/source-sdk/testing";
+import { fakePictures, fakeSourceHost } from "@omnesis/source-sdk/testing";
 import { SourceId, ProviderId } from "@omnesis/types";
 import definition from "./index.js";
 import type { LocalFilesSyncCursor } from "./types.js";
@@ -649,6 +649,39 @@ describe("local-files sync", () => {
     expect(result.documents).toHaveLength(1);
     expect(result.documents[0]!.content).toContain("Extracted PDF body text.");
     expect(result.documents[0]!.metadata.extra).toMatchObject({ mimeType: "application/pdf" });
+  });
+
+  test("a PDF that became a document is handed over for the preview of its first page", async () => {
+    const pdf = Buffer.from("%PDF-1.4 fictional report");
+    write(root, "report.pdf", pdf);
+    write(root, "blank.pdf", Buffer.from("%PDF-1.4 fictional blank"));
+    write(root, "note.txt", "Plain text has no page to show");
+    const pictures = fakePictures();
+    const instance = await definition.create!({
+      accountId: "host",
+      sourceId,
+      providerId,
+      config: { roots: [root], exclude: [] },
+      host: fakeSourceHost({
+        stateDir: join(root, "..", "state"),
+        pictures,
+        extractAttachment: async (data) =>
+          Buffer.from(data).includes("report")
+            ? { text: "Fictional report body.", truncated: false }
+            : null,
+      }),
+    });
+    const { documents } = await instance.sync(null);
+    const report = documents.find((doc) => doc.title === "report.pdf")!;
+    expect(pictures.considered).toEqual([
+      {
+        externalId: report.externalId,
+        data: expect.anything(),
+        mimeType: "application/pdf",
+        read: "text",
+      },
+    ]);
+    expect(Buffer.from(pictures.considered[0]!.data).equals(pdf)).toBe(true);
   });
 
   test("binary files are recorded skipped when no extractor is wired", async () => {

@@ -674,6 +674,8 @@ const SOURCE_UNSET_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Effective precedence: account setting, source-type setting, sources.default.attachmentMaxTextLength, then 33554432 characters. Text within the limit that is longer than one document carries continues in further documents.",
   documentPreviews:
     "Effective precedence: account setting, source-type setting, sources.default.documentPreviews, then on for a source that makes previews, except one that keeps small copies of its pictures only when asked.",
+  attachmentPreviews:
+    "Effective precedence: account setting, source-type setting, sources.default.attachmentPreviews, then off.",
   describePictures:
     "Effective precedence: account setting, source-type setting, sources.default.describePictures, then on.",
   maxAge:

@@ -1,0 +1,9 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "The Android activity only decides whether documents show pictures; its navigation is unchanged.",
+    "ios": "The Android activity only decides whether documents show pictures; its navigation is unchanged.",
+    "macos": "The Android activity only decides whether documents show pictures; its navigation is unchanged.",
+    "linux-windows": "The Android activity only decides whether documents show pictures; its navigation is unchanged."
+  }
+}

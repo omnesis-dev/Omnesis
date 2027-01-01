@@ -27,18 +27,52 @@ describe("readAttachmentWithPicture", () => {
     });
   });
 
-  test("anything but a picture is read the same way and not handed over", async () => {
+  test("a file with no picture to show is read the same way and not handed over", async () => {
     const pictures = fakePictures();
     const extractAttachment = answering({ text: "Agenda", truncated: false });
-    const pdf = { ...attachment, mimeType: "application/pdf" };
-    expect(await readAttachmentWithPicture({ extractAttachment, pictures }, pdf)).toEqual({
+    const note = { ...attachment, mimeType: "text/plain" };
+    expect(await readAttachmentWithPicture({ extractAttachment, pictures }, note)).toEqual({
       result: { text: "Agenda", truncated: false },
       describe: false,
     });
-    expect(extractAttachment).toHaveBeenCalledWith(pdf.data, "application/pdf", {
+    expect(extractAttachment).toHaveBeenCalledWith(note.data, "text/plain", {
       maxTextLength: 500,
     });
     expect(pictures.considered).toEqual([]);
+  });
+
+  test("a PDF is read, then handed over with what reading it came to", async () => {
+    const pictures = fakePictures();
+    const pdf = { ...attachment, mimeType: "application/pdf" };
+    const scan = { ...pdf, externalId: "msg-1/att/scan" };
+    const text: ExtractionResult = { text: "Agenda", truncated: false };
+    const noText: ExtractionResult = { text: "", truncated: false, noText: true };
+    expect(
+      await readAttachmentWithPicture({ extractAttachment: answering(text), pictures }, pdf),
+    ).toEqual({ result: text, describe: false });
+    expect(
+      await readAttachmentWithPicture({ extractAttachment: answering(noText), pictures }, scan),
+    ).toEqual({ result: noText, describe: true });
+    expect(pictures.considered.map(({ externalId, read }) => [externalId, read])).toEqual([
+      [pdf.externalId, "text"],
+      [scan.externalId, "no-text"],
+    ]);
+  });
+
+  test("no text is looked for in a video, and it counts as read", async () => {
+    const pictures = fakePictures();
+    const extractAttachment = answering(null);
+    const video = { ...attachment, mimeType: "video/mp4" };
+    expect(await readAttachmentWithPicture({ extractAttachment, pictures }, video)).toEqual({
+      result: { text: "", truncated: false, noText: true },
+      describe: true,
+    });
+    expect(extractAttachment).not.toHaveBeenCalled();
+    // Without somewhere to hand it, a video is what it always was.
+    expect(await readAttachmentWithPicture({ extractAttachment }, video)).toEqual({
+      result: null,
+      describe: false,
+    });
   });
 
   test.each([

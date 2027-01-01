@@ -15,7 +15,7 @@
  * deterministically instead of racing the wall clock.
  */
 
-import { isPictureMimeType, type Logger } from "@omnesis/core";
+import { isPictureMimeType, isStillMimeType, type Logger } from "@omnesis/core";
 import type {
   AttachedPicture,
   DocumentPreviewOffer,
@@ -171,7 +171,9 @@ export function fakePictures(
     consider(picture) {
       considered.push(picture);
       const describe =
-        isPictureMimeType(picture.mimeType) && picture.read !== "text" && worthKeeping(picture);
+        (isPictureMimeType(picture.mimeType) || isStillMimeType(picture.mimeType)) &&
+        picture.read !== "text" &&
+        worthKeeping(picture);
       if (describe) described.add(picture.externalId);
       else described.delete(picture.externalId);
       return Promise.resolve(describe);
@@ -191,6 +193,7 @@ export interface FakeHostOptions {
   extractAttachment?: ProviderHost["extractAttachment"];
   transcribeAudio?: SourceHost["transcribeAudio"];
   includeAudioTypes?: boolean;
+  includeVideoTypes?: boolean;
   /** Pass `fakeAnalytics()` for a source that declares tables. */
   analytics?: SourceAnalyticsAccess;
   /** Pass `fakePreviewSink()` for a source that declares `documentPreviews`. */
@@ -219,6 +222,7 @@ export function fakeSourceHost(options: FakeHostOptions = {}): SourceHost {
     ...fakeProviderHost(options),
     transcribeAudio: options.transcribeAudio,
     includeAudioTypes: options.includeAudioTypes ?? false,
+    includeVideoTypes: options.includeVideoTypes ?? false,
     analytics: options.analytics,
     previews: options.previews,
     pictures: options.pictures,

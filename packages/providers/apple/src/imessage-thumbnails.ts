@@ -16,10 +16,11 @@
  */
 
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { drawWithQuickLook } from "@omnesis/core";
 import {
   SMALL_COPY_MAX_SIDE,
   type PictureRenderFn,
@@ -124,11 +125,10 @@ async function quickLookStill(
   const dir = await mkdtemp(join(tmpdir(), "omnesis-imessage-thumb-"));
   try {
     await chmod(dir, 0o700);
-    await run("qlmanage", ["-t", "-s", String(SMALL_COPY_MAX_SIDE), "-o", dir, filePath], {
-      timeoutMs,
-    });
-    const rendered = (await readdir(dir)).find((name) => name.toLowerCase().endsWith(".png"));
-    return rendered ? new Uint8Array(await readFile(join(dir, rendered))) : null;
+    const drawn = await drawWithQuickLook(filePath, dir, SMALL_COPY_MAX_SIDE, (command, args) =>
+      run(command, args, { timeoutMs }),
+    );
+    return drawn ? new Uint8Array(await readFile(drawn)) : null;
   } catch (err) {
     if (err instanceof ThumbnailTimeoutError) throw err;
     return null;

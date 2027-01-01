@@ -26,6 +26,9 @@
  * not read HEIC, which is what iPhones take, nor BMP: those are first turned
  * into a JPEG by `sips` on macOS, or HEIC by libheif's `heif-convert` on
  * Linux, and have no copy where the tool is not installed.
+ *
+ * A caller that asks for `stills` also gets the copy of a video or a PDF, made
+ * from its first frame or page (`stills.ts`) under the same limits.
  */
 
 import { execFile } from "node:child_process";
@@ -33,6 +36,7 @@ import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createLogger, createPrivateScratchAsync, toErrorMessage } from "@omnesis/core";
 import { SMALL_COPY_MAX_SIDE, type RenderedDocumentPreview } from "@omnesis/source-sdk";
+import { drawStill, sniffStill, stillFileName, stillTool, type StillFormat } from "./stills.js";
 import type { Sharp, SharpOptions } from "sharp";
 
 const log = createLogger("pictures");
@@ -55,7 +59,7 @@ const MAX_JPEG_PIXELS = 120_000_000;
 const MAX_OTHER_PIXELS = 50_000_000;
 /** An AVIF costs some 18 bytes a pixel while it decodes, in this process. */
 const MAX_AVIF_PIXELS = 25_000_000;
-/** What the tool that reads HEIC may take on Linux: a picture at the pixel limit needs under half. */
+/** What a tool may take on Linux: a HEIC picture at the pixel limit needs under half. */
 const TOOL_MEMORY_KIB = 2 * 1024 * 1024;
 /** The same for the JPEG it writes, in the 512-byte blocks `ulimit` counts. */
 const TOOL_OUTPUT_BLOCKS = MAX_INPUT_BYTES / 512;
@@ -116,12 +120,27 @@ export interface PictureRendererOptions {
 
 type PictureFormat = "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif" | "heic" | "bmp";
 
+/** What `sharp` does not read itself, and what each is called in the log. */
+type ToolFormat = "heic" | "bmp" | StillFormat;
+const TOOL_FORMAT_NAMES: Record<ToolFormat, string> = {
+  heic: "HEIC pictures",
+  bmp: "BMP pictures",
+  pdf: "PDFs",
+  mp4: "videos",
+  matroska: "videos",
+  avi: "videos",
+};
+
+function needsTool(format: PictureFormat | StillFormat): format is ToolFormat {
+  return format in TOOL_FORMAT_NAMES;
+}
+
 /** What a shell exits with when the command it was given is not installed. */
 const SHELL_COMMAND_NOT_FOUND = 127;
 
 /** Why no tool converts pictures on Windows. */
 export const NO_LIMITED_TOOL_ON_WINDOWS =
-  "the tool that reads HEIC pictures cannot be held to a memory limit on Windows";
+  "the tools that read them cannot be held to a memory limit on Windows";
 
 /**
  * Off macOS the tool runs under a memory and a file-size limit: a file's
@@ -165,7 +184,7 @@ export class PictureRenderer {
   private readonly platform: NodeJS.Platform;
   private readonly now: () => Date;
   private readonly missingTools = new Set<string>();
-  private windowsToldOnce = false;
+  private readonly windowsTold = new Set<string>();
   private readonly maxWaitingBytes: number;
   private active = 0;
   private waitingBytes = 0;
@@ -183,20 +202,22 @@ export class PictureRenderer {
 
   /**
    * Read a picture's shape and, when `wanted` agrees to it, make its small
-   * copy. Throws only when a decoder ran out of time or too many pictures wait.
+   * copy. With `stills`, a video or PDF is its first frame or page. Throws only
+   * when a decoder ran out of time or too many pictures wait.
    */
   async render(
     data: Uint8Array,
     wanted: (shape: PictureShape) => boolean = () => true,
+    options: { stills?: boolean } = {},
   ): Promise<PictureRendering> {
-    const format = sniffPicture(data);
+    const format = sniffPicture(data) ?? (options.stills ? sniffStill(data) : null);
     if (!format || data.byteLength > MAX_INPUT_BYTES) return { kind: "undecodable" };
     const sharp = await this.library();
     if (!sharp) return { kind: "unavailable" };
     await this.acquire(data.byteLength);
     try {
       if (format === "avif") return await this.alone(() => this.decode(sharp, data, wanted));
-      if (format !== "heic" && format !== "bmp") return await this.decode(sharp, data, wanted);
+      if (!needsTool(format)) return await this.decode(sharp, data, wanted);
       const converted = await this.alone(() => this.convert(data, format));
       return converted === "unavailable"
         ? { kind: "unavailable" }
@@ -280,52 +301,52 @@ export class PictureRenderer {
   }
 
   /**
-   * A HEIC or BMP picture as a JPEG, made by a tool outside this process. The
-   * tool turns the pixels upright, and `heif-convert` still copies the photo's
-   * orientation tag, so that tag must not be applied to what it wrote.
+   * A picture `sharp` can read, made by a tool outside this process from a file
+   * it cannot. The tool turns the pixels upright, and `heif-convert` still
+   * copies the photo's orientation tag, so that tag must not be applied to what
+   * it wrote.
    */
   private async convert(
     data: Uint8Array,
-    format: "heic" | "bmp",
+    format: ToolFormat,
   ): Promise<Uint8Array | "unavailable" | null> {
-    const mac = this.platform === "darwin";
-    if (!mac && format === "bmp") return "unavailable";
+    if (this.platform !== "darwin" && format === "bmp") return "unavailable";
+    const files = TOOL_FORMAT_NAMES[format];
     if (this.platform === "win32") {
-      if (!this.windowsToldOnce)
-        log.info(`HEIC pictures get no copy: ${NO_LIMITED_TOOL_ON_WINDOWS}`);
-      this.windowsToldOnce = true;
+      if (!this.windowsTold.has(files))
+        log.info(`${files} get no small copy: ${NO_LIMITED_TOOL_ON_WINDOWS}`);
+      this.windowsTold.add(files);
       return "unavailable";
     }
-    const command = mac ? "sips" : process.env.OMNESIS_HEIF_CONVERT_BIN || "heif-convert";
+    const still = format !== "heic" && format !== "bmp";
+    const command = still
+      ? await stillTool(format, this.platform)
+      : this.platform === "darwin"
+        ? "sips"
+        : process.env.OMNESIS_HEIF_CONVERT_BIN || "heif-convert";
+    if (command === null) {
+      this.reportMissing("ffmpeg", files);
+      return "unavailable";
+    }
     if (this.missingTools.has(command)) return "unavailable";
-    if (declaredPixels(data, format) > MAX_OTHER_PIXELS) return null;
+    if (!still && declaredPixels(data, format) > MAX_OTHER_PIXELS) return null;
 
     const scratch = await createPrivateScratchAsync("picture-copy");
     try {
-      const input = join(scratch.path, `in.${format}`);
-      const output = join(scratch.path, "out.jpg");
+      const input = join(scratch.path, still ? stillFileName(format) : `in.${format}`);
       await writeFile(input, data, { mode: 0o600, flag: "wx" });
-      await this.runTool(
-        command,
-        mac
-          ? ["-s", "format", "jpeg", "-s", "formatOptions", "90", input, "--out", output]
-          : ["-q", "90", input, output],
-        TOOL_TIMEOUT_MS,
-      );
-      // heif-convert numbers its outputs (`out-1.jpg`) when a file holds
-      // several images; the first is the photo.
-      const made = (await readdir(scratch.path))
-        .filter((name) => name.startsWith("out") && name.endsWith(".jpg"))
-        .sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
-      if (!made) return null;
-      const path = join(scratch.path, made);
+      const run = (tool: string, args: string[]): Promise<void> =>
+        this.runTool(tool, args, TOOL_TIMEOUT_MS);
+      const path = still
+        ? await drawStill(command, input, format, scratch.path, this.platform, run)
+        : await convertPicture(command, input, scratch.path, this.platform, run);
+      if (!path) return null;
       if ((await stat(path)).size > MAX_INPUT_BYTES) return null;
       return new Uint8Array(await readFile(path));
     } catch (err) {
       if (err instanceof PictureTimeoutError) throw err;
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        this.missingTools.add(command);
-        log.info(`${command} is not installed, so ${format.toUpperCase()} pictures get no copy`);
+        this.reportMissing(command, files);
         return "unavailable";
       }
       log.debug(`${command} could not read a picture: ${toErrorMessage(err)}`);
@@ -333,6 +354,12 @@ export class PictureRenderer {
     } finally {
       await scratch.cleanup().catch(() => {});
     }
+  }
+
+  private reportMissing(command: string, files: string): void {
+    if (this.missingTools.has(command)) return;
+    this.missingTools.add(command);
+    log.info(`${command} is not installed, so ${files} get no small copy`);
   }
 
   private library(): Promise<SharpFactory | null> {
@@ -362,6 +389,29 @@ export class PictureRenderer {
     if (next) next();
     else this.active--;
   }
+}
+
+/** Have `sips` or `heif-convert` write a JPEG of the picture. Null when it wrote none. */
+async function convertPicture(
+  command: string,
+  input: string,
+  directory: string,
+  platform: NodeJS.Platform,
+  run: (command: string, args: string[]) => Promise<void>,
+): Promise<string | null> {
+  const output = join(directory, "out.jpg");
+  await run(
+    command,
+    platform === "darwin"
+      ? ["-s", "format", "jpeg", "-s", "formatOptions", "90", input, "--out", output]
+      : ["-q", "90", input, output],
+  );
+  // heif-convert numbers its outputs (`out-1.jpg`) when a file holds several
+  // images; the first is the photo.
+  const made = (await readdir(directory))
+    .filter((name) => name.startsWith("out") && name.endsWith(".jpg"))
+    .sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+  return made ? join(directory, made) : null;
 }
 
 /** The picture format the bytes themselves say they are, among those decoded here. */

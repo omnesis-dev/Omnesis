@@ -173,6 +173,7 @@ export default defineProvider<GoogleContext>({
       frontier: { vouches: true },
       catalogRank: 10,
       readsAttachments: true,
+      attachmentPreviews: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
@@ -254,6 +255,7 @@ export default defineProvider<GoogleContext>({
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
           includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
         });
         const source = new GmailSource(authFor(ctx, "gmail"), accountId, dataCutoff, {
           attachmentConfig,
@@ -351,6 +353,7 @@ export default defineProvider<GoogleContext>({
       frontier: { vouches: true },
       catalogRank: 70,
       readsAttachments: true,
+      attachmentPreviews: true,
       pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
@@ -404,6 +407,7 @@ export default defineProvider<GoogleContext>({
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
           defaultEnabled: true,
           includeAudioTypes: host?.includeAudioTypes,
+          includeVideoTypes: host?.includeVideoTypes,
         });
         const source = new GoogleDriveSource(authFor(ctx, "drive"), accountId, dataCutoff, {
           attachmentConfig,

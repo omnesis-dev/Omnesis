@@ -107,6 +107,8 @@ export interface StatusRoutesDeps {
   imageSearch?: Pick<ImageSearchService, "status">;
   /** Image descriptions; carried the same way. */
   imageCaptions?: Pick<ImageCaptionService, "status">;
+  /** Whether the owner has had any source save previews of its attachments. */
+  keepsAttachmentPreviews?: () => boolean;
   /** Corpus vocabulary is independent of whether the gateway transcribes audio. */
   getTranscriptionVocabularyEnabled?: () => boolean;
   /**
@@ -182,14 +184,18 @@ const GENERAL_CAPABILITIES = {
  * The general capabilities plus the experimental wire features an
  * authenticated app decides about. `recordings`: the chunked
  * conversation-recording routes, served once Recordings is on in Omnesis Lab
- * and a transcriber is wired. The watch capabilities, once Watches is on.
+ * and a transcriber is wired. `attachmentPreviews`: some source keeps previews
+ * of its attachments, so documents have pictures to show whether or not Image
+ * Understanding is on. The watch capabilities, once Watches is on.
  */
 function appCapabilities(
   transcriberWired: boolean,
   lab: LabFlags,
+  attachmentPreviews = false,
 ): Record<string, { min: number; max: number }> {
   return {
     ...GENERAL_CAPABILITIES,
+    ...(attachmentPreviews ? { attachmentPreviews: { min: 1, max: 1 } } : {}),
     ...(lab.recordings && transcriberWired ? { recordings: { min: 1, max: 1 } } : {}),
     // The owner's pause and resume (`POST /admin/watch/watches/:id/pause|resume`),
     // `X-Omnesis-App-Step-Up` on watch approvals, and deciding an agent's
@@ -725,8 +731,13 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       // it on, and whether a background-agent model can run.
       noteAgent,
       // The optional wire features an authenticated client decides about,
-      // the same entries `/health` names.
-      capabilities: appCapabilities(getDictationStatus !== undefined, lab),
+      // the same entries `/health` names, and what an unauthenticated caller
+      // is not told: whether the owner has a source save attachment previews.
+      capabilities: appCapabilities(
+        getDictationStatus !== undefined,
+        lab,
+        deps.keepsAttachmentPreviews?.() ?? false,
+      ),
       // Presence tells a client this gateway keeps small copies of a phone's
       // pictures and can search them.
       ...(lab.imageUnderstanding && deps.imageSearch

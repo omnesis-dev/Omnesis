@@ -653,6 +653,7 @@ export default defineSource({
   unitName: "files",
   catalogRank: 60,
   readsAttachments: true,
+  attachmentPreviews: true,
   contentPasses: [{ content: "pdfs" }],
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
@@ -963,12 +964,25 @@ export default defineSource({
           maxTextLength: attachmentConfig.maxTextLength,
         });
         if (result === null) return "failed";
-        return result.noText ? [] : documentsOf(file, result, stableId).docs;
+        if (result.noText) return [];
+        const { docs } = documentsOf(file, result, stableId);
+        await savePreview(docs, bytes, file.mimeType);
+        return docs;
       } catch (error) {
         if (isTransientSyncError(error)) throw error;
         log.warn(`Failed to read file ${file.displayPath}: ${toErrorMessage(error)}`);
         return "failed";
       }
+    }
+
+    /** Hand a file that became documents to the host for the preview of its first page. */
+    async function savePreview(
+      docs: readonly DocumentInput[],
+      data: Uint8Array,
+      mimeType: string,
+    ): Promise<void> {
+      const { externalId } = docs[0]!;
+      await host?.pictures?.consider({ externalId, data, mimeType, read: "text" });
     }
 
     /** What a file read through the extraction pipeline becomes, in the partition of its folder. */
@@ -1241,6 +1255,7 @@ export default defineSource({
           let text: string;
           let opened = false;
           let extracted: Pick<ExtractionResult, "extra" | "pages"> = {};
+          let extractedFrom: Uint8Array | undefined;
           try {
             if (file.via === "text") {
               if (file.size > textByteCeiling) {
@@ -1285,6 +1300,7 @@ export default defineSource({
               }
               text = result.text;
               extracted = result;
+              extractedFrom = bytes;
             }
           } catch (err) {
             if (isCollectionBlocked(err)) permissionDenied = true;
@@ -1339,6 +1355,7 @@ export default defineSource({
             { text, extra: extracted.extra, pages: extracted.pages },
             stableId,
           );
+          if (extractedFrom) await savePreview(docs, extractedFrom, file.mimeType);
           const { partitionKey } = docs[0]!;
           const prevAtPath = previousFileMap[file.absolutePath];
           const unchanged =

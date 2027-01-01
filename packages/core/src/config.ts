@@ -45,6 +45,12 @@ export interface SourceConfig {
    * `"opt-in"`, off unless set to `true`.
    */
   documentPreviews?: boolean;
+  /**
+   * Whether a source that reads attachments (see the descriptor's
+   * `attachmentPreviews`) saves a preview of each photo, video and PDF it
+   * finds. Off unless set to `true`.
+   */
+  attachmentPreviews?: boolean;
   /** Whether the image description model is sent this source's pictures. On unless set to `false`. */
   describePictures?: boolean;
   /**

@@ -766,6 +766,7 @@ describe("previews a collector's source declares", () => {
       db,
       descriptors: descriptorCache(),
       imageUnderstanding: () => false,
+      attachmentPreviews: () => undefined,
     });
     expect(await admission.check(PHOTOS, null)).toBe("not-declared");
     expect(await admission.check(PHOTOS, undefined)).toBe("not-declared");
@@ -774,6 +775,53 @@ describe("previews a collector's source declares", () => {
     expect(await admission.check(PHOTOS, slow.deviceId as DeviceId)).toBe("pending");
     // A source that saves previews of its own accord goes on showing them.
     expect(admission.hides(PHOTOS)).toBe(false);
+  });
+});
+
+describe("previews of a source's attachments", () => {
+  const MAIL = "mail-synth:maya@example.com";
+  const described = (fields: Record<string, unknown>) => {
+    const dev = createDevice(db, {
+      name: `collector-${randomUUID()}`,
+      kind: "collector",
+      capabilities: { hostableSourceTypes: [SourceType("mail-synth")] },
+    });
+    createSource(db, {
+      type: SourceType("mail-synth"),
+      accountId: AccountId("maya@example.com"),
+      deviceId: dev.id,
+    });
+    const descriptors = [{ id: "mail-synth", name: "Mail", ...fields }] as never;
+    return {
+      deviceId: dev.id,
+      admission: (setting: boolean | undefined, imageUnderstanding = false) =>
+        createDeclaredPreviewAdmission({
+          db,
+          descriptors: {
+            descriptorsFor: () => Promise.resolve(descriptors),
+            allLastReported: () => new Map([[dev.id, descriptors]]),
+          },
+          imageUnderstanding: () => imageUnderstanding,
+          attachmentPreviews: () => setting,
+        }),
+    };
+  };
+
+  test("are accepted without Image Understanding, and shown once the owner decided", async () => {
+    const { deviceId, admission } = described({ attachmentPreviews: true, pictureCopies: true });
+    expect(await admission(true).check(MAIL, deviceId)).toBe("accepted");
+    expect(admission(true).hides(MAIL)).toBe(false);
+    // Turned off again, the saved ones stay in view.
+    expect(admission(false).hides(MAIL)).toBe(false);
+    // Never asked for: what the experiment left stays out of sight.
+    expect(admission(undefined).hides(MAIL)).toBe(true);
+    expect(admission(undefined, true).hides(MAIL)).toBe(false);
+  });
+
+  test("change nothing for a collector that does not know the setting", async () => {
+    const { deviceId, admission } = described({ pictureCopies: true });
+    expect(await admission(true).check(MAIL, deviceId)).toBe("not-declared");
+    expect(admission(true).hides(MAIL)).toBe(true);
   });
 });
 

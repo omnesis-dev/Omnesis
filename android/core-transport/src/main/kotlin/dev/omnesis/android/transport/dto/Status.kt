@@ -189,6 +189,13 @@ data class StatusSnapshot(
     val modelPending: Boolean
         get() = speaks("modelPending", 1)
 
+    /**
+     * Documents have pictures to show: Image Understanding is on, or the owner has a source save
+     * previews of its attachments. An older gateway knows only the first.
+     */
+    val documentPictures: Boolean
+        get() = effectiveLabFlags.imageUnderstanding || speaks("attachmentPreviews", 1)
+
     /** Whether the capability [name] advertises a version range that includes [version]. */
     private fun speaks(name: String, version: Int): Boolean {
         val range = ((capabilities as? JsonObject)?.get(name) as? JsonObject) ?: return false

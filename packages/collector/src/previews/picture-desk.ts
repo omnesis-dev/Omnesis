@@ -4,6 +4,12 @@
 /**
  * One source's pictures: which are worth keeping, and their small copies.
  *
+ * A video or a PDF is handed over like a picture, and its copy is its first
+ * frame or page. The owner decides on those apart ({@link KeptCopies}), and the
+ * rules about decoration are not for them: a one-page PDF is small and is no
+ * icon. One that gives no copy here gets no document either, since the copy is
+ * all that document would be for.
+ *
  * The rules are the same for every source. Decoration is left out
  * (`isDecorativePicture`). A small file, or one shown in a message's body, that
  * comes again and again — a signature, a sticker — is kept for the first
@@ -38,6 +44,7 @@ import {
   isDecorativePicture,
   isPictureMimeType,
   isRepeatableDecoration,
+  isStillMimeType,
   toErrorMessage,
 } from "@omnesis/core";
 import { isDamagedLedger, PictureLedger, type PictureVerdict } from "./picture-ledger.js";
@@ -61,13 +68,20 @@ const MAX_UNFINISHED_DECODES = 2;
 /** The most copies one source holds while they wait to be sent. */
 const MAX_HELD_BYTES = 32 * 1024 * 1024;
 
+/** Of which files the owner has this source keep copies. */
+export interface KeptCopies {
+  pictures: boolean;
+  /** The first frame of videos and the first page of PDFs. */
+  stills: boolean;
+}
+
 export interface PictureDeskOptions {
   sink: SourcePreviewSink;
   renderer: Pick<PictureRenderer, "render">;
   /** Where the ledger lives; in memory without one. Opened when first needed. */
   ledgerPath?: string;
-  /** False once the owner stopped keeping copies. True by default. */
-  saving?: boolean;
+  /** What copies are kept of now. Pictures alone by default. */
+  saving?: KeptCopies;
   /** Which of these documents the gateway holds already. */
   storedDocuments?: (externalIds: readonly string[]) => Promise<readonly string[]>;
   maxHeldBytes?: number;
@@ -78,13 +92,14 @@ interface HeldCopy {
   externalId: string;
   contentHash: string;
   copy: RenderedDocumentPreview;
+  still: boolean;
   /** With the outbox now; otherwise waiting for the next sync. */
   offered: boolean;
 }
 
 export class PictureDesk implements SourcePictures {
   private openedLedger?: PictureLedger;
-  private saving: boolean;
+  private saving: KeptCopies;
   private readonly held = new Map<string, HeldCopy>();
   private heldBytes = 0;
   /** Documents kept on the page being read, which the gateway cannot hold yet. */
@@ -96,7 +111,7 @@ export class PictureDesk implements SourcePictures {
   private closed = false;
 
   constructor(private readonly options: PictureDeskOptions) {
-    this.saving = options.saving ?? true;
+    this.saving = options.saving ?? { pictures: true, stills: false };
   }
 
   private get ledger(): PictureLedger {
@@ -155,18 +170,21 @@ export class PictureDesk implements SourcePictures {
   }
 
   /** The owner's choice may change while the source runs. */
-  setSaving(saving: boolean): void {
+  setSaving(saving: KeptCopies): void {
     this.saving = saving;
-    if (saving) return;
-    this.held.clear();
-    this.heldBytes = 0;
+    for (const held of [...this.held.values()]) if (!this.keeps(held.still)) this.drop(held);
+  }
+
+  private keeps(still: boolean): boolean {
+    return still ? this.saving.stills : this.saving.pictures;
   }
 
   async consider(picture: AttachedPicture): Promise<boolean> {
-    if (this.closed || !isPictureMimeType(picture.mimeType)) return false;
-    if (!this.saving) return picture.read !== "text" && this.isDescribed(picture.externalId);
+    const still = isStillMimeType(picture.mimeType);
+    if (this.closed || !(still || isPictureMimeType(picture.mimeType))) return false;
+    if (!this.keeps(still)) return picture.read !== "text" && this.isDescribed(picture.externalId);
     try {
-      return await this.decide(picture);
+      return await this.decide(picture, still);
     } catch (err) {
       if (!this.closed) log.warn(`Could not keep a picture: ${toErrorMessage(err)}`);
       return false;
@@ -233,7 +251,7 @@ export class PictureDesk implements SourcePictures {
     if (this.options.ledgerPath) removePictureLedger(this.options.ledgerPath);
   }
 
-  private async decide(picture: AttachedPicture): Promise<boolean> {
+  private async decide(picture: AttachedPicture, still: boolean): Promise<boolean> {
     const { externalId, data } = picture;
     const contentHash = createHash("sha256").update(data).digest("hex");
     const prior = this.record((ledger) => ledger.get(externalId));
@@ -241,17 +259,22 @@ export class PictureDesk implements SourcePictures {
     let verdict = known?.verdict;
     let copyState = known?.copy ?? "wanted";
     let copy: RenderedDocumentPreview | null = null;
+    let nothingToShow = false;
 
     const copyMissing = copyState === "wanted" && !this.holds(externalId, contentHash);
     if (verdict === undefined || (verdict === "kept" && copyMissing)) {
-      const judged = await this.judge(picture, contentHash, verdict);
+      const judged = await this.judge(picture, still, contentHash, verdict);
       verdict = judged.verdict;
       copy = judged.copy;
+      nothingToShow = judged.nothingToShow;
       if (judged.neverCopied) copyState = "refused";
     }
 
+    const pointless =
+      still && (nothingToShow || copyState === "refused") && prior?.described !== true;
     const described =
       verdict === "kept" &&
+      !pointless &&
       (picture.read === "no-text" ||
         (picture.read === "failed" && (await this.mayDescribe(externalId, prior?.described))));
     // The source was removed, or closed, while the picture was being read.
@@ -260,23 +283,34 @@ export class PictureDesk implements SourcePictures {
       ledger.put({ externalId, contentHash, verdict, described, copy: copyState }),
     );
     if (verdict === "kept") this.onThisPage.add(externalId);
-    if (copy && this.saving) this.hold({ externalId, contentHash, copy, offered: false });
+    if (copy && this.keeps(still)) {
+      this.hold({ externalId, contentHash, copy, still, offered: false });
+    }
     return described;
   }
 
   /** Decide on a picture and, when it is kept, make its copy. */
   private async judge(
     picture: AttachedPicture,
+    still: boolean,
     contentHash: string,
     settled: PictureVerdict | undefined,
   ): Promise<{
     verdict: PictureVerdict;
     copy: RenderedDocumentPreview | null;
     neverCopied: boolean;
+    /** This machine makes no copy of the file, now or ever. */
+    nothingToShow: boolean;
   }> {
     const file = { bytes: picture.data.byteLength, inline: picture.inline };
-    const drop = (verdict: PictureVerdict) => ({ verdict, copy: null, neverCopied: true });
-    if (settled === undefined) {
+    const drop = (verdict: PictureVerdict) => ({
+      verdict,
+      copy: null,
+      neverCopied: true,
+      nothingToShow: true,
+    });
+    const undecided = settled === undefined && !still;
+    if (undecided) {
       if (isDecorativePicture(file)) return drop("decorative");
       if (
         isRepeatableDecoration(file) &&
@@ -285,19 +319,23 @@ export class PictureDesk implements SourcePictures {
         return drop("repeated");
       }
     }
-    if (!this.mayDecode(contentHash)) return { verdict: "kept", copy: null, neverCopied: true };
+    if (!this.mayDecode(contentHash)) return drop("kept");
     let decorative = false;
     let rendering: PictureRendering;
     try {
-      rendering = await this.options.renderer.render(picture.data, (shape) => {
-        decorative = settled === undefined && isDecorativePicture({ ...file, ...shape });
-        return !decorative;
-      });
+      rendering = await this.options.renderer.render(
+        picture.data,
+        (shape) => {
+          decorative = undecided && isDecorativePicture({ ...file, ...shape });
+          return !decorative;
+        },
+        { stills: still },
+      );
     } catch (err) {
       // Out of time, or too many waiting: the picture is kept, and its copy is
       // still wanted.
       log.debug(`No small copy this time: ${toErrorMessage(err)}`);
-      return { verdict: "kept", copy: null, neverCopied: false };
+      return { verdict: "kept", copy: null, neverCopied: false, nothingToShow: false };
     } finally {
       this.decodeDone(contentHash);
     }
@@ -307,6 +345,7 @@ export class PictureDesk implements SourcePictures {
       verdict: "kept",
       copy,
       neverCopied: copy === null && rendering.kind !== "unavailable",
+      nothingToShow: copy === null,
     };
   }
 

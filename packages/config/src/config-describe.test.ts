@@ -411,6 +411,7 @@ const EXPECTED_INVENTORY = [
   "/self/phones [stringArray]",
   "/sources/*/attachmentMaxSizeBytes [number]",
   "/sources/*/attachmentMaxTextLength [number]",
+  "/sources/*/attachmentPreviews [boolean]",
   "/sources/*/attachmentTypes [stringArray]",
   "/sources/*/describePictures [boolean]",
   "/sources/*/documentPreviews [boolean]",

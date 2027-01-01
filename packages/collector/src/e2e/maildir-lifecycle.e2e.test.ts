@@ -7,16 +7,19 @@
  * disk that the test changes the way a mail tool mirroring a Gmail account
  * would — new deliveries, labels added and removed, a star, archiving,
  * deletion, an unreadable folder, a collector restart and a resync — and
- * pictures attached to a message, whose small copies reach the gateway.
+ * pictures attached to a message, whose small copies reach the gateway, with
+ * the experiment and with the owner's own "Save attachment previews".
  *
  * The source is added the way the portal adds it: the gateway asks the
  * collector to name the account for a folder, then to add it.
  */
 
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   readdirSync,
   rmSync,
@@ -27,7 +30,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createAttachmentExtractor } from "@omnesis/attachments";
+import { createAttachmentExtractor, resolveFfmpegPath } from "@omnesis/attachments";
 import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
 import maildirDefinition from "@omnesis/provider-maildir";
 import {
@@ -216,6 +219,46 @@ describe("real Maildir source through a real collector", () => {
     expect(
       collector.engine.getStatuses().find((s) => s.sourceId === id)?.lastError,
     ).toBeUndefined();
+  };
+  /**
+   * Change something the source is rebuilt for, and wait for the sync that
+   * follows. With the loop stopped, the engine drops a restart that has to wait
+   * for a sync in flight, so a resync is asked for only after this.
+   */
+  const rebuilt = async <T>(id: string, change: () => Promise<T>): Promise<T> => {
+    const [built] = collector.engine.getSourcesById(id);
+    const synced = lastSynced(id);
+    const result = await change();
+    await waitForCondition(
+      () =>
+        Promise.resolve(
+          collector.engine.getSourcesById(id)[0] !== built &&
+            lastSynced(id) !== synced &&
+            collector.engine.getStatuses().find((s) => s.sourceId === id)?.state === "idle",
+        ),
+      30_000,
+      "the source was rebuilt for the change and synced",
+    );
+    return result;
+  };
+  /** The documents of a source as a client lists them, with the preview each has. */
+  const listed = async (id: string) => {
+    const db = new Database(harness.getDbPath(), { readonly: true });
+    try {
+      const ids = db
+        .prepare<[string], { id: string }>("SELECT id FROM documents WHERE source_id = ?")
+        .all(id)
+        .map((row) => row.id);
+      const { docs } = await admin<{
+        docs: Record<
+          string,
+          { id: string; title: string; preview?: { url: string; width: number; height: number } }
+        >;
+      }>("/documents/bulk", { method: "POST", body: JSON.stringify({ ids, summary: true }) });
+      return Object.values(docs);
+    } finally {
+      db.close();
+    }
   };
   /** Add a Maildir source over `path` the way the portal does, and return its id once registered. */
   const addSource = async (path: string): Promise<string> => {
@@ -603,6 +646,106 @@ describe("real Maildir source through a real collector", () => {
     expect(rebuilt.emitted.length).toBe(before.length);
   }, 60_000);
 
+  test("previews of attachments are saved once the owner asks, and stay when turned off", async () => {
+    const account = join(scratch, "Mail", "previews");
+    createMailbox(join(account, "INBOX"));
+    const film = join(scratch, "ridge.mp4");
+    // Omnesis draws videos with this same ffmpeg here; macOS and Windows have their own rules.
+    const ffmpeg = process.platform === "linux" ? await resolveFfmpegPath() : null;
+    if (ffmpeg) {
+      execFileSync(ffmpeg, [
+        ...["-v", "error", "-f", "lavfi", "-i", "color=c=teal:size=1280x720:rate=5:duration=1"],
+        ...["-c:v", "mpeg4", film],
+      ]);
+    }
+    const photo = await sharp({
+      create: {
+        width: 1200,
+        height: 1600,
+        channels: 3,
+        background: "#7aa0c4",
+        noise: { type: "gaussian", mean: 128, sigma: 40 },
+      },
+    })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    deliverMessage(
+      join(account, "INBOX"),
+      "1772610000.1.host",
+      mail("ridge", "Walk along the ridge", {
+        attachments: [
+          { filename: "ridge.jpg", mimeType: "image/jpeg", content: photo },
+          ...(ffmpeg
+            ? [{ filename: "ridge.mp4", mimeType: "video/mp4", content: readFileSync(film) }]
+            : []),
+        ],
+      }),
+      { flags: "S" },
+    );
+    const previews = await addSource(account);
+    await syncAndWait(false, previews);
+    const saysPreviews = async () =>
+      "attachmentPreviews" in
+      (await admin<{ capabilities: Record<string, unknown> }>("/status")).capabilities;
+    expect(rows(previews).map((row) => row.title)).toEqual(["Walk along the ridge"]);
+    expect(await saysPreviews()).toBe(false);
+
+    const settings = `/admin/sources/${encodeURIComponent(previews)}/settings`;
+    const save = (attachmentPreviews: boolean) =>
+      rebuilt(previews, async () => {
+        const { revision } = await admin<{ revision: string }>(settings);
+        return admin<{ resyncSuggested: string[] }>(settings, {
+          method: "PATCH",
+          body: JSON.stringify({ revision, set: { attachmentPreviews } }),
+        });
+      });
+    expect(await save(true)).toMatchObject({ resyncSuggested: ["attachmentPreviews"] });
+    await admin(`/admin/sources/${encodeURIComponent(previews)}/resync`, { method: "POST" });
+    const expected = [
+      { title: "Walk along the ridge" },
+      { title: "ridge.jpg", preview: { width: 576, height: 768 } },
+      ...(ffmpeg ? [{ title: "ridge.mp4", preview: { width: 768, height: 432 } }] : []),
+    ];
+    const shown = async () =>
+      (await listed(previews)).sort((a, b) => a.title.localeCompare(b.title, "en"));
+    await waitForCondition(
+      async () =>
+        (await listed(previews)).filter((doc) => doc.preview !== undefined).length ===
+        expected.length - 1,
+      45_000,
+      "the previews reached the gateway",
+    );
+    const saved = await shown();
+    expect(saved).toHaveLength(expected.length);
+    for (const row of expected) {
+      expect(saved.find((doc) => doc.title === row.title)).toMatchObject(row);
+    }
+    expect(saved.find((doc) => doc.title === "Walk along the ridge")!.preview).toBeUndefined();
+    expect(await saysPreviews()).toBe(true);
+
+    // Off again: nothing new is saved, and what is there stays.
+    await save(false);
+    deliverMessage(
+      join(account, "INBOX"),
+      "1772610100.2.host",
+      mail("summit", "At the summit", {
+        attachments: [
+          {
+            filename: "summit.jpg",
+            mimeType: "image/jpeg",
+            content: await sharp(photo).negate().jpeg({ quality: 90 }).toBuffer(),
+          },
+        ],
+      }),
+      { flags: "S" },
+    );
+    await syncAndWait(false, previews);
+    const after = await shown();
+    expect(after.map((doc) => doc.title)).toContain("At the summit");
+    expect(after.map((doc) => doc.title)).not.toContain("summit.jpg");
+    expect(after.filter((doc) => doc.preview !== undefined)).toHaveLength(expected.length - 1);
+  }, 120_000);
+
   test("an attached picture is a document with a small copy; a logo is not", async () => {
     const account = join(scratch, "Mail", "pictures");
     createMailbox(join(account, "INBOX"));
@@ -640,50 +783,15 @@ describe("real Maildir source through a real collector", () => {
     await syncAndWait(false, pictures);
     // Without the experiment, a picture that says nothing is no document at all.
     expect(rows(pictures).map((row) => row.title)).toEqual(["Weekend by the harbour"]);
-    const [built] = collector.engine.getSourcesById(pictures);
-    const synced = lastSynced(pictures);
-    await harness.setLabFeature("imageUnderstanding", true);
-    // The source is rebuilt for the switch and syncs once. With the loop stopped,
-    // the engine drops a restart that has to wait for a sync in flight.
-    await waitForCondition(
-      () =>
-        Promise.resolve(
-          collector.engine.getSourcesById(pictures)[0] !== built &&
-            lastSynced(pictures) !== synced &&
-            collector.engine.getStatuses().find((s) => s.sourceId === pictures)?.state === "idle",
-        ),
-      30_000,
-      "the source was rebuilt for the switch and synced",
-    );
+    await rebuilt(pictures, () => harness.setLabFeature("imageUnderstanding", true));
     await admin(`/admin/sources/${encodeURIComponent(pictures)}/resync`, { method: "POST" });
 
-    interface Listed {
-      id: string;
-      title: string;
-      preview?: { url: string; width: number; height: number };
-    }
-    const listed = async () => {
-      const db = new Database(harness.getDbPath(), { readonly: true });
-      try {
-        const ids = db
-          .prepare<[string], { id: string }>("SELECT id FROM documents WHERE source_id = ?")
-          .all(pictures)
-          .map((row) => row.id);
-        const { docs } = await admin<{ docs: Record<string, Listed> }>("/documents/bulk", {
-          method: "POST",
-          body: JSON.stringify({ ids, summary: true }),
-        });
-        return Object.values(docs);
-      } finally {
-        db.close();
-      }
-    };
     await waitForCondition(
-      async () => (await listed()).some((doc) => doc.preview !== undefined),
+      async () => (await listed(pictures)).some((doc) => doc.preview !== undefined),
       30_000,
       "the picture's small copy reached the gateway",
     );
-    const documents = await listed();
+    const documents = await listed(pictures);
     expect(documents.map((doc) => doc.title).sort()).toEqual([
       "Weekend by the harbour",
       "harbour.jpg",

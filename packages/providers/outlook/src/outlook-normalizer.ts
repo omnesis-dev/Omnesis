@@ -296,7 +296,7 @@ function attachmentDocuments(
     described.map(({ filename, ...meta }) =>
       buildMediaAttachmentDocument(emailDoc, filename, {
         ...meta,
-        description: describeMessagePicture(emailDoc),
+        description: describeMessagePicture(emailDoc, meta.mimeType),
       }),
     ),
   );
