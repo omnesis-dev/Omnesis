@@ -8,6 +8,7 @@ import { ownedProcessCleanupReceipt, readSecretTextFile } from "@omnesis/core";
 import { readPairedDeviceFile } from "@omnesis/cloud-relay";
 import { desktopEnvironment, type DesktopProfile } from "./environment.js";
 import { publishDesktopHint } from "./publication.js";
+import { closeNearbyProvider, desktopTransportNearbyProvider } from "./nearby-lookup.js";
 import { desktopSecretBackend, desktopText } from "./platform/index.js";
 import type { DesktopSessionTransport } from "./coordinator-runtime.js";
 import type { DesktopPairing } from "./enrollment.js";
@@ -196,6 +197,7 @@ async function openCollectorProtection(profile: DesktopProfile, signal: AbortSig
   );
   const token = await readSecretTextFile(join(profile.configDir, "collector-token"), options);
   if (pairing.kind !== "collector" || token?.trim() !== pairing.token) return undefined;
+  const nearby = desktopTransportNearbyProvider(profile);
   const { runRelayCommand, saveDirectCandidates } = await import("@omnesis/cloud-relay/runtime");
   const transport = await runRelayCommand(
     "client",
@@ -211,6 +213,12 @@ async function openCollectorProtection(profile: DesktopProfile, signal: AbortSig
       OMNESIS_CLOUD_RELAY_CLIENT_UNREF: "1",
     },
     {
+      // Collection starts again only after this connection reaches the library, so it has to find
+      // one that changed its address while no other route works.
+      nearbyHints: {
+        snapshot: (wanted) => nearby.snapshot(wanted),
+        close: () => closeNearbyProvider(nearby),
+      },
       persistDirectCandidates: (...args) =>
         publishDesktopHint(profile, () => saveDirectCandidates(...args)),
     },

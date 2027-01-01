@@ -237,12 +237,16 @@ response can reach the paired-record credential CAS. Known and discovered dials
 rotate fairly within existing connection budgets. Unsupported gateways and
 ordinary headless behavior retain their existing paths.
 
-Linux and Windows have no such helper and keep no browser open. The controller and
-the daemon each run a search of at most two seconds (`findNearbyServices` in core),
-no more than once in 30 seconds and only while a connection asks for addresses. On
-Linux it speaks multicast DNS itself and needs no Avahi. On Windows it asks the
-system's DNS client through the native worker, which opens no socket, so Windows
-Firewall neither asks the owner nor gains a rule. Only the private address and port
+The daemon starts its collector only after its own connection reports that the
+library is encrypted. That connection reads the same nearby addresses, so a library
+that moved can be found before there is a collector to ask for them.
+
+Linux and Windows have no such helper and keep no browser open. The controller, the
+daemon and its collector's parent channel each run a search of at most two seconds
+(`findNearbyServices` in core), no more than once in 30 seconds and only while a
+connection asks for addresses. On Linux it speaks multicast DNS itself and needs no
+Avahi. On Windows it asks the system's DNS client through the native worker, which
+opens no socket, so Windows Firewall neither asks the owner nor gains a rule. Only the private address and port
 of a compatible announcement leave the search, and they enter the same transient
 dial list as on macOS. A computer that cannot search reports "not available" and
 keeps every other route.

@@ -6,6 +6,7 @@ import { performance } from "node:perf_hooks";
 import {
   createLogger,
   findNearbyServices,
+  ManagedDesktopNearbyCleanupError,
   type ManagedDesktopNearbySnapshot,
   type NearbyService,
 } from "@omnesis/core";
@@ -169,8 +170,8 @@ export function desktopNearbyProvider(profile: DesktopProfile): DesktopNearbyPro
 let retained: DesktopNearbyLookup | undefined;
 
 /**
- * For the app's own connection, which is replaced at every check while the library is out of
- * reach. What a search found, and when the last one ran, outlives each of them.
+ * For a connection that is replaced at every check while the library is out of reach. What a
+ * search found, and when the last one ran, outlives each of them.
  */
 export function desktopTransportNearbyProvider(profile: DesktopProfile): DesktopNearbyProvider {
   if (desktopPlatform.name === "macos") return new DesktopNearbyHints(profile);
@@ -184,4 +185,19 @@ export function desktopTransportNearbyProvider(profile: DesktopProfile): Desktop
     close: async () => {},
     joinRetained: async () => {},
   };
+}
+
+/**
+ * Closes the provider, and returns only once no query of it can still be running: the background
+ * process must neither end nor start a successor while one may be.
+ */
+export async function closeNearbyProvider(
+  provider: Pick<DesktopNearbyProvider, "close" | "joinRetained">,
+): Promise<void> {
+  try {
+    await provider.close();
+  } catch (error) {
+    if (!(error instanceof ManagedDesktopNearbyCleanupError)) throw error;
+    await provider.joinRetained();
+  }
 }
