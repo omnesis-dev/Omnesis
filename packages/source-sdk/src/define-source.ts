@@ -189,7 +189,10 @@ export interface SyncRun {
   readonly start: SyncStart;
   /** 0 for the first page of this run, incrementing per page. */
   readonly page: number;
-  /** Epoch ms after which the host stops waiting, when it is bounded. */
+  /**
+   * Epoch ms after which the host stops waiting, when it is bounded. Counted
+   * again from each committed page that moved the cursor, so read it per page.
+   */
   readonly deadline?: number;
   /**
    * Whether this host holds the sync lease, for a source several hosts share.

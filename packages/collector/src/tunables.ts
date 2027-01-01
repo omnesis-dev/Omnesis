@@ -50,7 +50,9 @@ export const DEFAULT_SYNC_CONCURRENCY = 4;
 export const DEFAULT_STAGGER_MS = 3000;
 
 /**
- * Wall-clock cap on a single `syncSource` invocation. A source whose
+ * How long a single `syncSource` invocation may go without committing a page
+ * that moves its cursor. A source with hours of work left may take them, page
+ * by page; the cap is for one that is stuck. A source whose
  * `instance.sync()` never resolves (provider SDK hangs on a
  * never-completing fetch, an mtime poll on a stuck network mount) used
  * to leave `status.state = "syncing"` forever — every subsequent
