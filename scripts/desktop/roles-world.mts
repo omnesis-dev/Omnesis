@@ -7,7 +7,7 @@
  * the real relay with its accounts, a certificate authority, the owner's browser with a passkey, and
  * the owner's other computers. `roles-computer.mts` says what it needs of the computer.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -443,6 +443,15 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       },
       async allowNotes(allowed) {
         await computer.allowReading(documents, allowed);
+      },
+      async saveLogs(folder) {
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "relay.log"), world.relayLog());
+        if (library)
+          await copyFile(
+            library.harness.gatewayLogPath,
+            join(folder, "other-computer-gateway.log"),
+          ).catch(() => {});
       },
       close,
     };

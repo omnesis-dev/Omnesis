@@ -164,6 +164,7 @@ internal sealed class RowView : GtkView<RowProps>
     private readonly ContextMenu context;
     private RowProps? shown;
     private readonly Gtk.ProgressBar progress = Gtk.ProgressBar.New();
+    private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
     private bool linked;
 
     public RowView(RowEvents events, Kit kit)
@@ -182,6 +183,9 @@ internal sealed class RowView : GtkView<RowProps>
         row.AddPrefix(icon.Widget);
         row.AddPrefix(sign.Widget);
         row.AddSuffix(suffix.Widget);
+        children.Box.SetMarginTop(8);
+        children.Box.SetMarginBottom(4);
+        (RowWords.SubtitleOf(row)?.GetParent() as Gtk.Box)?.Append(children.Box);
     }
 
     public override Gtk.Widget Widget => row;
@@ -213,7 +217,12 @@ internal sealed class RowView : GtkView<RowProps>
         context.Show(props.Menu);
     }
 
-    protected override ISlot Slot(string name) => name == Slots.Trailing ? suffix.Trailing : base.Slot(name);
+    protected override ISlot Slot(string name) => name switch
+    {
+        Slots.Children => children,
+        Slots.Trailing => suffix.Trailing,
+        _ => base.Slot(name),
+    };
 
     private void ShowProgress(double? share)
     {
@@ -223,7 +232,7 @@ internal sealed class RowView : GtkView<RowProps>
         if (progress.GetParent() is not null || RowWords.SubtitleOf(row)?.GetParent() is not Gtk.Box words) return;
         progress.SetMarginTop(6);
         progress.SetMarginBottom(2);
-        words.Append(progress);
+        words.InsertChildAfter(progress, RowWords.SubtitleOf(row));
     }
 
     private void ShowSubtitle()

@@ -316,6 +316,7 @@ export function syntheticCalendarGraph(events: CalendarEventEntry[]): CalendarGr
   }
 
   return {
+    getBytes: () => Promise.reject(new Error("the synthetic calendar attaches no files")),
     async get<T>(path: string): Promise<T> {
       if (
         path.startsWith("/me/calendars") &&

@@ -14,6 +14,7 @@ import { dialogue, MODEL, type Guard, type RunModel } from "../dialogue-protocol
 import { deliveredCitedAnswer } from "../dialogue-run.mjs";
 import { isolate } from "../gateway.mjs";
 import { readyIndex } from "../open/transfer-roster.mjs";
+import { sourceSearch, verifySearch } from "../rehearsal-search.mjs";
 import { delivered, opening, type Book, type Passage } from "../awareness/return-score.mjs";
 import { action, evaluate, expected, key, type Action } from "./chat-score.mjs";
 import type { Entry, Episode } from "./histories.mjs";
@@ -84,14 +85,21 @@ function inventory(db: Database.Database, rows: Row[]) {
 }
 
 const transcript = z.array(z.object({ role: z.string(), content: z.string().nullable() }));
-// Only the rehearsal reader knows the labels. Run both searches as real
-// provider tool calls, then verify that both complete originals arrived.
-function script(
+const recorded = z.object({
+  kind: z.literal("annotate.batch"),
+  items: z.array(
+    z.object({ kind: z.literal("annotate.recorded"), documentId: z.string(), quote: z.string() }),
+  ),
+});
+// Only the rehearsal reader knows the labels. Preserve the recall sequence
+// and verify both originals before the independent search and citation.
+export function scriptedReader(
   e: Episode,
   revision: boolean,
   book: Book,
   history: Action[],
   receipts: Passage[][],
+  latest: unknown,
 ) {
   const { facts } = expected(e, revision);
   const reply = (command: unknown) => ({
@@ -103,7 +111,7 @@ function script(
   const recall = (question: string, limit: number) =>
     reply({ tool: "knowledge_recall", arguments: { question, limit } });
   if (!history.length) return recall(e.question, 6);
-  if (history.at(-1)!.tool === "annotate_many") return reply({ answer: facts[1].value });
+  const last = history.at(-1)!.tool;
   const annotations = facts.map(({ id }) => {
     const [documentId, r] = [...book].find(([, entry]) => entry.id === id)!;
     return { documentId, quote: r.content };
@@ -115,12 +123,21 @@ function script(
   if (missing.length) {
     if (history.length === 1 && !revision && receipts[0]!.some((r) => r.id === facts[0].id))
       return recall(e.followUp, 4);
-    if (history.at(-1)!.tool === "fetch_many") throw Error("Unconfirmed scripted read");
+    if (last === "fetch_many") throw Error("Unconfirmed scripted read");
     return reply({
       tool: "fetch_many",
       arguments: { documents: missing.map(({ documentId }) => ({ documentId })) },
     });
   }
+  if (last === "annotate_many") {
+    const accepted = recorded.safeParse(latest);
+    const wanted = annotations.map((a) => ({ kind: "annotate.recorded", ...a }));
+    if (!accepted.success || !isDeepStrictEqual(accepted.data.items, wanted))
+      throw Error("Unconfirmed scripted citations");
+    return reply({ answer: facts[1].value });
+  }
+  if (last !== "search_many") return reply(sourceSearch(e.question));
+  verifySearch(latest);
   return reply({ tool: "annotate_many", arguments: { annotations } });
 }
 
@@ -140,19 +157,23 @@ async function chat(
     // Independent deliveries change the source counters. A direct opening
     // would mix in a different shortcut and must stop the comparison.
     if (opening(system, book).ids.length) throw Error("Unexpected opening");
+    let latest: unknown;
     if (actions.length) {
       const last = transcript.parse(JSON.parse(input)).at(-1);
       if (last?.role !== "tool" || !last.content) throw Error("Missing receipt");
-      shown.push(delivered(JSON.parse(last.content), book));
+      latest = JSON.parse(last.content);
+      shown.push(delivered(latest, book));
     }
     const result = live
       ? await live.run(system, input, signal, schema, offer)
-      : script(episode, revision, book, actions, shown);
+      : scriptedReader(episode, revision, book, actions, shown, latest);
     actions.push(action(result.text, episode.question));
     return result;
   };
   const session = dialogue(episode.question, run, live?.check, {
-    limit: budget,
+    // Two recalls, fallback fetch, search, citations and reply can take six
+    // scripted responses. The measured model still has five.
+    limit: live ? budget : 6,
     reserve: live?.reserve,
   });
   const { trace, sessionId, chatMs } = await ask(

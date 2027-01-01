@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,7 @@ import dev.omnesis.android.ui.common.isReloading
 import dev.omnesis.android.ui.common.CursorPagingState
 import dev.omnesis.android.ui.common.ListPagingFooter
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.document.AttachmentPictures
 import dev.omnesis.android.ui.document.DocumentPictureThumbnail
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -185,15 +187,15 @@ fun SourceRecentContent(
                             LazyColumn(
                                 Modifier
                                     .fillMaxSize()
-                                    .background(c.bgPrimary)
-                                    .padding(OmSpacing.lg),
+                                    .background(c.bgPrimary),
                                 state = documentListState,
+                                contentPadding = PaddingValues(vertical = OmSpacing.lg),
                             ) {
                                 itemsIndexed(r.documents, key = { _, d -> d.id }) { i, doc ->
                                     RecentDocRow(
                                         doc,
                                         iconFor(doc.sourceId),
-                                        onClick = { onOpenDocument(doc.id) },
+                                        onOpenDocument = onOpenDocument,
                                         onDelete = { pendingDelete = doc },
                                         // Generated Notes day documents are read-only:
                                         // a Manage-notes link instead of a delete button.
@@ -209,7 +211,7 @@ fun SourceRecentContent(
                                         },
                                     )
                                     if (i < r.documents.lastIndex) {
-                                        HorizontalDivider(color = c.borderLight, modifier = Modifier.padding(start = 57.dp, end = OmSpacing.md))
+                                        HorizontalDivider(color = c.borderLight, modifier = Modifier.padding(start = RecentTextInset, end = RecentEdge))
                                     }
                                 }
                                 item("paging") {
@@ -270,85 +272,102 @@ fun SourceRecentContent(
     }
 }
 
+/** A document, which opens when pressed, and under it the files attached to it, which open on their own. */
 @Composable
 private fun RecentDocRow(
     doc: RecentDocument,
     icon: SourceIconModel,
-    onClick: () -> Unit,
+    onOpenDocument: (String) -> Unit,
     onDelete: () -> Unit = {},
     onManageNotes: (() -> Unit)? = null,
 ) {
     val c = OmTheme.colors
-    Box(
+    Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = OmSpacing.md, vertical = 10.dp),
+            .clickable { onOpenDocument(doc.id) }
+            .padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Leading doc-type accent stripe
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .width(3.dp)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(1.5.dp))
-                .background(c.docTypeAccent(doc.documentType)),
-        )
-        Row(
-            modifier = Modifier.padding(start = 13.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            SourceIcon(icon, size = 22.dp, modifier = Modifier.padding(top = 2.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+        Box(Modifier.fillMaxWidth().padding(horizontal = RecentEdge)) {
+            // Leading doc-type accent stripe
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(c.docTypeAccent(doc.documentType)),
+            )
+            Row(
+                modifier = Modifier.padding(start = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    doc.title.ifBlank { "(untitled)" },
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val metaParts = listOfNotNull(docTypeLabel(doc.documentType), formatTimeAgo(doc.sourceCreatedAt))
-                if (metaParts.isNotEmpty()) {
+                SourceIcon(icon, size = 22.dp, modifier = Modifier.padding(top = 2.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
-                        metaParts.joinToString(" · "),
-                        fontSize = 11.sp,
-                        color = c.textMuted,
-                        maxLines = 1,
+                        doc.title.ifBlank { "(untitled)" },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textPrimary,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val metaParts = listOfNotNull(docTypeLabel(doc.documentType), formatTimeAgo(doc.latestAt ?: doc.sourceCreatedAt))
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            metaParts.joinToString(" · "),
+                            fontSize = 11.sp,
+                            color = c.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // Only show a preview that carries real text — some sources emit a bare "…"
+                    // placeholder for bodyless messages (e.g. media-only), which is just noise.
+                    doc.contentPreview?.takeIf { p -> p.any(Char::isLetterOrDigit) }?.let {
+                        Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                // Only show a preview that carries real text — some sources emit a bare "…"
-                // placeholder for bodyless messages (e.g. media-only), which is just noise.
-                doc.contentPreview?.takeIf { p -> p.any(Char::isLetterOrDigit) }?.let {
-                    Text(it, fontSize = 12.sp, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            DocumentPictureThumbnail(doc.preview, Modifier.padding(top = 2.dp))
-            // Per-row privacy delete. The IconButton consumes the tap,
-            // so it never triggers the row's navigate-on-click. Read-only
-            // generated documents get a Manage-notes action instead.
-            if (onManageNotes != null) {
-                TextButton(onClick = onManageNotes) {
-                    Text("Manage notes", fontSize = 12.sp, color = c.accent)
-                }
-            } else {
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Outlined.Delete,
-                        contentDescription = "Delete document",
-                        tint = c.textMuted,
-                        modifier = Modifier.size(18.dp),
-                    )
+                DocumentPictureThumbnail(doc.preview, Modifier.padding(top = 2.dp))
+                // Per-row privacy delete. The IconButton consumes the tap,
+                // so it never triggers the row's navigate-on-click. Read-only
+                // generated documents get a Manage-notes action instead.
+                if (onManageNotes != null) {
+                    TextButton(onClick = onManageNotes) {
+                        Text("Manage notes", fontSize = 12.sp, color = c.accent)
+                    }
+                } else {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = "Delete document",
+                            tint = c.textMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
+        AttachmentPictures(
+            doc.attachments,
+            onOpenDocument = onOpenDocument,
+            contentPadding = PaddingValues(start = RecentTextInset, end = RecentEdge),
+            others = doc.otherAttachments,
+            onOpenOthers = { onOpenDocument(doc.id) },
+        )
     }
 }
+
+/** How far a row's words stay from the edges of the screen, which its files scroll up to. */
+private val RecentEdge = OmSpacing.lg + OmSpacing.md
+
+/** Where a row's words start: after its stripe and source icon. */
+private val RecentTextInset = RecentEdge + 45.dp
 
 private val AnalyticsColumnWidth = 144.dp
 
@@ -372,7 +391,7 @@ private fun AnalyticsRows(
                 .fillMaxSize()
                 .background(c.bgPrimary),
             state = listState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(OmSpacing.lg),
+            contentPadding = PaddingValues(OmSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(OmSpacing.md),
         ) {
             item("analytics-heading") {

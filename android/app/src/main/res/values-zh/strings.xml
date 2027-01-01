@@ -1947,6 +1947,10 @@
     <string name="add_source_scope_missing">此手机无权管理来源。</string>
     <string name="add_source_empty_body">从这里添加你的第一个来源。</string>
     <string name="document_picture_matched">按图片匹配</string>
+    <plurals name="document_more_attachments">
+        <item quantity="other">还有 %1$d 个附件</item>
+    </plurals>
+    <string name="document_attachment_untitled">无标题附件</string>
     <string name="document_picture_of">%1$s 的图片</string>
     <string name="document_picture_enlarge">放大图片</string>
     <string name="document_picture_close">关闭</string>
@@ -2520,7 +2524,7 @@
     <string name="backends_check_status">检查状态</string>
     <string name="backends_codex_remove">移除 Codex</string>
     <string name="backends_codex_remove_title">移除 Codex？</string>
-    <string name="backends_codex_remove_text">Codex 将在 gateway 所在的电脑上退出登录。使用其模型的功能将停止工作，直到你选择其他模型。</string>
+    <string name="backends_codex_remove_text">Codex 将在 gateway 所在的电脑上退出登录。默认使用 Agent 模型的功能将在该模型可用时恢复使用它。其他使用 Codex 模型的功能将停止工作，直到你选择其他模型。</string>
     <string name="backends_key_about">gateway 会保存此密钥并用它调用 %1$s。密钥不会再次显示。</string>
     <string name="backends_set_key">设置密钥</string>
     <string name="backends_replace_key">更换密钥</string>

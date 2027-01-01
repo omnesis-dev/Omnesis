@@ -20,7 +20,7 @@
  * `data/document-mappers.ts:toListedDocument`.
  */
 
-import { parseDocumentMetadata } from "../../data/json-columns.js";
+import { documentsMetadataCodec, parseDocumentMetadata } from "../../data/json-columns.js";
 import { toListedDocument } from "../../data/document-mappers.js";
 import type { ListedDocumentRow, RecentDocument } from "../../data/types.js";
 import type { ListedDocument } from "@omnesis/source-sdk";
@@ -55,6 +55,44 @@ export function toRecentDocumentDto(doc: RecentDocument): RecentDocumentDto {
     relevanceScore: meta.relevanceScore ?? null,
     sourceCreatedAt: doc.source_created_at,
     sourceUpdatedAt: doc.source_updated_at,
+  };
+}
+
+/** One file attached to a document, as `GET /documents/:id/attachments` lists them. */
+export interface AttachmentDto {
+  id: string;
+  externalId: string;
+  title: string;
+  attachmentId: string;
+  mimeType: unknown;
+  sizeBytes: unknown;
+  pages: unknown;
+  truncated: unknown;
+  sourceUrl: string | null;
+  appUrl: string | null;
+}
+
+export function toAttachmentDto(
+  row: { id: string; external_id: string; title: string; metadata: string },
+  parentExternalId: string,
+): AttachmentDto {
+  const meta = documentsMetadataCodec.parseWithFallback(row.metadata, { rowId: row.id }) as {
+    extra?: Record<string, unknown>;
+    sourceUrl?: string;
+    appUrl?: string;
+  };
+  const extra = meta.extra ?? {};
+  return {
+    id: row.id,
+    externalId: row.external_id,
+    title: row.title,
+    attachmentId: row.external_id.slice(parentExternalId.length + "/att/".length),
+    mimeType: extra.mimeType ?? null,
+    sizeBytes: extra.sizeBytes ?? null,
+    pages: extra.pages ?? null,
+    truncated: extra.truncated ?? false,
+    sourceUrl: meta.sourceUrl ?? null,
+    appUrl: meta.appUrl ?? null,
   };
 }
 

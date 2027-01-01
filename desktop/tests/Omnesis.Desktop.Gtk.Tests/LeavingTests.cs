@@ -39,6 +39,7 @@ public sealed class LeavingTests : IDisposable
         { "row", """{"title":"Notes","menu":[{"id":"a","title":"Pause"}]}""", "menu" },
         { "searchField", """{"placeholder":"Search","value":""}""", "change" },
         { "chips", """{"label":"Filters","items":[{"id":"a","title":"From me"}]}""", "select" },
+        { "thumbnails", """{"label":"Attachments","items":[{"id":"a","title":"Entry form.pdf","symbol":"document"},{"id":"rest","title":"3 more attachments","more":"+3"}]}""", "select" },
         { "tabs", """{"selected":"a","items":[{"id":"a","title":"General"},{"id":"b","title":"AI"}]}""", "select" },
         { "tile", """{"title":"Connect your phone","icon":{"symbol":"phone"}}""", "activate" },
         { "text", """{"text":"Nothing has left your library"}""", "" },

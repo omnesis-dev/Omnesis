@@ -124,9 +124,7 @@ export async function startPuppetModelServer(opts: {
         emitted: turn,
       });
       if (opts.behaviors.beforeReply) await opts.behaviors.beforeReply(ctx?.runId ?? null, turn);
-      return turn.kind === "tool"
-        ? { kind: "tool", name: turn.name, args: turn.args }
-        : { kind: "text", text: turn.text };
+      return turn.kind === "tool" ? turn : { kind: "text", text: turn.text };
     },
   });
 

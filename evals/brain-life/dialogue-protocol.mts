@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { parseModelCall, unsentReplyResult } from "@omnesis/agent/src/cited-reply.js";
+import { sourceSearch, verifySearch } from "./rehearsal-search.mjs";
 import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 export const MODEL = "gpt-6-luna";
@@ -510,36 +511,65 @@ export function dialogue(
 
 // Offline plumbing check. Select a quotation from a real model-visible read.
 // Never use authored answers, evidence keys or a database handle here.
+function rehearsalQuote(raw: unknown) {
+  const { items } = z
+    .object({ kind: z.literal("document.batch"), items: z.array(z.unknown()) })
+    .parse(raw);
+  if (!items.length) return undefined;
+  const record = z.object({
+    kind: z.literal("document"),
+    ref: z.object({ documentId: z.string() }),
+    document: z.object({ content: z.string().min(1) }),
+  });
+  for (const item of items) {
+    const data = record.safeParse(item);
+    if (!data.success) continue;
+    const { ref, document } = data.data;
+    return { documentId: ref.documentId, quote: document.content.slice(0, 180) };
+  }
+  throw Error("Missing dialogue rehearsal read");
+}
+
 export const puppet: RunModel = (_system, input, _signal, _schema, citedReplyOffered) => {
   const all = z.array(message).parse(JSON.parse(input));
   const history = all.slice(all.findLastIndex((row) => row.role === "user"));
-  const firstRead = history[2]?.content;
+  const last = history.at(-2)?.tool_calls?.[0]?.function;
   let result: unknown = { answer: "Synthetic transport check." };
   if (history.length === 1) {
     result = { tool: "knowledge_recall", arguments: { question: history[0].content, limit: 3 } };
-  } else if (history.length === 3 && firstRead) {
-    const read = z
-      .object({ kind: z.literal("document.batch"), items: z.array(z.unknown()) })
-      .parse(JSON.parse(firstRead));
-    const record = z.object({
-      kind: z.literal("document"),
-      ref: z.object({ documentId: z.string() }),
-      document: z.object({ content: z.string().min(1) }),
-    });
-    for (const item of read.items) {
-      const data = record.safeParse(item);
-      if (!data.success) continue;
-      const { ref, document } = data.data;
+  } else if (history.length === 3 && last?.name === "knowledge_recall") {
+    // The gateway may have appended page hints to the displayed user message.
+    const { question } = z.object({ question: z.string() }).parse(JSON.parse(last.arguments));
+    result = sourceSearch(question);
+  } else if (history.length === 5 && last?.name === "search_many") {
+    verifySearch(JSON.parse(history[4]!.content!));
+    // Search previews never supply the body of a quotation.
+    const annotation = rehearsalQuote(JSON.parse(history[2]!.content!));
+    if (annotation)
       result = {
         tool: "annotate_many",
         arguments: {
-          annotations: [{ documentId: ref.documentId, quote: document.content.slice(0, 180) }],
+          annotations: [annotation],
           ...(citedReplyOffered ? { finalAnswer: "Synthetic transport check." } : {}),
         },
       };
-      break;
-    }
-  }
+  } else if (history.length === 7 && last?.name === "annotate_many") {
+    // A delivered fused reply ends the turn. A continuation must acknowledge
+    // our single ordinary citation, never a rejected draft or failed batch.
+    const citation = z.object({ documentId: z.string(), quote: z.string().trim().min(1) });
+    const request = z
+      .object({ annotations: z.tuple([citation]), finalAnswer: z.never().optional() })
+      .parse(JSON.parse(last.arguments));
+    const receipt = z
+      .object({
+        kind: z.literal("annotate.batch"),
+        items: z.tuple([citation.extend({ kind: z.literal("annotate.recorded") })]),
+        replyStatus: z.never().optional(),
+      })
+      .parse(JSON.parse(history[6]!.content!));
+    if (!isDeepStrictEqual(citation.parse(receipt.items[0]), request.annotations[0]))
+      throw Error("Unexpected rehearsal citation");
+  } else throw Error("Unexpected dialogue rehearsal history");
   return Promise.resolve({
     text: JSON.stringify(result),
     inputTokens: 0,

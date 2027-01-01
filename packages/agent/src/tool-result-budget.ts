@@ -20,6 +20,7 @@
 
 import {
   serializeToolResultForModel,
+  visibleUnopenedHits,
   type ToolResultSerializationOptions,
 } from "./tool-result-text.js";
 import type { ToolResult } from "@omnesis/core";
@@ -72,8 +73,27 @@ export function fitToolResultForModel(
 
   // Optional search previews must never cost a delivered document.
   if (result.kind === "document.batch" && result.unopened?.length) {
-    const { unopened: _unopened, ...direct } = result;
+    const { unopened, ...direct } = result;
     const fitted = fitToolResultForModel(direct, budgetCharacters, options);
+    // Keep all delivered reads and retry IDs. Fill only the slack, paying for
+    // the JSON field and the caller's local time annotations. A raw text cut
+    // is not a complete JSON envelope and cannot carry alternative hits.
+    if (
+      options.toolName === "knowledge_recall" &&
+      !fitted.shrink?.cut &&
+      fitted.result.kind === "document.batch"
+    ) {
+      const room = budgetCharacters - fitted.text.length - ',"unopened":'.length;
+      const hits = visibleUnopenedHits(unopened, options.timeZone, room);
+      if (hits.length) {
+        const mixed = { ...fitted.result, unopened: hits };
+        const serialized = serializeToolResultForModel(mixed, options);
+        if (serialized.length <= budgetCharacters) {
+          fitted.result = mixed;
+          fitted.text = serialized;
+        }
+      }
+    }
     return {
       ...fitted,
       shrink: {

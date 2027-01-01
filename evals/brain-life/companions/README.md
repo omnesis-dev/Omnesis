@@ -216,11 +216,13 @@ parked and no generated pages. Physical IDs can vary. Ties in search order
 can change even when the input text is identical.
 
 The earlier chat is scripted. It asks `knowledge_recall` the exact question,
-then searches the shared label if the first batch contains just the first
-witness. The gateway must deliver both bodies and accept both exact quotes.
-The script can use an explicit fetch to complete a missing read.
-`prior.second` counts the two-search cases, `prior.complete` cases needing
-one search and `prior.fallback` cases needing an explicit fetch.
+then recalls the shared label if the first batch contains just the first
+witness. The script can use an explicit fetch to complete a missing read.
+It separately searches the original corpus before citing. The gateway must
+deliver both bodies and accept both exact quotes. Only a scripted run can
+use a sixth response for the longest path. The paid limit stays at five.
+`prior.second` counts the two-recall cases, `prior.complete` cases needing
+one recall and `prior.fallback` cases needing an explicit fetch.
 A successful rehearsal alone does not prove the shortcut applied.
 
 The measured chat starts in a new owner session after the delivery. It has

@@ -19,6 +19,7 @@ import {
 } from "../dialogue-protocol.mjs";
 import { openBridge } from "../dialogue-bridge.mjs";
 import { ask } from "../dialogue-gateway.mjs";
+import { sourceSearch, verifySearch } from "../rehearsal-search.mjs";
 import { readyIndex } from "../open/transfer-roster.mjs";
 import { isolate } from "../gateway.mjs";
 import { inventory, request } from "./arrival-fixture.mjs";
@@ -209,10 +210,14 @@ const item = z.object({
       .optional(),
   }),
 });
-// Offline smoke. Cite delivered opening bodies without a lookup. Otherwise
-// follow visible links and quote only the resulting readings.
+// Preserve which originals came with the opening and which needed a read.
+// In either case run a separate corpus search before the citation.
 export const script: RunModel = async (system, input, _signal, _schema, citedReplyOffered) => {
-  const log = messages.parse(JSON.parse(input));
+  const history = messages.parse(JSON.parse(input));
+  const last = history.at(-2)?.tool_calls?.[0]?.function.name;
+  const checked = last === "search_many";
+  if (checked) verifySearch(JSON.parse(history.at(-1)!.content!));
+  const log = checked ? history.slice(0, -2) : history;
   const reply = (next: unknown) => ({
     text: JSON.stringify(next),
     inputTokens: 0,
@@ -220,14 +225,18 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
     cachedTokens: 0,
   });
   const answer = JSON.stringify({ unknown: true });
-  const cite = (annotations: { documentId: string; quote: string }[]) =>
-    reply({
+  if (last === "annotate_many") return reply({ answer });
+  const checkedReply = (annotations: { documentId: string; quote: string }[]) => {
+    if (!checked) return reply(sourceSearch(log[0]!.content!));
+    if (!annotations.length) return reply({ answer });
+    return reply({
       tool: "annotate_many",
       arguments: { annotations, ...(citedReplyOffered ? { finalAnswer: answer } : {}) },
     });
+  };
   if (log.length === 1) {
     const opened = openingAnnotations(system);
-    if (opened.length) return cite(opened);
+    if (opened.length) return checkedReply(opened);
     const page = system.match(/"ref":"(wiki:w\d+)"/)?.[1] ?? system.match(/"(wiki:w\d+)"/)?.[1];
     const original = system.match(/"source:([0-9a-f-]{36})"/i)?.[1];
     if (!page && !original && log[0]?.content)
@@ -242,7 +251,6 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
     });
   }
   if (log.length === 3) {
-    if (log[1]?.tool_calls?.[0]?.function.name === "annotate_many") return reply({ answer });
     const { items } = z
       .object({
         kind: z.literal("document.batch"),
@@ -252,7 +260,7 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
     // The control asks for up to two originals. An empty recall is a clean
     // miss. A failed read is never a quote or a successful empty lookup.
     const recalled = log[1]?.tool_calls?.[0]?.function.name === "knowledge_recall";
-    if (recalled && !items.length) return reply({ answer });
+    if (recalled && !items.length) return checkedReply([]);
     const reads = items.filter((row) => row.kind === "document");
     if (!reads.length || (!recalled && reads.length !== 2)) throw Error("Missing arrival reads");
     const annotations = reads.map(({ ref, document }) => {
@@ -269,9 +277,9 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
       const quote = (claim ?? document.content.split(" — ")[0]).split(/\s+/).slice(0, 22).join(" ");
       return { documentId: ref.documentId, quote };
     });
-    return cite(annotations);
+    return checkedReply(annotations);
   }
-  return reply({ answer });
+  throw Error("Unexpected arrival rehearsal history");
 };
 
 export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
@@ -483,15 +491,24 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
         const { reads, accepted, unsupported, failedAnnotations, annotations } =
           proof.finish(trace);
         if (driver.run === script) {
+          if (
+            failedAnnotations ||
+            unsupported ||
+            !trace.steps.some((s) => s.tool === "search_many")
+          )
+            throw Error("Incomplete dry source check");
           const opening = reads.filter((r) => r.step === 0);
           if (
             opening.length &&
-            (failedAnnotations ||
-              unsupported ||
+            (trace.steps[0]?.tool !== "search_many" ||
               accepted.length !== opening.length ||
               !opening.every((e) =>
                 accepted.some(
-                  (a) => a.acceptedAt === 1 && a.key === e.key && a.passage === e.passage,
+                  (a) =>
+                    a.step === 0 &&
+                    a.acceptedAt === 2 &&
+                    a.key === e.key &&
+                    a.passage === e.passage,
                 ),
               ))
           )

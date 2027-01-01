@@ -3,10 +3,12 @@
 
 import { Client, APIResponseError, APIErrorCode, RequestTimeoutError } from "@notionhq/client";
 import { createLogger, pMap, retry, type RetryOptions } from "@omnesis/core";
+import { blockFile, isFileBlock, renderFileBlock } from "./files.js";
 import type {
   BlockObjectResponse,
   RichTextItemResponse,
 } from "@notionhq/client/build/src/api-endpoints";
+import type { NotionFile } from "./files.js";
 
 const log = createLogger("source:notion");
 
@@ -159,14 +161,6 @@ function richTextToMarkdown(richText: RichTextItemResponse[]): string {
     .join("");
 }
 
-function getFileUrl(
-  fileObj:
-    | { type: "external"; external: { url: string } }
-    | { type: "file"; file: { url: string; expiry_time: string } },
-): string {
-  return fileObj.type === "external" ? fileObj.external.url : fileObj.file.url;
-}
-
 function indent(text: string, depth: number): string {
   if (depth === 0) return text;
   const prefix = "  ".repeat(depth);
@@ -252,20 +246,12 @@ function renderBlock(node: BlockWithChildren, depth: number, linkedPageIds?: str
     case "divider":
       return indent("---", depth) + "\n";
 
-    case "image": {
-      const url = getFileUrl(block.image);
-      return indent(`![image](${url})`, depth) + "\n";
-    }
-
-    case "video": {
-      const url = getFileUrl(block.video);
-      return indent(`[video](${url})`, depth) + "\n";
-    }
-
-    case "file": {
-      const url = getFileUrl(block.file);
-      return indent(`[file](${url})`, depth) + "\n";
-    }
+    case "image":
+    case "video":
+    case "audio":
+    case "pdf":
+    case "file":
+      return indent(renderFileBlock(block), depth) + "\n";
 
     case "bookmark":
       return indent(`[bookmark](${block.bookmark.url})`, depth) + "\n";
@@ -319,7 +305,7 @@ function renderBlock(node: BlockWithChildren, depth: number, linkedPageIds?: str
       return renderChildren(children, depth, linkedPageIds);
 
     default:
-      // breadcrumb, table_of_contents, template, audio, pdf, link_preview, unsupported
+      // breadcrumb, table_of_contents, template, link_preview, unsupported
       return "";
   }
 }
@@ -349,6 +335,29 @@ function renderTable(rows: BlockWithChildren[], hasColumnHeader: boolean, depth:
   }
 
   return lines.join("\n") + "\n";
+}
+
+/** The Notion-hosted files anywhere in a page, in reading order. */
+function collectFiles(nodes: BlockWithChildren[]): NotionFile[] {
+  return nodes.flatMap(({ block, children }) => {
+    const file = isFileBlock(block) ? blockFile(block) : undefined;
+    return [...(file ? [file] : []), ...collectFiles(children)];
+  });
+}
+
+/** A nested page or database is read on its own, never as part of the page it sits in. */
+function isReadOnItsOwn(block: BlockObjectResponse): boolean {
+  return block.type === "child_page" || block.type === "child_database";
+}
+
+/** What a page holds, as one read of its blocks found it. */
+export interface PageContent {
+  markdown: string;
+  linkedPageIds: string[];
+  /** The files Notion hosts for the page; their addresses expire within the hour. */
+  files: NotionFile[];
+  /** False when Notion would not return some of the page's blocks. */
+  complete: boolean;
 }
 
 // ── Client ─────────────────────────────────────────────────────────
@@ -418,11 +427,16 @@ export class NotionClient {
     );
   }
 
-  async getPageContent(pageId: string): Promise<{ markdown: string; linkedPageIds: string[] }> {
-    const tree = await this.fetchBlockTree(pageId);
+  async getPage(pageId: string) {
+    return this.retry("getPage", () => this.client.pages.retrieve({ page_id: pageId }));
+  }
+
+  async getPageContent(pageId: string): Promise<PageContent> {
+    const coverage = { complete: true };
+    const tree = await this.fetchBlockTree(pageId, coverage);
     const linkedPageIds: string[] = [];
     const markdown = renderChildren(tree, 0, linkedPageIds).trim();
-    return { markdown, linkedPageIds };
+    return { markdown, linkedPageIds, files: collectFiles(tree), complete: coverage.complete };
   }
 
   async getDatabase(databaseId: string, dataSourceId?: string) {
@@ -483,8 +497,12 @@ export class NotionClient {
     return databaseId;
   }
 
-  private async fetchBlockTree(blockId: string): Promise<BlockWithChildren[]> {
-    const blocks = await this.fetchAllBlocks(blockId);
+  /** `coverage.complete` turns false when Notion leaves out any of the blocks. */
+  private async fetchBlockTree(
+    blockId: string,
+    coverage: { complete: boolean },
+  ): Promise<BlockWithChildren[]> {
+    const blocks = await this.fetchAllBlocks(blockId, coverage);
     // Fetch sibling subtrees in bounded parallel — sequential recursion
     // was N round-trips deep for an N-level page (cracking open every
     // toggled / nested block in series). Concurrency=2 keeps us under
@@ -493,7 +511,10 @@ export class NotionClient {
     return pMap(
       blocks,
       async (block) => {
-        const children = block.has_children ? await this.fetchChildTree(block) : [];
+        const children =
+          block.has_children && !isReadOnItsOwn(block)
+            ? await this.fetchChildTree(block, coverage)
+            : [];
         return { block, children };
       },
       { concurrency: NOTION_BLOCK_TREE_CONCURRENCY },
@@ -505,11 +526,15 @@ export class NotionClient {
    * them, so one unreadable subtree costs that subtree and not the page — or,
    * as an escaping error, every page after it in the run.
    */
-  private async fetchChildTree(block: BlockObjectResponse): Promise<BlockWithChildren[]> {
+  private async fetchChildTree(
+    block: BlockObjectResponse,
+    coverage: { complete: boolean },
+  ): Promise<BlockWithChildren[]> {
     try {
-      return await this.fetchBlockTree(block.id);
+      return await this.fetchBlockTree(block.id, coverage);
     } catch (err) {
       if (!isInaccessibleNotionError(err)) throw err;
+      coverage.complete = false;
       log.warn(
         `Children of ${block.type} block ${block.id} are not readable; rendered without them`,
       );
@@ -517,7 +542,10 @@ export class NotionClient {
     }
   }
 
-  private async fetchAllBlocks(blockId: string): Promise<BlockObjectResponse[]> {
+  private async fetchAllBlocks(
+    blockId: string,
+    coverage: { complete: boolean },
+  ): Promise<BlockObjectResponse[]> {
     const blocks: BlockObjectResponse[] = [];
     let cursor: string | undefined;
 
@@ -527,6 +555,8 @@ export class NotionClient {
         // The API can return PartialBlockObjectResponse (just id+object) — skip those
         if ("type" in result) {
           blocks.push(result as BlockObjectResponse);
+        } else {
+          coverage.complete = false;
         }
       }
       cursor = response.has_more ? (response.next_cursor ?? undefined) : undefined;

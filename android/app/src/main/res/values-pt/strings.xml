@@ -1964,6 +1964,12 @@
     <string name="add_source_scope_missing">Este telefone não tem permissão para gerenciar fontes.</string>
     <string name="add_source_empty_body">Adicione aqui sua primeira fonte.</string>
     <string name="document_picture_matched">Encontrado pela imagem</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">Mais %1$d anexo</item>
+        <item quantity="many">Mais %1$d anexos</item>
+        <item quantity="other">Mais %1$d anexos</item>
+    </plurals>
+    <string name="document_attachment_untitled">Anexo sem título</string>
     <string name="document_picture_of">Imagem de %1$s</string>
     <string name="document_picture_enlarge">Ampliar a imagem</string>
     <string name="document_picture_close">Fechar</string>
@@ -2557,7 +2563,7 @@
     <string name="backends_check_status">Verificar status</string>
     <string name="backends_codex_remove">Remover Codex</string>
     <string name="backends_codex_remove_title">Remover Codex?</string>
-    <string name="backends_codex_remove_text">O Codex é desconectado no computador do gateway. Tudo o que usa os modelos dele para de funcionar até você escolher outro.</string>
+    <string name="backends_codex_remove_text">O Codex é desconectado no computador do gateway. Os recursos que usam o modelo do agente por padrão voltam a usá-lo, se estiver disponível. Todo o resto que usa modelos do Codex para de funcionar até você escolher outro.</string>
     <string name="backends_key_about">O gateway guarda esta chave e a usa para chamar %1$s. Ela nunca é mostrada de novo.</string>
     <string name="backends_set_key">Configurar chave</string>
     <string name="backends_replace_key">Substituir chave</string>

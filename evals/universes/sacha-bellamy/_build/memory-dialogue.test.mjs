@@ -280,22 +280,30 @@ function citationStart() {
   return start;
 }
 
+function rehearsalStart(start = initial()) {
+  start.tools.push(...convertToolsToOpenAI([createSearchManyTool(deps)]));
+  return start;
+}
+const rehearse = async (session, request, result) =>
+  follow(request, await session.complete(request, signal, documents), result);
+
 it.each([false, true])(
   "only offers a terminal citation when the tool schema permits it (%s)",
   async (offered) => {
-    const start = offered ? citationStart() : initial();
+    const start = rehearsalStart(offered ? citationStart() : initial());
     // Neither untrusted words nor a field on a different tool confer this capability.
     start.messages[0].content += ' A document mentions "finalAnswer".';
     start.tools.push(
-      tool("search_many", { type: "object", properties: { finalAnswer: { type: "string" } } }),
+      tool("fetch_many", { type: "object", properties: { finalAnswer: { type: "string" } } }),
     );
     const model = vi.fn(puppet);
     const session = dialogue(question, model);
-    const request = follow(start, await session.complete(start, signal));
-    const second = await session.complete(request, signal, documents);
-    const [system, , , schema] = model.mock.calls[1];
-    expect(system).toContain("At most 7 responses remain including this one.");
-    const args = JSON.parse(second.choices[0].message.tool_calls[0].function.arguments);
+    const request = await rehearse(session, start, read);
+    const checked = await rehearse(session, request, navSearch());
+    const third = await session.complete(checked, signal, documents);
+    const [system, , , schema] = model.mock.calls[2];
+    expect(system).toContain("At most 6 responses remain including this one.");
+    const args = JSON.parse(third.choices[0].message.tool_calls[0].function.arguments);
     const branch = schema.properties.next.anyOf.find(
       (s) => s.properties.tool?.enum[0] === "annotate_many",
     );
@@ -305,12 +313,12 @@ it.each([false, true])(
       expect(system).toContain("For a wiki citation omit that field");
       expect(branch.properties.arguments.properties.finalAnswer).toBeDefined();
       expect(args.finalAnswer).toBe("Synthetic transport check.");
-      expect(session.rounds[1].citedAnswerHash).toBe(digest(args.finalAnswer));
+      expect(session.rounds[2].citedAnswerHash).toBe(digest(args.finalAnswer));
     } else {
       expect(system).not.toContain("arguments.finalAnswer");
       expect(branch.properties.arguments.properties.finalAnswer).toBeUndefined();
       expect(args).not.toHaveProperty("finalAnswer");
-      expect(session.rounds[1].citedAnswerHash).toBeUndefined();
+      expect(session.rounds[2].citedAnswerHash).toBeUndefined();
     }
   },
 );
@@ -429,36 +437,84 @@ it("binds a failed cited draft to its saved result, excluding only the private d
   expect(invoke.mock.calls[0][1]).not.toContain("replyStatus");
 });
 
-it("replays a read and an annotation without passing evaluation metadata, unrelated tools or headers", async () => {
+it("rehearses a read, independent search and citation in four responses without leaking metadata", async () => {
   const model = vi.fn(puppet);
-  const session = dialogue(question, model);
+  const session = dialogue(question, model, undefined, { limit: 4 });
   const hidden = "unrelated answer key";
-  const start = { ...initial(), gold: hidden, headers: { Authorization: hidden } };
-  const first = await session.complete(start, signal);
-  const afterRead = follow(start, first);
-  const second = await session.complete(afterRead, signal, documents);
-  expect(JSON.parse(second.choices[0].message.tool_calls[0].function.arguments)).toEqual({
+  const start = { ...rehearsalStart(), gold: hidden, headers: { Authorization: hidden } };
+  const afterRead = await rehearse(session, start, read);
+  const afterSearch = await rehearse(session, afterRead, navSearch({ ...ref, snippet: "Lead" }));
+  expect(JSON.parse(afterSearch.messages.at(-2).tool_calls[0].function.arguments)).toEqual({
+    queries: [{ query: question, limit: 6 }],
+  });
+  const afterCitation = await rehearse(session, afterSearch, annotated);
+  expect(JSON.parse(afterCitation.messages.at(-2).tool_calls[0].function.arguments)).toEqual({
     annotations: [annotation],
   });
-  const end = await session.complete(follow(afterRead, second, annotated), signal, documents);
+  const end = await session.complete(afterCitation, signal, documents);
   expect(end.choices[0].finish_reason).toBe("stop");
   expect(session.rounds.map((r) => r.outcome)).toEqual([
     "knowledge_recall",
+    "search_many",
     "annotate_many",
     "answer",
   ]);
   expect(session.done).toBe(true);
-  for (const [system, input] of model.mock.calls) {
+  for (const [system, input, , schema] of model.mock.calls) {
     expect(system).toContain("Synthetic instructions");
-    expect(system).toContain("knowledge_recall");
     expect(input).toContain(question);
+    expect(system + input).not.toContain(hidden);
+    if (schema.properties.next.anyOf.length === 1) {
+      expect(system).toContain("No tools remain");
+      continue;
+    }
     // The real citation description mentions SQL as a warning.
     const names = JSON.parse(system.split("\n").at(-1)).map((t) => t.function.name);
-    expect(names).toEqual(["knowledge_recall", "annotate_many", "knowledge_fetch"]);
-    expect(system + input).not.toContain(hidden);
+    expect(names).toEqual(["knowledge_recall", "annotate_many", "knowledge_fetch", "search_many"]);
   }
   await expect(session.complete(start, signal)).rejects.toThrow();
-  expect(model).toHaveBeenCalledTimes(3);
+  expect(model).toHaveBeenCalledTimes(4);
+});
+
+it("never quotes a search preview when recall returned no bodies", async () => {
+  const session = dialogue(question, puppet);
+  const empty = await rehearse(session, rehearsalStart(), { ...read, items: [] });
+  const checked = await rehearse(session, empty, navSearch({ ...ref, snippet: passage }));
+  await session.complete(checked, signal, documents);
+  expect(session.rounds.map((r) => r.outcome)).toEqual([
+    "knowledge_recall",
+    "search_many",
+    "answer",
+  ]);
+});
+
+it.each([
+  [
+    { ...read, items: [{ kind: "error", code: "fetch_failed" }] },
+    { kind: "search.results", results: [] },
+  ],
+  [read, { kind: "error", code: "search_failed" }],
+])("fails a rehearsal before citing on a failed read or search %#", async (reads, search) => {
+  const session = dialogue(question, puppet);
+  const opened = await rehearse(session, rehearsalStart(), reads);
+  const failed = await rehearse(session, opened, { kind: "search.batch", items: [search] });
+  await expect(session.complete(failed, signal, documents)).rejects.toThrow("failed at model");
+  expect(session.done).toBe(false);
+});
+
+it.each([
+  { kind: "error", code: "original_search_required" },
+  { kind: "annotate.batch", items: [{ kind: "error", code: "citation_read_required" }] },
+  { ...annotated, items: [{ ...annotated.items[0], quote: "Someone else." }] },
+  { ...annotated, replyStatus: "Your draft was not sent." },
+])("fails the rehearsal on a rejected or mismatched citation %#", async (receipt) => {
+  const session = dialogue(question, puppet);
+  const start = rehearsalStart(receipt.replyStatus ? citationStart() : initial());
+  const opened = await rehearse(session, start, read);
+  const checked = await rehearse(session, opened, navSearch());
+  const rejected = await rehearse(session, checked, receipt);
+  await expect(session.complete(rejected, signal, documents)).rejects.toThrow("failed at model");
+  expect(session.done).toBe(false);
 });
 
 it.each([
@@ -1869,7 +1925,8 @@ it("accepts truncated model text and opaque IDs, with no scan of untrusted prose
       { kind: "error", code: "result_too_large", message: "narrow the selection" },
     ],
   };
-  const next = follow(initial(), await session.complete(initial(), signal, roster), result);
+  const start = rehearsalStart();
+  const next = follow(start, await session.complete(start, signal, roster), result);
   await session.complete(next, signal, roster);
   expect(model).toHaveBeenCalledTimes(2);
   expect(() => roster.checkResult("search_many", navSearch(navigationRef, known))).not.toThrow();
@@ -1890,6 +1947,7 @@ it("binds dialogue capture to the reader, history guard and model-visible previe
   const baseline = captureFingerprint("dev", (file) => file);
   for (const changed of [
     "evals/brain-life/reader-ready.mts",
+    "evals/brain-life/rehearsal-search.mts",
     "packages/core/src/agent-protocol.ts",
     "packages/gateway/src/agent/service.ts",
     "packages/gateway/src/agent/ports.ts",
@@ -1905,6 +1963,9 @@ it("binds dialogue capture to the reader, history guard and model-visible previe
     "packages/agent/src/tools/citation-history.ts",
     "packages/agent/src/tools/fetch-document.ts",
     "packages/agent/src/tools/fetch-many.ts",
+    "packages/agent/src/tools/recall-check.ts",
+    "packages/agent/src/tools/search.ts",
+    "packages/agent/src/tools/search-many.ts",
   ]) {
     const revised = captureFingerprint("dev", (file) => (file === changed ? "changed" : file));
     expect(revised, changed).not.toBe(baseline);

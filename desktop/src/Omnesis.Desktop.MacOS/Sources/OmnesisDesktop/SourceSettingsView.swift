@@ -438,16 +438,7 @@ extension DesktopSourceSettingsView {
     private var recentItems: some View {
         DesktopSection(title: "Recently collected") {
             DesktopRowList(items: allRecent ? recent : Array(recent.prefix(Self.fewRecent))) { document in
-                DesktopListRow(
-                    title: document.title.isEmpty ? "Untitled" : document.title,
-                    detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt)
-                        .map { DesktopSourceText.relative($0) },
-                    action: {
-                        navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
-                    }
-                ) {
-                    DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
-                }.accessibilityIdentifier("source-recent-\(document.id)")
+                DesktopRecentItemRow(document: document, context: store.apiContext) { navigator?.open(.document($0)) }
             }
             if !allRecent, recent.count > Self.fewRecent {
                 Button("Show More") { allRecent = true }.desktopTextLink().accessibilityIdentifier("source-recent-more")

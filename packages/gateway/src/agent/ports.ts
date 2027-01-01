@@ -299,10 +299,10 @@ export function createGatewaySearchPort(
   syncStatus?: SyncStatusRegistry,
   db?: Db,
   authorization?: CorpusAuthorization,
-  knowledgeReads = true,
+  allowKnowledge = true,
   priority: Priority = "user",
 ): SearchPort {
-  if (!knowledgeReads && !db) throw new Error("Knowledge read filtering needs the database");
+  if (!allowKnowledge && !db) throw new Error("Knowledge read filtering needs the database");
   if (authorization && !db) {
     throw new Error("An authorized search port needs the database to resolve its sources");
   }
@@ -310,7 +310,7 @@ export function createGatewaySearchPort(
     ...(db && !authorization
       ? {
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
-          ...(knowledgeReads
+          ...(allowKnowledge
             ? {
                 recallPageCurrent: (
                   seed: string,
@@ -322,7 +322,7 @@ export function createGatewaySearchPort(
             : {}),
           originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),
           originalsCurrent: (reads: readonly CitationSourceRead[]) =>
-            citationSourcesCurrent(db, reads, knowledgeReads),
+            citationSourcesCurrent(db, reads, allowKnowledge),
           originalPreviews: (
             hits: readonly DocRef[],
             includeOpening?: ReadonlySet<string>,
@@ -332,6 +332,8 @@ export function createGatewaySearchPort(
       : {}),
     async search(input: SearchPortInput, signal?: AbortSignal): Promise<SearchPortResult> {
       signal?.throwIfAborted();
+      const knowledgeReads = allowKnowledge && !input.omitKnowledge;
+      if (!knowledgeReads && !db) throw new Error("Knowledge read filtering needs the database");
       const t0 = Date.now();
       // Capture before retrieval: later publication must not bless an older result.
       // Restricted callers must not learn global corpus activity metadata.

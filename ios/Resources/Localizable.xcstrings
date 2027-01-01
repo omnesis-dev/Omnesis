@@ -135431,60 +135431,60 @@
         }
       }
     },
-    "This logs Codex out on the gateway's computer. Anything that uses its models stops working until you choose another model.": {
+    "This logs Codex out on the gateway's computer. Capabilities that use the Agent model by default go back to it, if it's available. Anything else that uses Codex models stops working until you choose another model.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex wird auf dem Computer des Gateways abgemeldet. Alles, was seine Modelle verwendet, funktioniert erst wieder, wenn Sie ein anderes Modell auswählen."
+            "value": "Codex wird auf dem Computer des Gateways abgemeldet. Funktionen, die standardmäßig das Agentenmodell verwenden, nutzen es wieder, sofern es verfügbar ist. Alles andere, was Codex-Modelle verwendet, funktioniert erst wieder, wenn Sie ein anderes Modell auswählen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se cierra la sesión de Codex en el ordenador del gateway. Todo lo que usa sus modelos dejará de funcionar hasta que elijas otro."
+            "value": "Se cierra la sesión de Codex en el ordenador del gateway. Las funciones que usan el modelo del agente de forma predeterminada volverán a usarlo si está disponible. Todo lo demás que usa modelos de Codex dejará de funcionar hasta que elijas otro."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex est déconnecté sur l’ordinateur du gateway. Tout ce qui utilise ses modèles cesse de fonctionner jusqu’à ce que vous en choisissiez un autre."
+            "value": "Codex est déconnecté sur l’ordinateur du gateway. Les fonctionnalités qui utilisent par défaut le modèle de l’agent l’utilisent à nouveau, s’il est disponible. Tout le reste de ce qui utilise les modèles Codex cesse de fonctionner jusqu’à ce que vous en choisissiez un autre."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex viene disconnesso sul computer del gateway. Tutto ciò che usa i suoi modelli smette di funzionare finché non ne scegli un altro."
+            "value": "Codex viene disconnesso sul computer del gateway. Le funzioni che usano il modello Agente per impostazione predefinita tornano a usarlo, se disponibile. Tutto il resto che usa modelli Codex smette di funzionare finché non ne scegli un altro."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "gatewayのコンピューターでCodexからログアウトします。Codexのモデルを使う機能は、別のモデルを選ぶまで動作しなくなります。"
+            "value": "gatewayのコンピューターでCodexからログアウトします。エージェントのモデルがデフォルトの機能は、利用可能な場合はそのモデルに戻ります。Codexのモデルを使うその他の機能は、別のモデルを選ぶまで動作しなくなります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "gateway 컴퓨터에서 Codex가 로그아웃됩니다. Codex 모델을 사용하는 기능은 다른 모델을 선택할 때까지 작동하지 않습니다."
+            "value": "gateway 컴퓨터에서 Codex가 로그아웃됩니다. 에이전트 모델을 기본으로 사용하는 기능은 해당 모델이 사용 가능하면 다시 그 모델을 사용합니다. Codex 모델을 사용하는 그 밖의 기능은 다른 모델을 선택할 때까지 작동하지 않습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Codex é desconectado no computador do gateway. Tudo o que usa os modelos dele para de funcionar até você escolher outro."
+            "value": "O Codex é desconectado no computador do gateway. Os recursos que usam o modelo do agente por padrão voltam a usá-lo, se estiver disponível. Todo o resto que usa modelos do Codex para de funcionar até você escolher outro."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex выйдет из аккаунта на компьютере, где работает gateway. Всё, что использует его модели, перестанет работать, пока вы не выберете другую."
+            "value": "Codex выйдет из аккаунта на компьютере, где работает gateway. Функции, для которых по умолчанию выбрана модель агента, снова будут использовать её, если она доступна. Всё остальное, что использует модели Codex, перестанет работать, пока вы не выберете другую модель."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codex 将在 gateway 所在的电脑上退出登录。使用其模型的功能将停止工作，直到你选择其他模型。"
+            "value": "Codex 将在 gateway 所在的电脑上退出登录。默认使用 Agent 模型的功能将在该模型可用时恢复使用它。其他使用 Codex 模型的功能将停止工作，直到你选择其他模型。"
           }
         }
       }
@@ -141865,6 +141865,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无标题"
+          }
+        }
+      }
+    },
+    "Untitled attachment": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbenannter Anhang"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjunto sin título"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pièce jointe sans titre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allegato senza titolo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無題の添付ファイル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제목 없는 첨부 파일"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anexo sem título"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вложение без названия"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无标题附件"
           }
         }
       }
@@ -163396,6 +163454,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在保存资料库的电脑上打开此文档，查看谁可以读取它。"
+          }
+        }
+      }
+    },
+    "More attachments: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Anhänge: %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más adjuntos: %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres pièces jointes : %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altri allegati: %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの添付ファイル：%lld件"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추가 첨부 파일: %lld개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais anexos: %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие вложения: %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他附件：%lld 个"
           }
         }
       }

@@ -558,17 +558,17 @@ struct AgentPartView: View {
                 // Automation writes surface a lightning card so the
                 // user immediately sees the change.
                 AgentWatchCard(call: call)
+            } else if call.tool == "knowledge_recall" {
+                if agentShowsRecallActivity(call, turnDone: turnDone, freeze: freeze) {
+                    AgentEphemeralDocumentCard(call: call, freeze: freeze)
+                }
             } else if freeze, case .error = call.result {
                 AgentToolCallView(call: call)
             } else if agentEphemeralCardHandles(call) {
-                // Search / Open Document / Run SQL / Find people render
-                // as ephemeral glance cards that stream their content in
-                // and then dismiss themselves — not as persistent
-                // expandable logs. The fallback `AgentToolCallView`
-                // chrome is reserved for tools where the result is a
-                // steady piece of information the user may want to keep
-                // around or a failure mode (tool error) the user needs
-                // to inspect.
+                // Live activity streams its content and dismisses itself.
+                // The fallback AgentToolCallView keeps durable results
+                // and failures available for inspection in a static
+                // transcript.
                 switch call.tool {
                 case "search_documents":
                     AgentEphemeralSearchCard(call: call, freeze: freeze)

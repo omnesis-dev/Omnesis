@@ -182,7 +182,8 @@ export function createWatchCreateTool(deps: WatchToolDeps): ToolHandle {
     name: "watch_create",
     mutates: true,
     description:
-      "Set up a new watch: describe in plain language what should be watched " +
+      "Only for a clear request to monitor a future condition and notify the user. " +
+      "For a question about an existing fact, search now. Describe in plain language what should be watched " +
       "for, and the gateway compiles it and starts watching immediately. The " +
       "reaction is always a push notification to the user's own devices. " +
       "Returns `watch.upserted` carrying `interpretation` — the gateway's " +
@@ -203,6 +204,7 @@ export function createWatchCreateTool(deps: WatchToolDeps): ToolHandle {
         const result = await deps.port.create(callerOf(ctx), {
           request: parsed.args.request,
           ...(parsed.args.notify ? { notify: parsed.args.notify } : {}),
+          ...(ctx.abortSignal ? { signal: ctx.abortSignal } : {}),
         });
         return toToolResult(result, parsed.args.summary);
       } catch (err) {
@@ -236,6 +238,7 @@ export function createWatchUpdateTool(deps: WatchToolDeps): ToolHandle {
           watchId: parsed.args.watchId,
           request: parsed.args.request,
           ...(parsed.args.notify ? { notify: parsed.args.notify } : {}),
+          ...(ctx.abortSignal ? { signal: ctx.abortSignal } : {}),
         });
         return toToolResult(result, parsed.args.summary);
       } catch (err) {

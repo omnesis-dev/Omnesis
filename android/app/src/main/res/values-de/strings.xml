@@ -1964,6 +1964,11 @@
     <string name="add_source_scope_missing">Dieses Telefon darf keine Quellen verwalten.</string>
     <string name="add_source_empty_body">Fügen Sie hier Ihre erste Quelle hinzu.</string>
     <string name="document_picture_matched">Über das Bild gefunden</string>
+    <plurals name="document_more_attachments">
+        <item quantity="one">%1$d weiterer Anhang</item>
+        <item quantity="other">%1$d weitere Anhänge</item>
+    </plurals>
+    <string name="document_attachment_untitled">Unbenannter Anhang</string>
     <string name="document_picture_of">Bild von %1$s</string>
     <string name="document_picture_enlarge">Bild vergrößern</string>
     <string name="document_picture_close">Schließen</string>
@@ -2557,7 +2562,7 @@
     <string name="backends_check_status">Status prüfen</string>
     <string name="backends_codex_remove">Codex entfernen</string>
     <string name="backends_codex_remove_title">Codex entfernen?</string>
-    <string name="backends_codex_remove_text">Codex wird auf dem Computer des Gateways abgemeldet. Alles, was seine Modelle verwendet, funktioniert erst wieder, wenn Sie ein anderes Modell auswählen.</string>
+    <string name="backends_codex_remove_text">Codex wird auf dem Computer des Gateways abgemeldet. Funktionen, die standardmäßig das Agentenmodell verwenden, nutzen es wieder, sofern es verfügbar ist. Alles andere, was Codex-Modelle verwendet, funktioniert erst wieder, wenn Sie ein anderes Modell auswählen.</string>
     <string name="backends_key_about">Das Gateway bewahrt diesen Schlüssel auf und nutzt ihn für Anfragen an %1$s. Er wird nie wieder angezeigt.</string>
     <string name="backends_set_key">Schlüssel einrichten</string>
     <string name="backends_replace_key">Schlüssel ersetzen</string>

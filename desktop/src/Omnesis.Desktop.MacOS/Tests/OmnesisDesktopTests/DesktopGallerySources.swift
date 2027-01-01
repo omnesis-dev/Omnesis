@@ -198,6 +198,49 @@ enum DesktopGallerySources {
         }])
     }
 
+    /// Chats, one with files of three kinds and one with more of them than its row shows, and their pictures.
+    static func recentChats(_ source: String) -> [String: PortalFixture.Reply] {
+        func file(_ chat: String, _ index: Int, _ name: String, _ type: String, picture: Bool) -> Object {
+            let id = "\(chat)-\(index)"
+            return [
+                "id": id, "externalId": "\(chat)/att/\(index)", "attachmentId": "\(index)", "title": name, "mimeType": type,
+                "preview": picture ? [
+                    "url": "/documents/\(id)/preview", "contentType": "image/png",
+                    "width": Int(DrawnPicture.size.width), "height": Int(DrawnPicture.size.height),
+                    "capturedAt": SourceRenderFixtures.stamp(0),
+                ] : NSNull(),
+            ]
+        }
+        func chat(_ id: String, _ title: String, ago: TimeInterval, files: [Object] = [], of count: Int? = nil) -> Object {
+            [
+                "id": id, "sourceId": source, "externalId": id, "title": title, "sourceCreatedAt": SourceRenderFixtures.stamp(ago + 7200),
+                "latestAt": SourceRenderFixtures.stamp(ago), "attachments": files, "attachmentCount": count ?? files.count,
+            ]
+        }
+        let supper = ["tables.jpg", "harbour.jpg", "Toast.m4a", "lake.jpg", "Menu.pdf", "walk.jpg", "late.jpg"].enumerated().map {
+            file(
+                "supper",
+                $0,
+                $1,
+                $1.hasSuffix("jpg") ? "image/jpeg" : $1.hasSuffix("pdf") ? "application/pdf" : "audio/mp4",
+                picture: $1.hasSuffix("jpg")
+            )
+        }
+        let pictures = ["rowing-0", "supper-1", "supper-5"].map { ($0, DrawnPicture.harbour) }
+            + ["rowing-1", "supper-0", "supper-3", "supper-6"].map { ($0, DrawnPicture.lake) }
+        return Dictionary(uniqueKeysWithValues: pictures.map { ("GET /documents/\($0)/preview", .picture($1.png)) }).merging([
+            "GET /sources/\(source)/recent": reply(["kind": "documents", "documents": [
+                chat("rowing", "Rowing club", ago: 720, files: [
+                    file("rowing", 0, "harbour-in-the-evening.jpg", "image/jpeg", picture: true),
+                    file("rowing", 1, "lake.jpg", "image/jpeg", picture: true),
+                    file("rowing", 2, "Saturday plan.pdf", "application/pdf", picture: false),
+                ]),
+                chat("jamie", "Jamie Lopez", ago: 5700),
+                chat("supper", "Harvest supper", ago: 15600, files: supper, of: 30),
+            ]]),
+        ]) { $1 }
+    }
+
     // MARK: Settings
 
     static let syncEvery: Object = [

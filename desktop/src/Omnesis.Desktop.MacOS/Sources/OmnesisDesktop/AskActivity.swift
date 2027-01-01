@@ -83,6 +83,14 @@ enum AskActivityContent {
 
     static func lines(_ call: AgentToolCall) -> [AskActivityLine] {
         guard let result = call.result else { return [] }
+        if call.tool == "knowledge_recall" {
+            return agentRecallRows(result).enumerated().map { index, row in
+                AskActivityLine(
+                    id: index, sourceId: row.ref?.sourceId, sourceType: row.ref?.sourceType,
+                    documentId: row.ref?.documentId, text: row.text
+                )
+            }
+        }
         var lines: [AskActivityLine] = []
         func add(_ text: String?, sourceId: String? = nil, sourceType: String? = nil, documentId: String? = nil, symbol: String? = nil) {
             guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
@@ -151,6 +159,7 @@ enum AskActivityContent {
 /// source icon. Once its results have shown it fades away and lets the answer continue, as on the phones.
 struct AskActivityCard: View {
     @Environment(AgentCoordinator.self) private var engine
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.askAnswerTextFollows) private var answerTextFollows
     @Environment(\.askActivityFrozen) private var frozen
     let call: AgentToolCall
@@ -170,6 +179,11 @@ struct AskActivityCard: View {
 
     private var lines: [AskActivityLine] {
         AskActivityContent.lines(call)
+    }
+
+    private var iconColor: Color {
+        guard AgentToolCards.card(for: call.tool)?.icon == "brain" else { return DesktopTheme.accent }
+        return colorScheme == .dark ? .white : .black
     }
 
     private var key: LifecycleKey {
@@ -192,7 +206,7 @@ struct AskActivityCard: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: AgentToolCards.symbol(for: call.tool))
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(DesktopTheme.accent)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(iconColor)
                     .frame(width: 14)
                 Text(AskActivityContent.title(call.tool)).font(.system(size: 11, weight: .semibold))
                     .layoutPriority(1)

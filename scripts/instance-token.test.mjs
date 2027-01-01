@@ -153,3 +153,83 @@ source "$1" "" --keep --out "$2"`,
     }
   },
 );
+
+it("pairs the store simulator with the same decoded credential used to wait for indexing", async () => {
+  vi.stubEnv("OMNESIS_SECRET_STORE", "file");
+  const dir = fixture();
+  const gateway = join(dir, "gateway");
+  mkdirSync(gateway);
+  const token = "fictional-store-capture";
+  await ensureInstallRootKey({ backend: "file", configDir: gateway });
+  writeSecretTextFileSync(join(gateway, "token"), token, { backend: "file", configDir: gateway });
+  const stored = readFileSync(join(gateway, "token"), "utf8");
+  expect(stored).not.toContain(token);
+
+  // Execute the actual bootstrap up to project generation. No simulator, port,
+  // shared lock, real network or gateway participates in this fixture.
+  const result = spawnSync(
+    bashExecutable(),
+    [
+      "-c",
+      `uname() { echo Darwin; }
+xcodegen() { return 42; }
+xcrun() { return 91; }
+mkdir() { return 0; }
+rmdir() { return 0; }
+rm() { return 92; }
+mktemp() { printf '%s' "$FIXTURE_ROOT"; }
+bash() {
+  if [[ "$2" == start ]]; then
+    printf '%s' "$1:$OMNESIS_SYNTH_PRE_DISCOVERED:$OMNESIS_DEV_REAL_SOURCES" > "$FIXTURE_ROOT/launcher"
+    echo 'fictional demo login'
+  fi
+}
+openssl() { echo 'SHA256 Fingerprint=AB:CD'; }
+curl() {
+  case "$*" in
+    */health*) return 0 ;;
+    */index/stats*) printf '%s' "$*" > "$FIXTURE_ROOT/request"
+      if [[ -e "$FIXTURE_ROOT/indexing" ]]; then
+        echo '{"totalGatewayDocs":7,"totalIndexed":7}'
+      else
+        echo '{"totalGatewayDocs":7,"totalIndexed":3}'
+      fi ;;
+    *) return 93 ;;
+  esac
+}
+sleep() { [[ ! -e "$FIXTURE_ROOT/indexing" ]] && echo waiting > "$FIXTURE_ROOT/indexing"; }
+source "$1"`,
+      "fixture",
+      bashFixturePath(resolve("scripts/generate-ios-app-store-screenshots.sh")),
+    ],
+    {
+      encoding: "utf8",
+      timeout: 15000,
+      env: bashEnvironment({
+        ...process.env,
+        FIXTURE_ROOT: bashFixturePath(dir),
+        OMNESIS_GATEWAY_PORT: "43123",
+        OMNESIS_DEV_REAL_SOURCES: "1",
+        OMNESIS_SYNTH_PRE_DISCOVERED: "0",
+        OMNESIS_SECRET_STORE: "file",
+      }),
+    },
+  );
+  expect(result.error).toBeUndefined();
+  expect(result.status, result.stderr).toBe(42);
+  expect(readFileSync(join(dir, "launcher"), "utf8")).toBe("scripts/synth-gateway.sh:1:0");
+  expect(readFileSync(join(dir, "indexing"), "utf8").trim()).toBe("waiting");
+  expect(JSON.parse(readFileSync(join(gateway, "omnesis.json"), "utf8"))).toEqual({
+    gateway: { storage: { maxDiskUsedPercent: 99 } },
+    inference: { assignments: { agent: "replay", "privacy-reviewer": "replay", embedder: null } },
+  });
+  expect(readFileSync(join(dir, "request"), "utf8")).toContain("Authorization: Bearer " + token);
+  expect(JSON.parse(readFileSync(join(dir, "pairing.json"), "utf8"))).toMatchObject({
+    url: "https://localhost:43123",
+    token,
+    fingerprint: "abcd",
+  });
+  for (const value of [token, "fictional demo login", "omnesis.secret-file"]) {
+    expect(result.stdout + result.stderr).not.toContain(value);
+  }
+});

@@ -107,13 +107,19 @@ discarded. A receiving library with a recognized earlier schema needs an
 upgrade first. A backup missing a column its own migrations say it added
 fails the schema check, including during preview.
 
+In Ask, `knowledge_recall` shows one temporary activity with a brain outline.
+The card cycles through returned passages, or through search hits in survey
+mode. Unopened alternatives and retry identifiers stay off the card. Reopening
+the conversation restores the answer and its citations without replaying the
+activity. The stored tool history remains available for inspection.
+
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
 limit. The tool uses the same clock as the owner’s prompt, including on a new
 turn after local midnight. For a broad question the prompt starts from the
 life overview. For precise facts it can use originals opened this turn, batch known
-document IDs or use this tool when it lacks those IDs. Filtered searches
-can fill gaps. The tool searches the originals through the ordinary search port,
+document IDs or use this tool when it lacks those IDs. The tool searches
+the originals through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
 through `fetch_many`. From up to three leading hits the reader can follow
 resolved replies, revisions, thread, event and containment links one step.
@@ -224,13 +230,43 @@ primary part and omits known drafts, ambiguous identifiers and threads above
 truncated identifiers and unmarked drafts limit what this can establish.
 These hints carry no citation authority.
 
+In ordinary owner chat the model should send a short provisional answer
+as soon as the Brain offers a useful, unambiguous clue. It should preserve
+the degree of uncertainty, name the Brain and continue in the same turn.
+The final answer to a document question calls for an independent
+`search_many` with the user's clues whether the Brain is on or off.
+The model can add separate searches using a name, code or adjacent subject
+from a page. It should inspect decisive originals, check later replies and
+explain any correction. Explicit source limits still apply.
+
+The session also checks the order of tools. In an eligible owner turn with
+the Brain and search available, opening an automatic source passage, using
+recall or reading a maintained page activates a citation check. An attempt
+to annotate before an independent search returns `original_search_required`
+without recording citations or accepting the proposed final answer.
+While the check is pending, search uses the same scope as a turn with
+the Brain off. Maintained pages and loop projections cannot crowd out a
+record before ranking. Prior conversations remain searchable.
+A completed search in this turn counts even if it came first or found
+nothing. If every match came from a maintained page or loop, the agent
+must search again. A recall survey, an entirely failed batch or a previous
+turn's search cannot satisfy the check. It grants no read authority. The model
+still chooses the queries and controls free text, including the early
+update and uncited replies. Recognized requests to omit owner context
+skip this extra check.
+
 For a comparison or a change of plan, `includeLeads: true` can put up
 to eight other records beside the direct reads. These unopened hits share
-4,000 serialized characters including any local time labels. They come
-from the same searches. They are dropped first when a host has to shorten
-a result. A failed automatic read can also return a `retryDocumentId`.
+4,000 serialized characters including any local time labels. On a first
+direct lookup with four or more slots, a multiword name and a separate
+single keyword in the question can also run together as quoted phrases.
+Only results showing both clues join the original rankings. If that extra
+query fails, the independent results remain available. The same page cues
+used in a survey can suggest originals cited by a matching claim, even
+when the searches miss. A lead alone takes no direct read slot.
+A failed automatic read can also return a `retryDocumentId`.
 When shrinking a large result the host first fits the same number of bodies,
-then preserves as many short retry IDs as the remaining space permits.
+then fits short retry IDs and as many unopened previews as still fit.
 Neither exposure authorizes a citation. A reply that reuses an earlier
 turn's recall result, preview or retry ID must open the original again.
 The check follows retained conversation history across restarts. A failed
@@ -697,6 +733,14 @@ keeps its own inline argument schema. The provider sees the same field
 names the gateway validates, including `ref` for a batch of references.
 Serialized definition size measures repeated input bytes. Token usage,
 cache hits and the model's choice of tools need separate measurements.
+
+The model puts page fields inside `node` and review fields beside it.
+On maintenance runs only, if a save or edit has an ID but no `node`,
+the tool groups the page fields defined for that operation. If the only
+misplaced field is `expectedRevision`, it can move inside an existing
+`node`. Unknown fields, duplicate revisions and other mixed forms fail.
+The same source, editing-read, version and evidence checks still apply.
+Only pairs offered in that node’s `reconciliation` accept reasons.
 
 When parallel maintenance requires reconciliation reads, the corresponding
 write tools appear after their lookup. Fetching a loop exposes changes to
@@ -2902,9 +2946,12 @@ owner session. Reading them does not start a model run, edit the wiki or
 change which records the Brain reviews.
 
 - **Chat context → New chat** shows the selection for an empty question in
-  the browser’s time zone. It uses the interactive reader, including its
-  time, evidence and size limits. Follow Today and This week to the originals
-  and loops, or open Current context and its related pages. A directory entry
+  the browser’s time zone. It uses chat’s evidence rules and size limits.
+  During writes the inspector allows up to two seconds per attempt to
+  get a consistent snapshot. The portal retries once after 350 ms if the
+  snapshot is unavailable. Chat keeps its 200 ms deadline. Follow Today
+  and This week to the originals and loops, or open Current context and
+  its related pages. A directory entry
   supplies a title and link. The page body costs a read. This preview leaves
   out the profile and conversation-specific material.
 - **Inspect a turn** waits for the next ordinary text submission in Ask
@@ -2953,6 +3000,11 @@ change which records the Brain reviews.
    support on wikis and the life overview. A change can suspend one claim
    while leaving its neighbor usable. Open the matching record or **View
    evidence** to investigate. Reload if the revision changes during paging.
+   If a linked record is inaccessible or the graph exceeds the inspection
+   limit, live checks on a wiki page stay unavailable. On the life overview
+   alone, the inspector can still check up to 16 independent statements
+   against their originals. It omits shared private context, links and
+   page-wide diagnostics. **Overview** shows the results saved with the page.
    **Advanced** shows retained review times, scheduling decisions and the
    current revision’s unchanged-review count when available.
 5. **Background review** previews the ranked candidates for Current context
@@ -3393,7 +3445,8 @@ conversations in the portal and apps, Deep Research replies, and Answer candidat
 agent wrote. Answer candidates still pass the privacy reviewer, which decides what
 may leave the machine, not whether the answer is true. The agent opens relevant pages and follows `knowledgeContext.answerPolicy`.
 Only `verified_support` permits direct use of the exact returned statements,
-with all their qualifications. For other prose or a `source_checks` policy,
+with all their qualifications. This permission to cite a page does not
+waive the independent search in owner chat. For other prose or a `source_checks` policy,
 read the supporting records in `knowledgeContext.provenance`.
 
 ### Event time and historical questions

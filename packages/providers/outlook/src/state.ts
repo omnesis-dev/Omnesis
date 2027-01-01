@@ -58,6 +58,8 @@ export const outlookEmailStateSpec: SourceStateSpec<OutlookEmailCursor> = {
  * `enumeratedMasters` are not: both accumulate one entry per event
  * (respectively per recurring series) found during a full bounded-window
  * reconciliation, cleared only when that reconciliation completes.
+ * `attachments` holds one entry per event or series that has files, for as
+ * long as it has them.
  *
  * `decode` already refuses the single-calendar cursor shape a build before
  * per-calendar delta links existed would have written — its events are keyed

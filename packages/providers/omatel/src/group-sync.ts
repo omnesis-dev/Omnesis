@@ -33,6 +33,11 @@ export type OmatelCursor = {
    * than one. Absent when every group fits one document.
    */
   parts?: Record<string, number>;
+  /**
+   * While a cycle reads attachments: the groups the next page reads them for,
+   * and how many files the cycle has read. Absent between cycles.
+   */
+  files?: { reading: string[]; read: number };
 };
 
 export function isOmatelCursor(value: unknown): value is OmatelCursor {
@@ -41,6 +46,7 @@ export function isOmatelCursor(value: unknown): value is OmatelCursor {
   if (typeof v.render !== "number" || !Number.isInteger(v.render)) return false;
   if (typeof v.groups !== "object" || v.groups === null || Array.isArray(v.groups)) return false;
   if (!Object.values(v.groups).every((h) => typeof h === "string")) return false;
+  if (v.files !== undefined && !isFilesPass(v.files)) return false;
   if (v.parts === undefined) return true;
   if (typeof v.parts !== "object" || v.parts === null || Array.isArray(v.parts)) return false;
   // A count past what one thing may be split into is corrupt state, refused
@@ -51,6 +57,18 @@ export function isOmatelCursor(value: unknown): value is OmatelCursor {
       Number.isSafeInteger(n) &&
       n > 1 &&
       n <= DOCUMENT_CONTINUATION_MAX_PARTS,
+  );
+}
+
+function isFilesPass(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const { reading, read } = value as Record<string, unknown>;
+  return (
+    Array.isArray(reading) &&
+    reading.every((key) => typeof key === "string") &&
+    typeof read === "number" &&
+    Number.isSafeInteger(read) &&
+    read >= 0
   );
 }
 
@@ -129,7 +147,10 @@ export function settlePage(
   baseIdOf: (key: string) => string,
 ): { cursor: OmatelCursor; deletedExternalIds: string[] } {
   const parts: Record<string, number> = { ...plan.next.parts };
-  for (const [key, count] of renderedParts) if (count > 1) parts[key] = count;
+  for (const [key, count] of renderedParts) {
+    if (count > 1) parts[key] = count;
+    else delete parts[key];
+  }
   const cursor: OmatelCursor = { render: plan.next.render, groups: plan.next.groups };
   if (Object.keys(parts).length > 0) cursor.parts = parts;
   return {

@@ -339,6 +339,81 @@ describe("an answer being written", () => {
     expect(dots()).toBe(false);
   });
 
+  it("rolls original passages through one recall card before the answer takes its place", async () => {
+    await begin();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const name = "ask-tool-activity-r-0";
+      const call = { toolCallId: "r", tool: "knowledge_recall" };
+      library.emit("agent.tool.start", { ...call, args: { question: "Concert schedule" } });
+      await ui.settle();
+      const card = ui.get(name);
+      expect(card.props).toMatchObject({
+        kind: "look",
+        title: "Recall context",
+        detail: "Concert schedule",
+        state: "running",
+      });
+      const { asset, darkAsset } = card.props.icon as { asset: string; darkAsset: string };
+      const svg = (id: string) => Buffer.from(ui.assets.get(id)!.data, "base64").toString();
+      expect(svg(asset)).toContain('fill="none" stroke="#000000"');
+      expect(svg(darkAsset)).toBe(svg(asset).replace("#000000", "#ffffff"));
+      library.emit("agent.tool.result", {
+        ...call,
+        result: {
+          kind: "document.batch",
+          items: [
+            { kind: "document", ref: document("a"), document: { content: "Doors at six.\nNotes" } },
+            { kind: "document", ref: document("b"), document: { content: "Music at seven." } },
+          ],
+        },
+      });
+      await ui.settle();
+      expect(kinds("toolActivity")).toHaveLength(1);
+      expect(ui.get(name).props).toMatchObject({ state: "done", current: "Doors at six." });
+      await vi.advanceTimersByTimeAsync(350);
+      await ui.settle();
+      expect(ui.get(name).id).toBe(card.id);
+      expect(ui.get(name).props.current).toBe("Music at seven.");
+      await say("The concert starts at seven.");
+      await vi.advanceTimersByTimeAsync(500);
+      await ui.settle();
+      expect(ui.find(name)).toBeUndefined();
+      expect(ui.text()).toContain("The concert starts at seven.");
+      await finish();
+      expect(ui.text()).not.toMatch(/Recall context|Doors at six/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    {
+      result: { kind: "search.results", results: [document("c")] },
+      current: "Letter c",
+      state: "done",
+    },
+    { result: { kind: "document.batch", items: [] }, current: "No results", state: "done" },
+    {
+      result: { kind: "error", message: "Internal detail" },
+      current: "Unavailable",
+      state: "failed",
+    },
+  ])("shows a passing recall for $result.kind", async ({ result, current, state }) => {
+    await begin();
+    const call = { toolCallId: "r", tool: "knowledge_recall" };
+    library.emit("agent.tool.start", {
+      ...call,
+      args: { question: "Concert schedule", survey: result.kind === "search.results" },
+    });
+    library.emit("agent.tool.result", { ...call, result });
+    await ui.settle();
+    expect(ui.get("ask-tool-activity-r-0").props).toMatchObject({ current, state });
+    expect(ui.text()).not.toContain("Internal detail");
+    await finish();
+    expect(ui.find("ask-tool-activity-r-0")).toBeUndefined();
+  });
+
   it("puts the picture of a found document in the place of its icon", async () => {
     library.imageUnderstanding = true;
     library.pictures({ a: {} });

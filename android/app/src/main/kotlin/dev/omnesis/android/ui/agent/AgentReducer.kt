@@ -921,6 +921,7 @@ object AgentReducer {
                 if (extras.isEmpty()) query else "$query (${extras.joinToString(", ")})"
             }
             "fetch_document" -> s("documentId").orEmpty().take(24)
+            "knowledge_recall" -> ""
             "trace_connections" -> {
                 val head = strs("seedIds").joinToString(",") { it.take(8) }
                 val extras = buildList {

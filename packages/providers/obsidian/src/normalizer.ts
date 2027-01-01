@@ -238,6 +238,11 @@ export function extractPeople(
   return mentions;
 }
 
+/** The link that opens a file of the vault in Obsidian; a note's leaves out its `.md`. */
+export function obsidianFileUrl(vaultName: string, path: string): string {
+  return `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(path)}`;
+}
+
 /**
  * Normalize a parsed note into a DocumentInput.
  */
@@ -257,7 +262,7 @@ export function normalizeNote(
   // Build obsidian:// deep link
   const relativePath = note.relativePath.split(sep).join("/");
   const filePathWithoutExt = relativePath.replace(/\.md$/, "");
-  const sourceUrl = `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(filePathWithoutExt)}`;
+  const sourceUrl = obsidianFileUrl(vaultName, filePathWithoutExt);
 
   // Build extra metadata — include all frontmatter properties except tags (already in metadata.tags)
   const extra: Record<string, unknown> = {

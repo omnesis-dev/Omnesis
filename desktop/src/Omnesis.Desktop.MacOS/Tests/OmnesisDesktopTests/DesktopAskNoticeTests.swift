@@ -54,6 +54,37 @@ final class DesktopAskNoticeTests: XCTestCase {
         XCTAssertFalse(AskActivityContent.failed(call("search_documents")))
     }
 
+    func testRecallRollsReadPassagesAndSurveyTitlesInOnePassingStep() throws {
+        let tool = "knowledge_recall"
+        let first = DesktopGalleryAskAnswers.notes
+        let second = DesktopGalleryAskAnswers.mail
+        func lines(_ result: [String: Any]) throws -> [AskActivityLine] {
+            let response = try JSONDecoder().decode(AgentToolResult.self, from: JSONSerialization.data(withJSONObject: result))
+            let call = AgentToolCall(
+                toolCallId: "recall", tool: tool, args: JSONAny(value: [:] as [String: Any]),
+                argsSummary: "", argsKnown: true, result: response
+            )
+            return AskActivityContent.lines(call)
+        }
+        XCTAssertTrue(agentEphemeralTools.contains(tool))
+        XCTAssertFalse(agentBatchTools.contains(tool))
+        XCTAssertEqual(AskActivityContent.title(tool), "Recall context")
+        XCTAssertEqual(AgentToolCards.symbol(for: tool), "brain")
+        let items: [[String: Any]] = [
+            ["kind": "document", "ref": first, "document": ["content": "\n  Travel stays flat next year.\nTraining moves to January."]],
+            ["kind": "error", "code": "fetch_failed", "message": "Internal detail"],
+            ["kind": "document", "ref": second, "document": ["content": "  "]],
+        ]
+        let batch = try lines(["kind": "document.batch", "items": items])
+        XCTAssertEqual(batch.map(\.text), ["Travel stays flat next year.", "Q4 budget review"])
+        XCTAssertEqual(batch.map(\.documentId), ["doc-4", "doc-7"])
+        XCTAssertEqual(batch.map(\.sourceId), ["notes:local", "mail:maya"])
+        let survey = try lines(DesktopGalleryAskAnswers.found("budget", [first, second]))
+        XCTAssertEqual(survey.map(\.text), ["Planning meeting notes", "Q4 budget review"])
+        XCTAssertEqual(try lines(["kind": "document.batch", "items": []]).map(\.text), ["No results"])
+        XCTAssertEqual(try lines(["kind": "error", "code": "failed", "message": "Internal detail"]).map(\.text), ["Unavailable"])
+    }
+
     /// The app a citation came from opens it when it is on this Mac, else its web address does.
     func testAnOriginalOpensWhereThisMacCanOpenIt() {
         let app = "notes://show?id=1", site = "https://notes.example.com/1"

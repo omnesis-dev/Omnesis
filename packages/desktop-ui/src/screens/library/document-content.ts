@@ -75,7 +75,7 @@ const mention = z.looseObject({
 });
 export type Mention = z.infer<typeof mention>;
 
-const attachment = z.looseObject({
+export const attachment = z.looseObject({
   id: z.string(),
   title: z.string(),
   attachmentId: z.string().nullish(),

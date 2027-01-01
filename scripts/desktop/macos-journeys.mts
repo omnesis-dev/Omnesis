@@ -108,6 +108,27 @@ async function findRoom(): Promise<void> {
   throw new Error("macOS does not say how much room its disk has.");
 }
 
+/** When the journey under way started, for what macOS logged of the application since. */
+let arrived = Date.now();
+
+/**
+ * What the application logged during the journey. It names the status of a request the library
+ * refused, which its window replaces with a plain sentence; what the library wrote stays private.
+ */
+async function saveApplicationLog(folder: string): Promise<void> {
+  const seconds = Math.ceil((Date.now() - arrived) / 1000) + 5;
+  const { stdout } = await run(
+    "log",
+    [
+      ...["show", "--last", String(seconds), "--info", "--style", "compact"],
+      ...["--predicate", 'subsystem == "dev.omnesis.desktop"'],
+    ],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "application.log"), stdout);
+}
+
 const pictures = (journey: string): string => join(output, journey.replaceAll(/[^\w-]/gu, ""));
 
 let elsewhere: Elsewhere | undefined;
@@ -118,6 +139,7 @@ const around = (): Elsewhere => {
 /** What a journey may ask. */
 const answers: Record<string, (value: string) => Promise<unknown>> = {
   async arrive(journey) {
+    arrived = Date.now();
     await forgetOmnesis();
     await findRoom();
     await mkdir(pictures(journey), { recursive: true });
@@ -126,7 +148,10 @@ const answers: Record<string, (value: string) => Promise<unknown>> = {
   },
   async leave(journey) {
     await endOmnesis();
-    await cp(LOGS, join(pictures(journey), "logs"), { recursive: true }).catch(() => {});
+    const logs = join(pictures(journey), "logs");
+    await cp(LOGS, logs, { recursive: true }).catch(() => {});
+    await saveApplicationLog(logs).catch(() => {});
+    await elsewhere?.saveLogs(logs).catch(() => {});
     const left = elsewhere;
     elsewhere = undefined;
     await left?.close();

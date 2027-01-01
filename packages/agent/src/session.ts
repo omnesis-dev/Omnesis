@@ -37,6 +37,7 @@ import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
 import { markActivity } from "./activity.js";
 import { dispatchContext, toolStartEvent } from "./backend.js";
 import { CitationAttempts, PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
+import { isKnowledgeRead, RecallCheck, requireOriginalSearch } from "./tools/recall-check.js";
 import type {
   AssistantPart,
   ChatBackend,
@@ -175,6 +176,9 @@ export interface SessionOptions {
 }
 
 export interface SendOptions {
+  /** Supplying the maintained sources enables the independent search
+   * check for this foreground owner turn only. Never inherited on resume. */
+  recallSources?: readonly string[];
   /** A transport-owned backend for this turn; the canonical session still owns its lifecycle. */
   backend?: ChatBackend;
   /** A host-selected tool projection for this turn only. */
@@ -407,6 +411,7 @@ export class AgentSession {
   private toolsForHistory(
     history: readonly ChatMessage[],
     attempts?: CitationAttempts,
+    check?: RecallCheck,
   ): readonly ToolHandle[] {
     if (
       (!history.length && !attempts) ||
@@ -415,17 +420,33 @@ export class AgentSession {
       return this.tools;
     const ids = priorRecallIds(history);
     if (!ids.size && !attempts) return this.tools;
-    return this.tools.map((tool) => {
+    return this.tools.map((tool): ToolHandle => {
+      // Process-backed providers can dispatch sibling calls before their
+      // queued start events reach the session. Mark a read synchronously.
+      if (check && (isKnowledgeRead(tool.name) || tool.name === "search_many")) {
+        return {
+          ...tool,
+          invoke(args, ctx) {
+            if (tool.name === "search_many")
+              return tool.invoke(args, check.pending ? { ...ctx, omitKnowledge: true } : ctx);
+            check.offered();
+            return tool.invoke(args, ctx);
+          },
+        };
+      }
       if (tool.name !== "annotate_many" && tool.name !== "annotate") return tool;
       return Object.assign(
         Object.create(Object.getPrototypeOf(tool) as object) as ToolHandle,
         tool,
         attempts ? { recordCitationAttempts: attempts.record } : {},
-        ids.size
+        ids.size || check
           ? {
-              protectPendingCitations: () => true,
-              invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) =>
-                tool.invoke(args, { ...ctx, priorRecallIds: ids }),
+              protectPendingCitations: () =>
+                !!ids.size || !!check?.pending || !!tool.protectPendingCitations?.(),
+              invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) => {
+                if (check?.pending) return Promise.resolve(requireOriginalSearch());
+                return tool.invoke(args, ids.size ? { ...ctx, priorRecallIds: ids } : ctx);
+              },
             }
           : {},
       );
@@ -634,8 +655,16 @@ export class AgentSession {
     try {
       try {
         const priorHistory = this.historyView ? this.historyView(this.history) : [...this.history];
-        if (this.speaksFor?.kind === "operator") turn.citationAttempts = new CitationAttempts();
-        const turnTools = this.toolsForHistory(priorHistory, turn.citationAttempts);
+        if (this.speaksFor?.kind === "operator") {
+          turn.citationAttempts = new CitationAttempts();
+          if (opts.recallSources && this.tools.some((t) => t.name === "search_many"))
+            turn.recallCheck = new RecallCheck(opts.recallSources);
+        }
+        const turnTools = this.toolsForHistory(
+          priorHistory,
+          turn.citationAttempts,
+          turn.recallCheck,
+        );
         // Append user turn to canonical history before asking the backend to
         // build its stream so even a synchronous backend-construction throw
         // leaves a coherent transcript. The backend still receives the
@@ -655,6 +684,7 @@ export class AgentSession {
         // An opening need not include a recall tool call. Preserve the
         // obligation to read again, even if the next turn has no Brain.
         turn.offeredOriginals = this.speaksFor?.kind === "operator" && !!context?.sourcePassages;
+        if (turn.offeredOriginals) turn.recallCheck?.offered();
         const read = (guard?: DispatchGuard, mode?: "compare") => {
           const sections = guard?.readSections?.(mode) ?? context;
           const systemPrompt = this.turnPrompt(
@@ -1090,6 +1120,7 @@ export class AgentSession {
         };
         turn.pendingAssistantParts.push(part);
         turn.pendingToolUses.start(event.payload);
+        if (isKnowledgeRead(event.payload.tool)) turn.recallCheck?.offered();
         // UI summaries and raw arguments can include private quotations.
         // Only log a registered name, never an arbitrary model-supplied string.
         const name = this.tools.find((tool) => tool.name === event.payload.tool)?.name;
@@ -1106,6 +1137,7 @@ export class AgentSession {
           break;
         }
         turn.citationAttempts?.see(event.payload.result, matched === "recall");
+        turn.recallCheck?.observe(event.payload.result, matched === "recall");
         // Crossing from assistant to user: the model has finished emitting
         // its tool_use block(s) and the corresponding tool_result must
         // appear in a new user message AFTER the assistant message. Commit
@@ -1329,6 +1361,7 @@ interface TurnState {
   pendingUserParts: UserPart[];
   pendingToolUses: PendingToolUses;
   citationAttempts?: CitationAttempts;
+  recallCheck?: RecallCheck;
   offeredOriginals?: boolean;
   /** New cited-doc refs added during this turn — keyed by refKey. */
   addedCitationsThisTurn: Map<string, DocRef>;

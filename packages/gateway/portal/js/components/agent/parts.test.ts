@@ -251,6 +251,105 @@ describe("ephemeral card layout lifecycle", () => {
     });
   });
 
+  it.each(["canceled", "error"])("stops a pending recall spinner on %s before tool.start", async (reason) => {
+    const sessionId = "recall-session";
+    const message = { sessionId, messageId: "recall-message" };
+    let state = reducer({ ...initialState(), sessionId }, { kind: "agent.message.start", payload: message });
+    state = reducer(state, {
+      kind: "agent.tool.input_start",
+      payload: { ...message, toolCallId: "recall", tool: "knowledge_recall" },
+    });
+    await renderTurn(state.turns.at(-1).parts);
+    expect(host!.querySelector(".agent-ephemeral-spinner")).toBeTruthy();
+    state = reducer(state, reason === "canceled"
+      ? { kind: "agent.message.end", payload: { ...message, stopReason: reason } }
+      : { kind: "agent.error", payload: { ...message, code: "unavailable", message: "Interrupted" } });
+    await act(async () => {
+      render(h(MessageBubble, { turn: state.turns.at(-1), citations: [], dispatch }), host!);
+    });
+    expect(host!.querySelector(".agent-ephemeral")).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("releases answer text already queued behind recall when a turn error arrives", async () => {
+    const sessionId = "recall-session";
+    const message = { sessionId, messageId: "recall-message" };
+    const toolCallId = "read-context";
+    let state = { ...initialState(), sessionId };
+    const emit = (kind, payload = {}) => {
+      state = reducer(state, { kind, payload: { ...message, ...payload } });
+    };
+    emit("agent.message.start");
+    emit("agent.tool.start", { toolCallId, tool: "knowledge_recall", args: { question: "Tile sizes?" } });
+    emit("agent.tool.result", { toolCallId, result: { kind: "document.batch", items: [] } });
+    emit("agent.text.delta", { delta: "No measurements." });
+    emit("agent.error", { code: "unavailable", message: "Interrupted" });
+    const turn = state.turns.at(-1);
+    expect(turn.done).toBe(true);
+    expect(turn.parts[0].pendingTail).toHaveLength(1);
+    await renderTurn([]);
+    await act(async () => {
+      render(h(MessageBubble, { turn, citations: [], dispatch }), host!);
+    });
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ kind: "ephemeral-tail-flush", toolCallId });
+    const flushed = reducer(state, dispatch.mock.calls[0][0]).turns.at(-1);
+    expect(flushed.parts.at(-1)).toMatchObject({ kind: "text", text: "No measurements." });
+  });
+
+  it("rolls actual recall reads on one card then releases the answer once", async () => {
+    const pending = {
+      kind: "tool", toolCallId: "read-context", tool: "knowledge_recall",
+      args: { question: "Which pottery projects?" }, argsSummary: "raw-call", result: null,
+    };
+    await renderTurn([pending]);
+    expect(host!.textContent).toContain("Recall context");
+    expect(host!.textContent).toContain("Which pottery projects?");
+    expect(host!.textContent).not.toContain("raw-call");
+    expect(host!.querySelector(".agent-recall-glyph")?.getAttribute("stroke")).toBe("currentColor");
+    expect(host!.querySelector(".agent-ephemeral-spinner")).toBeTruthy();
+    const result = {
+      kind: "document.batch",
+      items: [
+        { kind: "document", ref: { documentId: "a", title: "Kiln" }, document: { content: "  \nBlue tiles\nOther detail" } },
+        { kind: "error", code: "result_too_large", retryDocumentId: "redacted" },
+        { kind: "document", ref: { documentId: "b", title: "Clay bowls" }, document: { content: "" } },
+      ],
+      unopened: [{ title: "Unopened" }],
+    };
+    await act(async () => {
+      render(h(MessageBubble, {
+        turn: { role: "assistant", parts: [{ ...pending, result }], done: false, citationCount: 0 },
+        citations: [], dispatch,
+      }), host!);
+    });
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(host!.querySelectorAll(".agent-ephemeral")).toHaveLength(1);
+    expect([...host!.querySelectorAll(".agent-ephemeral-result-title")].map((n) => n.textContent)).toEqual([
+      "Blue tiles", "Clay bowls",
+    ]);
+    expect(host!.textContent).not.toMatch(/redacted|raw-call|Other detail|Unopened|knowledge_recall/);
+    expect(host!.querySelector(".agent-ephemeral-spinner")).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    expect(host!.querySelector(".agent-ephemeral")).toBeNull();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ kind: "ephemeral-tail-flush", toolCallId: "read-context" });
+  });
+
+  it.each([
+    [{ kind: "search.results", results: [{ documentId: "intro", title: "Glaze notes" }] }, "Glaze notes"],
+    [{ kind: "document.batch", items: [] }, "No result"],
+    [{ kind: "document.batch", items: [{ kind: "error", message: "raw error" }] }, "Recall unavailable"],
+    [{ kind: "error", message: "raw error" }, "Recall unavailable"],
+  ])("dismisses a recall result showing %s", async (result, label) => {
+    await renderTurn([{ kind: "tool", tool: "knowledge_recall", toolCallId: "recall", result }]);
+    await act(async () => { vi.advanceTimersByTime(400); });
+    expect(host!.textContent).toContain(label);
+    expect(host!.textContent).not.toContain("raw error");
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    expect(host!.querySelector(".agent-ephemeral")).toBeNull();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ kind: "ephemeral-tail-flush", toolCallId: "recall" });
+  });
+
   it("reads a wiki page live: its title while pending, then its lines scrolling, then gone", async () => {
     const pending = {
       kind: "tool", toolCallId: "wiki-1", tool: "knowledge_fetch",
@@ -983,6 +1082,17 @@ describe("renderPart — after-the-fact card affordances", () => {
       }),
     );
     expect(resultLinks()).toEqual(["/portal/doc/doc-9"]);
+  });
+
+  it("retains the original links in a static recall inspection", async () => {
+    await renderStatic(toolPart("knowledge_recall", {
+      kind: "document.batch",
+      items: [{ kind: "document", ref: { documentId: "tile", title: "Tile samples" }, document: { content: "Body" } }],
+    }));
+    expect(host!.textContent).toContain("Recall context");
+    expect(host!.textContent).toContain("Tile samples");
+    expect(host!.querySelector(".agent-recall-glyph")).toBeTruthy();
+    expect(resultLinks()).toEqual(["/portal/doc/tile"]);
   });
 
   it("reads a wiki page as a document: its glyph, label and linked title", async () => {

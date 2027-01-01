@@ -38,8 +38,14 @@ public func conversationPresentedParts(
     var questionPresented = false
     return parts.map { part in
         guard case .tool(var call) = part,
-              activityDismissed || dismissedToolCallIds.contains(call.toolCallId),
-              agentBatchTools.contains(call.tool) else { return part }
+              activityDismissed || dismissedToolCallIds.contains(call.toolCallId) else { return part }
+        // Recall has one rolling card. On interruption keep genuine failures
+        // visible without replaying an opened document alongside them.
+        if call.tool == "knowledge_recall", case .documentBatch(let items) = call.result {
+            call.result = .documentBatch(items: items.filter(\.containsConversationFailure))
+            return .tool(call)
+        }
+        guard agentBatchTools.contains(call.tool) else { return part }
         call.children = agentBatchChildCalls(for: call).enumerated().compactMap { index, child in
             guard child.result?.containsConversationFailure == true else { return nil }
             let childIndex = call.children.isEmpty ? index : call.children[index].index

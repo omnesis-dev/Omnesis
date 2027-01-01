@@ -504,6 +504,13 @@ npx tsx evals/brain-life/dialogue.mts dry "$scratch/rehearsal" q001
 npx tsx evals/brain-life/dialogue-grade.mts dry "$scratch/rehearsal" q001
 ```
 
+The scripted rehearsal searches the original records after recall, even
+when an opening or a recall result already contains a usable passage.
+It checks that search completed and quotes only from bodies visible before
+the search. A preview cannot supply the quote. This checks the tool sequence.
+Measure what was available on arrival separately from the work of verifying it.
+Live runs leave the choice of tools to the model.
+
 The current capture protocol allows the model to send its reply with the last
 batch of citations. Count this as a saved round only if the final delivered reply
 and the successfully recorded quotations match the proposal. Old journals

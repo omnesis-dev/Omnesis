@@ -57,7 +57,7 @@ export function openingAnnotations(system: string) {
 
 /** Validate the actual provider envelope independently against the frozen
  * inventory. Only complete original bodies in their selected positions may
- * support a first-response citation. Neither a lead nor a copied claim can. */
+ * count as opening evidence. Neither a lead nor a copied claim can. */
 export function inspectHighlights(
   system: string,
   view: View,

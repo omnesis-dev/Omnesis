@@ -292,10 +292,9 @@ extension AttachmentThumbnail {
 }
 
 extension DocumentAttachment {
-    /// The filename to show: the title, or the attachment id when the
-    /// source sent no title.
+    /// The filename to show, which its source may not have given.
     var displayName: String {
-        title.isEmpty ? attachmentId : title
+        title.isEmpty ? String(localized: "Untitled attachment") : title
     }
 }
 

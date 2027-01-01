@@ -55,6 +55,12 @@ export interface Elsewhere {
   writeNote(): Promise<void>;
   /** Whether the owner's programs on the application's computer may read the folder that one is in. */
   allowNotes(allowed: boolean): Promise<void>;
+  /**
+   * Copies into this folder the logs of the library on the other computer and of the service that
+   * connects the computers. The application shows only a plain sentence when the library refuses
+   * something; the library's log names the request, its status and its reason.
+   */
+  saveLogs(folder: string): Promise<void>;
   /** Ends everything. Throws when something asked for one of Omnesis's own services meanwhile. */
   close(): Promise<void>;
 }

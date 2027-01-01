@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   getChatContext: vi.fn(),
+  getDocumentSummariesBulk: vi.fn(),
   inspectNextChat: vi.fn(),
   inspectQuestionIndex: vi.fn(),
   getAnswerChecks: vi.fn(),
@@ -75,6 +76,7 @@ let host: HTMLElement;
 let dom: ReturnType<typeof parseHTML>;
 beforeEach(() => {
   vi.resetAllMocks();
+  api.getDocumentSummariesBulk.mockResolvedValue({ docs: {} });
   dom = parseHTML("<html><body><main></main></body></html>");
   vi.stubGlobal("document", dom.document);
   vi.stubGlobal("window", dom.window);
@@ -134,10 +136,102 @@ it("separates horizons and the overview and links only typed, internal destinati
     ]),
   );
   expect(links().join(" ")).not.toMatch(/private|https:|\.\./);
-  expect(host.querySelector(".bi-overview button,iframe,img")).toBeNull();
+  expect(host.querySelector(".bi-overview :is(button,iframe,img)")).toBeNull();
   render(h(ContextSnapshot, { data: { status: "disabled" } }), host);
   expect(host.textContent).toContain("Chat is not using Brain context");
   expect(links()).toEqual([]);
+});
+
+it("frames generated text as Markdown and keeps media, HTML and external links inert", () => {
+  const text = [
+    "## Proof sheets",
+    "**Cobalt** and *umber* are ready. [Source](source:sample#evidence:proof)",
+    "- Print \u0060three\u0060 copies",
+    "- [Notes](wiki:studio)",
+    "",
+    "<img src=x onerror='run()'>",
+    "",
+    "![Swatch](https://example.org/image) [Outside](https://example.org)",
+    "[Invalid](wiki:../../outside)",
+  ].join("\n");
+  render(
+    h(ContextSnapshot, {
+      data: {
+        ...context,
+        overview: {
+          text,
+          observations: [{ topic: "Print desk", text: "### Paper\n\nKeep it dry." }],
+        },
+      },
+    }),
+    host,
+  );
+  const cards = host.querySelectorAll(".bi-overview .bi-excerpt");
+  expect(cards).toHaveLength(2);
+  expect(cards[0]?.querySelector("h3")?.textContent).toBe("Proof sheets");
+  expect(cards[0]?.querySelector("strong")?.textContent).toBe("Cobalt");
+  expect(cards[0]?.querySelector("em")?.textContent).toBe("umber");
+  expect(cards[0]?.querySelector("ul > li code")?.textContent).toBe("three");
+  expect(cards[0]?.querySelector("img,iframe,button,script")).toBeNull();
+  expect(cards[0]?.textContent).toContain("<img src=x");
+  expect([...cards[0]!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+    "/portal/doc/sample?evidence=proof",
+    "/portal/debug/brain/knowledge/studio",
+  ]);
+  expect(cards[1]?.querySelector("h4")?.textContent).toBe("Paper");
+  expect(cards[1]?.querySelector("p")?.textContent).toBe("Keep it dry.");
+});
+
+it("retries a busy new chat once and cancels the retry while the portal is hidden", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const unavailable = { status: "unavailable" };
+  api.getChatContext
+    .mockResolvedValueOnce(unavailable)
+    .mockResolvedValueOnce(context)
+    .mockResolvedValue(unavailable);
+  await act(async () => render(h(ChatContext, {}), host));
+  await settle();
+  expect(api.getChatContext).toHaveBeenCalledTimes(1);
+  expect(host.textContent).not.toContain("Try refreshing");
+  const advance = async () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  await advance();
+  expect(api.getChatContext).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("Collect sheets");
+  await click("Refresh");
+  await visible(true);
+  await advance();
+  expect(api.getChatContext).toHaveBeenCalledTimes(3);
+  expect(host.textContent).not.toContain("Collect sheets");
+  await visible(false);
+  await settle();
+  await advance();
+  await advance();
+  expect(api.getChatContext).toHaveBeenCalledTimes(5);
+  expect(host.textContent).toContain("try again automatically");
+});
+
+it("clears a previous preview as soon as a poll reports an unavailable snapshot", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  api.getChatContext
+    .mockResolvedValueOnce(context)
+    .mockResolvedValueOnce({ status: "unavailable" })
+    .mockResolvedValueOnce({ status: "disabled" });
+  await act(async () => render(h(ChatContext, {}), host));
+  await settle();
+  expect(host.textContent).toContain("Collect sheets");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_005);
+  });
+  expect(api.getChatContext).toHaveBeenCalledTimes(2);
+  expect(host.textContent).not.toContain("Collect sheets");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(host.textContent).toContain("Chat is not using Brain context");
+  expect(api.getChatContext).toHaveBeenCalledTimes(3);
 });
 
 it("hides a preview, ignores an old response and stops polling while inspecting", async () => {
@@ -260,9 +354,12 @@ it("rejects late replies and clears a ready result if a suspended tab missed bot
   expect(host.textContent).not.toContain(raw);
   await click("Inspect next message");
   expect(host.textContent).toContain(raw);
+  await visible(true);
+  expect(api.getDocumentSummariesBulk).toHaveBeenCalledOnce();
   now.mockReturnValue(asOf + 240_002);
   await visible(false);
   expect(host.textContent).not.toContain(raw);
+  expect(api.getDocumentSummariesBulk).toHaveBeenCalledOnce();
 });
 
 const entry = {
@@ -544,6 +641,56 @@ it("separates saved text from current support, jumps to the right claim, and ref
   expect(reload).toHaveBeenCalledOnce();
 });
 
+it("shows independent checks in cards without leads, evidence links or index details", async () => {
+  const standalone = {
+    ...node,
+    claims: [
+      {
+        id: "stock",
+        attribution: "Print desk",
+        text: "## Materials\n\n[Stock](source:sample) verified.",
+      },
+      { id: "count", text: "Undisclosed context" },
+    ],
+  };
+  await act(async () =>
+    render(
+      h(CheckResults, {
+        node: standalone,
+        data: { ...checks, standaloneOnly: true, incomplete: true },
+      }),
+      host,
+    ),
+  );
+  expect(host.textContent).toContain("checked directly against their originals");
+  expect(host.querySelector(".bi-claims .bi-excerpt h3")?.textContent).toBe("Materials");
+  expect(host.textContent).toContain("Stock verified.");
+  expect(host.textContent).toContain("Print desk");
+  expect(host.textContent).not.toMatch(/Undisclosed context|View evidence/);
+  expect(host.querySelector(".bi-index-note")).toBeNull();
+  expect(links()).toEqual([]);
+  expect(api.getDocumentSummariesBulk).not.toHaveBeenCalled();
+});
+
+it("points to saved results for unavailable checks and offers retry for a transient read failure", async () => {
+  const onOverview = vi.fn();
+  api.getAnswerChecks
+    .mockRejectedValueOnce({ status: 404 })
+    .mockRejectedValueOnce({ status: 503 })
+    .mockResolvedValueOnce(checks);
+  await act(async () => render(h(AnswerChecks, { node, onOverview }), host));
+  await settle();
+  expect(host.textContent).toContain("last saved results");
+  expect(host.textContent).not.toMatch(/Retry|Try refreshing/);
+  await click("Overview");
+  expect(onOverview).toHaveBeenCalledOnce();
+  await visible(true);
+  await visible(false);
+  await settle();
+  await click("Retry");
+  expect(host.textContent).toContain("One ream is reserved.");
+});
+
 it("pages through answer checks and prompts for a reload when a new revision invalidates the cursor", async () => {
   const reload = vi.fn();
   api.getAnswerChecks
@@ -580,7 +727,7 @@ it("shows the quiet-review streak only on its own revision", () => {
   expect(host.textContent).not.toContain("Unchanged reviews");
 });
 
-it("keeps the next comparison distinct from real runs, deliveries and retrieval outcomes", () => {
+it("keeps the next comparison distinct from real runs, deliveries and retrieval outcomes", async () => {
   const data = {
     asOf,
     root: { limit: 2, candidates: [{ ...entry, meaningRevision: 1, recentChange: true }] },
@@ -601,7 +748,18 @@ it("keeps the next comparison distinct from real runs, deliveries and retrieval 
     routing: { reviewPending: true, replyProfilePending: true, candidateReplies: 2 },
     deliveryIntents: [{ runId: "morning", day: "2027-03-15", preparedAt: asOf }],
   };
-  render(h(ReviewSnapshot, { data }), host);
+  await act(async () => render(h(ReviewSnapshot, { data }), host));
+  expect(api.getDocumentSummariesBulk).not.toHaveBeenCalled();
+  const details = host.querySelector<HTMLDetailsElement>(".bi-sources")!;
+  await act(async () => {
+    details.open = true;
+    details.dispatchEvent(new dom.window.Event("toggle"));
+  });
+  await settle();
+  expect(api.getDocumentSummariesBulk).toHaveBeenCalledExactlyOnceWith(
+    ["letter", "invite"],
+    expect.any(AbortSignal),
+  );
   expect(host.textContent).toContain("Insufficient proof");
   expect(host.textContent).toContain("2 of 3 sampled chat turns");
   expect(host.textContent).toContain("Not finished");

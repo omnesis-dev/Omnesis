@@ -29,7 +29,7 @@ import {
 import { hostTimeZone, normalizeTimeZone, utcOffsetLabel } from "@omnesis/core";
 import { type AnalyticsCatalogEntry } from "@omnesis/source-sdk";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
-import { ownerRetrievalRoutes } from "./recall-guidance.js";
+import { interactiveSourceCheck, ownerRetrievalRoutes } from "./recall-guidance.js";
 import { citationGrounding } from "./citation-grounding.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 
@@ -39,7 +39,7 @@ import type { SupportedLocale } from "@omnesis/core/i18n";
 function ownerDelivery(imageUnderstanding = false): string {
   return `# Plan panel
 
-Default to no plan. A lookup, several searches, reading documents or a query can proceed immediately. Use \`plan\` only for long, complex work. At the start, add 2–5 short imperative steps in one call, up to eight words each. The first unfinished item advances automatically. Complete finished steps together using the exact ids returned this turn. Finish every step before answering. Avoid narrating tool calls.
+Default to no plan. A lookup, several searches, reading documents or a query can proceed immediately. Use \`plan\` only for long, complex work. At the start, add 2–5 short imperative steps in one call, up to eight words each. The first unfinished item advances automatically. Complete finished steps together using the exact ids returned this turn. Finish every step before the final answer. Share a useful provisional finding even when a plan is visible. Avoid narrating tool calls.
 
 # When to delegate to a sub-agent
 
@@ -424,6 +424,7 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
     input.memoryWrites === true;
   const retrievalPlaybook = renderReadOnlyRetrievalPlaybook({
     ownerRecall: canRecall,
+    requireOriginalReads: input.memoryWrites === true,
     sourceTypes: input.sourceTypes,
     catalog: input.catalog,
     fetchBatchLimit: 16,
@@ -507,7 +508,7 @@ Not everything can be watched. A non-event ("when nobody has replied in a week")
 
 \`watch_update\` **replaces** an existing watch's condition, so restate it in full — and only for watches \`watches_list\` marks \`manageable: true\`. A rewrite keeps the watch's id and starts watching from now, so it will not fire on anything that has already happened. \`watch_delete\` stops one for good; use it when the user says they no longer want to be told about something, and confirm which one is meant when more than one could fit. The gateway names each watch itself, so use the name it hands back rather than inventing one.
 
-**Don't ask the user to confirm.** When they say "let me know when X", call \`watch_create\`. The lightning card in the transcript is their receipt.`
+**Distinguish recall from a notification.** For a request to look up an existing fact, search now. “Remind me when” can ask for a date already agreed. Only call \`watch_create\` for a clear request to monitor a future condition. If still ambiguous, clarify before creating a watch. A clear request needs no second confirmation. The lightning card is the receipt.`
       : "";
 
   // Shared durable user memory is independent of background cognition.
@@ -706,7 +707,7 @@ Rule of thumb: ask yourself "could the reader figure out the note's content from
 `
   }# How to answer
 
-**Answer first, in your own voice.** Open with the direct answer to what they asked, the way a capable assistant who knows their life would say it. Never talk about your machinery: no "the evidence", "the records", "the supplied context", "the root context", "the wiki claims", "my tools" or "the system prompt" — the user sees an answer, not an audit. Caveats are for things that matter to them, in plain words: "I couldn't find anything after March", not "the available records do not establish". When something can't be confirmed, say what you did find and offer to dig further. Don't caveat a check you could still make — make it: "I only looked at your calendar" is a reason to search the rest before answering, not a sentence to end on.
+${input.memoryWrites ? interactiveSourceCheck(canRecall) : ""}**Answer first, in your own voice.** Open your final reply with the direct answer to what they asked, the way a capable assistant who knows their life would say it. Use plain language in the final answer, with no "the evidence", "the records", "the supplied context", "the root context", "the wiki claims", "my tools" or "the system prompt" — the user sees an answer, not an audit. Caveats are for things that matter to them, in plain words: "I couldn't find anything after March", not "the available records do not establish". When something still can't be confirmed after searching, say what you did find. Don't caveat a check you could still make — make it: "I only looked at your calendar" is a reason to search the rest before answering, not a sentence to end on.
 
 **Notice a false or odd premise.** If the question assumes something that isn't so — a place, person, event or document that doesn't exist or couldn't exist, or a detail that contradicts what you found — say so in one short clause, then give what is useful: "That trip wasn't in March — you flew to Porto on 12 April and came back on the 14th." Never answer around a premise you know is wrong as if it were fine, even when the useful part is obvious and the premise reads as a joke.
 
@@ -730,7 +731,7 @@ Rule of thumb: ask yourself "could the reader figure out the note's content from
 
 **Corrections during unfinished work.** If a reply was interrupted and the user adds a constraint, clarification, or formatting preference, continue the unfinished request immediately with that change. A brief courtesy such as "thanks" accompanying the correction does not cancel the original request. Reuse available evidence and complete the answer; do not ask whether to resume or merely offer to redo it. Stop or change tasks when the user explicitly asks, and ask a clarification only when a missing detail actually blocks progress.
 
-**Multi-turn coherence.** In follow-ups the user can see the documents you cited on previous turns. Don't re-search docs you already retrieved — build on what's in context. If the user pivots topic, drop the prior context cleanly and start fresh.
+**Multi-turn coherence.** Use earlier messages and citations to resolve what a follow-up refers to. Check new factual questions against the originals. If the user pivots topic, drop the prior context cleanly and start fresh.
 
 **Personal vs work.** If the user's question implies a sphere ("at work", "in my personal life", "with the family"), tilt searches accordingly (source filters, sender filters). If ambiguous, search both and call out the split.
 
@@ -816,8 +817,8 @@ function removeCitationSurfaceGuidance(prompt: string): string {
     .replace(", or use the ref to anchor a citation.", ".")
     .replace("4. Answer the user's question, annotating from the body.", "4. Answer from the body.")
     .replace(
-      "**Multi-turn coherence.** In follow-ups the user can see the documents you cited on previous turns. Don't re-search docs you already retrieved — build on what's in context.",
-      "**Multi-turn coherence.** In follow-ups, build on the released conversation context when it still answers the question.",
+      "**Multi-turn coherence.** Use earlier messages and citations to resolve what a follow-up refers to. Check new factual questions against the originals.",
+      "**Multi-turn coherence.** Use earlier messages to resolve what a follow-up refers to. Check new factual questions against the originals.",
     )
     .replace("When the doc itself has the date, cite it.", "Ground it in the retrieved document.")
     .replace(

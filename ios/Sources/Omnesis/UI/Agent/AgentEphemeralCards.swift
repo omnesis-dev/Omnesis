@@ -158,9 +158,7 @@ private struct AgentInlineActivity<Content: View>: View {
     }
 }
 
-/// Tool-name + arg header common to all three cards. `label` is
-/// rendered in textSecondary semibold (no accent on the word
-/// itself); the small glyph carries the accent.
+/// The shared activity header. Recall uses the monochrome brain outline.
 @available(iOS 17.0, *)
 private struct AgentInlineHeader<Trailing: View>: View {
     let glyph: String
@@ -187,7 +185,7 @@ private struct AgentInlineHeader<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: glyph)
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(glyph == "brain" ? Color(light: 0x000000, dark: 0xFFFFFF) : Theme.accent)
             Text(label)
                 .scaledFont(size: 11, weight: .semibold)
                 .foregroundStyle(Theme.textSecondary)
@@ -540,16 +538,15 @@ struct AgentEphemeralTrailCard: View {
 
 // MARK: - Open Document
 
-/// Open-document card. Header carries the doc identity (source icon
-/// + title). Below it, a single-line slot rotates through the
-/// document body one line at a time, then dismisses.
+/// A read scrolls lines from one document. Recall scrolls one line per document under the question.
 @available(iOS 17.0, *)
 struct AgentEphemeralDocumentCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.agentAnswerTextFollows) private var answerTextFollows
     let call: AgentToolCall
-    var initialIndex: Int?
-    var freeze: Bool = false
+    let freeze: Bool
+    private let docRef: AgentDocRef?
+    private let rows: [AgentRecallRow]
 
     @State private var currentIndex: Int?
     @State private var dismissed: Bool = false
@@ -558,44 +555,26 @@ struct AgentEphemeralDocumentCard: View {
 
     init(call: AgentToolCall, initialIndex: Int? = nil, freeze: Bool = false) {
         self.call = call
-        self.initialIndex = initialIndex
         self.freeze = freeze
-        // Frozen (after-the-fact) cards start showing their first result
-        // immediately — without this a frozen card parks the slot off-screen
-        // and renders header-only.
         self._currentIndex = State(initialValue: initialIndex ?? (freeze ? 0 : nil))
-    }
-
-    private var docRef: AgentDocRef? {
-        agentDocumentRead(call.result)?.ref
-    }
-
-    /// A wiki read's page title, which the gateway summarized the call with,
-    /// stands in the header until the page itself lands.
-    private var pendingTitle: String? {
-        call.tool == "knowledge_fetch" && !call.argsSummary.isEmpty ? call.argsSummary : nil
-    }
-
-    /// Cap the rotation length. A long PDF or email body can carry
-    /// 100+ lines — without a cap, the card would stay on screen
-    /// rotating for tens of seconds, which is the opposite of
-    /// "ephemeral".
-    private static let maxLinesToReveal: Int = 10
-
-    /// Non-blank lines from the document body. Blank lines would
-    /// flash empty slots and break the cadence — skip them so the
-    /// rotation reads continuously. Capped at `maxLinesToReveal`.
-    private var contentLines: [String] {
-        if let content = agentDocumentRead(call.result)?.content {
-            return Array(
-                content
-                    .split(separator: "\n", omittingEmptySubsequences: false)
-                    .map(String.init)
-                    .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-                    .prefix(Self.maxLinesToReveal)
-            )
+        if call.tool == "knowledge_recall" {
+            docRef = nil
+            rows = agentRecallRows(call.result)
+        } else {
+            let read = agentDocumentRead(call.result)
+            docRef = read?.ref
+            rows = (read?.content ?? "").split(separator: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                .prefix(10)
+                .map { AgentRecallRow(ref: nil, text: String($0)) }
         }
-        return []
+    }
+
+    private var subtitle: String? {
+        if call.tool == "knowledge_recall" {
+            return (call.args.value as? [String: Any])?["question"] as? String
+        }
+        return call.tool == "knowledge_fetch" && !call.argsSummary.isEmpty ? call.argsSummary : nil
     }
 
     private var hasResult: Bool {
@@ -617,7 +596,7 @@ struct AgentEphemeralDocumentCard: View {
                     .transition(.opacity)
             }
         }
-        .documentPictures(for: [docRef?.documentId].compactMap(\.self))
+        .documentPictures(for: [docRef?.documentId].compactMap(\.self) + rows.compactMap { $0.ref?.documentId })
         .task(id: lifecycleKey) { await runRotation() }
     }
 
@@ -625,10 +604,11 @@ struct AgentEphemeralDocumentCard: View {
         guard hasResult, !freeze, !dismissed else { return }
         if startedAt == nil { startedAt = Date() }
         if answerTextFollows || !call.pendingTail.isEmpty {
+            if currentIndex == nil, !rows.isEmpty { currentIndex = 0 }
             await expediteDismiss()
             return
         }
-        let count = contentLines.count
+        let count = rows.count
         if count == 0 {
             do { try await Task.sleep(nanoseconds: agentEphemeralHoldNs + agentEphemeralRevealIntervalNs) } catch { return }
             await dismissAndFlush()
@@ -685,26 +665,26 @@ struct AgentEphemeralDocumentCard: View {
                             .truncationMode(.middle)
                         AgentLoopChip(loops: ref.openLoops)
                     }
-                } else if let pendingTitle {
-                    Text(pendingTitle)
+                } else if let subtitle {
+                    Text(subtitle)
                         .scaledFont(size: 11)
                         .foregroundStyle(Theme.textMuted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
             }
-            if hasResult, !contentLines.isEmpty {
-                AgentRollingSlot(
-                    items: contentLines,
-                    currentIndex: currentIndex,
-                    slotHeight: 16
-                ) { line in
-                    Text(line)
-                        .scaledFont(size: 11)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            if !rows.isEmpty {
+                AgentRollingSlot(items: rows, currentIndex: currentIndex, slotHeight: 16) { row in
+                    HStack(spacing: 6) {
+                        if let ref = row.ref {
+                            DocumentIcon(documentId: ref.documentId, sourceId: ref.sourceId, store: store, size: 11, pictureSize: 15)
+                        }
+                        Text(row.text)
+                            .scaledFont(size: 11)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
             }
         }
@@ -2112,6 +2092,26 @@ func agentEphemeralCardHandles(_ call: AgentToolCall) -> Bool {
     .environment(AppStore.preview())
     .preferredColorScheme(.dark)
 }
+
+@available(iOS 17.0, *)
+struct AgentRecallPreview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(PreviewMocks.agentRecallCalls) { call in
+                AgentPartView(part: .tool(call), freeze: true)
+                if case .documentBatch(let items) = call.result, items.count > 1 {
+                    AgentEphemeralDocumentCard(call: call, initialIndex: 1, freeze: true)
+                }
+            }
+        }
+        .padding()
+        .background(Theme.bgPrimary)
+        .environment(AppStore.preview())
+    }
+}
+
+@available(iOS 17.0, *)
+#Preview("Recall context") { AgentRecallPreview() }
 
 @available(iOS 17.0, *)
 #Preview("Read wiki page — running") {

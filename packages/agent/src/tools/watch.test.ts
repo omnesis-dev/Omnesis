@@ -157,11 +157,18 @@ describe("who the port is told is asking", () => {
 });
 
 describe("watch_create tool", () => {
+  it("distinguishes a request for monitoring from a request to recall a fact", () => {
+    const { description } = createWatchCreateTool({ port: fakePort({}) });
+    expect(description).toContain("clear request to monitor a future condition");
+    expect(description).toContain("existing fact, search now");
+  });
+
   it("forwards the natural-language request and returns the compiler's reading", async () => {
     let seen: { request: string } | null = null;
     const tool = createWatchCreateTool({
       port: fakePort({
         create: async (_caller, input) => {
+          expect(input.signal).toBe(CTX.abortSignal);
           seen = { request: input.request };
           return makeResult();
         },
@@ -314,7 +321,9 @@ describe("watch_update tool", () => {
     const tool = createWatchUpdateTool({
       port: fakePort({
         update: async (_caller, input) => {
-          seen = input;
+          const { signal, ...args } = input;
+          expect(signal).toBe(CTX.abortSignal);
+          seen = args;
           return makeResult({
             action: "updated",
             watchId: input.watchId,

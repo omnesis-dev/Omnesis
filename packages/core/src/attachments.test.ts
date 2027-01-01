@@ -18,6 +18,7 @@ import {
   isDecorativePicture,
   isPictureMimeType,
   isRepeatableDecoration,
+  isInlineDecorationImage,
   isShownInline,
   isTrivialExtraction,
   ATTACHMENT_PART_CHARS,
@@ -1124,6 +1125,29 @@ describe("buildAttachmentDocuments, a text longer than one document carries", ()
   });
 });
 
+describe("an attachment that carries its own id", () => {
+  const parent: DocumentInput = {
+    providerId: ProviderId("notes:tester@example.com"),
+    sourceId: SourceId("notes:tester@example.com"),
+    externalId: "note-1",
+    title: "Kitchen",
+    content: "",
+    contentHash: "",
+    metadata: {},
+    sourceCreatedAt: "2026-01-05T00:00:00.000Z",
+    sourceUpdatedAt: "2026-01-05T00:00:00.000Z",
+  };
+  const meta = { attachmentId: "file-7", mimeType: "application/pdf", sizeBytes: 10 };
+
+  test("is stored under it, whatever its name or size, and described in the same place", () => {
+    const read = buildAttachmentDocument(parent, "a.pdf", { text: "A", truncated: false }, meta);
+    const renamed = { ...meta, sizeBytes: 20, description: "PDF" };
+    expect(read.externalId).toBe("note-1/att/file-7");
+    expect(buildMediaAttachmentDocument(parent, "b.pdf", renamed).externalId).toBe(read.externalId);
+    expect(read.metadata.extra).not.toHaveProperty("attachmentId");
+  });
+});
+
 describe("attachmentDocumentIds", () => {
   test("one document unless told the part count", () => {
     expect(attachmentDocumentIds("msg-1", "abcd")).toEqual(["msg-1/att/abcd"]);
@@ -1183,6 +1207,26 @@ describe("isShownInline", () => {
     expect(isShownInline("photo02@example.com", html)).toBe(false);
     expect(isShownInline(undefined, html)).toBe(false);
     expect(isShownInline("logo01@example.com", undefined)).toBe(false);
+  });
+});
+
+describe("isInlineDecorationImage", () => {
+  const logo = { mimeType: "image/png", size: 4_000 };
+
+  test("a small picture the body shows, by its id or on the service's word", () => {
+    const html = '<img src="cid:logo01@example.com">';
+    expect(isInlineDecorationImage({ ...logo, contentId: "logo01@example.com" }, html)).toBe(true);
+    expect(isInlineDecorationImage({ ...logo, inline: true }, undefined)).toBe(true);
+    expect(isInlineDecorationImage({ ...logo, inline: false }, html)).toBe(false);
+  });
+
+  test("never a large picture or another kind of file", () => {
+    expect(isInlineDecorationImage({ ...logo, size: 900_000, inline: true }, undefined)).toBe(
+      false,
+    );
+    expect(
+      isInlineDecorationImage({ mimeType: "application/pdf", size: 10, inline: true }, undefined),
+    ).toBe(false);
   });
 });
 

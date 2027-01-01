@@ -11,7 +11,6 @@ import {
   extractEmailsFromText,
   extractPhonesFromText,
   resolveAttachmentConfig,
-  shouldExtractAttachment,
   isFileOfContent,
   resolveEffectiveMimeType,
   fileKindName,
@@ -29,7 +28,6 @@ import {
   readWithinBudget,
   settleMultipartOutcomes,
   tooLargeFileCount,
-  readAttachmentWithPicture,
   canReadContent,
 } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
@@ -42,20 +40,20 @@ import {
   DRIVE_EXPORT_MAP,
   DRIVE_SKIP_MIME_TYPES,
   DRIVE_SKIP_MIME_PREFIXES,
-  DRIVE_TEXT_MIME_TYPES,
-  DRIVE_TEXT_MIME_PREFIXES,
 } from "./constants.js";
 import { googleApiStatus, mapGoogleApiError } from "./api-error.js";
-import { readGoogleDownload } from "./download-response.js";
+import {
+  isExportTooLargeError,
+  isTextMimeType,
+  readDriveFileContent,
+  textByteCeiling,
+  type DriveFileContent,
+} from "./drive-content.js";
 import { appendDriveMembership } from "./drive-membership-inventory.js";
 import { googleMembershipBudget, type GoogleMembershipBudget } from "./google-membership-budget.js";
 import { driveParentIds, listDriveFolders } from "./drive-folders.js";
 import type { DriveMembershipCursor } from "./drive-membership-inventory.js";
-import type {
-  AttachmentExtractionConfig,
-  AttachmentExtractFn,
-  ExtractionResult,
-} from "@omnesis/core";
+import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
 import type {
   MultipartFileOutcome,
   MultipartRecord,
@@ -170,25 +168,6 @@ function readPageDone(stored: unknown): Set<string> {
 }
 
 /**
- * Whether Drive refused a `files.export` because the exported content would
- * exceed the size the API exports (`exportSizeLimitExceeded`, a 403).
- */
-function isExportTooLargeError(error: unknown): boolean {
-  if (googleApiStatus(error) !== 403 || !error || typeof error !== "object") return false;
-  const failure = error as {
-    errors?: unknown;
-    response?: { data?: { error?: { errors?: unknown } } };
-  };
-  return [failure.errors, failure.response?.data?.error?.errors].some(
-    (errors) =>
-      Array.isArray(errors) &&
-      errors.some(
-        (entry) => (entry as { reason?: unknown } | null)?.reason === "exportSizeLimitExceeded",
-      ),
-  );
-}
-
-/**
  * Whether Drive refused the `pageToken` a `files.list` or `changes.list` call
  * sent: a 400 whose error detail names `pageToken` as the parameter at fault,
  * which is how Drive answers a token it no longer honours or one issued for
@@ -248,11 +227,6 @@ function advanceMark(
 
 function isGoogleWorkspaceType(mimeType: string): boolean {
   return mimeType in DRIVE_EXPORT_MAP;
-}
-
-function isTextMimeType(mimeType: string): boolean {
-  if (DRIVE_TEXT_MIME_TYPES.has(mimeType)) return true;
-  return DRIVE_TEXT_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix));
 }
 
 function shouldSkip(mimeType: string): boolean {
@@ -521,11 +495,6 @@ export class GoogleDriveSource {
     } catch (error: unknown) {
       throw mapGoogleApiError(error);
     }
-  }
-
-  /** The most bytes a file read as text, or exported to it, may weigh. */
-  private textByteCeiling(): number {
-    return Math.max(DRIVE_MAX_CONTENT_SIZE, this.attachmentConfig.maxSizeBytes);
   }
 
   /** The files a cursor records as too large to read, as the issue an operator sees. */
@@ -871,7 +840,7 @@ export class GoogleDriveSource {
     // DRIVE_MAX_CONTENT_SIZE. Pick the cap appropriate to the route we'll take.
     const sizeCap = this.willUseAttachmentPipeline(mimeType)
       ? this.attachmentConfig.maxSizeBytes
-      : this.textByteCeiling();
+      : textByteCeiling(this.attachmentConfig);
     if (file.size && parseInt(file.size, 10) > sizeCap) return { kind: "too-large", fileId };
 
     // `extractContent` returns null or `"failed"` for a permanent no-content
@@ -1034,74 +1003,29 @@ export class GoogleDriveSource {
     return this.attachmentConfig.allowedTypes.includes(mimeType);
   }
 
-  /** The file's text; `"picture"` for one that held none and is still worth a document. */
+  /** What {@link readDriveFileContent} reads, with the failures that are about this file alone settled. */
   private async extractContent(
     fileId: string,
     mimeType: string,
     fileSize: string | null,
     copyOnly: boolean,
-  ): Promise<ExtractionResult | "too-large" | "picture" | "failed" | null> {
+  ): Promise<DriveFileContent> {
     try {
-      const exportMimeType = DRIVE_EXPORT_MAP[mimeType];
-      if (exportMimeType) {
-        const res = await this.drive.files.export(
-          {
-            fileId,
-            mimeType: exportMimeType,
-          },
-          { responseType: "stream" },
-        );
-        const bytes = await readGoogleDownload(res.data, this.textByteCeiling());
-        if (bytes === null) return "too-large";
-        return { text: new TextDecoder().decode(bytes), truncated: false };
-      }
-
-      if (isTextMimeType(mimeType)) {
-        const res = await this.drive.files.get(
-          { fileId, alt: "media" },
-          { responseType: "stream" },
-        );
-        const bytes = await readGoogleDownload(res.data, this.textByteCeiling());
-        if (bytes === null) return "too-large";
-        return { text: new TextDecoder().decode(bytes), truncated: false };
-      }
-
-      // Binary files (PDF, Office, EML, …) — route through the shared
-      // attachment-extraction pipeline if it's available and the type is
-      // allowlisted.
-      if (this.extractAttachment && this.attachmentConfig.enabled) {
-        const sizeNumber = fileSize !== null ? parseInt(fileSize, 10) : null;
-        const check = shouldExtractAttachment(mimeType, sizeNumber, this.attachmentConfig);
-        if (!check.extract) return check.reason === "too-large" ? "too-large" : null;
-
-        const bytes = await this.downloadBytes(fileId);
-        if (bytes === null) return "too-large";
-        if (bytes.length === 0) {
-          // Drive sometimes returns empty bytes for files that are listed in
-          // metadata but have no usable payload (e.g. uploaded as zero-byte
-          // stubs, in-flight uploads, or rare quirks of the Drive API). Don't
-          // pass empty bytes downstream — extractors log noisy "0 bytes"
-          // failures that look like a download bug. Treat as extraction failure.
-          log.debug(
-            `Drive file ${fileId} (${mimeType}, advertised ${sizeNumber} bytes) returned empty bytes — treating as failed extraction`,
-          );
-          return "failed";
-        }
-        const { result, describe } = await readAttachmentWithPicture(
-          { extractAttachment: this.extractAttachment, pictures: this.pictures },
-          {
-            externalId: fileId,
-            data: bytes,
-            mimeType,
-            maxTextLength: this.attachmentConfig.maxTextLength,
-            copyOnly,
-          },
-        );
-        if (describe) return "picture";
-        return result ?? (copyOnly ? null : "failed");
-      }
-
-      return null;
+      return await readDriveFileContent(
+        {
+          drive: this.drive,
+          attachmentConfig: this.attachmentConfig,
+          extractAttachment: this.extractAttachment,
+          pictures: this.pictures,
+        },
+        {
+          fileId,
+          mimeType,
+          size: fileSize !== null ? parseInt(fileSize, 10) : null,
+          externalId: fileId,
+        },
+        { copyOnly },
+      );
     } catch (error: unknown) {
       // A transient non-OCR extraction failure must NOT be swallowed into a
       // null drop — that silently omits the file and advances the cursor past
@@ -1125,14 +1049,5 @@ export class GoogleDriveSource {
       log.warn(`Failed to extract content from file ${fileId} (${mimeType}): ${msg}`);
       return "failed";
     }
-  }
-
-  /**
-   * Stream a binary file under the configured actual-byte ceiling. Metadata
-   * can describe an earlier version of the file than the bytes downloaded.
-   */
-  private async downloadBytes(fileId: string): Promise<Uint8Array | null> {
-    const res = await this.drive.files.get({ fileId, alt: "media" }, { responseType: "stream" });
-    return readGoogleDownload(res.data, this.attachmentConfig.maxSizeBytes);
   }
 }

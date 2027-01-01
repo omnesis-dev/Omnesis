@@ -32,8 +32,9 @@ export const MAX_CLAIM_LEADS = 6;
 export interface RecallFocus {
   question: string;
   at: number;
-  /** A direct read can seek a missing premise. Only surveys may consult page cues. */
-  direct?: { candidates: string[]; compare?: true; topic?: true };
+  /** A direct read can seek a missing premise. Page cues requested by
+   * includeLeads are separate, unopened alternatives like survey hits. */
+  direct?: { candidates: string[]; compare?: true; topic?: true; leadQuery?: string };
 }
 export type LinkedOriginal = (
   | { from: string; edge: (typeof edges)[number] | "co-support" }
@@ -186,8 +187,8 @@ function sharedEvidence(
     // A question can name a fact using the page's vocabulary even if
     // none of the first search hits was cited by that fact. Recover the
     // underlying records only, with the same proof and visibility fences.
-    focused({ question, at }: RecallFocus, seeds: readonly string[]) {
-      const query = question.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS);
+    focused({ question, at, direct }: RecallFocus, seeds: readonly string[]) {
+      const query = (direct?.leadQuery ?? question).slice(0, MAX_KNOWLEDGE_FOCUS_CHARS);
       const candidates = [...new Set([...linked.keys(), ...rankPageCues(db, query, [], check)])];
       if (!candidates.length) return [];
       check?.();
@@ -264,6 +265,7 @@ function readRelated(
     "SELECT target_doc_id id FROM document_links WHERE source_doc_id=? AND link_type=? ORDER BY document_links.id DESC LIMIT ?",
   );
   const evidence = sharedEvidence(db, source, check);
+  const suggest = !!focus && (!focus.direct || !!focus.direct.leadQuery);
   const links: LinkedOriginal[] = [];
   function ref(id: string): DocRef | undefined {
     const doc = source(id);
@@ -320,7 +322,7 @@ function readRelated(
     // Alternative witnesses do not compete with a joint claim for space.
     const alternatives: LinkedOriginal[] = [];
     check?.();
-    for (const group of evidence.together(from, !!focus && !focus.direct)) {
+    for (const group of evidence.together(from, suggest)) {
       const peers = group.ids.flatMap((id) => link(id, "co-support") ?? []);
       if (!group.joint) {
         alternatives.push(...peers);
@@ -367,7 +369,8 @@ function readRelated(
         if (snapshot) links.push({ edge: "topic", from, route, snapshot, ref: seed });
       }
     }
-  } else if (focus) {
+  }
+  if (suggest) {
     check?.();
     const leads = evidence
       .focused(focus, ids.slice(0, MAX_ORIGINAL_SEEDS))

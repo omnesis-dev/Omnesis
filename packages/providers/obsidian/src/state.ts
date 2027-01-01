@@ -20,13 +20,27 @@
 
 import { isNoteIdentity } from "./identity.js";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
-import type { ObsidianFileState, ObsidianSyncCursor } from "./types.js";
+import type { ObsidianEmbeddedFile, ObsidianFileState, ObsidianSyncCursor } from "./types.js";
 
 /** The shape stored today: notes keyed by stable identity rather than by path. */
 export const OBSIDIAN_STATE_VERSION = 2;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isEmbeddedFile(value: unknown): value is ObsidianEmbeddedFile {
+  if (!isRecord(value) || typeof value.path !== "string") return false;
+  const { version, held } = value;
+  return (
+    (value.state === "pending" || value.state === "done") &&
+    (version === undefined ||
+      (isRecord(version) &&
+        typeof version.mtime === "number" &&
+        typeof version.size === "number")) &&
+    (held === undefined ||
+      (isRecord(held) && typeof held.id === "string" && typeof held.parts === "number"))
+  );
 }
 
 function isFileState(value: unknown): value is ObsidianFileState {
@@ -38,7 +52,10 @@ function isFileState(value: unknown): value is ObsidianFileState {
     typeof value.inode === "number" &&
     (value.fileIdentity === undefined || isNoteIdentity(value.fileIdentity)) &&
     typeof value.stableId === "string" &&
-    (value.renderVersion === undefined || typeof value.renderVersion === "number")
+    (value.renderVersion === undefined || typeof value.renderVersion === "number") &&
+    (value.embeds === undefined ||
+      (Array.isArray(value.embeds) && value.embeds.every((link) => typeof link === "string"))) &&
+    (value.files === undefined || (Array.isArray(value.files) && value.files.every(isEmbeddedFile)))
   );
 }
 
@@ -113,7 +130,7 @@ export const obsidianStateSpec: SourceStateSpec<ObsidianSyncCursor> = {
   /**
    * A runaway guard, not a capacity limit.
    *
-   * One entry per note is proportional to the vault by design, and the ceiling
+   * One entry per note, and one per file a note embeds, is proportional to the vault by design, and the ceiling
    * is set well above any vault a person writes by hand so that tripping it
    * means something is wrong — a map that stopped pruning deleted notes, an
    * identity that changes on every read and accumulates a new entry each

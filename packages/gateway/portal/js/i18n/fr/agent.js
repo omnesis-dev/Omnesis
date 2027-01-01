@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "Retrouver le contexte",
+  "agent.tools.recallUnavailable": "Contexte indisponible",
+
   "agent.decision.subjectUnavailable": "Sujet indisponible",
   "agent.decision.untitled": "Sans titre",
   "agent.cloudInference.enableError": "Impossible d’activer l’inférence cloud.",

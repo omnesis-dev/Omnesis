@@ -265,6 +265,18 @@ export const chip = shape("Chip", {
 });
 export type Chip = ShapeOf<(typeof chip)["fields"]>;
 
+export const thumbnail = shape("Thumbnail", {
+  id: required(string),
+  title: required(string, "Under the picture on one line, and whole as the tooltip."),
+  asset: optional(string, "The picture, cropped to the shape all of them share."),
+  symbol: optional(symbolName, "What the file is, while there is no picture or none is coming."),
+  more: optional(
+    string,
+    "In place of the picture, for the one that leads to the rest, such as “+3”. The title is then only its tooltip.",
+  ),
+});
+export type Thumbnail = ShapeOf<(typeof thumbnail)["fields"]>;
+
 export const stepState = oneOf("StepState", "pending", "active", "done", "failed", "skipped");
 export const step = shape("Step", {
   id: required(string),

@@ -597,6 +597,41 @@ final class AgentTurnBuilderTests: XCTestCase {
 
 @available(iOS 17.0, *)
 extension AgentTurnBuilderTests {
+    func testRecallStaysOutOfReopenedHistoryWhileTheCitedPassageSurvives() {
+        let question = "Which kites need repairs?"
+        let quote = "The blue kite needs a spar."
+        let ref = AgentDocRef(documentId: "blue", sourceType: "notes", sourceId: "notes")
+        let read = AgentToolResult.document(ref: ref, content: quote, neighbors: [])
+        let citation = AgentToolResult.annotateRecorded(
+            documentId: ref.documentId,
+            ref: ref,
+            quote: quote,
+            note: nil,
+            quoteAuthor: nil,
+            quoteIsSelf: false
+        )
+        let messages: [ChatMessage] = [
+            .user(parts: [.text(question)]),
+            .assistant(parts: [.toolUse(toolCallId: "read", tool: "knowledge_recall", args: JSONAny(value: ["question": question]))]),
+            .user(parts: [.toolResult(toolCallId: "read", result: .documentBatch(items: [read]))]),
+            .assistant(parts: [.toolUse(toolCallId: "cite", tool: "annotate", args: JSONAny(value: ["documentId": ref.documentId]))]),
+            .user(parts: [.toolResult(toolCallId: "cite", result: citation)]),
+            .assistant(parts: [.text(quote)]),
+        ]
+        guard case .assistant(let turn) = AgentTurnBuilder.turns(from: messages).last else {
+            return XCTFail("Missing reopened answer")
+        }
+        XCTAssertFalse(turn.parts.contains { part in
+            if case .tool(let call) = part { return call.tool == "knowledge_recall" }
+            return false
+        })
+        XCTAssertEqual(turn.parts.last, .text(quote))
+        XCTAssertEqual(turn.citationCount, 1)
+        let citations = AgentTurnBuilder.citations(from: messages)
+        XCTAssertEqual(citations.map(\.ref), [ref])
+        XCTAssertEqual(citations.first?.entries.first?.quote, quote)
+    }
+
     func testCompletedHistoryRetainsCopyEligibilityAfterReopening() throws {
         let messages: [ChatMessage] = [
             .user(parts: [.text("What is the reference?")]),

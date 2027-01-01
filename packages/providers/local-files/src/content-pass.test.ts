@@ -183,8 +183,8 @@ describe("local-files, a resync limited to PDFs", () => {
     expect(read).toEqual(Array.from({ length: 13 }, (_, i) => `plan-${12 - i}.pdf`));
   });
 
-  test("offers PDFs alone, and reads nothing without a text reader", async () => {
-    expect(definition.contentPasses).toEqual([{ content: "pdfs" }]);
+  test("offers PDFs and pictures, and reads nothing without a text reader", async () => {
+    expect(definition.contentPasses).toEqual([{ content: "pictures" }, { content: "pdfs" }]);
     write("lease.pdf", "Invented lease");
     const instance = await create();
     await instance.sync(null);

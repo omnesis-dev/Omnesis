@@ -268,12 +268,17 @@ node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITe
 
 echo "→ Running the app's screens against the gateway…"
 # How busy the machine is while the screens are driven, to tell a system process
-# that got no time from one that got stuck (#2389).
-while sleep 10; do
-  date -u +%FT%TZ
-  uptime
-  ps -Aro %cpu,command | cut -c1-110 | head -12
-done >"$OMNESIS_CONFIG_DIR/logs/host-load.log" 2>&1 &
+# that got no time from one that got stuck (#2389). The sampler turns off
+# errexit: `head` closing the pipe fails `ps` under pipefail, which would end
+# the loop after its first sample.
+(
+  set +e
+  while sleep 10; do
+    date -u +%FT%TZ
+    uptime
+    ps -Aro %cpu,command | cut -c1-110 | head -12
+  done
+) >"$OMNESIS_CONFIG_DIR/logs/host-load.log" 2>&1 &
 LOAD_PID=$!
 ui_status=0
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \

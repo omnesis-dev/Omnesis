@@ -8751,6 +8751,60 @@ describe("recent documents endpoint", () => {
     expect((await req(`/documents/recent/other-source?cursor=${cursor}`)).status).toBe(400);
   });
 
+  test("lists attached files inside their document only for a caller that asks", async () => {
+    const at = (externalId: string, time: string, metadata: object = {}) => ({
+      ...makeDocPayload(externalId),
+      title: externalId,
+      metadata,
+      sourceCreatedAt: time,
+      sourceUpdatedAt: time,
+    });
+    await req("/documents", {
+      method: "POST",
+      body: JSON.stringify({
+        documents: [
+          at("chat", "2024-01-01T08:00:00Z"),
+          at("chat/att/plan", "2024-01-01T12:00:00Z", {
+            extra: { mimeType: "application/pdf", pages: 3 },
+          }),
+          at("other", "2024-01-01T10:00:00Z"),
+          at("older", "2023-12-01T10:00:00Z"),
+        ],
+      }),
+    });
+    type Doc = { externalId: string; attachments?: unknown };
+    const ids = (body: { documents: Doc[] }) => body.documents.map((doc) => doc.externalId);
+
+    const flat = await (await req("/sources/gmail/recent")).json();
+    expect(ids(flat)).toEqual(["chat/att/plan", "other", "chat", "older"]);
+    expect(flat.documents.some((doc: Doc) => doc.attachments !== undefined)).toBe(false);
+
+    const nested = await (await req("/sources/gmail/recent?attachments=nested&limit=2")).json();
+    expect(ids(nested)).toEqual(["chat", "other"]);
+    expect(nested.documents[0]).toMatchObject({
+      sourceCreatedAt: "2024-01-01T08:00:00Z",
+      latestAt: "2024-01-01T12:00:00Z",
+      attachmentCount: 1,
+      attachments: [
+        {
+          externalId: "chat/att/plan",
+          attachmentId: "plan",
+          mimeType: "application/pdf",
+          pages: 3,
+        },
+      ],
+    });
+    expect(nested.documents[1]).toMatchObject({ attachments: [], attachmentCount: 0 });
+    expect(nested.pageInfo.hasMore).toBe(true);
+
+    const cursor = encodeURIComponent(nested.pageInfo.nextCursor);
+    const rest = await (
+      await req(`/sources/gmail/recent?attachments=nested&limit=2&cursor=${cursor}`)
+    ).json();
+    expect(ids(rest)).toEqual(["older"]);
+    expect(rest.pageInfo.hasMore).toBe(false);
+  });
+
   test("returns empty array for unknown source", async () => {
     const res = await req("/documents/recent/nonexistent");
     expect(res.status).toBe(200);

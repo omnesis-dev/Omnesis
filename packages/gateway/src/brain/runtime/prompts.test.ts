@@ -1549,7 +1549,15 @@ describe("Brain run prompts", () => {
       );
       expect(prompt).toContain("unmet prerequisite");
       expect(prompt).toContain("source:<sourceId> with knowledge_reference");
-      expect(prompt).toContain("reviewedClaimIds");
+      expect(prompt.split("knowledge_edit({node:{id,edits},reviewedClaimIds})")).toHaveLength(2);
+      expect(
+        prompt.split(
+          "knowledge_save({node:{id,kind,title,markdown,expectedRevision},reviewedClaimIds})",
+        ),
+      ).toHaveLength(2);
+      expect(prompt).toContain(
+        "Omit reconciliationReasons unless this node's reconciliation lists the pair",
+      );
       expect(prompt).toContain("top-level reconciliationReasons entry {sourceId,claimId,reason}");
       expect(prompt).toContain(
         "different_scope, earlier_state, already_reflected or insufficient_evidence",

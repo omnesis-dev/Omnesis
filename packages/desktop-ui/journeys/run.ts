@@ -184,6 +184,7 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
       failure ??= `The application did not stop: ${String(error)}`;
     });
   }
+  await elsewhere?.saveLogs(pictures).catch(() => {});
   await elsewhere?.close().catch((error: unknown) => {
     failure ??= `What was around the application did not end well: ${String(error)}`;
   });

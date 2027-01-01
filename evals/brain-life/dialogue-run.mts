@@ -177,6 +177,7 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string) 
     "evals/watch/codex.ts",
     "evals/brain-life/luna.mts",
     "evals/brain-life/dialogue-protocol.mts",
+    "evals/brain-life/rehearsal-search.mts",
     "evals/brain-life/dialogue-documents.mts",
     "evals/brain-life/dialogue-bridge.mts",
     "evals/brain-life/dialogue-gateway.mts",
@@ -230,6 +231,9 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string) 
     "packages/agent/src/tools/citation-reads.ts",
     "packages/agent/src/tools/fetch-document.ts",
     "packages/agent/src/tools/fetch-many.ts",
+    "packages/agent/src/tools/recall-check.ts",
+    "packages/agent/src/tools/search.ts",
+    "packages/agent/src/tools/search-many.ts",
   ];
   return digest(files.map((file) => [file, digest(source(file))]));
 }

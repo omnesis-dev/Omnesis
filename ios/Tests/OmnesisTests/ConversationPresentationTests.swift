@@ -149,6 +149,23 @@ final class ConversationPresentationTests: XCTestCase {
         return .tool(call)
     }
 
+    func testInterruptedRecallRetainsOnlyGenuineFailuresInTheDisplay() {
+        let read = AgentToolResult.document(
+            ref: AgentDocRef(documentId: "kite", sourceType: "notes", sourceId: "notes"),
+            content: "New string",
+            neighbors: []
+        )
+        let canceled = AgentToolResult.error(code: "canceled", message: "Canceled")
+        let failure = AgentToolResult.error(code: "fetch_failed", message: "Unavailable")
+        let mixed = tool("knowledge_recall", result: .documentBatch(items: [read, canceled, failure]))
+        let expected = tool("knowledge_recall", result: .documentBatch(items: [failure]))
+        XCTAssertEqual(conversationPresentedParts([mixed], controls: nil, activityDismissed: true), [expected])
+        XCTAssertEqual(conversationPresentedParts([mixed], controls: nil, dismissedToolCallIds: ["tool"]), [expected])
+        XCTAssertEqual(conversationPresentedParts([mixed], controls: nil), [mixed])
+        let stopped = tool("knowledge_recall", result: .documentBatch(items: [read, canceled]))
+        XCTAssertTrue(conversationPresentedParts([stopped], controls: nil, activityDismissed: true).isEmpty)
+    }
+
     func testDismissedMixedBatchShowsOnlyGenuineFailureChildren() {
         guard case .tool(var call) = tool("search_many", result: nil) else { return XCTFail("Missing batch") }
         let failure = AgentToolResult.error(code: "FAILED", message: "Unavailable")

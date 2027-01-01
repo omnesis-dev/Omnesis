@@ -2,25 +2,31 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { sourceIconResolves, sourceLabel } from "../lib/format.js";
+import { sourceTypeOf } from "../lib/source-id.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
 import { internalKnowledgeHref } from "./knowledge-claim-markdown.js";
 
 // Only the typed internal destinations admitted by chat can become links.
 // Quoted markup, external destinations and model-provided HTML stay text.
-export function RefLink({ target, children, icon = true }) {
+export function RefLink({ target, children, icon = true, sources }) {
   if (!/^(wiki|loop|source|annotation):[A-Za-z0-9_-]+(?:#(?:claim|field|evidence):[A-Za-z0-9_-]+)?$/.test(target)) return children;
   const href = internalKnowledgeHref(target);
-  return href ? html`<a href=${href}>${icon && html`<${KnowledgeIcon} kind=${target.split(":")[0]} />`}${children}</a>` : children;
-}
-
-export function LinkedText({ text }) {
-  const parts = [];
-  let pos = 0;
-  for (const match of text.matchAll(/\[([^\]\n]{1,300})\]\(((?:wiki|source|loop|annotation):[^\s()]+)\)/g)) {
-    parts.push(text.slice(pos, match.index), html`<${RefLink} key=${match.index} target=${match[2]} icon=${false}>${match[1]}<//>`);
-    pos = match.index + match[0].length;
+  if (!href) return children;
+  const kind = target.split(":", 1)[0];
+  if (icon && kind === "source") {
+    const id = sources?.get(target.split("#", 1)[0]);
+    const family = sourceTypeOf(id);
+    // Some accounts have a label but inherit their family's artwork.
+    // Keep account identifiers out of the link if no logo is registered.
+    const artwork = sourceIconResolves(id) ? id : sourceIconResolves(family) ? family : null;
+    const label = /^[a-zA-Z0-9_-]+$/.test(family) ? sourceLabel(family) : null;
+    return html`<a href=${href} title=${label}>
+      ${artwork && html`<${KnowledgeIcon} kind=${kind} sourceId=${artwork} />`}
+      ${label && html`<span class=${artwork ? "sr-only" : "bi-origin"}>${label} · </span>`}${children}
+    </a>`;
   }
-  return html`<span class="bi-text">${parts}${text.slice(pos)}</span>`;
+  return html`<a href=${href}>${icon && html`<${KnowledgeIcon} kind=${kind} />`}${children}</a>`;
 }
 
 // The dispatch view preserves the full string, including JSON punctuation.

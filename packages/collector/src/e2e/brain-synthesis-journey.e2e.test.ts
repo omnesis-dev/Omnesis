@@ -161,12 +161,13 @@ function stepsForTurn({ history }: ConversationContext) {
   return collectToolSteps(history.slice(history.findLastIndex((m) => m.role === "user") + 1));
 }
 
-// The owner only knows the page name. Remember IDs from delivered survey
-// hits so even the disappeared record is tried again by ID on the last turn.
+// Search the original question and the lane rules independently. Keep
+// the survey IDs so the last turn retries even the disappeared record.
 function plan(context: ConversationContext) {
   const calls = [
     call("knowledge_fetch", { id: page, question }),
     call("knowledge_recall", { question: "Windstitch", subjects: [rules.title], survey: true }),
+    call("search_many", { queries: [{ query: "Windstitch press" }, { query: rules.title }] }),
   ];
   const result = survey.safeParse(stepsForTurn(context)[1]?.result);
   if (!result.success) return { calls };
@@ -260,14 +261,25 @@ it("carries joint evidence into an owner turn and rechecks both citations after 
     expect(steps.map((s) => s.name)).toEqual([
       "knowledge_fetch",
       "knowledge_recall",
+      "search_many",
       "fetch_many",
       "annotate_many",
     ]);
+    expect(steps[2]!.result).toMatchObject({
+      kind: "search.batch",
+      items: [
+        {
+          kind: "search.results",
+          results: expect.arrayContaining([expect.objectContaining({ documentId: dispatch })]),
+        },
+        { kind: "search.results" },
+      ],
+    });
     const ids = survey
       .parse(steps[1]!.result)
       .results.map((hit) => hit.documentId)
       .sort();
-    return { wiki: steps[0]!.result, ids, docs: steps[2]!.result, citations: steps[3]!.result };
+    return { wiki: steps[0]!.result, ids, docs: steps[3]!.result, citations: steps[4]!.result };
   }
   const recorded = (documentId: string, quote: string) => ({
     kind: "annotate.recorded",

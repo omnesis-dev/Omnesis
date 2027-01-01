@@ -243,8 +243,12 @@ counting only the tool calls since that message. `bench.conversationCalls` recor
 model was given (the latest message, the system prompt, the context window). With a
 `cassetteDir`, `agent: "replay"` serves the directory's `agent`-role cassettes instead.
 
-Use `brain-recall.e2e.test.ts` for an owner search. Its scripted turn checks
-a preview, an actual read, the next lookup and the resulting citations.
+Use `brain-recall.e2e.test.ts` for an owner search. A plan can inspect
+`context.tools` to see which tools the model was offered and include
+`text` on a call to send a progress update before it. The journey checks
+the order of the provisional answer, independent search, original read and
+citations. It also checks that an early citation cannot finish the turn
+and that both Lab settings reach the same corrected original.
 Use `brain-recall-bridge.e2e.test.ts` for separately cited assertions. A
 current claim leads to another original in a survey. The same quotation
 fails before an actual read and succeeds afterwards. Changing the source
@@ -540,7 +544,10 @@ waits until the shared interval ends and settles without a puppet call.
 `drainUntilQuiet` polls `/admin/brain/pulse` and the durable maintenance buffers.
 Run settlement or a change in maintenance phases, input generations, batch revisions
 or cascade cursors resets its stall timer, even when the pending total is unchanged.
-No-op timestamps do not reset it. The overall timeout remains fixed. A stalled engine fails with actual queue and buffer
+No-op timestamps do not reset it. Under a virtual clock, when the only work left is a
+pending run deferred less than 15 s ahead (a preflight that found its inputs changing,
+a retry backoff), it sets the clock to that run's retry time, since a frozen clock would
+never make it due. The overall timeout remains fixed. A stalled engine fails with actual queue and buffer
 contents rather than passing unfinished work as quiet.
 Never replace it with a fixed sleep.
 

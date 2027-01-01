@@ -92,7 +92,8 @@ public final class SearchClient: Sendable {
 
     /// GET `/sources/:sourceId/recent` — unified recent-items view.
     /// Returns documents when present; falls back to an analytics table
-    /// for structured-data sources; empty otherwise.
+    /// for structured-data sources; empty otherwise. Files attached to a
+    /// document come inside it, from a gateway that can nest them.
     public func recentItems(
         sourceId: String,
         limit: Int = 25,
@@ -103,6 +104,7 @@ public final class SearchClient: Sendable {
             "/sources/\(percentEncode(sourceId))/recent",
             items: [
                 URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "attachments", value: "nested"),
                 URLQueryItem(name: "cursor", value: cursor),
             ]
         )
@@ -757,43 +759,6 @@ extension RecentItemsResponse {
         case .empty:
             0
         }
-    }
-}
-
-/// One row of the `documents` arm of `RecentItemsResponse`.
-public struct RecentDocument: Decodable, Identifiable, Hashable, Sendable {
-    public let id: String
-    public let sourceId: String
-    public let externalId: String
-    public let title: String
-    public let contentPreview: String?
-    public let documentType: String?
-    public let relevanceScore: Double?
-    public let sourceCreatedAt: String
-    public let sourceUpdatedAt: String?
-    public var preview: DocumentPreview?
-}
-
-extension RecentDocument {
-    private enum CodingKeys: String, CodingKey {
-        case id, sourceId, externalId, title, contentPreview, documentType
-        case relevanceScore, sourceCreatedAt, sourceUpdatedAt, preview
-    }
-
-    /// Written out so an unreadable `preview` block degrades to nil for that
-    /// row instead of failing the page.
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        sourceId = try container.decode(String.self, forKey: .sourceId)
-        externalId = try container.decode(String.self, forKey: .externalId)
-        title = try container.decode(String.self, forKey: .title)
-        contentPreview = try container.decodeIfPresent(String.self, forKey: .contentPreview)
-        documentType = try container.decodeIfPresent(String.self, forKey: .documentType)
-        relevanceScore = try container.decodeIfPresent(Double.self, forKey: .relevanceScore)
-        sourceCreatedAt = try container.decode(String.self, forKey: .sourceCreatedAt)
-        sourceUpdatedAt = try container.decodeIfPresent(String.self, forKey: .sourceUpdatedAt)
-        preview = container.decodeDocumentPreview(forKey: .preview)
     }
 }
 

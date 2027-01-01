@@ -34,17 +34,9 @@ struct DesktopSourceRecentPage: View {
                     ) {}.accessibilityIdentifier("source-recent-empty")
                 } else {
                     DesktopRowList(items: documents) { document in
-                        DesktopListRow(
-                            title: document.title.isEmpty ? "Untitled" : document.title,
-                            detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt)
-                                .map { DesktopSourceText.relative($0) },
-                            action: {
-                                let selection = DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)
-                                if let navigator { navigator.open(.document(selection)) } else { reading = selection }
-                            }
-                        ) {
-                            DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
-                        }.accessibilityIdentifier("source-recent-\(document.id)")
+                        DesktopRecentItemRow(document: document, context: store.apiContext) { selection in
+                            if let navigator { navigator.open(.document(selection)) } else { reading = selection }
+                        }
                     }
                 }
             } else if unavailable {

@@ -39,6 +39,23 @@ function toolResult(toolCallId: string, kind: string) {
 }
 
 describe("summarizeCognitionTranscript", () => {
+  test("keeps page details when a provider records the original flat write", () => {
+    const decision = summarizeCognitionTranscript(
+      transcript({
+        kind: "synthesis",
+        payload: { focus: "knowledge-maintenance", batchId: "batch-fictional" },
+        events: [
+          toolStart("a", "knowledge_save", { id: "press", kind: "wiki", title: "Printmaking" }),
+          toolStart("b", "knowledge_edit", { id: "press", edits: [{ op: "replace_claim" }] }),
+        ],
+      }),
+    );
+    expect(decision.actions.map((entry) => entry.detail)).toEqual([
+      "save wiki Printmaking",
+      "edit press (replace_claim)",
+    ]);
+  });
+
   test("shows canonical synthesis writes without presenting frontier plumbing as decisions", () => {
     const decision = summarizeCognitionTranscript(
       transcript({

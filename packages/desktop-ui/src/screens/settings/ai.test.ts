@@ -209,6 +209,9 @@ describe("getting answers", () => {
     expect(ui.get("chatgpt-use-for-answers").props.style).toBe("suggested");
     await ui.act("chatgpt-actions", "choose", "sign-out");
     expect(tests.library.to("DELETE", "/admin/inference/codex")).toHaveLength(0);
+    expect(ui.get("chatgpt-sign-out-confirm").props.message).toContain(
+      "normally uses your model for answers goes back to it",
+    );
     await ui.act("chatgpt-sign-out-confirm", "choose", "confirm");
     expect(tests.library.to("DELETE", "/admin/inference/codex")).toHaveLength(1);
   });

@@ -37,6 +37,7 @@ import {
   chooseOriginals,
   completeBridge,
   firstMissingOriginal,
+  combinedClues,
   words,
   overlap,
   type Candidate,
@@ -76,7 +77,7 @@ const args = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      `With direct reads, include up to ${MAX_UNOPENED_HITS} other search hits as unopened. Fetch a lead before relying on it. Ignored with survey=true.`,
+      `Include up to ${MAX_UNOPENED_HITS} unopened alternatives from search and relevant page citations. Fetch a lead before relying on it. Ignored with survey=true.`,
     ),
   survey: z
     .boolean()
@@ -123,28 +124,54 @@ export async function recallDocuments(
     captured.push({ ids, revision: port.originalSnapshot(ids) });
   }
   let coverage: SearchPortResult["coverage"];
-  const search = async (query: string) => {
-    ctx.abortSignal?.throwIfAborted();
+  const search = async (
+    query: string,
+    jointMatch?: (ref: DocRef) => boolean,
+    signal = ctx.abortSignal,
+  ) => {
+    signal?.throwIfAborted();
     if (!enabled()) throw Error("disabled");
     const result = await port.search(
       {
         query,
-        literal: true,
+        literal: !jointMatch,
         originalsOnly: true,
         limit: 16,
         currentConversationId: ctx.sessionId,
         ...(ctx.timeZone ? { timeZone: ctx.timeZone } : {}),
       },
-      ctx.abortSignal,
+      signal,
     );
-    ctx.abortSignal?.throwIfAborted();
+    // A slow optional search can finish after the result was delivered.
+    // In that case it must never touch coverage or the snapshot ledger.
+    signal?.throwIfAborted();
     if (result.coverage && (!coverage || coverage.status === "scanned")) coverage = result.coverage;
-    const hits = originals(result.results.slice(0, 16));
+    const rows = originals(result.results.slice(0, 16));
+    const hits = jointMatch ? rows.filter(jointMatch) : rows;
     remember(hits);
     return hits;
   };
   const queries = [...new Set([question, ...subjects])];
-  const groups = await Promise.all(queries.map(search));
+  const leadQuery = queries.join(" ");
+  const literalCount = queries.length;
+  const combined =
+    request.includeLeads && !request.survey && !request.alreadyRead?.length && limit >= 4
+      ? combinedClues(question, subjects)
+      : undefined;
+  const [groups, together] = await Promise.all([
+    Promise.all(queries.map((q) => search(q))),
+    combined
+      ? optionalHits((stop) => search(combined.query, combined.matches, stop), ctx.abortSignal)
+      : [],
+  ]);
+  ctx.abortSignal?.throwIfAborted();
+  // Require actual overlap. A normal search can also return neighbours
+  // matching just one clue. Give the joint result a slot after each
+  // independent subject and before a transport budget can cut the tail.
+  if (combined && together.length) {
+    queries.push(combined.query);
+    groups.push(together);
+  }
   const queryTerms = new Set(words(queries.join(" ")));
   const seen = new Map<string, Candidate>();
   const add = (
@@ -186,7 +213,9 @@ export async function recallDocuments(
       const local = overlap(terms, termsByGroup[index]!);
       const score = 8 / (rank + 2) + common + local + overlap(title, queryTerms);
       add(ref, score, body);
-      if (!local || rank >= 6) return;
+      // Optional intersections cannot trigger an extra lookup or take
+      // either reference follow-up away from a literal search.
+      if (index >= literalCount || !local || rank >= 6) return;
       const codes = routingReferences(raw);
       if (codes.size !== 1) return;
       for (const [code, query] of codes) {
@@ -260,11 +289,12 @@ export async function recallDocuments(
     b.score - a.score || a.ref.documentId.localeCompare(b.ref.documentId);
   const ranked = [...seen.values()].sort(bestFirst);
   const joint: string[][] = [];
-  const focused: string[] = [];
+  const focused: DocRef[] = [];
+  const corrections: DocRef[] = [];
   const linkedSeeds = new Set<string>();
   let bridge: Extract<LinkedOriginal, { edge: "mention" }> | undefined;
   let topic: Extract<LinkedOriginal, { edge: "topic" }> | undefined;
-  if (related && enabled() && (ranked.length || request.survey) && limit > 1) {
+  if (related && enabled() && ((ranked.length && limit > 1) || showHits)) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
     const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
     const ids = Array.from(weights.keys());
@@ -272,6 +302,7 @@ export async function recallDocuments(
       !request.survey && !request.alreadyRead?.length && limit >= 3 && port.originalSnapshot
         ? {
             candidates: ranked.slice(0, 16).map((hit) => hit.ref.documentId),
+            ...(request.includeLeads ? { leadQuery } : {}),
             ...(limit === 6 &&
             ranked.length >= 6 &&
             queries.length === 1 &&
@@ -286,20 +317,17 @@ export async function recallDocuments(
               : {}),
           }
         : undefined;
-    const suggestions = await linked(
-      related,
-      ids,
-      request.survey
-        ? { question: queries.join(" "), at: now }
+    const focus: RecallFocus | undefined =
+      request.survey || (request.includeLeads && (!direct || !ranked.length))
+        ? { question: leadQuery, at: now }
         : direct
           ? { question, at: now, direct }
-          : undefined,
-      ctx.abortSignal,
-    );
+          : undefined;
+    const suggestions = await optionalHits((stop) => related(ids, focus, stop), ctx.abortSignal);
     ctx.abortSignal?.throwIfAborted();
     const bounded = suggestions.slice(
       0,
-      MAX_ORIGINAL_SEEDS * MAX_RELATED + (request.survey ? MAX_CLAIM_LEADS : 0),
+      MAX_ORIGINAL_SEEDS * MAX_RELATED + (showHits ? MAX_CLAIM_LEADS : 0),
     );
     remember(originals(bounded.flatMap((p) => (p.edge === "mention" ? [] : [p.ref]))));
     for (const pointer of bounded) {
@@ -321,17 +349,20 @@ export async function recallDocuments(
           bridge = pointer;
         continue;
       }
-      // The broader survey never changes automatic reads. Surface only
-      // original pointers among the optional choices for a survey.
+      // Do not put page suggestions in the automatic read pool, even
+      // with slots to spare. No original has been opened via this route.
       if (edge === "claim") {
-        if (request.survey && focused.length < MAX_CLAIM_LEADS) {
-          focused.push(ref.documentId);
-          if (!seen.has(ref.documentId)) add(ref, 0);
-        }
+        if (showHits && focused.length < MAX_CLAIM_LEADS) focused.push(ref);
         continue;
       }
       const origin = weights.get(from);
       if (!origin) continue;
+      if (limit === 1) {
+        // Preserve the sole direct winner. Its reply may be the only
+        // record with the correction and no words from the question.
+        if (edge === "replies-to" || edge === "succeeds") corrections.push(ref);
+        continue;
+      }
       if (edge !== "co-support") {
         protectedIds.add(ref.documentId);
         linkedSeeds.add(from);
@@ -435,6 +466,8 @@ export async function recallDocuments(
       const missing = group.filter((id) => !selected.includes(id));
       if (group.length > 1 && missing.length === 1) protectedIds.add(missing[0]!);
     }
+  focused.unshift(...corrections);
+  for (const ref of focused) if (!seen.has(ref.documentId)) add(ref, 0);
   const previews = showHits
     ? enabled()
       ? survey(
@@ -445,7 +478,7 @@ export async function recallDocuments(
           groups,
           protectedIds,
           prior,
-          focused,
+          focused.map((ref) => ref.documentId),
           queryTerms,
           !request.survey,
         )
@@ -459,22 +492,21 @@ export async function recallDocuments(
   return { ids: selected, coverage, snippets, previews, captured };
 }
 
-// A missing or backlogged graph cannot hold up the original result.
-async function linked(
-  related: RelatedOriginals,
-  ids: string[],
-  focus: RecallFocus | undefined,
+// Neither a backlogged graph nor an optional phrase intersection can
+// indefinitely delay or discard the independent literal lookups.
+async function optionalHits<T>(
+  read: (stop: AbortSignal) => Promise<T[]>,
   signal?: AbortSignal,
-): Promise<LinkedOriginal[]> {
+): Promise<T[]> {
   if (signal?.aborted) return [];
   const timeout = new AbortController();
   const stop = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
-  const expired = Promise.withResolvers<LinkedOriginal[]>();
+  const expired = Promise.withResolvers<T[]>();
   const cancel = () => expired.resolve([]);
   stop.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(() => timeout.abort(), 150);
   try {
-    return await Promise.race([related(ids, focus, stop), expired.promise]);
+    return await Promise.race([read(stop), expired.promise]);
   } catch {
     return [];
   } finally {
@@ -499,7 +531,7 @@ export function recallTool(
     // Session progress can reach the structured logs before validation.
     summarize: () => "Find original records",
     description:
-      "Find and read original documents in one step for a focused factual question, change of plan or comparison. Returns a document.batch. For changing plans or competing matches choose limit=8 and includeLeads=true. This adds unopened alternatives alongside the reads. For broad exploration survey=true returns search.results only. Open a hit with fetch_many before using it. Neither mode guarantees completeness. Long reads may start near a search hit. Cite partial reads with an exact quote from the returned passage. Check both omitted ends, identity, reversals and conflicting dates before answering. Use search_many for filters, follow-up or gaps.",
+      "Quick first pass on original documents. Share a useful preliminary finding promptly. Always run an independent search_many for document facts in this turn, even on a hit. If already searched, follow new clues. Use search_many directly for filters. For changing plans or competing matches use limit=8 and includeLeads=true for alternatives. survey=true returns hits only. Open decisive hits and retry omitted reads with fetch_many. Check later replies, corrections and both ends of partial reads. Cite exact quotes from returned passages. No match cannot establish absence.",
     async invoke(raw, ctx) {
       const parsed = args.safeParse(raw);
       if (!parsed.success)
@@ -571,7 +603,7 @@ export function recallTool(
             ...scan,
           };
         }
-        if (!ids.length) return { kind: "document.batch", items: [], ...scan };
+        if (!ids.length && !hitIds.length) return { kind: "document.batch", items: [], ...scan };
         // A child can finish while another is blocked on a read. Do not
         // publish its body or a receipt until the complete batch is allowed.
         const exposed = hitIds.length ? [...ids, ...hitIds] : ids;
@@ -581,21 +613,23 @@ export function recallTool(
         // A reserved retry or unopened lead is not a delivered document.
         // Enforce that distinction here even if a host only supplies a budget.
         const opened = new Set<string>();
-        const result = await fetchMany.invoke(
-          { documents: ids.map((documentId) => ({ documentId, maxContentChars: 2048 })) },
-          {
-            ...ctx,
-            recallSnippets: snippets,
-            deliverRecallRead: (commit) => commits.push(commit),
-            deliverDocumentRead: (id, commit, index) => {
-              if (!opened.has(id)) return;
-              if (ctx.deliverDocumentRead) ctx.deliverDocumentRead(id, commit, index);
-              else commit();
-            },
-            onChildStart: undefined,
-            onChildResult: undefined,
-          },
-        );
+        const result = !ids.length
+          ? { kind: "document.batch" as const, items: [] }
+          : await fetchMany.invoke(
+              { documents: ids.map((documentId) => ({ documentId, maxContentChars: 2048 })) },
+              {
+                ...ctx,
+                recallSnippets: snippets,
+                deliverRecallRead: (commit) => commits.push(commit),
+                deliverDocumentRead: (id, commit, index) => {
+                  if (!opened.has(id)) return;
+                  if (ctx.deliverDocumentRead) ctx.deliverDocumentRead(id, commit, index);
+                  else commit();
+                },
+                onChildStart: undefined,
+                onChildResult: undefined,
+              },
+            );
         ctx.abortSignal?.throwIfAborted();
         if (!enabled()) return disabled;
         if (result.kind !== "document.batch") return result;

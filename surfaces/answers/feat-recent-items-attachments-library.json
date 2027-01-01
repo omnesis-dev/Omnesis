@@ -1,0 +1,7 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "Search and documents behave as before. The phones and desktop-ui files changed only to let a source's recent list reuse the attachment tiles and ask for attachments inside their item, which the portal and the Mac app do in their sources files.",
+    "macos": "Search and documents behave as before. The phones and desktop-ui files changed only to let a source's recent list reuse the attachment tiles and ask for attachments inside their item, which the portal and the Mac app do in their sources files."
+  }
+}

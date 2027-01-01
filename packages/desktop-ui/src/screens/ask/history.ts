@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { batchOf, toolCard } from "./tools.js";
+import { batchOf, toolCard, type ToolLine } from "./tools.js";
 import { fields, list, type StoredMessage, type ToolResult } from "./events.js";
 import { turnFailure, type TurnFailure } from "./failures.js";
 
@@ -32,7 +32,8 @@ export interface ActivityCard {
   readonly tool: string;
   args: unknown;
   summary: string | undefined;
-  result: ToolResult | undefined;
+  lines: readonly ToolLine[];
+  failed: boolean;
   /** Which of its result lines is passing. */
   line: number;
   phase: "running" | "showing" | "fading";

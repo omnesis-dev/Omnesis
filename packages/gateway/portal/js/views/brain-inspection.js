@@ -35,7 +35,11 @@ export function useInspection(key, read, poll = false) {
       }, 20000);
       deadline = requestDeadline;
       try {
-        const data = await read(signal);
+        const data = await read(signal, () => {
+          // A failed live check invalidates the result of an earlier poll,
+          // even while the reader is still trying to obtain a fresh one.
+          if (!signal.aborted) setSnapshot(null);
+        });
         if (!signal.aborted) setSnapshot({ key, version, data });
       } catch (err) {
         if (!signal.aborted) setSnapshot({

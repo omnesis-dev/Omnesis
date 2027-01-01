@@ -455,8 +455,9 @@
                 </td>
                 <td>
                   Channels, private channels, DMs and group DMs you belong to, one conversation per
-                  UTC day with threads, edits and deletions. People and read positions are indexed.
-                  See <a href="#slack">Slack</a>.
+                  UTC day with threads, edits and deletions, the text of the pictures and files
+                  shared and the words of recorded clips. People and read positions are indexed. See
+                  <a href="#slack">Slack</a>.
                 </td>
               </tr>
               <tr>
@@ -489,7 +490,8 @@
                 </td>
                 <td>
                   Text messages and calls from a Quo (formerly OpenPhone) workspace, on every number
-                  in it: one document per message grouped by conversation, and one per call with its
+                  in it: one document per message grouped by conversation, with the text of the
+                  pictures and files sent and the words of recordings, and one per call with its
                   summary, transcript and voicemail. See <a href="#quo">Quo</a>.
                 </td>
               </tr>
@@ -529,9 +531,9 @@
           Add read-only <strong>user</strong> scopes: <code>channels:read</code>,
           <code>channels:history</code>, <code>groups:read</code>, <code>groups:history</code>,
           <code>im:read</code>, <code>im:history</code>, <code>mpim:read</code>,
-          <code>mpim:history</code>, <code>users:read</code>, <code>users:read.email</code>, and
-          <code>usergroups:read</code>. Install it in your workspace, run
-          <code>omnesis sources add slack</code>, and enter its User OAuth Token. Workspace
+          <code>mpim:history</code>, <code>users:read</code>, <code>users:read.email</code>,
+          <code>usergroups:read</code>, and <code>files:read</code>. Install it in your workspace,
+          run <code>omnesis sources add slack</code>, and enter its User OAuth Token. Workspace
           installation policies still apply. No write scopes are needed. Official tokens use Omnesis
           standard wrapped credential storage on the collector; they never enter source config,
           cursors, indexed content or logs.
@@ -545,9 +547,22 @@
           with changes then reconciles seven days of history and its recently active threads. Once a
           day every conversation reconciles 30 days, which is also when edits to thread replies in
           an otherwise unchanged conversation appear. Older edits and deletions are outside that
-          horizon. File names and links are indexed, not file contents. Archived conversations are
-          skipped. Rate limits may delay a cycle; internal customer-built apps retain Tier 3 limits,
-          while commercially distributed non-Marketplace apps can have much lower history limits.
+          horizon. Archived conversations are skipped. Rate limits may delay a cycle; internal
+          customer-built apps retain Tier 3 limits, while commercially distributed non-Marketplace
+          apps can have much lower history limits.
+        </p>
+        <p>
+          <strong>Clips, pictures and files.</strong> An audio clip, or any other recording, becomes
+          words in its conversation's day through your transcription model. The text of a document,
+          and the text in a picture, becomes an attachment document linked to the day it was shared
+          on. Messages come first and files follow, newest first, up to 200 files a sync, so a long
+          history fills in over several syncs. The app needs the <code>files:read</code> user scope:
+          without it messages sync as usual and the source says what to add. After adding a scope,
+          reinstall the app to your workspace. A file that does not download is tried again at
+          growing intervals for about a week, then left until a resync. Files are fetched from
+          Slack's own file host only; one linked from another service, such as Google Drive, keeps
+          its name and link. <code>extractAttachments: false</code> on the source leaves documents
+          and pictures unread; recordings are still transcribed.
         </p>
         <p>
           Unread messages are stored messages newer than the conversation read marker, excluding
@@ -699,8 +714,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             conversation at that message in Quo's web app. The number's Quo id and a
             <code>fromSelf</code> flag sit in the document's metadata beside the conversation id, so
             a connector that can only send replies knows where to answer and whether you already
-            did. Attachments are counted and typed, not downloaded. Contacts are not indexed; they
-            are read only for their names.
+            did. Contacts are not indexed; they are read only for their names.
+          </li>
+          <li>
+            <strong>Pictures, files and recordings.</strong> The text in a picture, and the text of
+            a document, becomes an attachment document linked to the message it was sent with. A
+            recording becomes words in the message itself through your transcription model. Messages
+            come first and files follow, newest first, up to 200 files a sync, so a long history
+            fills in over several syncs; messages indexed before their files were read are gone over
+            once to find them, as far back as <code>historyDays</code>. A file that does not
+            download is tried again at growing intervals for about a week, then left until a resync.
+            A file is fetched over https from the address Quo's API gives for it, without your API
+            key, and never from an address on a private network.
+            <code>extractAttachments: false</code>
+            on the source leaves documents and pictures unread; recordings are still transcribed.
           </li>
           <li>
             <strong>Your side of the conversation.</strong> A Quo key belongs to the whole
@@ -733,7 +760,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             later, within the same window, and a call already indexed is never replaced by a read
             Quo refused part of. Everyone on a call is a participant; your side resolves to the self
             person as for texts. Quo gives a call no link of its own in its web app, so call
-            documents have no "Open in source" link. Recordings are not downloaded.
+            documents have no "Open in source" link. Call recordings are not downloaded.
           </li>
           <li>
             <strong>History and freshness.</strong> The first sync reads 180 days back (configurable
@@ -1208,7 +1235,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Every note as a document. A fresh daily inventory confirms deletions even when the
                   remaining notes have not changed. Identifier inventories include older notes
-                  without reading their bodies, so import-age limits preserve existing history.
+                  without reading their bodies, so import-age limits preserve existing history. Each
+                  picture, PDF, scan, drawing, recording and other file in a note is a document of
+                  its own, holding the text read from it. A recording uses the transcript Notes
+                  made, where there is one. Locked notes and their files are not read. A file that
+                  iCloud has not downloaded to the Mac is read once it appears there.
                 </td>
               </tr>
               <tr>
@@ -1216,7 +1247,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Apple Reminders<br /><span class="pill">macOS collector</span>
                   <span class="pill">Full Disk Access</span>
                 </td>
-                <td>Reminders and tasks as documents.</td>
+                <td>
+                  Reminders and tasks as documents, and each picture or file attached to one as a
+                  document holding the text read from it, once iCloud has downloaded it to the Mac.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1224,8 +1258,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span>
                 </td>
                 <td>
-                  Notion pages as documents. Changes made during a paginated sync are replayed by
-                  the next incremental pass.
+                  Notion pages as documents, with the text of the pictures, documents and recordings
+                  on them. Changes made during a paginated sync are replayed by the next incremental
+                  pass. See <a href="#notion-files">Files in Notion</a>.
                 </td>
               </tr>
               <tr>
@@ -1234,9 +1269,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span>
                 </td>
                 <td>
-                  Each shared Notion database as its own typed analytics table, queryable with SQL.
-                  A pass over several databases retains its starting watermark so edits made while
-                  it runs are fetched on the next pass.
+                  Each shared Notion database as its own typed analytics table, queryable with SQL,
+                  and each row as a document with the text of the files in its properties. See
+                  <a href="#notion-files">Files in Notion</a>. A pass over several databases retains
+                  its starting watermark so edits made while it runs are fetched on the next pass.
                 </td>
               </tr>
               <tr>
@@ -1245,10 +1281,18 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">Vault path</span>
                 </td>
                 <td>
-                  Markdown notes as documents, with frontmatter, tags, and wikilinks. Vaults with
-                  the same folder name on one collector remain separate sources. Links outside the
-                  selected vault are not indexed. If the vault path is redirected to another folder,
-                  restore the original folder or update the source's vault path before syncing.
+                  Markdown notes as documents, with frontmatter, tags, and wikilinks. A file a note
+                  embeds, as <code>![[scan.pdf]]</code> or <code>![](photo.png)</code>, becomes an
+                  attachment document of that note: its text, a picture's text when an OCR model is
+                  assigned, and a recording's words when a transcriber is. A file embedded in
+                  several notes is a document of each, and a file no note embeds is not read, nor is
+                  a picture on the web. Changing an embedded file updates it without touching the
+                  note. A file a sync service keeps only in the cloud is read once it is on the
+                  computer. Notes indexed before get their files over the next sync, notes first.
+                  Vaults with the same folder name on one collector remain separate sources. Links
+                  outside the selected vault are not indexed. If the vault path is redirected to
+                  another folder, restore the original folder or update the source's vault path
+                  before syncing.
                 </td>
               </tr>
               <tr>
@@ -1293,6 +1337,32 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             </tbody>
           </table>
         </div>
+
+        <h3 id="notion-files">Files in Notion</h3>
+        <p>
+          The files uploaded to a Notion page (pictures, PDFs, recordings and other documents) and
+          to a database's file properties become attachment documents of the page or row: the text
+          of a document, the text in a picture, and the words of a recording through your
+          transcription model. The page itself names each file where it stands, with its caption.
+        </p>
+        <ul>
+          <li>
+            Each source reads up to 200 files a sync, so a large workspace fills in over several
+            syncs. Files on pages indexed before Omnesis read them are found by the daily pass over
+            the whole workspace, without a resync.
+          </li>
+          <li>
+            A file is downloaded again only when it is replaced. One that does not download is tried
+            again at growing intervals for about a week, then left until a resync, and the source
+            says how many there are.
+          </li>
+          <li>
+            Only files Notion itself stores are downloaded, from Notion's own storage and without
+            your Notion credential. A file linked from elsewhere keeps its name, link and caption
+            and is never fetched.
+          </li>
+          <li><code>extractAttachments: false</code> on the source leaves the files unread.</li>
+        </ul>
 
         <h3 id="plaud">Plaud</h3>
         <p>
@@ -1536,7 +1606,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Google Calendar<br /><span class="pill">any collector</span>
                   <span class="pill">OAuth</span>
                 </td>
-                <td>Events as documents, plus a typed events table for SQL queries.</td>
+                <td>
+                  Events as documents, plus a typed events table for SQL queries. Files attached to
+                  an event are named in it with their links, and the content of those in Google
+                  Drive becomes a document of its own; see <a href="#calendar-files">below</a>.
+                </td>
               </tr>
               <tr>
                 <td>
@@ -1560,7 +1634,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   individual occurrences, and each event records how it marks your availability, so
                   a block held as free is distinguishable from a meeting. Events on your own
                   calendar also carry your invitation response when available. Resync the source in
-                  place to add that field to older documents.
+                  place to add that field to older documents. Files attached to an event are named
+                  in it, and the content of each becomes a document of its own; see
+                  <a href="#calendar-files">below</a>.
                 </td>
               </tr>
               <tr>
@@ -1583,6 +1659,29 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             </tbody>
           </table>
         </div>
+
+        <h3 id="calendar-files">Files attached to events</h3>
+        <p>
+          The files attached to Google Calendar and Outlook Calendar events are read like mail
+          attachments: text is extracted, scans and pictures are OCR'd, and recordings are
+          transcribed when a model is assigned for it. A recurring event's file is read once; its
+          document hangs from one occurrence, and the others name the file. Up to 60 files are read
+          per sync, so a calendar with many of them takes several. To leave them out, turn off
+          attachment reading in the source's settings.
+        </p>
+        <ul>
+          <li>
+            <strong>Google Calendar</strong> reads files in Google Drive and needs Drive access on
+            the same sign-in; without it the source says so and events keep only the names and
+            links. A file the account cannot open also keeps its name and link, as do files stored
+            elsewhere. Changes to an attached file are picked up within about a week.
+          </li>
+          <li>
+            <strong>Outlook Calendar</strong> reads the files stored on the event. Small pictures
+            shown in the event's text, such as logos in a signature, are left out. A linked OneDrive
+            file keeps its name and link; the OneDrive source is what reads it.
+          </li>
+        </ul>
 
         <h2 id="files">Files</h2>
         <div class="table-wrap">
@@ -2189,7 +2288,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   SMS and MMS from the Messages app of an
                   <a href="https://omamobile.org/">Omamobile</a> phone, one conversation document
-                  per contact and day. Offered only when the collector runs with
+                  per contact and day, with the text of the pictures and files sent and the words of
+                  recordings. Offered only when the collector runs with
                   <code>OMNESIS_EXPERIMENTAL=1</code>. See <a href="#omamobile">Omamobile</a>.
                 </td>
               </tr>
@@ -2247,9 +2347,17 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <ul>
           <li>
             <strong>What is read.</strong> Messages: one conversation document per contact and day,
-            with attachments named, and the <code>omatel_messages</code> table, which holds who,
-            when and the delivery state but not the text. Phone: one call-log document per day and
-            the <code>omatel_call_log</code> table, one row per call.
+            and the <code>omatel_messages</code> table, which holds who, when and the delivery state
+            but not the text. Phone: one call-log document per day and the
+            <code>omatel_call_log</code> table, one row per call.
+          </li>
+          <li>
+            <strong>Recordings, pictures and files.</strong> A recording sent by MMS becomes words
+            in its conversation's day through your transcription model. The text of a document, and
+            the text in a picture, becomes an attachment document linked to the day it was sent on.
+            Messages come first and files follow, newest first, up to 200 files a sync.
+            <code>extractAttachments: false</code> on the source leaves documents and pictures
+            unread; recordings are still transcribed.
           </li>
           <li>
             <strong>Changes and deletions.</strong> The sources read the stores without changing
@@ -2836,9 +2944,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Beeper
-          and Local Files can save a small preview of each photo, video and PDF they hold: the photo
-          itself, the first frame of a video, the first page of a PDF. It is off until you turn on
+          Gmail, Google Drive, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Quo, Slack,
+          Omamobile Messages, Google Calendar, Outlook Email, Outlook Calendar, Apple Notes, Apple
+          Reminders, Notion, Obsidian, Beeper and Local Files can save a small preview of each
+          photo, video and PDF they hold: the photo itself, the first frame of a video, the first
+          page of a PDF. It is off until you turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >

@@ -500,6 +500,14 @@ internal fun ToolCard(
         call.tool in AGENT_AUTOMATION_TOOLS ->
             AgentWatchCard(call)
 
+        // Never revive a flushed recall when a streaming turn comes back on screen.
+        // Keep interrupted failures in the same compact view so raw payloads stay hidden.
+        call.tool == "knowledge_recall" -> {
+            if (!call.tailDismissed || call.interrupted) {
+                AgentEphemeralRecallCard(call, catalog, onFlushEphemeral, freeze = freeze)
+            }
+        }
+
         call.interrupted && call.result is AgentToolResult.ErrorResult && genuineToolFailure(call.result) -> AgentToolCallView(call)
 
         call.tool in AgentReducer.EPHEMERAL_TOOLS -> when (call.tool) {

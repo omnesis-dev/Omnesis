@@ -1780,6 +1780,30 @@ export function getLatestActivityBySource(db: Db): Record<string, LatestActivity
   return out;
 }
 
+const RECENT_DOCUMENT_ROWS = `SELECT document.id, document.source_id, document.external_id,
+              document.stream_id AS device_id, COALESCE(archived_origin.name, origin_device.name) AS device_name,
+              document.title, SUBSTR(document.content, 1, 150) AS content_preview,
+              document.metadata, document.source_created_at, document.source_updated_at
+       FROM documents AS document
+       LEFT JOIN devices AS origin_device ON origin_device.id = document.stream_id
+       LEFT JOIN forgotten_devices AS archived_origin ON archived_origin.device_id = document.stream_id`;
+
+/** The readable documents of `ids` in the shape of {@link getRecentDocuments}, by id. */
+export function getRecentDocumentsById(
+  db: Db,
+  ids: readonly string[],
+): Map<string, RecentDocument> {
+  const read = db.prepare<[string], RecentDocument>(
+    `${RECENT_DOCUMENT_ROWS} WHERE document.id = ?`,
+  );
+  return new Map(
+    ids.flatMap((id) => {
+      const row = read.get(id);
+      return row && isKnowledgeDocumentReadable(db, row.id, row.source_id) ? [[row.id, row]] : [];
+    }),
+  );
+}
+
 /**
  * Get the most recent documents for a source, sorted by source_created_at DESC.
  */
@@ -1795,13 +1819,7 @@ export function getRecentDocuments(
   params.push(limit);
   return db
     .prepare<(string | number)[], RecentDocument>(
-      `SELECT document.id, document.source_id, document.external_id,
-              document.stream_id AS device_id, COALESCE(archived_origin.name, origin_device.name) AS device_name,
-              document.title, SUBSTR(document.content, 1, 150) AS content_preview,
-              document.metadata, document.source_created_at, document.source_updated_at
-       FROM documents AS document
-       LEFT JOIN devices AS origin_device ON origin_device.id = document.stream_id
-       LEFT JOIN forgotten_devices AS archived_origin ON archived_origin.device_id = document.stream_id
+      `${RECENT_DOCUMENT_ROWS}
        WHERE document.source_id = ?
          ${cursorPredicate}
        ORDER BY document.source_created_at DESC, document.id DESC

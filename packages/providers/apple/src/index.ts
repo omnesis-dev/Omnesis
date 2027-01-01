@@ -22,6 +22,7 @@ import {
   withVerifiedAppleAccount,
 } from "./account-resolver.js";
 import { appleFileReadAccess, probeAppleStoresReadAccess } from "./read-access.js";
+import { attachmentReading, type AttachmentReading } from "./attachment-files.js";
 import { AppleNotesSource } from "./notes.js";
 import { AppleRemindersSource } from "./reminders.js";
 import { AppleIMessageSource } from "./imessage.js";
@@ -69,8 +70,10 @@ import {
 } from "./state.js";
 import type {
   LocalStoreProbeResult,
+  SourceHost,
   SourceInstance,
   SyncCursor,
+  SyncOptions,
   SyncResult,
 } from "@omnesis/source-sdk";
 
@@ -231,6 +234,19 @@ async function inspectIMessageTranscriptCache(
   }
 }
 
+/** How the files of notes and reminders are read, under the source's settings. */
+function fileReading(
+  sourceConfig: Parameters<typeof resolveAttachmentConfig>[0],
+  host: SourceHost | undefined,
+): AttachmentReading | undefined {
+  const config = resolveAttachmentConfig(sourceConfig, {
+    defaultEnabled: true,
+    includeAudioTypes: host?.includeAudioTypes,
+    includeVideoTypes: host?.includeVideoTypes,
+  });
+  return attachmentReading(config, host);
+}
+
 export default defineProvider<AppleContext>({
   provider: { id: "apple", name: "Apple" },
   authType: "local",
@@ -277,8 +293,11 @@ export default defineProvider<AppleContext>({
       description: "Notes from Apple Notes app",
       unitName: "notes",
       catalogRank: 40,
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never
         // reaches `sync`.
@@ -292,15 +311,21 @@ export default defineProvider<AppleContext>({
       },
       documentEventProfile: appleNotesDocumentProfile,
       discover: (ctx) => Promise.resolve(discoverAppleAccounts([NOTES_DB_PATH], ctx?.configDir)),
-      async create({ sourceId, providerId, dataCutoff }, ctx) {
+      async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         const probeReadAccess = appleFileReadAccess(ctx.provider.notesDbFilePath);
         if (!ctx.provider.hasNotes) {
           return storeUnavailable(probeReadAccess, { lastModifiedTimestamp: 0 });
         }
-        const source = new AppleNotesSource(ctx.provider, { sourceId, providerId, dataCutoff });
+        const source = new AppleNotesSource(ctx.provider, {
+          sourceId,
+          providerId,
+          dataCutoff,
+          attachments: fileReading(sourceConfig, host),
+        });
         return {
           probeReadAccess,
-          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => source.sync(cursor)),
+          sync: (cursor, opts) =>
+            withVerifiedAppleAccount(sourceId, () => source.sync(cursor, opts)),
           watchPaths: source.watchPaths,
           freshness: APPLE_NOTES_FRESHNESS,
         };
@@ -314,8 +339,11 @@ export default defineProvider<AppleContext>({
       name: "Apple Reminders",
       description: "Tasks and reminders from Apple Reminders",
       unitName: "reminders",
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: appleRemindersStateSpec,
       },
       icon: {
@@ -338,7 +366,7 @@ export default defineProvider<AppleContext>({
           },
         },
       ],
-      async create({ sourceId, providerId, dataCutoff }, ctx) {
+      async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         // Reminders is bound to one store's open handle, unlike the sources
         // that re-read their database each cycle. A store that is locked or
         // unreadable now may open later, so binding is retried on every sync
@@ -361,11 +389,12 @@ export default defineProvider<AppleContext>({
             providerId,
             dbPath: fullPath,
             dataCutoff,
+            attachments: fileReading(sourceConfig, host),
           });
         };
 
         let source = bind();
-        const sync = async (cursor: SyncCursor | null): Promise<SyncResult> => {
+        const sync = async (cursor: SyncCursor | null, opts?: SyncOptions): Promise<SyncResult> => {
           source ??= bind();
           if (!source) {
             // No store to read. If a denial or a lock is why, that is this
@@ -374,7 +403,7 @@ export default defineProvider<AppleContext>({
             throwOnOpenFailure(ctx.provider.getRemindersOpenFailure());
             return unavailableStorePage(cursor ?? { lastModifiedTimestamp: 0 });
           }
-          const result = await source.sync(cursor);
+          const result = await source.sync(cursor, opts);
           return { ...result, issues: result.issues ?? [] };
         };
 
@@ -389,7 +418,7 @@ export default defineProvider<AppleContext>({
             boundPath
               ? appleFileReadAccess(boundPath)({ signal })
               : probeAppleStoresReadAccess(storesDir, "reminders", signal),
-          sync: (cursor) => withVerifiedAppleAccount(sourceId, () => sync(cursor)),
+          sync: (cursor, opts) => withVerifiedAppleAccount(sourceId, () => sync(cursor, opts)),
           watchPaths: [storesDir],
           watchDirectoryPaths: [storesDir],
           watchFileExtensions: [".sqlite", ".sqlite-wal"],

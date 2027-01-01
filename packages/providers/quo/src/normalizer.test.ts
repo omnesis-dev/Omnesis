@@ -301,7 +301,7 @@ describe("the message schema at the boundary", () => {
       media: null,
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data.media).toEqual([]);
+    expect(parsed.success && parsed.data.media).toBeNull();
   });
 
   test.each([

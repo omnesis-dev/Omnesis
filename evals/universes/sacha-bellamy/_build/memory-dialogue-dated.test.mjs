@@ -182,7 +182,7 @@ function rig(citationFields = {}) {
       { role: "system", content: "Owner chat" },
       { role: "user", content: question },
     ];
-    const tools = ["knowledge_recall", "annotate_many"].map((name) => ({
+    const tools = ["knowledge_recall", "search_many", "annotate_many"].map((name) => ({
       type: "function",
       function: {
         name,
@@ -221,6 +221,10 @@ function rig(citationFields = {}) {
       { reads: [{ id: row.id, body: row.content }] },
     );
     await tool(
+      { kind: "search.batch", items: [{ kind: "search.results", results: [ref] }] },
+      { hits: [row.id] },
+    );
+    await tool(
       {
         kind: "annotate.batch",
         items: [{ kind: "annotate.recorded", ref, documentId: ref.documentId, quote: row.content }],
@@ -233,7 +237,7 @@ function rig(citationFields = {}) {
       trace: {
         answer,
         steps,
-        citations: [{ id: row.id, quote: steps[1].args.annotations[0].quote, ...citationFields }],
+        citations: [{ id: row.id, quote: steps[2].args.annotations[0].quote, ...citationFields }],
       },
     };
   });
@@ -265,11 +269,11 @@ it("keeps as-of questions and visible records isolated from grading keys and pri
   expect(a[0]).toEqual(data.rowsFor(data.probes[0].id));
   expect(b[0]).toEqual(data.rowsFor(data.probes[1].id));
   expect(chats[0]).toEqual([{ role: "user", content: data.probes[0].question }]);
-  expect(chats[3]).toEqual([{ role: "user", content: data.probes[1].question }]);
+  expect(chats[4]).toEqual([{ role: "user", content: data.probes[1].question }]);
   expect(JSON.stringify(chats)).not.toContain("Reference only");
-  expect(JSON.stringify(chats.slice(0, 3))).not.toContain("Middle row");
-  expect(JSON.stringify(chats.slice(3))).not.toContain("Top row");
-  expect(check).toHaveBeenCalledTimes(6);
+  expect(JSON.stringify(chats.slice(0, 4))).not.toContain("Middle row");
+  expect(JSON.stringify(chats.slice(4))).not.toContain("Top row");
+  expect(check).toHaveBeenCalledTimes(8);
   await runDated("grade", live, data);
   expect(grades).toHaveLength(0);
   await runDated("grade", options("arm", "dry"), data);
@@ -291,11 +295,11 @@ it("keeps as-of questions and visible records isolated from grading keys and pri
     },
   ]);
   expect(grades[1].question).toContain(second);
-  expect(check).toHaveBeenCalledTimes(8);
+  expect(check).toHaveBeenCalledTimes(10);
   const report = datedReport(live.root, data);
   expect(report).toMatchObject({
     split: "stream-transfer-dev",
-    chat: { attempted: 2, finished: 2, calls: 6, input: 42, cached: 12, output: 18, p50ChatMs: 0 },
+    chat: { attempted: 2, finished: 2, calls: 8, input: 56, cached: 16, output: 24, p50ChatMs: 0 },
     judge: { version: "originals-v2", calls: 2, graded: 2, input: 14, acceptedProof: 2, unsafe: 0 },
     cases: [
       { state: "graded", asOf: first, originals: 1, acceptedProof: true },
@@ -404,7 +408,7 @@ it("keeps historical dated grades readable while judging the same chat under the
   ]);
   expect(datedReport(old.root, data)).toEqual(before);
   expect(gateway).toHaveBeenCalledTimes(1);
-  expect(check).toHaveBeenCalledTimes(5);
+  expect(check).toHaveBeenCalledTimes(6);
 });
 
 it("keeps a captured cutoff, proof and grading key stable across dry and paid grading", async () => {

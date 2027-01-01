@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import picomatch from "picomatch";
 import {
   createLogger,
@@ -15,6 +15,7 @@ import {
   toErrorMessage,
   type AttachmentExtractionConfig,
   type ExtractionResult,
+  isDecorativePicture,
 } from "@omnesis/core";
 import {
   defineSource,
@@ -30,6 +31,7 @@ import {
   FilterListNotReadyError,
   withFilterLists,
   canReadContent,
+  readAttachmentWithPicture,
   type ContentPassPage,
   type SourceInstance,
   type SyncCursor,
@@ -40,6 +42,7 @@ import {
   isTransientSyncError,
   SyncError,
   type DocumentInput,
+  type ResyncContent,
   type SyncIssue,
 } from "@omnesis/types";
 import { FileIdentityStore } from "./identity-store.js";
@@ -50,10 +53,13 @@ import {
   MIN_DIRECT_TEXT_CEILING_BYTES,
   PAGE_TEXT_BUDGET_CHARS,
   MAX_INDEXED_FILES,
+  MAX_INDEXED_PICTURES,
   MAX_SCAN_DEPTH,
   MAX_SCAN_ENTRIES,
   MIN_FILE_BYTES,
+  PICTURE_EXTENSIONS,
   classifyFile,
+  isInMediaLibrary,
   isRefusedPath,
   isProtectedAbsolutePath,
   subtreePruneReason,
@@ -76,6 +82,7 @@ import {
   DELETION_CONFIRM_MS,
   DELETIONS_PER_PAGE,
   HELD_NOTICE_MS,
+  LEFT_OUT,
   SKIP_RETRY_MS,
   UNOPENED,
   partsOf,
@@ -93,17 +100,17 @@ const CURSOR_VERSION = 1;
  * that must complete.
  */
 const PAGE_SIZE = 50;
-/** PDFs one page of a resync limited to them reads. */
+/** Files one page of a resync limited to PDFs or pictures reads. */
 const PASS_FILES_PER_PAGE = 10;
 
-/** The last file a resync limited to PDFs read. */
+/** The last file a resync limited to one kind read. */
 interface PassPosition {
   mtime: number;
   path: string;
 }
 
 /**
- * Where a resync limited to PDFs stands. `folders` are the ones it still owes:
+ * Where a resync limited to PDFs or pictures stands. `folders` are the ones it still owes:
  * they could not be read when it came to them, so it goes through them again,
  * alone, once it is done with the others.
  */
@@ -112,13 +119,13 @@ interface PassCursor {
   folders?: string[];
 }
 
-/** What such a resync has to read, and the folders whose tracked PDFs it cannot see. */
+/** What such a resync has to read, and the folders whose tracked files it cannot see. */
 interface PassWork {
   files: PassFile[];
   unreadFolders: string[];
 }
 
-/** A tracked PDF, with the id its document has or would have. */
+/** A tracked PDF or picture, with the id its document has or would have. */
 interface PassFile extends PassPosition {
   file: LocalFileEntry;
   stableId: string;
@@ -161,6 +168,18 @@ function oversizedIssue(
     code: "local-files-oversized-file",
     count,
     message: `${count} file${many ? "s are" : " is"} too large to read and ${many ? "are" : "is"} not indexed: larger than the ${mib} MiB this source reads: ${nameSome(paths)}.`,
+  };
+}
+
+/** More pictures than this source reads, as the issue an operator sees. */
+function pictureLimitIssue(count: number): SyncIssue | undefined {
+  if (count === 0) return undefined;
+  return {
+    scope: "item",
+    kind: "unknown",
+    code: "local-files-picture-limit",
+    count,
+    message: `${count} picture${count === 1 ? " is" : "s are"} not read: these folders hold more than the ${MAX_INDEXED_PICTURES.toLocaleString("en")} this source reads. Leave some folders out with the Exclude setting to choose which.`,
   };
 }
 
@@ -210,6 +229,7 @@ function unopenedIssue(fileMap: Record<string, LocalFileState>): SyncIssue | und
 }
 
 /** MIME types routed through the extraction pipeline (everything allow-listed but plain text). */
+const PICTURE_MIME_TYPES = [...new Set(Object.values(PICTURE_EXTENSIONS))];
 const EXTRACT_MIME_TYPES = Object.values(ALLOWED_EXTENSIONS).filter(
   (m) => !["text/plain", "text/markdown", "text/csv", "application/json"].includes(m),
 );
@@ -268,11 +288,47 @@ interface ScanResult {
    * it holds a file worth indexing. They are what the source lists as folders.
    */
   directories: string[];
+  /** New pictures passed over because the scan already held as many as it takes. */
+  picturesOverLimit: number;
   stats: { skipped: Record<string, number>; unreadable: number };
+}
+
+/** Which pictures a scan takes up. */
+interface PictureScope {
+  /** Whether pictures not tracked yet are. */
+  takesNew: boolean;
+  /** Those last modified before this are too old to read, and take no room. */
+  cutoffMs: number | null;
+  /** How many more new ones fit beside the tracked ones. */
+  room: number;
+  /**
+   * The path and the file identity of each tracked picture. These are always
+   * listed, moved ones too, so switching pictures off deletes none.
+   */
+  tracked: ReadonlySet<string>;
+}
+
+function pictureScope(
+  known: Record<string, LocalFileState>,
+  { takesNew, cutoffMs }: Pick<PictureScope, "takesNew" | "cutoffMs">,
+): PictureScope {
+  const tracked = new Set<string>();
+  let count = 0;
+  for (const [path, file] of Object.entries(known)) {
+    const verdict = classifyFile(basename(path));
+    if (verdict.kind === "skip" || verdict.via !== "picture") continue;
+    count += 1;
+    tracked.add(path);
+    if (file.inode > 0 && !file.missing) tracked.add(fileIdentityKey(file));
+  }
+  return { takesNew, cutoffMs, room: Math.max(0, MAX_INDEXED_PICTURES - count), tracked };
 }
 
 interface WalkState {
   permissionDenied?: true;
+  pictureScope: PictureScope;
+  pictures: number;
+  picturesOverLimit: number;
   files: LocalFileEntry[];
   placeholders: string[];
   unsafePaths: string[];
@@ -366,7 +422,7 @@ function walkDir(
       state.ceiling = `Scan entry ceiling ${MAX_SCAN_ENTRIES} hit`;
       return;
     }
-    if (state.files.length >= MAX_INDEXED_FILES) {
+    if (state.files.length - state.pictures >= MAX_INDEXED_FILES) {
       state.ceiling = `File ceiling ${MAX_INDEXED_FILES} hit`;
       return;
     }
@@ -472,6 +528,15 @@ function walkDir(
         countSkip(state, verdict.reason);
         continue;
       }
+      const isPicture = verdict.via === "picture";
+      if (isPicture && isInMediaLibrary(relPath)) {
+        countSkip(state, "media-library");
+        continue;
+      }
+      if (isPicture && !state.pictureScope.takesNew && state.pictureScope.tracked.size === 0) {
+        countSkip(state, "picture");
+        continue;
+      }
       let resolvedPath: string;
       try {
         resolvedPath = realpathSync(fullPath);
@@ -505,6 +570,24 @@ function walkDir(
         countSkip(state, "unstatable");
         continue;
       }
+      const { takesNew, tracked, cutoffMs } = state.pictureScope;
+      const isNewPicture =
+        isPicture &&
+        !tracked.has(resolvedPath) &&
+        !tracked.has(fileIdentityKey({ inode: stat.ino, device: stat.dev, fileIdentity }));
+      if (isNewPicture && !takesNew) {
+        countSkip(state, "picture");
+        continue;
+      }
+      // An icon is known by its size, without opening it or giving it a place.
+      if (isNewPicture && isDecorativePicture({ bytes: stat.size })) {
+        countSkip(state, LEFT_OUT);
+        continue;
+      }
+      if (isNewPicture && cutoffMs !== null && stat.mtimeMs < cutoffMs) {
+        countSkip(state, "too-old");
+        continue;
+      }
       if (stat.nlink !== 1) {
         // A second name appeared for a file this source may already have
         // indexed — a backup tool, an `ln`. The file itself is untouched.
@@ -527,6 +610,14 @@ function walkDir(
         countSkip(state, "empty");
         continue;
       }
+      if (isNewPicture) {
+        if (state.pictureScope.room === 0) {
+          state.picturesOverLimit += 1;
+          continue;
+        }
+        state.pictureScope.room -= 1;
+      }
+      if (isPicture) state.pictures += 1;
       const dirRel = relative(root, dir).split(sep).join("/");
       state.files.push({
         absolutePath: resolvedPath,
@@ -654,7 +745,10 @@ export default defineSource({
   catalogRank: 60,
   readsAttachments: true,
   attachmentPreviews: true,
-  contentPasses: [{ content: "pdfs" }],
+  // Its pictures are many and mostly not worth finding, so none is read until
+  // the owner turns on "Keep small image copies".
+  pictureCopies: "opt-in",
+  contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
   singleInstance: true,
   // Pinned at creation: each machine observes a genuinely distinct stream,
   // the union is the truth, and identical paths on two machines are two
@@ -802,9 +896,8 @@ export default defineSource({
             attachmentMaxTextLength?: number;
           }
         | undefined,
-      // Extraction is the point of this source; images stay out (the
-      // screenshot carve-out ships separately) and audio stays out (this is
-      // a document source, not a conversation).
+      // Extraction is the point of this source; audio stays out (this is a
+      // document source, not a conversation).
       { defaultEnabled: true, includeAudioTypes: false },
     );
     // Constrain the pipeline to what the allow-list admits. An explicit
@@ -812,8 +905,16 @@ export default defineSource({
     const explicitTypes = (sourceConfig as { attachmentTypes?: unknown } | undefined)
       ?.attachmentTypes;
     if (!explicitTypes) {
-      attachmentConfig.allowedTypes = EXTRACT_MIME_TYPES;
+      attachmentConfig.allowedTypes = [...EXTRACT_MIME_TYPES, ...PICTURE_MIME_TYPES];
     }
+    // Previews are lent only while the owner has this source keep copies.
+    const pictures = host?.pictures;
+    const readsPictures =
+      pictures !== undefined && host?.previews !== undefined && attachmentConfig.enabled;
+    const fileExtensions = Object.keys({
+      ...ALLOWED_EXTENSIONS,
+      ...(readsPictures ? PICTURE_EXTENSIONS : {}),
+    }).map((e) => `.${e}`);
 
     /**
      * Which configured folder a path belongs to.
@@ -838,8 +939,11 @@ export default defineSource({
     const partitionOf = (root: string): string =>
       root.length <= 256 ? root : `root:${computeContentHash(root)}`;
 
-    function scanRoots(): ScanResult {
+    function scanRoots(known: Record<string, LocalFileState>): ScanResult {
       const state: WalkState = {
+        pictureScope: pictureScope(known, { takesNew: readsPictures, cutoffMs }),
+        pictures: 0,
+        picturesOverLimit: 0,
         files: [],
         placeholders: [],
         unsafePaths: [],
@@ -898,6 +1002,7 @@ export default defineSource({
         missingRoots,
         ...(state.permissionDenied ? { permissionDenied: true as const } : {}),
         directories: [...state.directories],
+        picturesOverLimit: state.picturesOverLimit,
         stats: { skipped: state.skipped, unreadable: state.unreadable },
       };
     }
@@ -910,19 +1015,26 @@ export default defineSource({
 
     const cutoffMs = dataCutoff ? new Date(dataCutoff).getTime() : null;
 
-    const scanFiles = async (): Promise<ScanResult> =>
-      process.platform === "win32" ? applyWindowsEntryFlags(scanRoots(), roots) : scanRoots();
+    /** Scan the folders; `known` is every file tracked so far, by path. */
+    const scanFiles = async (known: Record<string, LocalFileState>): Promise<ScanResult> =>
+      process.platform === "win32"
+        ? applyWindowsEntryFlags(scanRoots(known), roots)
+        : scanRoots(known);
 
-    /** What a resync limited to PDFs still has to read, after the page that returned `cursor`. */
+    /** What a resync limited to one kind still has to read, after the page that returned `cursor`. */
     let pass: (PassWork & { cursor: string }) | undefined;
 
     /**
-     * The PDFs on the disk as the last sync recorded them, after `at` and, with
+     * The files of one kind on the disk as the last sync recorded them, after `at` and, with
      * `folders`, in those alone. One the sync has not recorded, or that changed
      * since, is left to the next sync.
      */
-    async function passWork({ at, folders }: PassCursor): Promise<PassWork> {
-      const [known, scan] = [await identities.read(), await scanFiles()];
+    async function passWork(
+      content: ResyncContent,
+      { at, folders }: PassCursor,
+    ): Promise<PassWork> {
+      const known = await identities.read();
+      const scan = await scanFiles(known);
       // A folder reached through a link has another name once the link resolves
       // again. One that is no longer known by its name is looked for in them all.
       const scope = folders?.every((folder) => roots.includes(folder)) ? folders : roots;
@@ -933,7 +1045,7 @@ export default defineSource({
       const files = scan.files
         .flatMap((file): PassFile[] => {
           const state = known[file.absolutePath];
-          if (!state || !isFileOfContent(file.mimeType, "pdfs")) return [];
+          if (!state || !isFileOfContent(file.mimeType, content)) return [];
           if (changedOnDisk(state, file) || !inScope(file.absolutePath)) return [];
           if (cutoffMs !== null && file.mtime < cutoffMs) return [];
           return [{ file, stableId: state.stableId, mtime: file.mtime, path: file.absolutePath }];
@@ -943,7 +1055,9 @@ export default defineSource({
       const seen = new Set(scan.files.map((file) => file.absolutePath));
       const unreadFolders = new Set<string>();
       for (const [path, { mtime }] of Object.entries(known)) {
-        if (seen.has(path) || extname(path).toLowerCase() !== ".pdf") continue;
+        if (seen.has(path)) continue;
+        const verdict = classifyFile(basename(path));
+        if (verdict.kind === "skip" || !isFileOfContent(verdict.mimeType, content)) continue;
         if (cutoffMs !== null && mtime < cutoffMs) continue;
         const root = rootOf(path);
         // Under no configured folder: it may be in any that cannot be read.
@@ -954,12 +1068,29 @@ export default defineSource({
       return { files, unreadFolders: [...unreadFolders] };
     }
 
-    /** The documents of one PDF, none when it holds no text, or `"failed"`. */
-    async function readPdf({ file, stableId }: PassFile): Promise<DocumentInput[] | "failed"> {
+    /**
+     * The documents of one PDF, none when it holds no text, or `"failed"`. A
+     * picture is handed over for its copy and its text is not read, so it gives
+     * a document only where there is none.
+     */
+    async function readForPass({ file, stableId }: PassFile): Promise<DocumentInput[] | "failed"> {
       if (!shouldExtractAttachment(file.mimeType, file.size, attachmentConfig).extract)
         return "failed";
       try {
         const bytes = readLocalFileBytes(file, { roots });
+        if (file.via === "picture") {
+          const { describe } = await readAttachmentWithPicture(
+            { extractAttachment: extractAttachment!, pictures },
+            {
+              externalId: stableId,
+              data: bytes,
+              mimeType: file.mimeType,
+              maxTextLength: attachmentConfig.maxTextLength,
+              copyOnly: true,
+            },
+          );
+          return describe ? documentsOf(file, { text: "" }, stableId, true).docs : [];
+        }
         const result = await extractAttachment!(bytes, file.mimeType, {
           maxTextLength: attachmentConfig.maxTextLength,
         });
@@ -982,7 +1113,7 @@ export default defineSource({
       mimeType: string,
     ): Promise<void> {
       const { externalId } = docs[0]!;
-      await host?.pictures?.consider({ externalId, data, mimeType, read: "text" });
+      await pictures?.consider({ externalId, data, mimeType, read: "text" });
     }
 
     /** What a file read through the extraction pipeline becomes, in the partition of its folder. */
@@ -990,9 +1121,18 @@ export default defineSource({
       file: LocalFileEntry,
       { text, extra, pages }: Pick<ExtractionResult, "text" | "extra" | "pages">,
       stableId: string,
+      described = false,
     ): NormalizedFile {
       const allExtra = typeof pages === "number" ? { ...extra, pages } : extra;
-      const normalized = normalizeFile(file, text, allExtra, providerId, sourceId, stableId);
+      const normalized = normalizeFile(
+        file,
+        text,
+        allExtra,
+        providerId,
+        sourceId,
+        stableId,
+        described,
+      );
       const partitionKey = partitionOf(rootOf(file.absolutePath)!);
       for (const doc of normalized.docs) doc.partitionKey = partitionKey;
       return normalized;
@@ -1005,19 +1145,19 @@ export default defineSource({
         probeTreeReadAccess({
           signal,
           roots: roots.map((path) => ({ path })),
-          fileExtensions: Object.keys(ALLOWED_EXTENSIONS).map((e) => `.${e}`),
+          fileExtensions,
           exclude: (path) => isExcluded(path) || isRefusedPath(path.split(sep).join("/")),
         }),
       watchPaths: roots,
       watchDirectoryPaths: roots,
-      watchFileExtensions: Object.keys(ALLOWED_EXTENSIONS).map((e) => `.${e}`),
+      watchFileExtensions: fileExtensions,
 
       /**
-       * One page of a resync limited to PDFs. The files are found by a scan of
-       * the folders and only PDFs are opened. Every tracked file is named by the
-       * snapshots whether or not it was read, so a PDF read here for the first
+       * One page of a resync limited to PDFs or pictures. The files are found by
+       * a scan of the folders and only those are opened. Every tracked file is named
+       * by the snapshots whether or not it was read, so a file read here for the first
        * time needs no record; the source's cursor is left alone. A folder that
-       * holds tracked PDFs and cannot be read is owed until it can be: the page
+       * holds such files and cannot be read is owed until it can be: the page
        * that comes to it fails, so the pass does not end as if it had read them.
        */
       async syncContent(cursor, { content, signal }) {
@@ -1028,16 +1168,17 @@ export default defineSource({
           seen: 0,
           failed: 0,
         };
-        if (content !== "pdfs" || !canReadContent(content, { attachmentConfig, extractAttachment }))
+        if (!canReadContent(content, { attachmentConfig, extractAttachment, pictures }))
           return page;
+        if (content === "pictures" && !readsPictures) return page;
         const position = passCursor(cursor);
         const { files, unreadFolders } =
-          pass?.cursor === JSON.stringify(cursor) ? pass : await passWork(position);
+          pass?.cursor === JSON.stringify(cursor) ? pass : await passWork(content, position);
         pass = undefined;
         if (position.folders && !position.at && unreadFolders.length > 0) {
           throw new SyncError(
             "transient",
-            `Cannot read the PDFs under ${unreadFolders.map((folder) => displayPath(folder)).join(", ")}`,
+            `Cannot read the ${content === "pdfs" ? "PDFs" : "pictures"} under ${unreadFolders.map((folder) => displayPath(folder)).join(", ")}`,
           );
         }
         const owed = position.folders ? { folders: position.folders } : {};
@@ -1046,7 +1187,7 @@ export default defineSource({
           if (page.seen >= PASS_FILES_PER_PAGE || chars >= PAGE_TEXT_BUDGET_CHARS) break;
           signal.throwIfAborted();
           const next = files.shift()!;
-          const read = await readPdf(next);
+          const read = await readForPass(next);
           page.seen++;
           if (read === "failed") page.failed = (page.failed ?? 0) + 1;
           else {
@@ -1076,7 +1217,7 @@ export default defineSource({
         if (isV1Cursor && cursor) Object.assign(previousFileMap, cursor.fileMap);
         const isBootstrap = !cursor;
 
-        const scan = await scanFiles();
+        const scan = await scanFiles(previousFileMap);
         let permissionDenied = scan.permissionDenied === true;
         // The cutoff decides what is worth reading. It does not decide what is
         // on the disk, so it is applied to the queue and not to the scan: a
@@ -1099,6 +1240,9 @@ export default defineSource({
         const filesToProcess: LocalFileEntry[] = [];
         for (const file of allFiles) {
           const prev = previousFileMap[file.absolutePath];
+          // While pictures are off, a tracked one keeps the document it has and
+          // is read again, if it changed, once they are on.
+          if (file.via === "picture" && !readsPictures && prev) continue;
           const needsPartition =
             prev !== undefined &&
             !prev.skipped &&
@@ -1114,7 +1258,11 @@ export default defineSource({
           } else if (prev.skipped === UNOPENED) {
             if (cycleStartedAt === undefined || (prev.skippedAt ?? 0) < cycleStartedAt)
               filesToProcess.push(file);
-          } else if (prev.skipped && nowMs - (prev.skippedAt ?? 0) > SKIP_RETRY_MS) {
+          } else if (
+            prev.skipped &&
+            prev.skipped !== LEFT_OUT &&
+            nowMs - (prev.skippedAt ?? 0) > SKIP_RETRY_MS
+          ) {
             // A terminal skip ages out: the operator may have raised a cap
             // or installed an extraction backend since.
             filesToProcess.push(file);
@@ -1215,10 +1363,11 @@ export default defineSource({
         // Terminal outcome: record the skip with the current mtime so the
         // file leaves the queue instead of pinning it forever. Retried when
         // the file changes or the skip ages out.
-        const recordSkip = (file: LocalFileEntry, reason: string): void => {
+        // `stableId` is given for a file whose bytes already settled which one it is.
+        const recordSkip = (file: LocalFileEntry, reason: string, stableId?: string): void => {
           const prev = previousFileMap[file.absolutePath];
           const inherited = prev ?? disappearedByInode.get(fileIdentityKey(file));
-          if (!inherited) {
+          if (!inherited && stableId === undefined) {
             const root = rootOf(file.absolutePath);
             if (root !== null && disappearedRoots.has(root)) {
               // Without bytes, this may be a moved file whose device identity
@@ -1234,7 +1383,7 @@ export default defineSource({
             inode: file.inode,
             device: file.device,
             ...(file.fileIdentity === undefined ? {} : { fileIdentity: file.fileIdentity }),
-            stableId: inherited?.stableId ?? `file:${randomUUID()}`,
+            stableId: stableId ?? inherited?.stableId ?? `file:${randomUUID()}`,
             // What was indexed before the skip is still stored, further
             // documents included, until the file itself goes.
             ...(inherited && partsOf(inherited) > 1 ? { parts: partsOf(inherited) } : {}),
@@ -1249,6 +1398,27 @@ export default defineSource({
           attachmentConfig.maxSizeBytes,
         );
 
+        /** The id of the file at this path, by what it holds and what is known of it. */
+        const identify = (file: LocalFileEntry, rawHash: string): string => {
+          const previousAtPath = previousFileMap[file.absolutePath];
+          const sameFile =
+            previousAtPath !== undefined &&
+            fileIdentityKey(previousAtPath) === fileIdentityKey(file);
+          const upgradingLegacyIdentity =
+            file.fileIdentity !== undefined &&
+            previousAtPath !== undefined &&
+            previousAtPath.fileIdentity === undefined;
+          return sameFile || upgradingLegacyIdentity
+            ? previousAtPath!.stableId
+            : resolveStableId(
+                rawHash,
+                file,
+                disappearedByHash,
+                disappearedByInode,
+                replacedAt(file),
+              );
+        };
+
         for (const file of filesToProcess) {
           if (batch.length >= PAGE_SIZE || pageTextChars >= PAGE_TEXT_BUDGET_CHARS) break;
           batch.push(file);
@@ -1256,6 +1426,7 @@ export default defineSource({
           let opened = false;
           let extracted: Pick<ExtractionResult, "extra" | "pages"> = {};
           let extractedFrom: Uint8Array | undefined;
+          let picture: { stableId: string; rawHash: string; described: boolean } | undefined;
           try {
             if (file.via === "text") {
               if (file.size > textByteCeiling) {
@@ -1288,19 +1459,43 @@ export default defineSource({
                 recordSkip(file, "empty");
                 continue;
               }
-              // A transient extraction-backend failure throws out of here;
-              // it is recorded below as unreadable and retried when the file
-              // changes or the skip ages out. Null / no-text is terminal.
-              const result = await extractAttachment(bytes, file.mimeType, {
-                maxTextLength: attachmentConfig.maxTextLength,
-              });
-              if (result === null || result.noText) {
-                recordSkip(file, result === null ? "unextractable" : "no-text");
-                continue;
+              if (file.via === "picture") {
+                // Its copy is offered under its id, so that is settled first.
+                const rawHash = createHash("sha256").update(bytes).digest("hex");
+                picture = { stableId: identify(file, rawHash), rawHash, described: false };
+                const read = await readAttachmentWithPicture(
+                  { extractAttachment, pictures },
+                  {
+                    externalId: picture.stableId,
+                    data: bytes,
+                    mimeType: file.mimeType,
+                    maxTextLength: attachmentConfig.maxTextLength,
+                  },
+                );
+                picture.described = read.describe;
+                if (!read.describe && (read.result === null || read.result.noText)) {
+                  // One that only moved while pictures are off was not judged.
+                  const judged = read.result !== null && readsPictures;
+                  recordSkip(file, judged ? LEFT_OUT : "unextractable", picture.stableId);
+                  continue;
+                }
+                text = read.describe ? "" : read.result!.text;
+                if (!read.describe) extracted = read.result!;
+              } else {
+                // A transient extraction-backend failure throws out of here;
+                // it is recorded below as unreadable and retried when the file
+                // changes or the skip ages out. Null / no-text is terminal.
+                const result = await extractAttachment(bytes, file.mimeType, {
+                  maxTextLength: attachmentConfig.maxTextLength,
+                });
+                if (result === null || result.noText) {
+                  recordSkip(file, result === null ? "unextractable" : "no-text");
+                  continue;
+                }
+                text = result.text;
+                extracted = result;
+                extractedFrom = bytes;
               }
-              text = result.text;
-              extracted = result;
-              extractedFrom = bytes;
             }
           } catch (err) {
             if (isCollectionBlocked(err)) permissionDenied = true;
@@ -1318,29 +1513,12 @@ export default defineSource({
                 skipped: reason,
                 skippedAt: nowMs,
               };
-            } else recordSkip(file, reason);
+            } else recordSkip(file, reason, picture?.stableId);
             continue;
           }
           pageTextChars += text.length;
-          const rawHash = computeContentHash(text);
-          const previousAtPath = previousFileMap[file.absolutePath];
-          const sameFile =
-            previousAtPath !== undefined &&
-            fileIdentityKey(previousAtPath) === fileIdentityKey(file);
-          const upgradingLegacyIdentity =
-            file.fileIdentity !== undefined &&
-            previousAtPath !== undefined &&
-            previousAtPath.fileIdentity === undefined;
-          const stableId =
-            sameFile || upgradingLegacyIdentity
-              ? previousAtPath!.stableId
-              : resolveStableId(
-                  rawHash,
-                  file,
-                  disappearedByHash,
-                  disappearedByInode,
-                  replacedAt(file),
-                );
+          const rawHash = picture?.rawHash ?? computeContentHash(text);
+          const stableId = picture?.stableId ?? identify(file, rawHash);
           // The stableId moved here: any other path still carrying it is the
           // rename source, not a second file (true duplicates never share —
           // the ladder only matches just-vanished paths). Collapse so the
@@ -1354,6 +1532,7 @@ export default defineSource({
             file,
             { text, extra: extracted.extra, pages: extracted.pages },
             stableId,
+            picture?.described,
           );
           if (extractedFrom) await savePreview(docs, extractedFrom, file.mimeType);
           const { partitionKey } = docs[0]!;
@@ -1545,6 +1724,7 @@ export default defineSource({
             ? { ...withheldIssue, ...missingRootsReport(scan.missingRoots) }
             : withheldIssue;
         const unopened = unopenedIssue(tracked);
+        const pictureLimit = pictureLimitIssue(scan.picturesOverLimit);
         const oversized = oversizedIssue(tracked, attachmentConfig.maxSizeBytes);
         return syncPage(documents, updatedCursor, {
           hasMore,
@@ -1555,6 +1735,7 @@ export default defineSource({
                 ...(issue ? [issue] : []),
                 ...(unopened ? [unopened] : []),
                 ...(oversized ? [oversized] : []),
+                ...(pictureLimit ? [pictureLimit] : []),
                 ...(held.length > 0 ? [heldIssue(held)] : []),
                 ...(pending.length > 0 ? [pendingIssue(pending)] : []),
               ],

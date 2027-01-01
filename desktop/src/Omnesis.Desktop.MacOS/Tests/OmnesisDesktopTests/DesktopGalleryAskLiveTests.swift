@@ -82,6 +82,31 @@ final class DesktopGalleryAskLiveTests: XCTestCase {
             }
     }
 
+    func testRecallContext() async throws {
+        let question = Ask.budgetQuestion
+        let documents: [Object] = [
+            ["kind": "document", "ref": Ask.notes, "document": ["content": "Travel stays flat next year. Training moves to January."]],
+            ["kind": "document", "ref": Ask.mail, "document": ["content": "The planning group agreed the Q4 budget."]],
+        ]
+        let states: [(String, Object?)] = [
+            ("running", nil),
+            ("opened", ["kind": "document.batch", "items": documents]),
+            ("survey", Ask.found(question, [Ask.notes, Ask.mail])),
+            ("empty", ["kind": "document.batch", "items": []]),
+            ("failed", ["kind": "error", "code": "recall_unavailable", "message": "Unavailable"]),
+        ]
+        for (name, result) in states {
+            var events = [Ask.uses("knowledge_recall", "recall", ["question": question, "survey": name == "survey"])]
+            if let result {
+                events.append(Ask.event("tool.result", ["toolCallId": "recall", "durationMs": 38, "result": result]))
+            }
+            try await photograph("recall-" + name, live(events)) { page in
+                try await page.shows(id: "ask-tool-activity")
+                try await page.shows("Recall context")
+            }
+        }
+    }
+
     func testDeepResearch() async throws {
         func plan(_ done: Int) -> Object {
             let steps = ["Find the venues that were discussed", "Compare prices and dates", "Check who can come", "Write the report"]

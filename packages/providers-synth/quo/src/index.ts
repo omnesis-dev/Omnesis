@@ -30,6 +30,7 @@ import {
   unregisterController,
 } from "./wraps-real.js";
 import type { QuoContext } from "@omnesis/provider-quo";
+import type { FakeQuo } from "@omnesis/provider-quo/testing";
 
 export {
   getQuoWrapsRealController,
@@ -42,6 +43,8 @@ const MARKER_KEY = "quo";
 // The API is resolved per request, not on import: a universe without this
 // source must still load the package and discover nothing.
 const fetchImpl: typeof fetch = (input, init) => simulatedQuo().fetch(input, init);
+
+const mediaFetch: FakeQuo["mediaFetch"] = (url, init) => simulatedQuo().mediaFetch(url, init);
 
 const { type: _type, ...rest } = realQuo;
 
@@ -63,7 +66,7 @@ export default defineProvider<QuoContext>({
   createContext: ({ accountId }) =>
     Promise.resolve({
       // No request spacing: the simulated API has no rate limit to stay under.
-      client: new QuoClient(SIMULATED_API_KEY, { fetchImpl, minSpacingMs: 0 }),
+      client: new QuoClient(SIMULATED_API_KEY, { fetchImpl, mediaFetch, minSpacingMs: 0 }),
       accountId: String(accountId),
       organizationName: quoOrganization().name,
     }),

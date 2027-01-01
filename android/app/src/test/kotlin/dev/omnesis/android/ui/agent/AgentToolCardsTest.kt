@@ -71,6 +71,47 @@ class AgentToolCardsTest {
     }
 
     @Test
+    fun recallShowsOneShortLinePerOriginalInOrder() {
+        val first = AgentDocRef(documentId = "one", title = "First title")
+        val second = AgentDocRef(documentId = "two", title = "Second title")
+        val third = AgentDocRef(documentId = "three", title = "  ", snippet = "Third snippet")
+        val result = AgentToolResult.DocumentBatch(
+            listOf(
+                AgentToolResult.ErrorResult("gone", "Hidden failure"),
+                AgentToolResult.DocumentResult(first, AgentToolResult.DocumentResult.DocBody("\n  First line  \nSecond line")),
+                AgentToolResult.DocumentResult(second, AgentToolResult.DocumentResult.DocBody(" \n")),
+                AgentToolResult.DocumentResult(third),
+            ),
+        )
+        assertEquals(
+            listOf(AgentRecallRow(first, "First line"), AgentRecallRow(second, "Second title"), AgentRecallRow(third, "Third snippet")),
+            agentRecallRows(result),
+        )
+    }
+
+    @Test
+    fun recallSurveyShowsTitlesOrSnippetsWithTheSearchLimit() {
+        val refs = (1..14).map { AgentDocRef(documentId = "ref-$it", snippet = "Snippet $it") }
+        val first = refs.first().copy(title = "Atlas exhibit")
+        val result = AgentToolResult.SearchResults(results = listOf(first) + refs.drop(1))
+        val rows = agentRecallRows(result)
+        assertEquals(12, rows.size)
+        assertEquals(AgentRecallRow(first, "Atlas exhibit"), rows.first())
+        assertEquals(AgentRecallRow(refs[11], "Snippet 12"), rows.last())
+    }
+
+    @Test
+    fun recallDistinguishesPendingEmptyAndFailedWithoutRawPayloads() {
+        val error = AgentToolResult.ErrorResult("unavailable", """{"detail":"hidden"}""")
+        assertEquals(emptyList<AgentRecallRow>(), agentRecallRows(null))
+        assertEquals(listOf(AgentRecallRow(null, "No results")), agentRecallRows(AgentToolResult.DocumentBatch()))
+        assertEquals(listOf(AgentRecallRow(null, "No results")), agentRecallRows(AgentToolResult.SearchResults()))
+        assertEquals(listOf(AgentRecallRow(null, "Unavailable")), agentRecallRows(error))
+        assertEquals(listOf(AgentRecallRow(null, "Unavailable")), agentRecallRows(AgentToolResult.DocumentBatch(listOf(error))))
+        assertEquals("", AgentReducer.summarizeArgs("knowledge_recall", Json.parseToJsonElement("""{"question":"Unknown?"}""")))
+    }
+
+    @Test
     fun aWikiReadIsTheFirstDocumentOfItsBatch() {
         val page = AgentToolResult.DocumentResult(
             ref = AgentDocRef(documentId = "wiki-doc", sourceId = "brain-knowledge", title = "Pottery workshop"),

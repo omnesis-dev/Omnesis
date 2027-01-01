@@ -24,6 +24,8 @@ import { searchModelContextResult } from "./test-fixtures/search-model-context.j
 import { CitationReads } from "./tools/citation-reads.js";
 import { createFetchManyTool } from "./tools/fetch-many.js";
 import { createAnnotateManyTool } from "./tools/annotate-many.js";
+import { createSearchManyTool } from "./tools/search-many.js";
+import { AgentSession } from "./session.js";
 import { CodexReadDeliveries } from "./codex-app-server-reads.js";
 
 import {
@@ -577,6 +579,71 @@ describe("CodexAppServerBackend", () => {
       }
     },
   );
+  it("returns an actionable refusal to Codex until a separate search follows recall", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-recall-")));
+    const logPath = join(dir, "fake-codex.jsonl");
+    const backend = makeBackend({
+      codexHome: join(dir, "home"),
+      logPath,
+      scenario: "recall-check",
+    });
+    const citationReads = new CitationReads();
+    const ref = { documentId: "chart", sourceId: "studio", sourceType: "fixture" };
+    const port = {
+      requiresCitationRead: true,
+      async fetch(documentId: string) {
+        return {
+          ref,
+          document: { id: documentId, content: "Indigo" },
+          readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+        };
+      },
+    };
+    const open = createFetchManyTool({ port, citationReads });
+    const recall: ToolHandle = {
+      name: "knowledge_recall",
+      schema: z.object({ question: z.string() }),
+      description: "Open the colour chart",
+      invoke: (_, ctx) => open.invoke({ documents: [{ documentId: "chart" }] }, ctx),
+    };
+    const searchRecords = vi.fn(async ({ query }: { query: string }) => ({
+      query,
+      durationMs: 1,
+      results: [ref],
+    }));
+    const search = createSearchManyTool({ port: { search: searchRecords } });
+    const session = new AgentSession({
+      sessionId: "test",
+      backend,
+      tools: [recall, search, createAnnotateManyTool({ port, citationReads })],
+      caller: { kind: "operator" },
+      systemPrompt: "Read the chart.",
+    });
+    const events: AgentEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    try {
+      await session.send("Which pigment?", { recallSources: ["pages", "loops"] }).completion;
+      const results = events.flatMap((event) =>
+        event.type === "agent.tool.result" ? [event.payload.result] : [],
+      );
+      expect(results).toMatchObject([
+        { kind: "document.batch" },
+        { kind: "error", code: "original_search_required" },
+        { kind: "search.batch", items: [{ kind: "search.results" }] },
+        { kind: "annotate.batch", items: [{ kind: "annotate.recorded", quote: "Indigo" }] },
+      ]);
+      const wire = readLog(logPath).filter((e) => e.event === "tool_call_response");
+      expect(JSON.stringify(wire[1]?.payload)).toContain("search_many");
+      expect(searchRecords.mock.calls.map(([input]) => input)).toMatchObject([
+        { query: "pigment chart", omitKnowledge: true },
+      ]);
+      expect(events.filter((event) => event.type === "agent.citations.update")).toHaveLength(1);
+    } finally {
+      await backend.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     "intact",
     "omitted",

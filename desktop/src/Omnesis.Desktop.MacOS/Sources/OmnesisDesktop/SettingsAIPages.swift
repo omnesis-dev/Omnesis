@@ -88,7 +88,7 @@ struct DesktopChatGPTSignInPage: View {
             Button("Sign Out", role: .destructive) { signOut() }
                 .accessibilityIdentifier("chatgpt-sign-out-confirm")
         } message: {
-            Text("Anything that uses ChatGPT stops until you sign in again or choose another model. ChatGPT on your other apps stays signed in.")
+            Text("Work that normally uses your model for answers goes back to it, if that isn’t ChatGPT too. Anything else that uses ChatGPT stops until you choose another model. ChatGPT on your other apps stays signed in.")
         }
     }
 

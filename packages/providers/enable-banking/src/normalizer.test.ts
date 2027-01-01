@@ -469,6 +469,16 @@ describe("processTransactionsPage", () => {
     expect(result.skipped).toEqual([]);
   });
 
+  test("records older than dataCutoff still move maxBookingDate", () => {
+    const result = processTransactionsPage(
+      [txn({ booking_date: "2020-01-15" }), txn({ booking_date: "2020-01-10" })],
+      opts({ dataCutoff: "2026-01-01T00:00:00.000Z" }),
+    );
+    expect(result.records).toEqual([]);
+    expect(result.documents).toEqual([]);
+    expect(result.maxBookingDate).toBe("2020-01-15");
+  });
+
   test("hash-fallback occurrence indices accumulate across pages of one window", () => {
     const bare = txn({ entry_reference: null, transaction_id: null });
     const hashCounts: Record<string, number> = {};

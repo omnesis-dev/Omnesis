@@ -163,7 +163,7 @@ describe("google-calendar: what the source declares", () => {
     const entry = googleProvider.sources.find((s) => s.id === "google-calendar");
     expect(entry?.contract?.outputRevision).toBe(GOOGLE_CALENDAR_OUTPUT_REVISION);
     expect(entry?.resyncCost).toBeTruthy();
-    expect(GOOGLE_CALENDAR_OUTPUT_REVISION).toBe(2);
+    expect(googleCalendarDocumentEventProfile.personFilter?.minVersion).toBe(2);
     expect(() =>
       validateDocumentEventProfile(googleCalendarDocumentEventProfile, "google-calendar", {
         outputRevision: GOOGLE_CALENDAR_OUTPUT_REVISION,

@@ -443,9 +443,10 @@ describe("documentEventProfile", () => {
     ).not.toThrow();
   });
 
-  test("declared document types are exactly the ones the normalizer stamps", () => {
-    expect(new Set(notionPagesDocumentProfile.documentTypes)).toEqual(typesOf(pageDocs));
-    expect(new Set(notionDatabasesDocumentProfile.documentTypes)).toEqual(typesOf(databaseDocs));
+  test("declared document types are the ones the normalizer stamps, and the files' own", () => {
+    const declared = new Set([...typesOf(pageDocs), "attachment"]);
+    expect(new Set(notionPagesDocumentProfile.documentTypes)).toEqual(declared);
+    expect(new Set(notionDatabasesDocumentProfile.documentTypes)).toEqual(declared);
   });
 
   test("declared person roles are exactly the ones the normalizer populates", () => {

@@ -646,10 +646,15 @@
           is deleted with its document. <strong>Keep small image copies</strong> in a source's
           settings turns this off for that source. <a href="sources#immich">Immich</a> can keep them
           too, but starts with the setting off, because it would copy a whole photo library, videos
-          as one still; its API key then also needs the <code>asset.view</code> permission. A
-          picture attached to a message or an email gets a document of its own even when it holds no
-          text. The gateway also keeps a small copy of a picture shared from the share sheet of a
-          phone, and still discards the original.
+          as one still; its API key then also needs the <code>asset.view</code> permission.
+          <a href="sources#local-files">Local Files</a> starts with it off as well. Turned on, it
+          reads the PNG, JPEG, WebP, GIF, TIFF, BMP and HEIC files in the folders you named: the
+          text in them, and what they show. Icons and other small images are left out, and so are
+          the libraries of photo programs such as Apple Photos and Lightroom. It reads up to 10,000
+          pictures; past that, the source's page says how many it left out. Turning the setting off
+          again keeps the ones already read. A picture attached to a message or an email gets a
+          document of its own even when it holds no text. The gateway also keeps a small copy of a
+          picture shared from the share sheet of a phone, and still discards the original.
         </p>
         <p>
           The copies are kept in <code>previews.db</code>, with the vectors image search makes from
@@ -1033,11 +1038,11 @@
         </p>
         <p>
           iMessage, Gmail, Google Drive, IMAP, Outlook mail, OneDrive, Maildir, Telegram and
-          WhatsApp read either kind alone; Local files reads PDFs alone, and Immich pictures. Any
-          other source that comes across such files, or a device running an older version, reads
-          everything again in place, and the command says so; such a reading cannot be stopped, only
-          paused with the source. The source's page says how far a reading is, and why one stopped
-          early. Some old files cannot be reached:
+          WhatsApp read either kind alone, and so does Local Files once it keeps image copies;
+          Immich reads pictures. Any other source that comes across such files, or a device running
+          an older version, reads everything again in place, and the command says so; such a reading
+          cannot be stopped, only paused with the source. The source's page says how far a reading
+          is, and why one stopped early. Some old files cannot be reached:
         </p>
         <ul>
           <li>
@@ -1340,12 +1345,10 @@
           it in parts. A partial read alone does not let the run edit the page.
         </p>
         <p>
-          The Brain never checks or rewrites what the agent says to you. Conversations in the portal
-          and apps, and answers given to external agents, are exactly what the agent wrote; its
-          instructions tell it to read the relevant wiki page and use the engine's answer policy.
-          Individually verified claims whose supporting evidence is still current can answer the
-          question without reopening that evidence. Other claims require source checks. Answers to
-          external agents still pass your privacy review.
+          The agent writes its own replies. It can use a verified claim from a relevant wiki page
+          when its supporting evidence is still current. In your chat, the agent should also search
+          the underlying records before settling a document question. Answers to external agents
+          still pass your privacy review.
         </p>
         <p>
           If a new record calls an earlier statement into question, a focused wiki read can show
@@ -2368,8 +2371,8 @@
           statement depends on two or three records and clearly matches the question, the Brain can
           open them together. Each keeps its own recording time. If one is unavailable or the group
           would make the highlights too long, the statement can still point to its sources. The
-          agent can quote opened records without searching first. Other links still need to be
-          opened. New citation cards in these conversations omit the automatic text preview, linked
+          agent can reuse opened records during its checks. It must open other links before relying
+          on them. New citation cards in these conversations omit the automatic text preview, linked
           tasks and annotations. If the original changes or becomes unavailable while another tool
           is running, the agent can withhold the result and look again. When you ask about the same
           thing again, the Brain can reopen up to three short documents you saw cited earlier that
@@ -2383,17 +2386,31 @@
           later or a competing answer from another conversation.
         </p>
         <p>
+          When Ask looks up a question with the Brain, a temporary card with a brain outline scrolls
+          through the passages it opens or the titles it finds. The card disappears as the
+          conversation continues. You can still open the citations in the answer.
+        </p>
+        <p>
           The answering agent can retrieve maintained pages through its document tools. Page reads
           separate claim evidence pointers from navigation links and mark truncated lists. Root
           edits explicitly acknowledge removal of readable wiki navigation; this prevents silent
           loss during factual repair without requiring every page to appear in the root. Synthesis
-          helps orient an answer. A page or loop read identifies the exact verified claims that can
-          be used without reopening their sources, preserving their attribution, conditions and time
-          scope. The agent cites the page it read; a page's links do not authorize citations of
-          unread original documents. Other prose, unsupported claims and changed evidence require
-          source checks. The page's current status alone is insufficient: it means linked evidence
-          has not changed, rather than certifying every sentence or ruling out newer contradictory
-          records. Questions about the latest state still require checking for newer evidence.
+          helps orient an answer. A page or loop identifies the exact verified claims the agent can
+          cite with their attribution, conditions and time limits. The agent cites the page it read.
+          A link alone cannot support a citation of the original. Other prose, unsupported claims
+          and changed evidence require source checks. The page's current status alone is
+          insufficient: it means linked evidence has not changed, rather than certifying every
+          sentence or ruling out newer contradictory records. Questions about the latest state still
+          require checking for newer evidence.
+        </p>
+        <p>
+          In ordinary chat, the agent can share a brief first impression from the Brain while
+          checking your records. It should make clear what is tentative and keep going in the same
+          reply. With the Brain on or off, the agent should search for document facts using your own
+          clues, read the decisive records and check for later changes. A name or reference from a
+          page can suggest another search. If the evidence changes the first impression, the agent
+          should explain the correction. You can still limit a request to a particular page or to
+          the text you provide.
         </p>
         <p>
           In your own chat, a partial description can bring up a relevant page even if you do not
@@ -2448,7 +2465,8 @@
         <p>
           In the owner portal, open <strong>Debug → Brain → Chat context</strong> to preview Today,
           This week, the life overview and links available to a new chat. A question can change that
-          selection. To see the dynamic text prepared for a specific message, choose
+          selection. The preview tries again automatically if the Brain is still updating. To see
+          the dynamic text prepared for a specific message, choose
           <strong>Inspect a turn → Inspect next message</strong>, open Ask in another tab and send
           one ordinary text message with the same login. The view shows the first request only. It
           links to opened originals and omits their bodies, conversation history, fixed instructions
@@ -2468,8 +2486,11 @@
         <p>
           On a wiki page or the life overview, <strong>Answer checks</strong> shows what the
           evidence supports now. A new reply can put one statement under review while the rest of
-          the page remains usable. <strong>Background review</strong> separates proposed comparisons
-          and candidates for the life overview from actual runs. Open the run for its transcript.
+          the page remains usable. On the life overview, if a full check is unavailable, you may
+          still see independent statements checked against their originals.
+          <strong>Overview</strong> shows the results saved with the page.
+          <strong>Background review</strong> separates proposed comparisons and candidates for the
+          life overview from actual runs. Open the run for its transcript.
           <strong>Maintenance → Coverage &amp; retries</strong> shows review counts, incomplete
           searches and work paused until the input changes.
         </p>
@@ -3692,6 +3713,11 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           after <code>gateway.watch.compileTimeoutMs</code> (three minutes). Some conditions cannot
           be watched, such as a verdict on how things are going overall with no event to hang it on;
           the compiler refuses those with a reason rather than producing a watch that never fires.
+        </p>
+        <p>
+          Asking when something is planned calls for a lookup. To create a watch, ask for a future
+          notification. Stopping the reply before the agent starts saving the watch cancels the
+          pending change. If it has already saved the watch, you can manage it in Watches.
         </p>
         <p>
           For a reminder such as “let me know at the confirmed pickup time if the order is still

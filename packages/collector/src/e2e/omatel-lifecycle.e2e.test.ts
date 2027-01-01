@@ -157,9 +157,7 @@ describe("omatel analytics deletion through the gateway's absence sweep", () => 
       ),
     );
     messages = registered(messagesId, "omatel messages", omatelMessagesSchema, (cursor) =>
-      Promise.resolve(
-        syncMessages(isOmatelCursor(cursor) ? cursor : null, { ...options, sourceId: messagesId }),
-      ),
+      syncMessages(isOmatelCursor(cursor) ? cursor : null, { ...options, sourceId: messagesId }),
     );
     engine = new SyncEngine(gateway);
     engine.registerProvider({

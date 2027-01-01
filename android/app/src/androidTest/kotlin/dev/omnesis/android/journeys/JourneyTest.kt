@@ -7,6 +7,8 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -33,6 +35,7 @@ import dev.omnesis.android.DebugPairingSeed
 import dev.omnesis.android.MainActivity
 import java.util.UUID
 import java.util.regex.Pattern
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.RuleChain
@@ -40,7 +43,22 @@ import org.junit.rules.TestRule
 
 /** What every journey needs: the gateway, the app paired to it, and steps that wait for what they act on. */
 abstract class JourneyTest {
-    protected val compose: ComposeTestRule = createEmptyComposeRule()
+    // The default unconfined dispatcher can run a frame on the worker
+    // publishing a status update, racing Android's layout pass. Queue
+    // effects for the test clock, which advances on the UI thread.
+    @OptIn(ExperimentalTestApi::class)
+    protected val compose: ComposeTestRule = createEmptyComposeRule(effectContext = StandardTestDispatcher()).apply {
+        // On Compose 1.7 a queued effect (e.g. ScrollBy) can be pending
+        // before any frame is requested. Run due work before Compose's
+        // own idle check, without moving virtual time or skipping frames.
+        registerIdlingResource(object : IdlingResource {
+            override val isIdleNow: Boolean
+                get() {
+                    mainClock.advanceTimeBy(0L)
+                    return true
+                }
+        })
+    }
 
     @get:Rule
     val rules: TestRule = RuleChain
@@ -54,7 +72,14 @@ abstract class JourneyTest {
 
     @After
     fun closeApp() {
-        scenario?.close()
+        try {
+            scenario?.close()
+        } finally {
+            scenario = null
+            // Lifecycle observers must detach on main, before rule teardown
+            // drains the scheduler on the instrumentation thread.
+            compose.mainClock.advanceTimeBy(0L)
+        }
     }
 
     /**
@@ -70,7 +95,7 @@ abstract class JourneyTest {
 
     /** Closes the app and opens it again, still paired, where it starts. */
     protected fun reopen() {
-        scenario?.close()
+        closeApp()
         openApp()
         waitForTag("agentComposer")
     }

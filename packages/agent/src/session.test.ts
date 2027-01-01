@@ -48,6 +48,49 @@ function newSession(events: AgentEvent[]): {
 }
 
 describe("AgentSession", () => {
+  it.each(["knowledge_recall", "knowledge_fetch"])(
+    "holds citations when %s and annotate start before the provider flushes its events",
+    async (tool) => {
+      const reply: ToolResult = { kind: "annotate.batch", items: [] };
+      const citation = vi.fn(async () => reply);
+      const decisions: ToolResult[] = [];
+      const session = new AgentSession({
+        sessionId: "S",
+        caller: { kind: "operator" },
+        backend: {
+          name: "queued-calls",
+          model: "queued-calls",
+          async *runTurn({ tools, sessionId, messageId }) {
+            const ctx = { sessionId, messageId };
+            const opening = tools[0]!.invoke({}, ctx);
+            decisions.push(await tools[1]!.invoke({}, ctx));
+            await opening;
+            yield { type: "agent.message.end", payload: { ...ctx, stopReason: "end_turn" } };
+          },
+        },
+        tools: [tool, "annotate_many", "search_many"].map((name) => ({
+          name,
+          description: name,
+          schema: z.object({}),
+          invoke:
+            name === "annotate_many"
+              ? citation
+              : async (): Promise<ToolResult> => ({
+                  kind: "document.batch",
+                  items: [],
+                }),
+        })),
+        systemPrompt: "Read the workshop page.",
+      });
+      await session.send("Which glaze?", { recallSources: ["pages", "loops"] }).completion;
+      expect(decisions).toEqual([expect.objectContaining({ code: "original_search_required" })]);
+      expect(citation).not.toHaveBeenCalled();
+      await session.send("Only use the wiki.").completion;
+      expect(decisions[1]).toEqual(reply);
+      expect(citation).toHaveBeenCalledOnce();
+    },
+  );
+
   it.each(["summary", "raw arguments"])(
     "shows an owner quote only after the checked result and keeps it out of INFO logs (%s)",
     async (mode) => {

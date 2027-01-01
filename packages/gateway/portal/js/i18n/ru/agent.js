@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "Вспомнить контекст",
+  "agent.tools.recallUnavailable": "Контекст недоступен",
+
   "agent.decision.subjectUnavailable": "Объект недоступен",
   "agent.decision.untitled": "Без названия",
   "agent.cloudInference.enableError": "Не удалось включить облачный инференс.",

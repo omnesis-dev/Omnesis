@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 export const agent = {
+  "agent.tools.recall": "Recupera contesto",
+  "agent.tools.recallUnavailable": "Contesto non disponibile",
+
   // views/knowledge-decision-subject.js
   "agent.decision.subjectUnavailable": "Soggetto non disponibile",
   "agent.decision.untitled": "Senza titolo",

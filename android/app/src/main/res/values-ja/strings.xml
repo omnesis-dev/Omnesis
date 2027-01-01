@@ -1947,6 +1947,10 @@
     <string name="add_source_scope_missing">このスマートフォンにはソースを管理する権限がありません。</string>
     <string name="add_source_empty_body">ここから最初のソースを追加してください。</string>
     <string name="document_picture_matched">画像で一致</string>
+    <plurals name="document_more_attachments">
+        <item quantity="other">ほかに添付ファイル%1$d件</item>
+    </plurals>
+    <string name="document_attachment_untitled">無題の添付ファイル</string>
     <string name="document_picture_of">%1$sの画像</string>
     <string name="document_picture_enlarge">画像を拡大</string>
     <string name="document_picture_close">閉じる</string>
@@ -2520,7 +2524,7 @@
     <string name="backends_check_status">状態を確認</string>
     <string name="backends_codex_remove">Codexを削除</string>
     <string name="backends_codex_remove_title">Codexを削除しますか？</string>
-    <string name="backends_codex_remove_text">gatewayのコンピューターでCodexからログアウトします。Codexのモデルを使う機能は、別のモデルを選ぶまで動作しなくなります。</string>
+    <string name="backends_codex_remove_text">gatewayのコンピューターでCodexからログアウトします。エージェントのモデルがデフォルトの機能は、利用可能な場合はそのモデルに戻ります。Codexのモデルを使うその他の機能は、別のモデルを選ぶまで動作しなくなります。</string>
     <string name="backends_key_about">gatewayはこのキーを保管し、%1$sの呼び出しに使います。キーが再び表示されることはありません。</string>
     <string name="backends_set_key">キーを設定</string>
     <string name="backends_replace_key">キーを置き換える</string>

@@ -10,7 +10,7 @@ import Photos
 /// directly. `PhotosSource` depends only on the protocol, so its
 /// cursor/paging/dedup logic is unit-testable without PhotoKit.
 ///
-/// Predicate note: `mediaSubtype`/`creationDate` are Apple's documented
+/// Predicate note: `mediaType`/`mediaSubtype`/`creationDate` are Apple's documented
 /// supported `PHFetchOptions.predicate` keys.
 ///
 /// Screenshot detection uses two signals, ORed together: `mediaSubtypes
@@ -135,9 +135,7 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
             with: .smartAlbum, subtype: .smartAlbumRecentlyAdded, options: nil
         )
         guard let recentlyAdded = collections.firstObject else { return [] }
-        let options = PHFetchOptions()
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        let fetchResult = PHAsset.fetchAssets(in: recentlyAdded, options: options)
+        let fetchResult = PHAsset.fetchAssets(in: recentlyAdded, options: Self.recentPhotosOptions())
         var assets: [PHAsset] = []
         assets.reserveCapacity(min(limit, fetchResult.count))
         fetchResult.enumerateObjects { asset, _, stop in
@@ -186,6 +184,15 @@ public final class PHPhotoLibraryReader: PhotoLibraryReading, @unchecked Sendabl
     }
 
     // MARK: - Internals
+
+    /// Newest first, photos only: an album fetch has no media type of its
+    /// own, and "Recently Added" holds videos too.
+    static func recentPhotosOptions() -> PHFetchOptions {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        return options
+    }
 
     /// The "Screenshots" smart album's members — the second of the two
     /// ORed screenshot-detection signals. `nil` if the album doesn't

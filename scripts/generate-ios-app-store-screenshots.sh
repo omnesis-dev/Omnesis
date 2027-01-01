@@ -11,6 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/lib/boot_budget"
+source "$ROOT/scripts/lib/test_instance"
 
 [[ "$(uname -s)" == "Darwin" ]] || {
   echo "error: App Store screenshots require macOS with Xcode simulators" >&2
@@ -51,7 +52,7 @@ TESTS=(
 
 cleanup() {
   OMNESIS_CONFIG_DIR="$DEMO_CONFIG_DIR" OMNESIS_GATEWAY_PORT="$GATEWAY_PORT" \
-    bash scripts/start-demo-gateway.sh stop >/dev/null 2>&1 || true
+    bash scripts/synth-gateway.sh stop >/dev/null 2>&1 || true
   case "$RUN_ROOT" in
     /tmp/omnesis-app-store-screenshots.*) rm -rf -- "$RUN_ROOT" ;;
   esac
@@ -82,10 +83,10 @@ wait_for_gateway() {
 }
 
 wait_for_index() {
-  local attempts=0 ready
+  local attempts=0 ready credential="$1"
   while true; do
-    ready="$(curl -sfk "https://localhost:$GATEWAY_PORT/index/stats" \
-      -H "Authorization: Bearer $(<"$DEMO_CONFIG_DIR/token")" 2>/dev/null \
+    ready="$(curl --max-time 5 -sfk "https://localhost:$GATEWAY_PORT/index/stats" \
+      -H "Authorization: Bearer $credential" 2>/dev/null \
       | node -e '
           let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
             try { const j=JSON.parse(s); process.stdout.write((j.totalGatewayDocs||0)>0 && j.totalIndexed>=j.totalGatewayDocs ? "1" : "0"); }
@@ -163,16 +164,30 @@ capture_family() {
 
 export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
 echo "==> Starting isolated synthetic gateway"
+# The search screenshot uses a fixed keyword query. On a host without the
+# optional model, an implicit embedder reports model-missing without the
+# document total. Select keyword indexing explicitly and still require every
+# document. This directory is new, so no demo reset should erase the config.
+mkdir -p "$DEMO_CONFIG_DIR"
+# Match the other simulator fixtures. A nearly full, large development volume
+# can still have room for this small corpus. Keep the absolute free-space floor.
+cat > "$DEMO_CONFIG_DIR/omnesis.json" <<'JSON'
+{
+  "gateway": { "storage": { "maxDiskUsedPercent": 99 } },
+  "inference": { "assignments": { "agent": "replay", "privacy-reviewer": "replay", "embedder": null } }
+}
+JSON
+OMNESIS_SYNTH_PRE_DISCOVERED=1 OMNESIS_DEV_REAL_SOURCES=0 OMNESIS_AGENT_FIXTURE="" \
 OMNESIS_CONFIG_DIR="$DEMO_CONFIG_DIR" OMNESIS_GATEWAY_PORT="$GATEWAY_PORT" \
-  bash scripts/start-demo-gateway.sh start
+  bash scripts/synth-gateway.sh start >/dev/null
 wait_for_gateway
 
-token="$(<"$DEMO_CONFIG_DIR/token")"
+token="$(read_instance_token "$DEMO_CONFIG_DIR")"
 fingerprint="$(openssl x509 -in "$DEMO_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 \
   | sed 's/://g' | awk -F= '{print tolower($2)}')"
 printf '{"url":"https://localhost:%s","token":"%s","fingerprint":"%s","name":"Synthetic Review Gateway"}\n' \
   "$GATEWAY_PORT" "$token" "$fingerprint" >"$PAIRING_FILE"
-wait_for_index
+wait_for_index "$token"
 
 echo "==> Generating Xcode project"
 (cd ios && xcodegen generate >/dev/null)
