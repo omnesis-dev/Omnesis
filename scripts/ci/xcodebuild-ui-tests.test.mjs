@@ -165,7 +165,7 @@ function run(outcomes, { entry = "checkout", destination = DESTINATION } = {}) {
   mkdirSync(results);
   writeFileSync(join(bin, "xcodebuild"), STAND_IN);
   chmodSync(join(bin, "xcodebuild"), 0o755);
-  // The simulator list the wrapper reads when a runner did not start.
+  // The simulator list the wrapper reads when a runner never connected.
   writeFileSync(join(bin, "xcrun"), XCRUN);
   chmodSync(join(bin, "xcrun"), 0o755);
   const calls = join(sandbox, "calls");
